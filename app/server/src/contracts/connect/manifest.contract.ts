@@ -25,6 +25,7 @@
 // that fails is refused, never repaired (spec 14.2).
 
 import { z } from 'zod';
+import { JWT_ALGORITHMS } from '../../utils/jwt.util.ts';
 
 export const MANIFEST_SCHEMA_VERSION = '1';
 
@@ -253,7 +254,33 @@ const auth = z.strictObject({
    * profile's digest of a nonce, the creation time and the password.
    */
   wsSecurity: z.strictObject({ password: z.enum(['text', 'digest']).default('text') }).optional(),
+  /**
+   * strategy jwt_bearer only: a token signed with the connection's private key (its private_key
+   * field; a passphrase field when the key is encrypted). assertion: the token is the bearer
+   * itself (a key-pair token), signed afresh for each request; grant: it is exchanged at the token
+   * endpoint for an access token (RFC 7523), kept and renewed as an OAuth token is. claims is CEL
+   * over public (the connection's public fields), key (key.spki_sha256: the public key's
+   * fingerprint), issued and expires (seconds since the epoch: now, and now plus lifetimeSeconds),
+   * giving the token's claims. No secret is in scope.
+   */
+  jwt: z.strictObject({
+    use: z.enum(['assertion', 'grant']),
+    algorithm: z.enum(JWT_ALGORITHMS).default('RS256'),
+    claims: celExpression,
+    lifetimeSeconds: z.int().min(30).max(3_600).default(3_000),
+    /** Headers sent beside an assertion (a provider's statement of which kind of token it is). */
+    headers: z.record(headerName, z.string().min(1).max(200)).default({}),
+  }).optional(),
 }).superRefine((a, ctx) => {
+  if ((a.strategy === 'jwt_bearer') !== (a.jwt !== undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['jwt'], message: 'jwt is given exactly when the strategy is jwt_bearer' });
+  }
+  if (a.strategy === 'jwt_bearer' && !a.fields.some((f) => f.role === 'private_key' && f.kind === 'secret')) {
+    ctx.addIssue({ code: 'custom', path: ['fields'], message: 'a signed token needs a secret field with the role private_key' });
+  }
+  if (a.jwt?.use === 'grant' && a.endpoints?.token === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['endpoints', 'token'], message: 'a token exchanged for an access token needs the token endpoint' });
+  }
   if (a.strategy === 'ws_security' && !(['username', 'password'] as const).every((role) => a.fields.some((f) => f.role === role))) {
     ctx.addIssue({ code: 'custom', path: ['fields'], message: 'a WS-Security UsernameToken needs a username field and a password field' });
   }
@@ -1049,8 +1076,11 @@ export const manifestSchema = z.strictObject({
   if ((m.protocol.kind === 'rest' || m.protocol.kind === 'graphql' || m.protocol.kind === 'soap') && m.transport.baseUrl === undefined) {
     ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: `a ${m.protocol.kind} connector names its base URL` });
   }
-  if (m.protocol.kind === 'sql' && !m.transport.viaAgent && m.transport.store === undefined) {
-    ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'customer databases are reached through the Silo Agent' });
+  // A SQL connection run from the cell (a cloud warehouse's statement API) names its origin (the egress
+  // allows https only, outside development); which
+  // dialects may be, and which go through the Silo Agent, is the SQL engine's to say (protocols/sql/checks.protocol.ts).
+  if (m.protocol.kind === 'sql' && !m.transport.viaAgent && m.transport.store === undefined && m.transport.baseUrl === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: 'a SQL connection reached from the cell names its origin; a customer\'s database is reached through the Silo Agent' });
   }
   if (m.transport.store !== undefined) {
     if (m.protocol.kind !== 'sql') ctx.addIssue({ code: 'custom', path: ['protocol'], message: 'a Silo store is read with SQL' });
@@ -1153,7 +1183,7 @@ export interface ManifestExpression {
 /** The places an expression can sit; each has its own inputs (services/expression-evaluator). */
 export const EXPRESSION_BLOCKS = [
   'records', 'field', 'paging.next', 'pushdown.filter', 'pushdown.sort', 'pushdown.limit', 'errors.when', 'errors.retryAfter',
-  'auth.sign', 'write.body', 'write.result', 'write.valueCheck', 'change.verify', 'change.decode', 'change.dedupKey', 'webhook.payload',
+  'auth.sign', 'auth.jwt', 'write.body', 'write.result', 'write.valueCheck', 'change.verify', 'change.decode', 'change.dedupKey', 'webhook.payload',
   // An MQTT message to its record (20.2): { topic: [levels], payload, receivedAt }.
   'source.decode',
 ] as const;
@@ -1168,6 +1198,7 @@ export function manifestExpressions(m: Manifest): ManifestExpression[] {
     if (e) out.push({ block, language: 'jsonata', source: e.jsonata, path });
   };
   cel('auth.sign', m.auth.sign, 'auth.sign');
+  cel('auth.jwt', m.auth.jwt?.claims, 'auth.jwt.claims');
   m.errors.classify.forEach((rule, i) => {
     cel('errors.when', rule.when, `errors.classify.${i}.when`);
     cel('errors.retryAfter', rule.retryAfter, `errors.classify.${i}.retryAfter`);

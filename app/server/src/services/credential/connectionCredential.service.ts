@@ -373,10 +373,12 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
           for (const v of values.values()) zeroise(v);
         }
       }
-      if ((OAUTH_STRATEGIES as readonly string[]).includes(manifest.auth.strategy)) {
+      // An access token kept for the connection: OAuth's, or the one an assertion was exchanged for (jwt_bearer grant).
+      const exchanged = manifest.auth.strategy === 'jwt_bearer' && manifest.auth.jwt?.use === 'grant';
+      if ((OAUTH_STRATEGIES as readonly string[]).includes(manifest.auth.strategy) || exchanged) {
         const token = loaded.rows.find((r) => r.fieldName === 'access_token');
         const lead = (manifest.auth.refresh?.leadSeconds ?? 0) * 1000;
-        if (token === undefined && manifest.auth.strategy === 'oauth2_client_credentials') {
+        if (token === undefined && (manifest.auth.strategy === 'oauth2_client_credentials' || exchanged)) {
           // A client credentials connection obtains its first token the way it refreshes.
           throw new AppError('unauthenticated', 'the connection has no access token yet; obtain one', { code: 'credential.token_expired' });
         }

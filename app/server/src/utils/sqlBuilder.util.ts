@@ -37,8 +37,16 @@ const RULES: Record<Dialect, DialectRules> = {
     quote: (part) => `\`${part.replaceAll('\\', '\\\\').replaceAll('`', '\\`')}\``,
     placeholder: (n) => `@p${n}`, maxIdentifierBytes: 1024,
   },
-  databricks: { quote: doubled('`', '`'), placeholder: () => '?', maxIdentifierBytes: 255 },
+  // Named markers: the statement execution API binds parameters by name only.
+  databricks: { quote: doubled('`', '`'), placeholder: (n) => `:p${n}`, maxIdentifierBytes: 255 },
 };
+
+/**
+ * Cloud warehouses reached from the cell over their statement APIs (HTTPS, the connection's own
+ * credentials), not through an agent: Snowflake's SQL API, Databricks's statement execution API
+ * and BigQuery's jobs.query (connect-runtime protocols/sql/statementApi.protocol.ts).
+ */
+export const STATEMENT_API_DIALECTS: readonly Dialect[] = ['snowflake', 'databricks', 'bigquery'];
 
 // Words a protocol engine may choose at run time from a plan. Anything else is either
 // constant text in a template or a bound value.
@@ -117,7 +125,7 @@ export function keyword(word: SqlKeyword): Keyword {
 
 export interface RenderedSql {
   text: string;
-  /** In placeholder order. Named dialects (sqlserver, bigquery) name value i as p<i+1>. */
+  /** In placeholder order. Named dialects (sqlserver, bigquery, databricks) name value i as p<i+1>. */
   values: unknown[];
 }
 

@@ -94,6 +94,10 @@ export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
   'auth.sign': {
     language: 'cel', inputs: { request: 'dyn', now: 'timestamp', public: 'dyn', secret: 'dyn' }, result: signed, ...CEL_DEFAULT,
   },
+  // A signed token's claims (jwt_bearer): no secret in scope, only the public fields and the key's fingerprint.
+  'auth.jwt': {
+    language: 'cel', inputs: { public: 'dyn', key: 'dyn', issued: 'int', expires: 'int' }, result: z.record(z.string(), z.json()), ...CEL_DEFAULT,
+  },
   'write.body': { language: 'jsonata', bindings: ['identifier', 'params'], result: z.json(), ...JSONATA_DEFAULT },
   'write.result': { language: 'jsonata', bindings: ['headers'], result: z.json(), ...JSONATA_DEFAULT },
   'write.valueCheck': { language: 'cel', inputs: { values: 'dyn', prior: 'dyn' }, result: z.boolean(), ...CEL_DEFAULT },

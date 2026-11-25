@@ -267,7 +267,9 @@ export async function refreshToken(deps: OAuthDeps, ctx: Context, connectionId: 
       { readOnly: true })).find((m) => m.fieldName === 'access_token');
     if (access?.refreshedAt != null && Date.parse(access.refreshedAt) > requestedAt) return { expiresAt: iso(access.expiresAt) };
 
-    const client = manifest.auth.strategy === 'oauth2_client_credentials' ? null : await resolveClient(deps, ctx.request, connection.connectorId);
+    // A connection's own credentials (client credentials, or a key that signs an assertion) need no registered client.
+    const ownGrant = manifest.auth.strategy === 'oauth2_client_credentials' || manifest.auth.strategy === 'jwt_bearer';
+    const client = ownGrant ? null : await resolveClient(deps, ctx.request, connection.connectorId);
     try {
       const out = await deps.services.call(refreshAccessToken, { body: { connectionId, client } }, { request: ctx.request, correlationId: ctx.correlationId });
       await event(deps, ctx.request, ctx.correlationId, 'token_refreshed', 'connection', connectionId, { rotated: out.rotated });

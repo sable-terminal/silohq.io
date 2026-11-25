@@ -3,7 +3,8 @@
 // the login and runs the statement; the engine sends it, reads rows keyed by field, and
 // classifies a failure by its SQLSTATE, after the manifest's own rules. A manifest whose
 // transport names a Silo store (66.5) is read the same way, the statement run in the cell's
-// own store instead of through an agent.
+// own store instead of through an agent; a cloud warehouse's (Snowflake, Databricks, BigQuery),
+// from the cell over its statement API (statementApi.protocol.ts).
 
 import type { ErrorMeaning } from '../../../../contracts/connect/manifest.contract.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
@@ -11,6 +12,7 @@ import { SourceSqlError } from '../../agent.service.ts';
 import { checkDeadline, classify, coerce, rowsBound, SourceError, withRetries, type ErrorInput, type ProtocolEngine, type Row } from '../../engine.service.ts';
 import { isDialect } from './checks.protocol.ts';
 import { selectStatement } from './query.protocol.ts';
+import { statementRows } from './statementApi.protocol.ts';
 
 /** SQLSTATE classes (ISO 9075 and the common extensions) as meanings. */
 export function sqlStandard(input: ErrorInput): ErrorMeaning | undefined {
@@ -30,7 +32,7 @@ export const sqlEngine: ProtocolEngine = {
       throw new AppError('integrity', 'the manifest names no grammar of the SQL engine', { code: 'manifest.dialect_unknown' });
     }
     const store = ctx.manifest.transport.store;
-    if (store === undefined && ctx.connection.agentPoolId === null) {
+    if (store === undefined && ctx.manifest.transport.viaAgent && ctx.connection.agentPoolId === null) {
       throw new AppError('integrity', 'an agent connection has no agent pool', { code: 'connection.agent_pool_missing' });
     }
     const dialect = ctx.manifest.protocol.dialect;
@@ -46,6 +48,8 @@ export const sqlEngine: ProtocolEngine = {
           signal: ctx.signal,
         });
       }
+      // A cloud warehouse: its statement API, from the cell, with the connection's own credentials.
+      if (!ctx.manifest.transport.viaAgent) return statementRows(ctx, dialect, statement, fetch);
       try {
         return await ctx.agent.query({
           organisationId: ctx.connection.organisationId, connectionId: ctx.connection.id, agentPoolId: ctx.connection.agentPoolId!,

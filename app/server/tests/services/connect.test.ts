@@ -101,8 +101,9 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
   });
 
   test('a strategy or grammar the engine does not run is refused by the protocol engine', async () => {
-    const jwt = restManifest({ baseUrl, auth: { strategy: 'jwt_bearer', fields: [] } });
-    await assert.rejects(gateway.call(createManifestVersion, { params: { connectorId }, body: { document: jwt } },
+    // Mutual TLS with a client certificate is not placed by the cell in this release (jwt_bearer is, since D288).
+    const mtls = restManifest({ baseUrl, auth: { strategy: 'mtls', fields: [] } });
+    await assert.rejects(gateway.call(createManifestVersion, { params: { connectorId }, body: { document: mtls } },
       { ...cell.as(member), idempotencyKey: uuidv7() }), { code: 'manifest.protocol_invalid' });
     const sql = doc({
       schemaVersion: '1', identity: { name: 'Warehouse', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: true },

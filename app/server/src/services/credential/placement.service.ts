@@ -8,6 +8,7 @@ import type { PreparedRequest } from '../../contracts/credential/connectionCrede
 import type { ManifestAuth } from '../../contracts/connect/manifest.contract.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
+import { privateKeyOf, signJwt, spkiSha256 } from '../../utils/jwt.util.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 
 /** The opened values of a connection, by field name. Buffers: the caller zeroes them. */
@@ -46,6 +47,31 @@ function placeFields(auth: ManifestAuth, values: OpenedValues, into: Placed): vo
     if (field.location === 'header') into.headers[field.key] = text;
     else into.query[field.key] = text;
   }
+}
+
+/**
+ * A token signed with the connection's private key (jwt_bearer, RFC 7519): its claims from the
+ * manifest's CEL over the public fields and the key's fingerprint, never a secret; valid for the
+ * manifest's lifetime from now.
+ */
+export async function signedToken(auth: ManifestAuth, values: OpenedValues, now: Date): Promise<string> {
+  if (auth.jwt === undefined) throw new AppError('configuration', 'the strategy needs its jwt settings', { code: 'manifest.jwt_missing' });
+  const keyField = auth.fields.find((f) => f.role === 'private_key');
+  const passphraseField = auth.fields.find((f) => f.role === 'passphrase');
+  if (keyField === undefined) throw new AppError('configuration', 'the strategy needs a field with role private_key', { code: 'manifest.auth_role_missing', details: { role: 'private_key' } });
+  const pem = values.get(keyField.name);
+  if (pem === undefined) throw missing(keyField.name);
+  const key = privateKeyOf(pem, passphraseField === undefined ? undefined : values.get(passphraseField.name));
+  const pub: Record<string, string> = {};
+  for (const field of auth.fields) {
+    const v = values.get(field.name);
+    if (v !== undefined && field.kind !== 'secret') pub[field.name] = v.toString('utf8');
+  }
+  const issued = Math.floor(now.getTime() / 1000);
+  const claims = await compileExpression('auth.jwt', 'cel', auth.jwt.claims.cel).evaluate({
+    public: pub, key: { spki_sha256: spkiSha256(key) }, issued, expires: issued + auth.jwt.lifetimeSeconds,
+  }, now) as Record<string, unknown>;
+  return signJwt(claims, key, auth.jwt.algorithm);
 }
 
 /**
@@ -97,6 +123,17 @@ export async function place(auth: ManifestAuth, values: OpenedValues, request: P
       placeFields(auth, values, placed);
       Object.assign(placed.headers, signed.headers ?? {});
       Object.assign(placed.query, signed.query ?? {});
+      return placed;
+    }
+    case 'jwt_bearer': {
+      placeFields(auth, values, placed);
+      if (auth.jwt?.use === 'grant') {
+        // Exchanged at the token endpoint by the OAuth engine (RFC 7523): its access token, as OAuth's.
+        placed.headers['authorization'] = `Bearer ${value(values, 'access_token')}`;
+        return placed;
+      }
+      placed.headers['authorization'] = `Bearer ${await signedToken(auth, values, now)}`;
+      Object.assign(placed.headers, auth.jwt?.headers ?? {});
       return placed;
     }
     case 'ws_security': {

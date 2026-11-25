@@ -17,6 +17,7 @@ import type { BuildStep, DraftIssue } from '../../contracts/visual-builder/build
 import { isAppError } from '../../utils/errors.util.ts';
 import { parameterIssues } from '../connect-registry/parameters.service.ts';
 import { protocolIssues } from '../connect-runtime/protocols/checks.protocol.ts';
+import { sqlTransportIssues } from '../connect-runtime/protocols/sql/checks.protocol.ts';
 import { checkManifestExpressions, compileExpression } from '../expression-evaluator/evaluator.service.ts';
 
 const MAX_ISSUES = 200;
@@ -138,9 +139,7 @@ export function stepIssues(document: Raw, step: BuildStep, objectName?: string):
       if ((protocol.kind === 'rest' || protocol.kind === 'graphql' || protocol.kind === 'soap' || protocol.kind === 'odata') && transport.baseUrl === undefined) {
         issues.push({ path: 'document.transport.baseUrl', code: 'custom', message: `a ${protocol.kind} connector names its base URL` });
       }
-      if (protocol.kind === 'sql' && !transport.viaAgent) {
-        issues.push({ path: 'document.transport.viaAgent', code: 'custom', message: 'customer databases are reached through the Silo Agent' });
-      }
+      for (const i of sqlTransportIssues(protocol, transport, false, 'document.')) issues.push({ path: i.path, code: 'custom', message: i.message });
     }
     if (params !== undefined) issues.push(...parameterIssues({ params } as Manifest));
     return issues.slice(0, MAX_ISSUES);

@@ -19,6 +19,7 @@ import type { ConnectionCredential } from '../../models/connect/connectionCreden
 import { connectionCredentialRepo } from '../../repos/connect/index.repo.ts';
 import { zeroise } from '../../utils/crypto.util.ts';
 import { lastFour, seal, sealBindings, withOpened, type DekCache, type KeyRing, type SealBinding, type SealedSecret } from '../../utils/envelope.util.ts';
+import { signedToken } from './placement.service.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
@@ -93,11 +94,13 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
     return id;
   }
 
-  async function tokenRequest(endpoint: string, form: Record<string, string>, client: { clientId: string; secret: Buffer | undefined },
+  async function tokenRequest(endpoint: string, form: Record<string, string>, client: { clientId: string; secret: Buffer | undefined } | undefined,
     authentication: 'client_secret_basic' | 'client_secret_post', requested: readonly string[], separator: string): Promise<Tokens> {
     const body = new URLSearchParams(form);
     const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
-    if (client.secret !== undefined && authentication === 'client_secret_basic') {
+    if (client === undefined) {
+      // An assertion grant (RFC 7523): the signed assertion is the client's proof; no client id or secret.
+    } else if (client.secret !== undefined && authentication === 'client_secret_basic') {
       // RFC 6749 2.3.1: each part form-encoded before Basic.
       const pair = `${encodeURIComponent(client.clientId)}:${encodeURIComponent(client.secret.toString('utf8'))}`;
       headers['authorization'] = `Basic ${Buffer.from(pair, 'utf8').toString('base64')}`;
@@ -223,7 +226,16 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
       let tokens: Tokens;
       let refreshRow: ConnectionCredential | undefined;
       try {
-        if (auth.strategy === 'oauth2_client_credentials') {
+        if (auth.strategy === 'jwt_bearer') {
+          // The connection's key signs an assertion the token endpoint exchanges for an access token (RFC 7523).
+          const signing = auth.fields.map((f) => rows.find((r) => r.fieldName === f.name)).filter((r): r is ConnectionCredential => r !== undefined);
+          if (!signing.some((r) => r.fieldName === auth.fields.find((f) => f.role === 'private_key')?.name)) {
+            throw new AppError('unauthenticated', 'the connection has no private key; reconnect it', { code: 'credential.missing' });
+          }
+          tokens = await deps.credentials.open(caller, signing, 'refresh', async (values) => tokenRequest(auth.endpoints!.token!,
+            { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: await signedToken(auth, values, new Date()) },
+            undefined, auth.clientAuthentication, auth.scopes, auth.scopeSeparator));
+        } else if (auth.strategy === 'oauth2_client_credentials') {
           // The connection's own client id and secret, as its manifest names them.
           const id = byRole('client_id');
           const secret = byRole('client_secret');

@@ -16,18 +16,24 @@ export interface ProtocolIssue {
 
 // A strategy is listed once its placement is built (services/credential, or the agent for
 // agent custody).
+// Over HTTP, placed by the credential service: keys, tokens, OAuth, a signed token (jwt_bearer: a
+// key-pair token, or an assertion exchanged for an access token) and the manifest's own signing.
+const HTTP_STRATEGIES: readonly AuthStrategy[] = [
+  'none', 'api_key', 'bearer', 'basic', 'oauth2_code', 'oauth2_code_pkce', 'oauth2_client_credentials', 'oauth2_refresh', 'jwt_bearer', 'expression',
+];
+
 const STRATEGIES: Readonly<Record<Manifest['protocol']['kind'], readonly AuthStrategy[]>> = {
-  rest: ['none', 'api_key', 'bearer', 'basic', 'oauth2_code', 'oauth2_code_pkce', 'oauth2_client_credentials', 'oauth2_refresh', 'expression'],
-  // The agent holds the database login (custody agent, spec 10.7).
-  sql: ['none', 'username_password'],
-  // Over HTTP, placed by the credential service as for REST.
-  graphql: ['none', 'api_key', 'bearer', 'basic', 'oauth2_code', 'oauth2_code_pkce', 'oauth2_client_credentials', 'oauth2_refresh', 'expression'],
+  rest: HTTP_STRATEGIES,
+  // The agent holds a database's login (custody agent, spec 10.7); a cloud warehouse's statement API
+  // takes a token placed as over HTTP (which the SQL engine's own checks hold to its transport).
+  sql: ['none', 'username_password', 'bearer', 'oauth2_code', 'oauth2_code_pkce', 'oauth2_client_credentials', 'oauth2_refresh', 'jwt_bearer'],
+  graphql: HTTP_STRATEGIES,
   // HTTP-level credentials, placed as for REST, and WS-Security's UsernameToken in the envelope's header.
-  soap: ['none', 'api_key', 'bearer', 'basic', 'oauth2_code', 'oauth2_code_pkce', 'oauth2_client_credentials', 'oauth2_refresh', 'expression', 'ws_security'],
+  soap: [...HTTP_STRATEGIES, 'ws_security'],
   // Nothing is sent to the source: the cell's relay posts what it forwards.
   email: ['none'],
   // Over HTTP, placed as for REST (SAP Gateway: basic or OAuth).
-  odata: ['none', 'api_key', 'bearer', 'basic', 'oauth2_code', 'oauth2_code_pkce', 'oauth2_client_credentials', 'oauth2_refresh', 'expression'],
+  odata: HTTP_STRATEGIES,
   // An SSH login, opened by the credential service, which runs the SFTP session.
   sftp: ['username_password', 'ssh_key'],
   // No login: the agent's host reads the share with its own permissions, beneath its owner's roots.
