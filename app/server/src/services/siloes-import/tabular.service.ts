@@ -2,15 +2,19 @@
 // the client's header, and the rows of a tabular file. Pure: no I/O.
 //
 // Tabular: CSV and TSV (RFC 4180 quoting; the delimiter is whichever of tab or comma the
-// header line holds more of), and Excel workbooks (read in workbook.service.ts). A structured or prose document is a PDF, plain text or an image; which of the two
+// header line holds more of), fixed-width records (fixedWidth.service.ts), and Excel workbooks
+// (read in workbook.service.ts). A structured or prose document is a PDF, plain text or an image; which of the two
 // it is follows from the definition its source uses.
 
 import { AppError } from '../../utils/errors.util.ts';
 import { parseDelimited } from '../../utils/delimited.util.ts';
+import { decoded, fixedWidthSpans, type Encoding } from './fixedWidth.service.ts';
 export { parseDelimited };
 
 export type Sniffed =
   | { kind: 'tabular'; contentType: 'text/csv' | 'text/tab-separated-values' }
+  /** Records in columns at fixed positions (fixedWidth.service.ts). */
+  | { kind: 'fixed_width'; contentType: 'text/plain'; encoding: Encoding }
   | { kind: 'document'; contentType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' }
   | { kind: 'workbook'; contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
   | { kind: 'other'; contentType: 'application/octet-stream' };
@@ -26,11 +30,20 @@ export function sniff(bytes: Buffer, filename: string): Sniffed {
       : { kind: 'other', contentType: 'application/octet-stream' };
   }
   const text = bytes.subarray(0, 64 * 1024).toString('utf8');
-  if (text.includes('�') || /[\u0000-\u0008\u000E-\u001F]/.test(text)) return { kind: 'other', contentType: 'application/octet-stream' };
+  if (text.includes('�') || /[\u0000-\u0008\u000E-\u001F]/.test(text)) {
+    // Not UTF-8: an older system's Windows-1252 export is still records, when its columns show.
+    const legacy = decoded(bytes.subarray(0, 64 * 1024), 'windows-1252');
+    if (legacy !== undefined && fixedWidthSpans(legacy.split(/\r?\n/).slice(0, 500)) !== undefined) {
+      return { kind: 'fixed_width', contentType: 'text/plain', encoding: 'windows-1252' };
+    }
+    return { kind: 'other', contentType: 'application/octet-stream' };
+  }
   const header = text.split(/\r?\n/, 1)[0] ?? '';
   const tabs = header.split('\t').length - 1;
   const commas = header.split(',').length - 1;
   if (tabs > 0 && tabs >= commas) return { kind: 'tabular', contentType: 'text/tab-separated-values' };
+  // Columns blank on every line, splitting fields that nearly every line reaches: fixed-width records.
+  if (fixedWidthSpans(text.split(/\r?\n/).slice(0, 500)) !== undefined) return { kind: 'fixed_width', contentType: 'text/plain', encoding: 'utf-8' };
   if (commas > 0 && /\.(csv|txt)$/i.test(filename)) return { kind: 'tabular', contentType: 'text/csv' };
   if (commas > 0 && text.split(/\r?\n/).slice(0, 5).every((l) => l.length === 0 || l.split(',').length === commas + 1)) {
     return { kind: 'tabular', contentType: 'text/csv' };
@@ -43,6 +56,15 @@ const INTEGER = /^-?\d{1,19}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 
+/** A date written without separators (20261125), as older systems' exports write them: a real calendar date only. */
+function compactDate(t: string): string | undefined {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(t);
+  if (m === null) return undefined;
+  const iso = `${m[1]}-${m[2]}-${m[3]}`;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : undefined;
+}
+
 /** A cell as its field's type; an empty cell is null; undefined when it is not of the type. */
 export function cellValue(text: string, type: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp' | 'json'): unknown {
   const t = text.trim();
@@ -52,7 +74,7 @@ export function cellValue(text: string, type: 'string' | 'integer' | 'decimal' |
     case 'integer': return INTEGER.test(t) ? t : undefined;
     case 'decimal': return DECIMAL.test(t.replaceAll(',', '')) ? t.replaceAll(',', '') : undefined;
     case 'boolean': return /^(true|yes|y|1)$/i.test(t) ? true : /^(false|no|n|0)$/i.test(t) ? false : undefined;
-    case 'date': return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : undefined;
+    case 'date': return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : compactDate(t);
     // ISO 8601 only: Date.parse alone reads "A-1" as a date.
     case 'timestamp': return !TIMESTAMP.test(t) || Number.isNaN(Date.parse(t)) ? undefined : new Date(t).toISOString();
     case 'json':
@@ -92,7 +114,8 @@ export function inferType(values: readonly string[], typed: (text: string, type:
   return 'string';
 }
 
-const IDENTIFYING = /(^id$|_id$|^ref$|_ref$|reference|_no$|^no$|number$|^code$|_code$|^key$)/;
+/** A field name that reads like a key (an id, a reference, a number, a code). */
+export const IDENTIFYING = /(^id$|_id$|^ref$|_ref$|reference|_no$|^no$|number$|^code$|_code$|^key$)/;
 
 /**
  * A draft object for a tabular file: a field per column (named from its header, typed by its

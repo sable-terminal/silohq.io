@@ -250,7 +250,7 @@ function Definitions({ silo }: { silo: Silo }) {
         {carveout.error !== undefined ? <ErrorMessage error={carveout.error} /> : null}
       </Section>
       <Dialog open={dialog === 'draft'} onClose={() => setDialog(undefined)} title="Draft a definition from a file" size="md" busy={draft.pending}
-        description="A table is read from its header and value types without a model; a document is read by the model, once the carve-out is acknowledged. Nothing is published until you do.">
+        description="A table (CSV, TSV, Excel or fixed-width) is read from its header, positions and value types without a model; a document is read by the model, once the carve-out is acknowledged. Nothing is published until you do.">
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await draft.run({ params: { siloId: silo.id }, body: { fileId } });
@@ -319,7 +319,7 @@ function PublishDialog({ draft, pending, error, onClose, onPublish }: {
           </Panel>
         ) : null}
         <TextArea label="Definition" className={styles.mono} rows={18} value={text} readOnly={locked} onChange={(e) => setText(e.target.value)} error={problem}
-          hint={locked ? 'Published exactly as the catalogue holds it.' : 'Each field is read from a column, near a label, or (in prose) by an instruction. It is validated when published, and refused rather than repaired.'} />
+          hint={locked ? 'Published exactly as the catalogue holds it.' : 'Each field is read from a column, at a position (a fixed-width file: start and width, from 1), near a label, or (in prose) by an instruction. It is validated when published, and refused rather than repaired.'} />
         {error !== undefined ? <ErrorMessage error={error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>

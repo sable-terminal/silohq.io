@@ -27,6 +27,7 @@ import { measureStore } from '../bigquery-metering/metering.service.ts';
 import type { Context } from '../siloes-capture/deps.service.ts';
 import { recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { extractionBinding, storeFile, type ImportDeps } from './import.service.ts';
+import { decoded, linesOf, positionedValue, recordsOf, textAt } from './fixedWidth.service.ts';
 import { cellValue, parseDelimited, sniff } from './tabular.service.ts';
 import { fromSerial, parseWorkbook } from './workbook.service.ts';
 
@@ -35,31 +36,64 @@ type Row = { rowRef: string; values: Record<string, unknown>; extraction: Record
 
 const fail = (code: string, message: string, details: Record<string, string | number> = {}) => new AppError('validation', message, { code, details });
 
-/** Rows of a tabular file for each definition object whose columns it holds. */
+/**
+ * Rows of a tabular file for each definition object it holds: an object read by position takes
+ * the file's fixed-width records (fixedWidth.service.ts); one read by column, a delimited file's or
+ * workbook's rows when every one of its columns is in the header.
+ */
 function tabularRows(bytes: Buffer, contentType: string, doc: DefinitionDocument, filename: string): { object: string; fields: Field[]; rows: Row[] }[] {
-  // An Excel workbook's first sheet reads like a CSV; its numbers in date fields are serial dates.
-  const workbook = sniff(bytes, filename).kind === 'workbook' ? parseWorkbook(bytes) : undefined;
-  const { header, rows } = workbook ?? parseDelimited(bytes, contentType === 'text/tab-separated-values' ? '\t' : ',');
-  const typed = (text: string, type: Field['type']) => (workbook !== undefined && (type === 'date' || type === 'timestamp')
-    ? fromSerial(text, workbook.dateSystem, type) ?? cellValue(text, type) : cellValue(text, type));
   const out: { object: string; fields: Field[]; rows: Row[] }[] = [];
-  for (const o of doc.objects) {
-    const fields = o.fields.filter((f) => f.extraction.kind === 'column');
-    if (fields.length === 0 || fields.some((f) => !header.includes((f.extraction as { column: string }).column))) continue;
-    out.push({
-      object: o.name, fields,
-      rows: rows.map((r, index) => {
-        const values: Record<string, unknown> = {};
-        for (const f of fields) {
-          const value = typed(r[(f.extraction as { column: string }).column] ?? '', f.type);
-          // Named by row and field, never by value.
-          if (value === undefined) throw fail('import.cell_type', `row ${index + 1}: ${f.name} is not a ${f.type}`, { row: index + 1, field: f.name });
-          values[f.name] = value;
-        }
-        const identifier = o.identifier === undefined ? undefined : values[o.identifier];
-        return { rowRef: identifier === undefined || identifier === null ? `r${index + 1}` : String(identifier), values, extraction: {} };
-      }),
-    });
+  const identified = (o: DefinitionDocument['objects'][number], values: Record<string, unknown>, index: number) => {
+    const identifier = o.identifier === undefined ? undefined : values[o.identifier];
+    return identifier === undefined || identifier === null ? `r${index + 1}` : String(identifier);
+  };
+  const positioned = doc.objects.filter((o) => o.fields.some((f) => f.extraction.kind === 'position'));
+  if (positioned.length > 0) {
+    for (const o of positioned) {
+      const encoding = o.fixedWidth?.encoding ?? 'utf-8';
+      const text = decoded(bytes, encoding);
+      if (text === undefined) throw fail('import.encoding', `the file is not ${encoding} text: name its encoding in ${o.name}'s layout`, { encoding });
+      const lines = linesOf(text);
+      out.push({
+        object: o.name, fields: o.fields,
+        rows: recordsOf(lines, o.fixedWidth).map((line, index) => {
+          const values: Record<string, unknown> = {};
+          for (const f of o.fields) {
+            const value = positionedValue(textAt(line, f.extraction as Extract<Field['extraction'], { kind: 'position' }>), f);
+            // Named by record and field, never by value.
+            if (value === undefined) throw fail('import.cell_type', `record ${index + 1} of ${o.name}: ${f.name} is not a ${f.type}`, { row: index + 1, field: f.name });
+            values[f.name] = value;
+          }
+          return { rowRef: identified(o, values, index), values, extraction: {} };
+        }),
+      });
+    }
+  }
+  const columned = doc.objects.filter((o) => !positioned.includes(o));
+  const sniffed = sniff(bytes, filename);
+  if (columned.length > 0 && sniffed.kind !== 'fixed_width' && contentType !== 'text/plain') {
+    // An Excel workbook's first sheet reads like a CSV; its numbers in date fields are serial dates.
+    const workbook = sniffed.kind === 'workbook' ? parseWorkbook(bytes) : undefined;
+    const { header, rows } = workbook ?? parseDelimited(bytes, contentType === 'text/tab-separated-values' ? '\t' : ',');
+    const typed = (text: string, type: Field['type']) => (workbook !== undefined && (type === 'date' || type === 'timestamp')
+      ? fromSerial(text, workbook.dateSystem, type) ?? cellValue(text, type) : cellValue(text, type));
+    for (const o of columned) {
+      const fields = o.fields.filter((f) => f.extraction.kind === 'column');
+      if (fields.length === 0 || fields.some((f) => !header.includes((f.extraction as { column: string }).column))) continue;
+      out.push({
+        object: o.name, fields,
+        rows: rows.map((r, index) => {
+          const values: Record<string, unknown> = {};
+          for (const f of fields) {
+            const value = typed(r[(f.extraction as { column: string }).column] ?? '', f.type);
+            // Named by row and field, never by value.
+            if (value === undefined) throw fail('import.cell_type', `row ${index + 1}: ${f.name} is not a ${f.type}`, { row: index + 1, field: f.name });
+            values[f.name] = value;
+          }
+          return { rowRef: identified(o, values, index), values, extraction: {} };
+        }),
+      });
+    }
   }
   if (out.length === 0) throw fail('import.columns_missing', 'no definition object\'s columns are all in the file\'s header');
   return out;
@@ -98,7 +132,8 @@ function instructionsOf(doc: DefinitionDocument): string {
     lines.push(`Object "${o.name}":`);
     for (const f of o.fields) {
       const how = f.extraction.kind === 'label' ? `the field labelled "${f.extraction.label}"`
-        : f.extraction.kind === 'prose' ? f.extraction.instruction : `the column "${f.extraction.column}"`;
+        : f.extraction.kind === 'prose' ? f.extraction.instruction
+          : f.extraction.kind === 'column' ? `the column "${f.extraction.column}"` : `the characters from position ${f.extraction.start}, ${f.extraction.width} long`;
       lines.push(`- ${f.name} (${f.type}): ${how}`);
     }
   }
@@ -151,7 +186,7 @@ async function loadObjects(deps: ImportDeps, ctx: Context, file: SiloFile, defin
       await deps.services.call(loadImportRows, {
         body: {
           siloId: file.siloId, fileId: file.id, definitionVersion, receivedAt: file.receivedAt, object: o.object,
-          fields: o.fields.map((f) => ({ name: f.name, type: f.type, extracted: f.extraction.kind !== 'column' })),
+          fields: o.fields.map((f) => ({ name: f.name, type: f.type, extracted: f.extraction.kind === 'label' || f.extraction.kind === 'prose' })),
           rows: batch as never, markingIds: markings,
         },
       }, { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: key });

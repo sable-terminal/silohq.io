@@ -32,7 +32,26 @@ export const fieldExtraction = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('label'), label: z.string().min(1).max(200) }),
   /** Read from prose by a model: inferred. */
   z.strictObject({ kind: z.literal('prose'), instruction: z.string().min(1).max(2_000) }),
+  /**
+   * A field of a fixed-width file: the characters at a position of each record line, counted
+   * from 1, padding trimmed: certain. impliedDecimals reads a decimal written without its point
+   * (a mainframe's 0001234 with 2 is 12.34).
+   */
+  z.strictObject({
+    kind: z.literal('position'), start: z.int().min(1).max(10_000), width: z.int().min(1).max(10_000),
+    impliedDecimals: z.int().min(1).max(18).optional(),
+  }),
 ]);
+
+/** How a fixed-width file's records are found: lines to skip above and below them, and a record type where one file holds several. */
+export const fixedWidthLayout = z.strictObject({
+  /** The file's text encoding: UTF-8, or Windows-1252 (Latin-1's superset), as older systems export. */
+  encoding: z.enum(['utf-8', 'windows-1252']).default('utf-8'),
+  skipLines: z.int().min(0).max(1_000).default(0),
+  skipTrailingLines: z.int().min(0).max(1_000).default(0),
+  /** The format's record type: lines whose characters at this position are this code are this object's records. */
+  recordType: z.strictObject({ start: z.int().min(1).max(10_000), width: z.int().min(1).max(40), code: z.string().min(1).max(40) }).optional(),
+});
 
 /** A structuring definition: structure only, never a value or a secret (68.3). */
 export const definitionDocument = z.strictObject({
@@ -40,6 +59,8 @@ export const definitionDocument = z.strictObject({
     name: z.string().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,62}$/),
     /** The field whose value identifies a row; the row's position when absent. */
     identifier: importFieldName.optional(),
+    /** A fixed-width file's records (its fields are read by position). */
+    fixedWidth: fixedWidthLayout.optional(),
     fields: z.array(z.strictObject({
       name: importFieldName,
       type: z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'json']),
@@ -57,6 +78,22 @@ export const definitionDocument = z.strictObject({
     if (o.identifier !== undefined && !fields.has(o.identifier)) {
       ctx.addIssue({ code: 'custom', path: ['objects', i, 'identifier'], message: 'the identifier is one of the object\'s fields' });
     }
+    // A fixed-width object is read by position, every field of it; a table by column.
+    const positioned = o.fields.filter((f) => f.extraction.kind === 'position').length;
+    if (positioned > 0 && positioned < o.fields.length) {
+      ctx.addIssue({ code: 'custom', path: ['objects', i, 'fields'], message: 'an object\'s fields are read one way: every one by position (a fixed-width file), or none' });
+    }
+    if (o.fixedWidth !== undefined && positioned === 0) {
+      ctx.addIssue({ code: 'custom', path: ['objects', i, 'fixedWidth'], message: 'a fixed-width layout is for fields read by position' });
+    }
+    if (o.fixedWidth?.recordType !== undefined && o.fixedWidth.recordType.code.length > o.fixedWidth.recordType.width) {
+      ctx.addIssue({ code: 'custom', path: ['objects', i, 'fixedWidth', 'recordType', 'code'], message: 'the record type\'s code is no longer than its width' });
+    }
+    o.fields.forEach((f, j) => {
+      if (f.extraction.kind === 'position' && f.extraction.impliedDecimals !== undefined && f.type !== 'decimal') {
+        ctx.addIssue({ code: 'custom', path: ['objects', i, 'fields', j, 'extraction', 'impliedDecimals'], message: 'implied decimals are for a decimal field' });
+      }
+    });
   });
 });
 export type DefinitionDocument = z.infer<typeof definitionDocument>;

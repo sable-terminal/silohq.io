@@ -646,6 +646,48 @@ describe('Import (spec 68)', () => {
     assert.equal(published.route, 'ai');
   });
 
+  test('a fixed-width file (68.2): recognised, drafted from its header line without a model, read by position, its packed decimals and compact dates as values', async () => {
+    const asked = rc.modelRequests.length;
+    const parts = [
+      'PART_NO   DESCRIPTION          QTY   UNIT_COST  RECEIVED',
+      'P-1001    Hydraulic pump       0004  000125050  20261103',
+      'P-1002    Track link           0120  000004575  20261105',
+      'P-1003    Gearbox seal         0016  000001299  20261107',
+      'P-1004    Road wheel           0008  000039900  20261110',
+      'P-1005    Fuel filter          0060  000000850  20261112',
+    ].join('\r\n') + '\r\n';
+    // Kept unread where no definition reads it yet, then drafted from.
+    const unread = (await gateway.call(createSource, { params: { siloId: silo.id }, body: { kind: 'upload' } }, rc.cell.as(rc.root))).id;
+    const first = await upload('PARTS.DAT', parts, unread);
+    assert.deepEqual([first.contentType, first.contentClass], ['text/plain', 'tabular']);
+    const drafted = await gateway.call(draftDefinition, { params: { siloId: silo.id }, body: { fileId: first.id } }, rc.cell.as(rc.root));
+    const object = drafted.document.objects[0]!;
+    assert.deepEqual(object.fields.map((f) => [f.name, f.type, f.extraction.kind]), [
+      ['part_no', 'string', 'position'], ['description', 'string', 'position'], ['qty', 'integer', 'position'], ['unit_cost', 'integer', 'position'], ['received', 'date', 'position'],
+    ]);
+    assert.deepEqual([drafted.probe.rows, drafted.probe.identifierUnique, object.identifier], [5, true, 'part_no']);
+    assert.ok(!JSON.stringify(drafted).includes('Hydraulic'), 'structure and counts, never a value');
+    // The person corrects the cost: pence written without the point.
+    const cost = object.fields.find((f) => f.name === 'unit_cost')!;
+    cost.type = 'decimal';
+    (cost.extraction as { impliedDecimals?: number }).impliedDecimals = 2;
+    const published = await gateway.call(publishDefinition, { params: { siloId: silo.id }, body: { route: 'ai', document: { objects: [{ ...object, name: 'Parts' }] } } }, rc.cell.as(rc.root));
+    assert.equal(published.requiresModel, false, 'read by position: no model');
+    const source = (await gateway.call(createSource, { params: { siloId: silo.id }, body: { kind: 'upload', definitionId: published.id } }, rc.cell.as(rc.root))).id;
+    const file = await upload('PARTS.DAT', parts, source);
+    assert.equal((await processed(file.id)).status, 'processed', JSON.stringify(await events('file_failed')));
+    const rows = bq.table(importTableOf('Parts'))!.appended;
+    assert.deepEqual(rows.map((r) => [r['_row_ref'], r['description'], r['qty'], r['unit_cost'], r['received']]), [
+      ['P-1001', 'Hydraulic pump', '4', '1250.50', '2026-11-03'],
+      ['P-1002', 'Track link', '120', '45.75', '2026-11-05'],
+      ['P-1003', 'Gearbox seal', '16', '12.99', '2026-11-07'],
+      ['P-1004', 'Road wheel', '8', '399.00', '2026-11-10'],
+      ['P-1005', 'Fuel filter', '60', '8.50', '2026-11-12'],
+    ]);
+    assert.ok(!bq.table(importTableOf('Parts'))!.columns.some((c) => c.name.endsWith('__method')), 'no method columns: read by position, every value certain');
+    assert.equal(rc.modelRequests.length, asked, 'fixed-width import never invokes a model');
+  });
+
   test('a large file goes straight to storage on a signed, short-lived resumable URL, then is received like any upload', async () => {
     await assert.rejects(gateway.call(beginUpload, { params: { siloId: silo.id, sourceId: uploads }, body: { sizeBytes: 64 * 1024 * 1024 } }, rc.cell.as(rc.root)),
       { code: 'import.file_too_large' });

@@ -40,6 +40,7 @@ import { loadSilo, loadSiloView, open, person, requireSiloes, type Context } fro
 import { nameTaken } from '../siloes-capture/siloes.service.ts';
 import { demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { siloManifestOf, siloObjectNameOf } from './source.service.ts';
+import { decoded, draftFixedWidth, linesOf, positionedValue, recordsOf, textAt, type Encoding } from './fixedWidth.service.ts';
 import { cellValue, draftTabular, parseDelimited, sniff } from './tabular.service.ts';
 import { fromSerial, parseWorkbook } from './workbook.service.ts';
 
@@ -65,7 +66,7 @@ export const CARVEOUT_DISCLOSURE = 'The text of documents you import into this S
 /** imp_<org12>_<silo12> (design: naming rules). */
 export const importDatasetOf = (organisationId: string, siloId: string): string => `imp_${idTail(organisationId, 12)}_${idTail(siloId, 12)}`;
 
-export const requiresModel = (doc: DefinitionDocument): boolean => doc.objects.some((o) => o.fields.some((f) => f.extraction.kind !== 'column'));
+export const requiresModel = (doc: DefinitionDocument): boolean => doc.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'label' || f.extraction.kind === 'prose'));
 
 export function fileView(f: SiloFile): FileView {
   return {
@@ -267,8 +268,10 @@ export async function storeFile(deps: ImportDeps, ctx: Context, source: SiloSour
     : await inTransaction(pool, ctx.request, (db) => siloDefinitionRepo.findById(db, source.definitionId!), { readOnly: true });
   const sniffed = sniff(input.bytes, input.filename);
   const doc = definition?.document as DefinitionDocument | undefined;
+  // A text file read by a fixed-width definition is tabular whatever it looks like (a short file may not show its columns).
+  const byPosition = sniffed.contentType === 'text/plain' && doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'position')) === true;
   const contentClass: SiloFile['contentClass'] = input.contentClass
-    ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' ? 'tabular'
+    ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' || sniffed.kind === 'fixed_width' || byPosition ? 'tabular'
       : doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'prose')) === true ? 'prose' : 'structured');
   const fileId = input.fileId ?? uuidv7();
   const key = objectKey.organisation(source.organisationId, 'silo', source.siloId, 'files', fileId);
@@ -314,6 +317,29 @@ export function objectNameOf(filename: string): string {
 }
 
 /** 68.3: a definition drafted from the Silo's own tabular file, probed against every row of it; nothing is saved. */
+/** A draft for a fixed-width file, probed against every record as processing will read it (68.3): no model. */
+function draftFixedWidthFile(bytes: Buffer, filename: string, encoding: Encoding) {
+  const text = decoded(bytes, encoding) ?? '';
+  const object = draftFixedWidth(objectNameOf(filename), text, encoding);
+  const parsed = object === undefined ? undefined : definitionDocument.safeParse({ objects: [object] });
+  if (parsed === undefined || !parsed.success) {
+    throw new AppError('validation', 'the file\'s structure does not make a definition: name its fields and positions in the builder', { code: 'import.draft_invalid' });
+  }
+  const o = parsed.data.objects[0]!;
+  const records = recordsOf(linesOf(text), o.fixedWidth);
+  const texts = (f: typeof o.fields[number]) => records.map((l) => textAt(l, f.extraction as Extract<typeof f.extraction, { kind: 'position' }>));
+  const fields = o.fields.map((f) => {
+    const present = texts(f).filter((t) => t.trim().length > 0);
+    return { field: f.name, present: present.length, unreadable: present.filter((t) => positionedValue(t, f) === undefined).length };
+  });
+  const id = o.fields.find((f) => f.name === o.identifier);
+  const identifierUnique = id === undefined ? null : (() => {
+    const values = texts(id).map((t) => t.trim());
+    return values.every((v) => v.length > 0) && new Set(values).size === values.length;
+  })();
+  return { document: parsed.data, probe: { rows: records.length, fields, identifierUnique } };
+}
+
 export async function draftDefinition(deps: ImportDeps, ctx: Context, siloId: string, fileId: string) {
   await requireSiloes(deps, ctx);
   person(ctx);
@@ -329,6 +355,9 @@ export async function draftDefinition(deps: ImportDeps, ctx: Context, siloId: st
   }
   await clearedForSilo(deps, ctx, siloId);
   const bytes = await deps.store.get('siloes', file.objectStoreKey as ObjectKey);
+  // Fixed-width records: drafted from the columns blank on every line, and a header line where one names them.
+  const sniffed = sniff(bytes, file.filename);
+  if (sniffed.kind === 'fixed_width') return draftFixedWidthFile(bytes, file.filename, sniffed.encoding);
   const workbook = sniff(bytes, file.filename).kind === 'workbook' ? parseWorkbook(bytes) : undefined;
   const { header, rows } = workbook ?? parseDelimited(bytes, file.contentType === 'text/tab-separated-values' ? '\t' : ',');
   const typed = (text: string, type: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp') => (workbook !== undefined && (type === 'date' || type === 'timestamp')
