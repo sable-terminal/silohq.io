@@ -57,6 +57,23 @@ The binary is about 11 MB and has no runtime dependencies. Release builds are re
 3. Enrol once: `silo-agent enrol -config agent.json -token silo_enr_...`. The agent makes its P-256 key, which never leaves the host, and sends a signing request. It keeps the 30-day certificate the cell issues. It also makes an X25519 key for logins sealed to it (`stateDir/sealing.key`), and sends its public half.
 4. Run under a service manager: `silo-agent run -config agent.json`. The installed binary is a launcher: it runs the agent as a child process, the update it last took if that is later than itself and intact, and restarts it onto the next. If the launcher goes, the child stops too. Asked to stop, the launcher closes the child's input, which the child takes as the request to finish its work and stop; a child still running after 10 seconds is interrupted (not on Windows) and after 30 killed.
 
+## FIPS 140-3
+
+Set `"fips": "on"` or `"fips": "only"` in the configuration to run the agent in Go's FIPS 140-3 mode (the Go Cryptographic Module). The launcher starts the agent in it, `enrol` runs itself again in it, and an agent configured for it refuses to start without it. `on` uses the module's self-tested, approved implementations; `only` also refuses anything not approved. The agent's start-up log line says which it is running in (`fips140`, `fips140_enforced`).
+
+What the agent uses is approved:
+- its identity and sealing keys are P-256; logins the cell seals to it use HPKE with DHKEM(P-256, HKDF-SHA256) and AES-256-GCM;
+- its spool seals records with AES-256-GCM under nonces the module generates;
+- SSH (SFTP) offers NIST-curve key exchange, AES-CTR and HMAC-SHA2 only;
+- TLS to the cell negotiates approved suites.
+
+In `only` mode, three things are unavailable because they are not approved:
+- OPC UA's signed security policies: the OPC UA standard identifies certificates by SHA-1;
+- database logins by MD5 (PostgreSQL `md5`) or SHA-1 (MySQL `mysql_native_password`): use SCRAM-SHA-256 and `caching_sha2_password`;
+- what an agent enrolled before this release made: its X25519 sealing key (it makes a P-256 one at its next certificate renewal) and spool segments written then (let them drain first).
+
+Whether the Go Cryptographic Module in the Go release a build uses holds a current CMVP certificate is to be checked before a deployment says "FIPS 140-3 validated".
+
 ## On Windows
 
 The same binary, built with `GOOS=windows GOARCH=amd64`, runs as a Windows service. In an elevated PowerShell:

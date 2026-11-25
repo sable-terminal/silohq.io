@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
-import { hpkeOpen, hpkeSeal, x25519PublicKey } from '../../src/utils/hpke.util.ts';
+import { hpkeOpen, hpkeSeal, p256PublicKey, sealingPublicKey, x25519PublicKey } from '../../src/utils/hpke.util.ts';
 
 const hasGo = (() => {
   try {
@@ -23,6 +23,31 @@ const hasGo = (() => {
 
 const pair = () => generateKeyPairSync('x25519');
 const raw = (key: ReturnType<typeof pair>['publicKey']): Buffer => Buffer.from(key.export({ format: 'jwk' }).x!, 'base64url');
+
+const p256 = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+/** A P-256 public key as an agent sends it: the uncompressed point. */
+const point = (key: ReturnType<typeof p256>['publicKey']): Buffer => {
+  const jwk = key.export({ format: 'jwk' });
+  return Buffer.concat([Buffer.from([0x04]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]);
+};
+
+describe('HPKE with DHKEM(P-256, HKDF-SHA256), the agent\'s key since D289', () => {
+  test('sealed to a P-256 key opens with it only; its encapsulated key is 65 bytes; an agent\'s key read by its length', () => {
+    const { publicKey, privateKey } = p256();
+    const info = Buffer.from('silo.test.v1');
+    const sealed = hpkeSeal(publicKey, info, Buffer.from('a database password'));
+    assert.equal(sealed.length, 65 + 'a database password'.length + 16);
+    assert.equal(hpkeOpen(privateKey, info, sealed).toString(), 'a database password');
+    assert.throws(() => hpkeOpen(p256().privateKey, info, sealed));
+    assert.throws(() => hpkeOpen(privateKey, Buffer.from('silo.test.v2'), sealed));
+    assert.ok(p256PublicKey(point(publicKey)).equals(publicKey));
+    assert.ok(sealingPublicKey(point(publicKey)).equals(publicKey));
+    const x = pair().publicKey;
+    assert.ok(sealingPublicKey(raw(x)).equals(x), 'a 32-byte key from before is X25519');
+    assert.throws(() => p256PublicKey(Buffer.alloc(65)), 'a point starts 0x04');
+    assert.throws(() => hpkeSeal(generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).publicKey, info, Buffer.from('x')), 'another curve is refused');
+  });
+});
 
 describe('HPKE, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM', () => {
   test('sealed to a key opens with it, under the same info only', () => {
@@ -67,6 +92,9 @@ func must(b []byte, err error) []byte {
 
 func main() {
 	kem := hpke.DHKEM(ecdh.X25519())
+	if os.Getenv("CURVE") == "p256" {
+		kem = hpke.DHKEM(ecdh.P256())
+	}
 	key, _ := hex.DecodeString(os.Args[2])
 	info, _ := hex.DecodeString(os.Args[3])
 	data, _ := hex.DecodeString(os.Args[4])
@@ -88,6 +116,7 @@ func main() {
 `);
     const binary = path.join(dir, 'hpketest');
     const go = (...args: string[]): string => execFileSync(binary, args, { encoding: 'utf8' });
+    const goP256 = (...args: string[]): string => execFileSync(binary, args, { encoding: 'utf8', env: { ...process.env, CURVE: 'p256' } });
 
     test('Go opens what this seals, and this opens what Go seals', () => {
       execFileSync('go', ['build', '-o', binary, '.'], { cwd: dir, stdio: 'pipe' });
@@ -101,6 +130,17 @@ func main() {
       assert.throws(() => go('open', secret.toString('hex'), Buffer.from('other').toString('hex'), ours.toString('hex')), 'Go refuses other info');
 
       const theirs = Buffer.from(go('seal', raw(publicKey).toString('hex'), info.toString('hex'), plaintext.toString('hex')), 'hex');
+      assert.equal(hpkeOpen(privateKey, info, theirs).toString(), plaintext.toString());
+    });
+
+    test('with P-256 too: Go opens what this seals, and this opens what Go seals', () => {
+      const { publicKey, privateKey } = p256();
+      const scalar = Buffer.from(privateKey.export({ format: 'jwk' }).d!, 'base64url');
+      const info = Buffer.from('silo.agent_credential.v1\u0000{"agentId":"a"}');
+      const plaintext = Buffer.from('{"password":"s3cret"}');
+      const ours = hpkeSeal(publicKey, info, plaintext);
+      assert.equal(goP256('open', scalar.toString('hex'), info.toString('hex'), ours.toString('hex')), plaintext.toString('hex'));
+      const theirs = Buffer.from(goP256('seal', point(publicKey).toString('hex'), info.toString('hex'), plaintext.toString('hex')), 'hex');
       assert.equal(hpkeOpen(privateKey, info, theirs).toString(), plaintext.toString());
     });
   });

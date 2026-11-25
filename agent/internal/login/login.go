@@ -2,8 +2,9 @@
 // 10.7: "Cell-held by default: credential unwraps for one call and passes the secret through the
 // tunnel; the agent zeroes it after the call").
 //
-// The cell's credential service seals each login to this agent's own X25519 key with HPKE (RFC
-// 9180: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM; Go's crypto/hpke), for one piece of
+// The cell's credential service seals each login to this agent's own key with HPKE (RFC 9180:
+// DHKEM(P-256, HKDF-SHA256), FIPS 140-3 approved, or for an agent enrolled before, DHKEM(X25519,
+// HKDF-SHA256); HKDF-SHA256, AES-256-GCM; Go's crypto/hpke), for one piece of
 // work. The HPKE info binds it to this organisation, this agent, the connection and the work's
 // id, so a login sealed for one piece of work opens for no other, and none opens after its
 // expiry. The agent's private key never leaves its state directory; a new one is made at each
@@ -78,7 +79,8 @@ type Opener struct {
 	agentID, orgID string
 }
 
-// NewOpener opens with these raw X25519 private keys, the current first.
+// NewOpener opens with these kept private keys, the current first: P-256 (its KEM id 0x10, then
+// its scalar) or, kept from before, X25519 (32 bytes).
 func NewOpener(agentID, organisationID string, keys ...[]byte) (*Opener, error) {
 	o := &Opener{agentID: agentID, orgID: organisationID}
 	return o, o.Use(keys...)
@@ -86,13 +88,16 @@ func NewOpener(agentID, organisationID string, keys ...[]byte) (*Opener, error) 
 
 // Use replaces the keys: after a renewal, the new one and the one before.
 func (o *Opener) Use(keys ...[]byte) error {
-	kem := hpke.DHKEM(ecdh.X25519())
 	parsed := make([]hpke.PrivateKey, 0, len(keys))
 	for _, raw := range keys {
 		if len(raw) == 0 {
 			continue
 		}
-		key, err := kem.NewPrivateKey(raw)
+		kem, scalar := hpke.DHKEM(ecdh.X25519()), raw
+		if len(raw) == 33 && raw[0] == 0x10 {
+			kem, scalar = hpke.DHKEM(ecdh.P256()), raw[1:]
+		}
+		key, err := kem.NewPrivateKey(scalar)
 		if err != nil {
 			return errors.New("a sealing key does not parse")
 		}

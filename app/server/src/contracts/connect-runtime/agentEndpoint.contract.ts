@@ -10,7 +10,11 @@ import { z } from 'zod';
 import { AGENT_PLATFORMS, semver } from '../fleet-control/release.contract.ts';
 
 /** The X25519 public key (32 bytes, base64) the agent made for logins sealed to it (spec 10.7), new at each renewal. */
-const sealingKey = z.base64().refine((text) => Buffer.from(text, 'base64').length === 32, 'an X25519 public key, 32 bytes');
+/** The public half of the agent's sealing key: P-256, uncompressed (65 bytes); X25519 (32) from an agent made before. */
+const sealingKey = z.base64().refine((text) => {
+  const raw = Buffer.from(text, 'base64');
+  return raw.length === 32 || (raw.length === 65 && raw[0] === 0x04);
+}, 'a P-256 public key (65 bytes, uncompressed) or an X25519 one (32 bytes)');
 
 export const AGENT_ENROL_PATH = '/v1/enrol';
 

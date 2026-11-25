@@ -58,9 +58,10 @@ export interface Agent {
   tunnelConnectedAt: string | null;
   discoveryDisabledLocally: boolean;
   /**
-   * The X25519 public key the agent made, for the logins of cell-custody connections sealed to it
-   * per call (HPKE, spec 10.7). Replaced at each certificate renewal; the private key never leaves
-   * the host. Null: it takes none.
+   * The public key the agent made, for the logins of cell-custody connections sealed to it per call
+   * (HPKE, spec 10.7): P-256, uncompressed (65 bytes), or X25519 (32) from an agent made before
+   * D289. Replaced at each certificate renewal; the private key never leaves the host. Null: it
+   * takes none.
    */
   sealingKey: Buffer | null;
   enrolledBy: string;

@@ -36,7 +36,7 @@ const columns = {
   cdcReaders: column.int4({ gte: 0 }),
   tunnelConnectedAt: column.timestamptz().nullable(),
   discoveryDisabledLocally: column.bool(),
-  sealingKey: column.bytes({ minBytes: 32, maxBytes: 32 }).nullable(),
+  sealingKey: column.bytes({ minBytes: 32, maxBytes: 65 }).nullable(),
   enrolledBy: column.uuid(),
   enrolledAt: column.timestamptz(),
   revokedAt: column.timestamptz().nullable(),
@@ -123,3 +123,6 @@ export const agentChangesSchema = z.strictObject({
   revokedAt: columns.revokedAt.exactOptional(),
   revokedBy: columns.revokedBy.exactOptional(),
 }) satisfies z.ZodType<AgentChanges>;
+
+// Checked by the database only (no Zod translation):
+// - sealing_key: CHECK (((sealing_key IS NULL) OR (octet_length(sealing_key) = 32) OR ((octet_length(sealing_key) = 65) AND (get_byte(sealing_key, 0) = 4))))

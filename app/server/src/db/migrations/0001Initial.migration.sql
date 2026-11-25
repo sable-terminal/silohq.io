@@ -5041,7 +5041,9 @@ create table connect.agents (
   cdc_readers                integer not null default 0 check (cdc_readers >= 0),
   tunnel_connected_at        timestamptz,
   discovery_disabled_locally boolean not null default false,
-  sealing_key                bytea check (sealing_key is null or octet_length(sealing_key) = 32),
+  sealing_key                bytea check (sealing_key is null or (octet_length(sealing_key) >= 32 and octet_length(sealing_key) <= 65))
+                                   check (sealing_key is null or octet_length(sealing_key) = 32
+                                          or (octet_length(sealing_key) = 65 and get_byte(sealing_key, 0) = 4)),
   enrolled_by                uuid not null,
   enrolled_at                timestamptz not null default now(),
   revoked_at                 timestamptz,
@@ -5068,8 +5070,9 @@ comment on column connect.agents.certificate_fingerprint is
 comment on column connect.agents.version is
   'Agent release (semver), as the agent reports it. The optimistic lock is row_version.';
 comment on column connect.agents.sealing_key is
-  'The X25519 public key the agent made, for the logins of cell-custody connections sealed to it per call (HPKE, '
-  'spec 10.7). Replaced at each certificate renewal; the private key never leaves the host. Null: it takes none.';
+  'The public key the agent made, for the logins of cell-custody connections sealed to it per call (HPKE, spec '
+  '10.7): P-256, uncompressed (65 bytes), or X25519 (32) from an agent made before D289. Replaced at each '
+  'certificate renewal; the private key never leaves the host. Null: it takes none.';
 comment on column connect.agents.version_state is
   'Spec 10.7: outdated once older than the last three minor releases the cell has received; refused 90 days after. '
   'A refused agent is given no work, but may still update.';

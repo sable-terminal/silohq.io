@@ -3,6 +3,9 @@ package spool
 import (
 	"bytes"
 	"context"
+	"crypto/fips140"
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,7 +57,7 @@ func TestRecordsLeaveInOrderSealedAndGoOnceAcknowledged(t *testing.T) {
 	}
 	// On disk, nothing of the values, and the host key readable by the agent alone.
 	_ = s.Sync()
-	segs, _ := filepath.Glob(filepath.Join(dir, slot, "*.seg"))
+	segs, _ := filepath.Glob(filepath.Join(dir, slot, "*.sg2"))
 	for _, path := range segs {
 		raw, _ := os.ReadFile(path)
 		if bytes.Contains(raw, []byte("secret-value")) {
@@ -83,8 +86,8 @@ func TestRecordsLeaveInOrderSealedAndGoOnceAcknowledged(t *testing.T) {
 	}
 	// A new segment after everything went has a fresh salt: a key and nonce never repeat.
 	appendN(t, q, 5, 1, time.Now())
-	segs, _ = filepath.Glob(filepath.Join(dir, slot, "*.seg"))
-	if len(segs) != 1 || strings.HasSuffix(segs[0], "0000000000000001.seg") {
+	segs, _ = filepath.Glob(filepath.Join(dir, slot, "*.sg2"))
+	if len(segs) != 1 || strings.HasSuffix(segs[0], "0000000000000001.sg2") {
 		t.Fatalf("segments after a full acknowledgement: %v", segs)
 	}
 }
@@ -231,7 +234,7 @@ func TestATamperedRecordEndsItsSegmentAndIsAGap(t *testing.T) {
 	q, _ := s.Queue(slot)
 	appendN(t, q, 1, 3, time.Now())
 	_ = s.Sync()
-	segs, _ := filepath.Glob(filepath.Join(dir, slot, "*.seg"))
+	segs, _ := filepath.Glob(filepath.Join(dir, slot, "*.sg2"))
 	raw, _ := os.ReadFile(segs[0])
 	raw[len(raw)-5] ^= 0xff // inside the last record's sealed data
 	_ = os.WriteFile(segs[0], raw, 0o600)
@@ -249,5 +252,50 @@ func TestATamperedRecordEndsItsSegmentAndIsAGap(t *testing.T) {
 	defer cancel()
 	if _, err := c.Next(ctx); err == nil {
 		t.Fatal("the damaged record is gone")
+	}
+}
+
+// A segment written before D289 (.seg: the record's index as the GCM nonce) is still read after
+// the upgrade; what is spooled after it goes into .sg2 segments, the nonce the cipher's own.
+func TestASegmentFromBeforeIsStillRead(t *testing.T) {
+	if fips140.Enforced() {
+		t.Skip("the format from before is not FIPS 140-3 approved; a FIPS host renews its agent first")
+	}
+	dir := t.TempDir()
+	s, _ := Open(dir, 0, 0)
+	q, _ := s.Queue(slot)
+	salt := make([]byte, saltBytes)
+	_, _ = rand.Read(salt)
+	old, err := q.aead(&segment{legacy: true, salt: salt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := append([]byte{}, salt...)
+	for i := 0; i < 2; i++ {
+		rec := Record{Order: uint64(i + 1), Final: true, Position: fmt.Sprintf("0/%X", i+1), CommittedAt: time.Now(), Changes: 2, Frame: frame(i + 1)}
+		h := header(rec, time.Now())
+		sealed := old.aead.Seal(nil, nonce(uint64(i)), rec.Frame, aad(slot, h))
+		lengths := make([]byte, 6)
+		binary.BigEndian.PutUint32(lengths[0:], uint32(len(h)+len(sealed)))
+		binary.BigEndian.PutUint16(lengths[4:], uint16(len(h)))
+		file = append(append(append(file, lengths...), h...), sealed...)
+	}
+	if err := os.WriteFile(filepath.Join(dir, slot, "0000000000000001.seg"), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(dir, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2, _ := again.Queue(slot)
+	appendN(t, q2, 3, 1, time.Now())
+	c := q2.Cursor()
+	for i := 1; i <= 3; i++ {
+		if rec := next(t, c); rec.Order != uint64(i) || !bytes.Equal(rec.Frame, frame(i)) {
+			t.Fatalf("record %d read as %+v", i, rec)
+		}
+	}
+	if fresh, _ := filepath.Glob(filepath.Join(dir, slot, "*.sg2")); len(fresh) != 1 {
+		t.Fatalf("what is spooled now goes into a .sg2 segment: %v", fresh)
 	}
 }

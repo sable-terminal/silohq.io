@@ -154,25 +154,30 @@ func LoadDiscoveryKey(stateDir string) (string, error) {
 	return string(raw), err
 }
 
-// The X25519 key logins are sealed to (spec 10.7): made for enrolment and each renewal, pending
-// until the cell has its public half, then current; the one before is kept for logins sealed
-// before the cell heard of the new one.
+// The key logins are sealed to (spec 10.7): made for enrolment and each renewal, pending until
+// the cell has its public half, then current; the one before is kept for logins sealed before
+// the cell heard of the new one. A P-256 key (FIPS 140-3 approved), kept as its KEM id (0x10)
+// and its 32-byte scalar; an agent enrolled before keeps its X25519 key (32 bytes, no id) until
+// its next renewal makes a P-256 one.
 const (
 	sealingKeyFile         = "sealing.key"
 	previousSealingKeyFile = "sealing.previous.key"
 	pendingSealingKeyFile  = "sealing.pending.key"
 )
 
-// NewSealingKey makes a sealing key, kept pending; its public half, base64, for the cell.
+// SealingKeyP256 marks a kept sealing key as P-256: its first byte, before the scalar.
+const SealingKeyP256 = 0x10
+
+// NewSealingKey makes a P-256 sealing key, kept pending; its public half (uncompressed, 65 bytes), base64, for the cell.
 func NewSealingKey(stateDir string) (string, error) {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return "", err
 	}
 	if err := private.MkdirAll(stateDir); err != nil {
 		return "", err
 	}
-	if err := writePrivate(filepath.Join(stateDir, pendingSealingKeyFile), key.Bytes()); err != nil {
+	if err := writePrivate(filepath.Join(stateDir, pendingSealingKeyFile), append([]byte{SealingKeyP256}, key.Bytes()...)); err != nil {
 		return "", err
 	}
 	return base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()), nil

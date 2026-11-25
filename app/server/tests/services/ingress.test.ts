@@ -263,6 +263,28 @@ describe('Silo behind one front door on 443 (option 1)', { skip: hasGo ? false :
     assert.ok(routed.filter((n) => n === AGENT_HOST).length >= 2, 'enrolment and the tunnel both came through the front door by name');
   });
 
+  test('an agent in FIPS-only mode (Go\'s FIPS 140-3 module, approved algorithms only) enrols, gives a P-256 sealing key and holds its tunnel', async () => {
+    const poolId = (await cell.client('gateway').call(createAgentPool, { body: { name: 'FIPS host', environment: 'production' } }, cell.as(root))).id;
+    const config = path.join(dir, 'fips.json');
+    await writeFile(config, JSON.stringify({
+      endpoint: `127.0.0.1:${frontPort}`, serverName: AGENT_HOST, endpointCaFile: path.join(dir, 'agent-endpoint.pem'), stateDir: path.join(dir, 'fips-state'),
+      name: 'fips-host', connections: {}, fips: 'only', healthListen: '127.0.0.1:0',
+    }));
+    await chmod(config, 0o600);
+    const { token } = await cell.client('gateway').call(issueAgentEnrolmentToken, { params: { poolId } }, cell.as(root));
+    // Enrolment runs itself again in the module, as the configuration asks; the launcher starts the agent in it.
+    await run(binary, ['enrol', '-config', config, '-token', token]);
+    const fipsAgent = spawn(binary, ['run', '-config', config, '-heartbeat', '200ms'], { stdio: 'ignore' });
+    try {
+      const status = await waitFor(async () => (await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+        'select status, octet_length(sealing_key) as key_bytes from connect.agents where pool_id = $1', [poolId]))).rows[0] as { status: string; key_bytes: number } | undefined,
+      (r) => r?.status === 'healthy');
+      assert.deepEqual([status?.status, status?.key_bytes], ['healthy', 65], 'healthy, its sealing key a P-256 point');
+    } finally {
+      fipsAgent.kill('SIGTERM');
+    }
+  });
+
   test('an ingress that decrypts the agent\'s traffic is refused by the agent, which names who re-signed it', async () => {
     // The inspecting ingress's own certificate for the agent's hostname, under its own authority.
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'inspector.key', '-out', 'inspector.pem', '-days', '1',

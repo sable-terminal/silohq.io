@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"crypto/fips140"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -125,6 +127,10 @@ func enrol(logger *slog.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
+	// In FIPS 140-3 mode, which must be set before a process starts: enrolment runs again in it.
+	if c.FIPS != "" && !fips140.Enabled() {
+		return inFIPS(c.FIPS)
+	}
 	s, err := settings(c, logger)
 	if err != nil {
 		return err
@@ -166,6 +172,25 @@ func enrol(logger *slog.Logger, args []string) error {
 	return nil
 }
 
+// inFIPS runs this command again in Go's FIPS 140-3 mode, as the configuration asks; its exit is this one's.
+func inFIPS(mode string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(self, os.Args[1:]...)
+	cmd.Env = append(os.Environ(), fipsEnv(mode)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			os.Exit(exit.ExitCode())
+		}
+		return err
+	}
+	return nil
+}
+
 // childOutput is where a launched agent's output goes: stdout, or a Windows service's event log.
 var childOutput io.Writer = os.Stdout
 
@@ -184,7 +209,11 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 	// The installed binary launches the agent; the agent is its child.
 	launched := os.Getenv(update.ChildEnv) == "1"
 	if updatesBuilt && !launched {
-		return launch(parent, logger, c.StateDir)
+		return launch(parent, logger, c.StateDir, c.FIPS)
+	}
+	// FIPS 140-3 mode, which the launcher starts the agent in: refused rather than run without it.
+	if c.FIPS != "" && (!fips140.Enabled() || (c.FIPS == "only" && !fips140.Enforced())) {
+		return fmt.Errorf("the configuration runs the agent in FIPS 140-3 mode (%s), but it was started without it: run it through its launcher, or set GODEBUG=fips140=%s", c.FIPS, c.FIPS)
 	}
 	debug.SetMemoryLimit(int64(c.MemoryLimitMB) << 20)
 	// Spec 10.8: no crash dumps, which would write logins in memory to disk.
@@ -327,7 +356,8 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 	})}
 	go func() { _ = health.Serve(listener) }()
 	defer health.Close()
-	logger.Info("agent started", "event", "agent.started", "agent_id", id.AgentID, "version", Version, "health", listener.Addr().String())
+	logger.Info("agent started", "event", "agent.started", "agent_id", id.AgentID, "version", Version, "health", listener.Addr().String(),
+		"fips140", fips140.Enabled(), "fips140_enforced", fips140.Enforced())
 	keys := func(renewed *protocol.EnrolResponse) {
 		if err := identity.SaveGrantKey(c.StateDir, renewed.GrantKey); err == nil {
 			_ = grants.Use(renewed.GrantKey)

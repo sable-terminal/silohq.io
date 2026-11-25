@@ -36,7 +36,7 @@ import type { ConnectionCredential } from '../../models/connect/connectionCreden
 import { agentRepo, connectionCredentialRepo, connectionRepo, connectorManifestRepo, privateLinkRepo } from '../../repos/connect/index.repo.ts';
 import { AGENT_CREDENTIAL_INFO, AGENT_CREDENTIAL_SECONDS } from '../../contracts/credential/connectionCredential.contract.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
-import { hpkeSeal, x25519PublicKey } from '../../utils/hpke.util.ts';
+import { hpkeSeal, sealingPublicKey } from '../../utils/hpke.util.ts';
 import { credentialUnwrapRepo } from '../../repos/iam/index.repo.ts';
 import { randomBytes, zeroise } from '../../utils/crypto.util.ts';
 import { lastFour, seal, sealBindings, withOpened, type DekCache, type KeyRing, type SealedSecret } from '../../utils/envelope.util.ts';
@@ -310,7 +310,7 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
       const expiresAt = new Date(Date.now() + AGENT_CREDENTIAL_SECONDS * 1000).toISOString();
       const info = Buffer.concat([Buffer.from(`${AGENT_CREDENTIAL_INFO}\u0000`, 'utf8'),
         canonicalJsonBytes({ agentId: agent.id, connectionId: connection.id, organisationId, workId: input.workId })]);
-      const recipient = x25519PublicKey(agent.sealingKey);
+      const recipient = sealingPublicKey(agent.sealingKey);
       return open(caller, rows, input.reason, async (values) => {
         const parts: Buffer[] = [];
         try {

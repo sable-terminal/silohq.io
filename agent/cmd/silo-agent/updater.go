@@ -26,7 +26,20 @@ var errRestart = errors.New("restarting onto another binary")
 // launch is `silo-agent run` as the installed binary runs it: the agent itself runs as a child
 // process, the binary the update state names when it is later than this one and intact, else
 // this one (internal/update/launch.go).
-func launch(parent context.Context, logger *slog.Logger, stateDir string) error {
+// fipsEnv is the environment that starts the agent in Go's FIPS 140-3 mode: GODEBUG, kept
+// with whatever else it already held.
+func fipsEnv(mode string) []string {
+	if mode == "" {
+		return nil
+	}
+	setting := "fips140=" + mode
+	if prior := os.Getenv("GODEBUG"); prior != "" {
+		setting = prior + "," + setting
+	}
+	return []string{"GODEBUG=" + setting}
+}
+
+func launch(parent context.Context, logger *slog.Logger, stateDir string, fipsMode string) error {
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	self, err := os.Executable()
@@ -51,7 +64,7 @@ func launch(parent context.Context, logger *slog.Logger, stateDir string) error 
 			}
 		}
 		started := time.Now()
-		code, err := update.RunChild(ctx, path, os.Args[1:], Version, childOutput)
+		code, err := update.RunChild(ctx, path, os.Args[1:], Version, childOutput, fipsEnv(fipsMode)...)
 		if err != nil {
 			return fmt.Errorf("cannot start the agent (%s): %w", version, err)
 		}

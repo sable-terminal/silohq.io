@@ -16,6 +16,7 @@ package work
 import (
 	"bytes"
 	"context"
+	"crypto/fips140"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -133,6 +134,16 @@ func (s *SFTP) open(ctx context.Context, req protocol.SFTPRequest) (*sftpSession
 			}
 			return nil
 		},
+	}
+	if fips140.Enabled() {
+		// FIPS 140-3 mode: approved algorithms only. NIST curves for the key exchange; AES-CTR with
+		// HMAC-SHA2, since the SSH library's AES-GCM supplies its own nonces, which FIPS-only refuses.
+		config.Config = ssh.Config{
+			KeyExchanges: []string{ssh.KeyExchangeECDHP256, ssh.KeyExchangeECDHP384, ssh.KeyExchangeECDHP521, ssh.KeyExchangeDH16SHA512, ssh.KeyExchangeDH14SHA256},
+			Ciphers:      []string{ssh.CipherAES256CTR, ssh.CipherAES128CTR},
+			MACs:         []string{ssh.HMACSHA256ETM, ssh.HMACSHA512ETM, ssh.HMACSHA256, ssh.HMACSHA512},
+		}
+		config.HostKeyAlgorithms = []string{ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoED25519}
 	}
 	dialer := net.Dialer{Timeout: 15 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(req.Port)))

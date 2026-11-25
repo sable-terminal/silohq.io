@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/fips140"
 	"crypto/hpke"
 	"crypto/rand"
 	"crypto/rsa"
@@ -165,7 +166,7 @@ func sealKey(t *testing.T, to *ecdh.PublicKey, key *rsa.PrivateKey, work string)
 	expires := time.Now().Add(2 * time.Minute)
 	document := fmt.Sprintf(`{"expiresAt":%q,"privateKey":%q}`, expires.Format(time.RFC3339Nano), base64.StdEncoding.EncodeToString(pkcs8))
 	info := fmt.Sprintf("%s\x00{\"agentId\":%q,\"connectionId\":%q,\"organisationId\":%q,\"workId\":%q}", login.KeyInfo, testAgentID, testConnID, testOrgID, work)
-	pub, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(to.Bytes())
+	pub, err := hpke.DHKEM(to.Curve()).NewPublicKey(to.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,6 +189,9 @@ func opcuaProbe(t *testing.T, o *OPCUA, server protocol.OPCUAServer) []any {
 }
 
 func TestOPCUASigned(t *testing.T) {
+	if fips140.Enforced() {
+		t.Skip("OPC UA's signed policies identify certificates by SHA-1, as the OPC UA standard requires: unavailable in FIPS-only mode")
+	}
 	trust := t.TempDir()
 	port := freeTCPPort(t)
 	plant, err := opcuatest.StartSecure(context.Background(), port, trust)
@@ -195,8 +199,8 @@ func TestOPCUASigned(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer plant.Close()
-	sealing, _ := ecdh.X25519().GenerateKey(rand.Reader)
-	opener, err := login.NewOpener(testAgentID, testOrgID, sealing.Bytes())
+	sealing, _ := ecdh.P256().GenerateKey(rand.Reader)
+	opener, err := login.NewOpener(testAgentID, testOrgID, append([]byte{0x10}, sealing.Bytes()...))
 	if err != nil {
 		t.Fatal(err)
 	}

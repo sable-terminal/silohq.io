@@ -99,7 +99,7 @@ func sealSFTP(t *testing.T, to *ecdh.PublicKey, document map[string]any, work st
 	document["expiresAt"] = time.Now().Add(time.Minute).Format(time.RFC3339Nano)
 	document["params"] = map[string]string{}
 	plaintext, _ := json.Marshal(document)
-	pub, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(to.Bytes())
+	pub, err := hpke.DHKEM(to.Curve()).NewPublicKey(to.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,8 +123,8 @@ func TestSFTPListsAndReadsPinnedWithEitherLogin(t *testing.T) {
 	userSigner, _ := ssh.NewSignerFromKey(userKey)
 	port, pin := sftpServer(t, root, "s3cret", userSigner.PublicKey())
 
-	sealing, _ := ecdh.X25519().GenerateKey(rand.Reader)
-	opener, err := login.NewOpener(testAgentID, testOrgID, sealing.Bytes())
+	sealing, _ := ecdh.P256().GenerateKey(rand.Reader)
+	opener, err := login.NewOpener(testAgentID, testOrgID, append([]byte{0x10}, sealing.Bytes()...))
 	if err != nil {
 		t.Fatal(err)
 	}

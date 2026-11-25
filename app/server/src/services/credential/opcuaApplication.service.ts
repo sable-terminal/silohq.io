@@ -21,7 +21,7 @@ import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { base64Bytes, randomBytes, zeroise } from '../../utils/crypto.util.ts';
 import { seal, sealBindings, type KeyRing, type SealedSecret } from '../../utils/envelope.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
-import { hpkeSeal, x25519PublicKey } from '../../utils/hpke.util.ts';
+import { hpkeSeal, sealingPublicKey } from '../../utils/hpke.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
 import type { Caller, ConnectionCredentials } from './connectionCredential.service.ts';
@@ -125,7 +125,7 @@ export function createOpcUaApplications(deps: OpcUaApplicationDeps) {
       const expiresAt = new Date(Date.now() + AGENT_CREDENTIAL_SECONDS * 1000).toISOString();
       const info = Buffer.concat([Buffer.from(`${AGENT_OPCUA_KEY_INFO}\u0000`, 'utf8'),
         canonicalJsonBytes({ agentId: agent.id, connectionId: connection.id, organisationId: connection.organisationId, workId: input.workId })]);
-      const recipient = x25519PublicKey(agent.sealingKey);
+      const recipient = sealingPublicKey(agent.sealingKey);
       return deps.credentials.open(caller, [row], input.reason, async (values) => {
         const encoded = base64Bytes(values.get(row.fieldName)!);
         const plaintext = Buffer.concat([Buffer.from(`{"expiresAt":${JSON.stringify(expiresAt)},"privateKey":"`, 'utf8'), encoded, Buffer.from('"}', 'utf8')]);

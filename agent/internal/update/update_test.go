@@ -227,6 +227,9 @@ func TestMain(m *testing.M) {
 		if os.Getenv(ChildEnv) != "1" || os.Getenv(BaseVersionEnv) != "1.2.0" {
 			os.Exit(3)
 		}
+		if want := os.Getenv("UPDATE_TEST_WANT"); want != "" && os.Getenv("UPDATE_TEST_EXTRA") != want {
+			os.Exit(6)
+		}
 		if code == "wait" {
 			WatchLauncher(func() { os.Exit(0) })
 			time.Sleep(time.Minute)
@@ -248,6 +251,13 @@ func TestRunChild(t *testing.T) {
 			t.Fatalf("exit %d: got %d, %v", code, got, err)
 		}
 	}
+	// What the launcher adds to the child's environment (Go's FIPS mode, set before a process starts) reaches it.
+	t.Setenv("UPDATE_TEST_EXIT", "0")
+	t.Setenv("UPDATE_TEST_WANT", "fips140=on")
+	if got, err := RunChild(context.Background(), self, nil, "1.2.0", nil, "UPDATE_TEST_EXTRA=fips140=on"); err != nil || got != 0 {
+		t.Fatalf("the extra environment did not reach the child: %d, %v", got, err)
+	}
+	t.Setenv("UPDATE_TEST_WANT", "")
 	// Stopped by its launcher: asked to stop, it goes.
 	t.Setenv("UPDATE_TEST_EXIT", "wait")
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)

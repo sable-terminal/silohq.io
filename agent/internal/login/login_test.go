@@ -3,6 +3,7 @@ package login
 import (
 	"context"
 	"crypto/ecdh"
+	"crypto/fips140"
 	"crypto/hpke"
 	"crypto/rand"
 	"crypto/rsa"
@@ -24,17 +25,26 @@ const (
 	workID  = "0190f4a8-0000-7000-8000-00000000000d"
 )
 
+// newKey is a P-256 sealing key, as the agent makes since D289.
 func newKey(t *testing.T) *ecdh.PrivateKey {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return key
 }
 
-// seal does what the cell's credential service does (app/server: sealForAgent).
+// kept is a key as the agent keeps it: P-256 behind its KEM id, X25519 (from before) as it is.
+func kept(key *ecdh.PrivateKey) []byte {
+	if key.Curve() == ecdh.P256() {
+		return append([]byte{0x10}, key.Bytes()...)
+	}
+	return key.Bytes()
+}
+
+// seal does what the cell's credential service does (app/server: sealForAgent), with the key's own KEM.
 func seal(t *testing.T, to *ecdh.PublicKey, info string, document string, expires time.Time) *protocol.SealedLogin {
-	pub, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(to.Bytes())
+	pub, err := hpke.DHKEM(to.Curve()).NewPublicKey(to.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +66,7 @@ func document(expires time.Time, password string) string {
 
 func TestOpen(t *testing.T) {
 	key := newKey(t)
-	opener, err := NewOpener(agentID, orgID, key.Bytes())
+	opener, err := NewOpener(agentID, orgID, kept(key))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +132,7 @@ func TestOpen(t *testing.T) {
 
 	// After a renewal: the new key opens, and so does the one before for work sealed before.
 	next := newKey(t)
-	if err := opener.Use(next.Bytes(), key.Bytes()); err != nil {
+	if err := opener.Use(kept(next), kept(key)); err != nil {
 		t.Fatal(err)
 	}
 	if _, reason := opener.Open(good, connID, workID, now); reason != "" {
@@ -197,7 +207,7 @@ func TestTargets(t *testing.T) {
 
 func TestOpenKey(t *testing.T) {
 	sealing := newKey(t)
-	opener, err := NewOpener(agentID, orgID, sealing.Bytes())
+	opener, err := NewOpener(agentID, orgID, kept(sealing))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,5 +241,29 @@ func TestOpenKey(t *testing.T) {
 	}
 	if _, reason := opener.OpenKey(seal(t, sealing.PublicKey(), keyInfo(workID), doc(now.Add(-time.Second)), expires), connID, workID, now); reason != RefusedExpired {
 		t.Errorf("an expired key opened: %q", reason)
+	}
+}
+
+// An agent enrolled before D289 keeps its X25519 key until it renews: logins sealed to it still open.
+func TestOpenWithAKeyFromBefore(t *testing.T) {
+	if fips140.Enforced() {
+		t.Skip("the format from before is not FIPS 140-3 approved; a FIPS host renews its agent first")
+	}
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p256 := newKey(t)
+	opener, err := NewOpener(agentID, orgID, kept(p256), kept(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := time.Now().Add(time.Minute)
+	for _, to := range []*ecdh.PublicKey{p256.PublicKey(), key.PublicKey()} {
+		login, reason := opener.Open(seal(t, to, info(agentID, connID, workID), document(expires, `"pw"`), expires), connID, workID, time.Now())
+		if reason != "" || login == nil {
+			t.Fatalf("a login sealed to the %v key does not open: %s", to.Curve(), reason)
+		}
+		login.Zero()
 	}
 }

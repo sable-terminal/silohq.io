@@ -64,6 +64,11 @@ type Config struct {
 	MaxConcurrentCalls int `json:"maxConcurrentCalls,omitempty"`
 	// MemoryLimitMB is the soft memory limit (spec 10.7: 512, up to 4096).
 	MemoryLimitMB int `json:"memoryLimitMb,omitempty"`
+	// FIPS runs the agent in Go's FIPS 140-3 mode, which its launcher starts it in: "on" (the
+	// validated module, self-tested, its approved implementations used) or "only" (anything not
+	// approved refused: OPC UA's signed policies, whose standard identifies certificates by SHA-1,
+	// and database logins by MD5 or SHA-1, are then unavailable).
+	FIPS string `json:"fips,omitempty"`
 	// SpoolMaxMB and SpoolMaxDays bound the store-and-forward spool (spec 10.6: 10 GB, 7 days;
 	// 30 days where AirGapped).
 	SpoolMaxMB   int                   `json:"spoolMaxMb,omitempty"`
@@ -123,6 +128,9 @@ func (c *Config) check() error {
 	}
 	if c.MaxConcurrentCalls < 1 || c.MaxConcurrentCalls > 256 {
 		return errors.New("maxConcurrentCalls is 1 to 256")
+	}
+	if c.FIPS != "" && c.FIPS != "on" && c.FIPS != "only" {
+		return errors.New(`fips is "on" or "only" (Go's FIPS 140-3 mode), or absent`)
 	}
 	if c.MemoryLimitMB == 0 {
 		c.MemoryLimitMB = 512

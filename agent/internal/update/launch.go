@@ -31,17 +31,18 @@ const (
 const FailWindow = 2 * time.Minute
 
 // RunChild runs path with args as the agent, until it exits; its exit code. Its output goes to
-// output (stdout when nil; a Windows service's event log). Its stdin is a pipe the launcher holds:
+// output (stdout when nil; a Windows service's event log); extraEnv joins its environment (Go's
+// FIPS 140-3 mode, which must be set before a process starts). Its stdin is a pipe the launcher holds:
 // when the launcher goes, however it goes, the child sees it close and stops. Asked to stop (ctx
 // ends), the launcher closes that pipe first, the one way to ask a process to stop that Windows
 // has too; a child still running after 10 seconds is interrupted (not on Windows), and killed
 // after 30.
-func RunChild(ctx context.Context, path string, args []string, baseVersion string, output io.Writer) (int, error) {
+func RunChild(ctx context.Context, path string, args []string, baseVersion string, output io.Writer, extraEnv ...string) (int, error) {
 	if output == nil {
 		output = os.Stdout
 	}
 	cmd := exec.Command(path, args...)
-	cmd.Env = append(os.Environ(), ChildEnv+"=1", BaseVersionEnv+"="+baseVersion)
+	cmd.Env = append(append(os.Environ(), ChildEnv+"=1", BaseVersionEnv+"="+baseVersion), extraEnv...)
 	cmd.Stdout, cmd.Stderr = output, output
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
