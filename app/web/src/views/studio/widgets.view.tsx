@@ -6,13 +6,15 @@
 // the selection variable the widget names. The Clone Canvas, map, scenario control and Ask panel
 // widgets are in embeds.view.tsx.
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/button.component.tsx';
 import { Checkbox, SelectField, TextField } from '../../components/field.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { groupedResult } from '../../results/grouped.result.ts';
+import { ResultView } from '../../results/result.result.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { ActionForm, ObjectPanel } from '../explorer/object.view.tsx';
 import { StartAnalysis } from '../explorer/start.view.tsx';
@@ -149,35 +151,30 @@ export function Metric({ w }: { w: Of<'metric'> }) {
   );
 }
 
+/**
+ * A chart (35.5): a chapter 31 archetype chosen by the structure of its answer, the author's
+ * archetype where that shape fits it, over the whole set as the filter controls narrow it. Its
+ * groups are computed from every member it has (grouped.result.ts), then drawn, read as prose or
+ * as data, and selected like any result: a selection shows where it came from and the objects
+ * behind it, and is the chart's elementSelected.
+ */
 export function Chart({ w }: { w: Of<'chart'> }) {
   const r = useRuntime();
   const select = [...(w.groupBy === undefined ? [] : [w.groupBy]), ...(w.measure.property === undefined ? [] : [w.measure.property])];
   const rows = useRows(w.source, select, r.refreshOf(w.id));
   const { lookup } = useVocabulary();
-  if (rows.state !== 'answer') return <Unanswered rows={rows} />;
-  const groupApi = apiOf(rows, w.groupBy);
-  const measureApi = apiOf(rows, w.measure.property);
-  const groups = new Map<string, ResultObject[]>();
-  for (const o of rows.objects) {
-    const key = groupApi === undefined ? 'All' : o.disputed.includes(groupApi) ? 'Systems disagree' : String(o.values[groupApi] ?? 'None');
-    groups.set(key, [...(groups.get(key) ?? []), o]);
+  const grouped = useMemo(() => (rows.state === 'answer'
+    ? groupedResult(rows.run, rows.objects, { groupBy: w.groupBy, aggregate: w.measure.aggregate, property: w.measure.property })
+    : undefined), [rows, w.groupBy, w.measure.aggregate, w.measure.property]);
+  if (rows.state !== 'answer' || grouped === undefined) return <Unanswered rows={rows as Exclude<Rows, { state: 'answer' }>} />;
+  if ('withheld' in grouped) {
+    const name = lookup?.propertyName(grouped.property) ?? 'a property';
+    return <p className={styles.muted} role="status">Not shown: {name} is not visible to you, and this chart {grouped.withheld === 'group' ? 'groups by it' : 'measures it'}.</p>;
   }
-  const bars = [...groups.entries()].map(([label, objects]) => ({ label, value: aggregate({ ...rows, objects, total: objects.length }, w.measure.aggregate, measureApi) ?? 0 }))
-    .sort((a, b) => b.value - a.value).slice(0, 20);
-  const max = Math.max(...bars.map((b) => b.value), 1);
-  const measure = w.measure.aggregate === 'count' ? 'Objects' : `${AGGREGATE[w.measure.aggregate]} of ${lookup?.propertyName(w.measure.property ?? '') ?? 'a property'}`;
   return (
     <div className={styles.chart}>
-      <table className={styles.bars}>
-        <caption className={styles.muted}>{measure}{w.groupBy !== undefined ? ` by ${lookup?.propertyName(w.groupBy) ?? 'a property'}` : ''}{groups.size > 20 ? `; the 20 largest of ${groups.size}` : ''}</caption>
-        <tbody>{bars.map((b) => (
-          <tr key={b.label}>
-            <th scope="row">{w.groupBy !== undefined ? <button type="button" className={styles.rowButton} onClick={() => r.emit(w, 'elementSelected')}>{b.label}</button> : b.label}</th>
-            <td className={styles.barCell}><meter className={styles.bar} min={0} max={max} value={b.value} aria-label={`${b.label}: ${formatNumber(b.value, 2)}`} /></td>
-            <td className={styles.number}>{formatNumber(b.value, 2)}</td>
-          </tr>
-        ))}</tbody>
-      </table>
+      <ResultView result={grouped.result} label="Chart" archetype={w.archetype} representation="view"
+        onSelect={(picked) => { if (picked !== undefined) r.emit(w, 'elementSelected'); }} />
       <AnalyseChart w={w} />
     </div>
   );

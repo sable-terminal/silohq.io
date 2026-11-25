@@ -166,6 +166,8 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     const chart = widget('Chart');
     await chart.getByLabel('Shows').selectOption('suppliers');
     await chart.getByLabel('By').selectOption({ label: 'Region' });
+    // Drawn as its author chose (35.5), where the answer's shape fits it.
+    await chart.getByLabel('Drawn as').selectOption({ label: 'Composition' });
     // Filter controls over it: a search box, which an analysis cannot keep, and says so.
     await addWidget('Filter controls');
     await widget('Filter controls').getByLabel('Narrows').selectOption('suppliers');
@@ -187,6 +189,18 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.ok(Number((await metric.getByRole('paragraph').innerText()).replaceAll(',', '')) >= 12, 'the count is the whole set');
     assert.equal(await page.getByText('Choose an object to see its properties.').count(), 0, 'the property list is hidden until something is picked');
 
+    // The chart: how many by region as the author's composition, over ranking, which precedence chose; a part selected shows the objects behind it.
+    const chart = page.getByRole('region', { name: /^chart \d+$/ });
+    await chart.getByRole('group', { name: /^Objects: the parts of 1[2-9]$|^Objects: the parts of [2-9]\d$/ }).waitFor();
+    assert.equal(await chart.getByLabel('Show as').inputValue(), 'composition');
+    assert.equal(await chart.getByRole('option', { name: 'Ranking (chosen for this shape)' }).count(), 1);
+    assert.equal(await chart.getByRole('option', { name: 'Composition (the author\'s choice)' }).count(), 1);
+    await chart.getByRole('button', { name: /^north: 4, / }).click();
+    const part = chart.getByRole('region', { name: 'Selected' });
+    await part.getByText('Region: north', { exact: true }).waitFor();
+    await part.getByRole('link', { name: 'Open the objects behind it' }).waitFor();
+    await part.getByRole('button', { name: 'Clear' }).click();
+
     await page.getByLabel('Region', { exact: true }).selectOption('north');
     await table.getByRole('caption').filter({ hasText: /^4 objects/ }).waitFor();
     await metric.getByText('4', { exact: true }).waitFor();
@@ -202,9 +216,10 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await shot(page, 'studio-runtime');
 
     // The chart continued as an analysis (37.8): the set as the chosen region keeps it, then how many by region.
+    // One region left is one group: only a table fits, and the chart says why the author's composition is not drawn.
     const preview = page.url();
-    const chart = page.getByRole('region', { name: /^chart \d+$/ });
-    await chart.getByRole('rowheader', { name: 'north' }).waitFor();
+    await chart.getByText('Drawn as a table: this answer\u2019s shape does not fit a composition, the author\u2019s choice.', { exact: true }).waitFor();
+    await chart.getByRole('table', { name: 'Result' }).getByRole('cell', { name: 'north', exact: true }).waitFor();
     await chart.getByRole('button', { name: 'Analyse', exact: true }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
     const steps = page.getByRole('list', { name: 'Steps' });

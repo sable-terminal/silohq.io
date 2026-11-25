@@ -31,7 +31,9 @@ import {
 } from './structure.result.ts';
 import styles from './result.result.module.css';
 
-type Representation = 'prose' | 'view' | 'data';
+export type Representation = 'prose' | 'view' | 'data';
+/** An archetype's name with its article, in a sentence: "a ranking". */
+const articled = (label: string) => `${/^[AEIOU]/.test(label) ? 'an' : 'a'} ${label.toLowerCase()}`;
 const REPRESENTATIONS: { id: Representation; label: string }[] = [{ id: 'prose', label: 'Prose' }, { id: 'view', label: 'View' }, { id: 'data', label: 'Data' }];
 export type TileFallback = { from: Archetype; to: 'figure' | 'table'; reason: 'below_minimum_size' | 'not_meaningful' };
 
@@ -140,36 +142,50 @@ export interface ResultViewProps {
   /** Where the full view opens, for a tile. */
   openHref?: string | undefined;
   selectionActions?: SelectionActions | undefined;
+  /**
+   * An author's archetype (a Studio chart, 35.5): drawn where the result's shape fits it and
+   * recorded as an override of the chosen one; where it does not fit, the chosen one, saying why.
+   */
+  archetype?: Archetype | undefined;
+  /** The representation shown first when the person has no choice kept: a chart asked for a picture. */
+  representation?: Representation | undefined;
+  /** A page's own reaction to a selection (a Studio chart's elementSelected): a group's key, an object's id, or none. */
+  onSelect?: ((selection: { group?: Record<string, unknown>; object?: string } | undefined) => void) | undefined;
 }
 
-export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions }: ResultViewProps) {
+export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect }: ResultViewProps) {
   const { api } = useData();
   const names = useResultNames();
   const group = `r${useId().replace(/[^a-zA-Z0-9]/g, '')}-`;
   const shape = useMemo(() => shapeOf(result), [result]);
   const chosen = chosenOf(shape);
+  // The author's archetype stands where the shape fits it; a person may still show any that fits.
+  const authored = archetype !== undefined && shape.fits.includes(archetype) ? archetype : undefined;
+  const standing = authored ?? chosen;
   const [override, setOverride] = useState<Archetype | undefined>();
-  const shown = override !== undefined && shape.fits.includes(override) ? override : chosen;
+  const shown = override !== undefined && shape.fits.includes(override) ? override : standing;
   const [selection, setSelection] = useState<string | undefined>();
   const [index, setIndex] = useState(0);
   const preference = useQuery('readViewPreference', savedViewId !== undefined && tile === undefined ? { query: { savedViewId } } : null);
   const [representation, setRepresentation] = useState<Representation | undefined>();
-  const current: Representation = representation ?? (preference.data?.preferredRepresentation as Representation | null | undefined) ?? defaultRepresentation(chosen);
+  const current: Representation = representation ?? (preference.data?.preferredRepresentation as Representation | null | undefined) ?? first ?? defaultRepresentation(chosen);
   const page = useQuery('readResultPage', index > 0 ? { params: { queryId: result.queryId, page: index } } : null, { keepPrevious: true });
   const dataPage = index === 0 ? { queryId: result.queryId, ...result.page } : page.data;
 
-  // The render record (31.4, 31.9): what was chosen and offered, once per result; an override when made.
+  // The render record (31.4, 31.9): what was chosen and offered, once per result, with the author's
+  // archetype as the override where it stands; a person's own override when made.
   const recorded = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (tile !== undefined || recorded.current === result.queryId) return;
     recorded.current = result.queryId;
     void api.call('recordRenderSelection', { body: {
       surface: 'view', resultRef: result.queryId, resultStructure: shape.structure, chosen, alternativesOffered: shape.fits.filter((a) => a !== chosen),
+      ...(authored !== undefined && authored !== chosen ? { overriddenTo: authored } : {}),
     } }).catch(() => undefined);
-  }, [api, result.queryId, shape, chosen, tile]);
+  }, [api, result.queryId, shape, chosen, authored, tile]);
   const overrideTo = (next: Archetype) => {
-    setOverride(next === chosen ? undefined : next);
-    if (next !== chosen) {
+    setOverride(next === standing ? undefined : next);
+    if (next !== chosen && next !== standing) {
       void api.call('recordRenderSelection', { body: {
         surface: 'view', resultRef: result.queryId, resultStructure: shape.structure, chosen, alternativesOffered: shape.fits.filter((a) => a !== chosen), overriddenTo: next,
       } }).catch(() => undefined);
@@ -189,7 +205,14 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
     onTileFallback?.(atTile.fallback);
   }, [atTile?.fallback, onTileFallback]);
 
-  const props: ChartProps = { result, shape, names, selected: selection, onSelect: (k) => setSelection(k === selection ? undefined : k), compact: tile !== undefined };
+  const select = (next: string | undefined) => {
+    setSelection(next);
+    if (onSelect === undefined) return;
+    if (next === undefined) return onSelect(undefined);
+    const group = result.page.groups.find((g) => keyOfGroup(g.key) === next);
+    onSelect(group !== undefined ? { group: group.key } : { object: next });
+  };
+  const props: ChartProps = { result, shape, names, selected: selection, onSelect: (k) => select(k === selection ? undefined : k), compact: tile !== undefined };
   if (atTile !== undefined) {
     return (
       <div className={styles.result}>
@@ -211,7 +234,9 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
         <Tabs label={`${label}: representation`} tabs={REPRESENTATIONS} current={current} onChange={choose} group={group} />
         {current === 'view' && shape.fits.length > 1 ? (
           <SelectField label="Show as" value={shown} onChange={(e) => overrideTo(e.target.value as Archetype)}
-            options={shape.fits.map((a) => ({ value: a, label: a === chosen ? `${ARCHETYPE_LABEL[a]} (chosen for this shape)` : ARCHETYPE_LABEL[a] }))} />
+            options={shape.fits.map((a) => ({
+              value: a, label: a === chosen ? `${ARCHETYPE_LABEL[a]} (chosen for this shape)` : a === authored ? `${ARCHETYPE_LABEL[a]} (the author's choice)` : ARCHETYPE_LABEL[a],
+            }))} />
         ) : null}
       </div>
       <Flags result={result} />
@@ -224,6 +249,9 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
         ) : current === 'view' ? (
           <>
             {!shape.whole ? <p className={styles.muted}>The answer runs to {plural(result.page.count, 'page')}; it is drawn as a table, since a picture of part of it would mislead.</p> : null}
+            {archetype !== undefined && authored === undefined && override === undefined ? (
+              <p className={styles.muted}>Drawn as {articled(ARCHETYPE_LABEL[chosen])}: this answer&rsquo;s shape does not fit {articled(ARCHETYPE_LABEL[archetype])}, the author&rsquo;s choice.</p>
+            ) : null}
             <Archetypal archetype={shown} {...props} />
           </>
         ) : (
@@ -239,7 +267,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
           </>
         )}
       </TabPanel>
-      {selection !== undefined ? <Selected result={result} shape={shape} names={names} selection={selection} onClear={() => setSelection(undefined)} actions={selectionActions} /> : null}
+      {selection !== undefined ? <Selected result={result} shape={shape} names={names} selection={selection} onClear={() => select(undefined)} actions={selectionActions} /> : null}
       {current !== 'prose' && context.length > 0 ? (
         <details className={styles.context}>
           <summary>What shaped this answer</summary>

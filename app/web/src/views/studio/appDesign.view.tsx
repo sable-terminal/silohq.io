@@ -13,6 +13,7 @@ import { Section } from '../../components/page.component.tsx';
 import { TabPanel, Tabs } from '../../components/tabs.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
 import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
+import { ARCHETYPE_LABEL } from '../../results/structure.result.ts';
 import type { AppDefinition, AppWidget, Variable } from './runtime.view.ts';
 import styles from './studio.view.module.css';
 
@@ -33,6 +34,8 @@ const VARIABLE_KINDS: { value: Variable['kind']; label: string }[] = [
 ];
 const PARAMETER_TYPES = ['text', 'number', 'date', 'period', 'boolean', 'enumeration'] as const;
 const AGGREGATES = [{ value: 'count', label: 'Count' }, { value: 'sum', label: 'Total' }, { value: 'avg', label: 'Average' }, { value: 'min', label: 'Lowest' }, { value: 'max', label: 'Highest' }];
+/** The archetypes a chart's grouped answer can take (31.3); the rest need edges, objects or two sources. */
+const CHART_ARCHETYPES = (['series', 'ranking', 'composition', 'figure', 'table'] as const).map((a) => ({ value: a, label: ARCHETYPE_LABEL[a] }));
 /** The canvas layouts an embed may take (29.2). */
 const CANVAS_LAYOUTS = [
   { value: 'graph_force', label: 'Graph' }, { value: 'graph_layered', label: 'Layered graph' }, { value: 'hierarchy', label: 'Hierarchy' },
@@ -302,7 +305,10 @@ function WidgetEditor({ def, widget, first, last, onChange, onMove, onRemove }: 
           <>
             <SelectField label="Measure" value={measure.aggregate} onChange={(e) => patch({ measure: { aggregate: e.target.value, ...(e.target.value === 'count' ? {} : { property: measure.property }) } })} options={AGGREGATES} />
             {measure.aggregate !== 'count' ? <SelectField label="Of" value={measure.property ?? ''} placeholder="Choose a property" onChange={(e) => patch({ measure: { ...measure, property: e.target.value || undefined } })} options={propertyOptions} /> : null}
-            <SelectField label="By" value={(w['groupBy'] as string | undefined) ?? ''} placeholder="Nothing (one bar)" onChange={(e) => patch({ groupBy: e.target.value || undefined })} options={propertyOptions} />
+            <SelectField label="By" value={(w['groupBy'] as string | undefined) ?? ''} placeholder="Nothing (one figure)" onChange={(e) => patch({ groupBy: e.target.value || undefined })} options={propertyOptions} />
+            <SelectField label="Drawn as" value={(w['archetype'] as string | undefined) ?? ''} placeholder="As its answer's shape chooses"
+              onChange={(e) => patch({ archetype: e.target.value || undefined })} options={CHART_ARCHETYPES}
+              hint="Drawn so where the answer's shape fits it; otherwise as the shape chooses, and the chart says so. A viewer may show it as any other that fits." />
           </>
         ) : null}
         {acts ? (

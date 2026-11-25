@@ -316,3 +316,12 @@ Each stage ends with the web suite and, where the server changed, the server sui
   the answer says it was answered in steps and opens in Analysis). Starting from an answer or a
   chart says first what the steps do not keep (`src/views/explorer/start.view.tsx`).
 
+- **Studio charts (D291, 25 November 2026).** The chart widget drew bars whatever its answer and
+  ignored its author's archetype (35.5). Its whole answer, narrowed by the app's filter controls,
+  is now grouped in the browser into a result (`src/results/grouped.result.ts`) and drawn by
+  `ResultView`: chosen by structure, the author's archetype where the shape fits it (recorded as
+  the override; where it does not fit the chart says so), any other that fits for the viewer,
+  prose and data, and a selected part's lineage and objects. A disputed or hidden grouping value
+  is left out and flagged, never a group of its own. The editor's "Drawn as" offers Series,
+  Ranking, Composition, Figure and Table. Not yet: the runtime has no mobile rendering, so the
+  mobile column's Figure, Ranking and Series limit is not applied.

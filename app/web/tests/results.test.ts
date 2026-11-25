@@ -1,9 +1,11 @@
 // Results as chapter 31 says, without a browser: the signals read from a result object alone, the
 // precedence that chooses among the archetypes that fit, a tile's fallback below an archetype's
-// minimum legible size, and prose assembled from the result and nothing else.
+// minimum legible size, prose assembled from the result and nothing else, and a Studio chart's
+// whole answer grouped in the browser into a result drawn the same way.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { groupedResult } from '../src/results/grouped.result.ts';
 import { proseOf, type Names } from '../src/results/prose.result.ts';
 import { chosenOf, shapeOf, tileArchetype, type Result } from '../src/results/structure.result.ts';
 
@@ -125,4 +127,66 @@ test('prose is assembled from the result alone: the figures, the systems and whe
   assert.ok(prose.some((s) => /^1 value left out of total amount, disputed or empty\.$/.test(s)));
   assert.ok(prose.some((s) => s.startsWith('Read from Ledger and CRM, ')));
   assert.ok(prose.includes('2 records could not be matched to an object.'));
+});
+
+test('a Studio chart\'s answer grouped: by structure as any result, a disputed or hidden grouping value left out and flagged', () => {
+  const region = column(1, 'region', 'string');
+  const amount = column(2, 'amount', 'decimal');
+  const run = result({
+    kind: 'objects', columns: [region, amount], total: 7, lineage: [lineage(1, 'region', [C1]), lineage(2, 'amount', [C1, C2])],
+    coverage: { ...coverage, unchecked: { amount: 1, other: 4 } },
+  });
+  const members = [
+    object('a', { region: 'north', amount: 10 }), object('b', { region: 'north', amount: 30 }), object('c', { region: 'south', amount: 5 }),
+    object('d', { region: 'east', amount: null }), object('e', { region: 'west', amount: 7 }, { disputed: ['region'] }),
+    object('f', { region: null, amount: 7 }, { masked: ['region'] }), object('g', { region: 'south', amount: 99 }, { disputed: ['amount'] }),
+  ];
+
+  // How many by region: three parts of a whole, ranked first by precedence.
+  const counted = groupedResult(run, members, { groupBy: P(1), aggregate: 'count' });
+  assert.ok('result' in counted);
+  const byCount = counted.result;
+  assert.equal(byCount.kind, 'groups');
+  assert.deepEqual(byCount.page.groups.map((g) => [g.key['region'], g.measures['count']]), [['north', 2], ['south', 2], ['east', 1]]);
+  assert.deepEqual(shapeOf(byCount).fits, ['ranking', 'composition', 'table']);
+  assert.equal(byCount.coverage.disputed['region'], 1, 'the disputed region is a disagreement');
+  assert.equal(byCount.coverage.excludedByDispute, 1, 'and is not counted in any group');
+  assert.equal(byCount.reduced, true, 'a region the viewer may not see is left out, and said to be');
+  assert.deepEqual(byCount.lineage.map((l) => l.propertyApiName), ['region']);
+  assert.deepEqual(byCount.coverage.unchecked, {}, 'flags only for what the chart reads');
+
+  // The average amount: a disputed amount is left out of its group's measure, as the engine leaves it out.
+  const averaged = groupedResult(run, members, { groupBy: P(1), aggregate: 'avg', property: P(2) });
+  assert.ok('result' in averaged);
+  const south = averaged.result.page.groups.find((g) => g.key['region'] === 'south')!;
+  assert.equal(south.measures['avg_amount'], 5);
+  assert.equal(south.excluded['avg_amount'], 1);
+  assert.equal(averaged.result.page.groups.at(-1)!.key['region'], 'east', 'nothing measured goes last');
+  assert.equal(averaged.result.page.groups.at(-1)!.measures['avg_amount'], null);
+  assert.equal(chosenOf(shapeOf(averaged.result)), 'ranking');
+  assert.ok(proseOf(averaged.result, shapeOf(averaged.result), names)[0]!.startsWith('Average amount by region: highest north (20)'));
+
+  // Nothing to group by: one figure.
+  const all = groupedResult(run, members, { aggregate: 'sum', property: P(2) });
+  assert.ok('result' in all);
+  assert.equal(chosenOf(shapeOf(all.result)), 'figure');
+  assert.equal(all.result.page.groups[0]!.measures['sum_amount'], 59);
+
+  // A property the viewer may not see is not drawn from at all.
+  assert.deepEqual(groupedResult(run, members, { groupBy: P(9), aggregate: 'count' }), { withheld: 'group', property: P(9) });
+  const masked = result({ ...run, columns: [region, { ...amount, effect: 'mask' }] });
+  assert.deepEqual(groupedResult(masked, members, { groupBy: P(1), aggregate: 'max', property: P(2) }), { withheld: 'measure', property: P(2) });
+});
+
+test('a Studio chart grouped by a date is a Series in time order', () => {
+  const month = column(1, 'month', 'date');
+  const run = result({ kind: 'objects', columns: [month], total: 4 });
+  const members = [object('a', { month: '2026-11-01' }), object('b', { month: '2026-09-01' }), object('c', { month: '2026-11-01' }), object('d', { month: '2026-10-01' })];
+  const grouped = groupedResult(run, members, { groupBy: P(1), aggregate: 'count' });
+  assert.ok('result' in grouped);
+  assert.deepEqual(grouped.result.page.groups.map((g) => g.key['month']), ['2026-09-01', '2026-10-01', '2026-11-01']);
+  const shape = shapeOf(grouped.result);
+  assert.equal(chosenOf(shape), 'series');
+  assert.equal(shape.structure.orderedByTime, true);
+  assert.deepEqual(shape.fits, ['series', 'composition', 'table']);
 });

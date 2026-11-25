@@ -20,10 +20,10 @@ export type Scalar = string | number | boolean | null;
 export type Of<K extends AppWidget['kind']> = Extract<AppWidget, { kind: K }>;
 export interface Narrowing { facets: Record<string, string | null>; search: string }
 
-/** A whole answer, every page read; or why there is none. */
+/** A whole answer, every page read, with the run's header (its identity, lineage and flags); or why there is none. */
 export type Rows =
   | { state: 'loading' }
-  | { state: 'answer'; objects: ResultObject[]; total: number; reduced: boolean; columns: Answer['columns'] }
+  | { state: 'answer'; objects: ResultObject[]; total: number; reduced: boolean; columns: Answer['columns']; run: Answer }
   | { state: 'refusal'; reason: string }
   | { state: 'failed'; error: unknown };
 
@@ -79,7 +79,7 @@ export function useRows(source: string, select: readonly string[], refresh = 0):
           if (!live) return;
           objects.push(...next.objects);
         }
-        if (live) setRows({ state: 'answer', objects, total: out.result.total, reduced: out.result.reduced, columns: out.result.columns });
+        if (live) setRows({ state: 'answer', objects, total: out.result.total, reduced: out.result.reduced, columns: out.result.columns, run: out.result });
       } catch (error) {
         if (live) setRows({ state: 'failed', error });
       }
