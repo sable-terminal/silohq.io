@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"net"
@@ -28,11 +29,22 @@ import (
 // update that sets a value already there still counts the row it matched (expectRows), and runs
 // in UTC, so a TIMESTAMP reads as the moment it is.
 type mysqlDialect struct {
-	mu   sync.Mutex
-	idle map[string][]*client.Conn
+	mu    sync.Mutex
+	idle  map[string][]*client.Conn
+	roots *x509.CertPool
 }
 
-func newMySQL() *mysqlDialect { return &mysqlDialect{idle: map[string][]*client.Conn{}} }
+func newMySQL(roots *x509.CertPool) *mysqlDialect {
+	return &mysqlDialect{idle: map[string][]*client.Conn{}, roots: roots}
+}
+
+// mysqlTLS is a connection's TLS: verify-full checks the server's certificate (against the
+// agent's roots where it has them) and its name; require and prefer encrypt only, as libpq does.
+func mysqlTLS(host, mode string, roots *x509.CertPool) *tls.Config {
+	config := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: mode != "verify-full"}
+	trust(config, roots)
+	return config
+}
 
 const mysqlIdlePerConnection = 4
 
@@ -68,8 +80,7 @@ func (m *mysqlDialect) connect(ctx context.Context, host, port, user, password, 
 		options := []client.Option{func(c *client.Conn) error { return c.SetCapability(mysql.CLIENT_FOUND_ROWS) }}
 		if useTLS {
 			options = append(options, func(c *client.Conn) error {
-				// verify-full checks the server's certificate and name; require and prefer encrypt only, as libpq does.
-				c.SetTLSConfig(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: mode != "verify-full"})
+				c.SetTLSConfig(mysqlTLS(host, mode, m.roots))
 				return nil
 			})
 		}

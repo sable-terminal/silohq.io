@@ -22,6 +22,8 @@ package work
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net/netip"
@@ -84,13 +86,24 @@ type SQL struct {
 
 // NewSQL runs reads, and writes on grants grants verifies; logins the cell seals open with
 // logins, for the targets allowed.
-func NewSQL(dsns DSNs, grants *grant.Verifier, logins *login.Opener, targets login.Targets) *SQL {
+// NewSQL runs the cell's statements on the customer's databases. roots, when given, are the
+// certificate authorities a connection verified in full trusts (the host's own and an internal
+// PKI's); nil is the host's own alone.
+func NewSQL(dsns DSNs, grants *grant.Verifier, logins *login.Opener, targets login.Targets, roots *x509.CertPool) *SQL {
 	return &SQL{dsns: dsns, grants: grants, logins: logins, targets: targets, dialects: map[string]dialect{
-		"postgres":  newPostgres(),
-		"mysql":     newMySQL(),
-		"sqlserver": newSQLServer(),
+		"postgres":  newPostgres(roots),
+		"mysql":     newMySQL(roots),
+		"sqlserver": newSQLServer(roots),
 		"oracle":    newOracle(),
 	}}
+}
+
+// trust gives a connection verified in full the roots to verify with, where it names none of
+// its own (a DSN's sslrootcert or certificate). One that does not verify keeps what it has.
+func trust(config *tls.Config, roots *x509.CertPool) {
+	if config != nil && roots != nil && !config.InsecureSkipVerify && config.RootCAs == nil {
+		config.RootCAs = roots
+	}
 }
 
 // Close closes every pool.

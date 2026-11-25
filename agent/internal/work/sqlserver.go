@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"crypto/x509"
 	"database/sql"
 	"errors"
 	"net"
@@ -29,9 +30,12 @@ import (
 type sqlServer struct {
 	mu    sync.Mutex
 	pools map[string]*sql.DB
+	roots *x509.CertPool
 }
 
-func newSQLServer() *sqlServer { return &sqlServer{pools: map[string]*sql.DB{}} }
+func newSQLServer(roots *x509.CertPool) *sqlServer {
+	return &sqlServer{pools: map[string]*sql.DB{}, roots: roots}
+}
 
 // sqlServerURL is a login's place as go-mssqldb reads it, with its TLS mode, and never a password.
 func sqlServerURL(host, port, user, database, mode string) string {
@@ -60,12 +64,13 @@ func (m *sqlServer) held(ctx context.Context, connectionID, dsn string) (session
 			m.mu.Unlock()
 			return nil, errUnreachable
 		}
-		connector, err := mssql.NewConnector(dsn)
+		cfg, err := msdsn.Parse(dsn)
 		if err != nil {
 			m.mu.Unlock()
 			return nil, errUnreachable
 		}
-		db = sql.OpenDB(connector)
+		trust(cfg.TLSConfig, m.roots)
+		db = sql.OpenDB(mssql.NewConnectorConfig(cfg))
 		db.SetMaxOpenConns(4)
 		db.SetMaxIdleConns(4)
 		m.pools[connectionID] = db
@@ -94,6 +99,7 @@ func (m *sqlServer) sealed(ctx context.Context, l *login.Login, addrs []string) 
 	if err != nil {
 		return nil, errUnreachable
 	}
+	trust(cfg.TLSConfig, m.roots)
 	if b := l.Password.Bytes(); len(b) > 0 {
 		cfg.Password = unsafe.String(unsafe.SliceData(b), len(b))
 	}

@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net"
 	"net/url"
@@ -23,9 +24,20 @@ import (
 type postgres struct {
 	mu    sync.Mutex
 	pools map[string]*pgxpool.Pool
+	roots *x509.CertPool
 }
 
-func newPostgres() *postgres { return &postgres{pools: map[string]*pgxpool.Pool{}} }
+func newPostgres(roots *x509.CertPool) *postgres {
+	return &postgres{pools: map[string]*pgxpool.Pool{}, roots: roots}
+}
+
+// trusted gives a connection verified in full (and each fallback it tries) the agent's roots.
+func (p *postgres) trusted(cfg *pgx.ConnConfig) {
+	trust(cfg.TLSConfig, p.roots)
+	for _, f := range cfg.Fallbacks {
+		trust(f.TLSConfig, p.roots)
+	}
+}
 
 // pgSession is a pool's or one connection's: what a transaction starts on.
 type pgSession struct {
@@ -47,6 +59,7 @@ func (p *postgres) held(ctx context.Context, connectionID, dsn string) (session,
 		if err != nil {
 			return nil, errUnreachable
 		}
+		p.trusted(cfg.ConnConfig)
 		cfg.MaxConns = 4
 		if pool, err = pgxpool.NewWithConfig(ctx, cfg); err != nil {
 			return nil, errUnreachable
@@ -73,6 +86,7 @@ func (p *postgres) sealed(ctx context.Context, l *login.Login, addrs []string) (
 	if err != nil {
 		return nil, errUnreachable
 	}
+	p.trusted(cfg)
 	cfg.User = l.User
 	if password := l.Password.Bytes(); len(password) > 0 {
 		cfg.Password = unsafe.String(unsafe.SliceData(password), len(password))

@@ -257,7 +257,12 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 		logger.Warn("this host's memory-lock limit is too low: logins the cell passes are held off the heap and wiped, but not locked; raise it (systemd LimitMEMLOCK, docker --ulimit memlock)",
 			"event", "agent.logins_unlocked")
 	}
-	sql := work.NewSQL(c.DSN, grants, logins, targets)
+	// An internal PKI's certificate authorities, for databases verified in full.
+	databaseRoots, err := extraRoots(c.DatabaseCAFile, "database")
+	if err != nil {
+		return err
+	}
+	sql := work.NewSQL(c.DSN, grants, logins, targets, databaseRoots)
 	defer sql.Close()
 	webhooks := work.NewHTTP(grants, targets)
 	// The MQTT plugin (spec 20.2): brokers on the customer's network, for the targets allowed.
@@ -474,14 +479,21 @@ func renewals(ctx context.Context, logger *slog.Logger, c *config.Config, client
 }
 
 // webhookRoots is the system's roots with a customer's own CA added, for private webhook targets.
-func webhookRoots(path string) (*x509.CertPool, error) {
+func webhookRoots(path string) (*x509.CertPool, error) { return extraRoots(path, "webhook") }
+
+// extraRoots are the host's own certificate authorities and those in a PEM file beside them (a
+// customer's internal PKI); nil when no file is named.
+func extraRoots(path, what string) (*x509.CertPool, error) {
+	if path == "" {
+		return nil, nil
+	}
 	pool, err := x509.SystemCertPool()
 	if err != nil || pool == nil {
 		pool = x509.NewCertPool()
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the webhook CA file: %w", err)
+		return nil, fmt.Errorf("cannot read the %s CA file: %w", what, err)
 	}
 	if !pool.AppendCertsFromPEM(raw) {
 		return nil, fmt.Errorf("%s holds no certificate", path)

@@ -64,6 +64,10 @@ type Config struct {
 	MaxConcurrentCalls int `json:"maxConcurrentCalls,omitempty"`
 	// MemoryLimitMB is the soft memory limit (spec 10.7: 512, up to 4096).
 	MemoryLimitMB int `json:"memoryLimitMb,omitempty"`
+	// DatabaseCAFile is a PEM bundle of the certificate authorities the databases' certificates
+	// chain to (an internal PKI), trusted beside the host's own for connections verified in full
+	// (sslmode verify-full): PostgreSQL, MySQL and MariaDB, SQL Server. Oracle uses its wallet.
+	DatabaseCAFile string `json:"databaseCaFile,omitempty"`
 	// FIPS runs the agent in Go's FIPS 140-3 mode, which its launcher starts it in: "on" (the
 	// validated module, self-tested, its approved implementations used) or "only" (anything not
 	// approved refused: OPC UA's signed policies, whose standard identifies certificates by SHA-1,

@@ -1,0 +1,50 @@
+# The Silo Agent under systemd (Linux). Install as /etc/systemd/system/silo-agent.service; the
+# README's "On Linux" section has the steps. The agent runs as its own unprivileged user, connects
+# outbound only, listens on nothing but its loopback health endpoint, and keeps everything it
+# writes in its state directory.
+[Unit]
+Description=Silo Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=silo-agent
+Group=silo-agent
+ExecStart=/usr/local/bin/silo-agent run -config /etc/silo-agent/agent.json
+# The installed binary is the launcher: it restarts the agent onto an update itself; systemd
+# restarts the launcher if it fails.
+Restart=on-failure
+RestartSec=10
+# Logins the cell passes are held in locked memory, never swapped to disk.
+LimitMEMLOCK=64M
+# No core dumps: they would write logins in memory to disk (spec 10.8).
+LimitCORE=0
+UMask=0077
+# Its state (key, certificate, sealing keys, spool, updates): /var/lib/silo-agent, the agent's alone.
+StateDirectory=silo-agent
+StateDirectoryMode=0700
+# What the agent needs and nothing else.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

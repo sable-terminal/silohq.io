@@ -48,6 +48,8 @@ The binary is about 11 MB and has no runtime dependencies. Release builds are re
    - `spoolMaxMb` (default 10240), `spoolMaxDays` (default 7) and `airGapped` (default spool age 30 days): the store-and-forward spool's bounds;
    - `serverName` and `endpointCaFile`: pin the endpoint's name and certificate authority;
    - `healthListen`: must be a loopback address (default `127.0.0.1:9440`);
+   - `databaseCaFile`: a PEM bundle of an internal certificate authority, trusted for databases verified in full (see "Ports, proxies and certificates");
+   - `fips`: `on` or `only`, Go's FIPS 140-3 mode (see "FIPS 140-3");
    - `discoveryDisabled`: discovery off on this host, whatever the cell authorises;
    - `discoveryPorts`: the ports a discovery port scan tries, in place of the usual ones (databases, file transfer, message brokers, HTTP);
    - `discoveryConfigPaths`: further files, absolute paths, that discovery's host configuration may read for the systems they name;
@@ -56,6 +58,27 @@ The binary is about 11 MB and has no runtime dependencies. Release builds are re
 
 3. Enrol once: `silo-agent enrol -config agent.json -token silo_enr_...`. The agent makes its P-256 key, which never leaves the host, and sends a signing request. It keeps the 30-day certificate the cell issues. It also makes an X25519 key for logins sealed to it (`stateDir/sealing.key`), and sends its public half.
 4. Run under a service manager: `silo-agent run -config agent.json`. The installed binary is a launcher: it runs the agent as a child process, the update it last took if that is later than itself and intact, and restarts it onto the next. If the launcher goes, the child stops too. Asked to stop, the launcher closes the child's input, which the child takes as the request to finish its work and stop; a child still running after 10 seconds is interrupted (not on Windows) and after 30 killed.
+
+## On Linux
+
+`packaging/silo-agent.service` runs the agent under systemd as its own unprivileged user, with locked memory for logins, no core dumps, its state in `/var/lib/silo-agent` and the usual sandboxing. As root:
+
+1. `useradd --system --home-dir /var/lib/silo-agent --shell /usr/sbin/nologin silo-agent`
+2. `install -m 0755 silo-agent /usr/local/bin/silo-agent` and `install -d -m 0700 -o silo-agent -g silo-agent /etc/silo-agent`
+3. Write `/etc/silo-agent/agent.json` with `"stateDir": "/var/lib/silo-agent"`, then `chown silo-agent: /etc/silo-agent/agent.json` and `chmod 600` it.
+4. Enrol as the agent's user: `install -d -m 0700 -o silo-agent -g silo-agent /var/lib/silo-agent`, then `sudo -u silo-agent silo-agent enrol -config /etc/silo-agent/agent.json -token silo_enr_...`
+5. `install -m 0644 packaging/silo-agent.service /etc/systemd/system/` then `systemctl daemon-reload && systemctl enable --now silo-agent`
+6. Its log: `journalctl -u silo-agent`.
+
+`ProtectHome=true` hides `/home`: a file share root (`fileRoots`) beneath it needs `ProtectHome=read-only` in a drop-in. On SELinux hosts the unit runs unconfined, as installed services do.
+
+## Ports, proxies and certificates
+
+- **The agent listens on one port only: its health endpoint, `127.0.0.1:9440` by default.** If something else holds that port, the agent refuses to start and says so (`cannot listen on 127.0.0.1:9440 for health`); set `healthListen` to another loopback address and port. It never needs an inbound port.
+- **Outbound, it needs `agent.<cell>` on TCP 443 only**, directly or through an HTTP CONNECT proxy (`proxy`). A proxy that asks for a username and password takes them in its address (`http://user:password@proxy.corp:3128`, sent as Basic). Windows sign-in to a proxy (NTLM, Kerberos) is not supported: let the agent's host reach `agent.<cell>` without proxy sign-in.
+- **A TLS-inspecting proxy breaks mutual TLS by design.** The agent refuses it and names the issuer of the certificate it was shown; exempt `agent.<cell>` from inspection.
+- **Databases with certificates from an internal certificate authority:** set `databaseCaFile` to a PEM bundle of that CA. A connection with `sslmode` `verify-full` then trusts it beside the host's own (PostgreSQL, MySQL and MariaDB, SQL Server; Oracle uses its wallet). `require` and `prefer` encrypt without checking the certificate, as libpq's do; use `verify-full` where it matters.
+- **Clocks:** keep the host on NTP. The agent's certificate is valid from five minutes before it was issued, so a clock up to five minutes slow is tolerated; beyond that the tunnel refuses to connect.
 
 ## FIPS 140-3
 
