@@ -55,7 +55,26 @@ The binary is about 11 MB and has no runtime dependencies. Release builds are re
    - `memoryLimitMb`: default 512, at most 4096.
 
 3. Enrol once: `silo-agent enrol -config agent.json -token silo_enr_...`. The agent makes its P-256 key, which never leaves the host, and sends a signing request. It keeps the 30-day certificate the cell issues. It also makes an X25519 key for logins sealed to it (`stateDir/sealing.key`), and sends its public half.
-4. Run under a service manager: `silo-agent run -config agent.json`. The installed binary is a launcher: it runs the agent as a child process, the update it last took if that is later than itself and intact, and restarts it onto the next. If the launcher goes, the child stops too.
+4. Run under a service manager: `silo-agent run -config agent.json`. The installed binary is a launcher: it runs the agent as a child process, the update it last took if that is later than itself and intact, and restarts it onto the next. If the launcher goes, the child stops too. Asked to stop, the launcher closes the child's input, which the child takes as the request to finish its work and stop; a child still running after 10 seconds is interrupted (not on Windows) and after 30 killed.
+
+## On Windows
+
+The same binary, built with `GOOS=windows GOARCH=amd64`, runs as a Windows service. In an elevated PowerShell:
+
+1. Put `silo-agent.exe` in `C:\Program Files\Silo\` and the configuration in `C:\ProgramData\Silo\agent.json`, with `"stateDir": "C:\\ProgramData\\Silo\\state"`.
+2. Enrol: `& "C:\Program Files\Silo\silo-agent.exe" enrol -config C:\ProgramData\Silo\agent.json -token silo_enr_...`. The state directory is made with a protected access list: you, SYSTEM and Administrators, inherited by everything made in it.
+3. Install the service: `& "C:\Program Files\Silo\silo-agent.exe" service install -config C:\ProgramData\Silo\agent.json`. This registers **SiloAgent**:
+   - it starts with the machine (delayed until the network is up) and runs `silo-agent run -config ...`;
+   - it runs as its own virtual account, `NT SERVICE\SiloAgent`, which has no password and no rights beyond its own files;
+   - the configuration, the state directory and the login files the configuration names (`dsnFile`, `replicationDsnFile`) are restricted to that account, SYSTEM and Administrators;
+   - the service manager restarts it on failure (after 10 seconds, 30 seconds, then a minute; the count resets daily);
+   - it starts at once (`-start=false` to leave it stopped).
+4. Its log is in the Windows event log: Event Viewer, Windows Logs, Application, source `SiloAgent`, one event per log line, as an error, a warning or information.
+5. To remove it: `silo-agent.exe service uninstall` (stops it, removes it and its event log source; the state directory stays).
+
+On Windows the file permissions are access lists rather than modes. The agent refuses a configuration whose access list lets anyone read it but its owner, its own account, its service's account, SYSTEM and Administrators, and its error gives the `icacls` command that fixes it. Every file it writes (its key, sealing keys, grant key, spool and updates) gets the same protected list. Updates are kept beside the installed binary as `.exe` files and started by the launcher, so a running binary is never replaced.
+
+**Not yet run on a Windows host.** The Windows code builds, and its tests compile for Windows. Run them on the first Windows host, then the steps above, as part of commissioning: `go test ./internal/private ./internal/update`, then install, enrol, a read, an update and uninstall.
 
 ## What it does today
 

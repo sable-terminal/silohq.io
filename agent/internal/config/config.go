@@ -12,10 +12,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"silohq.io/agent/internal/login"
+	"silohq.io/agent/internal/private"
 )
 
 // Connection is how this agent reaches one connection's system, with an agent-held credential.
@@ -221,14 +221,14 @@ func (c *Config) ReplicationDSN(connectionID string) (string, bool, error) {
 	return strings.TrimSpace(string(raw)), true, nil
 }
 
-// privateFile refuses a file that anyone but its owner may read (Unix permissions).
+// privateFile refuses a file that anyone but its owner may read: its mode on Linux and macOS,
+// its access list on Windows (internal/private).
 func privateFile(path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := private.Check(path); err != nil {
+		if errors.Is(err, private.ErrReadableByOthers) {
+			return fmt.Errorf("%s %w", path, err)
+		}
 		return fmt.Errorf("cannot read %s: %w", path, err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s may be read by others (%v): make it readable by the agent's user alone (chmod 600)", path, info.Mode().Perm())
 	}
 	return nil
 }

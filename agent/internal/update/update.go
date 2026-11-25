@@ -34,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 
+	"silohq.io/agent/internal/private"
 	"silohq.io/agent/internal/signing"
 )
 
@@ -313,12 +314,12 @@ func Load(stateDir string) (State, error) {
 // Save writes the state whole, so a crash leaves the old one or the new.
 func Save(stateDir string, s State) error {
 	dir := binDir(stateDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := private.MkdirAll(dir); err != nil {
 		return err
 	}
 	raw, _ := json.MarshalIndent(s, "", "  ")
 	tmp := filepath.Join(dir, "state.json.tmp")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := private.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -354,12 +355,12 @@ func Intact(stateDir string, e *Entry) bool {
 // bytes offered. The binary is executable by the agent's user alone.
 func Receive(stateDir string, o Offer, body io.Reader) (*Entry, error) {
 	dir := binDir(stateDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := private.MkdirAll(dir); err != nil {
 		return nil, errStorage{err}
 	}
 	name := FileName(o.Version)
 	part := filepath.Join(dir, name+".part")
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
+	f, err := private.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
 	if err != nil {
 		return nil, errStorage{err}
 	}

@@ -41,6 +41,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"silohq.io/agent/internal/private"
 )
 
 const (
@@ -140,7 +142,7 @@ func Open(dir string, maxBytes int64, maxAge time.Duration) (*Store, error) {
 	if maxAge <= 0 {
 		maxAge = DefaultMaxAge
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := private.MkdirAll(dir); err != nil {
 		return nil, err
 	}
 	key, err := hostKey(filepath.Join(dir, keyFile))
@@ -179,7 +181,7 @@ func hostKey(path string) ([]byte, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(hex.EncodeToString(key)+"\n"), 0o600); err != nil {
+	if err := private.WriteFile(path, []byte(hex.EncodeToString(key)+"\n")); err != nil {
 		return nil, err
 	}
 	return key, nil
@@ -318,7 +320,7 @@ type meta struct {
 }
 
 func (q *Queue) load() error {
-	if err := os.MkdirAll(q.dir, 0o700); err != nil {
+	if err := private.MkdirAll(q.dir); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(q.dir)
@@ -531,7 +533,7 @@ func (q *Queue) append(rec Record) error {
 			seq = q.lastSeq + 1
 		}
 		path := filepath.Join(q.dir, fmt.Sprintf("%016d%s", seq, segmentSuffix))
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND|os.O_EXCL, 0o600)
+		f, err := private.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}
@@ -913,7 +915,7 @@ func newID() string {
 
 func writeFile(path string, raw []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	if err := private.WriteFile(tmp, raw); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

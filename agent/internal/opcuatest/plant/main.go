@@ -1,6 +1,8 @@
+//go:build !windows
+
 // Command plant runs the OPC UA test plant (package opcuatest) for the cell's end-to-end tests:
 // plant -port N [-trust-dir DIR -cert-out FILE], printing "ready" once it serves, until it is
-// told to stop. With -trust-dir it is secured: it offers Basic256Sha256 beside None, trusts the
+// told to stop (a test fixture for Unix hosts, where the cell's tests run). With -trust-dir it is secured: it offers Basic256Sha256 beside None, trusts the
 // application certificates in DIR, and writes its own certificate (PEM) to FILE.
 package main
 

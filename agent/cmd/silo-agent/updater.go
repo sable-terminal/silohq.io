@@ -26,8 +26,8 @@ var errRestart = errors.New("restarting onto another binary")
 // launch is `silo-agent run` as the installed binary runs it: the agent itself runs as a child
 // process, the binary the update state names when it is later than this one and intact, else
 // this one (internal/update/launch.go).
-func launch(logger *slog.Logger, stateDir string) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+func launch(parent context.Context, logger *slog.Logger, stateDir string) error {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	self, err := os.Executable()
 	if err != nil {
@@ -51,7 +51,7 @@ func launch(logger *slog.Logger, stateDir string) error {
 			}
 		}
 		started := time.Now()
-		code, err := update.RunChild(ctx, path, os.Args[1:], Version)
+		code, err := update.RunChild(ctx, path, os.Args[1:], Version, childOutput)
 		if err != nil {
 			return fmt.Errorf("cannot start the agent (%s): %w", version, err)
 		}

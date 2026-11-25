@@ -20,6 +20,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"silohq.io/agent/internal/private"
 )
 
 const (
@@ -65,7 +67,7 @@ func Save(stateDir string, key *ecdsa.PrivateKey, certificatePEM, caPEM string, 
 	if pub, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&key.PublicKey) {
 		return errors.New("the cell's certificate is not for this agent's key")
 	}
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+	if err := private.MkdirAll(stateDir); err != nil {
 		return fmt.Errorf("cannot make the state directory: %w", err)
 	}
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
@@ -167,7 +169,7 @@ func NewSealingKey(stateDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+	if err := private.MkdirAll(stateDir); err != nil {
 		return "", err
 	}
 	if err := writePrivate(filepath.Join(stateDir, pendingSealingKeyFile), key.Bytes()); err != nil {
@@ -206,7 +208,7 @@ func LoadSealingKeys(stateDir string) ([][]byte, error) {
 // writePrivate writes a file readable by the agent's user alone, replacing it whole.
 func writePrivate(path string, body []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+	if err := private.WriteFile(tmp, body); err != nil {
 		return fmt.Errorf("cannot write %s: %w", path, err)
 	}
 	return os.Rename(tmp, path)

@@ -2,6 +2,8 @@
 //
 //	silo-agent enrol -config agent.json -token silo_enr_...   once, with a token from the pool's page
 //	silo-agent run   -config agent.json                       holds the tunnel; a service runs this
+//	silo-agent service install -config agent.json            Windows: run it as a service (as an administrator)
+//	silo-agent service uninstall
 //	silo-agent version
 //
 // It connects outbound only and listens on nothing but its loopback health endpoint. `run`
@@ -16,6 +18,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -48,6 +51,10 @@ func main() {
 	// Spec 10.8: "Crash dumps are disabled."
 	debug.SetTraceback("none")
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	// Started by Windows's service manager: the service runs `run` until it is asked to stop.
+	if started, code := serviceMain(); started {
+		os.Exit(code)
+	}
 	if len(os.Args) < 2 {
 		usage()
 	}
@@ -56,7 +63,9 @@ func main() {
 	case "enrol":
 		err = enrol(logger, os.Args[2:])
 	case "run":
-		err = run(logger, os.Args[2:])
+		err = run(context.Background(), logger, os.Args[2:])
+	case "service":
+		err = service(logger, os.Args[2:])
 	case "version":
 		fmt.Println(Version)
 	default:
@@ -72,7 +81,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: silo-agent enrol -config FILE -token TOKEN | run -config FILE | version")
+	fmt.Fprintln(os.Stderr, "usage: silo-agent enrol -config FILE -token TOKEN | run -config FILE | service install -config FILE | service uninstall | version")
 	os.Exit(2)
 }
 
@@ -157,7 +166,10 @@ func enrol(logger *slog.Logger, args []string) error {
 	return nil
 }
 
-func run(logger *slog.Logger, args []string) error {
+// childOutput is where a launched agent's output goes: stdout, or a Windows service's event log.
+var childOutput io.Writer = os.Stdout
+
+func run(parent context.Context, logger *slog.Logger, args []string) error {
 	flags := flag.NewFlagSet("run", flag.ExitOnError)
 	path := flags.String("config", "agent.json", "configuration file")
 	heartbeat := flags.Duration("heartbeat", tunnel.HeartbeatEvery, "heartbeat interval (tests only)")
@@ -172,7 +184,7 @@ func run(logger *slog.Logger, args []string) error {
 	// The installed binary launches the agent; the agent is its child.
 	launched := os.Getenv(update.ChildEnv) == "1"
 	if updatesBuilt && !launched {
-		return launch(logger, c.StateDir)
+		return launch(parent, logger, c.StateDir)
 	}
 	debug.SetMemoryLimit(int64(c.MemoryLimitMB) << 20)
 	// Spec 10.8: no crash dumps, which would write logins in memory to disk.
@@ -292,7 +304,7 @@ func run(logger *slog.Logger, args []string) error {
 	s.Monitoring = servers
 	client := tunnel.New(s, cert)
 
-	signals, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals, stopSignals := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	ctx, stop := context.WithCancel(signals)
 	defer stop()

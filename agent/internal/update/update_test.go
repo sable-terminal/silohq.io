@@ -243,7 +243,7 @@ func TestRunChild(t *testing.T) {
 	self, _ := os.Executable()
 	for _, code := range []int{0, 1, RestartCode} {
 		t.Setenv("UPDATE_TEST_EXIT", fmt.Sprint(code))
-		got, err := RunChild(context.Background(), self, nil, "1.2.0")
+		got, err := RunChild(context.Background(), self, nil, "1.2.0", nil)
 		if err != nil || got != code {
 			t.Fatalf("exit %d: got %d, %v", code, got, err)
 		}
@@ -253,11 +253,13 @@ func TestRunChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	if _, err := RunChild(ctx, self, nil, "1.2.0"); err != nil {
+	got, err := RunChild(ctx, self, nil, "1.2.0", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if time.Since(started) > 20*time.Second {
-		t.Fatal("the child outlived its launcher's stop")
+	// Its pipe closed, it stopped of itself (exit 0): not interrupted or killed, on any platform.
+	if got != 0 || time.Since(started) > 5*time.Second {
+		t.Fatalf("the child did not stop cleanly when asked: exit %d after %v", got, time.Since(started))
 	}
 }
 

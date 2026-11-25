@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"time"
 )
 
@@ -29,13 +30,19 @@ const (
 // FailWindow is how soon a failure after starting an update undoes it.
 const FailWindow = 2 * time.Minute
 
-// RunChild runs path with args as the agent, until it exits; its exit code. When ctx ends the
-// child is asked to stop (killed if it has not after 30 seconds). Its stdin is a pipe the
-// launcher holds: when the launcher goes, however it goes, the child sees it close and stops.
-func RunChild(ctx context.Context, path string, args []string, baseVersion string) (int, error) {
+// RunChild runs path with args as the agent, until it exits; its exit code. Its output goes to
+// output (stdout when nil; a Windows service's event log). Its stdin is a pipe the launcher holds:
+// when the launcher goes, however it goes, the child sees it close and stops. Asked to stop (ctx
+// ends), the launcher closes that pipe first, the one way to ask a process to stop that Windows
+// has too; a child still running after 10 seconds is interrupted (not on Windows), and killed
+// after 30.
+func RunChild(ctx context.Context, path string, args []string, baseVersion string, output io.Writer) (int, error) {
+	if output == nil {
+		output = os.Stdout
+	}
 	cmd := exec.Command(path, args...)
 	cmd.Env = append(os.Environ(), ChildEnv+"=1", BaseVersionEnv+"="+baseVersion)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.Stdout, cmd.Stderr = output, output
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return 0, err
@@ -49,14 +56,19 @@ func RunChild(ctx context.Context, path string, args []string, baseVersion strin
 	select {
 	case err = <-done:
 	case <-ctx.Done():
-		if cmd.Process.Signal(os.Interrupt) != nil {
-			_ = cmd.Process.Kill()
-		}
+		_ = stdin.Close()
 		select {
 		case err = <-done:
-		case <-time.After(30 * time.Second):
-			_ = cmd.Process.Kill()
-			err = <-done
+		case <-time.After(10 * time.Second):
+			if runtime.GOOS != "windows" {
+				_ = cmd.Process.Signal(os.Interrupt)
+			}
+			select {
+			case err = <-done:
+			case <-time.After(20 * time.Second):
+				_ = cmd.Process.Kill()
+				err = <-done
+			}
 		}
 	}
 	var exit *exec.ExitError
