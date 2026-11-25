@@ -326,6 +326,9 @@ describe('change data capture through the Silo Agent (spec 10.3, 10.4, 18)', { s
     assert.equal(deltas().length, before + 1, 'what was acknowledged is not published again');
   });
 
+  // A sealed spool segment as the agent writes it now (AES-GCM with a random nonce per record; .seg is the earlier form it still reads).
+  const SEALED = '.sg2';
+
   test('with the cell down the agent reads on into its sealed spool, waits at the bound, and sends it all up once the cell is back', async () => {
     await waitFor('reading and live', () => status(), (v) => v.capture?.reading === true && v.objects[0]?.status === 'live');
     const before = deltas().length;
@@ -337,7 +340,7 @@ describe('change data capture through the Silo Agent (spec 10.3, 10.4, 18)', { s
     assert.equal((await slotOnSource())?.active, true, 'still holding the slot, with the cell down');
     const queue = path.join(dir, 'state', 'spool', (await cell.migrate.query(
       `select id from connect.cdc_slots where connection_id = $1 and status = 'active'`, [connectionId])).rows[0].id as string);
-    const segments = (await readdir(queue)).filter((name) => name.endsWith('.seg'));
+    const segments = (await readdir(queue)).filter((name) => name.endsWith(SEALED));
     assert.ok(segments.length > 0, 'spooled on the agent\'s host');
     for (const name of segments) {
       assert.ok(!(await readFile(path.join(queue, name))).includes('spoolregion'), 'sealed: no value on disk in clear');
@@ -352,7 +355,7 @@ describe('change data capture through the Silo Agent (spec 10.3, 10.4, 18)', { s
     // What the cell has goes; a position or two with no changes may still wait.
     const spooled = async () => {
       let bytes = 0;
-      for (const name of (await readdir(queue)).filter((n) => n.endsWith('.seg'))) bytes += (await readFile(path.join(queue, name))).length;
+      for (const name of (await readdir(queue)).filter((n) => n.endsWith(SEALED))) bytes += (await readFile(path.join(queue, name))).length;
       return bytes;
     };
     await waitFor('the spool lets go of what the cell has', spooled, (bytes) => bytes < 4 * 1024);
@@ -365,7 +368,7 @@ describe('change data capture through the Silo Agent (spec 10.3, 10.4, 18)', { s
     const queue = path.join(dir, 'state', 'spool', slotId);
     await runtime.stop('test');
     await customer.query(`insert into sales.orders select g, 'damaged-' || g, 3.00, '2026-11-05 08:00:00+00' from generate_series(5000, 5099) g`);
-    const sealed = async () => (await readdir(queue)).filter((name) => name.endsWith('.seg')).sort();
+    const sealed = async () => (await readdir(queue)).filter((name) => name.endsWith(SEALED)).sort();
     await waitFor('spooled', async () => {
       const names = await sealed();
       return names.length === 0 ? 0 : (await readFile(path.join(queue, names.at(-1)!))).length;
