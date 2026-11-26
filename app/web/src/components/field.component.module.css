@@ -32,12 +32,75 @@
 .select,
 .textarea {
   width: 100%;
-  min-height: 32px;
+  min-height: 34px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--text);
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--text) 4%, transparent);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.input:hover:not(:disabled),
+.select:hover:not(:disabled),
+.textarea:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible {
+  border-color: var(--accent);
+}
+
+/* A select drawn as the rest of the fields, its own chevron in place of the browser's; the list it opens stays the browser's own, which every device and assistive technology knows. */
+.selectWrap {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.select {
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.selectChevron {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.select:disabled + .selectChevron {
+  opacity: 0.5;
+}
+
+/* Dates and times: the same box, with the picker's button in the muted text colour of either theme. */
+.input[type="date"],
+.input[type="time"],
+.input[type="datetime-local"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.input::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
 }
 
 .textarea {

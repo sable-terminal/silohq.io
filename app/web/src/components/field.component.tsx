@@ -8,6 +8,7 @@ import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttribu
 import { isApiError } from '../api/client.api.ts';
 import type { Blocked } from '../data/query.data.ts';
 import styles from './field.component.module.css';
+import { Icon } from './icon.component.tsx';
 
 /** The gateway's message for one field of a failed write, if it named that field. */
 export function fieldError(error: unknown, field: string): string | undefined {
@@ -72,10 +73,13 @@ export function SelectField({ label, hint, error, required, hideLabel, className
   const f = useFrame(error, hint);
   return (
     <Wrap id={f.id} label={label} hint={hint} hintId={f.hintId} error={error} errorId={f.errorId} required={required} hideLabel={hideLabel} className={className}>
-      <select {...select} id={f.id} required={required} aria-invalid={error !== undefined || undefined} aria-describedby={f.describedBy} className={styles.select}>
-        {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
-        {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
-      </select>
+      <span className={styles.selectWrap}>
+        <select {...select} id={f.id} required={required} aria-invalid={error !== undefined || undefined} aria-describedby={f.describedBy} className={styles.select}>
+          {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
+          {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+        </select>
+        <Icon name="chevronDown" size={16} className={styles.selectChevron} />
+      </span>
     </Wrap>
   );
 }

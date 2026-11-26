@@ -347,3 +347,8 @@ Each stage ends with the web suite and, where the server changed, the server sui
   the spec is reworded. What remains by design: ids a person searches by (Lineage references,
   object ids in a scenario comparison where no title is returned) and API names on the
   ontology's own pages, where modellers need them.
+- **Controls drawn as one set (D296, 26 November 2026; UX plan item 5).** `SelectField` and
+  `TextField` draw every select, text, date and time field alike: one height, hover and focus
+  states, a select with Silo's chevron over the browser's own list. A custom date picker (a
+  calendar popover) was not built: the browser's own is accessible and familiar; it can follow
+  if first-use testing asks for it.

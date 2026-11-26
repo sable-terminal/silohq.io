@@ -100,14 +100,19 @@ export function SearchPalette() {
     if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
   }, [open]);
+  // The dialog's close event arrives after it has shut: one from a close just before Cmd-K opened it
+  // again must not shut it again, so it is acted on only while the dialog is still shut, against the
+  // workspace as it is now.
+  const current = useRef(workspace);
+  current.current = workspace;
   useEffect(() => {
     const el = dialog.current;
     if (el === null) return undefined;
     const closed = () => {
-      if (workspace.panel?.name === 'search') workspace.closePanel();
+      if (!el.open && current.current.panel?.name === 'search') current.current.closePanel();
     };
     const away = (event: MouseEvent) => {
-      if (event.target === el) workspace.closePanel();
+      if (event.target === el) current.current.closePanel();
     };
     el.addEventListener('close', closed);
     el.addEventListener('click', away);
@@ -115,7 +120,7 @@ export function SearchPalette() {
       el.removeEventListener('close', closed);
       el.removeEventListener('click', away);
     };
-  }, [workspace]);
+  }, []);
   return (
     <dialog ref={dialog} className={styles.dialog} aria-label="Search">
       {open ? <Palette initial={workspace.panel?.query ?? ''} /> : null}
