@@ -341,3 +341,9 @@ Each stage ends with the web suite and, where the server changed, the server sui
   makes them), with rows for chosen columns, join keys, measures and sort keys; statistics and
   chart cells offer their table's columns; schedules are chosen by name (`ScheduleField`), cron
   only for another time.
+- **Names, not ids (D295, 26 November 2026; UX plan item 4).** Approval steps, Lineage nodes,
+  the canvas's sources and untitled search hits are named (`useConnectionNames`); an app's
+  events are built from lists (`events.view.tsx`) rather than written as JSON; copy that cited
+  the spec is reworded. What remains by design: ids a person searches by (Lineage references,
+  object ids in a scenario comparison where no title is returned) and API names on the
+  ontology's own pages, where modellers need them.

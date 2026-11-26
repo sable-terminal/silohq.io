@@ -201,6 +201,14 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     // Filter controls over it: a search box, which an analysis cannot keep, and says so.
     await addWidget('Filter controls');
     await widget('Filter controls').getByLabel('Narrows').selectOption('suppliers');
+    // An event, built from the app's own widgets: a part of the chart selected refreshes the metric.
+    await build().getByRole('tab', { name: 'Events' }).click();
+    const events = section('Events');
+    await events.getByRole('button', { name: 'Add an event' }).click();
+    const event = events.getByRole('listitem', { name: 'Event 1' });
+    await event.getByLabel('When', { exact: true }).selectOption({ label: 'Chart · suppliers' });
+    await event.getByText('When a part is selected.').waitFor();
+    await event.getByLabel('Effect 1 refreshes').selectOption({ label: 'Metric · suppliers' });
 
     await page.getByRole('button', { name: 'Save the draft' }).click();
     await toast('Saved. It validates.').waitFor();

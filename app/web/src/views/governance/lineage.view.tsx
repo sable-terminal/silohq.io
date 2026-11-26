@@ -23,6 +23,7 @@ import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { connectionHref, typeHref, viewHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
@@ -61,10 +62,28 @@ function useMarkingNames() {
   return (id: string) => markings.data?.markings.find((m) => m.id === id)?.name ?? 'a marking';
 }
 
+/**
+ * A node by name where the client knows it (a type, property or link from the vocabulary; a
+ * connection by its name); anything else by its kind and the start of its reference, which is
+ * what Lineage and the audit log search by.
+ */
+function useNodeNames(): (kind: Kind, refId: string) => string {
+  const { lookup } = useVocabulary();
+  const connectionName = useConnectionNames();
+  return (kind, refId) => {
+    if (kind === 'object_type_version' && lookup?.types.has(refId)) return `${KIND[kind]} ${lookup.typeName(refId)}`;
+    if (kind === 'property' && lookup?.properties.has(refId)) return `${KIND[kind]} ${lookup.propertyName(refId)}`;
+    if (kind === 'link_type_version' && lookup?.links.has(refId)) return `${KIND[kind]} ${lookup.links.get(refId)!.forwardName}`;
+    if (kind === 'connection') return `${KIND[kind]} ${connectionName(refId)}`;
+    return `${KIND[kind]} (reference ${refId.slice(0, 8)})`;
+  };
+}
+
 function GraphTable({ graph, label }: { graph: Graph; label: string }) {
   const marking = useMarkingNames();
+  const nameOf = useNodeNames();
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const describe = (n: GraphNode | undefined) => (n === undefined ? 'something you cannot see' : `${KIND[n.kind]} ${n.refId.slice(0, 8)}`);
+  const describe = (n: GraphNode | undefined) => (n === undefined ? 'something you cannot see' : nameOf(n.kind, n.refId));
   return (
     <div className={styles.stack}>
       {graph.withheld > 0 ? <Banner tone="info">{plural(graph.withheld, 'item')} you may not see {graph.withheld === 1 ? 'is' : 'are'} counted but not shown.</Banner> : null}
@@ -134,7 +153,8 @@ export function Lineage() {
   const markingName = useMarkingNames();
   usePageContext({ scope: { kind: 'page', page: 'governance' }, scopeLabel: 'Lineage' });
   const exported = exporting.data;
-  const heading = useMemo(() => (root === null ? undefined : `${KIND[kind]} ${refId.slice(0, 8)}`), [root, kind, refId]);
+  const nameOf = useNodeNames();
+  const heading = root === null ? undefined : nameOf(kind, refId);
   return (
     <Page title="Lineage" description="Where anything came from and what depends on it, with the markings each part carries. What you may not see is counted, never shown."
       crumbs={[{ label: 'Governance' }]}>

@@ -34,6 +34,7 @@ import { Page, Section } from '../../components/page.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { ObjectPanel } from '../explorer/object.view.tsx';
@@ -224,6 +225,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [pins, setPins] = useState<string[]>(opened.pinnedObjectRefs);
   const [asList, setAsList] = useState(false);
+  const connectionName = useConnectionNames();
   // Layers and filters fold away so the canvas has the window; open on a wide screen, and as the person last left them.
   const [trayOpen, setTrayOpen] = useState(() => {
     try {
@@ -550,7 +552,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
       stamp: {
         attribution: under === undefined || layer === null || layer === undefined ? undefined : layer.dataset['attribution'],
         name: view.name, drawnAt: new Date().toISOString(), notPlaced: notPlaced.length, flags,
-        sources: sources.map((x) => ({ id: x.source, name: x.source.slice(0, 8), age: x.ageMs === undefined ? x.status : `${Math.round(x.ageMs / 1000)}s, ${x.status}` })),
+        sources: sources.map((x) => ({ id: x.source, name: connectionName(x.source), age: x.ageMs === undefined ? x.status : `${Math.round(x.ageMs / 1000)}s, ${x.status}` })),
       },
     };
   };
@@ -579,7 +581,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
         {connection.final !== undefined ? <Banner tone="warn">{connection.final}</Banner> : null}
         <p className={css.muted} role="status">
           {status}
-          {sources.map((s) => ` · ${s.status}${s.ageMs !== undefined ? `, ${Math.round(s.ageMs / 1000)} s old` : ''}${s.reason !== undefined ? ` (${s.reason})` : ''}`).join('')}
+          {sources.map((s) => ` · ${sources.length > 1 ? `${connectionName(s.source)} ` : ''}${s.status}${s.ageMs !== undefined ? `, ${Math.round(s.ageMs / 1000)} s old` : ''}${s.reason !== undefined ? ` (${s.reason})` : ''}`).join('')}
           {snapshotMode ? ' · under load, updating in snapshots' : ''}
           {subscription !== undefined && subscription.fields.withheld.length > 0 ? ` · ${subscription.fields.withheld.length} propert${subscription.fields.withheld.length === 1 ? 'y' : 'ies'} withheld from you` : ''}
         </p>

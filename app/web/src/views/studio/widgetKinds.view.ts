@@ -26,6 +26,19 @@ export const KINDS: readonly { kind: Kind; label: string; hint: string; icon: Ic
   { kind: 'scenarioControl', label: 'Scenario control', hint: 'Choose a scenario branch', icon: 'scenarios', size: [4, 2] },
 ];
 
+/** Each kind's events, as the definition allows them (definition.contract.ts WIDGET_EVENTS; a test keeps the two the same). */
+export const WIDGET_EVENTS: Readonly<Record<Kind, readonly string[]>> = {
+  objectTable: ['selectionChanged'], objectList: ['selectionChanged'], propertyList: [], objectViewEmbed: [], canvasEmbed: ['selectionChanged'],
+  chart: ['elementSelected'], metric: [], filterControls: ['changed'], actionForm: ['submitted'], actionButton: ['clicked'], askPanel: [],
+  approvalInbox: ['decided'], scenarioControl: ['changed'], map: ['selectionChanged'], timeline: [], markdown: [],
+};
+
+/** An event as a sentence ends: "When the table …". */
+export const EVENT_LABEL: Readonly<Record<string, string>> = {
+  selectionChanged: 'something is picked', elementSelected: 'a part is selected', changed: 'it changes', submitted: 'it is submitted',
+  clicked: 'it is clicked', decided: 'a decision is made',
+};
+
 export const kindLabel = (kind: string) => KINDS.find((k) => k.kind === kind)?.label ?? kind;
 export const sizeOf = (kind: Kind): readonly [number, number] => KINDS.find((k) => k.kind === kind)?.size ?? [6, 6];
 

@@ -24,6 +24,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
@@ -42,6 +43,22 @@ const STATUS: Record<Chain['status'], { label: string; tone: 'ok' | 'warn' | 'da
 const QUALIFICATION: Record<Chain['conditions'][number]['qualification'], string> = {
   any_permitted: 'anyone permitted', role: 'someone with a role', named_role: 'someone with the named role', scope_admin: 'an admin of the scope', marking_holder: 'someone cleared for its markings',
 };
+
+/** What a chain's fixed condition is for (a purge, a scan…), by its name. */
+const CONDITION_FOR: Record<string, string> = {
+  purge: 'the purge', declassification: 'the declassification', receipt_purge: 'the receipt purge', discovery_scan: 'the discovery scan',
+};
+
+/** A step's rule in words: who qualifies, and what it is for (the connection, the Action type's policy, Silo's minimum). Never its id. */
+function ruleText(rule: string, conditions: Chain['conditions'], connectionName: (id: string) => string): string {
+  const condition = conditions.find((x) => x.id === rule);
+  const who = condition === undefined ? 'An approver' : `${QUALIFICATION[condition.qualification].replace(/^./, (x) => x.toUpperCase())}${condition.requiresAdmin ? ', an admin' : ''}`;
+  const [kind, id] = rule.split(':');
+  if (kind === 'connection' && id !== undefined) return `${who}, for ${connectionName(id)}`;
+  if (kind === 'action_type') return `${who}, by the Action type's policy`;
+  if (kind === 'physical_floor') return `${who}, Silo's minimum for a physical change`;
+  return CONDITION_FOR[rule] === undefined ? who : `${who}, for ${CONDITION_FOR[rule]}`;
+}
 
 /** What is being approved, read as the approver, with the hash a decision quotes. */
 function useSubject(chain: Chain): { hash: string | null | undefined; body: React.ReactNode; error: unknown } {
@@ -108,6 +125,7 @@ function ChainDetail({ chainId, onClose }: { chainId: string; onClose: () => voi
 function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void }) {
   const say = useToast();
   const people = useDirectory();
+  const connectionName = useConnectionNames();
   const workspace = useWorkspace();
   const decide = useMutation('decideApproval', { invalidates: ['listApprovalInbox', 'getMutation', 'getApprovalChain'] });
   const [comment, setComment] = useState('');
@@ -141,7 +159,7 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
             <li key={x.id}>{plural(x.count, 'approval')} from {QUALIFICATION[x.qualification]}{x.requiresAdmin ? ', an admin' : ''}{x.selfApprovalPermitted ? '' : '; never the requester'}</li>
           ))}</ul>
           <DataTable label="Steps" rows={c.steps} rowKey={(s) => s.id} dense columns={[
-            { id: 'rule', header: 'Step', primary: true, cell: (s) => `${s.sequence !== null ? `${s.sequence}. ` : ''}${humanise(s.qualifyingRule)}` },
+            { id: 'rule', header: 'Step', primary: true, cell: (s) => `${s.sequence !== null ? `${s.sequence}. ` : ''}${ruleText(s.qualifyingRule, c.conditions, connectionName)}` },
             { id: 'who', header: 'Approver', width: 'md', cell: (s) => (s.approverMembershipId === null ? (s.offered ? 'Open' : 'Not yet offered') : people.nameOf(s.approverMembershipId)) },
             { id: 'decision', header: 'Decision', width: 'md', cell: (s) => (s.decision === null ? '—' : <Status tone={s.decision === 'approved' ? 'ok' : 'danger'}>{s.decision}{s.decidedAt !== null ? ', ' : ''}{s.decidedAt !== null ? <Time value={s.decidedAt} /> : null}</Status>) },
           ]} />

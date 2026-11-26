@@ -157,7 +157,7 @@ function Palette({ initial }: { initial: string }) {
       for (const r of objects.data?.results ?? []) {
         list.push({
           key: `o:${r.objectTypeId}:${r.identifier}`, group: 'Objects', icon: 'object',
-          label: r.title ?? `${r.objectTypeId.slice(0, 8)} · ${r.identifier}`,
+          label: r.title ?? `${vocabulary?.objectTypes.find((t) => t.id === r.objectTypeId)?.displayName ?? 'An object'} ${r.identifier}`,
           detail: r.refreshedAt === null ? undefined : 'From the Object Index',
           href: hitHref(r),
         });

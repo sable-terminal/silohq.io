@@ -17,6 +17,7 @@ import { useQuery } from '../../data/query.data.ts';
 import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { ARCHETYPE_LABEL } from '../../results/structure.result.ts';
 import { AppCanvas } from './appCanvas.view.tsx';
+import { Events } from './events.view.tsx';
 import { cellAt, clamp, metricsOf, nextRow, place, type Rect } from './gridLayout.view.ts';
 import type { AppDefinition, AppWidget, Variable } from './runtime.view.ts';
 import { KINDS, kindLabel, sizeOf, summaryOf, type Kind } from './widgetKinds.view.ts';
@@ -250,7 +251,7 @@ function Variables({ def, onChange }: { def: AppDefinition; onChange: (d: AppDef
     setName('');
   };
   return (
-    <Section title="Variables" description="An object set holds a definition (a type and a filter), never its members; a selection, what a widget picked; a parameter, a value the viewer sets.">
+    <Section title="Variables" description="What the app's widgets show and share. An object set is a type with an optional filter, read for each viewer; a selection holds what a widget picked; a parameter is a value the viewer chooses.">
       <div className={styles.stackTight}>
         {Object.entries(def.variables).map(([n, v]) => (
           <div key={n} className={styles.card} role="group" aria-label={`Variable ${n}`}>
@@ -428,26 +429,3 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
   );
 }
 
-/** Event bindings, as the definition holds them: source, optional condition, at most eight effects from the closed set. */
-function Events({ def, onChange }: { def: AppDefinition; onChange: (d: AppDefinition) => void }) {
-  const text = useMemo(() => JSON.stringify(def.events, null, 2), [def.events]);
-  const [draft, setDraft] = useState(text);
-  const [problem, setProblem] = useState<string | undefined>();
-  useEffect(() => setDraft(text), [text]);
-  return (
-    <Section title="Events" description="Each binding names a widget's event, an optional condition, and up to eight effects: set or clear a variable, navigate, open an object view, open an Action form, open Ask, refresh a widget.">
-      <TextArea label="Event bindings" className={styles.mono} rows={Math.min(16, Math.max(4, draft.split('\n').length))} value={draft} error={problem}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          try {
-            const parsed = JSON.parse(draft) as unknown;
-            if (!Array.isArray(parsed)) throw new Error('not a list');
-            setProblem(undefined);
-            onChange({ ...def, events: parsed as AppDefinition['events'] });
-          } catch {
-            setProblem('Not a list of bindings: check the brackets and quotes.');
-          }
-        }} />
-    </Section>
-  );
-}

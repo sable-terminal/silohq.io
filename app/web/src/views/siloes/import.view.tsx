@@ -241,7 +241,7 @@ function Definitions({ silo }: { silo: Silo }) {
           )}
         </QueryView>
       </Section>
-      <Section title="Documents read by the model" description="A document's definition is drafted, and its values read, by a model under the carve-out (62.5): what it reads is sent to the model provider, and values read near their label or inferred wait for a person.">
+      <Section title="Documents read by the model" description="A model drafts how a document is laid out and reads its values, under the carve-out you acknowledged: what it reads is sent to the model provider. A person checks any value the model inferred or found only near its label.">
         <div className={styles.row}>
           <Button pending={carveout.pending} blocked={carveout.blocked} onClick={() => void carveout.run({ params: { siloId: silo.id } }).then((r) => r.ok && say('Acknowledged for this Silo'))}>Acknowledge the carve-out for this Silo</Button>
           {carveout.data !== undefined ? <span className={styles.muted}>Acknowledged <Time value={carveout.data.acknowledgedAt} />.</span> : null}
