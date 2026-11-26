@@ -42,7 +42,10 @@ npm install
 npm run build       # writes out/
 npm run typecheck   # TypeScript 7, as the server
 npm test            # API client, contrast, and the browser test
+npm run try         # Silo at http://localhost:4000 to use by hand: see below
 ```
+
+`npm run try` builds the export and starts the browser tests' supplier cell (a CRM and an ERP) with the gateway on port 4000 (`PORT` to change it), and prints the organisation and sign-ins. It needs the local stack. Its data lives in a throwaway database dropped on Ctrl-C. It runs no language model, so Ask refuses questions, and the audit, billing, discovery, FDE, export, migration, warehouse, support and staff-access pages say they could not load.
 
 The browser test builds the export and starts a cell of real services from the server's test helpers. It needs:
 - the local stack (`npm run db:up` and `npm run infra:up` in `app/server`);
