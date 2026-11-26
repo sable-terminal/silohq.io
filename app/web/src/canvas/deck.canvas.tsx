@@ -23,6 +23,8 @@ export interface Expanded { anchor: string; nodes: { id: string; objectTypeId: s
 export interface DeckMember { id: string; state: State; text: string }
 
 export interface DeckProps {
+  /** A class sizing the surface where it is drawn: the canvas page fills the window, a widget its cell. */
+  surfaceClass?: string | undefined;
   kind: LayoutKind;
   members: DeckMember[];
   placed: Placed | undefined;
@@ -360,7 +362,7 @@ export function DeckCanvas(given: DeckProps) {
   }, [ready, zoom, positions, props.members, props.placed, props.edges, props.selected, props.selection, props.pins, props.focus, props.version, props.expanded, props.plan, props.containerCounts, props.badges, props.changes, mapState]);
 
   return (
-    <div ref={container} className={css.deck} role="img" tabIndex={0}
+    <div ref={container} className={[css.deck, props.surfaceClass ?? ''].join(' ')} role="img" tabIndex={0}
       aria-label={`Canvas of ${props.members.length} clones; the list view holds the same set. Arrows move the selection, Enter opens it, L expands its links, F focuses, P pins, Escape clears.`}>
       {props.kind === 'spatial_map' && <div ref={mapLayer} className={css.mapLayer} aria-hidden="true" data-attribution={mapState !== undefined && 'attribution' in mapState ? mapState.attribution : undefined} />}
       {props.placed === undefined && <p className={css.note} role="status">Laying out…</p>}

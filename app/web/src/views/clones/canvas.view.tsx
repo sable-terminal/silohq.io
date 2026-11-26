@@ -27,7 +27,7 @@ import { ModelCanvas } from '../../canvas/model.canvas.tsx';
 import { nearest, within, type Direction } from '../../canvas/navigate.canvas.ts';
 import { StateGlyph } from '../../canvas/stateGlyph.canvas.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button } from '../../components/button.component.tsx';
+import { Button, IconButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
@@ -59,6 +59,8 @@ const PRECEDENCE: LayoutKind[] = ['spatial_3d', 'spatial_plan', 'spatial_map', '
 const LINKED: LayoutKind[] = ['hierarchy', 'graph_layered', 'graph_force', 'schematic'];
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const RAIL_LIMIT = 5_000;
+/** Where a person's choice to keep layers and filters open or folded is kept, in their browser. */
+const TRAY_KEY = 'silo.canvas.tray';
 /** Above this, a graph, hierarchy, schematic or timeline is laid out by the server and held in the state plane (29.8). */
 const SERVER_LAYOUT_ABOVE = 10_000;
 const SERVER_LAYOUTS: readonly LayoutKind[] = ['graph_force', 'graph_layered', 'hierarchy', 'schematic', 'timeline'];
@@ -222,6 +224,20 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [pins, setPins] = useState<string[]>(opened.pinnedObjectRefs);
   const [asList, setAsList] = useState(false);
+  // Layers and filters fold away so the canvas has the window; open on a wide screen, and as the person last left them.
+  const [trayOpen, setTrayOpen] = useState(() => {
+    try {
+      const kept = localStorage.getItem(TRAY_KEY);
+      if (kept !== null) return kept === 'open';
+    } catch { /* storage refused: the default */ }
+    return typeof window !== 'undefined' && window.innerWidth >= 1500;
+  });
+  const showTray = (open: boolean) => {
+    setTrayOpen(open);
+    try {
+      localStorage.setItem(TRAY_KEY, open ? 'open' : 'closed');
+    } catch { /* kept for this visit only */ }
+  };
   // The person's own choice for this view, list or canvas, kept from last time (31.2).
   const preference = useQuery('readViewPreference', { query: { canvasViewId: view.id } });
   const [chosen, setChosen] = useState(false);
@@ -551,12 +567,14 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
         <ExportView canvasViewId={view.id} image={imageSource} />
       </>}>
       <article aria-label={view.name} className={css.stack} onKeyDown={onKeyDown}>
-        <div className={css.chips} role="group" aria-label="Layout">
-          {offered.map((k) => <Button key={k} size="sm" variant={kind === k ? 'primary' : 'secondary'} aria-pressed={kind === k} onClick={() => setKind(k)}>{LAYOUT_LABEL[k]}</Button>)}
+        <div className={css.toolbar}>
+          <div className={css.chips} role="group" aria-label="Layout">
+            {offered.map((k) => <Button key={k} size="sm" variant={kind === k ? 'primary' : 'secondary'} aria-pressed={kind === k} onClick={() => setKind(k)}>{LAYOUT_LABEL[k]}</Button>)}
+          </div>
+          <TimeBar objectTypeId={type.id} ids={members.map((m) => m.id)} properties={properties} past={past} onChange={setPast} />
         </div>
         {overlay !== undefined ? <p className={css.scenarioHeader} role="note">{overlay.label} is overlaid: simulated, not current.</p> : null}
         {opened.statement !== null ? <Banner tone="info">{opened.statement}</Banner> : null}
-        <TimeBar objectTypeId={type.id} ids={members.map((m) => m.id)} properties={properties} past={past} onChange={setPast} />
         {refused !== undefined ? <Banner tone="warn" title="Not live">{refused}. <Link href={hrefWith('/explorer/sets/', { set: view.objectSetId })}>Open it in Explorer</Link> to read it now.</Banner> : null}
         {connection.final !== undefined ? <Banner tone="warn">{connection.final}</Banner> : null}
         <p className={css.muted} role="status">
@@ -565,8 +583,17 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
           {snapshotMode ? ' · under load, updating in snapshots' : ''}
           {subscription !== undefined && subscription.fields.withheld.length > 0 ? ` · ${subscription.fields.withheld.length} propert${subscription.fields.withheld.length === 1 ? 'y' : 'ies'} withheld from you` : ''}
         </p>
-        <div className={css.canvasBody}>
+        <div className={[css.canvasBody, showList ? css.docked : css.floating].join(' ')}>
+          {!trayOpen ? (
+            <Button className={css.trayToggle} size="sm" icon="filter" onClick={() => showTray(true)}>
+              Layers and filters{notPlaced.length > 0 ? ` · ${notPlaced.length} not placed` : ''}
+            </Button>
+          ) : (
           <aside className={css.left} aria-label="Layers and filters">
+            <div className={css.trayHead}>
+              <strong>Layers and filters</strong>
+              <IconButton size="sm" icon="close" label="Fold away layers and filters" onClick={() => showTray(false)} />
+            </div>
             {kind === 'spatial_plan' && plans.length > 1 ? <SelectField label="Plan" value={plan?.id ?? ''} onChange={(e) => setPlanId(e.target.value)} options={plans.map((p) => ({ value: p.id, label: p.name }))} /> : null}
             {kind === 'spatial_plan' && planProblem !== undefined ? <Banner tone="warn">{planProblem}</Banner> : null}
             {kind === 'spatial_3d' && models.length > 1 ? <SelectField label="Model" value={model?.id ?? ''} onChange={(e) => setModelId(e.target.value)} options={models.map((m) => ({ value: m.id, label: m.name }))} /> : null}
@@ -613,18 +640,19 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
             }}>{asList ? 'View as canvas' : 'View as list'}</Button>
             <Button variant="ghost" blocked={permits('setCloneLayout')} onClick={() => setConfiguring(true)}>Layout settings</Button>
           </aside>
+          )}
           <div className={css.centre}>
             {!webgl ? <Banner tone="info">This browser has no WebGL, so the set is shown as a list.</Banner> : null}
             {serverLayout !== undefined ? <Banner tone={serverLayout.startsWith('Not') ? 'warn' : 'info'}>{serverLayout}</Banner> : null}
             <div ref={deckHolder}>
               {showList ? <CloneList members={shown} label={label} properties={properties} selected={selected} selection={selection} onSelect={select} stateOf={stateOf} badges={overlay?.badges} changes={past?.changes} /> : kind === 'spatial_3d' && model !== undefined ? (
-                <ModelCanvas model={{ id: model.id, name: model.name, levels: model.levels.length }} members={shown.map((m) => ({ id: m.id, state: stateOf(m), text: labelOf(m.id) }))} placements={nodePlacements}
+                <ModelCanvas surfaceClass={css.tallDeck} model={{ id: model.id, name: model.name, levels: model.levels.length }} members={shown.map((m) => ({ id: m.id, state: stateOf(m), text: labelOf(m.id) }))} placements={nodePlacements}
                   camera={savedCamera} onCamera={(c) => { camera.current = c; }}
                   selected={selected} selection={selection} pins={pins} changedAt={changedAt.current} focus={focus ? neighbourhood : undefined}
                   badges={overlay?.badges} changes={past?.changes} ownColours={ownColours} version={version} onSelect={select} onSelectMany={selectMany}
                   onProjected={(m) => { projected.current = m; }} />
               ) : (
-                <DeckCanvas kind={kind} members={shown.map((m) => ({ id: m.id, state: stateOf(m), text: labelOf(m.id) }))} placed={placed}
+                <DeckCanvas surfaceClass={css.tallDeck} kind={kind} members={shown.map((m) => ({ id: m.id, state: stateOf(m), text: labelOf(m.id) }))} placed={placed}
                   badges={overlay?.badges} changes={past?.changes}
                   edges={linksOn || LINKED.includes(kind) ? edges : []} selected={selected} selection={selection} pins={pins} changedAt={changedAt.current}
                   focus={focus ? neighbourhood : undefined} containerCounts={containerCounts} expanded={expanded} plan={kind === 'spatial_plan' ? planImage : undefined}
@@ -632,7 +660,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
               )}
             </div>
           </div>
-          <aside ref={panel} tabIndex={-1} className={css.right} aria-label="Selected object">
+          <aside ref={panel} tabIndex={-1} className={[css.right, selection.size > 1 || selected !== undefined ? '' : css.idle].join(' ')} aria-label="Selected object">
             {selection.size > 1 ? (
               <SelectionPanel objectTypeId={type.id} typeName={type.pluralName.toLowerCase()} ids={[...selection]} labelOf={labelOf}
                 hidden={[...selection].filter((id) => !shown.some((m) => m.id === id))} notPlaced={showList ? [] : [...selection].filter((id) => notPlaced.some((n) => n.id === id))}

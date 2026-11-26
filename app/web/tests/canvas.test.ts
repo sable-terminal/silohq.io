@@ -221,7 +221,7 @@ describe('the Clone Canvas in a browser (spec 29)', { skip }, () => {
     assert.equal(await layouts.getByRole('button', { name: 'Schematic' }).getAttribute('aria-pressed'), 'true');
     await canvas.getByRole('img', { name: /^Canvas of 3 clones/ }).locator('canvas').waitFor();
     await canvas.getByText('Laying out…').waitFor({ state: 'detached' });
-    const tray = canvas.getByRole('complementary', { name: 'Layers and filters' });
+    const tray = await openTray(canvas);
     await tray.getByText('1 object lacks what this layout needs.').waitFor();
     await tray.getByText('it has no stage').waitFor();
     await shot(page, 'canvas-schematic');
@@ -263,7 +263,7 @@ describe('the Clone Canvas in a browser (spec 29)', { skip }, () => {
     await page.keyboard.press('Escape');
     await panel.getByText(/^Select a clone/).waitFor();
 
-    const tray = canvas.getByRole('complementary', { name: 'Layers and filters' });
+    const tray = await openTray(canvas);
     await tray.getByRole('button', { name: 'Select all unknown' }).click();
     await panel.getByText('3 contacts selected').waitFor();
     await panel.getByText('1 of the selection is not placed by this layout: alan@example.com.').waitFor();
@@ -323,6 +323,7 @@ describe('the Clone Canvas in a browser (spec 29)', { skip }, () => {
     await time.getByRole('button', { name: 'Show' }).click();
     await time.getByText(/Siloes are switched off for this organisation, so there is no Capture history/).waitFor();
     assert.equal(await time.getByRole('button', { name: 'Back to live' }).count(), 0, 'nothing past is drawn');
+    await openTray(canvas);
     const overlay = canvas.getByRole('region', { name: 'Scenario overlay' });
     await overlay.getByRole('combobox', { name: 'Scenario overlay' }).waitFor();
     assert.equal(await canvas.getByText(/is overlaid: simulated, not current/).count(), 0);
@@ -403,7 +404,7 @@ describe('the Clone Canvas in a browser (spec 29)', { skip }, () => {
     await view.waitFor();
     await view.getByText(/^(Reading|Drawing) the model/).waitFor({ state: 'detached', timeout: 20_000 });
     assert.equal(await view.getByText(/could not be drawn/).count(), 0);
-    const tray = canvas.getByRole('complementary', { name: 'Layers and filters' });
+    const tray = await openTray(canvas);
     // Levels of detail (29.5; D249): the coarsest is drawn first, the full model swapped in once read; far off, a coarser one again.
     const level = () => page.evaluate(() => document.querySelector<HTMLCanvasElement>('canvas[data-under="model"]')?.dataset['level']);
     await page.waitForFunction(() => document.querySelector<HTMLCanvasElement>('canvas[data-under="model"]')?.dataset['level'] === '0', undefined, { timeout: 15_000 });
@@ -480,3 +481,12 @@ describe('the Clone Canvas in a browser (spec 29)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 });
+
+/** Layers and filters, unfolded if they are folded away (they fold to give the canvas the window). */
+async function openTray(canvas: import('playwright-core').Locator): Promise<import('playwright-core').Locator> {
+  const folded = canvas.getByRole('button', { name: /^Layers and filters/ });
+  if (await folded.count() > 0) await folded.click();
+  const tray = canvas.getByRole('complementary', { name: 'Layers and filters' });
+  await tray.waitFor();
+  return tray;
+}

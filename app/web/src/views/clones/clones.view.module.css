@@ -217,13 +217,35 @@
   gap: 8px;
 }
 
-/* The Clone Canvas (spec 29.1): layers and filters on the left, the canvas, the object panel on
-   the right, the change rail below. Normal is neutral; warning, failed, unknown and stale are seen
-   first, each with its word as well as its colour (colour never alone). */
-.canvasBody { display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(280px, 380px); gap: var(--space-3); align-items: start; }
-@media (max-width: 1100px) { .canvasBody { grid-template-columns: 1fr; } }
-.left, .right { display: flex; flex-direction: column; gap: 10px; max-height: 72vh; overflow: auto; }
+/* The Clone Canvas (spec 29.1): the canvas has the window. Layers and filters float over its left
+   edge and fold away; the selected object's panel floats over its right edge, a line until
+   something is selected, so selecting never resizes the canvas. The list docks both beside it.
+   The change rail is below. Normal is neutral; warning, failed, unknown and stale are seen first,
+   each with its word as well as its colour (colour never alone). */
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3) 24px; align-items: end; }
+.canvasBody { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+.canvasBody .tallDeck { height: calc(100vh - 300px); min-height: 440px; }
+.left, .right { display: flex; flex-direction: column; gap: 10px; overflow: auto; min-width: 0; }
+.left > *, .right > * { flex-shrink: 0; }
+.trayHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .centre { min-width: 0; }
+.floating > .left, .floating > .right, .floating > .trayToggle { position: absolute; top: var(--space-3); z-index: 3; }
+.floating > .left, .floating > .right { max-height: calc(100% - 2 * var(--space-3)); padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow); }
+.floating > .left, .floating > .trayToggle { left: var(--space-3); }
+.floating > .left { width: 272px; }
+.floating > .right { right: var(--space-3); width: min(380px, 45%); }
+.floating > .right.idle { width: auto; max-width: 260px; padding: 6px 10px; }
+.floating > .right.idle > p { margin: 0; }
+.trayToggle { box-shadow: var(--shadow); }
+.docked { grid-template-columns: auto minmax(0, 1fr) auto; }
+.docked > .left { width: 240px; max-height: 72vh; }
+.docked > .right { width: 340px; max-height: 72vh; }
+.docked > .right.idle { width: 220px; }
+@media (max-width: 1100px) {
+  .canvasBody, .docked { grid-template-columns: 1fr; }
+  .floating > .left, .floating > .right, .floating > .trayToggle { position: static; width: auto; max-height: none; box-shadow: none; }
+  .docked > .left, .docked > .right { width: auto; }
+}
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .rail { border-top: 1px solid var(--border); padding-top: var(--space-2); }
 .railList { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; max-height: 160px; overflow: auto; font-size: var(--text-sm); font-family: var(--font-mono); }

@@ -21,6 +21,8 @@ import { enclosed } from './navigate.canvas.ts';
 import type { DeckMember } from './deck.canvas.tsx';
 
 export interface ModelProps {
+  /** A class sizing the surface where it is drawn: the canvas page fills the window, a widget its cell. */
+  surfaceClass?: string | undefined;
   /** levels: how many the model is served at (29.5; D249), the full one first; 1 where it has none coarser. */
   model: { id: string; name: string; levels?: number | undefined };
   members: DeckMember[];
@@ -597,7 +599,7 @@ export function ModelCanvas(props: ModelProps) {
         <Button size="sm" onClick={() => frame()} disabled={loading !== undefined || problem !== undefined}>Frame all</Button>
         <Button size="sm" onClick={() => frame(chosen)} disabled={chosen.length === 0 || loading !== undefined}>Frame the selection</Button>
       </div>
-      <div ref={container} className={css.deck} role="img" tabIndex={0}
+      <div ref={container} className={[css.deck, props.surfaceClass ?? ''].join(' ')} role="img" tabIndex={0}
         aria-label={`3D model ${props.model.name} with ${props.members.length} clones; the list view holds the same set. Drag to orbit, right-drag to pan, scroll to zoom. Arrows move the selection, Enter opens it, F focuses, P pins, Escape clears.`}>
         <canvas ref={overlay} className={css.modelOverlay} />
         {loading !== undefined && <p className={css.note} role="status">{loading}</p>}

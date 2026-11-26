@@ -332,3 +332,7 @@ Each stage ends with the web suite and, where the server changed, the server sui
   beside it holds the catalogue (click to add, or drag to place), the page's outline, the
   selected widget's settings, the variables and the events (`widgetKinds.view.ts` names each
   kind). App pages keep 48px rows when run too, so the editor shows exactly what viewers get.
+- **The Clone Canvas given the window (D293, 26 November 2026; UX plan item 2).** The canvas
+  takes the page's width and the window's height; layers and filters float over its left edge
+  and fold away; the selected object's panel floats over its right edge only once something is
+  selected; the 3D camera's buttons sit on the drawing. The list docks both beside it.
