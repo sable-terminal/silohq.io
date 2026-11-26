@@ -2,14 +2,16 @@
 
 // The steps a pipeline (D235) and a notebook's transform cell (D239) apply to a table in order:
 // keep rows where a condition holds, add a computed column, choose and rename columns, join
-// another input, group and measure, remove duplicates, sort and keep the first rows. Conditions
-// and expressions are CEL over the columns; the cell checks them, not the browser. A list field
-// keeps what is typed while it is typed, so a comma or a half-written "as" is never taken away.
+// another input, group and measure, remove duplicates, sort and keep the first rows. Each step
+// knows the columns it is given (stepColumns.view.ts), so a column is chosen from them; where they
+// are not known yet it is typed. Conditions and expressions are CEL over the columns; the cell
+// checks them, not the browser. Under each step, the columns it makes.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Output } from '../../api/client.api.ts';
-import { Button } from '../../components/button.component.tsx';
-import { SelectField, TextField } from '../../components/field.component.tsx';
+import { Button, IconButton } from '../../components/button.component.tsx';
+import { Checkbox, SelectField, TextField } from '../../components/field.component.tsx';
+import { columnsThrough, type Columns } from './stepColumns.view.ts';
 import styles from './studio.view.module.css';
 
 export type Step = Output<'getPipeline'>['document']['steps'][number];
@@ -49,67 +51,154 @@ function ParsedField<T>({ label, value, format, parse, onChange, hint }: {
   }} />;
 }
 
-export function StepEditor({ step, inputs, onChange }: { step: Step; inputs: readonly string[]; onChange: (s: Step) => void }) {
+/** A column: chosen from those at this step when they are known, typed when they are not. */
+export function ColumnField({ label, value, columns, onChange, placeholder = 'Choose a column', hint }: {
+  label: string; value: string; columns: Columns; onChange: (column: string) => void; placeholder?: string; hint?: string | undefined;
+}) {
+  if (columns === undefined) return <TextField label={label} className={styles.mono} value={value} hint={hint} onChange={(e) => onChange(e.target.value.trim())} />;
+  const options = columns.map((c) => ({ value: c, label: c }));
+  if (value !== '' && !columns.includes(value)) options.unshift({ value, label: `${value} (not at this step)` });
+  return <SelectField label={label} value={value} placeholder={placeholder} hint={hint} onChange={(e) => onChange(e.target.value)} options={options} />;
+}
+
+/** Several columns: ticked from those at this step, in the order ticked; typed with commas when they are not known. */
+export function ColumnChecks({ legend, chosen, columns, onChange, hint }: {
+  legend: string; chosen: readonly string[]; columns: Columns; onChange: (columns: string[]) => void; hint?: string;
+}) {
+  if (columns === undefined) {
+    return <ParsedField label={legend} hint={`Separated by commas.${hint === undefined ? '' : ` ${hint}`}`} value={chosen as string[]} format={(v) => v.join(', ')} parse={list} onChange={onChange} />;
+  }
+  const missing = chosen.filter((c) => !columns.includes(c));
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend>{legend}</legend>
+      {columns.length === 0 ? <p className={styles.muted}>No columns at this step.</p> : (
+        <div className={styles.checks}>{columns.map((c) => (
+          <Checkbox key={c} label={c} checked={chosen.includes(c)} onChange={(e) => onChange(e.target.checked ? [...chosen, c] : chosen.filter((x) => x !== c))} />
+        ))}</div>
+      )}
+      {missing.length > 0 ? <p className={styles.muted}>Not at this step: {missing.join(', ')}.</p> : null}
+      {hint !== undefined ? <p className={styles.muted}>{hint}</p> : null}
+    </fieldset>
+  );
+}
+
+/** Rows of a step (columns chosen, join keys, measures, sort keys): each with its fields and removed; another added. */
+function Rows<T>({ legend, rows, blank, add, least = 1, onChange, render }: {
+  legend: string; rows: readonly T[]; blank: () => T; add: string; least?: number; onChange: (rows: T[]) => void;
+  render: (row: T, set: (row: T) => void, i: number) => ReactNode;
+}) {
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend>{legend}</legend>
+      <ol className={styles.stepRows}>{rows.map((row, i) => (
+        <li key={i} className={styles.stepRow}>
+          {render(row, (next) => onChange(rows.map((x, j) => (j === i ? next : x))), i)}
+          <IconButton size="sm" icon="trash" label={`Remove ${legend.toLowerCase()} ${i + 1}`} disabled={rows.length <= least} onClick={() => onChange(rows.filter((_x, j) => j !== i))} />
+        </li>
+      ))}</ol>
+      <Button size="sm" variant="ghost" icon="plus" onClick={() => onChange([...rows, blank()])}>{add}</Button>
+    </fieldset>
+  );
+}
+
+type Measure = Extract<Step, { op: 'aggregate' }>['measures'][number];
+type Chosen = Extract<Step, { op: 'select' }>['columns'][number];
+const FNS: { value: Measure['fn']; label: string }[] = [
+  { value: 'count', label: 'Count' }, { value: 'count_distinct', label: 'Distinct values' }, { value: 'sum', label: 'Total' },
+  { value: 'avg', label: 'Average' }, { value: 'min', label: 'Lowest' }, { value: 'max', label: 'Highest' },
+];
+/** The name a measure is given until its author names it: count, or the function and its column. */
+const measureName = (m: Pick<Measure, 'fn' | 'column'>) => (m.column === undefined ? m.fn : `${m.fn}_${m.column}`).slice(0, 63);
+/** A measure changed: its name follows while it is still the name it was given. */
+function remeasured(was: Measure, next: Pick<Measure, 'fn' | 'column'>): Measure {
+  const named = was.as !== measureName(was) && !/^measure_\d+$/.test(was.as);
+  return { as: named ? was.as : measureName(next), fn: next.fn, ...(next.column === undefined ? {} : { column: next.column }) };
+}
+
+const overColumns = (columns: Columns, example: string) => (columns === undefined || columns.length === 0
+  ? `CEL over the columns, such as ${example}.`
+  : `CEL over the columns: ${columns.join(', ')}.`);
+
+export function StepEditor({ step, inputs, columns, inputColumns, onChange }: {
+  step: Step; inputs: readonly string[];
+  /** The columns this step is given; undefined while they are not known. */
+  columns: Columns;
+  inputColumns: (input: string) => Columns;
+  onChange: (s: Step) => void;
+}) {
   switch (step.op) {
     case 'filter':
-      return <TextField label="Condition" className={styles.mono} value={step.cel} hint="CEL over the columns, such as pressure > 4 && site == 'North'." onChange={(e) => onChange({ ...step, cel: e.target.value })} />;
+      return <TextField label="Condition" className={styles.mono} value={step.cel} hint={overColumns(columns, "pressure > 4 && site == 'North'")} onChange={(e) => onChange({ ...step, cel: e.target.value })} />;
     case 'compute':
       return (
         <div className={styles.fields}>
           <TextField label="Column" className={styles.mono} value={step.as} onChange={(e) => onChange({ ...step, as: e.target.value })} />
-          <TextField label="Expression" className={styles.mono} value={step.cel} hint="CEL over the columns." onChange={(e) => onChange({ ...step, cel: e.target.value })} />
+          <TextField label="Expression" className={styles.mono} value={step.cel} hint={overColumns(columns, 'price * quantity')} onChange={(e) => onChange({ ...step, cel: e.target.value })} />
         </div>
       );
     case 'select':
       return (
-        <ParsedField label="Columns, in order" hint="Separated by commas; rename with as, such as site as location." value={step.columns}
-          format={(cs) => cs.map((c) => (c.as === undefined ? c.from : `${c.from} as ${c.as}`)).join(', ')}
-          parse={(t) => list(t).map((x) => {
-            const m = /^(\S+)\s+as\s+(\S+)$/.exec(x);
-            return m === null ? { from: x } : { from: m[1]!, as: m[2]! };
-          })}
-          onChange={(columns) => onChange({ ...step, columns })} />
+        <Rows legend="Columns, in order" rows={step.columns} add="Add a column" blank={(): Chosen => ({ from: '' })} onChange={(cs) => onChange({ ...step, columns: cs })}
+          render={(c, set, i) => (
+            <>
+              <ColumnField label={`Column ${i + 1}`} value={c.from} columns={columns} onChange={(from) => set({ ...c, from })} />
+              <TextField label={`Column ${i + 1} called`} className={styles.mono} value={c.as ?? ''} placeholder={c.from === '' ? 'as it is' : c.from}
+                onChange={(e) => {
+                  const as = e.target.value.trim();
+                  set(as === '' ? { from: c.from } : { ...c, as });
+                }} />
+            </>
+          )} />
       );
     case 'join':
       return (
-        <div className={styles.fields}>
-          <SelectField label="With" value={step.input} placeholder="Choose an input" onChange={(e) => onChange({ ...step, input: e.target.value })}
-            options={inputs.map((i) => ({ value: i, label: i }))} hint={inputs.length === 0 ? 'Add another input to join it.' : undefined} />
-          <ParsedField label="Where" hint="This column = its column, separated by commas." value={step.on}
-            format={(on) => on.map(([a, b]) => `${a} = ${b}`).join(', ')}
-            parse={(t) => list(t).map((x) => {
-              const [a, b] = x.split('=').map((y) => y.trim());
-              return [a ?? '', b ?? ''] as [string, string];
-            })}
-            onChange={(on) => onChange({ ...step, on })} />
-          <SelectField label="Rows without a match" value={step.kind} onChange={(e) => onChange({ ...step, kind: e.target.value as 'inner' | 'left' })}
-            options={[{ value: 'left', label: 'Kept' }, { value: 'inner', label: 'Dropped' }]} />
+        <div className={styles.stackTight}>
+          <div className={styles.fields}>
+            <SelectField label="With" value={step.input} placeholder="Choose an input" onChange={(e) => onChange({ ...step, input: e.target.value })}
+              options={inputs.map((i) => ({ value: i, label: i }))} hint={inputs.length === 0 ? 'Add another input to join it.' : undefined} />
+            <SelectField label="Rows without a match" value={step.kind} onChange={(e) => onChange({ ...step, kind: e.target.value as 'inner' | 'left' })}
+              options={[{ value: 'left', label: 'Kept' }, { value: 'inner', label: 'Dropped' }]} />
+          </div>
+          <Rows legend="Where" rows={step.on} add="Add a pair of columns" blank={() => ['', ''] as [string, string]} onChange={(on) => onChange({ ...step, on })}
+            render={([a, b], set, i) => (
+              <>
+                <ColumnField label={`This column ${i + 1}`} value={a} columns={columns} onChange={(x) => set([x, b])} />
+                <span className={styles.equals} aria-hidden="true">=</span>
+                <ColumnField label={`Its column ${i + 1}`} value={b} columns={step.input === '' ? undefined : inputColumns(step.input)} onChange={(x) => set([a, x])} />
+              </>
+            )} />
         </div>
       );
     case 'aggregate':
       return (
-        <div className={styles.fields}>
-          <ParsedField label="Group by" hint="Columns, separated by commas." value={step.by} format={(by) => by.join(', ')} parse={list} onChange={(by) => onChange({ ...step, by })} />
-          <ParsedField label="Measures" hint="name = fn(column): count, count_distinct, sum, avg, min or max." value={step.measures}
-            format={(ms) => ms.map((m) => `${m.as} = ${m.fn}(${m.column ?? ''})`).join(', ')}
-            parse={(t) => list(t).map((x) => {
-              const m = /^(\w+)\s*=\s*(count|count_distinct|sum|avg|min|max)\((\w*)\)$/.exec(x);
-              return m === null ? { as: 'count', fn: 'count' as const } : { as: m[1]!, fn: m[2] as 'count', ...(m[3] === '' ? {} : { column: m[3]! }) };
-            })}
-            onChange={(measures) => onChange({ ...step, measures })} />
+        <div className={styles.stackTight}>
+          <ColumnChecks legend="Group by" chosen={step.by} columns={columns} onChange={(by) => onChange({ ...step, by })} hint="None ticked makes one row of them all." />
+          <Rows legend="Measures" rows={step.measures} add="Add a measure" onChange={(measures) => onChange({ ...step, measures })}
+            blank={(): Measure => ({ as: `measure_${step.measures.length + 1}`, fn: 'count' })}
+            render={(m, set, i) => (
+              <>
+                <TextField label={`Measure ${i + 1} name`} className={styles.mono} value={m.as} onChange={(e) => set({ ...m, as: e.target.value.trim() })} />
+                <SelectField label={`Measure ${i + 1}`} value={m.fn} options={FNS}
+                  onChange={(e) => set(remeasured(m, { fn: e.target.value as Measure['fn'], column: m.column }))} />
+                <ColumnField label={`Measure ${i + 1} of`} value={m.column ?? ''} columns={columns} placeholder={m.fn === 'count' ? 'Every row' : 'Choose a column'}
+                  onChange={(column) => set(remeasured(m, { fn: m.fn, column: column === '' ? undefined : column }))} />
+              </>
+            )} />
         </div>
       );
     case 'dedupe':
-      return <ParsedField label="On columns" hint="Separated by commas; blank compares whole rows." value={step.by} format={(by) => by.join(', ')} parse={list} onChange={(by) => onChange({ ...step, by })} />;
+      return <ColumnChecks legend="On columns" chosen={step.by} columns={columns} onChange={(by) => onChange({ ...step, by })} hint="None ticked compares whole rows." />;
     case 'sort':
       return (
-        <ParsedField label="By" hint="column asc or column desc, separated by commas." value={step.by}
-          format={(by) => by.map((b) => `${b.column} ${b.direction}`).join(', ')}
-          parse={(t) => list(t).map((x) => {
-            const [c, d] = x.split(/\s+/);
-            return { column: c ?? '', direction: (d === 'desc' ? 'desc' : 'asc') as 'asc' | 'desc' };
-          })}
-          onChange={(by) => onChange({ ...step, by })} />
+        <Rows legend="By" rows={step.by} add="Add a column to sort by" blank={() => ({ column: '', direction: 'asc' as const })} onChange={(by) => onChange({ ...step, by })}
+          render={(b, set, i) => (
+            <>
+              <ColumnField label={`Sort ${i + 1} by`} value={b.column} columns={columns} onChange={(column) => set({ ...b, column })} />
+              <SelectField label={`Sort ${i + 1} order`} value={b.direction} onChange={(e) => set({ ...b, direction: e.target.value as 'asc' | 'desc' })}
+                options={[{ value: 'asc', label: 'Lowest first' }, { value: 'desc', label: 'Highest first' }]} />
+            </>
+          )} />
       );
     case 'limit':
       return <TextField label="Rows" type="number" min={1} value={step.rows} onChange={(e) => onChange({ ...step, rows: Math.max(1, Number(e.target.value) || 1) })} />;
@@ -117,8 +206,15 @@ export function StepEditor({ step, inputs, onChange }: { step: Step; inputs: rea
 }
 
 /** A list of steps: each with its editor, moved and removed; and a step added at the end. */
-export function Steps({ steps, inputs, onChange }: { steps: readonly Step[]; inputs: readonly string[]; onChange: (steps: Step[]) => void }) {
+export function Steps({ steps, inputs, start, inputColumns, onChange }: {
+  steps: readonly Step[]; inputs: readonly string[];
+  /** The columns the first step is given; undefined while they are not known. */
+  start: Columns;
+  inputColumns: (input: string) => Columns;
+  onChange: (steps: Step[]) => void;
+}) {
   const [adding, setAdding] = useState<Step['op']>('filter');
+  const through = columnsThrough(start, steps, inputColumns);
   const move = (i: number, by: -1 | 1) => {
     const next = [...steps];
     const [s] = next.splice(i, 1);
@@ -136,7 +232,8 @@ export function Steps({ steps, inputs, onChange }: { steps: readonly Step[]; inp
             <Button size="sm" variant="ghost" icon="chevronDown" disabled={i === steps.length - 1} onClick={() => move(i, 1)}>Down</Button>
             <Button size="sm" variant="ghost" icon="trash" onClick={() => onChange(steps.filter((_, j) => j !== i))}>Remove</Button>
           </div>
-          <StepEditor step={s} inputs={inputs} onChange={(x) => onChange(steps.map((y, j) => (j === i ? x : y)))} />
+          <StepEditor step={s} inputs={inputs} columns={through[i]} inputColumns={inputColumns} onChange={(x) => onChange(steps.map((y, j) => (j === i ? x : y)))} />
+          {through[i + 1] !== undefined ? <p className={styles.muted}>Makes {through[i + 1]!.length === 0 ? 'no columns' : through[i + 1]!.join(', ')}.</p> : null}
         </li>
       ))}</ol>
       <form className={styles.rowEnd} aria-label="Add a step" onSubmit={(e) => {

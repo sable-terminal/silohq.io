@@ -336,3 +336,8 @@ Each stage ends with the web suite and, where the server changed, the server sui
   takes the page's width and the window's height; layers and filters float over its left edge
   and fold away; the selected object's panel floats over its right edge only once something is
   selected; the 3D camera's buttons sit on the drawing. The list docks both beside it.
+- **Columns chosen, not typed (D294, 26 November 2026; UX plan item 3).** Steps in pipelines and
+  notebook transforms offer the columns each step is given (`stepColumns.view.ts`, as the engine
+  makes them), with rows for chosen columns, join keys, measures and sort keys; statistics and
+  chart cells offer their table's columns; schedules are chosen by name (`ScheduleField`), cron
+  only for another time.

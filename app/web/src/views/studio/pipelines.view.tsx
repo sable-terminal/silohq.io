@@ -19,6 +19,7 @@ import { Checkbox, FormActions, SelectField, TextField } from '../../components/
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
+import { ScheduleField } from '../../components/schedule.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
@@ -32,6 +33,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom, NameDialog, NotFound, useDraft } from './kit.view.tsx';
+import { type Columns } from './stepColumns.view.ts';
 import { Steps } from './steps.view.tsx';
 import styles from './studio.view.module.css';
 
@@ -175,12 +177,21 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
   const [dialog, setDialog] = useState<'rename' | 'archive' | undefined>();
   const p = read.data;
   const draft = useDraft<Doc>(p);
+  const { data: vocabulary } = useVocabulary();
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: p?.name ?? 'a pipeline' });
   if (p === undefined || draft.doc === undefined) {
     return <Page title="Pipeline" crumbs={[{ label: 'Studio' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}><QueryView query={read} what="The pipeline">{() => null}</QueryView></Page>;
   }
   const doc = draft.doc;
   const archived = p.archivedAt !== null;
+  // An input's columns are its properties' API names, as the steps read them.
+  const apiNames = new Map((vocabulary?.objectTypes ?? []).flatMap((t) => t.properties.map((x) => [x.identityId, x.apiName] as const)));
+  const inputColumns = (id: string): Columns => {
+    const input = doc.inputs.find((x) => x.id === id);
+    if (input === undefined) return undefined;
+    const names = input.propertyIds.map((x) => apiNames.get(x));
+    return names.some((x) => x === undefined) ? undefined : names as string[];
+  };
   const doSave = async (name?: string) => {
     const r = await save.run({ params: { pipelineId }, body: { ...(name === undefined ? {} : { name }), document: doc, lockVersion: draft.lockVersion } });
     if (!r.ok) return false;
@@ -225,7 +236,8 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
                   ))}</div>
                 </Section>
                 <Section title="Steps" description="Applied in order to the first input.">
-                  <Steps steps={doc.steps} inputs={doc.inputs.slice(1).map((x) => x.id)} onChange={(steps) => draft.change({ ...doc, steps })} />
+                  <Steps steps={doc.steps} inputs={doc.inputs.slice(1).map((x) => x.id)} start={inputColumns(doc.inputs[0]?.id ?? '')} inputColumns={inputColumns}
+                    onChange={(steps) => draft.change({ ...doc, steps })} />
                 </Section>
                 <OutputEditor doc={doc} onChange={draft.change} />
               </div>
@@ -337,7 +349,7 @@ function ScheduleEditor({ pipeline, edited }: { pipeline: Pipeline; edited: bool
       {s !== null ? (
         <Panel>
           <Properties items={[
-            ['Runs', <span key="r"><span className={styles.mono}>{s.schedule}</span> ({s.timeZone})</span>],
+            ['Runs', <span key="r">{PRESETS.find((x) => x.value === s.schedule)?.label ?? <span className={styles.mono}>{s.schedule}</span>} ({s.timeZone})</span>],
             ['State', s.status === 'active' ? <Badge key="s" tone="ok">Active</Badge> : <Badge key="s" tone="warn">{scheduleText(s)}</Badge>],
             ['Next run', s.nextRunAt === null ? '—' : <Time key="n" value={s.nextRunAt} exact />],
             ['Last run', s.lastRunAt === null ? '—' : <Time key="l" value={s.lastRunAt} exact />],
@@ -356,12 +368,7 @@ function ScheduleEditor({ pipeline, edited }: { pipeline: Pipeline; edited: bool
           .then((r) => r.ok && say(s === null ? 'Scheduled' : 'Schedule changed'));
       }}>
         <div className={styles.fields}>
-          <SelectField label="When" value={PRESETS.some((x) => x.value === expression) ? expression : ''} placeholder="Custom"
-            onChange={(e) => {
-              if (e.target.value !== '') setExpression(e.target.value);
-            }} options={PRESETS} />
-          <TextField label="Schedule" className={styles.mono} value={expression} maxLength={200} onChange={(e) => setExpression(e.target.value)}
-            hint="Minute, hour, day of month, month, day of week; no more often than every fifteen minutes." />
+          <ScheduleField label="When" value={expression} presets={PRESETS} onChange={setExpression} minimum="No more often than every fifteen minutes." />
           <TextField label="Pause after failures in a row" type="number" min={1} max={20} value={pauseAfter} onChange={(e) => setPauseAfter(e.target.value)} />
         </div>
         {error !== undefined ? <ErrorMessage error={error} /> : null}

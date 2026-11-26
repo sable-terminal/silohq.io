@@ -14,6 +14,7 @@ import { Checkbox, FormActions, SelectField, TextField } from '../../components/
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
+import { ScheduleField } from '../../components/schedule.component.tsx';
 import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -135,10 +136,7 @@ function IndexTypeDialog({ siloId, definition, held, onClose }: { siloId: string
         ) : null}
         {definition === undefined ? (
           <div className={styles.fields}>
-            <SelectField label="Refresh" value={SCHEDULES.some((x) => x.value === schedule) ? schedule : ''} placeholder="Custom" onChange={(e) => {
-              if (e.target.value !== '') setSchedule(e.target.value);
-            }} options={SCHEDULES} />
-            <TextField label="Schedule" className={styles.mono} value={schedule} onChange={(e) => setSchedule(e.target.value)} hint="Five fields, in your organisation's time zone." />
+            <ScheduleField label="Refresh" value={schedule} presets={SCHEDULES} onChange={setSchedule} />
             <Checkbox label="Also as changes arrive, where its system streams them" checked={stream} onChange={(e) => setStream(e.target.checked)} />
           </div>
         ) : null}

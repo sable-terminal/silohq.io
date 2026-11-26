@@ -382,3 +382,31 @@
 .place[open] > summary {
   margin-bottom: 8px;
 }
+
+/* A step's rows (columns chosen, join keys, measures, sort keys): their fields side by side, the row removed at its end. */
+.stepRows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.stepRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.stepRow > :not(button):not(.equals) {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.equals {
+  align-self: center;
+  padding-top: 18px;
+  color: var(--text-muted);
+}

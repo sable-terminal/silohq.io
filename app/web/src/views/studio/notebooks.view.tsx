@@ -30,7 +30,8 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Directory, DOCUMENT_ACCESS, FILTERS, HELD, idFrom, NameDialog, NotFound, sharesFor, useDraft } from './kit.view.tsx';
-import { blankStep, Steps } from './steps.view.tsx';
+import { columnsThrough, type Columns } from './stepColumns.view.ts';
+import { blankStep, ColumnChecks, ColumnField, Steps } from './steps.view.tsx';
 import nb from './notebook.view.module.css';
 import styles from './studio.view.module.css';
 
@@ -44,6 +45,30 @@ const notebookHref = (id: string) => hrefWith('/studio/notebooks/', { notebook: 
 const newId = () => `cell-${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`;
 const KIND_LABEL: Record<Cell['kind'], string> = { text: 'Text', objects: 'Objects', question: 'Question', transform: 'Transform', stats: 'Statistics', chart: 'Chart', predict: 'Predictions' };
 const TABLE_NAME = /^[a-z][a-z0-9_]{0,30}$/;
+
+/**
+ * The columns of each table the notebook makes, by name: as the last run made them, else as the
+ * cell says (an objects cell's properties; a transform's steps over its input). A table neither
+ * names until it is run (a question, predictions) is not known.
+ */
+function tableColumns(doc: Doc, outputs: readonly CellOut[] | undefined, apiName: (identityId: string) => string | undefined): Map<string, Columns> {
+  const known = new Map<string, Columns>();
+  for (const cell of doc.cells) {
+    if (!('name' in cell)) continue;
+    const ran = outputs?.find((o) => o.cellId === cell.id)?.output;
+    if (ran?.kind === 'table') {
+      known.set(cell.name, ran.columns);
+      continue;
+    }
+    if (cell.kind === 'objects') {
+      const names = cell.propertyIds.map(apiName);
+      known.set(cell.name, names.some((x) => x === undefined) ? undefined : [...(cell.withIds ? ['object_id'] : []), ...(names as string[])]);
+    } else if (cell.kind === 'transform') {
+      known.set(cell.name, columnsThrough(known.get(cell.input), cell.steps, (input) => known.get(input)).at(-1));
+    } else known.set(cell.name, undefined);
+  }
+  return known;
+}
 
 /** Table names made by cells before this one. */
 const tablesBefore = (doc: Doc, index: number) => doc.cells.slice(0, index).flatMap((c) => ('name' in c ? [c.name] : []));
@@ -106,6 +131,8 @@ function NotebookEditor({ notebookId }: { notebookId: string }) {
   const [adding, setAdding] = useState<Cell['kind']>('objects');
   const n = read.data;
   const draft = useDraft<Doc>(n);
+  const { data: vocabulary } = useVocabulary();
+  const apiNames = new Map((vocabulary?.objectTypes ?? []).flatMap((t) => t.properties.map((p) => [p.identityId, p.apiName] as const)));
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: n?.name ?? 'a notebook' });
   // What was saved runs as soon as it is open.
   const loaded = n !== undefined;
@@ -136,6 +163,7 @@ function NotebookEditor({ notebookId }: { notebookId: string }) {
     return true;
   };
   const outputs = run.data?.outputs;
+  const columns = tableColumns(doc, outputs, (id) => apiNames.get(id));
   return (
     <Page title={n.name} documentTitle={n.name} crumbs={[{ label: 'Studio' }, { label: 'Notebooks', href: '/studio/notebooks/' }]}
       description="Run for whoever opens it, under their own access: nothing it reads is kept."
@@ -176,7 +204,7 @@ function NotebookEditor({ notebookId }: { notebookId: string }) {
                 </div>
               ) : null}
               {editable ? (
-                <CellEditor cell={cell} tables={tablesBefore(doc, i)} onChange={(c) => setCell(i, c)}
+                <CellEditor cell={cell} tables={tablesBefore(doc, i)} columnsOf={(t) => columns.get(t)} onChange={(c) => setCell(i, c)}
                   ask={cell.kind === 'question' ? { notebook: n, edited: draft.edited, onAsked: draft.saved } : undefined} />
               ) : <CellReader cell={cell} />}
               <CellResult output={outputs?.find((o) => o.cellId === cell.id)} />
@@ -226,8 +254,8 @@ function CellReader({ cell }: { cell: Cell }) {
   return <h2 className={styles.subheading}>{what}</h2>;
 }
 
-function CellEditor({ cell, tables, onChange, ask }: {
-  cell: Cell; tables: string[]; onChange: (c: Cell) => void;
+function CellEditor({ cell, tables, columnsOf, onChange, ask }: {
+  cell: Cell; tables: string[]; columnsOf: (table: string) => Columns; onChange: (c: Cell) => void;
   ask?: { notebook: Notebook; edited: boolean; onAsked: (n: Notebook) => void } | undefined;
 }) {
   const nameField = 'name' in cell ? (
@@ -247,15 +275,16 @@ function CellEditor({ cell, tables, onChange, ask }: {
       return (
         <div className={styles.stackTight}>
           <div className={styles.fields}>{nameField}{source(cell.input, (v) => onChange({ ...cell, input: v }), 'From')}</div>
-          <Steps steps={cell.steps} inputs={tables} onChange={(steps) => onChange({ ...cell, steps })} />
+          <Steps steps={cell.steps} inputs={tables} start={columnsOf(cell.input)} inputColumns={columnsOf} onChange={(steps) => onChange({ ...cell, steps })} />
         </div>
       );
     case 'stats':
       return (
+        <div className={styles.stackTight}>
         <div className={styles.fields}>
           {source(cell.source, (v) => onChange({ ...cell, source: v }))}
-          <TextField label="Columns" className={styles.mono} hint="Separated by commas; blank for all." value={cell.columns.join(', ')}
-            onChange={(e) => onChange({ ...cell, columns: e.target.value.split(',').map((x) => x.trim()).filter((x) => x !== '') })} />
+        </div>
+          <ColumnChecks legend="Columns" chosen={cell.columns} columns={columnsOf(cell.source)} onChange={(columns) => onChange({ ...cell, columns })} hint="None ticked summarises them all." />
         </div>
       );
     case 'chart':
@@ -264,9 +293,10 @@ function CellEditor({ cell, tables, onChange, ask }: {
           {source(cell.source, (v) => onChange({ ...cell, source: v }))}
           <SelectField label="Chart" value={cell.chart} onChange={(e) => onChange({ ...cell, chart: e.target.value as typeof cell.chart })}
             options={[{ value: 'bar', label: 'Bars' }, { value: 'line', label: 'Line' }, { value: 'scatter', label: 'Scatter' }, { value: 'histogram', label: 'Histogram' }]} />
-          <TextField label={cell.chart === 'bar' ? 'Category column' : 'X column'} className={styles.mono} value={cell.x} onChange={(e) => onChange({ ...cell, x: e.target.value })} />
+          <ColumnField label={cell.chart === 'bar' ? 'Category column' : cell.chart === 'histogram' ? 'Column' : 'X column'} value={cell.x} columns={columnsOf(cell.source)} onChange={(x) => onChange({ ...cell, x })} />
           {cell.chart !== 'histogram' ? (
-            <TextField label={cell.chart === 'bar' ? 'Summed column (blank: count)' : 'Y column'} className={styles.mono} value={cell.y ?? ''} onChange={(e) => onChange({ ...cell, y: e.target.value === '' ? null : e.target.value })} />
+            <ColumnField label={cell.chart === 'bar' ? 'Summed column' : 'Y column'} value={cell.y ?? ''} columns={columnsOf(cell.source)}
+              placeholder={cell.chart === 'bar' ? 'None: count the rows' : 'Choose a column'} onChange={(y) => onChange({ ...cell, y: y === '' ? null : y })} />
           ) : <TextField label="Bins" type="number" min={2} max={100} value={cell.bins} onChange={(e) => onChange({ ...cell, bins: Math.max(2, Math.min(100, Number(e.target.value) || 20)) })} />}
         </div>
       );

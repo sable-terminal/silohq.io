@@ -489,8 +489,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await steps.getByLabel('Step', { exact: true }).selectOption({ label: 'Group and measure' });
     await steps.getByRole('button', { name: 'Add the step' }).click();
     const step = steps.getByRole('listitem', { name: 'Step 1: Group and measure' });
-    await step.getByLabel('Group by').fill('region');
-    await step.getByLabel('Measures').fill('suppliers = count(), average = avg(rating)');
+    await measureByRegion(step);
     await page.getByRole('tab', { name: 'Preview' }).click();
     await page.getByRole('button', { name: 'Preview it' }).click();
     await page.getByRole('columnheader', { name: 'average' }).waitFor();
@@ -522,14 +521,15 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await cell(3).getByLabel('Step', { exact: true }).selectOption({ label: 'Group and measure' });
     await cell(3).getByRole('button', { name: 'Add the step' }).click();
     const group = cell(3).getByRole('listitem', { name: 'Step 2: Group and measure' });
-    await group.getByLabel('Group by').fill('region');
-    await group.getByLabel('Measures').fill('suppliers = count(), average = avg(rating)');
+    await measureByRegion(group);
+    await group.getByText('Makes region, suppliers, average.').waitFor();
     await add('Statistics');
     await cell(4).getByLabel('Of', { exact: true }).selectOption('objects_1');
     await add('Chart');
     await cell(5).getByLabel('Of', { exact: true }).selectOption('table_1');
-    await cell(5).getByLabel('Category column').fill('region');
-    await cell(5).getByLabel('Summed column (blank: count)').fill('suppliers');
+    // The transform's columns, known from its steps before it is run, are offered.
+    await cell(5).getByLabel('Category column').selectOption('region');
+    await cell(5).getByLabel('Summed column').selectOption('suppliers');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await toast('Saved').waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -640,6 +640,18 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 });
+
+/** A group and measure step, chosen from its columns: grouped by region, counted as suppliers, and the average rating. */
+async function measureByRegion(step: import('playwright-core').Locator): Promise<void> {
+  await step.getByLabel('region', { exact: true }).check();
+  await step.getByLabel('Measure 1 name').fill('suppliers');
+  await step.getByRole('button', { name: 'Add a measure' }).click();
+  await step.getByLabel('Measure 2', { exact: true }).selectOption({ label: 'Average' });
+  await step.getByLabel('Measure 2 of').selectOption('rating');
+  // The name follows what it measures until it is given one.
+  assert.equal(await step.getByLabel('Measure 2 name').inputValue(), 'avg_rating');
+  await step.getByLabel('Measure 2 name').fill('average');
+}
 
 async function expectCell(cell: import('playwright-core').Locator, text: string): Promise<void> {
   for (let i = 0; i < 50; i++) {
