@@ -1,8 +1,10 @@
 /* An app page's 12-column grid (spec 35.2): a widget's column, row and spans as classes, since pages carry no style attributes (CSP).
    Generated for the definition's bounds: columns 1-12, rows 1-200, column spans 1-12, row spans 1-50. At narrow widths the grid
-   reflows to one column in definition order. */
+   reflows to one column in definition order. A fixed grid (an app page, in its editor and when run) keeps every row 48px, so a
+   widget is exactly the size its author gave it and scrolls within it; a dashboard's rows grow to what they hold. */
 
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(48px, auto); gap: var(--space-3); }
+.fixed { grid-auto-rows: 48px; }
 .cell { min-width: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); overflow: auto; }
 .c1 { grid-column-start: 1; }
 .c2 { grid-column-start: 2; }
@@ -280,5 +282,6 @@
 .h50 { grid-row-end: span 50; }
 @media (max-width: 760px) {
   .grid { grid-template-columns: 1fr; }
+  .grid.fixed { grid-auto-rows: auto; }
   .grid > .cell { grid-column: auto; grid-row: auto; }
 }

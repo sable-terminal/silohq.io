@@ -85,6 +85,14 @@
   min-width: 0;
 }
 
+/* A fieldset that only disables what it holds. */
+.bare {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
 .fieldset > legend {
   padding: 0 4px;
   font-size: var(--text-sm);
@@ -251,16 +259,126 @@
   outline-offset: 2px;
 }
 
-/* The editor's page list beside the widget list. */
-.editor {
+/* The app editor: the page as it will look, and beside it the panel to build it with, kept in view while the page scrolls. */
+.designer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
 @media (min-width: 1100px) {
-  .editor {
-    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  .designer {
+    grid-template-columns: minmax(0, 1fr) 320px;
     align-items: start;
   }
+
+  .panel {
+    position: sticky;
+    top: var(--space-3);
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+/* The panel scrolls as a whole: its tab strip and tab never shrink to fit its height. */
+.panel > * {
+  flex-shrink: 0;
+}
+
+.palette {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paletteItem {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: grab;
+  touch-action: none;
+}
+
+.paletteItem:hover {
+  border-color: var(--accent);
+}
+
+.paletteItem:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.paletteItem:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.paletteText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.outline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.inspectorHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inspectorHead > strong {
+  flex: 1 1 auto;
+}
+
+.inspectorFields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.place > summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+
+.place[open] > summary {
+  margin-bottom: 8px;
 }

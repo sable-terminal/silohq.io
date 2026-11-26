@@ -1,33 +1,28 @@
 'use client';
 
-// An app's definition, edited (spec 35.2, 35.5): variables (object sets as a type and a CEL
-// filter, selections, parameters, scenarios), pages, and each page's widgets from the closed
-// catalogue with their place on the 12-column grid; and the event bindings. Nothing here checks
-// the definition against the ontology: every save is validated by Studio and saved with what is
-// wrong with it, shown above the editor.
+// An app's definition, edited (spec 35.2, 35.5): the page as its viewers will see it, with widgets
+// from the closed catalogue dragged onto the 12-column grid, moved, resized and selected there
+// (appCanvas.view.tsx); beside it the selected widget's settings, the catalogue to add from, the
+// variables (object sets as a type and a CEL filter, selections, parameters, scenarios) and the
+// event bindings. Nothing here checks the definition against the ontology: every save is
+// validated by Studio and saved with what is wrong with it, shown above the editor.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { Checkbox, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { Icon } from '../../components/icon.component.tsx';
 import { Section } from '../../components/page.component.tsx';
 import { TabPanel, Tabs } from '../../components/tabs.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
 import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { ARCHETYPE_LABEL } from '../../results/structure.result.ts';
+import { AppCanvas } from './appCanvas.view.tsx';
+import { cellAt, clamp, metricsOf, nextRow, place, type Rect } from './gridLayout.view.ts';
 import type { AppDefinition, AppWidget, Variable } from './runtime.view.ts';
+import { KINDS, kindLabel, sizeOf, summaryOf, type Kind } from './widgetKinds.view.ts';
 import styles from './studio.view.module.css';
 
-type Kind = AppWidget['kind'];
 type Page = AppDefinition['pages'][number];
-
-export const KINDS: { kind: Kind; label: string }[] = [
-  { kind: 'objectTable', label: 'Object table' }, { kind: 'objectList', label: 'Object list' }, { kind: 'propertyList', label: 'Property list' },
-  { kind: 'objectViewEmbed', label: 'Object view' }, { kind: 'metric', label: 'Metric' }, { kind: 'chart', label: 'Chart' },
-  { kind: 'filterControls', label: 'Filter controls' }, { kind: 'actionButton', label: 'Action button' }, { kind: 'actionForm', label: 'Action form' },
-  { kind: 'approvalInbox', label: 'Approval inbox' }, { kind: 'timeline', label: 'Timeline' }, { kind: 'markdown', label: 'Text' },
-  { kind: 'askPanel', label: 'Ask panel' }, { kind: 'map', label: 'Map' }, { kind: 'canvasEmbed', label: 'Clone Canvas' }, { kind: 'scenarioControl', label: 'Scenario control' },
-];
-const kindLabel = (kind: string) => KINDS.find((k) => k.kind === kind)?.label ?? kind;
 
 const VARIABLE_KINDS: { value: Variable['kind']; label: string }[] = [
   { value: 'objectSet', label: 'Object set' }, { value: 'selection', label: 'Selection' }, { value: 'parameter', label: 'Parameter' }, { value: 'scenario', label: 'Scenario' },
@@ -47,12 +42,12 @@ export const blankDefinition = (sequence: number): AppDefinition => ({
   schemaVersion: '1', ontologyVersion: sequence, variables: {}, pages: [{ id: 'home', title: 'Home', widgets: [] }], events: [], functions: [], actions: [],
 });
 
-/** A new widget of a kind, placed below the page's last, with the fields its kind requires. */
-function newWidget(kind: Kind, id: string, row: number, def: AppDefinition): AppWidget {
+/** A new widget of a kind at a place, with the fields its kind requires, bound to the first variable that fits. */
+function newWidget(kind: Kind, id: string, at: Rect, def: AppDefinition): AppWidget {
   const first = (k: Variable['kind']) => Object.entries(def.variables).find(([, v]) => v.kind === k)?.[0] ?? '';
   const set = first('objectSet');
   const pick = first('selection');
-  const grid: [number, number, number, number] = [1, row, 12, kind === 'metric' || kind === 'actionButton' || kind === 'markdown' ? 2 : 6];
+  const grid = [...clamp(at)] as [number, number, number, number];
   const widgets: Record<Kind, unknown> = {
     objectTable: { id, grid, kind, source: set, columns: [] },
     objectList: { id, grid, kind, source: set, properties: [] },
@@ -74,17 +69,165 @@ function newWidget(kind: Kind, id: string, row: number, def: AppDefinition): App
   return widgets[kind] as AppWidget;
 }
 
-export function DefinitionEditor({ def, onChange, readOnly, layout }: { def: AppDefinition; onChange: (d: AppDefinition) => void; readOnly: boolean; layout: boolean }) {
+type Panel = 'widgets' | 'variables' | 'events';
+const PANELS: { id: Panel; label: string }[] = [{ id: 'widgets', label: 'Widgets' }, { id: 'variables', label: 'Variables' }, { id: 'events', label: 'Events' }];
+
+export function DefinitionEditor({ appId, version, def, saved, onChange, readOnly, layout }: {
+  appId: string;
+  /** The draft's number, from which the page draws what its widgets show. */
+  version: number;
+  def: AppDefinition;
+  /** The draft as last saved: a variable changed since is not read until it is saved. */
+  saved: AppDefinition | undefined;
+  onChange: (d: AppDefinition) => void;
+  readOnly: boolean;
+  layout: boolean;
+}) {
+  const [current, setCurrent] = useState(def.pages[0]?.id ?? 'home');
+  const [selected, setSelected] = useState<string | undefined>();
+  const [panel, setPanel] = useState<Panel>('widgets');
+  const [incoming, setIncoming] = useState<{ kind: Kind; rect: Rect } | undefined>();
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const p = def.pages.find((x) => x.id === current) ?? def.pages[0]!;
+  const widget = p.widgets.find((w) => w.id === selected);
+  const setPage = (next: Page) => onChange({ ...def, pages: def.pages.map((x) => (x.id === p.id ? next : x)) });
+  const select = (id: string | undefined) => {
+    setSelected(id);
+    if (id !== undefined) setPanel('widgets');
+  };
+  const add = (kind: Kind, at?: Rect) => {
+    const ids = new Set(def.pages.flatMap((x) => x.widgets.map((w) => w.id)));
+    let n = 1;
+    while (ids.has(`${kind.toLowerCase()}_${n}`)) n += 1;
+    const id = `${kind.toLowerCase()}_${n}`;
+    const [w, h] = sizeOf(kind);
+    setPage({ ...p, widgets: place(p.widgets, newWidget(kind, id, at ?? [1, nextRow(p.widgets), w, h], def)) });
+    select(id);
+  };
+  const addPage = () => {
+    let n = def.pages.length + 1;
+    while (def.pages.some((x) => x.id === `page_${n}`)) n += 1;
+    onChange({ ...def, pages: [...def.pages, { id: `page_${n}`, title: `Page ${n}`, widgets: [] }] });
+    setCurrent(`page_${n}`);
+    select(undefined);
+  };
+
+  // A widget dragged in from the catalogue lands where it is dropped on the page; clicked, below the rest.
+  const dragIn = (event: ReactPointerEvent<HTMLButtonElement>, kind: Kind) => {
+    if (readOnly || event.button !== 0) return;
+    const target = event.currentTarget;
+    const origin = { x: event.clientX, y: event.clientY };
+    const [w, h] = sizeOf(kind);
+    let dragging = false;
+    let at: Rect | undefined;
+    target.setPointerCapture(event.pointerId);
+    const onMove = (e: PointerEvent) => {
+      if (!dragging && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < 4) return;
+      dragging = true;
+      const el = gridRef.current;
+      const box = el?.getBoundingClientRect();
+      if (el === null || box === undefined || e.clientX < box.left || e.clientX > box.right || e.clientY < box.top) {
+        at = undefined;
+        setIncoming(undefined);
+        return;
+      }
+      const [c, r] = cellAt(e.clientX, e.clientY, metricsOf(el));
+      at = clamp([c - Math.floor(w / 2), r, w, h]);
+      setIncoming({ kind, rect: at });
+    };
+    const onUp = () => {
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onUp);
+      setIncoming(undefined);
+      if (!dragging) return;
+      // The click that follows a drag adds nothing more.
+      target.dataset['dragged'] = 'true';
+      if (at !== undefined) add(kind, at);
+    };
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onUp);
+  };
+
   return (
-    <fieldset className={styles.fieldset} disabled={readOnly} aria-label="The definition">
-      <div className={styles.editor}>
-        <Pages def={def} onChange={onChange} layout={layout} />
-        <div className={styles.stack}>
-          <Variables def={def} onChange={onChange} />
-          <Events def={def} onChange={onChange} />
-        </div>
-      </div>
-    </fieldset>
+    <div className={styles.designer}>
+      <section className={styles.stack} aria-labelledby="design-pages">
+        <h2 id="design-pages" className="visually-hidden">{layout ? 'The layout' : 'Pages'}</h2>
+        {def.pages.length > 1 ? <Tabs label="Pages of the app" tabs={def.pages.map((x) => ({ id: x.id, label: x.title }))} current={p.id} onChange={(id) => { setCurrent(id); select(undefined); }} /> : null}
+        <TabPanel id={p.id} untabbed={def.pages.length <= 1}>
+          <AppCanvas appId={appId} version={version} def={def} saved={saved} page={p} readOnly={readOnly} selected={selected} onSelect={select}
+            onLayout={(widgets) => setPage({ ...p, widgets })} incoming={incoming} gridRef={gridRef}
+            toolbar={(
+              <fieldset className={styles.bare} disabled={readOnly}>
+                <div className={styles.rowEnd}>
+                  <TextField label={layout ? 'Title' : 'Page title'} value={p.title} onChange={(e) => setPage({ ...p, title: e.target.value })} maxLength={120} />
+                  {layout ? null : <Button icon="plus" onClick={addPage}>Add a page</Button>}
+                  {def.pages.length > 1 ? (
+                    <Button variant="ghost" icon="trash" onClick={() => {
+                      onChange({ ...def, pages: def.pages.filter((x) => x.id !== p.id) });
+                      setCurrent(def.pages.find((x) => x.id !== p.id)!.id);
+                      select(undefined);
+                    }}>Remove this page</Button>
+                  ) : null}
+                </div>
+              </fieldset>
+            )} />
+        </TabPanel>
+      </section>
+      <aside className={styles.panel} aria-label="Build the app">
+        <Tabs label="Build the app" tabs={PANELS} current={panel} onChange={setPanel} group="build-" />
+        <TabPanel id={panel} group="build-">
+          <fieldset className={styles.fieldset} disabled={readOnly} aria-label="The definition">
+            {panel === 'variables' ? <Variables def={def} onChange={onChange} />
+              : panel === 'events' ? <Events def={def} onChange={onChange} />
+                : widget !== undefined ? (
+                  <WidgetEditor def={def} widget={widget} onDone={() => select(undefined)}
+                    onChange={(next) => setPage({ ...p, widgets: place(p.widgets, next) })}
+                    onRemove={() => {
+                      setPage({ ...p, widgets: p.widgets.filter((x) => x.id !== widget.id) });
+                      select(undefined);
+                    }} />
+                ) : (
+                  <div className={styles.stack}>
+                    <Section title="Add a widget" description="Click one to add it below the rest, or drag it to where it goes on the page.">
+                      <ul className={styles.palette}>
+                        {KINDS.map((k) => (
+                          <li key={k.kind}>
+                            <button type="button" className={styles.paletteItem} aria-label={k.label} aria-describedby={`hint-${k.kind}`} onPointerDown={(e) => dragIn(e, k.kind)}
+                              onClick={(e) => {
+                                if (e.currentTarget.dataset['dragged'] === 'true') {
+                                  delete e.currentTarget.dataset['dragged'];
+                                  return;
+                                }
+                                add(k.kind);
+                              }}>
+                              <Icon name={k.icon} />
+                              <span className={styles.paletteText}><strong>{k.label}</strong><span id={`hint-${k.kind}`} className={styles.muted}>{k.hint}</span></span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </Section>
+                    <Section title="On this page">
+                      {p.widgets.length === 0 ? <p className={styles.muted}>Nothing yet.</p> : (
+                        <ul className={styles.outline}>
+                          {p.widgets.map((w) => (
+                            <li key={w.id}>
+                              <button type="button" className={styles.rowButton} onClick={() => select(w.id)}>
+                                {kindLabel(w.kind)}{summaryOf(w) !== '' ? <span className={styles.muted}> · {summaryOf(w)}</span> : null}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Section>
+                  </div>
+                )}
+          </fieldset>
+        </TabPanel>
+      </aside>
+    </div>
   );
 }
 
@@ -166,66 +309,6 @@ function FilterEditor({ variable, type, onChange }: { variable: Extract<Variable
   );
 }
 
-function Pages({ def, onChange, layout }: { def: AppDefinition; onChange: (d: AppDefinition) => void; layout: boolean }) {
-  const [current, setCurrent] = useState(def.pages[0]?.id ?? 'home');
-  const [kind, setKind] = useState<Kind>('objectTable');
-  const p = def.pages.find((x) => x.id === current) ?? def.pages[0]!;
-  const setPage = (next: Page) => onChange({ ...def, pages: def.pages.map((x) => (x.id === p.id ? next : x)) });
-  const addWidget = () => {
-    const ids = new Set(def.pages.flatMap((x) => x.widgets.map((w) => w.id)));
-    let n = 1;
-    while (ids.has(`${kind.toLowerCase()}_${n}`)) n += 1;
-    const row = Math.max(1, ...p.widgets.map((w) => w.grid[1] + w.grid[3]));
-    setPage({ ...p, widgets: [...p.widgets, newWidget(kind, `${kind.toLowerCase()}_${n}`, Math.min(row, 200), def)] });
-  };
-  const addPage = () => {
-    let n = def.pages.length + 1;
-    while (def.pages.some((x) => x.id === `page_${n}`)) n += 1;
-    onChange({ ...def, pages: [...def.pages, { id: `page_${n}`, title: `Page ${n}`, widgets: [] }] });
-    setCurrent(`page_${n}`);
-  };
-  const move = (i: number, by: -1 | 1) => {
-    const widgets = [...p.widgets];
-    const j = i + by;
-    if (j < 0 || j >= widgets.length) return;
-    [widgets[i], widgets[j]] = [widgets[j]!, widgets[i]!];
-    setPage({ ...p, widgets });
-  };
-  return (
-    <Section title={layout ? 'The layout' : 'Pages'} description={layout ? 'One page bound to the object it shows.' : 'Each page is a 12-column grid; a widget\'s column and row are where it starts.'}
-      actions={layout ? undefined : <Button size="sm" icon="plus" onClick={addPage}>Add a page</Button>}>
-      <div className={styles.stack}>
-        {def.pages.length > 1 ? <Tabs label="Pages of the app" tabs={def.pages.map((x) => ({ id: x.id, label: x.title }))} current={p.id} onChange={setCurrent} /> : null}
-        <TabPanel id={p.id} untabbed={def.pages.length <= 1}>
-          <div className={styles.rowEnd}>
-            <TextField label="Page title" value={p.title} onChange={(e) => setPage({ ...p, title: e.target.value })} maxLength={120} />
-            {def.pages.length > 1 ? (
-              <Button variant="ghost" icon="trash" onClick={() => {
-                onChange({ ...def, pages: def.pages.filter((x) => x.id !== p.id) });
-                setCurrent(def.pages.find((x) => x.id !== p.id)!.id);
-              }}>Remove this page</Button>
-            ) : null}
-          </div>
-          {p.widgets.length === 0 ? <p className={styles.muted}>No widgets on this page yet.</p> : null}
-          {p.widgets.map((w, i) => (
-            <WidgetEditor key={w.id} def={def} widget={w} first={i === 0} last={i === p.widgets.length - 1}
-              onChange={(next) => setPage({ ...p, widgets: p.widgets.map((x, j) => (j === i ? next : x)) })}
-              onMove={(by) => move(i, by)}
-              onRemove={() => setPage({ ...p, widgets: p.widgets.filter((_x, j) => j !== i) })} />
-          ))}
-          <form className={styles.rowEnd} aria-label="Add a widget" onSubmit={(e) => {
-            e.preventDefault();
-            addWidget();
-          }}>
-            <SelectField label="Widget" value={kind} onChange={(e) => setKind(e.target.value as Kind)} options={KINDS.map((k) => ({ value: k.kind, label: k.label }))} />
-            <Button type="submit" icon="plus">Add the widget</Button>
-          </form>
-        </TabPanel>
-      </div>
-    </Section>
-  );
-}
-
 function PropertyChecks({ legend, properties, chosen, max, onChange }: {
   legend: string; properties: readonly { identityId: string; displayName: string }[]; chosen: readonly string[]; max: number; onChange: (ids: string[]) => void;
 }) {
@@ -243,8 +326,8 @@ function PropertyChecks({ legend, properties, chosen, max, onChange }: {
   );
 }
 
-function WidgetEditor({ def, widget, first, last, onChange, onMove, onRemove }: {
-  def: AppDefinition; widget: AppWidget; first: boolean; last: boolean; onChange: (w: AppWidget) => void; onMove: (by: -1 | 1) => void; onRemove: () => void;
+function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
+  def: AppDefinition; widget: AppWidget; onChange: (w: AppWidget) => void; onDone: () => void; onRemove: () => void;
 }) {
   const { data: vocabulary } = useVocabulary();
   const acts = widget.kind === 'actionButton' || widget.kind === 'actionForm';
@@ -270,20 +353,13 @@ function WidgetEditor({ def, widget, first, last, onChange, onMove, onRemove }: 
   );
   const measure = widget.kind === 'chart' ? widget.measure : undefined;
   return (
-    <div className={styles.card} aria-label={`${kindLabel(widget.kind)} ${widget.id}`} role="group">
-      <div className={styles.cardHead}>
-        <span><strong>{kindLabel(widget.kind)}</strong> <span className={`${styles.muted} ${styles.mono}`}>{widget.id}</span></span>
-        <IconButton size="sm" icon="chevronUp" label="Move up" disabled={first} onClick={() => onMove(-1)} />
-        <IconButton size="sm" icon="chevronDown" label="Move down" disabled={last} onClick={() => onMove(1)} />
-        <IconButton size="sm" icon="trash" label={`Remove ${widget.id}`} onClick={onRemove} />
+    <div className={styles.inspector} aria-label={`${kindLabel(widget.kind)} ${widget.id}`} role="group">
+      <div className={styles.inspectorHead}>
+        <IconButton size="sm" icon="arrowLeft" label="Back to the catalogue" onClick={onDone} />
+        <strong>{kindLabel(widget.kind)}</strong>
+        <IconButton size="sm" icon="trash" label={`Remove this ${kindLabel(widget.kind).toLowerCase()}`} onClick={onRemove} />
       </div>
-      <div className={styles.narrowFields}>
-        {(['Column', 'Row', 'Width', 'Height'] as const).map((l, i) => (
-          <TextField key={l} label={l} type="number" min={1} max={i === 0 || i === 2 ? 12 : i === 1 ? 200 : 50} value={grid[i]}
-            onChange={(e) => patch({ grid: grid.map((x, j) => (j === i ? Math.max(1, Number(e.target.value) || 1) : x)) })} />
-        ))}
-      </div>
-      <div className={styles.fields}>
+      <div className={styles.inspectorFields}>
         {['objectTable', 'objectList', 'metric', 'chart', 'map', 'canvasEmbed'].includes(widget.kind) ? source('source', ['objectSet'], 'Shows') : null}
         {['propertyList', 'objectViewEmbed', 'timeline'].includes(widget.kind) ? source('source', ['selection'], 'Shows the object picked into') : null}
         {widget.kind === 'filterControls' ? source('target', ['objectSet'], 'Narrows') : null}
@@ -338,6 +414,16 @@ function WidgetEditor({ def, widget, first, last, onChange, onMove, onRemove }: 
       <TextField label="Shown when (optional)" className={styles.mono} value={widget.visibleWhen ?? ''} placeholder="size(picked) > 0"
         hint="A CEL condition over the variables; Studio evaluates it."
         onChange={(e) => patch({ visibleWhen: e.target.value.trim() === '' ? undefined : e.target.value })} />
+      <details className={styles.place}>
+        <summary>Place on the grid</summary>
+        <div className={styles.narrowFields}>
+          {(['Column', 'Row', 'Width', 'Height'] as const).map((l, i) => (
+            <TextField key={l} label={l} type="number" min={1} max={i === 0 || i === 2 ? 12 : i === 1 ? 200 : 50} value={grid[i]}
+              onChange={(e) => patch({ grid: grid.map((x, j) => (j === i ? Math.max(1, Number(e.target.value) || 1) : x)) })} />
+          ))}
+        </div>
+        <p className={styles.muted}>Events refer to it as <span className={styles.mono}>{widget.id}</span>.</p>
+      </details>
     </div>
   );
 }

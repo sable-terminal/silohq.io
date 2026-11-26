@@ -155,7 +155,7 @@ function OpenApp({ opened, version }: { opened: Opened; version: number | undefi
           {parameterNames.length > 0 ? <div className={styles.fields}>{parameterNames.map((n) => <ParameterControl key={n} name={n} />)}</div> : null}
           {current !== undefined ? (
             <TabPanel id={current.id} untabbed={definition.pages.length <= 1}>
-              <div className={grid.grid}>
+              <div className={[grid.grid, grid.fixed].join(' ')}>
                 {current.widgets.filter((w) => runtime.visible(w.id)).map((w) => {
                   const s = status.get(w.id);
                   const [col, row, colSpan, rowSpan] = w.grid;
@@ -192,7 +192,8 @@ function OpenApp({ opened, version }: { opened: Opened; version: number | undefi
   );
 }
 
-function Widget({ w, disabled }: { w: AppWidget; disabled: string | undefined }) {
+/** A widget of the catalogue as it renders, in the app and live in its editor. */
+export function Widget({ w, disabled }: { w: AppWidget; disabled: string | undefined }) {
   switch (w.kind) {
     case 'objectTable': return <ObjectTable w={w} />;
     case 'objectList': return <ObjectList w={w} />;

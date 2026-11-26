@@ -243,7 +243,7 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
       </div>
       {saveError !== undefined ? <ErrorMessage error={saveError} /> : null}
       {submit.error !== undefined ? <ErrorMessage error={submit.error} /> : null}
-      <DefinitionEditor def={def} readOnly={!editable} layout={layout} onChange={(next) => {
+      <DefinitionEditor appId={appId} version={d.version} def={def} saved={d.definition as unknown as AppDefinition} readOnly={!editable} layout={layout} onChange={(next) => {
         setDef(next);
         setDirty(true);
       }} />

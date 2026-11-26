@@ -114,11 +114,25 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await dialog.getByRole('button', { name: make }).click();
   };
 
-  test('an app made in the editor from a blank page: variables, widgets on the grid; saved, it validates', async () => {
+  /** The editor's panel: the catalogue and a selected widget's settings, the variables, the events. */
+  const build = () => page.getByRole('complementary', { name: 'Build the app' });
+  const addWidget = async (label: string) => {
+    await build().getByRole('tab', { name: 'Widgets' }).click();
+    const back = build().getByRole('button', { name: 'Back to the catalogue' });
+    if (await back.count() > 0) await back.click();
+    await build().getByRole('button', { name: label, exact: true }).click();
+  };
+  /** The selected widget's settings. */
+  const widget = (kind: string) => build().getByRole('group', { name: new RegExp(`^${kind} `) });
+  /** A widget on the page, as its frame names it: kind, what it shows, and its place. */
+  const frame = (kind: string) => page.getByRole('list', { name: 'The page, as its viewers will see it' }).getByRole('listitem', { name: new RegExp(`^${kind}[,:]`) });
+
+  test('an app made in the editor from a blank page: variables, widgets dragged and resized on the grid, drawn live once saved; saved, it validates', async () => {
     await page.goto(`${origin}/studio/apps/`);
     await newThing('New app', 'Supplier desk', 'Create the app');
     await page.waitForURL(/\/studio\/apps\/\?edit=/);
 
+    await build().getByRole('tab', { name: 'Variables' }).click();
     const variables = section('Variables');
     const addVariable = async (name: string, kind: string) => {
       await variables.getByLabel('New variable').fill(name);
@@ -136,20 +150,36 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await item('suppliers').getByLabel(/^Filter/).fill('region == null || object.region == region');
     await item('suppliers').getByText(/Reads: Region\./).waitFor();
 
-    const pages = section('Pages');
-    const addWidget = async (label: string) => {
-      await pages.getByLabel('Widget', { exact: true }).selectOption({ label });
-      await pages.getByRole('button', { name: 'Add the widget' }).click();
-    };
-    const widget = (kind: string) => pages.getByRole('group', { name: new RegExp(`^${kind} `) });
     await addWidget('Object table');
     const table = widget('Object table');
     await table.getByLabel('Shows').selectOption('suppliers');
     await table.getByLabel('Region', { exact: true }).check();
     await table.getByLabel('Rating', { exact: true }).check();
     await table.getByLabel('Selecting a row picks it into').selectOption('picked');
+    // Not saved yet, the page says so rather than show an old set as the new one.
+    await frame('Object table').getByText('Save the draft to read suppliers as it is now.').waitFor();
     await addWidget('Metric');
     await widget('Metric').getByLabel('Shows').selectOption('suppliers');
+    // Placed below the table, then dragged to the top: the table is pushed down below it.
+    assert.match(await frame('Metric').getAttribute('aria-label') ?? '', /: column 1, row 7, 3 wide, 2 high$/);
+    const grid = page.getByRole('list', { name: 'The page, as its viewers will see it' });
+    await frame('Metric').scrollIntoViewIfNeeded();
+    const box = (await frame('Metric').boundingBox())!;
+    const step = ((await grid.boundingBox())!.width + 12) / 12;
+    await page.mouse.move(box.x + box.width / 2, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + step * 3, box.y + 12 - 60 * 6, { steps: 8 });
+    await page.mouse.up();
+    assert.match(await frame('Metric').getAttribute('aria-label') ?? '', /: column 4, row 1, 3 wide, 2 high$/);
+    assert.match(await frame('Object table').getAttribute('aria-label') ?? '', /: column 1, row 3, 12 wide, 6 high$/);
+    // The keyboard does the same: Shift and an arrow make it wider, an arrow moves it back to the first column.
+    await frame('Metric').focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    assert.match(await frame('Metric').getAttribute('aria-label') ?? '', /: column 1, row 1, 4 wide, 2 high$/);
+    await page.getByRole('status').filter({ hasText: 'Metric moved: column 1, row 1, 4 wide, 2 high.' }).waitFor();
     await addWidget('Property list');
     const detail = widget('Property list');
     await detail.getByLabel('Shows the object picked into').selectOption('picked');
@@ -174,6 +204,9 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
 
     await page.getByRole('button', { name: 'Save the draft' }).click();
     await toast('Saved. It validates.').waitFor();
+    // Saved, the page draws each widget live from the draft, as a viewer would see it.
+    await frame('Object table').getByText(/^1[2-9] objects|^[2-9]\d objects/).waitFor();
+    await frame('Metric').getByText('objects', { exact: true }).waitFor();
     await shot(page, 'studio-editor');
     assert.deepEqual(problems, []);
   });
@@ -262,9 +295,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await opening.getByLabel('Name', { exact: true }).fill('ratings');
     await opening.getByRole('button', { name: 'Open the branch' }).click();
     await page.getByText('On a branch').waitFor();
-    const pages = section('Pages');
-    await pages.getByLabel('Widget', { exact: true }).selectOption({ label: 'Text' });
-    await pages.getByRole('button', { name: 'Add the widget' }).click();
+    await addWidget('Text');
     await page.getByRole('button', { name: 'Save the draft' }).click();
     await toast(/^Saved/).waitFor();
 

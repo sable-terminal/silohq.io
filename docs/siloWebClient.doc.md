@@ -325,3 +325,10 @@ Each stage ends with the web suite and, where the server changed, the server sui
   is left out and flagged, never a group of its own. The editor's "Drawn as" offers Series,
   Ranking, Composition, Figure and Table. Not yet: the runtime has no mobile rendering, so the
   mobile column's Figure, Ranking and Series limit is not applied.
+- **The Studio editor as a canvas (D292, 26 November 2026; UX plan item 1).** The Design tab is
+  the page itself: the 12-column grid with each widget drawn live from the draft, moved by
+  dragging, resized by its corner, pushing down what it lands on (`appCanvas.view.tsx`,
+  `gridLayout.view.ts`); arrow keys and Shift and an arrow do the same from the keyboard. A panel
+  beside it holds the catalogue (click to add, or drag to place), the page's outline, the
+  selected widget's settings, the variables and the events (`widgetKinds.view.ts` names each
+  kind). App pages keep 48px rows when run too, so the editor shows exactly what viewers get.
