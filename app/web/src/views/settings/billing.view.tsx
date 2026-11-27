@@ -1,7 +1,8 @@
 'use client';
 
-// Billing (spec 71–74): the plan and what it entitles the organisation to, its invoices, changing
-// the plan at the payment provider's checkout and managing payment in its portal; buying tokens
+// Billing (spec 71–74): the plan and what it entitles the organisation to, its invoices, choosing
+// Business's systems, tokens and simulations (D301: at the provider's checkout the first time,
+// here after that) and managing payment in the provider's portal; buying tokens
 // (in hundreds, never expiring) and simulations; every token spent, by whom and on what; each
 // member's allowance this period and whether it tops itself up; and enterprise contracts with
 // how much of their allocation is used.
@@ -24,10 +25,11 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useWorkspace } from '../../shell/context.shell.tsx';
 import { formatBytes, humanise } from '../../utils/format.util.ts';
+import { BUSINESS, money as pence, priceOf, type Selection } from '../entry/plans.view.ts';
+import { AllowanceFields, PriceBreakdown, systemsOf, type AllowanceChoice } from '../entry/price.view.tsx';
 import styles from './settings.view.module.css';
 
 type Billing = Output<'readBilling'>;
-type Plan = NonNullable<Input<'startCheckout'>['body']>['plan'];
 type Term = NonNullable<Input<'startCheckout'>['body']>['term'];
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 const STATUS: Record<Billing['billingStatus'], { label: string; tone: Tone }> = {
@@ -74,8 +76,12 @@ export function Billing() {
                     ['Plan', humanise(b.subscription.plan)],
                     ['State', <Badge key="s" tone={STATUS[b.billingStatus].tone}>{STATUS[b.billingStatus].label}</Badge>],
                     ['Seats', count(b.subscription.seatCount)],
+                    ['Connected systems', count(b.subscription.systems)],
+                    ['Tokens a person each month', count(b.subscription.tokensPerSeat)],
+                    ['Simulations a person each month', b.subscription.simulationsPerSeat === 0 ? 'None' : count(b.subscription.simulationsPerSeat)],
                     ['Billed', b.subscription.term === 'annual' ? 'Yearly' : 'Monthly'],
-                    ['Price', DISCOUNT[b.subscription.discountTier]],
+                    ['Costs', <span key="c" className={styles.mono}>{`${pence(priceOf(selectionOf(b.subscription), b.subscription.term).totalMinor)} + VAT ${b.subscription.term === 'annual' ? 'a year' : 'a month'}`}</span>],
+                    ['Seat price', DISCOUNT[b.subscription.discountTier]],
                     ['This period', <span key="p"><Time value={b.subscription.currentPeriodStart} /> to <Time value={b.subscription.currentPeriodEnd} /></span>],
                   ]} />
                 )}
@@ -173,23 +179,76 @@ function PilotSection({ pilot, onChoosePlan }: { pilot: Pilot; onChoosePlan: () 
   );
 }
 
+const selectionOf = (sub: NonNullable<Billing['subscription']>): Selection => ({
+  seats: sub.seatCount, tokensPerSeat: sub.tokensPerSeat, simulationsPerSeat: sub.simulationsPerSeat, systems: sub.systems,
+});
+
+/**
+ * Business's systems, tokens and simulations (D301). With a subscription running, changed here:
+ * more is invoiced now and added to this period's allowances, less applies from the next invoice.
+ * Without one (a pilot converting, or after cancelling), chosen with the billing and seats and paid
+ * for at the provider's checkout.
+ */
 function ChangePlan({ current, onClose }: { current: Billing['subscription']; onClose: () => void }) {
+  const live = current !== null && current.status !== 'cancelled' ? current : null;
   const checkout = useMutation('startCheckout');
-  const [plan, setPlan] = useState<Plan>(current?.plan ?? 'standard');
+  const change = useMutation('changeSubscription', { invalidates: ['readBilling'] });
+  const say = useToast();
   const [term, setTerm] = useState<Term>(current?.term ?? 'annual');
   const [seats, setSeats] = useState(String(current?.seatCount ?? 5));
+  const [allowances, setAllowances] = useState<AllowanceChoice>({
+    systems: String(current?.systems ?? BUSINESS.defaults.systems),
+    tokensPerSeat: current?.tokensPerSeat ?? BUSINESS.defaults.tokensPerSeat,
+    simulationsPerSeat: current?.simulationsPerSeat ?? BUSINESS.defaults.simulationsPerSeat,
+  });
+  const seatCount = live !== null ? live.seatCount : Number.parseInt(seats, 10);
+  const seatsValid = Number.isInteger(seatCount) && seatCount >= 1 && seatCount <= BUSINESS.seatsMax;
+  const systems = systemsOf(allowances.systems);
+  const selection: Selection | undefined = seatsValid && systems !== undefined
+    ? { seats: seatCount, tokensPerSeat: allowances.tokensPerSeat, simulationsPerSeat: allowances.simulationsPerSeat, systems } : undefined;
+  const unchanged = live !== null && selection !== undefined && selection.systems === live.systems
+    && selection.tokensPerSeat === live.tokensPerSeat && selection.simulationsPerSeat === live.simulationsPerSeat;
+  const pending = checkout.pending || change.pending;
+  const chosen = (s: Selection) => ({
+    tokensPerSeat: s.tokensPerSeat as NonNullable<Input<'changeSubscription'>['body']>['tokensPerSeat'],
+    simulationsPerSeat: s.simulationsPerSeat as NonNullable<Input<'changeSubscription'>['body']>['simulationsPerSeat'],
+    systems: s.systems,
+  });
   return (
-    <Dialog open onClose={onClose} title="Change plan" size="sm" busy={checkout.pending} description="You finish at the payment provider's checkout and come back here; nothing changes until you do.">
+    <Dialog open onClose={onClose} title={live !== null ? 'Change plan' : 'Choose a plan'} size="md" busy={pending}
+      description={live !== null
+        ? 'More is invoiced now for the rest of this period and added to everyone\'s allowance at once. Less applies from your next invoice; nothing is refunded.'
+        : 'You pay at the payment provider\'s checkout and come back here; nothing changes until you do.'}>
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
-        const r = await checkout.run({ body: { plan, term, seats: Math.max(1, Number(seats) || 1) } });
+        if (selection === undefined) return;
+        if (live !== null) {
+          const r = await change.run({ body: chosen(selection) });
+          if (r.ok) {
+            say(r.data.invoiced ? 'Plan changed. The increase is invoiced now.' : 'Plan changed. It applies from your next invoice.');
+            onClose();
+          }
+          return;
+        }
+        const r = await checkout.run({ body: { term, seats: selection.seats, ...chosen(selection) } });
         if (r.ok) window.location.assign(r.data.checkoutUrl);
       }}>
-        <RadioGroup label="Plan" name="plan" value={plan} onChange={setPlan} options={[{ value: 'standard', label: 'Standard' }, { value: 'business', label: 'Business' }]} />
-        <RadioGroup label="Billed" name="term" value={term} onChange={setTerm} options={[{ value: 'annual', label: 'Yearly' }, { value: 'monthly', label: 'Monthly' }]} />
-        <TextField label="Seats" type="number" min={1} required value={seats} onChange={(e) => setSeats(e.target.value)} hint="Larger organisations pay less a seat." />
+        {live === null ? (
+          <div className={styles.row}>
+            <RadioGroup label="Billed" name="term" value={term} onChange={setTerm} options={[{ value: 'annual', label: 'Yearly' }, { value: 'monthly', label: 'Monthly' }]} />
+            <TextField label="Seats" type="number" min={1} max={BUSINESS.seatsMax} required value={seats} onChange={(e) => setSeats(e.target.value)}
+              hint="25 seats or more take 10% off the seat price." error={seats !== '' && !seatsValid ? `From 1 to ${BUSINESS.seatsMax}` : undefined} />
+          </div>
+        ) : null}
+        <AllowanceFields value={allowances} onChange={setAllowances} />
+        {selection !== undefined ? <PriceBreakdown selection={selection} term={live?.term ?? term} title={live !== null ? 'New price' : 'Price'} /> : null}
         {checkout.error !== undefined ? <ErrorMessage error={checkout.error} /> : null}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={checkout.pending} blocked={checkout.blocked}>Go to checkout</Button></FormActions>
+        {change.error !== undefined ? <ErrorMessage error={change.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={pending} blocked={live !== null ? change.blocked : checkout.blocked}
+            disabled={selection === undefined || unchanged}>{live !== null ? 'Change plan' : 'Go to checkout'}</Button>
+        </FormActions>
       </form>
     </Dialog>
   );

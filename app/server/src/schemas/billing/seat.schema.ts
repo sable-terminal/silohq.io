@@ -17,7 +17,7 @@ const columns = {
   allocatedScopeId: column.uuid().nullable(),
   allocatedBy: column.uuid().nullable(),
   allocatedAt: column.timestamptz().nullable(),
-  planTier: z.enum(['standard', 'business', 'enterprise']),
+  planTier: z.enum(['business', 'enterprise']),
   status: z.enum(['unassigned', 'assigned', 'reclaimed', 'released']),
   createdAt: column.timestamptz(),
   releasedAt: column.timestamptz().nullable(),

@@ -7,7 +7,8 @@ import { receivePaymentEvent } from '../../contracts/billing/paymentEvent.contra
 import { purchase } from '../../contracts/billing/purchase.contract.ts';
 import * as c from '../../contracts/billing/contract.contract.ts';
 import { setBillingStatus } from '../../contracts/billing/staff.contract.ts';
-import { openBillingPortal, readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
+import { changeSubscription, openBillingPortal, readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
+import { change as changeAllowances, replayChange } from '../../services/billing/subscriptions.service.ts';
 import { startPilot } from '../../contracts/billing/pilot.contract.ts';
 import { createPilots } from '../../services/billing/pilots.service.ts';
 import { listSiloCharges } from '../../contracts/billing/siloCharges.contract.ts';
@@ -71,6 +72,12 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
             handle: ({ body }, ctx) => pilots.start(ctx, body),
             resultRef: () => 'pilot',
             replay: (_ref, ctx) => pilots.replayStart(ctx),
+          }),
+          // A subscription's allowances changed (D301).
+          route(changeSubscription, {
+            handle: ({ body }, ctx) => changeAllowances(billingDeps, ctx, body),
+            resultRef: () => 'changed',
+            replay: (_ref, ctx) => replayChange(billingDeps, ctx),
           }),
           route(openBillingPortal, controller.openBillingPortal),
           route(readBilling, controller.readBilling),

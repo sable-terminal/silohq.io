@@ -368,7 +368,7 @@ Each stage ends with the web suite and, where the server changed, the server sui
   `tests/plans.test.ts`) in one line under each plan's name; no price is stated, the checkout
   shows it.
 - **Enterprise and the pilot at sign-up (D298, D299, 27 November 2026).** The plan step offers
-  four: Standard, Business, Pilot and Enterprise. Pilot (eight weeks, five seats, £7,500 plus VAT,
+  four (three since D301, which removed Standard): Standard, Business, Pilot and Enterprise. Pilot (eight weeks, five seats, £7,500 plus VAT,
   credited against the first year if a plan is chosen within 30 days of its end) asks how it is
   paid, by card at checkout or by invoice with an optional purchase order. Enterprise is an
   enquiry: the step asks the person's name, roughly how many people, what they want to discuss and
@@ -390,3 +390,18 @@ Each stage ends with the web suite and, where the server changed, the server sui
   (`planTable.view.tsx`), then billing and seats, the pilot's payment and terms, or Enterprise's
   enquiry fields, then card 1's answers with Change, "What happens next" and the send. The
   emailed link's page asks only for a password. Sign-in keeps its centred card (`frame.view.tsx`).
+- **Business priced by what it buys (D301, 27 November 2026).** Tommy: "remove the standard plan
+  altogether but a variable amount of systems and tokens and simulations which varies the price".
+  The plan table has three rows: Business (its columns the most it may choose, shown "≤ 50"
+  systems, "≤ 5,000" tokens and "≤ 50" simulations and read aloud as "up to"), Pilot and
+  Enterprise; the three figure columns are one width, centred, so they read evenly. Choosing Business shows billing and
+  seats, then connected systems, tokens a person and simulations a person in one row of three
+  (`price.view.tsx`'s `AllowanceFields`), then the price as an itemised table (`PriceBreakdown`):
+  each item's quantity times its unit price and its cost in mono, a detail under the item (the
+  seat discounts, tokens a person), the total a month or a year with "+ VAT" under a rule. "What
+  happens next" names the amount to pay at checkout. The same fields and table are the billing
+  page's Change plan dialog: with a subscription running it changes it in place (more is invoiced
+  now and added to allowances at once, less applies from the next invoice); without one it goes
+  to checkout. The plan section of the billing page lists the systems, tokens and simulations
+  bought and what they cost. `plans.view.ts` carries a copy of the server's pricing, held to it
+  for every choice, term and seat count by `tests/plans.test.ts`.

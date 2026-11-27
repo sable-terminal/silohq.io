@@ -1,7 +1,8 @@
 // The metering service (spec 73, 74.1): token and simulation charges, daily limits,
 // allowances, purchased balances, the ledger, and Siloes byte counts from metering.usage.
 
-import { grantAllowance, readAllowance } from '../../contracts/metering/allowance.contract.ts';
+import { grantAllowance, raiseAllowances, readAllowance } from '../../contracts/metering/allowance.contract.ts';
+import { raise as raiseAllowance } from '../../services/metering/allowances.service.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { engagementCost, listLedger } from '../../contracts/metering/ledger.contract.ts';
 import { creditPurchase } from '../../contracts/metering/purchase.contract.ts';
@@ -34,6 +35,15 @@ export function createMeteringService(options: MeteringOptions = {}): ServiceDef
           route(charge, controller.charge),
           route(grantAllowance, controller.grantAllowance),
           route(readAllowance, controller.readAllowance),
+          // A subscription's allowances raised mid-period (D301).
+          route(raiseAllowances, {
+            handle: ({ body }, ctx) => raiseAllowance(metering, ctx, body),
+            resultRef: (out) => `${out.tokensAdded}.${out.simulationsAdded}.${out.allowances}`,
+            replay: async (ref) => {
+              const [tokensAdded, simulationsAdded, allowances] = ref!.split('.').map(Number) as [number, number, number];
+              return { tokensAdded, simulationsAdded, allowances };
+            },
+          }),
           route(creditPurchase, controller.creditPurchase),
           route(listLedger, controller.listLedger),
           route(engagementCost, controller.engagementCost),

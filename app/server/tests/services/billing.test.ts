@@ -15,7 +15,8 @@ import { login } from '../../src/contracts/auth/session.contract.ts';
 import { receivePaymentEvent } from '../../src/contracts/billing/paymentEvent.contract.ts';
 import { purchase } from '../../src/contracts/billing/purchase.contract.ts';
 import { setBillingStatus } from '../../src/contracts/billing/staff.contract.ts';
-import { openBillingPortal, readBilling, startCheckout } from '../../src/contracts/billing/subscription.contract.ts';
+import { changeSubscription, openBillingPortal, readBilling, startCheckout } from '../../src/contracts/billing/subscription.contract.ts';
+import { unitPrices, type Selection } from '../../src/contracts/billing/pricing.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
 import { signPayload } from '../../src/infra/payments/stripe.infra.ts';
 import { createLogger } from '../../src/infra/logger.infra.ts';
@@ -42,7 +43,9 @@ import { freePort } from './writeback.helper.ts';
 const PASSWORD = 'correct horse battery staple';
 const API_KEY = 'sk_test_fake_key_1234';
 const WEBHOOK_SECRET = 'whsec_test_secret_5678';
-const PRICES = { standard: 'price_std_m', business: 'price_biz_m' };
+const VAT = 'txr_vat20';
+/** What a checkout of the plan's starting choice buys (D301). */
+const START: Selection = { seats: 10, tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 15 };
 
 // ----------------------------------------------------------------------------- the fake provider
 
@@ -65,6 +68,7 @@ async function startFakeProvider(): Promise<FakeProvider> {
   const replies = new Map<string, { status: number; body: Json }>();
   let n = 0;
   const fake: Partial<FakeProvider> = { requests, subscriptions, decline: false };
+  const products = new Map<string, Json>();
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -99,6 +103,16 @@ async function startFakeProvider(): Promise<FakeProvider> {
         const found = objects.get(m[2]!);
         return found ? send(200, found) : send(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
       }
+      if (req.method === 'GET' && (m = /^\/v1\/products\/(\w+)$/.exec(path))) {
+        const found = products.get(m[1]!);
+        return found ? send(200, found) : send(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
+      }
+      if (req.method === 'POST' && path === '/v1/products') {
+        if (products.has(form['id']!)) return send(400, { error: { type: 'invalid_request_error', code: 'resource_already_exists' } });
+        const product = { id: form['id'], object: 'product', name: form['name'] };
+        products.set(form['id']!, product);
+        return send(200, product);
+      }
       if (req.method === 'POST' && path === '/v1/checkout/sessions') {
         const sessionId = id('cs');
         const session = { id: sessionId, object: 'checkout.session', url: `https://checkout.example/c/${sessionId}`, customer: form['customer'] };
@@ -112,13 +126,27 @@ async function startFakeProvider(): Promise<FakeProvider> {
         const found = subscriptions.get(m[1]!);
         return found ? send(200, found) : send(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
       }
-      // A seat count change on the subscription's one item.
+      // The subscription's items set: an item by id takes its quantity (and a new price, given
+      // one); a line without an id is added.
       if (req.method === 'POST' && (m = /^\/v1\/subscriptions\/(\w+)$/.exec(path))) {
         const found = subscriptions.get(m[1]!);
         if (!found) return send(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
-        const item = (found['items'] as { data: Json[] }).data[0]!;
-        if (form['items[0][id]'] !== item['id']) return send(400, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
-        item['quantity'] = Number(form['items[0][quantity]']);
+        const items = (found['items'] as { data: Json[] }).data;
+        for (let i = 0; form[`items[${i}][quantity]`] !== undefined; i++) {
+          const at = (field: string) => form[`items[${i}]${field}`];
+          const price = at('[price_data][unit_amount]') === undefined ? undefined : {
+            id: id('price'), product: at('[price_data][product]'), unit_amount: Number(at('[price_data][unit_amount]')),
+            recurring: { interval: at('[price_data][recurring][interval]') },
+          };
+          const existing = at('[id]') === undefined ? undefined : items.find((x) => x['id'] === at('[id]'));
+          if (at('[id]') !== undefined && existing === undefined) return send(400, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
+          if (existing !== undefined) {
+            existing['quantity'] = Number(at('[quantity]'));
+            if (price !== undefined) existing['price'] = price;
+          } else {
+            items.push({ id: id('si'), price, quantity: Number(at('[quantity]')), current_period_start: items[0]!['current_period_start'], current_period_end: items[0]!['current_period_end'] });
+          }
+        }
         return send(200, found);
       }
       if (req.method === 'POST' && path === '/v1/invoices') {
@@ -194,15 +222,34 @@ async function refusedWith(promise: Promise<unknown>, code: string): Promise<Rec
   throw new assert.AssertionError({ message: `expected ${code}` });
 }
 
-// The provider's subscription as its API returns it.
-function providerSubscription(changes: { status?: string; price?: string; quantity?: number; organisationId?: string; cellId?: string } = {}): Json {
+// The provider's subscription as its API returns it: one item for each of the selection's
+// products (none for an item bought none of), priced as Silo prices them; foreign adds an item
+// of a product Silo does not price.
+function providerSubscription(changes: Partial<Selection> & { status?: string; organisationId?: string; cellId?: string; foreign?: boolean } = {}): Json {
   const now = Math.floor(Date.now() / 1000);
+  const s = { ...START, ...changes };
+  const units = unitPrices('monthly', s.seats);
+  const item = (key: string, product: string, unit: number, quantity: number): Json => ({
+    id: `si_${key}`, price: { id: `price_${key}`, product, unit_amount: unit, recurring: { interval: 'month' } }, quantity,
+    current_period_start: now - 86_400, current_period_end: now + 29 * 86_400,
+  });
+  const data = [
+    item('seat', 'silo_business_seat', units.seats, s.seats),
+    item('tokens', 'silo_business_tokens', units.tokens, (s.seats * s.tokensPerSeat) / 100),
+    ...s.simulationsPerSeat > 0 ? [item('sims', 'silo_business_simulations', units.simulations, s.seats * s.simulationsPerSeat)] : [],
+    item('systems', 'silo_business_systems', units.systems, s.systems),
+    ...changes.foreign === true ? [item('other', 'prod_someone_else', 999, 1)] : [],
+  ];
   return {
-    id: SUBSCRIPTION, object: 'subscription', customer: 'cus_1', status: changes.status ?? 'active', canceled_at: null,
-    items: { data: [{ id: 'si_1', price: { id: changes.price ?? PRICES.business }, quantity: changes.quantity ?? 10,
-      current_period_start: now - 86_400, current_period_end: now + 29 * 86_400 }] },
+    id: SUBSCRIPTION, object: 'subscription', customer: 'cus_1', status: changes.status ?? 'active', canceled_at: null, items: { data },
     metadata: { organisation_id: changes.organisationId ?? org, cell_id: changes.cellId ?? CELL_ID },
   };
+}
+
+/** The quantity an item update set, by the item's id. */
+function quantityOf(form: Record<string, string>, itemId: string): string | undefined {
+  for (let i = 0; form[`items[${i}][quantity]`] !== undefined; i++) if (form[`items[${i}][id]`] === itemId) return form[`items[${i}][quantity]`];
+  return undefined;
 }
 
 let eventNumber = 0;
@@ -257,7 +304,7 @@ before(async () => {
   billingConfig = env('billing', h.url('test_billing'), {
     REDIS_DATA_URL: `${LOCAL.redisUrl}/1`, SERVICE_URL_POLICY: policyUrl, SERVICE_URL_METERING: `http://127.0.0.1:${metering.port}`,
     PAYMENTS_API_URL: provider.url, PAYMENTS_API_KEY: API_KEY, PAYMENTS_WEBHOOK_SECRET: WEBHOOK_SECRET,
-    PAYMENTS_PRICE_STANDARD_MONTHLY: PRICES.standard, PAYMENTS_PRICE_BUSINESS_MONTHLY: PRICES.business,
+    PAYMENTS_VAT_TAX_RATE: VAT,
     HTTP_PORT: String(billingPort), BILLING_AUTO_TOPUPS_PER_DAY: '1',
   });
   const billing = await runProcess([createBillingService()], billingConfig, { logger: quiet });
@@ -323,43 +370,73 @@ describe('compiled out of the sovereign cell (spec 7)', () => {
 });
 
 describe('self-serve checkout (spec 71.3, 74.5)', () => {
-  test('opens the provider checkout for a plan, term and seats; the tenant rides in the metadata', async () => {
+  const body = { term: 'monthly' as const, ...START, tokensPerSeat: 1000 as const, simulationsPerSeat: 5 as const };
+
+  test('opens the provider checkout priced item by item from what was chosen, plus VAT; the tenant rides in the metadata', async () => {
     const key = uuidv7();
-    const started = await gateway.call(startCheckout, { body: { plan: 'business', term: 'monthly', seats: 10 } }, { ...person(), idempotencyKey: key });
+    const started = await gateway.call(startCheckout, { body }, { ...person(), idempotencyKey: key });
     assert.match(started.checkoutUrl, /^https:\/\/checkout\.example\/c\//);
     const customer = provider.requests.find((r) => r.path === '/v1/customers')!;
     assert.deepEqual([customer.form['metadata[organisation_id]'], customer.form['metadata[cell_id]'], customer.auth],
       [org, CELL_ID, `Bearer ${API_KEY}`]);
+    // Silo's products, made once, then the lines: seats at £14, 100 tokens at £5 for each 100 a
+    // person, simulations at £3 each a person, systems at £20, all monthly.
+    assert.deepEqual(provider.requests.filter((r) => r.method === 'POST' && r.path === '/v1/products').map((r) => r.form['id']),
+      ['silo_business_seat', 'silo_business_tokens', 'silo_business_simulations', 'silo_business_systems']);
     const checkout = provider.requests.find((r) => r.path === '/v1/checkout/sessions')!;
-    assert.deepEqual([checkout.form['line_items[0][price]'], checkout.form['line_items[0][quantity]'], checkout.form['subscription_data[metadata][organisation_id]'],
-      checkout.form['mode']], [PRICES.business, '10', org, 'subscription']);
+    const line = (i: number) => [checkout.form[`line_items[${i}][price_data][product]`], checkout.form[`line_items[${i}][price_data][unit_amount]`],
+      checkout.form[`line_items[${i}][quantity]`], checkout.form[`line_items[${i}][price_data][recurring][interval]`]];
+    assert.deepEqual([0, 1, 2, 3].map(line), [
+      ['silo_business_seat', '1400', '10', 'month'], ['silo_business_tokens', '500', '100', 'month'],
+      ['silo_business_simulations', '300', '50', 'month'], ['silo_business_systems', '2000', '15', 'month'],
+    ]);
+    assert.deepEqual([checkout.form['subscription_data[default_tax_rates][0]'], checkout.form['subscription_data[metadata][organisation_id]'], checkout.form['mode']],
+      [VAT, org, 'subscription']);
     assert.ok(checkout.key?.startsWith(`checkout-${org}-`));
 
-    const again = await gateway.call(startCheckout, { body: { plan: 'business', term: 'monthly', seats: 10 } }, { ...person(), idempotencyKey: key });
+    const again = await gateway.call(startCheckout, { body }, { ...person(), idempotencyKey: key });
     assert.deepEqual(again, started);
     assert.equal(provider.requests.filter((r) => r.method === 'POST' && r.path === '/v1/checkout/sessions').length, 1);
     assert.equal((await rows('select count(*)::int as n from billing.subscriptions where organisation_id = $1', [org]))[0]!.n, 0,
       'nothing is written until the webhook arrives');
   });
 
-  test('a plan and term without a price cannot be bought; the permission is billing.manage', async () => {
-    await refusedWith(gateway.call(startCheckout, { body: { plan: 'business', term: 'annual', seats: 10 } }, { ...person(), idempotencyKey: uuidv7() }),
-      'billing.plan_unavailable');
-    await refusedWith(gateway.call(startCheckout, { body: { plan: 'standard', term: 'monthly', seats: 3 } },
-      { request: { organisationId: org, membershipId: member }, idempotencyKey: uuidv7() }), 'billing.not_permitted');
+  test('annual and 30 seats: two months free on everything, 20% and the 25-seat 10% off the seat price only (72.1)', async () => {
+    await gateway.call(startCheckout, { body: { ...body, term: 'annual', seats: 30, simulationsPerSeat: 0 } }, { ...person(), idempotencyKey: uuidv7() });
+    const checkout = provider.requests.filter((r) => r.path === '/v1/checkout/sessions').at(-1)!;
+    const line = (i: number) => [checkout.form[`line_items[${i}][price_data][product]`], checkout.form[`line_items[${i}][price_data][unit_amount]`],
+      checkout.form[`line_items[${i}][quantity]`], checkout.form[`line_items[${i}][price_data][recurring][interval]`]];
+    assert.deepEqual([0, 1, 2].map(line), [
+      ['silo_business_seat', '10080', '30', 'year'], ['silo_business_tokens', '5000', '300', 'year'], ['silo_business_systems', '20000', '15', 'year'],
+    ], 'no simulations line when none are bought');
+    assert.equal(checkout.form['line_items[3][quantity]'], undefined);
+    assert.equal(provider.requests.filter((r) => r.method === 'POST' && r.path === '/v1/products').length, 4, 'the products are made once');
+  });
+
+  test('a choice not offered is refused; the permission is billing.manage', async () => {
+    const refused = await refusedWith(gateway.call(startCheckout, { body: { ...body, tokensPerSeat: 700 as never } }, { ...person(), idempotencyKey: uuidv7() }),
+      'contract.request_invalid');
+    assert.equal(refused['category'], 'validation');
+    await refusedWith(gateway.call(startCheckout, { body }, { request: { organisationId: org, membershipId: member }, idempotencyKey: uuidv7() }),
+      'billing.not_permitted');
   });
 });
 
 describe('the payment webhook (spec 74.5, 75.3)', () => {
   test('a new subscription is mirrored and its entitlement written; billing status is unchanged', async () => {
     assert.deepEqual(await subscriptionChanges({}, 'customer.subscription.created'), { outcome: 'applied' });
-    const [sub] = await rows('select plan, seat_count, term, discount_tier, status, stripe_customer_id from billing.subscriptions where organisation_id = $1', [org]);
-    assert.deepEqual(sub, { plan: 'business', seat_count: 10, term: 'monthly', discount_tier: 'list', status: 'active', stripe_customer_id: 'cus_1' });
+    const [sub] = await rows(`select plan, seat_count, term, discount_tier, status, stripe_customer_id, tokens_per_seat, simulations_per_seat, systems
+      from billing.subscriptions where organisation_id = $1`, [org]);
+    assert.deepEqual(sub, {
+      plan: 'business', seat_count: 10, term: 'monthly', discount_tier: 'list', status: 'active', stripe_customer_id: 'cus_1',
+      tokens_per_seat: 1000, simulations_per_seat: 5, systems: 15,
+    }, 'what was bought, read from the items');
     const [entitlement] = await rows(
-      `select seats, tokens_per_seat_period, simulations_per_seat_period, daily_token_limit, capabilities, source
+      `select seats, tokens_per_seat_period, simulations_per_seat_period, daily_token_limit, capabilities, source, connections_limit
        from billing.entitlements where organisation_id = $1 and effective_to is null`, [org]);
     assert.deepEqual(entitlement, {
       seats: 10, tokens_per_seat_period: 1000, simulations_per_seat_period: 5, daily_token_limit: 40, capabilities: ['sso'], source: 'subscription',
+      connections_limit: 15,
     });
     assert.equal(await status(), 'active');
     assert.equal((await events('subscription_created')).length, 1);
@@ -382,7 +459,7 @@ describe('the payment webhook (spec 74.5, 75.3)', () => {
   });
 
   test('more seats version the entitlement: the old row closes as the new one opens', async () => {
-    await subscriptionChanges({ quantity: 30 });
+    await subscriptionChanges({ seats: 30 });
     const history = await rows(
       'select seats, effective_from, effective_to from billing.entitlements where organisation_id = $1 order by effective_from', [org]);
     assert.equal(history.length, 2);
@@ -392,19 +469,18 @@ describe('the payment webhook (spec 74.5, 75.3)', () => {
     assert.equal((await rows(`select count(*)::int as n from billing.seats where organisation_id = $1 and status <> 'released'`, [org]))[0]!.n, 30);
   });
 
-  test('a plan change is recorded and changes the allowances in force', async () => {
-    await subscriptionChanges({ quantity: 30, price: PRICES.standard });
+  test('a change in what was bought is recorded and changes the allowances in force', async () => {
+    await subscriptionChanges({ seats: 30, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5 });
     const [open] = await rows(
-      `select tokens_per_seat_period as t, daily_token_limit as d, simulations_per_seat_period as s, capabilities as c
+      `select tokens_per_seat_period as t, daily_token_limit as d, simulations_per_seat_period as s, capabilities as c, connections_limit as l
        from billing.entitlements where organisation_id = $1 and effective_to is null`, [org]);
-    assert.deepEqual(open, { t: 300, d: 20, s: 0, c: [] });
-    const [changed] = await events('plan_changed');
-    assert.deepEqual((changed!['detail'] as Json)['from'], 'business');
-    assert.deepEqual((changed!['detail'] as Json)['to'], 'standard');
+    assert.deepEqual(open, { t: 300, d: 20, s: 0, c: ['sso'], l: 5 });
+    const detail = (await events('plan_changed'))[0]!['detail'] as Json;
+    assert.deepEqual([detail['from_tokens_per_seat'], detail['to_tokens_per_seat'], detail['from_systems'], detail['to_systems']], [1000, 300, 15, 5]);
   });
 
   test('payment state moves billing status, mirrored on the subscription, with the source event', async () => {
-    await subscriptionChanges({ quantity: 30, price: PRICES.standard, status: 'past_due' });
+    await subscriptionChanges({ seats: 30, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5, status: 'past_due' });
     assert.equal(await status(), 'past_due');
     assert.equal((await rows('select status from billing.subscriptions where organisation_id = $1', [org]))[0]!.status, 'past_due');
     const [changed] = await events('billing_status_changed');
@@ -412,9 +488,9 @@ describe('the payment webhook (spec 74.5, 75.3)', () => {
     const detail = changed!['detail'] as Json;
     assert.deepEqual([detail['from'], detail['to'], detail['source']], ['active', 'past_due', 'payment_webhook']);
     assert.match(String(detail['provider_event_id']), /^evt_/);
-    await subscriptionChanges({ quantity: 30, price: PRICES.standard, status: 'unpaid' });
+    await subscriptionChanges({ seats: 30, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5, status: 'unpaid' });
     assert.equal(await status(), 'suspended');
-    await subscriptionChanges({ quantity: 30, price: PRICES.standard, status: 'active' });
+    await subscriptionChanges({ seats: 30, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5, status: 'active' });
     assert.equal(await status(), 'active');
     assert.equal((await events('billing_status_changed')).length, 3);
   });
@@ -434,9 +510,9 @@ describe('the payment webhook (spec 74.5, 75.3)', () => {
     // The tenant is read from the provider's current subscription, fetched afresh.
     assert.deepEqual(await subscriptionChanges({ cellId: 'eu-fra-1', status: 'canceled' }), { outcome: 'ignored' });
     assert.deepEqual(await subscriptionChanges({ organisationId: uuidv7(), status: 'canceled' }), { outcome: 'ignored' });
-    assert.deepEqual(await subscriptionChanges({ price: 'price_unknown', status: 'canceled' }), { outcome: 'ignored' });
+    assert.deepEqual(await subscriptionChanges({ foreign: true, status: 'canceled' }), { outcome: 'ignored' }, 'an item Silo did not price');
     assert.deepEqual(await deliver('charge.refunded', { id: 'ch_1' }), { outcome: 'ignored' });
-    provider.subscriptions.set(SUBSCRIPTION, providerSubscription({ quantity: 30, price: PRICES.standard }));
+    provider.subscriptions.set(SUBSCRIPTION, providerSubscription({ seats: 30, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5 }));
     assert.equal(await status(), 'active');
     assert.equal((await rows('select status from billing.subscriptions where organisation_id = $1', [org]))[0]!.status, 'active');
   });
@@ -472,7 +548,7 @@ describe('invoices (spec 74.5)', () => {
   test('the billing page shows status, plan, entitlement and invoices under billing.view', async () => {
     const page = await gateway.call(readBilling, {}, person());
     assert.equal(page.billingStatus, 'active');
-    assert.deepEqual([page.subscription?.plan, page.subscription?.seatCount], ['standard', 30]);
+    assert.deepEqual([page.subscription?.plan, page.subscription?.seatCount, page.subscription?.tokensPerSeat, page.subscription?.systems], ['business', 30, 300, 5]);
     assert.equal(page.entitlement?.tokensPerSeatPeriod, 300);
     assert.deepEqual(page.invoices.map((i) => [i.amount, i.status]), [['870.00', 'paid']]);
     const portalSession = await gateway.call(openBillingPortal, {}, person());
@@ -541,7 +617,8 @@ describe('seat counts at the provider (spec 72.2, 74.5)', () => {
     const before = await seatCount();
     const out = await gateway.call(buySeats, { body: { seats: 2 } }, { ...person(), idempotencyKey: uuidv7() });
     assert.deepEqual(out, { seatCount: before + 2, added: 2 });
-    assert.deepEqual([lastUpdate().form['items[0][quantity]'], lastUpdate().form['proration_behavior']], [String(before + 2), 'always_invoice']);
+    assert.deepEqual([quantityOf(lastUpdate().form, 'si_seat'), quantityOf(lastUpdate().form, 'si_tokens'), lastUpdate().form['proration_behavior']],
+      [String(before + 2), String(((before + 2) * 300) / 100), 'always_invoice'], 'each person\'s tokens follow the seats');
     assert.deepEqual([await seatCount(), await liveSeats()], [before + 2, before + 2]);
     assert.equal((await events('seat_allocated')).at(-1)!['detail'] && ((await events('seat_allocated')).at(-1)!['detail'] as Json)['seats'], 2);
   });
@@ -549,7 +626,7 @@ describe('seat counts at the provider (spec 72.2, 74.5)', () => {
   test('releasing a seat lowers the provider\'s count with no proration: nothing refunded, the next invoice bills fewer', async () => {
     const count = await seatCount();
     await gateway.call(releaseSeat, { params: { seatId: await spareSeat() } }, person());
-    assert.deepEqual([lastUpdate().form['items[0][quantity]'], lastUpdate().form['proration_behavior']], [String(count - 1), 'none']);
+    assert.deepEqual([quantityOf(lastUpdate().form, 'si_seat'), lastUpdate().form['proration_behavior']], [String(count - 1), 'none']);
     assert.deepEqual([await seatCount(), await liveSeats()], [count - 1, count - 1], 'and the released seat is not created again');
   });
 
@@ -613,6 +690,71 @@ describe('auto top-up (spec 73.4)', () => {
     } finally {
       provider.decline = false;
     }
+  });
+});
+
+describe('changing what the subscription buys (D301)', () => {
+  const lastUpdate = () => provider.requests.filter((r) => r.method === 'POST' && r.path === `/v1/subscriptions/${SUBSCRIPTION}`).at(-1)!;
+  const updates = () => provider.requests.filter((r) => r.method === 'POST' && r.path === `/v1/subscriptions/${SUBSCRIPTION}`).length;
+  const seatCount = async (): Promise<number> =>
+    Number((await rows(`select seat_count from billing.subscriptions where organisation_id = $1 and status <> 'cancelled'`, [org]))[0]!.seat_count);
+  const entitlement = async () => (await rows(
+    `select tokens_per_seat_period as t, daily_token_limit as d, simulations_per_seat_period as s, connections_limit as l
+     from billing.entitlements where organisation_id = $1 and effective_to is null`, [org]))[0];
+  const allowance = async () => (await rows(
+    `select t.tokens_granted as t, t.daily_limit as d, s.simulations_granted as s from billing.token_allowances t
+       join billing.simulation_allowances s on s.membership_id = t.membership_id and s.period_start = t.period_start
+      where t.membership_id = $1 and t.period_start <= now() and t.period_end > now()`, [member]))[0]!;
+  const key = uuidv7();
+
+  before(async () => {
+    // The member's allowances this period, as their seat opened them under the old choice.
+    const period = `date_trunc('month', now() at time zone 'Europe/London') at time zone 'Europe/London'`;
+    const end = `(date_trunc('month', now() at time zone 'Europe/London') + interval '1 month') at time zone 'Europe/London'`;
+    await migrate.query(`insert into billing.token_allowances (id, organisation_id, membership_id, period_start, period_end, tokens_granted, daily_limit)
+      values ($1, $2, $3, ${period}, ${end}, 300, 20)`, [uuidv7(), org, member]);
+    await migrate.query(`insert into billing.simulation_allowances (id, organisation_id, membership_id, period_start, period_end, simulations_granted)
+      values ($1, $2, $3, ${period}, ${end}, 0)`, [uuidv7(), org, member]);
+  });
+
+  test('more is invoiced now for the rest of the period, and raises the entitlement and this period\'s allowances as much', async () => {
+    const seats = await seatCount();
+    const out = await gateway.call(changeSubscription, { body: { tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 20 } }, { ...person(), idempotencyKey: key });
+    assert.deepEqual(out, { tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 20, invoiced: true });
+    const update = lastUpdate();
+    assert.equal(update.form['proration_behavior'], 'always_invoice');
+    assert.deepEqual([quantityOf(update.form, 'si_tokens'), quantityOf(update.form, 'si_systems')], [String(seats * 10), '20']);
+    let added = -1;
+    for (let i = 0; update.form[`items[${i}][quantity]`] !== undefined; i++) if (update.form[`items[${i}][id]`] === undefined) added = i;
+    assert.deepEqual([update.form[`items[${added}][price_data][product]`], update.form[`items[${added}][price_data][unit_amount]`], update.form[`items[${added}][quantity]`]],
+      ['silo_business_simulations', '300', String(seats * 5)], 'simulations, bought none of before, are a new item');
+    assert.deepEqual(await entitlement(), { t: 1000, d: 40, s: 5, l: 20 });
+    const raised = await allowance();
+    assert.ok(raised.t > 300 && raised.t <= 1000, `tokens raised by the rest of the period: ${raised.t}`);
+    assert.ok(raised.s > 0 && raised.s <= 5, `simulations too: ${raised.s}`);
+    assert.equal(raised.d, 40, 'the daily limit rises with them');
+
+    const count = updates();
+    assert.deepEqual(await gateway.call(changeSubscription, { body: { tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 20 } }, { ...person(), idempotencyKey: key }),
+      { tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 20, invoiced: false });
+    assert.equal(updates(), count, 'a retry changes nothing more');
+    assert.deepEqual(await allowance(), raised, 'and raises nothing more');
+  });
+
+  test('less applies from the next invoice and refunds nothing; this period\'s allowances stand', async () => {
+    const kept = await allowance();
+    const out = await gateway.call(changeSubscription, { body: { tokensPerSeat: 500, simulationsPerSeat: 5, systems: 10 } }, { ...person(), idempotencyKey: uuidv7() });
+    assert.deepEqual(out, { tokensPerSeat: 500, simulationsPerSeat: 5, systems: 10, invoiced: false });
+    assert.equal(lastUpdate().form['proration_behavior'], 'none');
+    assert.deepEqual(await entitlement(), { t: 500, d: 20, s: 5, l: 10 }, 'the next period opens with less, and the limit is lower now');
+    assert.deepEqual(await allowance(), kept);
+  });
+
+  test('under billing.manage only, and only choices offered', async () => {
+    await refusedWith(gateway.call(changeSubscription, { body: { tokensPerSeat: 500, simulationsPerSeat: 5, systems: 12 } },
+      { request: { organisationId: org, membershipId: member }, idempotencyKey: uuidv7() }), 'billing.not_permitted');
+    await refusedWith(gateway.call(changeSubscription, { body: { tokensPerSeat: 500, simulationsPerSeat: 5, systems: 51 } }, { ...person(), idempotencyKey: uuidv7() }),
+      'contract.request_invalid');
   });
 });
 

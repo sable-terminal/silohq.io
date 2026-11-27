@@ -1,5 +1,6 @@
 /* The plan step's table (planTable.view.tsx): one bordered table, a header of column names,
-   then a row a plan; the chosen row marked by the accent along its edge. */
+   then a row a plan; the chosen row marked by the accent along its edge. The three figure
+   columns are the same width, their headings and figures centred, so they read evenly. */
 
 .table {
   min-width: 0;
@@ -14,7 +15,7 @@
 .head,
 .row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 68px 60px 84px;
+  grid-template-columns: 16px minmax(0, 1fr) repeat(3, 84px);
   column-gap: 12px;
   padding: 0 16px;
 }
@@ -36,7 +37,7 @@
 }
 
 .columnHeading {
-  text-align: right;
+  text-align: center;
 }
 
 .row {
@@ -124,7 +125,7 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   line-height: 20px;
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
 }
 

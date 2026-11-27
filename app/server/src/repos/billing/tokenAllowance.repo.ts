@@ -79,6 +79,15 @@ export const tokenAllowanceRepo = {
     return rows[0] as TokenAllowance | undefined;
   },
 
+  // Every allowance of the organisation's period in force raised by the same number of tokens,
+  // its daily limit to at least the one given (D301). The number raised.
+  async raiseCurrent(db: Queryable, organisationId: string, tokens: number, dailyLimit: number): Promise<number> {
+    const { rowCount } = await db.query(
+      `update billing.token_allowances set tokens_granted = tokens_granted + $2, daily_limit = greatest(daily_limit, $3)
+        where organisation_id = $1 and period_start <= now() and period_end > now()`, [organisationId, tokens, dailyLimit]);
+    return rowCount ?? 0;
+  },
+
   // Creates the period's allowance unless one exists (the unique key on membership and
   // period start: allowances do not pool or roll over). Undefined when one existed.
   async insertIfAbsent(db: Queryable, row: NewTokenAllowance): Promise<TokenAllowance | undefined> {

@@ -525,7 +525,8 @@ create table iam.organisations (
   -- Silo's synthetic organisation in this cell (spec 11.2; decision 2026-11-18): the release gates' tests run in it.
   is_synthetic               boolean not null default false check (not (is_synthetic and is_system)),
   -- pilot: a fixed paid pilot (billing.pilots, decision 2026-11-27) until it converts or lapses.
-  plan                       text not null check (plan in ('standard', 'business', 'enterprise', 'pilot')),
+  -- business: the one self-serve plan (D301 removed Standard).
+  plan                       text not null check (plan in ('business', 'enterprise', 'pilot')),
   sso_required               boolean not null default false,
   mfa_required               boolean not null default false,
   storage_enabled            boolean not null default false,
@@ -1987,7 +1988,7 @@ create trigger scim_tokens_frozen before update on iam.scim_tokens
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'token_hash', 'created_by');
 grant select, insert, update on iam.scim_tokens to silo_app;
 
--- Self-serve sign-up (decision 2026-11-14; D78): Standard and Business only. A sign-up
+-- Self-serve sign-up (decision 2026-11-14; D78): Business (D301) and the fixed paid pilot. A sign-up
 -- waits here until its address is verified through the emailed link; completing it creates
 -- the organisation, the person (when the cell has none with the address) and the founding
 -- super admin. Cell-level like iam.users: there is no organisation yet. It holds the address
@@ -1998,9 +1999,14 @@ create table iam.signups (
   email             citext not null check (position('@' in email) > 1 and email::text = btrim(email::text)),
   organisation_name text not null check (length(btrim(organisation_name)) between 1 and 200),
   organisation_slug citext not null check (organisation_slug::text ~ '^[a-z0-9][a-z0-9-]{1,62}$'),
-  plan              text not null check (plan in ('standard', 'business', 'pilot')),
+  plan              text not null check (plan in ('business', 'pilot')),
   -- A pilot has no term: it is a fixed eight weeks, paid by card or by invoice (decision 2026-11-27).
   term              text check (term in ('monthly', 'annual')),
+  -- What a Business sign-up chose (D301), for its checkout: each person's tokens and simulations a
+  -- month and the connected systems. The values offered are billing's; a pilot has none.
+  tokens_per_seat   integer check (tokens_per_seat between 100 and 100000),
+  simulations_per_seat integer check (simulations_per_seat between 0 and 1000),
+  systems           integer check (systems between 1 and 1000),
   pilot_payment     text check (pilot_payment in ('card', 'invoice')),
   purchase_order    text check (purchase_order is null or length(btrim(purchase_order)) between 1 and 100),
   seats             integer not null check (seats between 1 and 499),
@@ -2021,6 +2027,8 @@ create table iam.signups (
   check ((completed_at is null) = (created_organisation_id is null)),
   check ((plan = 'pilot') = (term is null)),
   check ((plan = 'pilot') = (pilot_payment is not null)),
+  check ((plan = 'pilot') = (tokens_per_seat is null) and (tokens_per_seat is null) = (simulations_per_seat is null)
+    and (tokens_per_seat is null) = (systems is null)),
   check (purchase_order is null or pilot_payment = 'invoice'),
   check ((first_name is null) = (last_name is null)),
   check (completed_at is not null or first_name is not null)
@@ -18411,9 +18419,14 @@ grant execute on function siloes.watched_sources_due(integer) to silo_app;
 create table billing.subscriptions (
   id                     uuid primary key,
   organisation_id        uuid not null references iam.organisations (id),
-  plan                   text not null check (plan in ('standard', 'business')),
+  plan                   text not null check (plan in ('business')),
   seat_count             integer not null check (seat_count >= 1),
   term                   text not null check (term in ('monthly', 'annual')),
+  -- What was bought (D301), read from the provider's items: each person's tokens and simulations a
+  -- month and the connected systems. The defaults are the plan's starting choice.
+  tokens_per_seat        integer not null default 1000 check (tokens_per_seat between 0 and 100000),
+  simulations_per_seat   integer not null default 5 check (simulations_per_seat between 0 and 1000),
+  systems                integer not null default 15 check (systems between 0 and 1000),
   discount_tier          text not null
                            check (discount_tier in ('list', 'tier_25_99', 'tier_100_249', 'tier_250_499', 'quoted')),
   stripe_customer_id     text not null,
@@ -18429,7 +18442,7 @@ create table billing.subscriptions (
   check (status <> 'cancelled' or cancelled_at is not null)
 );
 comment on table billing.subscriptions is
-  'A self-serve Stripe subscription (Standard or Business), mirrored from verified webhooks.';
+  'A self-serve Stripe subscription (Business, its allowances chosen; D301), mirrored from verified webhooks.';
 comment on column billing.subscriptions.status is
   'Mirrors iam.organisations.billing_status; written in the same transaction by the webhook or a staff path.';
 create unique index subscriptions_one_live on billing.subscriptions (organisation_id) where status <> 'cancelled';
@@ -18903,7 +18916,7 @@ create table billing.seats (
   allocated_scope_id uuid,
   allocated_by       uuid,
   allocated_at       timestamptz,
-  plan_tier          text not null check (plan_tier in ('standard', 'business', 'enterprise')),
+  plan_tier          text not null check (plan_tier in ('business', 'enterprise')),
   status             text not null default 'unassigned' check (status in ('unassigned', 'assigned', 'reclaimed', 'released')),
   created_at         timestamptz not null default now(),
   released_at        timestamptz,
@@ -18973,7 +18986,7 @@ create table billing.seat_allocations (
   organisation_id uuid not null references iam.organisations (id),
   scope_id        uuid not null,
   seats_allocated integer not null check (seats_allocated >= 0),
-  plan_tier       text not null check (plan_tier in ('standard', 'business', 'enterprise')),
+  plan_tier       text not null check (plan_tier in ('business', 'enterprise')),
   allocated_by    uuid not null,
   allocated_at    timestamptz not null default now(),
   updated_at      timestamptz not null default now(),

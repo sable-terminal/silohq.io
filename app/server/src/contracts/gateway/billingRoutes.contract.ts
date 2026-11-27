@@ -15,7 +15,9 @@ import { PAYMENT_SIGNATURE_HEADER } from '../../config/payments.config.ts';
 import { contractUsage, readOwnContracts } from '../billing/contract.contract.ts';
 import { MAX_PAYMENT_EVENT_BYTES, receivePaymentEvent } from '../billing/paymentEvent.contract.ts';
 import { purchase as buy } from '../billing/purchase.contract.ts';
-import { openBillingPortal as portal, readBilling as billing, startCheckout as checkout } from '../billing/subscription.contract.ts';
+import {
+  changeSubscription as change, openBillingPortal as portal, readBilling as billing, startCheckout as checkout,
+} from '../billing/subscription.contract.ts';
 import { startPilot as pilot } from '../billing/pilot.contract.ts';
 import { readAllowance as allowance } from '../metering/allowance.contract.ts';
 import { engagementCost as cost, listLedger as ledger } from '../metering/ledger.contract.ts';
@@ -88,6 +90,17 @@ export const startCheckout = definePublicRoute({
   response: checkout.response,
   status: 201,
   forwards: checkout,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
+});
+
+/** The subscription's allowances changed (D301): keyed, so a retried click changes and invoices once. */
+export const changeSubscription = definePublicRoute({
+  name: 'changeSubscription', method: 'PUT', path: '/billing/subscription/allowances', session: 'complete',
+  permission: { permission: 'billing.manage' },
+  body: change.body,
+  response: change.response,
+  forwards: change,
   call: (input) => ({ body: input.body }),
   reply: (output) => output,
 });

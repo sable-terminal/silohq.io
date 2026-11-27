@@ -102,7 +102,7 @@ describe('tenant isolation', () => {
     await assert.rejects(
       inTx(app, { orgId: id }, () =>
         app.query(`insert into iam.organisations (id, name, slug, plan, cell_id, calendar_time_zone)
-                   values ($1, 'Initech', 'initech', 'standard', 'uk-lon-1', 'Mars/Olympus')`, [id])),
+                   values ($1, 'Initech', 'initech', 'business', 'uk-lon-1', 'Mars/Olympus')`, [id])),
       /unknown IANA time zone/,
     );
   });

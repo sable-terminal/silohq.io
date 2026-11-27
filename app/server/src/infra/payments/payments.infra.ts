@@ -10,14 +10,22 @@ import { createStripePayments } from './stripe.infra.ts';
 export type ProviderSubscriptionStatus =
   | 'active' | 'trialing' | 'past_due' | 'unpaid' | 'canceled' | 'incomplete' | 'incomplete_expired' | 'paused';
 
+/** One priced line of a subscription: which product it is, how many, at what price and interval. */
+export interface PaymentSubscriptionItem {
+  id: string;
+  productId: string | undefined;
+  quantity: number;
+  /** Minor units for one, over the interval. */
+  unitAmountMinor: number | undefined;
+  interval: 'month' | 'year' | undefined;
+}
+
 export interface PaymentSubscription {
   id: string;
   customerId: string;
   status: ProviderSubscriptionStatus;
-  /** The price of the subscription's one item; plan and term follow from it. */
-  priceId: string | undefined;
-  /** Seats. */
-  quantity: number;
+  /** Its items; billing reads what was bought from them (D301). */
+  items: readonly PaymentSubscriptionItem[];
   currentPeriodStart: string;
   currentPeriodEnd: string;
   cancelledAt: string | null;
@@ -63,8 +71,17 @@ export interface PaymentProvider {
   /** Sets where the provider sends the customer's invoices. */
   setCustomerEmail(customerId: string, email: string): Promise<void>;
   customerMetadata(customerId: string): Promise<Readonly<Record<string, string>>>;
+  /** Makes each product that does not yet exist, under the identifier given; one that does is left as it is. */
+  ensureProducts(products: readonly { id: string; name: string }[]): Promise<void>;
+  /**
+   * A subscription in the provider's hosted checkout, its lines priced here (D301): each a product,
+   * a unit amount over the interval and a quantity; VAT (taxRateId) on all of them, and on any
+   * line added later.
+   */
   createCheckout(input: {
-    customerId: string; priceId: string; quantity: number; organisationId: string; cellId: string; successUrl: string; cancelUrl: string;
+    customerId: string; currency: string; interval: 'month' | 'year'; taxRateId: string;
+    lines: readonly { productId: string; unitAmountMinor: number; quantity: number }[];
+    organisationId: string; cellId: string; successUrl: string; cancelUrl: string;
   }, idempotencyKey: string): Promise<{ id: string; url: string }>;
   getCheckout(id: string): Promise<{ id: string; url: string }>;
   /**
@@ -88,11 +105,16 @@ export interface PaymentProvider {
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   getSubscription(id: string): Promise<PaymentSubscription>;
   /**
-   * The subscription's seat count (72.2, 74.5). prorate: the change is billed for the rest of
-   * the period and invoiced now (an addition); otherwise it applies from the next period with
-   * no refund (a release).
+   * Sets the subscription's items (72.2, 74.5, D301): an existing item (by id) takes the quantity
+   * and, where given, a new unit amount; a line without an id is added. prorate: the change is
+   * billed for the rest of the period and invoiced now (an addition); otherwise it applies from
+   * the next invoice with no refund (a release).
    */
-  setSubscriptionQuantity(subscriptionId: string, quantity: number, prorate: boolean, idempotencyKey: string): Promise<PaymentSubscription>;
+  setSubscriptionItems(subscriptionId: string, input: {
+    currency: string; interval: 'month' | 'year';
+    items: readonly { id?: string | undefined; productId: string; quantity: number; unitAmountMinor?: number | undefined }[];
+    prorate: boolean;
+  }, idempotencyKey: string): Promise<PaymentSubscription>;
   /** One immediate payment with the customer's default payment method, as a paid invoice. */
   chargeOnce(input: {
     customerId: string; amountMinor: number; currency: string; description: string; metadata: Record<string, string>;

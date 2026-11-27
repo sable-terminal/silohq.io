@@ -3,8 +3,8 @@
 // by unique key, so it never pools or rolls over. A seat held into a new period gets that
 // period's full allowance on its first charge there. The onboarding grant is given once.
 
-import type { HandlerOutput } from '../../contracts/endpoint.contract.ts';
-import type { grantAllowance, readAllowance } from '../../contracts/metering/allowance.contract.ts';
+import type { HandlerOutput, ParsedInput } from '../../contracts/endpoint.contract.ts';
+import type { grantAllowance, raiseAllowances, readAllowance } from '../../contracts/metering/allowance.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import {
@@ -78,6 +78,32 @@ function balanceView(row: TokenBalance | undefined): HandlerOutput<typeof readAl
     purchasedRemaining: row?.purchasedRemaining ?? 0,
     simulationsPurchasedRemaining: fromUnits(toUnits(row?.simulationsPurchasedRemaining ?? '0')),
   };
+}
+
+/**
+ * Billing raised each person's tokens or simulations a month (D301): the period's allowances rise
+ * by the increase prorated to the rest of the period. Allowances the period has not opened yet
+ * open at the new entitlement on their first charge, so need nothing.
+ */
+export async function raise(deps: MeteringDeps, ctx: HandlerContext, body: ParsedInput<typeof raiseAllowances>['body'])
+  : Promise<HandlerOutput<typeof raiseAllowances>> {
+  const organisationId = ctx.request.organisationId!;
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const calendar = await calendarOf(db, organisationId);
+    const fraction = remainingFraction(calendar, calendar.now);
+    const tokensAdded = prorate(Math.max(0, body.tokensPerSeat.to - body.tokensPerSeat.from), fraction);
+    const simulationsAdded = prorate(Math.max(0, body.simulationsPerSeat.to - body.simulationsPerSeat.from), fraction);
+    const tokenRows = tokensAdded > 0 || body.dailyTokenLimit > 0 ? await tokenAllowanceRepo.raiseCurrent(db, organisationId, tokensAdded, body.dailyTokenLimit) : 0;
+    const simulationRows = simulationsAdded > 0 ? await simulationAllowanceRepo.raiseCurrent(db, organisationId, simulationsAdded) : 0;
+    const allowances = Math.max(tokenRows, simulationRows);
+    if (allowances > 0 && (tokensAdded > 0 || simulationsAdded > 0)) {
+      await recordEvent(db, {
+        organisationId, correlationId: ctx.correlationId, event: 'allowance_granted', actor: { kind: 'service', service: 'metering' },
+        detail: { tokens_granted: tokensAdded, simulations_granted: simulationsAdded, prorated: fraction < 1, raised: true, allowances },
+      });
+    }
+    return { tokensAdded, simulationsAdded, allowances };
+  });
 }
 
 /** Auth assigns a seat, then calls this (spec 72.5). */

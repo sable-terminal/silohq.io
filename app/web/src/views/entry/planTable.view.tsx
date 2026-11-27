@@ -2,13 +2,14 @@
 
 // The plan step's choice, drawn as a table so the plans compare at a glance: one row a plan, its
 // name and what sets it apart on the left, then its allowances in columns (connected systems,
-// tokens, simulations), each column's figures right-aligned in mono so they line up down the
-// table. Each row is a radio button with the plan's name for its name and the rest for its
-// description, so the whole row picks it and a screen reader hears one group of four. On a phone
-// the columns fold under each name, each figure carrying its own heading.
+// tokens, simulations; for Business the most it may choose, as ≤), the figures in mono, centred in
+// columns of one width so they read evenly down and across the table. Each row is a radio button
+// with the plan's name for its name and the rest for its description, so the whole row picks it
+// and a screen reader hears one group of three. On a phone the columns fold under each name, each
+// figure carrying its own heading.
 
 import { useId } from 'react';
-import { allowance, PLAN_ROWS, type PlanChoice } from './plans.view.ts';
+import { allowance, PLAN_ROWS, spokenAllowance, type Allowance, type PlanChoice } from './plans.view.ts';
 import styles from './planTable.view.module.css';
 
 const COLUMNS = [
@@ -41,11 +42,16 @@ export function PlanTable({ value, onChange }: { value: PlanChoice; onChange: (v
               <span id={`${rowId}-about`} className={styles.about}>{row.about}</span>
             </span>
             {COLUMNS.map((c, i) => {
-              const shown = allowance(row[c.key]);
+              const value: Allowance = row[c.key];
+              const shown = allowance(value);
+              const figure = (typeof value === 'number' && value !== 0) || (typeof value === 'object' && value !== null);
               return (
                 <span key={c.key} id={`${rowId}-${c.key}`} data-heading={c.heading}
-                  className={[styles.figure, styles[`column${i + 1}`], typeof row[c.key] === 'number' && row[c.key] !== 0 ? '' : styles.word].filter(Boolean).join(' ')}>
-                  <span className="visually-hidden">{c.spoken}: </span>{shown === '—' ? <><span aria-hidden="true">—</span><span className="visually-hidden">none</span></> : shown}
+                  className={[styles.figure, styles[`column${i + 1}`], figure ? '' : styles.word].filter(Boolean).join(' ')}>
+                  <span className="visually-hidden">{c.spoken}: </span>
+                  {shown === '—' ? <><span aria-hidden="true">—</span><span className="visually-hidden">none</span></>
+                    : typeof value === 'object' && value !== null ? <><span aria-hidden="true">{shown}</span><span className="visually-hidden">{spokenAllowance(value)}</span></>
+                      : shown}
                 </span>
               );
             })}

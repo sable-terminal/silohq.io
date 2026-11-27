@@ -16,7 +16,7 @@ export interface Seat {
   allocatedScopeId: string | null;
   allocatedBy: string | null;
   allocatedAt: string | null;
-  planTier: 'standard' | 'business' | 'enterprise';
+  planTier: 'business' | 'enterprise';
   status: 'unassigned' | 'assigned' | 'reclaimed' | 'released';
   createdAt: string;
   releasedAt: string | null;
@@ -36,7 +36,7 @@ export interface NewSeat {
   allocatedScopeId?: string | null;
   allocatedBy?: string | null;
   allocatedAt?: string | null;
-  planTier: 'standard' | 'business' | 'enterprise';
+  planTier: 'business' | 'enterprise';
   status?: 'unassigned' | 'assigned' | 'reclaimed' | 'released';
   createdAt?: string;
   releasedAt?: string | null;

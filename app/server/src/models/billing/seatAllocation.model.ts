@@ -9,7 +9,7 @@ export interface SeatAllocation {
   organisationId: string;
   scopeId: string;
   seatsAllocated: number;
-  planTier: 'standard' | 'business' | 'enterprise';
+  planTier: 'business' | 'enterprise';
   allocatedBy: string;
   allocatedAt: string;
   updatedAt: string;
@@ -22,7 +22,7 @@ export interface NewSeatAllocation {
   organisationId: string;
   scopeId: string;
   seatsAllocated: number;
-  planTier: 'standard' | 'business' | 'enterprise';
+  planTier: 'business' | 'enterprise';
   allocatedBy: string;
   allocatedAt?: string;
   updatedAt?: string;

@@ -95,6 +95,7 @@ export const ROUTES = {
   changeIndexProperties: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/properties', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeOwnPassword: { method: 'POST', path: '/api/v1/password', keyed: false, session: 'complete', access: 'own', writes: true },
   changeRetention: { method: 'POST', path: '/api/v1/siloes/:siloId/retention', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
+  changeSubscription: { method: 'PUT', path: '/api/v1/billing/subscription/allowances', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   closeEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/close', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   closeSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/closure', keyed: false, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
   closeSupportTicket: { method: 'POST', path: '/api/v1/support/tickets/:ticketId/close', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -853,6 +854,7 @@ export interface Routes {
   changeIndexProperties: typeof m18.changeIndexPropertiesRoute;
   changeOwnPassword: typeof m31.changeOwnPassword;
   changeRetention: typeof m29.changeRetention;
+  changeSubscription: typeof m6.changeSubscription;
   closeEngagement: typeof m12.closeEngagement;
   closeSimulationBranch: typeof m30.closeSimulationBranch;
   closeSupportTicket: typeof m34.closeSupportTicket;

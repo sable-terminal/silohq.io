@@ -325,11 +325,11 @@ describe('billing and tokens', () => {
   });
 
   test('checkout and purchases are keyed: the browser\'s key is forwarded under the membership; without one they are refused', async () => {
-    const missing = await call(root, 'POST', '/billing/checkout', { body: { plan: 'business', term: 'annual', seats: 10 } });
+    const missing = await call(root, 'POST', '/billing/checkout', { body: { term: 'annual', seats: 10, tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 15 } });
     assert.equal(missing.status, 400);
     assert.equal(missing.body.error.code, 'idempotency.key_missing');
     const key = `checkout-${randomBytes(8).toString('hex')}`;
-    const started = await call(root, 'POST', '/billing/checkout', { body: { plan: 'business', term: 'annual', seats: 10 }, headers: { 'idempotency-key': key } });
+    const started = await call(root, 'POST', '/billing/checkout', { body: { term: 'annual', seats: 10, tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 15 }, headers: { 'idempotency-key': key } });
     assert.equal(started.status, 201, started.text);
     assert.equal(lastFor(startCheckout)!.idempotencyKey, `${root.session.membershipId}.${key}`);
     const bought = await call(root, 'POST', '/purchases', { body: { kind: 'tokens', quantity: 100 }, headers: { 'idempotency-key': `buy-${randomBytes(8).toString('hex')}` } });

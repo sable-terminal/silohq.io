@@ -1,6 +1,6 @@
 // A local fake of the payment provider's API for the pilot tests (decision 2026-11-27): it keeps
 // the provider's idempotency (a repeated key returns the first reply), customers with balances
-// that balance transactions move, hosted checkouts of either mode, subscriptions to fetch, and
+// that balance transactions move, products made once, hosted checkouts of either mode, subscriptions to fetch, and
 // invoices that total their items, finalise and send with terms. Webhooks are signed with the
 // provider's scheme by deliver().
 
@@ -32,6 +32,7 @@ export async function startFakePayments(): Promise<FakePayments> {
   const subscriptions = new Map<string, Json>();
   const invoices = new Map<string, Json>();
   const sessions = new Map<string, Json>();
+  const products = new Map<string, Json>();
   const replies = new Map<string, { status: number; body: Json }>();
   let n = 0;
   let events = 0;
@@ -83,6 +84,16 @@ export async function startFakePayments(): Promise<FakePayments> {
         if (!found) return missing();
         found['balance'] = (found['balance'] as number) + Number(form['amount']);
         return send(200, { id: id('cbtxn'), object: 'customer_balance_transaction', amount: Number(form['amount']), ending_balance: found['balance'] });
+      }
+      if (req.method === 'GET' && (m = /^\/v1\/products\/(\w+)$/.exec(path))) {
+        const found = products.get(m[1]!);
+        return found ? send(200, found) : missing();
+      }
+      if (req.method === 'POST' && path === '/v1/products') {
+        if (products.has(form['id']!)) return send(400, { error: { type: 'invalid_request_error', code: 'resource_already_exists' } });
+        const product = { id: form['id'], object: 'product', name: form['name'] };
+        products.set(form['id']!, product);
+        return send(200, product);
       }
       if (req.method === 'POST' && path === '/v1/checkout/sessions') {
         const sessionId = id('cs');

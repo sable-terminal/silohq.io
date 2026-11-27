@@ -16,7 +16,7 @@ import type { PaymentsConfig } from '../../config/payments.config.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { retry } from '../../utils/retry.util.ts';
 import type {
-  ChargeOutcome, PaymentEvent, PaymentInvoice, PaymentProvider, PaymentSubscription, ProviderSubscriptionStatus,
+  ChargeOutcome, PaymentEvent, PaymentInvoice, PaymentProvider, PaymentSubscription, PaymentSubscriptionItem, ProviderSubscriptionStatus,
 } from './payments.infra.ts';
 
 type Json = Record<string, unknown>;
@@ -70,19 +70,33 @@ const SUBSCRIPTION_STATUSES: readonly ProviderSubscriptionStatus[] = [
   'active', 'trialing', 'past_due', 'unpaid', 'canceled', 'incomplete', 'incomplete_expired', 'paused',
 ];
 
+function readItem(o: Json): PaymentSubscriptionItem | undefined {
+  const id = asString(o['id']);
+  if (!id) return undefined;
+  const price = asObject(o['price']) ?? asObject(o['plan']);
+  const interval = asObject(price?.['recurring'])?.['interval'] ?? price?.['interval'];
+  const amount = price?.['unit_amount'] ?? price?.['amount'];
+  return {
+    id, productId: idOf(price?.['product']),
+    quantity: typeof o['quantity'] === 'number' ? o['quantity'] : 1,
+    unitAmountMinor: typeof amount === 'number' ? amount : undefined,
+    interval: interval === 'month' || interval === 'year' ? interval : undefined,
+  };
+}
+
 export function readSubscription(o: Json): PaymentSubscription {
-  const item = asObject((asObject(o['items'])?.['data'] as unknown[] | undefined)?.[0]);
+  const data = ((asObject(o['items'])?.['data'] as unknown[] | undefined) ?? []).map(asObject).filter((x): x is Json => x !== undefined);
+  const first = data[0];
   const status = o['status'] as ProviderSubscriptionStatus;
   const id = asString(o['id']);
   const customerId = idOf(o['customer']);
   // Newer API versions keep the period on the item.
-  const start = iso(o['current_period_start']) ?? iso(item?.['current_period_start']);
-  const end = iso(o['current_period_end']) ?? iso(item?.['current_period_end']);
+  const start = iso(o['current_period_start']) ?? iso(first?.['current_period_start']);
+  const end = iso(o['current_period_end']) ?? iso(first?.['current_period_end']);
   if (!id || !customerId || !SUBSCRIPTION_STATUSES.includes(status) || !start || !end) throw unexpected('subscription');
-  const quantity = typeof item?.['quantity'] === 'number' ? item['quantity'] : typeof o['quantity'] === 'number' ? o['quantity'] : 1;
   return {
-    id, customerId, status, quantity,
-    priceId: idOf(item?.['price']) ?? idOf(item?.['plan']),
+    id, customerId, status,
+    items: data.map(readItem).filter((x): x is PaymentSubscriptionItem => x !== undefined),
     currentPeriodStart: start, currentPeriodEnd: end,
     cancelledAt: iso(o['canceled_at']) ?? iso(o['ended_at']) ?? null,
     metadata: metadataOf(o['metadata']),
@@ -227,14 +241,30 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
       return metadataOf((await request('GET', `/v1/customers/${segment(customerId)}`))['metadata']);
     },
 
+    async ensureProducts(products) {
+      for (const product of products) {
+        try {
+          await request('GET', `/v1/products/${segment(product.id)}`);
+        } catch (error) {
+          if (!(error instanceof AppError) || error.details['status'] !== 404) throw error;
+          // Keyed by the product, so two checkouts making it at once make it once.
+          await request('POST', '/v1/products', { id: product.id, name: product.name }, `product-${product.id}`);
+        }
+      }
+    },
+
     async createCheckout(input, idempotencyKey) {
       const metadata = { organisation_id: input.organisationId, cell_id: input.cellId };
+      const currency = input.currency.toLowerCase();
       const session = await request('POST', '/v1/checkout/sessions', {
         mode: 'subscription', customer: input.customerId, client_reference_id: input.organisationId,
-        line_items: [{ price: input.priceId, quantity: input.quantity }],
+        line_items: input.lines.map((line) => ({
+          price_data: { currency, product: line.productId, unit_amount: line.unitAmountMinor, recurring: { interval: input.interval } },
+          quantity: line.quantity,
+        })),
         success_url: input.successUrl, cancel_url: input.cancelUrl,
-        // The subscription carries the tenant, so its webhooks need no lookup.
-        subscription_data: { metadata }, metadata,
+        // The subscription carries the tenant, so its webhooks need no lookup; VAT applies to every line, now and later.
+        subscription_data: { metadata, default_tax_rates: [input.taxRateId] }, metadata,
       }, idempotencyKey);
       const id = asString(session['id']);
       const url = asString(session['url']);
@@ -291,12 +321,19 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
       return readSubscription(await request('GET', `/v1/subscriptions/${segment(id)}`));
     },
 
-    async setSubscriptionQuantity(subscriptionId, quantity, prorate, idempotencyKey) {
-      const current = await request('GET', `/v1/subscriptions/${segment(subscriptionId)}`);
-      const itemId = asString(asObject((asObject(current['items'])?.['data'] as unknown[] | undefined)?.[0])?.['id']);
-      if (!itemId) throw unexpected('subscription');
+    async setSubscriptionItems(subscriptionId, input, idempotencyKey) {
+      const currency = input.currency.toLowerCase();
+      const priced = (productId: string, amount: number) => ({ currency, product: productId, unit_amount: amount, recurring: { interval: input.interval } });
       return readSubscription(await request('POST', `/v1/subscriptions/${segment(subscriptionId)}`, {
-        items: [{ id: itemId, quantity }], proration_behavior: prorate ? 'always_invoice' : 'none',
+        items: input.items.map((item) => {
+          if (item.id === undefined && item.unitAmountMinor === undefined) throw new AppError('internal', 'a new subscription item needs a price', { code: 'payments.item_unpriced' });
+          return {
+            ...(item.id === undefined ? {} : { id: segment(item.id) }),
+            quantity: item.quantity,
+            ...(item.unitAmountMinor === undefined ? {} : { price_data: priced(item.productId, item.unitAmountMinor) }),
+          };
+        }),
+        proration_behavior: input.prorate ? 'always_invoice' : 'none',
       }, idempotencyKey));
     },
 

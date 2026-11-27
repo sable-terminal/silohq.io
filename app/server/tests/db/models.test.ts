@@ -64,7 +64,7 @@ describe('repos', () => {
     const id = uuidv7();
     const created = await withTransaction(app, { organisationId: id }, (db) =>
       organisationRepo.insert(db, {
-        id, name: 'Initech', slug: 'initech', plan: 'standard', cellId: CELL_ID, calendarTimeZone: 'Europe/London',
+        id, name: 'Initech', slug: 'initech', plan: 'business', cellId: CELL_ID, calendarTimeZone: 'Europe/London',
       }));
     assert.equal(created.name, 'Initech');
     assert.equal(created.status, 'active');

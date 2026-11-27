@@ -1,8 +1,10 @@
 // Seat counts and the payment provider (contracts/billing/seats.contract.ts; spec 72.2, 74.5).
 //
-// The subscription's quantity at the provider is the billed seat count. Silo moves it in two
-// directions and mirrors the result at once, as the webhook would (applySubscription), so seats
-// and the entitlement follow without waiting for the event:
+// The seat item's quantity at the provider is the billed seat count; each person's tokens and
+// simulations are items of their own whose quantities follow it (D301), and the seat's price
+// follows the discount tier the count falls in (72.1). Silo moves the count in two directions
+// and mirrors the result at once, as the webhook would (applySubscription), so seats and the
+// entitlement follow without waiting for the event:
 // - buying seats raises it, prorated to the rest of the period and invoiced now (72.2: "mid-
 //   period addition prorates");
 // - releasing seats lowers it to the seats still billable, with no proration: the current
@@ -14,9 +16,11 @@
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Subscription } from '../../models/billing/index.model.ts';
+import { BUSINESS_PRICING } from '../../contracts/billing/pricing.contract.ts';
 import { contractRepo, seatRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { requirePermission, type BillingDeps } from './deps.service.ts';
+import { intervalOf, itemChanges, selectionOf } from './plans.service.ts';
 import { applySubscription } from './webhook.service.ts';
 
 /** 500 seats and above are quoted (72.1). */
@@ -32,9 +36,19 @@ export function createSeatSync(deps: BillingDeps) {
     }, { readOnly: true });
   }
 
-  /** Sets the provider's count and mirrors what it answers. */
+  /**
+   * Sets the provider's seat count, with the per-person items and the seat price that follow it,
+   * and mirrors what it answers. The allowances a person are what the provider holds.
+   */
   async function setCount(subscription: Subscription, quantity: number, prorate: boolean, key: string, correlationId: string): Promise<void> {
-    const provider = await deps.payments.setSubscriptionQuantity(subscription.stripeSubscriptionId, quantity, prorate, key);
+    const current = await deps.payments.getSubscription(subscription.stripeSubscriptionId);
+    const held = selectionOf(current)?.selection ?? {
+      seats: subscription.seatCount, tokensPerSeat: subscription.tokensPerSeat, simulationsPerSeat: subscription.simulationsPerSeat, systems: subscription.systems,
+    };
+    const items = itemChanges(current, { ...held, seats: quantity }, subscription.term);
+    const provider = items.length === 0 ? current : await deps.payments.setSubscriptionItems(subscription.stripeSubscriptionId, {
+      currency: BUSINESS_PRICING.currency, interval: intervalOf(subscription.term), items, prorate,
+    }, key);
     await applySubscription(deps, provider, key, correlationId, deps.logger);
   }
 

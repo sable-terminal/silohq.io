@@ -15,7 +15,7 @@ const columns = {
   organisationId: column.uuid(),
   scopeId: column.uuid(),
   seatsAllocated: column.int4({ gte: 0 }),
-  planTier: z.enum(['standard', 'business', 'enterprise']),
+  planTier: z.enum(['business', 'enterprise']),
   allocatedBy: column.uuid(),
   allocatedAt: column.timestamptz(),
   updatedAt: column.timestamptz(),

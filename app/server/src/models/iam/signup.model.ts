@@ -12,8 +12,11 @@ export interface Signup {
   email: string;
   organisationName: string;
   organisationSlug: string;
-  plan: 'standard' | 'business' | 'pilot';
+  plan: 'business' | 'pilot';
   term: 'monthly' | 'annual' | null;
+  tokensPerSeat: number | null;
+  simulationsPerSeat: number | null;
+  systems: number | null;
   pilotPayment: 'card' | 'invoice' | null;
   purchaseOrder: string | null;
   seats: number;
@@ -34,8 +37,11 @@ export interface NewSignup {
   email: string;
   organisationName: string;
   organisationSlug: string;
-  plan: 'standard' | 'business' | 'pilot';
+  plan: 'business' | 'pilot';
   term?: 'monthly' | 'annual' | null;
+  tokensPerSeat?: number | null;
+  simulationsPerSeat?: number | null;
+  systems?: number | null;
   pilotPayment?: 'card' | 'invoice' | null;
   purchaseOrder?: string | null;
   seats: number;
@@ -57,6 +63,9 @@ export type SignupChanges = Partial<Pick<Signup,
   | 'organisationSlug'
   | 'plan'
   | 'term'
+  | 'tokensPerSeat'
+  | 'simulationsPerSeat'
+  | 'systems'
   | 'pilotPayment'
   | 'purchaseOrder'
   | 'seats'
@@ -81,6 +90,9 @@ export const signupTable: TableSpec<Signup> = {
     organisationSlug: '"organisation_slug"',
     plan: '"plan"',
     term: '"term"',
+    tokensPerSeat: '"tokens_per_seat"',
+    simulationsPerSeat: '"simulations_per_seat"',
+    systems: '"systems"',
     pilotPayment: '"pilot_payment"',
     purchaseOrder: '"purchase_order"',
     seats: '"seats"',
@@ -102,6 +114,9 @@ export const signupTable: TableSpec<Signup> = {
     '"organisation_slug" as "organisationSlug"',
     '"plan"',
     '"term"',
+    '"tokens_per_seat" as "tokensPerSeat"',
+    '"simulations_per_seat" as "simulationsPerSeat"',
+    '"systems"',
     '"pilot_payment" as "pilotPayment"',
     '"purchase_order" as "purchaseOrder"',
     '"seats"',

@@ -59,6 +59,14 @@ export const simulationAllowanceRepo = {
     return rows[0] as SimulationAllowance | undefined;
   },
 
+  // Every allowance of the organisation's period in force raised by the same number of simulations (D301).
+  async raiseCurrent(db: Queryable, organisationId: string, simulations: number): Promise<number> {
+    const { rowCount } = await db.query(
+      `update billing.simulation_allowances set simulations_granted = simulations_granted + $2
+        where organisation_id = $1 and period_start <= now() and period_end > now()`, [organisationId, simulations]);
+    return rowCount ?? 0;
+  },
+
   // Creates the period's allowance unless one exists. Undefined when one existed.
   async insertIfAbsent(db: Queryable, row: NewSimulationAllowance): Promise<SimulationAllowance | undefined> {
     const { rows } = await db.query(

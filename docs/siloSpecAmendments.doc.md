@@ -120,6 +120,29 @@ Short notes only; each has its decision and design entry.
   The audit catalogue (77) gains `pilot_started`, `pilot_ended`, `pilot_converted`,
   `pilot_lapsed`, `pilot_credit_applied` and `pilot_credit_expired`.
 
+- **71.2, 71.5, 72.1, 73.3 and 73.7 (one self-serve plan, priced by what it buys; decision
+  27 November 2026; D301).** Remove Standard. The one self-serve plan is Business, and its
+  customer chooses how many systems it connects and how many tokens and simulations each person
+  gets a month; the price follows:
+  - £14 a person a month (the seat, which the 72.1 ladder discounts), plus £5 for each 100
+    tokens a person a month, plus £3 for each simulation a person a month, plus £20 for each
+    connected system a month. So 300 tokens and no simulations is £29 a person, Standard's old
+    price, and 1,000 tokens and 5 simulations is £79, Business's. The system price is new; all
+    four figures are untested with customers.
+  - Offered: 300, 500, 1,000, 2,000, 3,000 or 5,000 tokens a person; none, 5, 10, 25 or 50
+    simulations a person; 1 to 50 connected systems. More systems than 50 is Enterprise.
+  - The daily token limit (73.3) is 4% of a person's month, and never under 20 (20 at 300, 40 at
+    1,000).
+  - Annual (72.1): two months free on everything, and a further 20% off the seat price only.
+  - All prices are plus VAT, as the pilot's is.
+  - A running subscription's choices are changed in Silo, not the provider's portal: more systems
+    apply at once; more tokens or simulations a person are invoiced now for the rest of the
+    period and raise each person's allowance this period by as much, prorated; less applies from
+    the next invoice and refunds nothing (as releasing a seat does, 72.2).
+  - 71.5's `subscriptions.plan` is `business` only, and the table records the tokens and
+    simulations a person and the systems bought. Seats' and seat pools' `plan_tier` lose
+    `standard`. 73.7's "Standard: none" no longer applies: none is one of the choices.
+
 - **33.2 to 33.5 (the workspace, rebuilt 24 November 2026).** The web client was rebuilt from
   the design of 24 November (`docs/siloWebClient.doc.md`). Bring chapter 33 into line:
   - **33.2.** The top bar becomes the header. On its left: the search field, a + menu for making

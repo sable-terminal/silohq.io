@@ -61,7 +61,7 @@ describe('row schemas', () => {
 
 describe('insert schemas', () => {
   const base = () => ({
-    id: uuidv7(), name: 'Initech', slug: `initech-${Date.now().toString(36)}`, plan: 'standard' as const, cellId: CELL_ID,
+    id: uuidv7(), name: 'Initech', slug: `initech-${Date.now().toString(36)}`, plan: 'business' as const, cellId: CELL_ID,
     calendarTimeZone: 'Europe/London',
   });
 

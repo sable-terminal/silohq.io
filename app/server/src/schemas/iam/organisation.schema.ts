@@ -17,7 +17,7 @@ const columns = {
   status: z.enum(['active', 'suspended', 'closed']),
   isSystem: column.bool(),
   isSynthetic: column.bool(),
-  plan: z.enum(['standard', 'business', 'enterprise', 'pilot']),
+  plan: z.enum(['business', 'enterprise', 'pilot']),
   ssoRequired: column.bool(),
   mfaRequired: column.bool(),
   storageEnabled: column.bool(),

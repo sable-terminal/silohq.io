@@ -3,13 +3,19 @@
 
 import type { TableSpec } from '../table.model.ts';
 
-/** A self-serve Stripe subscription (Standard or Business), mirrored from verified webhooks. */
+/**
+ * A self-serve Stripe subscription (Business, its allowances chosen; D301), mirrored from verified
+ * webhooks.
+ */
 export interface Subscription {
   id: string;
   organisationId: string;
-  plan: 'standard' | 'business';
+  plan: 'business';
   seatCount: number;
   term: 'monthly' | 'annual';
+  tokensPerSeat: number;
+  simulationsPerSeat: number;
+  systems: number;
   discountTier: 'list' | 'tier_25_99' | 'tier_100_249' | 'tier_250_499' | 'quoted';
   stripeCustomerId: string;
   stripeSubscriptionId: string;
@@ -29,9 +35,12 @@ export interface Subscription {
 export interface NewSubscription {
   id: string;
   organisationId: string;
-  plan: 'standard' | 'business';
+  plan: 'business';
   seatCount: number;
   term: 'monthly' | 'annual';
+  tokensPerSeat?: number;
+  simulationsPerSeat?: number;
+  systems?: number;
   discountTier: 'list' | 'tier_25_99' | 'tier_100_249' | 'tier_250_499' | 'quoted';
   stripeCustomerId: string;
   stripeSubscriptionId: string;
@@ -48,6 +57,9 @@ export type SubscriptionChanges = Partial<Pick<Subscription,
   'plan'
   | 'seatCount'
   | 'term'
+  | 'tokensPerSeat'
+  | 'simulationsPerSeat'
+  | 'systems'
   | 'discountTier'
   | 'currentPeriodStart'
   | 'currentPeriodEnd'
@@ -65,6 +77,9 @@ export const subscriptionTable: TableSpec<Subscription> = {
     plan: '"plan"',
     seatCount: '"seat_count"',
     term: '"term"',
+    tokensPerSeat: '"tokens_per_seat"',
+    simulationsPerSeat: '"simulations_per_seat"',
+    systems: '"systems"',
     discountTier: '"discount_tier"',
     stripeCustomerId: '"stripe_customer_id"',
     stripeSubscriptionId: '"stripe_subscription_id"',
@@ -82,6 +97,9 @@ export const subscriptionTable: TableSpec<Subscription> = {
     '"plan"',
     '"seat_count" as "seatCount"',
     '"term"',
+    '"tokens_per_seat" as "tokensPerSeat"',
+    '"simulations_per_seat" as "simulationsPerSeat"',
+    '"systems"',
     '"discount_tier" as "discountTier"',
     '"stripe_customer_id" as "stripeCustomerId"',
     '"stripe_subscription_id" as "stripeSubscriptionId"',

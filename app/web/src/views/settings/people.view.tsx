@@ -176,7 +176,7 @@ export function Seats() {
   const [dialog, setDialog] = useState<'assign' | 'pool' | 'buy' | undefined>();
   const [membershipId, setMembershipId] = useState('');
   const [scopeId, setScopeId] = useState('');
-  const [tier, setTier] = useState<'standard' | 'business' | 'enterprise'>('standard');
+  const [tier, setTier] = useState<'business' | 'enterprise'>('business');
   const [count, setCount] = useState('1');
   const name = (id: string | null) => (id === null ? '—' : members.data?.members.find((m) => m.membershipId === id)?.displayName ?? 'A member');
   const scopeName = (id: string | null) => (id === null ? '—' : scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a scope');
@@ -238,7 +238,7 @@ export function Seats() {
         }}>
           <SelectField label="To" required value={membershipId} placeholder="Choose a member" onChange={(e) => setMembershipId(e.target.value)}
             options={(members.data?.members ?? []).filter((m) => m.status === 'active' && !holders.has(m.membershipId)).map((m) => ({ value: m.membershipId, label: m.displayName }))} />
-          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'standard', label: 'Standard' }, { value: 'business', label: 'Business' }, { value: 'enterprise', label: 'Enterprise' }]} />
+          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'business', label: 'Business' }, { value: 'enterprise', label: 'Enterprise' }]} />
           <SelectField label="From the pool of" value={scopeId} onChange={(e) => setScopeId(e.target.value)} options={[{ value: '', label: 'The organisation' }, ...(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
           {assign.error !== undefined ? <ErrorMessage error={assign.error} /> : null}
           <FormActions><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button type="submit" variant="primary" pending={assign.pending} disabled={membershipId === ''}>Assign</Button></FormActions>
@@ -254,7 +254,7 @@ export function Seats() {
           }
         }}>
           <SelectField label="Scope" required value={scopeId} placeholder="Choose a scope" onChange={(e) => setScopeId(e.target.value)} options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
-          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'standard', label: 'Standard' }, { value: 'business', label: 'Business' }, { value: 'enterprise', label: 'Enterprise' }]} />
+          <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'business', label: 'Business' }, { value: 'enterprise', label: 'Enterprise' }]} />
           <TextField label="Seats" type="number" min={0} value={count} onChange={(e) => setCount(e.target.value)} />
           {allocate.error !== undefined ? <ErrorMessage error={allocate.error} /> : null}
           <FormActions><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button type="submit" variant="primary" pending={allocate.pending} disabled={scopeId === ''}>Allocate</Button></FormActions>

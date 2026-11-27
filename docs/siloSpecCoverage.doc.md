@@ -168,7 +168,7 @@ gaps), **not built**, or **not code**.
 
 ## Built since the decisions of 14 November 2026
 
-- **Plan gates (71.2 as amended, D76):** connection limits per plan (Standard and Business figures still to be set), the AI and no-code builders Enterprise only, self-serve catalogues certified prebuilt only; refusals name the plan that would allow them, and no connection is ever disconnected.
+- **Plan gates (71.2 as amended, D76):** connection limits per plan (Standard and Business figures still to be set), the AI and no-code builders Enterprise only, self-serve catalogues certified prebuilt only; refusals name the plan that would allow them, and no connection is ever disconnected. Since D301 (27 November 2026) there is one self-serve plan, Business, whose connection limit is the systems it bought (1 to 50); a refusal names more systems, or Enterprise past 50.
 - **Identity (55):** unlinking an identity (never the last way in, never while SSO is enforced, audited); SCIM Groups with admin-maintained mappings to roles and scopes, grants that follow membership, and no hand edits for SCIM-managed members (D77).
 - **Self-serve sign-up (D78, D79):** the directory places a sign-up in the chosen residency; the address is verified by a one-time link; completing it creates the organisation and its founding super admin, registers it, signs them in and starts the checkout. Verified email domains are claimed per cell, and sign-up refuses a separate organisation at a claimed domain.
 - **AI FDE stage exits (D80):** only the customer's named engagement owner confirms; stage 5 needs mutation.policy on every connection in scope; the supervising engineer confirms nothing.

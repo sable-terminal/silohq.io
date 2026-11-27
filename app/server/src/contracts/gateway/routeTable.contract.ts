@@ -7,7 +7,7 @@ import { ACTION_ROUTES } from './actionRoutes.contract.ts';
 import { ADMIN_ROUTES } from './adminRoutes.contract.ts';
 import { listAuditEvents, listAuthEvents, listChainHeads, listCredentialUnwraps, listPartitionSeals, readAuditChain } from './auditRoutes.contract.ts';
 import {
-  buySeats, listSiloCharges, listTokenLedger, openBillingPortal, setAutoTopup, paymentWebhook, purchase, readBilling, readContractUsage, readContracts, readEngagementCost,
+  buySeats, changeSubscription, listSiloCharges, listTokenLedger, openBillingPortal, setAutoTopup, paymentWebhook, purchase, readBilling, readContractUsage, readContracts, readEngagementCost,
   readMemberAllowance, readOwnAllowance, startCheckout, startPilot,
 } from './billingRoutes.contract.ts';
 import { CLONE_ROUTES } from './cloneRoutes.contract.ts';
@@ -52,7 +52,7 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   requestPasswordReset, resetPassword, createInvitation, acceptInvitation,
   listAuditEvents, listAuthEvents, listCredentialUnwraps, listChainHeads, readAuditChain, listPartitionSeals,
   listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice,
-  readBilling, listSiloCharges, buySeats, setAutoTopup, startCheckout, startPilot, openBillingPortal, purchase, readOwnAllowance, readMemberAllowance, listTokenLedger, readEngagementCost,
+  readBilling, listSiloCharges, buySeats, setAutoTopup, startCheckout, changeSubscription, startPilot, openBillingPortal, purchase, readOwnAllowance, readMemberAllowance, listTokenLedger, readEngagementCost,
   readContracts, readContractUsage,
   paymentWebhook,
   ...SSO_ROUTES,

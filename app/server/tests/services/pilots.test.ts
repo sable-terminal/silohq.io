@@ -30,7 +30,6 @@ import { FAKE_API_KEY, FAKE_WEBHOOK_SECRET, startFakePayments, type FakePayments
 type Json = Record<string, unknown>;
 
 const VAT = 'txr_ukvat20';
-const PRICE_BUSINESS = 'price_biz_m';
 const DAY = 86_400_000;
 const alice = uuidv7();
 const bob = uuidv7();
@@ -63,7 +62,7 @@ before(async () => {
       definition: createBillingService({ sweep: false, now: clock, onSweeps: (s) => { sweeps = s; } }), name: 'billing', login: 'test_billing',
       extra: {
         PAYMENTS_API_URL: fake.url, PAYMENTS_API_KEY: FAKE_API_KEY, PAYMENTS_WEBHOOK_SECRET: FAKE_WEBHOOK_SECRET,
-        PAYMENTS_PRICE_BUSINESS_MONTHLY: PRICE_BUSINESS, PAYMENTS_VAT_TAX_RATE: VAT,
+        PAYMENTS_VAT_TAX_RATE: VAT,
       },
     }],
   });
@@ -142,7 +141,9 @@ describe('a pilot by card (decision 2026-11-27)', () => {
     const [seat] = await rowsIn(cell.org, `select id from billing.seats where pilot_id = $1 order by id limit 1`, [pilotId]);
     await rowsIn(cell.org, `update billing.seats set status = 'assigned', membership_id = $2 where id = $1`, [seat!.id, root.membershipId]);
 
-    await cell.client('gateway').call(startCheckout, { body: { plan: 'business', term: 'monthly', seats: 5 } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    await cell.client('gateway').call(startCheckout, {
+      body: { term: 'monthly', seats: 5, tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 15 },
+    }, { ...cell.as(root), idempotencyKey: uuidv7() });
     const credit = fake.requests.findLast((r) => r.path === `/v1/customers/${customer}/balance_transactions`)!;
     assert.equal(credit.form['amount'], '-750000');
     assert.equal(credit.key, `pilot-credit:${pilotId}`);
@@ -153,7 +154,12 @@ describe('a pilot by card (decision 2026-11-27)', () => {
     const now = Math.floor(Date.now() / 1000);
     const subscription = {
       id: 'sub_pilot', object: 'subscription', customer, status: 'active', canceled_at: null,
-      items: { data: [{ id: 'si_pilot', price: { id: PRICE_BUSINESS }, quantity: 5, current_period_start: now, current_period_end: now + 30 * 86_400 }] },
+      items: {
+        data: ([['seat', 1400, 5], ['tokens', 500, 50], ['simulations', 300, 25], ['systems', 2000, 15]] as const).map(([item, unit, quantity]) => ({
+          id: `si_${item}`, price: { id: `price_${item}`, product: `silo_business_${item}`, unit_amount: unit, recurring: { interval: 'month' } }, quantity,
+          current_period_start: now, current_period_end: now + 30 * 86_400,
+        })),
+      },
       metadata: { organisation_id: cell.org, cell_id: CELL_ID },
     };
     fake.subscriptions.set('sub_pilot', subscription);
@@ -274,7 +280,12 @@ describe('a pilot at sign-up (decision 2026-11-27)', () => {
     const base = { firstName: 'Dee', lastName: 'Founder', email: 'mixed@delta.example', organisationName: 'Delta', organisationSlug: 'delta-mixed' };
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', term: 'monthly', pilotPayment: 'card' } }), { category: 'validation' });
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot' } }), { category: 'validation' });
-    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business', term: 'monthly', seats: 5, pilotPayment: 'card' } }), { category: 'validation' });
+    const chosen = { tokensPerSeat: 1000, simulationsPerSeat: 5, systems: 15 } as const;
+    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business', term: 'monthly', seats: 5, ...chosen, pilotPayment: 'card' } }), { category: 'validation' });
+    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business', term: 'monthly', seats: 5 } }), { category: 'validation' },
+      'a subscription names what it buys (D301)');
+    await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', pilotPayment: 'card', ...chosen } }), { category: 'validation' },
+      'a pilot\'s allowances are fixed');
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', pilotPayment: 'card', purchaseOrder: 'PO-2' } }), { category: 'validation' });
   });
 

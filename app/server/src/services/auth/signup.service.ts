@@ -1,9 +1,9 @@
-// Self-serve sign-up (decision 2026-11-14; D78). Standard and Business, and the fixed paid
+// Self-serve sign-up (decision 2026-11-14; D78). Business, its allowances chosen (D301), and the fixed paid
 // pilot (decision 2026-11-27); Enterprise stays on contract, and the sovereign build has no
 // self-serve sign-up.
 //
 // Start: the founder's name, job title and address, the organisation's name, slug and time zone,
-// and its plan, term and seats (the name and title are kept only until the sign-up completes). A link with a
+// and its plan, term, seats and allowances (the name and title are kept only until the sign-up completes). A link with a
 // one-time token goes to the address; the answer is the same whether or not the address has
 // an account. Requests are limited per client address and per address, like resets.
 //
@@ -23,6 +23,7 @@ import { startCheckout } from '../../contracts/billing/subscription.contract.ts'
 import { PILOT_TERMS, startPilot } from '../../contracts/billing/pilot.contract.ts';
 import { SIGNUP_HOURS } from '../../contracts/auth/signup.contract.ts';
 import type { SessionView } from '../../contracts/auth/session.contract.ts';
+import type { ParsedInput } from '../../contracts/endpoint.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { membershipRepo, organisationDomainRepo, organisationRepo, roleAssignmentRepo, signupRepo, userRepo } from '../../repos/iam/index.repo.ts';
 import { normaliseEmail } from '../../utils/email.util.ts';
@@ -46,8 +47,9 @@ function available(deps: AuthDeps): void {
 }
 
 export async function startSignup(deps: AuthDeps, input: {
-  firstName: string; lastName: string; jobTitle?: string | undefined; email: string; organisationName: string; organisationSlug: string; plan: 'standard' | 'business' | 'pilot';
+  firstName: string; lastName: string; jobTitle?: string | undefined; email: string; organisationName: string; organisationSlug: string; plan: 'business' | 'pilot';
   term?: 'monthly' | 'annual' | undefined; seats?: number | undefined; pilotPayment?: 'card' | 'invoice' | undefined;
+  tokensPerSeat?: number | undefined; simulationsPerSeat?: number | undefined; systems?: number | undefined;
   purchaseOrder?: string | undefined; timeZone?: string | undefined; client?: Client;
 }, correlationId: string): Promise<{ expiresAt: string }> {
   available(deps);
@@ -78,6 +80,7 @@ export async function startSignup(deps: AuthDeps, input: {
       organisationName: input.organisationName, organisationSlug: input.organisationSlug, plan: input.plan,
       term: pilot ? null : input.term!, seats: pilot ? PILOT_TERMS.seats : input.seats!, pilotPayment: pilot ? input.pilotPayment! : null,
       purchaseOrder: pilot ? input.purchaseOrder ?? null : null, tokenHash: hash, expiresAt,
+      tokensPerSeat: pilot ? null : input.tokensPerSeat!, simulationsPerSeat: pilot ? null : input.simulationsPerSeat!, systems: pilot ? null : input.systems!,
     });
   });
   await deps.signupDelivery.deliver({ email, organisationName: input.organisationName, token, expiresAt, correlationId });
@@ -171,7 +174,13 @@ export async function completeSignup(deps: AuthDeps, input: {
       }, as);
       checkoutUrl = started.checkoutUrl;
     } else {
-      const checkout = await deps.services.call(startCheckout, { body: { plan: signup.plan, term: signup.term!, seats: signup.seats } }, as);
+      const checkout = await deps.services.call(startCheckout, {
+        body: {
+          term: signup.term!, seats: signup.seats, systems: signup.systems!,
+          tokensPerSeat: signup.tokensPerSeat! as ParsedInput<typeof startCheckout>['body']['tokensPerSeat'],
+          simulationsPerSeat: signup.simulationsPerSeat! as ParsedInput<typeof startCheckout>['body']['simulationsPerSeat'],
+        },
+      }, as);
       checkoutUrl = checkout.checkoutUrl;
     }
   } catch (error) {

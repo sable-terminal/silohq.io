@@ -168,8 +168,9 @@ export const SETTINGS: readonly SettingsGroup[] = [
     items: [
       {
         id: 'billing', label: 'Plan and invoices', href: '/settings/billing/', icon: 'document', purpose: 'Your plan, payment and invoices.',
-        does: ['Read billing', 'Change plan at checkout', 'Open the billing portal'], keywords: ['invoice', 'payment', 'plan', 'subscription'],
-        routes: ['readBilling', 'openBillingPortal', 'startCheckout', 'startPilot', 'purchase'],
+        does: ['Read billing', 'Change plan at checkout', 'Change the systems, tokens and simulations your plan buys', 'Open the billing portal'],
+        keywords: ['invoice', 'payment', 'plan', 'subscription', 'systems', 'allowances'],
+        routes: ['readBilling', 'openBillingPortal', 'startCheckout', 'changeSubscription', 'startPilot', 'purchase'],
       },
       {
         id: 'tokens', label: 'Tokens and allowances', href: '/settings/tokens/', icon: 'chart', purpose: 'Model usage and daily limits.',
