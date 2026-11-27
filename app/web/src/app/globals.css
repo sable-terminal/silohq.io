@@ -1,50 +1,91 @@
 /*
- * Design tokens (spec 29.9, 33): light and dark themes, each colour pair meeting WCAG 2.2 AA
- * (text 4.5:1, large text and controls 3:1) on the surfaces it is used on; colour is never
- * the only signal. The system font stack only: nothing is fetched from outside the cell.
- * The theme follows the device unless the person chose one (data-theme on <html>).
+ * Design tokens (spec 29.9, 33) in Silo's brand: ink #171717 on white and near-white surfaces,
+ * violet #6d28d9 as the one accent, the near-black #141416 of the brand's dark panels for the
+ * sidebar, Inter for text and JetBrains Mono for figures and references. Light and dark themes,
+ * each colour pair meeting WCAG 2.2 AA (text 4.5:1, large text and controls 3:1) on the surfaces
+ * it is used on (tests/contrast.test.ts); colour is never the only signal. The typefaces are
+ * served by the cell with the client (public/fonts, under the SIL Open Font License): nothing is
+ * fetched from outside the cell. The theme follows the device unless the person chose one
+ * (data-theme on <html>).
  */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/InterVariable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/InterVariable-Italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/fonts/JetBrainsMono-Medium.woff2") format("woff2");
+}
 
 :root {
   color-scheme: light;
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* The brand's own colours for its marks, the same in both themes. */
+  --brand-ink: #171717;
+  --brand-violet: #6d28d9;
+  --brand-paper: #ffffff;
 
   --bg: #ffffff;
-  --surface: #f6f7f9;
+  --surface: #f7f7f8;
   --surface-raised: #ffffff;
-  --surface-sunken: #eef0f3;
-  --text: #1b1f24;            /* 16.6:1 on --bg, 14.5:1 on --surface-sunken */
-  --text-muted: #555e69;      /* 6.6:1 on --bg, 5.7:1 on --surface-sunken */
-  --border: #c9d1d9;
-  --border-strong: #7d8590;   /* 3.7:1 on --bg, 3.2:1 on --surface-sunken: control outlines */
-  --accent: #0b5cad;          /* 6.7:1 on --bg, 5.8:1 on --surface-sunken */
-  --accent-hover: #084a8c;
-  --accent-text: #ffffff;     /* 6.7:1 on --accent */
-  --accent-soft: #e6f0fa;
-  --focus: #0b5cad;
+  --surface-sunken: #f0f0f2;
+  --text: #171717;            /* 17.9:1 on --bg, 15.8:1 on --surface-sunken */
+  --text-muted: #5f5f66;      /* 6.3:1 on --bg, 5.6:1 on --surface-sunken */
+  --border: #e5e5e7;
+  --border-strong: #86868e;   /* 3.6:1 on --bg, 3.2:1 on --surface-sunken: control outlines */
+  --accent: #6d28d9;          /* 7.1:1 on --bg, 6.2:1 on --surface-sunken */
+  --accent-hover: #5b21b6;
+  --accent-text: #ffffff;     /* 7.1:1 on --accent */
+  --accent-soft: #f5f1fe;
+  --focus: #6d28d9;
   --ok: #187233;              /* 6.0:1 on --bg, 5.3:1 on --surface-sunken */
   --warn: #8a5300;            /* 6.3:1 on --bg, 5.5:1 on --surface-sunken */
   --danger: #b42318;          /* 6.6:1 on --bg, 5.7:1 on --surface-sunken */
   --danger-soft: #fdecea;
   --danger-text: #ffffff;     /* 6.6:1 on --danger */
-  --info: #0b5cad;
-  --marking-bg: #1b1f24;
+  --info: #6d28d9;
+  --marking-bg: #171717;
   --marking-text: #ffffff;
   --ok-soft: #e7f4ea;         /* --ok 5.3:1, --text 14.6:1 */
   --warn-soft: #fbf1df;       /* --warn 5.7:1, --text 14.8:1 */
-  --info-soft: #e6f0fa;
-  --selection: #cfe2f7;
-  --backdrop: rgb(15 20 26 / 0.45);
+  --info-soft: #f5f1fe;
+  --selection: #e4dafc;
+  --backdrop: rgb(20 20 22 / 0.45);
 
-  /* The sidebar is dark in both themes, as an operating console's is. */
-  --nav-bg: #15191f;
-  --nav-hover: #222831;
-  --nav-active: #2b3542;
-  --nav-text: #eef2f6;        /* 11.0:1 or better on every nav fill */
-  --nav-muted: #a9b2bd;       /* 5.8:1 or better */
-  --nav-accent: #6cb0ff;      /* 5.5:1 or better */
-  --nav-border: #2c333c;
+  /* The sidebar is the brand's near-black in both themes, as an operating console's is. */
+  --nav-bg: #141416;
+  --nav-hover: #1f1f23;
+  --nav-active: #2b2b30;
+  --nav-text: #f4f4f5;        /* 12.8:1 or better on every nav fill */
+  --nav-muted: #a8a8b0;       /* 6.0:1 or better */
+  --nav-accent: #b39dfb;      /* 6.1:1 or better */
+  --nav-border: #232327;
 
   --text-xs: 12px;
   --text-sm: 13px;
@@ -52,8 +93,10 @@
   --text-lg: 16px;
   --text-xl: 20px;
   --text-2xl: 24px;
+  --text-3xl: 32px;
   --weight-medium: 500;
   --weight-strong: 600;
+  --tracking-tight: -0.02em;
 
   --z-sticky: 10;
   --z-header: 20;
@@ -69,13 +112,14 @@
 
   --radius: 6px;
   --radius-small: 4px;
+  --radius-large: 10px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px rgb(0 0 0 / 0.06);
+  --shadow: 0 1px 2px rgb(23 23 23 / 0.05), 0 4px 12px rgb(23 23 23 / 0.05);
   --rail-width: 220px;
   --rail-collapsed: 56px;
   --topbar-height: 52px;
@@ -87,78 +131,78 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0e1116;
-    --surface: #161b22;
-    --surface-raised: #1c2128;
-    --surface-sunken: #0a0d12;
-    --text: #e6edf3;          /* 16.0:1 on --bg, 13.7:1 on --surface-raised */
-    --text-muted: #a2acb7;    /* 8.2:1 on --bg, 7.0:1 on --surface-raised */
-    --border: #30363d;
-    --border-strong: #6e7681; /* 4.1:1 on --bg, 3.3:1 on --accent-soft */
-    --accent: #5ca4ff;        /* 7.4:1 on --bg, 6.3:1 on --surface-raised */
-    --accent-hover: #82b9ff;
-    --accent-text: #0e1116;   /* 7.4:1 on --accent */
-    --accent-soft: #14273d;
-    --focus: #5ca4ff;
+    --bg: #0f0f11;
+    --surface: #141416;
+    --surface-raised: #1b1b1f;
+    --surface-sunken: #0a0a0b;
+    --text: #ededef;          /* 16.4:1 on --bg, 14.7:1 on --surface-raised */
+    --text-muted: #a8a8b0;    /* 8.1:1 on --bg, 7.3:1 on --surface-raised */
+    --border: #2b2b30;
+    --border-strong: #72727c; /* 4.0:1 on --bg, 3.5:1 on --accent-soft */
+    --accent: #a78bfa;        /* 7.0:1 on --bg, 6.3:1 on --surface-raised */
+    --accent-hover: #c4b5fd;
+    --accent-text: #141416;   /* 6.8:1 on --accent */
+    --accent-soft: #221a38;
+    --focus: #a78bfa;
     --ok: #4ac26b;
     --warn: #e3b341;
     --danger: #ff7b72;
     --danger-soft: #3a1714;
-    --danger-text: #0e1116;   /* 7.5:1 on --danger */
-    --info: #5ca4ff;
-    --marking-bg: #e6edf3;
-    --marking-text: #0e1116;
+    --danger-text: #0f0f11;   /* 7.6:1 on --danger */
+    --info: #a78bfa;
+    --marking-bg: #ededef;
+    --marking-text: #0f0f11;
     --ok-soft: #12261a;
     --warn-soft: #2b2111;
-    --info-soft: #14273d;
-    --selection: #1f3a5c;
+    --info-soft: #221a38;
+    --selection: #3b2d63;
     --backdrop: rgb(0 0 0 / 0.6);
-    --nav-bg: #090c10;
-    --nav-hover: #161b22;
-    --nav-active: #1f2a38;
-    --nav-text: #e6edf3;
-    --nav-muted: #a2acb7;
-    --nav-accent: #5ca4ff;
-    --nav-border: #21262d;
+    --nav-bg: #0a0a0b;
+    --nav-hover: #161618;
+    --nav-active: #232327;
+    --nav-text: #ededef;
+    --nav-muted: #a8a8b0;
+    --nav-accent: #b39dfb;
+    --nav-border: #1f1f23;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.4);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e1116;
-  --surface: #161b22;
-  --surface-raised: #1c2128;
-  --surface-sunken: #0a0d12;
-  --text: #e6edf3;
-  --text-muted: #a2acb7;
-  --border: #30363d;
-  --border-strong: #6e7681;
-  --accent: #5ca4ff;
-  --accent-hover: #82b9ff;
-  --accent-text: #0e1116;
-  --accent-soft: #14273d;
-  --focus: #5ca4ff;
+  --bg: #0f0f11;
+  --surface: #141416;
+  --surface-raised: #1b1b1f;
+  --surface-sunken: #0a0a0b;
+  --text: #ededef;
+  --text-muted: #a8a8b0;
+  --border: #2b2b30;
+  --border-strong: #72727c;
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --accent-text: #141416;
+  --accent-soft: #221a38;
+  --focus: #a78bfa;
   --ok: #4ac26b;
   --warn: #e3b341;
   --danger: #ff7b72;
   --danger-soft: #3a1714;
-  --danger-text: #0e1116;
-  --info: #5ca4ff;
-  --marking-bg: #e6edf3;
-  --marking-text: #0e1116;
+  --danger-text: #0f0f11;
+  --info: #a78bfa;
+  --marking-bg: #ededef;
+  --marking-text: #0f0f11;
   --ok-soft: #12261a;
   --warn-soft: #2b2111;
-  --info-soft: #14273d;
-  --selection: #1f3a5c;
+  --info-soft: #221a38;
+  --selection: #3b2d63;
   --backdrop: rgb(0 0 0 / 0.6);
-  --nav-bg: #090c10;
-  --nav-hover: #161b22;
-  --nav-active: #1f2a38;
-  --nav-text: #e6edf3;
-  --nav-muted: #a2acb7;
-  --nav-accent: #5ca4ff;
-  --nav-border: #21262d;
+  --nav-bg: #0a0a0b;
+  --nav-hover: #161618;
+  --nav-active: #232327;
+  --nav-text: #ededef;
+  --nav-muted: #a8a8b0;
+  --nav-accent: #b39dfb;
+  --nav-border: #1f1f23;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.4);
 }
 
@@ -182,6 +226,8 @@ body {
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  /* Inter's lower-case l with a tail, so l, I and 1 differ in identifiers, as the brand sets it. */
+  font-feature-settings: "cv05";
 }
 
 a {
@@ -199,6 +245,11 @@ h4 {
   margin: 0;
   font-weight: var(--weight-strong);
   line-height: 1.3;
+}
+
+h1,
+h2 {
+  letter-spacing: var(--tracking-tight);
 }
 
 p {

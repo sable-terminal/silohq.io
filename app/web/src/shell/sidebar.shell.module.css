@@ -14,6 +14,35 @@
   width: var(--sidebar-collapsed);
 }
 
+/* Silo's wordmark, level with the top bar beside it; the icon alone when the sidebar is folded. */
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--header-height);
+  padding: 0 18px;
+  border-bottom: 1px solid var(--nav-border);
+  color: var(--nav-text);
+}
+
+.collapsed .brand {
+  justify-content: center;
+  padding: 0;
+}
+
+.brand:focus-visible {
+  outline: 2px solid var(--nav-accent);
+  outline-offset: -2px;
+}
+
+.wordmark {
+  font-size: 22px;
+}
+
+.brandIcon {
+  font-size: 28px;
+}
+
 .head {
   flex: none;
   padding: 8px;

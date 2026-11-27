@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo } from 'react';
 import { permissionOf, routeInfo } from '../api/client.api.ts';
+import { BrandIcon, Wordmark } from '../components/brand.component.tsx';
 import { Icon } from '../components/icon.component.tsx';
 import { Menu, type MenuEntry } from '../components/menu.component.tsx';
 import { Tooltip } from '../components/tooltip.component.tsx';
@@ -55,6 +56,9 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
 
   return (
     <nav className={[styles.sidebar, collapsed ? styles.collapsed : '', mobileOpen ? styles.mobileOpen : ''].join(' ')} aria-label="Main">
+      <Link href="/" className={styles.brand} aria-label="Silo" onClick={onNavigate}>
+        {collapsed ? <BrandIcon className={styles.brandIcon} /> : <Wordmark className={styles.wordmark} />}
+      </Link>
       <OrganisationSwitcher collapsed={collapsed} />
       <ul className={styles.areas}>
         {areas.map((area) => {

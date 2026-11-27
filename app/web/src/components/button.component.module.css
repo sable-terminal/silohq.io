@@ -28,6 +28,20 @@
   font-size: var(--text-sm);
 }
 
+/* The actions of the pages before sign-in: larger, squarer and bolder. */
+.lg {
+  height: 46px;
+  padding: 0 24px;
+  border-radius: 4px;
+  font-size: 15px;
+  font-weight: var(--weight-strong);
+}
+
+.iconOnly.lg {
+  width: 46px;
+  padding: 0;
+}
+
 .iconOnly.md {
   width: 32px;
   padding: 0;

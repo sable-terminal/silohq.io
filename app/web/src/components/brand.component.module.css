@@ -1,0 +1,30 @@
+/* Sized by font-size: 1em high, as wide as the artwork's proportions make it. */
+.wordmark {
+  display: block;
+  flex: none;
+  height: 1em;
+  width: 2.46em;
+  overflow: visible;
+}
+
+.icon {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+
+.letters {
+  fill: currentColor;
+}
+
+.dot {
+  fill: var(--brand-violet);
+}
+
+.tile {
+  fill: var(--brand-ink);
+}
+
+.tileLetter {
+  fill: var(--brand-paper);
+}

@@ -10,7 +10,7 @@ The browser client of a Silo cell (spec Parts V and VI). It is built in stages: 
 - **Strict CSP.** Each page's Content-Security-Policy allows only its own inline scripts, by hash. Nothing inline besides them runs, and no style attributes are used.
 - **Rendered in the browser.** Pages carry no data: everything they show comes through the API, under the session.
 - **Ids in the query string.** A static export has no page for an id it did not know at build time, so an object's id travels as a query parameter.
-- **System fonts only.** Nothing is fetched from outside the cell, which matters for air-gapped deployments.
+- **Silo's own typefaces, served by the cell.** Inter and JetBrains Mono ship in `public/fonts` (SIL Open Font License; the licences sit beside them). Nothing is fetched from outside the cell, which matters for air-gapped deployments.
 - **No telemetry.** Next.js telemetry is off in every script.
 
 ## Calls to the API
@@ -55,6 +55,6 @@ It skips where either is missing. Set `SCREENSHOTS_DIR` to keep screenshots of t
 
 ## Accessibility
 
-Design tokens meet WCAG 2.2 AA in the light and dark themes (`tests/contrast.test.ts` checks every pair). The theme follows the device unless the person picks one, and reduced motion is honoured.
+Design tokens follow Silo's brand (ink `#171717`, violet `#6d28d9`, the near-black `#141416` sidebar) and meet WCAG 2.2 AA in the light and dark themes (`tests/contrast.test.ts` checks every pair). The marks (`src/components/brand.component.tsx`) are drawn from the brand's own artwork. The theme follows the device unless the person picks one, and reduced motion is honoured.
 
 Every control has a visible label or an accessible name. Rail items the person may not use are `aria-disabled` buttons that name the permission they need (spec 33.3).

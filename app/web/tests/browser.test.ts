@@ -286,11 +286,36 @@ describe('the web client in a browser', { skip }, () => {
     await page.goto(`${origin}/accept-invitation/?organisation=acme`);
     await page.getByRole('heading', { name: 'This invitation link is incomplete' }).waitFor();
 
-    // Sign-up: the short name follows the organisation's name until the person edits it.
+    // Creating an organisation, a step at a time: the work email; the names, the short name following
+    // the organisation's name until the person edits it; the plan; then a review that goes back to
+    // any step, keeping everything else entered.
     await page.goto(`${origin}/sign-up/`);
+    const current = page.getByRole('list', { name: 'Steps' }).locator('[aria-current="step"]');
+    assert.equal(await current.innerText(), 'Email');
+    await shot(page, 'entry-sign-up');
+    await page.getByLabel('Your work email').fill('founder@northwind.example');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    assert.equal(await current.innerText(), 'Organisation');
     await page.getByLabel('Organisation name').fill('Northwind Water Ltd');
     assert.equal(await page.getByLabel('Short name').inputValue(), 'northwind-water-ltd');
-    await shot(page, 'entry-sign-up');
+    await page.getByText('Your people sign in with northwind-water-ltd').waitFor();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('radio', { name: 'Business' }).check();
+    await page.getByLabel('Annually').check();
+    await shot(page, 'entry-sign-up-plan');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    assert.equal(await current.innerText(), 'Review');
+    const answer = (text: string) => page.locator('dd').filter({ hasText: new RegExp(`^${text}$`) });
+    await answer('Business, billed annually').waitFor();
+    await answer('northwind-water-ltd').waitFor();
+    await page.getByRole('button', { name: 'Change short name' }).click();
+    assert.equal(await page.getByLabel('Organisation name').inputValue(), 'Northwind Water Ltd', 'what was entered is kept');
+    await page.getByLabel('Short name').fill('northwind');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await answer('northwind').waitFor();
+    await answer('founder@northwind.example').waitFor();
+    await shot(page, 'entry-sign-up-review');
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
     await page.context().close();
   });
