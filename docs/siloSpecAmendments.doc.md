@@ -179,9 +179,11 @@ Short notes only; each has its decision and design entry.
     search across the connected systems and the organisation at a glance: its connections, its
     ontology's object types, its people and its published apps, each a figure, or while there is
     none the step that starts it with its button. Below, two columns under headings on one line:
-    "What needs your attention" (approvals, Crons, findings and favourited clones) and "Apps and
-    tools" (favourited apps as tiles, the apps published to the organisation, the dashboard, and
-    Silo's tools as tiles with what each does). An empty section shows its heading and one line
+    "What needs your attention" (approvals, Crons, findings and favourited clones, then unread
+    notifications, connections that are halted or not yet live, open support tickets and
+    invitations not yet accepted) and "Apps and tools" (favourited apps as tiles, the apps
+    published to the organisation, the dashboard, and Silo's tools: every area but Home and
+    Siloes, as tiles with what each does, one the person may not use shown disabled). An empty section shows its heading and one line
     saying so. A figure the person may not read is not shown. Home spans the full width beside
     the sidebar, with a larger greeting and a faint drawing behind its top (Tommy: "i dont mind
     some light background graphics on home").

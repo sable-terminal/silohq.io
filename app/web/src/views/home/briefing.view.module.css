@@ -21,10 +21,12 @@
   gap: 20px;
 }
 
+/* The columns stretch to one height and each one's last card takes up the difference, so their
+   bottoms line up whatever each holds. */
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(360px, 1fr);
-  align-items: start;
+  align-items: stretch;
   gap: 20px;
   margin-top: 4px;
 }
@@ -34,6 +36,10 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+.column > :last-child {
+  flex: 1;
 }
 
 .sectionHead {
@@ -126,6 +132,16 @@
   font-size: var(--text-sm);
 }
 
+.warn {
+  color: var(--warn);
+  font-size: var(--text-sm);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Tiles, as many to a row as fit at 112px or more: an icon square over the name. */
 .tiles {
   display: grid;
@@ -151,8 +167,25 @@
   text-decoration: none;
 }
 
-.tile:hover {
+/* Tools: three to a row, the rows sharing the card's height between them, so the box is full. */
+.toolGrid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+a.tile:hover {
   border-color: var(--border-strong);
+}
+
+.tile[aria-disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .tile:focus-visible {

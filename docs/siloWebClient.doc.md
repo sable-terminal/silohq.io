@@ -431,5 +431,13 @@ Each stage ends with the web suite and, where the server changed, the server sui
   gained `iconEnd`); the search field is 56px, rounded, lifted by a soft shadow, with an Enter
   hint and a primary Search button. Behind the top sits `backdrop.view.tsx`: a seeded network of
   nodes and links over a dot grid and a soft violet light, kept to the right and faded out
-  downwards, in theme tokens so it is as faint in the dark theme. On a phone the header's New and Lens
+  downwards, in theme tokens so it is as faint in the dark theme. Third pass ("we need more
+  categories so that the bottom is inline with tools. We need more tools so the entire tool box
+  is filled up"): after the briefing's four left-hand sections come unread notifications,
+  connections that are halted or not yet live, open support tickets and invitations not yet
+  accepted (`attention.view.tsx`), each from a read Silo already makes and shown only where the
+  person may make it; Tools is every area but Home and Siloes, nine tiles in three full rows,
+  one the person may not use shown disabled with what it needs. The columns stretch to one
+  height and each one's last card takes the difference (Tools' rows share it), so the bottoms
+  line up whatever the data. `card.view.tsx` holds the card both files use. On a phone the header's New and Lens
   controls fold to their icons, which stopped them running under the header's right-hand icons.

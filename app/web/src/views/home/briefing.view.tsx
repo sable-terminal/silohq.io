@@ -12,24 +12,25 @@
 // the briefing keeps the marker it opened with, so reloading the page does not empty it.
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
-import { Badge } from '../../components/badge.component.tsx';
-import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { Icon } from '../../components/icon.component.tsx';
+import { Tooltip } from '../../components/tooltip.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { AREAS } from '../../navigation/areas.navigation.ts';
 import { approvalHref, appHref, cronHref, findingHref, objectHref } from '../../navigation/links.navigation.ts';
+import { ConnectionsCard, InvitationsCard, NotificationsCard, TicketsCard } from './attention.view.tsx';
 import { HomeBackdrop } from './backdrop.view.tsx';
+import { Block, Card } from './card.view.tsx';
 import { Estate, HomeSearch, usePublishedApps } from './estate.view.tsx';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatTime } from '../../utils/format.util.ts';
 import styles from './briefing.view.module.css';
 
 type Briefing = Output<'readBriefing'>;
-type Section<T> = { status: 'ok'; items: T[]; more: boolean } | { status: 'unavailable'; reason: string };
 
 const SINCE_KEY = 'silo.briefing.since';
 
@@ -45,72 +46,41 @@ function greeting(now = new Date()): string {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-/** A card on Home: a header row of icon, title, count and link, then what it holds. */
-function Card({ id, title, icon, count, all, briefing = false, children }: {
-  id: string;
-  title: string;
-  icon: IconName;
-  count?: ReactNode;
-  all?: { href: string; label: string } | undefined;
-  /** One of the briefing's five sections. */
-  briefing?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section className={styles.card} aria-labelledby={id} data-briefing={briefing ? '' : undefined}>
-      <div className={styles.head}>
-        <h3 id={id} className={styles.title}><Icon name={icon} size={16} />{title}</h3>
-        {count}
-        {all !== undefined ? <Link href={all.href as never} className={styles.all}>{all.label}</Link> : null}
-      </div>
-      {children}
-    </section>
-  );
-}
+/** Every area but Home and Siloes: nine, three full rows of three. */
+const TOOLS = ['explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files'];
 
-/** One of the five sections: its items, one line when there are none, or why its source could not be read. */
-function Block<T>({ id, title, icon, section, empty, all, tiles = false, children }: {
-  id: string;
-  title: string;
-  icon: IconName;
-  section: Section<T>;
-  empty: string;
-  all?: { href: string; label: string };
-  /** Items as tiles rather than rows. */
-  tiles?: boolean;
-  children: (item: T) => ReactNode;
-}) {
-  const count = section.status === 'ok' && section.items.length > 0
-    ? <Badge tone="info">{section.items.length}{section.more ? '+' : ''}</Badge> : undefined;
-  return (
-    <Card id={id} title={title} icon={icon} count={count} all={all} briefing>
-      {section.status === 'unavailable' ? <p className={styles.problem}>could not be read: {section.reason}</p>
-        : section.items.length === 0 ? <p className={styles.empty}>{empty}</p>
-        : <ul className={tiles ? styles.tiles : styles.items}>{section.items.map(children)}</ul>}
-    </Card>
-  );
-}
-
-const TOOLS = ['explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance'];
-
-/** Silo's own tools as tiles, each with what it does; those the person may not use are left out. */
+/**
+ * Silo's own tools as tiles, each with what it does. One the person may not use is shown
+ * disabled with what it needs, as the sidebar shows it, never hidden; so the box is always full.
+ */
 function Tools() {
   const workspace = useWorkspace();
   const rail = new Map(workspace.rail.map((r) => [r.item as string, r]));
-  const shown = AREAS.filter((a) => TOOLS.includes(a.id) && rail.get(a.id)?.available !== false);
-  if (shown.length === 0) return null;
+  const shown = AREAS.filter((a) => TOOLS.includes(a.id));
   return (
     <Card id="home-tools" title="Tools" icon="cube">
-      <ul className={styles.tiles}>
-        {shown.map((a) => (
-          <li key={a.id}>
-            <Link href={a.href as never} className={styles.tile}>
+      <ul className={styles.toolGrid}>
+        {shown.map((a) => {
+          const item = rail.get(a.id);
+          const needs = item !== undefined && !item.available && item.needs !== null
+            ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
+          const body = (
+            <>
               <span className={styles.tileIcon} aria-hidden="true"><Icon name={a.icon} size={18} /></span>
               <span className={styles.tileName}>{a.label}</span>
-              <span className={styles.tileTip}>{a.tip}</span>
-            </Link>
-          </li>
-        ))}
+              <span className={styles.tileTip}>{needs ?? a.tip}</span>
+            </>
+          );
+          return (
+            <li key={a.id}>
+              {needs !== undefined ? (
+                <Tooltip content={needs}>
+                  <span className={styles.tile} aria-disabled="true" tabIndex={0}>{body}</span>
+                </Tooltip>
+              ) : <Link href={a.href as never} className={styles.tile}>{body}</Link>}
+            </li>
+          );
+        })}
       </ul>
     </Card>
   );
@@ -235,6 +205,10 @@ export function Briefing() {
                       </li>
                     )}
                   </Block>
+                  <NotificationsCard />
+                  <ConnectionsCard />
+                  <TicketsCard />
+                  <InvitationsCard />
                 </section>
                 <section className={styles.column} aria-labelledby="home-quick">
                   <div className={styles.sectionHead}>
