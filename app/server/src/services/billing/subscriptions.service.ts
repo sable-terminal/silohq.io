@@ -7,11 +7,12 @@ import type { HandlerOutput, ParsedInput } from '../../contracts/endpoint.contra
 import type { readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { contractRepo, entitlementRepo, invoiceRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
+import { contractRepo, entitlementRepo, invoiceRepo, pilotRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { requirePermission, type BillingDeps } from './deps.service.ts';
 import { priceFor } from './plans.service.ts';
+import { createPilots, pilotViewOf } from './pilots.service.ts';
 
 const returnUrl = (deps: BillingDeps, outcome?: string): string =>
   `https://${deps.config.cell.hosts.app}/settings/billing${outcome === undefined ? '' : `?checkout=${outcome}`}`;
@@ -39,8 +40,11 @@ export async function start(deps: BillingDeps, ctx: HandlerContext, body: Parsed
   }, { readOnly: true });
   if (organisation === undefined) throw new AppError('not_found', 'no such organisation', { code: 'billing.organisation_unknown' });
 
+  // A pilot converting in time has its fee credited on the balance first, so the first year's
+  // invoices use it (decision 2026-11-27); it also names the customer the organisation already has.
+  const pilot = await createPilots(deps).prepareCheckout(ctx);
   // One provider customer per organisation; the key makes a repeated first checkout reuse it.
-  const customerId = previous?.stripeCustomerId ?? (await deps.payments.createCustomer(
+  const customerId = previous?.stripeCustomerId ?? pilot.customerId ?? (await deps.payments.createCustomer(
     { organisationId, cellId: deps.config.cell.id, name: organisation.name }, `customer-${organisationId}`)).id;
   const checkout = await deps.payments.createCheckout({
     customerId, priceId, quantity: body.seats, organisationId, cellId: deps.config.cell.id,
@@ -75,8 +79,10 @@ export async function read(deps: BillingDeps, ctx: HandlerContext): Promise<Hand
     const subscription = await subscriptionRepo.findLive(db, organisationId) ?? await subscriptionRepo.findLatest(db, organisationId);
     const entitlement = await entitlementRepo.findOpen(db, organisationId);
     const invoices = await invoiceRepo.listRecent(db, organisationId, 24);
+    const pilot = await pilotRepo.findByOrganisationId(db, organisationId);
     return {
       billingStatus: organisation.billingStatus,
+      pilot: pilot === undefined ? null : pilotViewOf(pilot),
       subscription: subscription === undefined ? null : {
         plan: subscription.plan, seatCount: subscription.seatCount, term: subscription.term, discountTier: subscription.discountTier,
         currentPeriodStart: subscription.currentPeriodStart, currentPeriodEnd: subscription.currentPeriodEnd, status: subscription.status,

@@ -58,12 +58,33 @@ export interface ChargeOutcome {
 export interface PaymentProvider {
   /** Verifies the signature over the raw payload and its age, then reads the event. Throws unauthenticated. */
   verifyEvent(payload: string, signatureHeader: string): PaymentEvent;
-  createCustomer(input: { organisationId: string; cellId: string; name: string }, idempotencyKey: string): Promise<{ id: string }>;
+  /** email: where the provider sends invoices issued with terms, when Silo knows it. */
+  createCustomer(input: { organisationId: string; cellId: string; name: string; email?: string | undefined }, idempotencyKey: string): Promise<{ id: string }>;
+  /** Sets where the provider sends the customer's invoices. */
+  setCustomerEmail(customerId: string, email: string): Promise<void>;
   customerMetadata(customerId: string): Promise<Readonly<Record<string, string>>>;
   createCheckout(input: {
     customerId: string; priceId: string; quantity: number; organisationId: string; cellId: string; successUrl: string; cancelUrl: string;
   }, idempotencyKey: string): Promise<{ id: string; url: string }>;
   getCheckout(id: string): Promise<{ id: string; url: string }>;
+  /**
+   * A one-off payment in the provider's hosted checkout (a pilot's fee): one line at a fixed
+   * amount with VAT added, paid by card, an invoice raised for the record and carrying the
+   * metadata, so its paid event names what it paid for.
+   */
+  createPaymentCheckout(input: {
+    customerId: string; description: string; amountMinor: number; currency: string; taxRateId: string;
+    metadata: Record<string, string>; successUrl: string; cancelUrl: string;
+  }, idempotencyKey: string): Promise<{ id: string; url: string }>;
+  /**
+   * Moves the customer's balance, which the provider takes from their next invoices: a
+   * negative amount is a credit (a pilot's fee credited on conversion), a positive one takes an
+   * unused credit back.
+   */
+  adjustBalance(input: { customerId: string; amountMinor: number; currency: string; description: string; metadata: Record<string, string> },
+    idempotencyKey: string): Promise<void>;
+  /** The customer's balance in minor units: negative is credit still to be used. */
+  customerBalance(customerId: string): Promise<number>;
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   getSubscription(id: string): Promise<PaymentSubscription>;
   /**
@@ -79,10 +100,12 @@ export interface PaymentProvider {
   /**
    * An Enterprise invoice (74.5): Stripe Invoicing without a subscription, sent with payment
    * terms for bank transfer, its lines and the purchase order on it. Returned finalised and sent.
+   * A pilot's invoice is sent the same way, with VAT (taxRateId) added to its lines.
    */
   createContractInvoice(input: {
     customerId: string; currency: string; daysUntilDue: number; lines: readonly { description: string; amountMinor: number }[];
     purchaseOrder: string | undefined; periodStart: string; periodEnd: string; metadata: Record<string, string>;
+    taxRateId?: string | undefined;
   }, idempotencyKey: string): Promise<PaymentInvoice>;
   /**
    * A usage invoice in arrears (74.5: Siloes at cost plus 10%): its lines, for a service period.

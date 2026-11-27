@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
+import { pilotView } from './pilot.contract.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -43,7 +44,7 @@ const entitlementView = z.object({
   capabilities: z.array(z.string()),
   /** Null: unlimited (D76). */
   connectionsLimit: z.number().int().nullable(),
-  source: z.enum(['subscription', 'contract', 'sovereign_terms']),
+  source: z.enum(['subscription', 'contract', 'sovereign_terms', 'pilot']),
   effectiveFrom: timestamp,
 });
 
@@ -53,6 +54,8 @@ export const readBilling = defineContract({
   context: 'organisation', idempotency: 'none',
   response: z.object({
     billingStatus: z.enum(['active', 'past_due', 'suspended', 'cancelled']),
+    /** The organisation's fixed paid pilot, if it has had one (decision 2026-11-27). */
+    pilot: pilotView.nullable(),
     subscription: z.object({
       plan: z.enum(['standard', 'business']),
       seatCount: z.number().int(),

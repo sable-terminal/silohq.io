@@ -16,6 +16,7 @@ import { contractUsage, readOwnContracts } from '../billing/contract.contract.ts
 import { MAX_PAYMENT_EVENT_BYTES, receivePaymentEvent } from '../billing/paymentEvent.contract.ts';
 import { purchase as buy } from '../billing/purchase.contract.ts';
 import { openBillingPortal as portal, readBilling as billing, startCheckout as checkout } from '../billing/subscription.contract.ts';
+import { startPilot as pilot } from '../billing/pilot.contract.ts';
 import { readAllowance as allowance } from '../metering/allowance.contract.ts';
 import { engagementCost as cost, listLedger as ledger } from '../metering/ledger.contract.ts';
 import { definePublicRoute, webhookBody } from './publicRoute.contract.ts';
@@ -87,6 +88,18 @@ export const startCheckout = definePublicRoute({
   response: checkout.response,
   status: 201,
   forwards: checkout,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
+});
+
+/** A fixed paid pilot (decision 2026-11-27): by card, the checkout to pay in; by invoice, it starts at once. */
+export const startPilot = definePublicRoute({
+  name: 'startPilot', method: 'POST', path: '/billing/pilot', session: 'complete',
+  permission: { permission: 'billing.manage' },
+  body: pilot.body,
+  response: pilot.response,
+  status: 201,
+  forwards: pilot,
   call: (input) => ({ body: input.body }),
   reply: (output) => output,
 });

@@ -212,10 +212,15 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
     async createCustomer(input, idempotencyKey) {
       const customer = await request('POST', '/v1/customers', {
         name: input.name, metadata: { organisation_id: input.organisationId, cell_id: input.cellId },
+        ...(input.email === undefined ? {} : { email: input.email }),
       }, idempotencyKey);
       const id = asString(customer['id']);
       if (!id) throw unexpected('customer');
       return { id };
+    },
+
+    async setCustomerEmail(customerId, email) {
+      await request('POST', `/v1/customers/${segment(customerId)}`, { email });
     },
 
     async customerMetadata(customerId) {
@@ -235,6 +240,37 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
       const url = asString(session['url']);
       if (!id || !url) throw unexpected('checkout session');
       return { id, url };
+    },
+
+    async createPaymentCheckout(input, idempotencyKey) {
+      const session = await request('POST', '/v1/checkout/sessions', {
+        mode: 'payment', customer: input.customerId, client_reference_id: input.metadata['organisation_id'] ?? '',
+        line_items: [{
+          price_data: { currency: input.currency.toLowerCase(), unit_amount: input.amountMinor, product_data: { name: input.description } },
+          quantity: 1, tax_rates: [input.taxRateId],
+        }],
+        // The paid invoice is the record, and its webhook names the tenant and the pilot.
+        invoice_creation: { enabled: true, invoice_data: { metadata: input.metadata } },
+        payment_intent_data: { metadata: input.metadata },
+        success_url: input.successUrl, cancel_url: input.cancelUrl, metadata: input.metadata,
+      }, idempotencyKey);
+      const id = asString(session['id']);
+      const url = asString(session['url']);
+      if (!id || !url) throw unexpected('checkout session');
+      return { id, url };
+    },
+
+    async adjustBalance(input, idempotencyKey) {
+      await request('POST', `/v1/customers/${segment(input.customerId)}/balance_transactions`, {
+        amount: input.amountMinor, currency: input.currency.toLowerCase(), description: input.description, metadata: input.metadata,
+      }, idempotencyKey);
+    },
+
+    async customerBalance(customerId) {
+      const customer = await request('GET', `/v1/customers/${segment(customerId)}`);
+      const balance = customer['balance'];
+      if (typeof balance !== 'number' || !Number.isInteger(balance)) throw unexpected('customer balance');
+      return balance;
     },
 
     async getCheckout(id) {
@@ -293,6 +329,7 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
       const invoice = await request('POST', '/v1/invoices', {
         customer: input.customerId, collection_method: 'send_invoice', days_until_due: input.daysUntilDue, auto_advance: false,
         pending_invoice_items_behavior: 'exclude', currency, metadata: input.metadata,
+        ...(input.taxRateId === undefined ? {} : { default_tax_rates: [input.taxRateId] }),
         // Receiving and matching the purchase order is Silo's workflow; it rides on the invoice (74.5).
         ...(input.purchaseOrder === undefined ? {} : { custom_fields: [{ name: 'Purchase order', value: input.purchaseOrder }] }),
       }, `${idempotencyKey}:invoice`);

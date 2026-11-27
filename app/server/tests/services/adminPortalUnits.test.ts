@@ -45,7 +45,7 @@ const operations = (services: ServiceClient) =>
 
 describe('admin portal rules', () => {
   test('every staff route has a handler and names capabilities that exist', () => {
-    const handlers = staffHandlers({ auth: {} as never, operators: {} as never, breakGlass: {} as never, operations: {} as never, sovereignTerms: {} as never, supportTickets: {} as never });
+    const handlers = staffHandlers({ auth: {} as never, operators: {} as never, breakGlass: {} as never, operations: {} as never, sovereignTerms: {} as never, supportTickets: {} as never, enquiries: {} as never });
     for (const route of s.STAFF_ROUTES) {
       assert.ok(handlers[route.name as keyof typeof handlers], `${route.name} has a handler`);
       if (route.access.kind === 'capability') for (const c of route.access.anyOf) assert.ok(STAFF_CAPABILITIES.includes(c), `${route.name}: ${c}`);

@@ -14,6 +14,7 @@ import type * as s from '../../contracts/admin-portal/staffApi.contract.ts';
 import { listAuditEvents } from '../../contracts/audit/read.contract.ts';
 import { setBillingStatus } from '../../contracts/billing/staff.contract.ts';
 import { measureBigQuery } from '../../contracts/bigquery-metering/metering.contract.ts';
+import { startPilot } from '../../contracts/billing/pilot.contract.ts';
 import * as bc from '../../contracts/billing/contract.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../../contracts/connect-registry/privateLink.contract.ts';
 import { countersignBundle, signBundle } from '../../contracts/fleet-control/bundle.contract.ts';
@@ -131,6 +132,10 @@ export function createOperations(deps: AdminPortalDeps, breakGlass: BreakGlass) 
       services.call(bc.quoteContract, { body: input.body }, onOrganisation(ctx, input.params.organisationId)),
     createContract: (ctx: StaffContext, input: In<typeof s.createOrganisationContract>) =>
       services.call(bc.createContract, { body: input.body }, onOrganisation(ctx, input.params.organisationId)),
+    // A fixed paid pilot, invoiced (decision 2026-11-27). One per organisation: a repeat replays it.
+    startPilot: (ctx: StaffContext, input: In<typeof s.startOrganisationPilot>) =>
+      services.call(startPilot, { body: { payment: 'invoice', ...input.body } },
+        { ...onOrganisation(ctx, input.params.organisationId), idempotencyKey: `staff-pilot-${input.params.organisationId}` }),
     listContracts: (ctx: StaffContext, input: In<typeof s.listOrganisationContracts>) =>
       services.call(bc.listContracts, { query: input.query }, onOrganisation(ctx, input.params.organisationId)),
     amendContractDraft: (ctx: StaffContext, input: In<typeof s.amendOrganisationContractDraft>) =>

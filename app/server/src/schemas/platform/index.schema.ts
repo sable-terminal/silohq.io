@@ -2,6 +2,7 @@
 // Import schemas from here rather than file by file.
 
 export * from './cell.schema.ts';
+export * from './enterpriseEnquiry.schema.ts';
 export * from './fleetEventCopy.schema.ts';
 export * from './incidentEventCopy.schema.ts';
 export * from './modelCall.schema.ts';

@@ -59,14 +59,20 @@ export const seatRepo = {
     return (rows[0] as { n: number }).n;
   },
 
-  /** Moves available seats between pools (a parent's to a child's, or back): how many moved. */
+  /**
+   * Moves available seats between pools (a parent's to a child's, or back): how many moved. The
+   * seats are chosen once, in a materialised CTE: a LIMIT ... SKIP LOCKED subquery the planner
+   * re-runs per row would skip the rows it has just locked and move more than asked.
+   */
   async movePool(db: Queryable, from: string | null, to: string | null, planTier: Seat['planTier'], count: number, by: string, at: string): Promise<number> {
     if (count <= 0) return 0;
     const { rowCount } = await db.query(
-      `update billing.seats set allocated_scope_id = $2, allocated_by = $5, allocated_at = $6, version = version + 1
-       where id in (select id from billing.seats
-                    where status in ('unassigned', 'reclaimed') and allocated_scope_id is not distinct from $1 and plan_tier = $3
-                    order by created_at, id limit $4 for update skip locked)`, [from, to, planTier, count, by, at]);
+      `with chosen as materialized (
+         select id from billing.seats
+         where status in ('unassigned', 'reclaimed') and allocated_scope_id is not distinct from $1 and plan_tier = $3
+         order by created_at, id limit $4 for update skip locked)
+       update billing.seats s set allocated_scope_id = $2, allocated_by = $5, allocated_at = $6, version = s.version + 1
+       from chosen where s.id = chosen.id`, [from, to, planTier, count, by, at]);
     return rowCount ?? 0;
   },
 
@@ -80,6 +86,13 @@ export const seatRepo = {
   /** Every seat of the organisation not released, whatever it came from (a sovereign customer's terms, D204). */
   async liveForOrganisation(db: Queryable): Promise<Seat[]> {
     const { rows } = await db.query(`select ${seatTable.select} from billing.seats where status <> 'released' order by created_at, id`);
+    return rows as Seat[];
+  },
+
+  /** A pilot's seats not yet released. */
+  async liveForPilot(db: Queryable, pilotId: string): Promise<Seat[]> {
+    const { rows } = await db.query(
+      `select ${seatTable.select} from billing.seats where pilot_id = $1 and status <> 'released' order by created_at, id`, [pilotId]);
     return rows as Seat[];
   },
 

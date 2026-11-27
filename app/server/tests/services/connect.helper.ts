@@ -64,8 +64,8 @@ export interface ConnectCell {
   member(email: string, role: string, scope?: string): Promise<Signed>;
   /** Invites someone with a role and leaves the invitation open: its token, as its email would carry it. */
   invite(email: string, role: string): Promise<string>;
-  /** The tokens auth would have emailed, newest last: password resets and invitations. */
-  emailed: { resets: { email: string; token: string }[]; invitations: { email: string; token: string }[] };
+  /** The tokens auth would have emailed, newest last: password resets, invitations and sign-up links. */
+  emailed: { resets: { email: string; token: string }[]; invitations: { email: string; token: string }[]; signups: { email: string; token: string }[] };
   as(who: Signed, extra?: Partial<CallOptions>): CallOptions;
   /**
    * Records a completed conformance run on the connection's version that passed the classes
@@ -79,7 +79,9 @@ export interface ConnectCell {
 }
 
 /** early: services auth calls, started before it so auth knows where they are (a service learns addresses as it starts). */
-export async function createConnectCell(options: { early?: { definition: ServiceDefinition; name: ServiceName; extra?: Record<string, string> }[] } = {})
+export async function createConnectCell(options: {
+  early?: { definition: ServiceDefinition; name: ServiceName; extra?: Record<string, string>; login?: 'test_app' | 'test_billing' }[];
+} = {})
   : Promise<ConnectCell> {
   const h = await createHarness();
   const migrate = await h.connect('test_migrate');
@@ -111,6 +113,7 @@ export async function createConnectCell(options: { early?: { definition: Service
   const ports: Partial<Record<ServiceName, number>> = {};
   const invitations: { email: string; token: string }[] = [];
   const resets: { email: string; token: string }[] = [];
+  const signups: { email: string; token: string }[] = [];
   const serviceUrls = (): Record<string, string> =>
     Object.fromEntries(Object.entries(ports).map(([name, port]) => [`SERVICE_URL_${name.toUpperCase().replaceAll('-', '_')}`, `http://127.0.0.1:${port}`]));
   const env = (service: ServiceName, login: string, extra: Record<string, string> = {}): Config => loadConfig({
@@ -131,10 +134,11 @@ export async function createConnectCell(options: { early?: { definition: Service
   try {
     await start(credentialService, 'credential', 'test_credential', { KMS_PROVIDER: 'local', KMS_LOCAL_KEY: randomBytes(32).toString('base64') });
     await start(policyService, 'policy', 'test_app');
-    for (const e of options.early ?? []) await start(e.definition, e.name, 'test_app', e.extra);
+    for (const e of options.early ?? []) await start(e.definition, e.name, e.login ?? 'test_app', e.extra);
     await start(createAuthService({
       invitationDelivery: { async deliver(invitation) { invitations.push({ email: invitation.email, token: invitation.token }); } },
       resetDelivery: { async deliver(reset) { resets.push({ email: reset.email, token: reset.token }); } },
+      signupDelivery: { async deliver(signup) { signups.push({ email: signup.email, token: signup.token }); } },
     }), 'auth', 'test_auth', {
       IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1',
     });
@@ -183,7 +187,7 @@ export async function createConnectCell(options: { early?: { definition: Service
       await gateway().call(createInvitation, { body: { email, roleId: roles[role]! } }, { ...as(root), idempotencyKey: uuidv7() });
       return invitations.findLast((i) => i.email === email)!.token;
     },
-    emailed: { resets, invitations },
+    emailed: { resets, invitations, signups },
     async close() {
       for (const c of clients) c.close();
       for (const p of processes.reverse()) await p.stop('test');

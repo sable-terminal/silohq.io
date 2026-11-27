@@ -10,6 +10,7 @@ export interface Seat {
   subscriptionId: string | null;
   contractId: string | null;
   sovereignTermsId: string | null;
+  pilotId: string | null;
   membershipId: string | null;
   /** Scope whose pool holds the seat while unassigned. */
   allocatedScopeId: string | null;
@@ -30,6 +31,7 @@ export interface NewSeat {
   subscriptionId?: string | null;
   contractId?: string | null;
   sovereignTermsId?: string | null;
+  pilotId?: string | null;
   membershipId?: string | null;
   allocatedScopeId?: string | null;
   allocatedBy?: string | null;
@@ -64,6 +66,7 @@ export const seatTable: TableSpec<Seat> = {
     subscriptionId: '"subscription_id"',
     contractId: '"contract_id"',
     sovereignTermsId: '"sovereign_terms_id"',
+    pilotId: '"pilot_id"',
     membershipId: '"membership_id"',
     allocatedScopeId: '"allocated_scope_id"',
     allocatedBy: '"allocated_by"',
@@ -82,6 +85,7 @@ export const seatTable: TableSpec<Seat> = {
     '"subscription_id" as "subscriptionId"',
     '"contract_id" as "contractId"',
     '"sovereign_terms_id" as "sovereignTermsId"',
+    '"pilot_id" as "pilotId"',
     '"membership_id" as "membershipId"',
     '"allocated_scope_id" as "allocatedScopeId"',
     '"allocated_by" as "allocatedBy"',

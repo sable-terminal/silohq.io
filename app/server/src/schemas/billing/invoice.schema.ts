@@ -12,8 +12,9 @@ const columns = {
   stripeInvoiceId: column.text().nullable(),
   manual: column.bool(),
   contractId: column.uuid().nullable(),
+  pilotId: column.uuid().nullable(),
   periodCovered: column.text({ pattern: /^[0-9]{4}-(0[1-9]|1[0-2])(\/[0-9]{4}-(0[1-9]|1[0-2]))?$/su }),
-  amount: column.numeric({ precision: 14, scale: 2, gt: 0 }),
+  amount: column.numeric({ precision: 14, scale: 2, gte: 0 }),
   currency: column.text({ pattern: /^[A-Z]{3}$/su, maxChars: 3 }),
   terms: column.text(),
   dueDate: column.date(),
@@ -35,6 +36,7 @@ export const newInvoiceSchema = z.strictObject({
   stripeInvoiceId: columns.stripeInvoiceId.exactOptional(),
   manual: columns.manual.exactOptional(),
   contractId: columns.contractId.exactOptional(),
+  pilotId: columns.pilotId.exactOptional(),
   periodCovered: columns.periodCovered,
   amount: columns.amount,
   currency: columns.currency.exactOptional(),
@@ -51,6 +53,7 @@ export const newInvoiceSchema = z.strictObject({
 /** What a service may change. Unknown properties are refused. */
 export const invoiceChangesSchema = z.strictObject({
   contractId: columns.contractId.exactOptional(),
+  pilotId: columns.pilotId.exactOptional(),
   periodCovered: columns.periodCovered.exactOptional(),
   amount: columns.amount.exactOptional(),
   currency: columns.currency.exactOptional(),

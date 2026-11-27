@@ -316,4 +316,13 @@ These are the company's to stand up, and each must match this document:
 - the load cell;
 - the vetting programme;
 - the HSM: the Luna hardware or service, its partition, its three keys and the commissioning
-  record (section 9).
+  record (section 9);
+- VAT on what Silo sells (decision 27 November 2026; D299): a pilot is sold only once
+  `PAYMENTS_VAT_TAX_RATE` names the provider's UK VAT tax rate (exclusive, 20%). Subscriptions,
+  Enterprise invoices and usage invoices do not yet add VAT in Silo's own calls: either the
+  provider account adds it, or the same rate is applied to them. That is the company's and its
+  accountant's decision to take before the first sale;
+- Enterprise enquiries (D298): someone holding `contracts.quote` works the queue on the staff
+  API (`GET /staff/v1/enterprise-enquiries`), marks each contacted or closed, and starts a pilot
+  for an organisation where one is agreed (`POST /staff/v1/organisations/:id/pilot`, invoiced).
+  Closed enquiries are deleted a year after they close.

@@ -25,9 +25,10 @@ export interface Entitlement {
     | 'sovereign'
     | 'ai_connector_builder'
     | 'nocode_connector_builder')[];
-  source: 'subscription' | 'contract' | 'sovereign_terms';
+  source: 'subscription' | 'contract' | 'sovereign_terms' | 'pilot';
   subscriptionId: string | null;
   contractId: string | null;
+  pilotId: string | null;
   sovereignTermsId: string | null;
   effectiveFrom: string;
   effectiveTo: string | null;
@@ -53,9 +54,10 @@ export interface NewEntitlement {
     | 'sovereign'
     | 'ai_connector_builder'
     | 'nocode_connector_builder')[];
-  source: 'subscription' | 'contract' | 'sovereign_terms';
+  source: 'subscription' | 'contract' | 'sovereign_terms' | 'pilot';
   subscriptionId?: string | null;
   contractId?: string | null;
+  pilotId?: string | null;
   sovereignTermsId?: string | null;
   effectiveFrom: string;
   effectiveTo?: string | null;
@@ -84,6 +86,7 @@ export const entitlementTable: TableSpec<Entitlement> = {
     source: '"source"',
     subscriptionId: '"subscription_id"',
     contractId: '"contract_id"',
+    pilotId: '"pilot_id"',
     sovereignTermsId: '"sovereign_terms_id"',
     effectiveFrom: '"effective_from"',
     effectiveTo: '"effective_to"',
@@ -104,6 +107,7 @@ export const entitlementTable: TableSpec<Entitlement> = {
     '"source"',
     '"subscription_id" as "subscriptionId"',
     '"contract_id" as "contractId"',
+    '"pilot_id" as "pilotId"',
     '"sovereign_terms_id" as "sovereignTermsId"',
     '"effective_from" as "effectiveFrom"',
     '"effective_to" as "effectiveTo"',

@@ -524,7 +524,8 @@ create table iam.organisations (
   is_system                  boolean not null default false,
   -- Silo's synthetic organisation in this cell (spec 11.2; decision 2026-11-18): the release gates' tests run in it.
   is_synthetic               boolean not null default false check (not (is_synthetic and is_system)),
-  plan                       text not null check (plan in ('standard', 'business', 'enterprise')),
+  -- pilot: a fixed paid pilot (billing.pilots, decision 2026-11-27) until it converts or lapses.
+  plan                       text not null check (plan in ('standard', 'business', 'enterprise', 'pilot')),
   sso_required               boolean not null default false,
   mfa_required               boolean not null default false,
   storage_enabled            boolean not null default false,
@@ -1997,8 +1998,11 @@ create table iam.signups (
   email             citext not null check (position('@' in email) > 1 and email::text = btrim(email::text)),
   organisation_name text not null check (length(btrim(organisation_name)) between 1 and 200),
   organisation_slug citext not null check (organisation_slug::text ~ '^[a-z0-9][a-z0-9-]{1,62}$'),
-  plan              text not null check (plan in ('standard', 'business')),
-  term              text not null check (term in ('monthly', 'annual')),
+  plan              text not null check (plan in ('standard', 'business', 'pilot')),
+  -- A pilot has no term: it is a fixed eight weeks, paid by card or by invoice (decision 2026-11-27).
+  term              text check (term in ('monthly', 'annual')),
+  pilot_payment     text check (pilot_payment in ('card', 'invoice')),
+  purchase_order    text check (purchase_order is null or length(btrim(purchase_order)) between 1 and 100),
   seats             integer not null check (seats between 1 and 499),
   token_hash        bytea not null unique check (octet_length(token_hash) = 32),
   expires_at        timestamptz not null,
@@ -2006,7 +2010,10 @@ create table iam.signups (
   completed_at      timestamptz,
   -- What it created: a reference, not a tenant key (the sign-up precedes its organisation).
   created_organisation_id uuid references iam.organisations (id),
-  check ((completed_at is null) = (created_organisation_id is null))
+  check ((completed_at is null) = (created_organisation_id is null)),
+  check ((plan = 'pilot') = (term is null)),
+  check ((plan = 'pilot') = (pilot_payment is not null)),
+  check (purchase_order is null or pilot_payment = 'invoice')
 );
 comment on table iam.signups is
   'A self-serve sign-up waiting for its address to be verified (decision 2026-11-14). No password is kept here.';
@@ -2604,6 +2611,47 @@ grant insert (id, organisation_id, reference, raised_by_membership_id, subject, 
 grant update (status, severity, assigned_operator_id, assigned_operator_display_name, last_message_at, resolved_at, closed_at,
               updated_at, version)
   on platform.support_tickets to silo_app;
+
+-- Someone asking Silo about Enterprise from the sign-up page (decision 2026-11-27): sales-led,
+-- as Enterprise is on contract, so there is no organisation yet and the row is cell-level, like
+-- iam.signups. Staff holding contracts.quote list them and mark each contacted or closed. The
+-- person's contact details and own words only; a closed enquiry is deleted a year after it
+-- closed (the admin portal's sweep).
+create table platform.enterprise_enquiries (
+  id                     uuid primary key,
+  reference              text not null unique check (reference ~ '^ENQ-[0-9A-HJKMNP-TV-Z]{8}$'),
+  name                   text not null check (length(btrim(name)) between 1 and 200),
+  email                  citext not null
+                           check (position('@' in email) > 1 and email::text = btrim(email::text) and length(email::text) <= 320),
+  organisation_name      text not null check (length(btrim(organisation_name)) between 1 and 200),
+  job_title              text check (job_title is null or length(btrim(job_title)) between 1 and 200),
+  seats                  integer check (seats is null or seats between 1 and 1000000),
+  -- What they want to talk about, a closed set the contract checks.
+  needs                  text[] not null default '{}'
+                           check (needs <@ array['pilot', 'sso', 'scim', 'custom_roles', 'dedicated', 'sovereign',
+                                                 'connector_builders', 'invoicing']::text[]),
+  message                text check (message is null or length(btrim(message)) between 1 and 4000),
+  status                 text not null default 'new' check (status in ('new', 'contacted', 'closed')),
+  handled_by_operator_id uuid references platform.operators (id),
+  handled_at             timestamptz,
+  closed_at              timestamptz,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz not null default now(),
+  version                integer not null default 1,
+  check ((handled_at is null) = (handled_by_operator_id is null)),
+  check (status = 'new' or handled_by_operator_id is not null),
+  check ((closed_at is not null) = (status = 'closed'))
+);
+comment on table platform.enterprise_enquiries is
+  'An Enterprise enquiry from the sign-up page, before any organisation exists (decision 2026-11-27). Contact details and the person''s own words only.';
+create index enterprise_enquiries_queue on platform.enterprise_enquiries (status, created_at desc, id);
+create index enterprise_enquiries_closed on platform.enterprise_enquiries (closed_at) where status = 'closed';
+select platform.add_updated_at_trigger('platform.enterprise_enquiries');
+grant select, delete on platform.enterprise_enquiries to silo_app;
+grant insert (id, reference, name, email, organisation_name, job_title, seats, needs, message)
+  on platform.enterprise_enquiries to silo_app;
+grant update (status, handled_by_operator_id, handled_at, closed_at, updated_at, version)
+  on platform.enterprise_enquiries to silo_app;
 
 create table platform.support_ticket_messages (
   id                    uuid primary key,
@@ -18610,6 +18658,101 @@ grant select on billing.contracts to silo_report;
 -- any Enterprise contract); billing is compiled out of the sovereign cell, so UK cleared staff
 -- enter the terms that contract grants here, by its reference, and a second approves them, which
 -- opens the entitlement and the seats. No price: those are the commercial record's.
+-- A fixed paid pilot (decision 2026-11-27): eight weeks, five seats, Enterprise features with
+-- Business allowances, for a fixed fee plus VAT by card or by invoice; one per organisation,
+-- ever. Paid by card it starts when the payment arrives; by invoice, when the invoice is
+-- issued. At its end the organisation is read-only (billing status suspended) until it converts
+-- or the conversion window closes; then it lapses and the organisation is cancelled. Converting
+-- in time credits the fee against the first year of the plan converted to: on the provider's
+-- balance before a self-serve checkout (taken back if unused a year on), or as credit lines on
+-- an Enterprise contract's invoices for its first year (credit_remaining_minor).
+create table billing.pilots (
+  id                        uuid primary key,
+  organisation_id           uuid not null unique references iam.organisations (id),
+  status                    text not null check (status in ('awaiting_payment', 'active', 'ended', 'converted', 'lapsed')),
+  payment                   text not null check (payment in ('card', 'invoice')),
+  purchase_order            text check (purchase_order is null or length(btrim(purchase_order)) between 1 and 100),
+  seats                     integer not null check (seats between 1 and 100),
+  weeks                     integer not null check (weeks between 1 and 52),
+  conversion_window_days    integer not null check (conversion_window_days between 0 and 365),
+  fee_minor                 bigint not null check (fee_minor > 0),
+  credit_minor              bigint not null check (credit_minor >= 0),
+  currency                  char(3) not null check (currency ~ '^[A-Z]{3}$'),
+  started_by                text not null check (started_by in ('signup', 'staff')),
+  started_by_operator_id    uuid references platform.operators (id),
+  stripe_customer_id        text,
+  stripe_checkout_id        text,
+  starts_at                 timestamptz,
+  ends_at                   timestamptz,
+  conversion_deadline       timestamptz,
+  ended_at                  timestamptz,
+  lapsed_at                 timestamptz,
+  converted_at              timestamptz,
+  converted_subscription_id uuid,
+  converted_contract_id     uuid,
+  -- The credit: put on the provider's balance before a self-serve checkout, or kept here and
+  -- taken from an Enterprise contract's invoices; either way only until credit_expires_at.
+  credit_balance_applied_at timestamptz,
+  credit_remaining_minor    bigint check (credit_remaining_minor >= 0),
+  credit_expires_at         timestamptz,
+  credit_settled_at         timestamptz,
+  created_at                timestamptz not null default now(),
+  updated_at                timestamptz not null default now(),
+  version                   integer not null default 1,
+  unique (organisation_id, id),
+  constraint pilots_subscription_fkey
+    foreign key (organisation_id, converted_subscription_id) references billing.subscriptions (organisation_id, id),
+  constraint pilots_contract_fkey
+    foreign key (organisation_id, converted_contract_id) references billing.contracts (organisation_id, id),
+  check ((started_by = 'staff') = (started_by_operator_id is not null)),
+  check (payment = 'invoice' or purchase_order is null),
+  check (payment = 'card' or stripe_checkout_id is null),
+  check ((status = 'awaiting_payment') = (starts_at is null)),
+  check (num_nulls(starts_at, ends_at, conversion_deadline) in (0, 3)),
+  check (ends_at > starts_at and conversion_deadline >= ends_at),
+  -- A pilot converted while it ran never ended; one converted in its window did.
+  check (ended_at is null or status in ('ended', 'lapsed', 'converted')),
+  check (status not in ('ended', 'lapsed') or ended_at is not null),
+  check ((lapsed_at is not null) = (status = 'lapsed')),
+  check ((converted_at is not null) = (status = 'converted')),
+  check (num_nonnulls(converted_subscription_id, converted_contract_id) = (case when status = 'converted' then 1 else 0 end)),
+  check (credit_remaining_minor is null or converted_contract_id is not null),
+  check (credit_expires_at is null or status = 'converted')
+);
+comment on table billing.pilots is
+  'A fixed paid pilot and its conversion credit (decision 2026-11-27). One per organisation.';
+create unique index pilots_stripe_checkout on billing.pilots (stripe_checkout_id) where stripe_checkout_id is not null;
+create index pilots_subscription on billing.pilots (organisation_id, converted_subscription_id) where converted_subscription_id is not null;
+create index pilots_contract on billing.pilots (organisation_id, converted_contract_id) where converted_contract_id is not null;
+create index pilots_ending on billing.pilots (ends_at) where status = 'active';
+create index pilots_window on billing.pilots (conversion_deadline) where status = 'ended';
+create index pilots_credit on billing.pilots (credit_expires_at) where status = 'converted' and credit_settled_at is null;
+select platform.add_updated_at_trigger('billing.pilots');
+select platform.enable_tenant_rls('billing.pilots');
+create trigger pilots_frozen before update on billing.pilots
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'seats', 'weeks',
+                                                         'conversion_window_days', 'fee_minor', 'credit_minor', 'currency',
+                                                         'started_by', 'started_by_operator_id', 'created_at');
+grant select, insert, update on billing.pilots to silo_app;
+grant select on billing.pilots to silo_report;
+
+-- The pilot sweep, across organisations: pilots whose end, conversion deadline or credit expiry
+-- has come. The sweep reads each in its organisation's own context and decides which it is.
+create function billing.pilots_due(p_now timestamptz, p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select p.organisation_id, p.id from billing.pilots p
+  where (p.status = 'active' and p.ends_at <= p_now)
+     or (p.status = 'ended' and p.conversion_deadline <= p_now)
+     or (p.status = 'converted' and p.credit_settled_at is null and p.credit_expires_at <= p_now)
+  order by p.id
+  limit least(greatest(p_limit, 1), 1000)
+$$;
+revoke all on function billing.pilots_due(timestamptz, integer) from public;
+grant execute on function billing.pilots_due(timestamptz, integer) to silo_app;
+
 create table billing.sovereign_terms (
   id                          uuid primary key,
   organisation_id             uuid not null references iam.organisations (id),
@@ -18669,9 +18812,11 @@ create table billing.entitlements (
   capabilities                text[] not null
                                 check (capabilities <@ array['sso', 'scim', 'custom_roles', 'dedicated', 'sovereign',
                                                              'ai_connector_builder', 'nocode_connector_builder']::text[]),
-  source                      text not null check (source in ('subscription', 'contract', 'sovereign_terms')),
+  source                      text not null check (source in ('subscription', 'contract', 'sovereign_terms', 'pilot')),
   subscription_id             uuid,
   contract_id                 uuid,
+  -- A fixed paid pilot's, while it runs (decision 2026-11-27).
+  pilot_id                    uuid,
   -- A sovereign customer's, in the sovereign cell (D204).
   sovereign_terms_id          uuid,
   effective_from              timestamptz not null,
@@ -18686,10 +18831,14 @@ create table billing.entitlements (
     exclude using gist (organisation_id with =, tstzrange(effective_from, effective_to) with &&),
   constraint entitlements_sovereign_terms_fkey
     foreign key (organisation_id, sovereign_terms_id) references billing.sovereign_terms (organisation_id, id),
+  constraint entitlements_pilot_fkey
+    foreign key (organisation_id, pilot_id) references billing.pilots (organisation_id, id),
   constraint entitlements_source_arc
-    check ((source = 'subscription' and subscription_id is not null and contract_id is null and sovereign_terms_id is null)
-           or (source = 'contract' and contract_id is not null and subscription_id is null and sovereign_terms_id is null)
-           or (source = 'sovereign_terms' and sovereign_terms_id is not null and subscription_id is null and contract_id is null)),
+    check (num_nonnulls(subscription_id, contract_id, sovereign_terms_id, pilot_id) = 1
+           and ((source = 'subscription') = (subscription_id is not null))
+           and ((source = 'contract') = (contract_id is not null))
+           and ((source = 'sovereign_terms') = (sovereign_terms_id is not null))
+           and ((source = 'pilot') = (pilot_id is not null))),
   check (effective_to > effective_from)
 );
 comment on table billing.entitlements is
@@ -18697,6 +18846,7 @@ comment on table billing.entitlements is
 create unique index entitlements_open on billing.entitlements (organisation_id) where effective_to is null;
 create index entitlements_subscription on billing.entitlements (organisation_id, subscription_id)
   where subscription_id is not null;
+create index entitlements_pilot on billing.entitlements (organisation_id, pilot_id) where pilot_id is not null;
 create index entitlements_contract on billing.entitlements (organisation_id, contract_id)
   where contract_id is not null;
 create index entitlements_sovereign_terms on billing.entitlements (organisation_id, sovereign_terms_id)
@@ -18735,6 +18885,8 @@ create table billing.seats (
   contract_id        uuid,
   -- A sovereign customer's seats, from its approved terms (D204).
   sovereign_terms_id uuid,
+  -- A fixed paid pilot's seats (decision 2026-11-27).
+  pilot_id           uuid,
   membership_id      uuid,
   allocated_scope_id uuid,
   allocated_by       uuid,
@@ -18758,7 +18910,9 @@ create table billing.seats (
     foreign key (organisation_id, allocated_by) references iam.memberships (organisation_id, id),
   constraint seats_sovereign_terms_fkey
     foreign key (organisation_id, sovereign_terms_id) references billing.sovereign_terms (organisation_id, id),
-  constraint seats_source_arc check (num_nonnulls(subscription_id, contract_id, sovereign_terms_id) = 1),
+  constraint seats_pilot_fkey
+    foreign key (organisation_id, pilot_id) references billing.pilots (organisation_id, id),
+  constraint seats_source_arc check (num_nonnulls(subscription_id, contract_id, sovereign_terms_id, pilot_id) = 1),
   check ((status = 'assigned') = (membership_id is not null)),
   check ((allocated_by is null) = (allocated_at is null)),
   check ((status = 'released') = (released_at is not null))
@@ -18774,11 +18928,12 @@ create index seats_available on billing.seats (organisation_id, allocated_scope_
 create index seats_subscription on billing.seats (organisation_id, subscription_id) where subscription_id is not null;
 create index seats_contract on billing.seats (organisation_id, contract_id) where contract_id is not null;
 create index seats_sovereign_terms on billing.seats (organisation_id, sovereign_terms_id) where sovereign_terms_id is not null;
+create index seats_pilot on billing.seats (organisation_id, pilot_id) where pilot_id is not null;
 select platform.add_updated_at_trigger('billing.seats');
 select platform.enable_tenant_rls('billing.seats');
 create trigger seats_frozen before update on billing.seats
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'subscription_id', 'contract_id',
-                                                         'plan_tier', 'created_at');
+                                                         'pilot_id', 'plan_tier', 'created_at');
 
 -- A released seat cannot return to another status.
 create function billing.seats_released_is_terminal() returns trigger
@@ -19071,9 +19226,12 @@ create table billing.invoices (
   stripe_invoice_id text,
   manual            boolean not null default false,
   contract_id       uuid,
+  -- A fixed paid pilot's fee (decision 2026-11-27).
+  pilot_id          uuid,
   period_covered    text not null
                       check (period_covered ~ '^[0-9]{4}-(0[1-9]|1[0-2])(/[0-9]{4}-(0[1-9]|1[0-2]))?$'),
-  amount            numeric(14,2) not null check (amount > 0),
+  -- Nothing only for a contract invoice a pilot's credit met in full (decision 2026-11-27).
+  amount            numeric(14,2) not null check (amount >= 0),
   currency          char(3) not null default 'GBP' check (currency ~ '^[A-Z]{3}$'),
   terms             text not null,
   due_date          date not null,
@@ -19086,6 +19244,9 @@ create table billing.invoices (
   unique (organisation_id, id),
   constraint invoices_contract_fkey
     foreign key (organisation_id, contract_id) references billing.contracts (organisation_id, id),
+  constraint invoices_pilot_fkey
+    foreign key (organisation_id, pilot_id) references billing.pilots (organisation_id, id),
+  check (contract_id is null or pilot_id is null),
   check (status <> 'paid' or paid_at is not null),
   constraint invoices_manual_has_no_stripe_id check (manual = (stripe_invoice_id is null)),
   constraint invoices_manual_payment_recorded check (not manual or status <> 'paid' or recorded_by is not null),
@@ -19099,6 +19260,7 @@ create unique index invoices_stripe_invoice on billing.invoices (stripe_invoice_
 create index invoices_list on billing.invoices (organisation_id, created_at desc);
 create index invoices_overdue_sweep on billing.invoices (organisation_id, due_date) where status = 'open';
 create index invoices_contract on billing.invoices (organisation_id, contract_id) where contract_id is not null;
+create index invoices_pilot on billing.invoices (organisation_id, pilot_id) where pilot_id is not null;
 select platform.add_updated_at_trigger('billing.invoices');
 select platform.enable_tenant_rls('billing.invoices');
 create trigger invoices_frozen before update on billing.invoices

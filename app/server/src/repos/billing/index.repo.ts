@@ -4,6 +4,7 @@
 export * from './contract.repo.ts';
 export * from './entitlement.repo.ts';
 export * from './invoice.repo.ts';
+export * from './pilot.repo.ts';
 export * from './purchase.repo.ts';
 export * from './seat.repo.ts';
 export * from './seatAllocation.repo.ts';

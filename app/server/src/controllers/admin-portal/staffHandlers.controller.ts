@@ -4,6 +4,7 @@
 
 import type * as s from '../../contracts/admin-portal/staffApi.contract.ts';
 import type { BreakGlass } from '../../services/admin-portal/breakGlass.service.ts';
+import type { EnterpriseEnquiries } from '../../services/admin-portal/enterpriseEnquiries.service.ts';
 import type { StaffContext } from '../../services/admin-portal/deps.service.ts';
 import type { Operations } from '../../services/admin-portal/operations.service.ts';
 import type { Operators } from '../../services/admin-portal/operators.service.ts';
@@ -24,8 +25,9 @@ const selfOf = (ctx: StaffContext) => ({
 
 export function staffHandlers(d: {
   auth: StaffAuth; operators: Operators; breakGlass: BreakGlass; operations: Operations; sovereignTerms: SovereignTerms; supportTickets: SupportTickets;
+  enquiries: EnterpriseEnquiries;
 }): Handlers {
-  const { auth, operators, breakGlass: bg, operations: ops, sovereignTerms: terms, supportTickets: tickets } = d;
+  const { auth, operators, breakGlass: bg, operations: ops, sovereignTerms: terms, supportTickets: tickets, enquiries } = d;
   const handle = (work: (input: { params: any; query: any; body: any }, ctx: StaffContext) => Promise<unknown>): StaffHandler =>
     (input, ctx) => work(input, signedIn(ctx));
   return {
@@ -42,6 +44,8 @@ export function staffHandlers(d: {
     readSupportTicketForStaff: handle((input, ctx) => tickets.readForStaff(ctx, input.params.reference)),
     replyToSupportTicketAsStaff: handle((input, ctx) => tickets.replyAsStaff(ctx, input.params.reference, input.body)),
     updateSupportTicketAsStaff: handle((input, ctx) => tickets.updateAsStaff(ctx, input.params.reference, input.body)),
+    listEnterpriseEnquiries: handle((input, ctx) => enquiries.list(ctx, { status: input.query.status, limit: input.query.limit })),
+    updateEnterpriseEnquiry: handle((input, ctx) => enquiries.update(ctx, input.params.reference, input.body)),
     endStaffSession: async (_input, ctx) => auth.end(ctx.token),
     findOrganisation: handle((input) => ops.findOrganisation(input.params.slug)),
 
@@ -64,6 +68,7 @@ export function staffHandlers(d: {
     runOrganisationBigQueryMeasurement: handle((input, ctx) => ops.measureBigQuery(ctx, input.params.organisationId)),
     quoteOrganisationContract: handle((input, ctx) => ops.quoteContract(ctx, input)),
     createOrganisationContract: handle((input, ctx) => ops.createContract(ctx, input)),
+    startOrganisationPilot: handle((input, ctx) => ops.startPilot(ctx, input)),
     enterSovereignTerms: handle((input, ctx) => terms.enter(ctx, input.params.organisationId, input.body)),
     listSovereignTerms: handle((input) => terms.list(input.params.organisationId)),
     decideSovereignTerms: handle((input, ctx) => terms.decide(ctx, input.params.organisationId, input.params.termsId, input.body.decision)),

@@ -2,6 +2,7 @@
 // Import repos from here rather than file by file.
 
 export * from './cell.repo.ts';
+export * from './enterpriseEnquiry.repo.ts';
 export * from './fleetEventCopy.repo.ts';
 export * from './incidentEventCopy.repo.ts';
 export * from './maintenance.repo.ts';

@@ -104,6 +104,22 @@ Short notes only; each has its decision and design entry.
   bounded by its owner; no other principal, whatever role it holds (decision 23 November 2026;
   D243).
 
+- **71.2 and 71.3 (Enterprise, and a paid pilot; decision 27 November 2026; D298, D299).**
+  Enterprise stays on contract and is sold as Palantir sells Foundry: the sign-up page offers it,
+  and choosing it sends an enquiry to Silo instead of buying anything. Add a fourth way in, a
+  fixed paid pilot:
+  - eight weeks, five seats, £7,500 plus VAT, paid by card at checkout or by invoice with a
+    purchase order and 30 days' terms; one per organisation;
+  - Enterprise's features (unlimited connections, SSO with SCIM, custom roles, the AI and no-code
+    connector builders) with Business's allowances, on a shared cell; dedicated and sovereign
+    hosting stay on contract;
+  - bought at sign-up, from the billing page, or set up by Silo staff for an enquiry (invoiced);
+  - at its end the organisation is read-only (billing status suspended) for 30 days. Choosing a
+    plan in that time, or while it runs, credits the £7,500 against the first year of that plan;
+    after it, the organisation is cancelled.
+  The audit catalogue (77) gains `pilot_started`, `pilot_ended`, `pilot_converted`,
+  `pilot_lapsed`, `pilot_credit_applied` and `pilot_credit_expired`.
+
 - **33.2 to 33.5 (the workspace, rebuilt 24 November 2026).** The web client was rebuilt from
   the design of 24 November (`docs/siloWebClient.doc.md`). Bring chapter 33 into line:
   - **33.2.** The top bar becomes the header. On its left: the search field, a + menu for making

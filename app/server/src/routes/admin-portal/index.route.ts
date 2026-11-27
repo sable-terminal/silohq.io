@@ -11,9 +11,11 @@ import { readFileSync } from 'node:fs';
 import { required } from '../../config/index.config.ts';
 import * as c from '../../contracts/admin-portal/operatorAccess.contract.ts';
 import * as st from '../../contracts/admin-portal/supportTicket.contract.ts';
+import { submitEnterpriseEnquiry } from '../../contracts/admin-portal/enterpriseEnquiry.contract.ts';
 import { STAFF_ROUTES } from '../../contracts/admin-portal/staffApi.contract.ts';
 import { operatorAccessController } from '../../controllers/admin-portal/operatorAccess.controller.ts';
 import { supportTicketController } from '../../controllers/admin-portal/supportTicket.controller.ts';
+import { enterpriseEnquiryController } from '../../controllers/admin-portal/enterpriseEnquiry.controller.ts';
 import { createStaffApp } from '../../controllers/admin-portal/staff.controller.ts';
 import { staffHandlers } from '../../controllers/admin-portal/staffHandlers.controller.ts';
 import { createEgress } from '../../infra/egress.infra.ts';
@@ -24,11 +26,13 @@ import type { AdminPortalDeps } from '../../services/admin-portal/deps.service.t
 import { createOperations } from '../../services/admin-portal/operations.service.ts';
 import { createSovereignTerms } from '../../services/admin-portal/sovereignTerms.service.ts';
 import { createSupportTickets } from '../../services/admin-portal/supportTickets.service.ts';
+import { createEnterpriseEnquiries } from '../../services/admin-portal/enterpriseEnquiries.service.ts';
 import { createOperators } from '../../services/admin-portal/operators.service.ts';
 import { createStaffLimiter } from '../../middleware/rateLimit.middleware.ts';
 import { createStaffAuth } from '../../services/admin-portal/staffAuth.service.ts';
 import { openPublicListener } from '../../services/gateway/listener.service.ts';
 import { expiryWorker } from '../../workers/admin-portal/expiry.worker.ts';
+import { enquiryRetentionWorker } from '../../workers/admin-portal/enquiryRetention.worker.ts';
 
 export interface AdminPortalOptions {
   /** Called with the staff listener's port once it listens (port 0 takes any free port). */
@@ -63,12 +67,13 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
       const auth = createStaffAuth(shared);
       const breakGlass = createBreakGlass(shared);
       const supportTickets = createSupportTickets(shared);
+      const enquiries = createEnterpriseEnquiries(shared, identifierKey);
       const app = createStaffApp({
         config: portal, publicOrigin, trustProxyHops: config.http.trustProxyHops, maxBodyBytes: 16 * 1024 * 1024, logger, auth,
         limiter: createStaffLimiter(deps.redis.data!, identifierKey, portal.rateLimits), routes: STAFF_ROUTES,
         handlers: staffHandlers({
           auth, operators: createOperators(shared), breakGlass, operations: createOperations(shared, breakGlass), sovereignTerms: createSovereignTerms(shared),
-          supportTickets,
+          supportTickets, enquiries,
         }),
       });
       const tls = portal.tls === undefined ? undefined : { cert: readFileSync(portal.tls.certFile), key: readFileSync(portal.tls.keyFile) };
@@ -81,6 +86,7 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
 
       const h = operatorAccessController(breakGlass);
       const tickets = supportTicketController(supportTickets);
+      const enquiry = enterpriseEnquiryController(enquiries);
       let stopping: Promise<boolean> | undefined;
       const stop = (): Promise<boolean> => (stopping ??= listener.close(config.http.shutdownTimeoutMs));
       return {
@@ -90,9 +96,10 @@ export function createAdminPortalService(options: AdminPortalOptions = {}): Serv
           route(c.getOperatorAccessPolicy, h.policy), route(c.setOperatorAccessPolicy, h.setPolicy),
           route(st.raiseSupportTicket, tickets.raise), route(st.listSupportTickets, tickets.list), route(st.readSupportTicket, tickets.read),
           route(st.replyToSupportTicket, tickets.reply), route(st.closeSupportTicket, tickets.close),
+          route(submitEnterpriseEnquiry, enquiry.submit),
         ],
         workers: [
-          ...(options.sweep === false ? [] : [expiryWorker(breakGlass, portal.sweepSeconds * 1000, logger)]),
+          ...(options.sweep === false ? [] : [expiryWorker(breakGlass, portal.sweepSeconds * 1000, logger), enquiryRetentionWorker(enquiries, logger)]),
           {
             name: 'admin-portal-staff',
             async run(signal) {

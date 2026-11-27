@@ -11,8 +11,10 @@ const columns = {
   email: column.text(),
   organisationName: column.text({ nonBlank: true }),
   organisationSlug: column.text({ pattern: /^[a-z0-9][a-z0-9-]{1,62}$/su }),
-  plan: z.enum(['standard', 'business']),
-  term: z.enum(['monthly', 'annual']),
+  plan: z.enum(['standard', 'business', 'pilot']),
+  term: z.enum(['monthly', 'annual']).nullable(),
+  pilotPayment: z.enum(['card', 'invoice']).nullable(),
+  purchaseOrder: column.text({ nonBlank: true }).nullable(),
   seats: column.int4({ gte: 1, lte: 499 }),
   tokenHash: column.bytes({ minBytes: 32, maxBytes: 32 }),
   expiresAt: column.timestamptz(),
@@ -31,7 +33,9 @@ export const newSignupSchema = z.strictObject({
   organisationName: columns.organisationName,
   organisationSlug: columns.organisationSlug,
   plan: columns.plan,
-  term: columns.term,
+  term: columns.term.exactOptional(),
+  pilotPayment: columns.pilotPayment.exactOptional(),
+  purchaseOrder: columns.purchaseOrder.exactOptional(),
   seats: columns.seats,
   tokenHash: columns.tokenHash,
   expiresAt: columns.expiresAt,
@@ -47,6 +51,8 @@ export const signupChangesSchema = z.strictObject({
   organisationSlug: columns.organisationSlug.exactOptional(),
   plan: columns.plan.exactOptional(),
   term: columns.term.exactOptional(),
+  pilotPayment: columns.pilotPayment.exactOptional(),
+  purchaseOrder: columns.purchaseOrder.exactOptional(),
   seats: columns.seats.exactOptional(),
   tokenHash: columns.tokenHash.exactOptional(),
   expiresAt: columns.expiresAt.exactOptional(),
@@ -57,3 +63,4 @@ export const signupChangesSchema = z.strictObject({
 // Checked by the database only (no Zod translation):
 // - email: CHECK (((POSITION(('@'::text) IN (email)) > 1) AND ((email)::text = btrim((email)::text))))
 // - organisation_name: CHECK (((length(btrim(organisation_name)) >= 1) AND (length(btrim(organisation_name)) <= 200)))
+// - purchase_order: CHECK (((purchase_order IS NULL) OR ((length(btrim(purchase_order)) >= 1) AND (length(btrim(purchase_order)) <= 100))))

@@ -15,7 +15,8 @@ export function sweepsWorker(sweeps: Sweeps, intervalMs: number, logger: Logger)
       while (!signal.aborted) {
         try {
           const counts = await sweeps.run(uuidv7());
-          const total = counts.lapsed + counts.upcoming + counts.overdue + counts.overageReported + counts.siloInvoices + counts.seatCounts;
+          const total = counts.lapsed + counts.upcoming + counts.overdue + counts.overageReported + counts.siloInvoices + counts.seatCounts
+            + counts.pilotsEnded + counts.pilotsLapsed + counts.pilotCreditsExpired;
           if (total > 0) logger.info('billing sweep', { event: 'billing.swept', count: total });
         } catch (error) {
           logger.failure('a billing sweep failed', error, { event: 'billing.sweep_failed' });

@@ -367,3 +367,12 @@ Each stage ends with the web suite and, where the server changed, the server sui
   figures billing grants (`plans.view.ts`, checked against `PLAN_ENTITLEMENTS` by
   `tests/plans.test.ts`) in one line under each plan's name; no price is stated, the checkout
   shows it.
+- **Enterprise and the pilot at sign-up (D298, D299, 27 November 2026).** The plan step offers
+  four: Standard, Business, Pilot and Enterprise. Pilot (eight weeks, five seats, £7,500 plus VAT,
+  credited against the first year if a plan is chosen within 30 days of its end) asks how it is
+  paid, by card at checkout or by invoice with an optional purchase order. Enterprise is an
+  enquiry: the step asks the person's name, roughly how many people, what they want to discuss and
+  anything else, and "Send to Silo" answers with a reference. A sales link may name the plan
+  (`/sign-up/?plan=pilot`). The billing page shows the pilot: where it stands, when it ends, the
+  deadline to convert, the credit, "Pay for the pilot" when a card payment has not arrived, and a
+  read-only banner once it ends.

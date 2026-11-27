@@ -1,5 +1,6 @@
-// Self-serve sign-up (decision 2026-11-14; D78): Standard and Business. Enterprise stays on
-// contract. The directory places the sign-up in a cell of the chosen residency; there the
+// Self-serve sign-up (decision 2026-11-14; D78): Standard and Business, and the fixed paid
+// pilot (decision 2026-11-27: by card or by invoice, its terms fixed). Enterprise stays on
+// contract: the same page sends an enquiry instead (admin-portal). The directory places the sign-up in a cell of the chosen residency; there the
 // person gives their address and the organisation, verifies the address through the emailed
 // link, and completing it creates the organisation with them as its founding super admin,
 // signs them in, and starts the subscription in the payment provider's checkout.
@@ -11,6 +12,36 @@ import { client, sessionView } from './session.contract.ts';
 
 export const SIGNUP_HOURS = 24;
 
+/** What a sign-up names, before the rule tying it to its plan (checkSignupPlan). */
+export const SIGNUP_FIELDS = z.strictObject({
+  email: z.string().max(320).trim().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'must be an email address'),
+  organisationName: z.string().trim().min(1).max(200),
+  organisationSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,62}$/),
+  plan: z.enum(['standard', 'business', 'pilot']),
+  /** A subscription's term; a pilot has none. */
+  term: z.enum(['monthly', 'annual']).optional(),
+  /** A subscription's seats; a pilot's are fixed. */
+  seats: z.number().int().min(1).max(499).optional(),
+  /** How a pilot is paid; a subscription has none. */
+  pilotPayment: z.enum(['card', 'invoice']).optional(),
+  /** A pilot invoice's purchase order, when there is one. */
+  purchaseOrder: z.string().trim().min(1).max(100).optional(),
+  client: client.optional(),
+});
+
+/** A pilot has no term and fixed seats, and is paid by card or invoice; a subscription the other way about. */
+export function checkSignupPlan(body: z.infer<typeof SIGNUP_FIELDS>, ctx: z.RefinementCtx): void {
+  const pilot = body.plan === 'pilot';
+  if (pilot !== (body.term === undefined)) ctx.addIssue({ code: 'custom', path: ['term'], message: pilot ? 'a pilot has no term' : 'required' });
+  if (pilot !== (body.seats === undefined)) ctx.addIssue({ code: 'custom', path: ['seats'], message: pilot ? 'a pilot\'s seats are fixed' : 'required' });
+  if (pilot !== (body.pilotPayment !== undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['pilotPayment'], message: pilot ? 'required' : 'only a pilot is paid this way' });
+  }
+  if (body.purchaseOrder !== undefined && body.pilotPayment !== 'invoice') {
+    ctx.addIssue({ code: 'custom', path: ['purchaseOrder'], message: 'a purchase order goes on an invoice' });
+  }
+}
+
 /**
  * Starts a sign-up: the verification email goes to the address. The answer is the same
  * whether or not the address has an account; a slug already taken is refused (slugs are
@@ -20,15 +51,7 @@ export const startSignup = defineContract({
   service: 'auth', name: 'startSignup', method: 'POST', path: '/v1/signups', callers: ['gateway'],
   // Each call sends a fresh link; the earlier one still works until it expires.
   context: 'none', idempotency: 'none',
-  body: z.strictObject({
-    email: z.string().max(320).trim().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'must be an email address'),
-    organisationName: z.string().trim().min(1).max(200),
-    organisationSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,62}$/),
-    plan: z.enum(['standard', 'business']),
-    term: z.enum(['monthly', 'annual']),
-    seats: z.number().int().min(1).max(499),
-    client: client.optional(),
-  }),
+  body: SIGNUP_FIELDS.superRefine(checkSignupPlan),
   response: z.object({ expiresAt: z.iso.datetime({ offset: true }) }),
   status: 202,
   maxBodyBytes: 2048,

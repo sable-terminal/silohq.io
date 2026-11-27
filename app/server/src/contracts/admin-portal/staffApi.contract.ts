@@ -33,6 +33,7 @@ import { measureBigQuery } from '../bigquery-metering/metering.contract.ts';
 import * as bc from '../billing/contract.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../connect-registry/privateLink.contract.ts';
 import { setBillingStatus } from '../billing/staff.contract.ts';
+import { startPilot } from '../billing/pilot.contract.ts';
 import { runRetentionSweep } from '../siloes/siloes.contract.ts';
 import { runReceiptRetentionSweep } from '../actions/receiptPurge.contract.ts';
 import { putNotice, putNoticeUpdate, readStatus } from '../status/status.contract.ts';
@@ -43,6 +44,7 @@ import { operatorSchema } from '../../schemas/platform/operator.schema.ts';
 import { ACCESS_LEVELS, ACCESS_PURPOSES, MAX_SESSION_MINUTES, STAFF_CAPABILITIES, type StaffCapability } from './capability.contract.ts';
 import { operatorAccessSessionView } from './operatorAccess.contract.ts';
 import { SUPPORT_REFERENCE, SUPPORT_SEVERITIES, supportMessageView, supportTicketView } from './supportTicket.contract.ts';
+import { ENQUIRY_REFERENCE, ENQUIRY_STATUSES, enquiryView } from './enterpriseEnquiry.contract.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -266,6 +268,15 @@ export const quoteOrganisationContract = staffRoute({
 export const createOrganisationContract = staffRoute({
   name: 'createOrganisationContract', method: 'POST', path: '/organisations/:organisationId/contracts', access: QUOTING,
   params: organisation, body: bc.createContract.body, response: bc.createContract.response, status: 201, maxBodyBytes: 8_192,
+});
+/**
+ * A fixed paid pilot for the organisation (decision 2026-11-27), as sales arrange one for an
+ * Enterprise enquiry: always invoiced, with the purchase order when there is one; it starts at once.
+ */
+export const startOrganisationPilot = staffRoute({
+  name: 'startOrganisationPilot', method: 'POST', path: '/organisations/:organisationId/pilot', access: QUOTING,
+  params: organisation, body: startPilot.body.omit({ payment: true }),
+  response: startPilot.response, status: 201,
 });
 export const listOrganisationContracts = staffRoute({
   name: 'listOrganisationContracts', method: 'GET', path: '/organisations/:organisationId/contracts', access: READING,
@@ -631,14 +642,32 @@ export const updateSupportTicketAsStaff = staffRoute({
   response: staffTicketView,
 });
 
+// ----------------------------------------------------------------------------- Enterprise enquiries (decision 2026-11-27)
+
+/** The enquiries from the sign-up page, newest first: those in one status, or all. */
+export const listEnterpriseEnquiries = staffRoute({
+  name: 'listEnterpriseEnquiries', method: 'GET', path: '/enterprise-enquiries', access: 'contracts.quote',
+  query: z.strictObject({ status: z.enum(ENQUIRY_STATUSES).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }),
+  response: z.object({ enquiries: z.array(enquiryView) }),
+});
+
+/** Moves an enquiry on: contacted, or closed. The version read is required: two people never overwrite each other. */
+export const updateEnterpriseEnquiry = staffRoute({
+  name: 'updateEnterpriseEnquiry', method: 'PATCH', path: '/enterprise-enquiries/:reference', access: 'contracts.quote',
+  params: z.strictObject({ reference: z.string().regex(ENQUIRY_REFERENCE) }),
+  body: z.strictObject({ status: z.enum(['contacted', 'closed']), version: z.number().int().min(1) }),
+  response: enquiryView,
+});
+
 export const STAFF_ROUTES: readonly StaffRoute[] = [
   listSupportQueue, readSupportTicketForStaff, replyToSupportTicketAsStaff, updateSupportTicketAsStaff,
+  listEnterpriseEnquiries, updateEnterpriseEnquiry,
   startStaffSignIn, completeStaffSignIn, readStaffSelf, endStaffSession, findOrganisation,
   requestAccess, listOpenAccess, getAccess, approveAccess, startAccess, endAccess, cancelAccess,
   sessionAuditEvents, sessionManifest, sessionEngagementCost, sessionBillingStatus, sessionTenantTables, sessionTenantRows,
   runOrganisationRetention, runOrganisationBigQueryMeasurement,
   listOrganisationPrivateLinks, addOrganisationPrivateLink, removeOrganisationPrivateLink,
-  quoteOrganisationContract, createOrganisationContract, listOrganisationContracts, amendOrganisationContractDraft,
+  quoteOrganisationContract, createOrganisationContract, listOrganisationContracts, amendOrganisationContractDraft, startOrganisationPilot,
   approveOrganisationContractMargin, activateOrganisationContract, amendOrganisationContract, renewOrganisationContract,
   enterSovereignTerms, listSovereignTerms, decideSovereignTerms,
   setOrganisationContractRenewalState, readOrganisationContractUsage, raiseOrganisationContractInvoice, recordOrganisationManualInvoice,

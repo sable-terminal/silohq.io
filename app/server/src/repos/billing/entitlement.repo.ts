@@ -50,12 +50,12 @@ export const entitlementRepo = {
     const { rows } = await db.query(
       `insert into billing.entitlements (id, organisation_id, seats, tokens_per_seat_period, simulations_per_seat_period,
                                          daily_token_limit, storage_included_bytes, capabilities, source, subscription_id,
-                                         contract_id, connections_limit, live_objects_limit, sovereign_terms_id, effective_from)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now())
+                                         contract_id, connections_limit, live_objects_limit, sovereign_terms_id, pilot_id, effective_from)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
        returning ${entitlementTable.select}`,
       [row.id, row.organisationId, row.seats, row.tokensPerSeatPeriod, row.simulationsPerSeatPeriod, row.dailyTokenLimit,
         row.storageIncludedBytes, row.capabilities, row.source, row.subscriptionId ?? null, row.contractId ?? null, row.connectionsLimit ?? null,
-        row.liveObjectsLimit ?? null, row.sovereignTermsId ?? null]);
+        row.liveObjectsLimit ?? null, row.sovereignTermsId ?? null, row.pilotId ?? null]);
     return rows[0] as Entitlement;
   },
 

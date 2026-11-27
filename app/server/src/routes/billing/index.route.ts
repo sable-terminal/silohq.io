@@ -8,6 +8,8 @@ import { purchase } from '../../contracts/billing/purchase.contract.ts';
 import * as c from '../../contracts/billing/contract.contract.ts';
 import { setBillingStatus } from '../../contracts/billing/staff.contract.ts';
 import { openBillingPortal, readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
+import { startPilot } from '../../contracts/billing/pilot.contract.ts';
+import { createPilots } from '../../services/billing/pilots.service.ts';
 import { listSiloCharges } from '../../contracts/billing/siloCharges.contract.ts';
 import { buySeats, syncSeatCount } from '../../contracts/billing/seats.contract.ts';
 import { autoTopUp } from '../../contracts/billing/autoTopup.contract.ts';
@@ -57,12 +59,19 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
       const siloCharges = createSiloCharges(billingDeps);
       const seats = createSeatSync(billingDeps);
       const topUps = { ...billingDeps, autoTopupsPerDay: config.contracts.autoTopupsPerDay };
+      const pilots = createPilots(billingDeps, options.now);
       options.onSweeps?.(sweeps);
       return {
         workers: options.sweep === false ? [] : [sweepsWorker(sweeps, config.contracts.sweepSeconds * 1000, deps.logger)],
         routes: [
           route(receivePaymentEvent, controller.receivePaymentEvent),
           route(startCheckout, controller.startCheckout),
+          // The fixed paid pilot (decision 2026-11-27).
+          route(startPilot, {
+            handle: ({ body }, ctx) => pilots.start(ctx, body),
+            resultRef: () => 'pilot',
+            replay: (_ref, ctx) => pilots.replayStart(ctx),
+          }),
           route(openBillingPortal, controller.openBillingPortal),
           route(readBilling, controller.readBilling),
           // Siloes at provider cost plus 10%, per line (74.1).

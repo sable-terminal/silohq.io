@@ -1,6 +1,7 @@
 // The commercial rules billing applies (spec 71.2, 72.1, 75.1), with no database, so they
 // can be tested on their own.
 
+import { PILOT_TERMS } from '../../contracts/billing/pilot.contract.ts';
 import type { PaymentsConfig, SelfServePlan, Term } from '../../config/payments.config.ts';
 import type { ProviderSubscriptionStatus } from '../../infra/payments/payments.infra.ts';
 import type { NewEntitlement } from '../../models/billing/entitlement.model.ts';
@@ -22,6 +23,25 @@ export const PLAN_ENTITLEMENTS: Record<SelfServePlan, Pick<NewEntitlement,
   'tokensPerSeatPeriod' | 'simulationsPerSeatPeriod' | 'dailyTokenLimit' | 'storageIncludedBytes' | 'capabilities' | 'connectionsLimit'>> = {
   standard: { tokensPerSeatPeriod: 300, dailyTokenLimit: 20, simulationsPerSeatPeriod: 0, storageIncludedBytes: '0', capabilities: [], connectionsLimit: 5 },
   business: { tokensPerSeatPeriod: 1000, dailyTokenLimit: 40, simulationsPerSeatPeriod: 5, storageIncludedBytes: '0', capabilities: ['sso'], connectionsLimit: 15 },
+};
+
+/**
+ * The fixed paid pilot (decision 2026-11-27): eight weeks, five seats, a fixed fee plus VAT by
+ * card or invoice; then thirty days to convert, read-only. Converting in time credits the whole
+ * fee against the first year of the plan converted to. One per organisation.
+ */
+export const PILOT = PILOT_TERMS;
+
+/**
+ * What a pilot organisation may do while it runs: Enterprise's capabilities (bar dedicated and
+ * sovereign hosting, which stay on contract) and unlimited connections, with Business's
+ * allowances per person.
+ */
+export const PILOT_ENTITLEMENT: Pick<NewEntitlement,
+  'tokensPerSeatPeriod' | 'simulationsPerSeatPeriod' | 'dailyTokenLimit' | 'storageIncludedBytes' | 'capabilities' | 'connectionsLimit'> = {
+  tokensPerSeatPeriod: PLAN_ENTITLEMENTS.business.tokensPerSeatPeriod, dailyTokenLimit: PLAN_ENTITLEMENTS.business.dailyTokenLimit,
+  simulationsPerSeatPeriod: PLAN_ENTITLEMENTS.business.simulationsPerSeatPeriod, storageIncludedBytes: '0',
+  capabilities: ['sso', 'scim', 'custom_roles', 'ai_connector_builder', 'nocode_connector_builder'], connectionsLimit: null,
 };
 
 /** Capabilities every Enterprise contract's entitlements carry, whatever else it names (D76). */

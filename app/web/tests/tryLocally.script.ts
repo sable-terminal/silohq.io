@@ -6,13 +6,14 @@
 //
 // Not here: a language model (Ask and typed questions are refused, as in a cell with none
 // configured), live change streams, and the services of audit, billing, discovery, the FDE,
-// exports, migrations, warehouses, support tickets and staff access: their pages say they could
-// not load. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
+// exports, migrations and warehouses: their pages say they could not load. Without billing, a
+// sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
 // (`npm run db:up` and `npm run infra:up` in app/server).
 
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { saveObjectSet } from '../../server/src/contracts/ontology/objectSet.contract.ts';
+import { createAdminPortalService } from '../../server/src/routes/admin-portal/index.route.ts';
 import { service as approvalsService } from '../../server/src/routes/approvals/index.route.ts';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
 import { service as canvasLayoutService } from '../../server/src/routes/canvas-layout/index.route.ts';
@@ -66,6 +67,15 @@ const r = await startRecognitionCell([
   { definition: createWorkspaceService(), name: 'workspace' },
   { definition: canvasLayoutService, name: 'canvas-layout', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   { definition: createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), name: 'ask' },
+  // Support tickets, staff access and Enterprise enquiries; no member of staff signs in here.
+  {
+    definition: createAdminPortalService({ sweep: false }), name: 'admin-portal', env: {
+      IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ADMIN_PORTAL_PUBLIC_ORIGIN: 'https://staff.silo.test', ADMIN_PORTAL_PUBLIC_HOST: '127.0.0.1',
+      ADMIN_PORTAL_PUBLIC_PORT: '0', ADMIN_PORTAL_IDP_ISSUER: 'https://idp.silo.test', ADMIN_PORTAL_IDP_CLIENT_ID: 'silo-staff-portal',
+      ADMIN_PORTAL_IDP_CLIENT_SECRET: randomBytes(24).toString('base64url'), ADMIN_PORTAL_IDP_REDIRECT_URI: 'https://staff.silo.test/sso/callback',
+      ADMIN_PORTAL_GROUP_CAPABILITIES: '{}',
+    },
+  },
   {
     definition: createGatewayService(), name: 'gateway', env: {
       NATS_LIVE_URL: LOCAL.natsUrl, IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'),

@@ -64,3 +64,28 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ---------- an Enterprise enquiry ---------- */
+
+.needs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.legend {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: var(--weight-medium);
+}
+
+@media (max-width: 480px) {
+  .needs {
+    grid-template-columns: 1fr;
+  }
+}

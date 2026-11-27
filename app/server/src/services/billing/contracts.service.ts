@@ -31,6 +31,7 @@ import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { modelCallRepo } from '../../repos/platform/index.repo.ts';
 import { AppError, fromDatabaseError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { convertToContract } from './pilots.service.ts';
 import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
 import { quoteMargin, termMonths, type CompileSample, type CostLevers, type QuotedTerms } from './margin.service.ts';
 
@@ -282,6 +283,8 @@ export function createContracts(deps: BillingDeps & { contracts: ContractsConfig
         await entitle(db, active, ctx.correlationId);
         await seatsTo(db, active, operatorId, ctx.correlationId);
         await organisationRepo.setPlan(db, active.organisationId, 'enterprise');
+        // A pilot the organisation ran converts to the contract, its fee credited (decision 2026-11-27).
+        await convertToContract(db, active, new Date(), ctx.correlationId);
         await recordEvent(db, {
           organisationId: c.organisationId, correlationId: ctx.correlationId, event: 'contract_created', actor: SYSTEM,
           resource: { type: 'contract', id }, detail: {

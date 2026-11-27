@@ -93,7 +93,7 @@ function stubRoutes() {
     answer(listNotifications, () => ({ notifications: [], nextCursor: null })),
     answer(markNotificationRead, (_input, request) => ({ notification: notification(request.membershipId!) })),
     answer(acknowledgeNotification, (_input, request) => ({ notification: { ...notification(request.membershipId!), acknowledgedAt: new Date().toISOString() } })),
-    answer(readBilling, () => ({ billingStatus: 'active', subscription: null, entitlement: null, invoices: [] })),
+    answer(readBilling, () => ({ billingStatus: 'active', pilot: null, subscription: null, entitlement: null, invoices: [] })),
     answer(startCheckout, () => ({ checkoutId: 'cs_test_1', checkoutUrl: 'https://pay.example/checkout/1' })),
     answer(openBillingPortal, () => ({ portalUrl: 'https://pay.example/portal/1' })),
     answer(purchase, (input) => ({ purchaseId: uuidv7(), kind: input.body.kind, quantity: input.body.quantity, amount: '20.00', currency: 'GBP' })),
@@ -317,7 +317,7 @@ describe('own records', () => {
 describe('billing and tokens', () => {
   test('the billing page needs billing.view; checkout and the portal need billing.manage', async () => {
     assert.equal((await call(member, 'GET', '/billing')).status, 403);
-    assert.deepEqual((await call(root, 'GET', '/billing')).body, { billingStatus: 'active', subscription: null, entitlement: null, invoices: [] });
+    assert.deepEqual((await call(root, 'GET', '/billing')).body, { billingStatus: 'active', pilot: null, subscription: null, entitlement: null, invoices: [] });
     assert.equal((await call(member, 'POST', '/billing/portal')).status, 403);
     const opened = await call(root, 'POST', '/billing/portal');
     assert.equal(opened.status, 201, opened.text);

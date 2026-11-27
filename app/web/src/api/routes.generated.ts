@@ -752,6 +752,7 @@ export const ROUTES = {
   startFdeSession: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/sessions', keyed: false, session: 'complete', access: 'service', writes: true },
   startOAuthFlow: { method: 'POST', path: '/api/v1/connect/oauth/flows', keyed: false, session: 'complete', access: 'service', writes: true },
   startOntologyDerivation: { method: 'POST', path: '/api/v1/ontology/derivations', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
+  startPilot: { method: 'POST', path: '/api/v1/billing/pilot', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   startResolutionRun: { method: 'POST', path: '/api/v1/resolution/runs', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   startScan: { method: 'POST', path: '/api/v1/discovery/authorisations/:authorisationId/runs', keyed: true, session: 'complete', access: { permission: 'discovery.authorise' }, writes: true },
   startSecurityKeyAssertion: { method: 'POST', path: '/api/v1/session/mfa/webauthn', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
@@ -762,6 +763,7 @@ export const ROUTES = {
   startTotpEnrolment: { method: 'POST', path: '/api/v1/mfa/totp', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   stopEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/stop', keyed: false, session: 'complete', access: { permission: 'fde.stop' }, writes: true },
   submitAppForReview: { method: 'POST', path: '/api/v1/studio/apps/:appId/versions/:version/submit', keyed: false, session: 'complete', access: 'own', writes: true },
+  submitEnterpriseEnquiry: { method: 'POST', path: '/api/v1/enterprise-enquiries', keyed: false, session: 'none', access: 'open', writes: false },
   submitOntologyProposal: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   supersedeApprovalPolicy: { method: 'POST', path: '/api/v1/actions/approval-policies/:policyId/supersede', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   supersedeTerminologySkin: { method: 'POST', path: '/api/v1/workspace/terminology-skins/:skinId/supersede', keyed: false, session: 'complete', access: { permission: 'org.terminology.manage' }, writes: true },
@@ -1508,6 +1510,7 @@ export interface Routes {
   startFdeSession: typeof m12.startFdeSession;
   startOAuthFlow: typeof m10.startOAuthFlowRoute;
   startOntologyDerivation: typeof m19.startOntologyDerivation;
+  startPilot: typeof m6.startPilot;
   startResolutionRun: typeof m23.startResolutionRun;
   startScan: typeof m11.startScan;
   startSecurityKeyAssertion: typeof m31.startSecurityKeyAssertion;
@@ -1518,6 +1521,7 @@ export interface Routes {
   startTotpEnrolment: typeof m27.startTotpEnrolment;
   stopEngagement: typeof m12.stopEngagement;
   submitAppForReview: typeof m33.submitAppForReview;
+  submitEnterpriseEnquiry: typeof m28.submitEnterpriseEnquiry;
   submitOntologyProposal: typeof m19.submitOntologyProposal;
   supersedeApprovalPolicy: typeof m2.supersedeApprovalPolicy;
   supersedeTerminologySkin: typeof m37.supersedeTerminologySkin;

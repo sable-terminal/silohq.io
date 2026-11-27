@@ -26,6 +26,9 @@ export const BILLING_EVENTS = [
   'billing_status_changed',
   // Purchased seats (72.2, 72.7): created and released as the subscription's count moves
   'seat_allocated', 'seat_released',
+  // A fixed paid pilot (decision 2026-11-27): started, ended into its read-only window, converted
+  // to a plan (its fee credited), lapsed unconverted, and its credit's unused part expiring.
+  'pilot_started', 'pilot_ended', 'pilot_converted', 'pilot_lapsed', 'pilot_credit_applied', 'pilot_credit_expired',
 ] as const;
 
 export type BillingEventName = (typeof BILLING_EVENTS)[number];

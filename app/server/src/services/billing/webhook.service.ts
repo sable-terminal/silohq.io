@@ -12,13 +12,14 @@
 import type { Organisation } from '../../models/iam/organisation.model.ts';
 import type { PaymentInvoice, PaymentSubscription } from '../../infra/payments/payments.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
-import { contractRepo, entitlementRepo, invoiceRepo, seatRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
+import { contractRepo, entitlementRepo, invoiceRepo, pilotRepo, seatRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
 import type { Invoice } from '../../models/billing/invoice.model.ts';
 import type { Subscription } from '../../models/billing/subscription.model.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { fromDatabaseError } from '../../utils/errors.util.ts';
 import { isUuid, uuidv7 } from '../../utils/id.util.ts';
 import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
+import { beginPilot, convertToSubscription } from './pilots.service.ts';
 import {
   billingStatusOf, discountTier, majorAmount, periodCovered, PLAN_ENTITLEMENTS, planOfPrice, type BillingStatus,
 } from './plans.service.ts';
@@ -80,6 +81,7 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
 
     let mirror = await subscriptionRepo.lockByStripeSubscriptionId(db, provider.id);
     let entitlementChanged = false;
+    let converting = false;
     if (mirror === undefined) {
       // Never mirrored and already ended: nothing to keep.
       if (status === 'cancelled') return 'ignored';
@@ -98,7 +100,9 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
         organisationId, correlationId, event: 'subscription_created', actor: SYSTEM, resource: { type: 'subscription', id: mirror.id },
         detail: { plan: fields.plan, seats: fields.seatCount, term: fields.term, provider_event_id: providerEventId },
       });
+      await organisationRepo.setPlan(db, organisationId, fields.plan);
       entitlementChanged = true;
+      converting = true;
     } else {
       const before = mirror;
       const changed = (Object.keys(fields) as (keyof typeof fields)[]).some((key) => {
@@ -108,6 +112,7 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
       });
       if (changed) mirror = (await subscriptionRepo.update(db, before.id, fields)) ?? before;
       if (before.plan !== fields.plan) {
+        await organisationRepo.setPlan(db, organisationId, fields.plan);
         await recordEvent(db, {
           organisationId, correlationId, event: 'plan_changed', actor: SYSTEM, resource: { type: 'subscription', id: before.id },
           detail: { from: before.plan, to: fields.plan, seats: fields.seatCount, provider_event_id: providerEventId },
@@ -120,6 +125,8 @@ export async function applySubscription(deps: BillingDeps, provider: PaymentSubs
       await writeEntitlement(db, organisationId, mirror);
       await syncSeats(db, organisationId, mirror, correlationId, log);
     }
+    // A pilot the organisation ran converts to the plan it now pays for (decision 2026-11-27).
+    if (converting && status !== 'cancelled') await convertToSubscription(db, organisationId, mirror, new Date(), correlationId);
     await writeBillingStatus(db, organisationId, current, status, correlationId, { source: 'payment_webhook', provider_event_id: providerEventId });
     return 'applied';
   });
@@ -210,11 +217,19 @@ async function applyInvoice(deps: BillingDeps, invoice: PaymentInvoice, correlat
   if (invoice.amountDue <= 0) return 'ignored';
   const status = INVOICE_STATUS[invoice.status];
   const contractId = metadata['contract_id'] !== undefined && isUuid(metadata['contract_id']) ? metadata['contract_id'] : null;
+  const pilotId = metadata['pilot_id'] !== undefined && isUuid(metadata['pilot_id']) ? metadata['pilot_id'] : null;
 
   return inTransaction(deps.databases.pool('control'), { organisationId }, async (db) => {
     const billingStatus = await organisationRepo.lockBillingStatus(db, organisationId);
     if (billingStatus === undefined) return 'ignored';
-    await upsertProviderInvoice(db, organisationId, invoice, contractId, billingStatus, correlationId);
+    await upsertProviderInvoice(db, organisationId, invoice, contractId, billingStatus, correlationId, pilotId);
+    // A pilot paid for by card starts when its fee is paid (decision 2026-11-27).
+    if (pilotId !== null && status === 'paid') {
+      const pilot = await pilotRepo.lockById(db, pilotId);
+      if (pilot !== undefined && pilot.organisationId === organisationId && pilot.payment === 'card') {
+        await beginPilot(db, pilot, new Date(), correlationId);
+      }
+    }
     return 'applied';
   });
 }
@@ -226,7 +241,7 @@ async function applyInvoice(deps: BillingDeps, invoice: PaymentInvoice, correlat
  * the organisation's billing status locked.
  */
 export async function upsertProviderInvoice(db: Queryable, organisationId: string, invoice: PaymentInvoice, contractId: string | null,
-  billingStatus: Organisation['billingStatus'], correlationId: string): Promise<Invoice> {
+  billingStatus: Organisation['billingStatus'], correlationId: string, pilotId: string | null = null): Promise<Invoice> {
   const mapped = INVOICE_STATUS[invoice.status];
   const existing = await invoiceRepo.lockByStripeInvoiceId(db, invoice.id);
   const status = existing?.status === 'overdue' && mapped === 'open' ? 'overdue' : mapped;
@@ -240,7 +255,7 @@ export async function upsertProviderInvoice(db: Queryable, organisationId: strin
     paidAt: status === 'paid' ? invoice.paidAt ?? new Date().toISOString() : null,
   };
   const row = existing === undefined
-    ? await invoiceRepo.insert(db, { id: uuidv7(), organisationId, stripeInvoiceId: invoice.id, manual: false, contractId, ...fields })
+    ? await invoiceRepo.insert(db, { id: uuidv7(), organisationId, stripeInvoiceId: invoice.id, manual: false, contractId, pilotId, ...fields })
     : await invoiceRepo.update(db, existing.id, fields) ?? existing;
   const was = existing?.status;
   if ((was === undefined || was === 'draft') && (status === 'open' || status === 'paid')) {

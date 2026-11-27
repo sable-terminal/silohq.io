@@ -4,6 +4,7 @@
 export * from './contract.model.ts';
 export * from './entitlement.model.ts';
 export * from './invoice.model.ts';
+export * from './pilot.model.ts';
 export * from './purchase.model.ts';
 export * from './seat.model.ts';
 export * from './seatAllocation.model.ts';

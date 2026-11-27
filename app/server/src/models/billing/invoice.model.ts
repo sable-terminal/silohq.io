@@ -10,6 +10,7 @@ export interface Invoice {
   stripeInvoiceId: string | null;
   manual: boolean;
   contractId: string | null;
+  pilotId: string | null;
   /** YYYY-MM, or YYYY-MM/YYYY-MM for an annual invoice. */
   periodCovered: string;
   amount: string;
@@ -32,6 +33,7 @@ export interface NewInvoice {
   stripeInvoiceId?: string | null;
   manual?: boolean;
   contractId?: string | null;
+  pilotId?: string | null;
   periodCovered: string;
   amount: string;
   currency?: string;
@@ -48,6 +50,7 @@ export interface NewInvoice {
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type InvoiceChanges = Partial<Pick<Invoice,
   'contractId'
+  | 'pilotId'
   | 'periodCovered'
   | 'amount'
   | 'currency'
@@ -69,6 +72,7 @@ export const invoiceTable: TableSpec<Invoice> = {
     stripeInvoiceId: '"stripe_invoice_id"',
     manual: '"manual"',
     contractId: '"contract_id"',
+    pilotId: '"pilot_id"',
     periodCovered: '"period_covered"',
     amount: '"amount"',
     currency: '"currency"',
@@ -88,6 +92,7 @@ export const invoiceTable: TableSpec<Invoice> = {
     '"stripe_invoice_id" as "stripeInvoiceId"',
     '"manual"',
     '"contract_id" as "contractId"',
+    '"pilot_id" as "pilotId"',
     '"period_covered" as "periodCovered"',
     '"amount"',
     '"currency"',

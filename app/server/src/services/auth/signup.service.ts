@@ -1,5 +1,6 @@
-// Self-serve sign-up (decision 2026-11-14; D78). Standard and Business; Enterprise stays
-// on contract, and the sovereign build has no self-serve sign-up.
+// Self-serve sign-up (decision 2026-11-14; D78). Standard and Business, and the fixed paid
+// pilot (decision 2026-11-27); Enterprise stays on contract, and the sovereign build has no
+// self-serve sign-up.
 //
 // Start: the address and the organisation's name, slug, plan, term and seats. A link with a
 // one-time token goes to the address; the answer is the same whether or not the address has
@@ -10,13 +11,15 @@
 // their membership, and the founding super admin grant (a definer function, as provisioning
 // makes it), the sign-up marked done and organisation_signed_up recorded. Then the slug and
 // the new person are registered with the directory, the founder is signed in, and the
-// subscription's checkout is started as them. Until the provider's verified webhook writes
+// subscription's checkout is started as them, or the pilot (by card, its checkout; by invoice,
+// it starts at once). Until the provider's verified webhook writes
 // the subscription, the organisation has no entitlement: billing's own routes take it on.
 
 import { auditEventMessage } from '../../contracts/audit/auditEvent.contract.ts';
 import { outboxRepo } from '../../repos/platform/index.repo.ts';
 import { domainOf } from './domains.service.ts';
 import { startCheckout } from '../../contracts/billing/subscription.contract.ts';
+import { PILOT_TERMS, startPilot } from '../../contracts/billing/pilot.contract.ts';
 import { SIGNUP_HOURS } from '../../contracts/auth/signup.contract.ts';
 import type { SessionView } from '../../contracts/auth/session.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -42,8 +45,9 @@ function available(deps: AuthDeps): void {
 }
 
 export async function startSignup(deps: AuthDeps, input: {
-  email: string; organisationName: string; organisationSlug: string; plan: 'standard' | 'business'; term: 'monthly' | 'annual'; seats: number;
-  client?: Client;
+  email: string; organisationName: string; organisationSlug: string; plan: 'standard' | 'business' | 'pilot';
+  term?: 'monthly' | 'annual' | undefined; seats?: number | undefined; pilotPayment?: 'card' | 'invoice' | undefined;
+  purchaseOrder?: string | undefined; client?: Client;
 }, correlationId: string): Promise<{ expiresAt: string }> {
   available(deps);
   const { security } = deps.config;
@@ -65,9 +69,11 @@ export async function startSignup(deps: AuthDeps, input: {
   const expiresAt = new Date(Date.now() + SIGNUP_HOURS * 3_600_000).toISOString();
   await inTransaction(control, {}, async (db) => {
     await signupRepo.purgeExpired(db);
+    const pilot = input.plan === 'pilot';
     await signupRepo.insert(db, {
       id: uuidv7(), email, organisationName: input.organisationName, organisationSlug: input.organisationSlug, plan: input.plan,
-      term: input.term, seats: input.seats, tokenHash: hash, expiresAt,
+      term: pilot ? null : input.term!, seats: pilot ? PILOT_TERMS.seats : input.seats!, pilotPayment: pilot ? input.pilotPayment! : null,
+      purchaseOrder: pilot ? input.purchaseOrder ?? null : null, tokenHash: hash, expiresAt,
     });
   });
   await deps.signupDelivery.deliver({ email, organisationName: input.organisationName, token, expiresAt, correlationId });
@@ -120,7 +126,10 @@ export async function completeSignup(deps: AuthDeps, input: {
       if (!await signupRepo.complete(db, signup.id, organisationId)) throw invalid;
       await recordAuthEvent(db, {
         organisationId, correlationId, event: 'organisation_signed_up', userId, membershipId,
-        detail: { plan: signup.plan, term: signup.term, seats: signup.seats, new_account: newUser !== undefined },
+        detail: {
+          plan: signup.plan, term: signup.term ?? 'fixed', seats: signup.seats, new_account: newUser !== undefined,
+          ...(signup.pilotPayment === null ? {} : { payment: signup.pilotPayment }),
+        },
       });
       // tenant_placed (6.7): the organisation's data lives in this cell from now on; read beside a later migration's events.
       await outboxRepo.insert(db, {
@@ -148,11 +157,20 @@ export async function completeSignup(deps: AuthDeps, input: {
   const session = await login(deps, { organisationSlug: signup.organisationSlug, email: signup.email, password: input.password, client: input.client },
     correlationId);
   let checkoutUrl: string | null = null;
+  // As the founder, in the session just opened: the policy service decides billing.manage for a person by their session.
+  const as = { request: { organisationId, membershipId, userId, sessionId: session.sessionId }, correlationId, idempotencyKey: `signup-${signup.id}` };
   try {
-    const checkout = await deps.services.call(startCheckout, { body: { plan: signup.plan, term: signup.term, seats: signup.seats } }, {
-      request: { organisationId, membershipId, userId }, correlationId, idempotencyKey: `signup-${signup.id}`,
-    });
-    checkoutUrl = checkout.checkoutUrl;
+    if (signup.plan === 'pilot') {
+      const started = await deps.services.call(startPilot, {
+        body: {
+          payment: signup.pilotPayment!, billingEmail: signup.email, ...(signup.purchaseOrder === null ? {} : { purchaseOrder: signup.purchaseOrder }),
+        },
+      }, as);
+      checkoutUrl = started.checkoutUrl;
+    } else {
+      const checkout = await deps.services.call(startCheckout, { body: { plan: signup.plan, term: signup.term!, seats: signup.seats } }, as);
+      checkoutUrl = checkout.checkoutUrl;
+    }
   } catch (error) {
     deps.logger.failure('the checkout could not be started at sign-up; billing starts it again', error, { event: 'signup.checkout_deferred', organisationId });
   }

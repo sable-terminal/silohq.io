@@ -12,8 +12,10 @@ export interface Signup {
   email: string;
   organisationName: string;
   organisationSlug: string;
-  plan: 'standard' | 'business';
-  term: 'monthly' | 'annual';
+  plan: 'standard' | 'business' | 'pilot';
+  term: 'monthly' | 'annual' | null;
+  pilotPayment: 'card' | 'invoice' | null;
+  purchaseOrder: string | null;
   seats: number;
   tokenHash: Buffer;
   expiresAt: string;
@@ -28,8 +30,10 @@ export interface NewSignup {
   email: string;
   organisationName: string;
   organisationSlug: string;
-  plan: 'standard' | 'business';
-  term: 'monthly' | 'annual';
+  plan: 'standard' | 'business' | 'pilot';
+  term?: 'monthly' | 'annual' | null;
+  pilotPayment?: 'card' | 'invoice' | null;
+  purchaseOrder?: string | null;
   seats: number;
   tokenHash: Buffer;
   expiresAt: string;
@@ -45,6 +49,8 @@ export type SignupChanges = Partial<Pick<Signup,
   | 'organisationSlug'
   | 'plan'
   | 'term'
+  | 'pilotPayment'
+  | 'purchaseOrder'
   | 'seats'
   | 'tokenHash'
   | 'expiresAt'
@@ -63,6 +69,8 @@ export const signupTable: TableSpec<Signup> = {
     organisationSlug: '"organisation_slug"',
     plan: '"plan"',
     term: '"term"',
+    pilotPayment: '"pilot_payment"',
+    purchaseOrder: '"purchase_order"',
     seats: '"seats"',
     tokenHash: '"token_hash"',
     expiresAt: '"expires_at"',
@@ -78,6 +86,8 @@ export const signupTable: TableSpec<Signup> = {
     '"organisation_slug" as "organisationSlug"',
     '"plan"',
     '"term"',
+    '"pilot_payment" as "pilotPayment"',
+    '"purchase_order" as "purchaseOrder"',
     '"seats"',
     '"token_hash" as "tokenHash"',
     '"expires_at" as "expiresAt"',

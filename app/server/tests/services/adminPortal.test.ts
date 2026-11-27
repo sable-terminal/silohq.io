@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import * as oa from '../../src/contracts/admin-portal/operatorAccess.contract.ts';
 import * as st from '../../src/contracts/admin-portal/supportTicket.contract.ts';
+import { ENQUIRY_REFERENCE, submitEnterpriseEnquiry } from '../../src/contracts/admin-portal/enterpriseEnquiry.contract.ts';
 import { setBillingStatus } from '../../src/contracts/billing/staff.contract.ts';
 import { listNotifications } from '../../src/contracts/notify/notification.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
@@ -37,6 +38,7 @@ const GROUPS = {
   'silo-approvers': ['access.approve'],
   'silo-staff-admin': ['staff.manage', 'staff.review'],
   'silo-helpdesk': ['support.tickets'],
+  'silo-sales': ['contracts.quote'],
 };
 
 let cell: ConnectCell;
@@ -444,5 +446,39 @@ describe('support tickets (U4, D254)', () => {
     assert.equal(events[1]!.actor.kind, 'service', 'staff act as admin-portal in the customer\'s log');
     assert.equal(events[1]!.detail['operator_id'], ops['carol'], 'naming the member of staff');
     assert.ok(!JSON.stringify(events).includes('read class'), 'no words in the audit log');
+  });
+});
+
+describe('Enterprise enquiries (decision 2026-11-27)', () => {
+  test('anyone may send one, within limits and without record values; sales work through them, each change a version', async () => {
+    // Fixed-hour limits live in redis-data: a run of its own each time.
+    const run = uuidv7().slice(-8);
+    const email = `dana-${run}@mod.example`;
+    const body = {
+      name: 'Dana Ops', email, organisationName: 'Defence BattleLab', jobTitle: 'Head of Data', seats: 40,
+      needs: ['pilot', 'sovereign', 'sso'] as ('pilot' | 'sovereign' | 'sso')[], message: 'We would like to trial Silo on our own estate.',
+    };
+    const sent = await gateway().call(submitEnterpriseEnquiry, { body: { ...body, client: { address: `198.51.100.${Number.parseInt(run.slice(-2), 16)}` } } });
+    assert.match(sent.reference, ENQUIRY_REFERENCE);
+    await assert.rejects(gateway().call(submitEnterpriseEnquiry, { body: { ...body, email: `values-${run}@mod.example`, message: 'Card 4111 1111 1111 1111 was charged' } }),
+      (e: { code?: string; message?: string }) => e.code === 'enquiry.values_refused' && !(e.message ?? '').includes('4111'));
+    await gateway().call(submitEnterpriseEnquiry, { body: { ...body, needs: [] } });
+    await gateway().call(submitEnterpriseEnquiry, { body: { ...body, needs: [] } });
+    await assert.rejects(gateway().call(submitEnterpriseEnquiry, { body }), { code: 'enquiry.rate_limited.enquiry_email' });
+
+    expectRefused(await staff(await signedIn('carol', ['silo-helpdesk']), 'GET', '/enterprise-enquiries'), 403, 'staff.not_permitted');
+    const sales = await signedIn('alice', ['silo-sales']);
+    const queue = await staff(sales, 'GET', '/enterprise-enquiries?status=new');
+    assert.equal(queue.status, 200, queue.text);
+    const found = (queue.body.enquiries as { reference: string; organisationName: string; needs: string[]; seats: number; status: string; version: number }[])
+      .find((e) => e.reference === sent.reference)!;
+    assert.deepEqual([found.organisationName, found.needs, found.seats, found.status], ['Defence BattleLab', ['pilot', 'sovereign', 'sso'], 40, 'new']);
+    const contacted = await staff(sales, 'PATCH', `/enterprise-enquiries/${sent.reference}`, { status: 'contacted', version: found.version });
+    assert.equal(contacted.status, 200, contacted.text);
+    assert.deepEqual([contacted.body.status, contacted.body.handledByName], ['contacted', 'Alice']);
+    expectRefused(await staff(sales, 'PATCH', `/enterprise-enquiries/${sent.reference}`, { status: 'closed', version: found.version }), 409, 'enquiry.stale');
+    const closed = await staff(sales, 'PATCH', `/enterprise-enquiries/${sent.reference}`, { status: 'closed', version: contacted.body.version });
+    assert.ok(closed.body.closedAt);
+    expectRefused(await staff(sales, 'PATCH', `/enterprise-enquiries/${sent.reference}`, { status: 'contacted', version: closed.body.version }), 409, 'enquiry.closed');
   });
 });

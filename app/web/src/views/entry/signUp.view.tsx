@@ -3,7 +3,8 @@
 // Creating an organisation (self-serve sign-up, decision 2026-11-14), a step at a time: the
 // founder's work email, then the organisation's name and the short name its people sign in with,
 // then the plan, then everything once more to check before Silo sends a link to confirm the
-// address. Each step is a form of its own, so Enter moves on; Back keeps what was entered; the
+// address. The plan is a subscription, the fixed paid pilot (decision 2026-11-27: by card or by
+// invoice), or Enterprise, which is sales-led: choosing it sends an enquiry to Silo instead. Each step is a form of its own, so Enter moves on; Back keeps what was entered; the
 // review changes any step in one click. Nothing is created until the link is opened, and no
 // password is asked for until then. Completing it (the link's page, the last step) sets the
 // founder's name and password and signs them in, then goes to the checkout when the plan is paid
@@ -15,12 +16,12 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Input } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
-import { RadioGroup, TextField } from '../../components/field.component.tsx';
+import { Checkbox, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { slugOf } from '../../utils/slug.util.ts';
 import { EntryFrame, rememberOrganisation, takeToken, type Progress } from './frame.view.tsx';
-import { PLANS, planLine, type SelfServePlan } from './plans.view.ts';
+import { PILOT_OFFER, pilotLine, PLANS, planLine, pounds, type SelfServePlan } from './plans.view.ts';
 import { useAttempt } from './signIn.view.tsx';
 import styles from './frame.view.module.css';
 import own from './signUp.view.module.css';
@@ -36,7 +37,8 @@ const at = (current: number): Progress => ({ steps: SIGN_UP_STEPS, current });
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SHORT_NAME = /^[a-z0-9][a-z0-9-]{1,62}$/;
-const TERMS: Record<Start['term'], string> = { monthly: 'Monthly', annual: 'Annually' };
+type Term = NonNullable<Start['term']>;
+const TERMS: Record<Term, string> = { monthly: 'Monthly', annual: 'Annually' };
 
 /** Back and the step's own action, side by side. */
 function Actions({ onBack, children }: { onBack?: (() => void) | undefined; children: ReactNode }) {
@@ -48,6 +50,28 @@ function Actions({ onBack, children }: { onBack?: (() => void) | undefined; chil
   );
 }
 
+/** What a person may choose on the plan step: a subscription, the pilot, or to talk to Silo about Enterprise. */
+type Choice = SelfServePlan | 'pilot' | 'enterprise';
+type Need = NonNullable<NonNullable<Input<'submitEnterpriseEnquiry'>['body']>['needs']>[number];
+
+const NEEDS: readonly { value: Need; label: string }[] = [
+  { value: 'pilot', label: 'A paid pilot first' },
+  { value: 'sovereign', label: 'UK sovereign hosting' },
+  { value: 'dedicated', label: 'A dedicated cell' },
+  { value: 'sso', label: 'Single sign-on' },
+  { value: 'scim', label: 'Provisioning by SCIM' },
+  { value: 'custom_roles', label: 'Custom roles' },
+  { value: 'connector_builders', label: 'Building our own connectors' },
+  { value: 'invoicing', label: 'Paying by invoice' },
+];
+
+/** The plan step's choice, where a link names one: ?plan=pilot from sales, or ?plan=enterprise. */
+function linkedChoice(): Choice {
+  if (typeof window === 'undefined') return 'standard';
+  const asked = new URLSearchParams(window.location.search).get('plan');
+  return asked === 'business' || asked === 'pilot' || asked === 'enterprise' ? asked : 'standard';
+}
+
 export function SignUp() {
   const { api } = useData();
   const [step, setStep] = useState(0);
@@ -55,19 +79,25 @@ export function SignUp() {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
-  const [plan, setPlan] = useState<SelfServePlan>('standard');
-  const [term, setTerm] = useState<Start['term']>('monthly');
+  const [plan, setPlan] = useState<Choice>('standard');
+  const [term, setTerm] = useState<Term>('monthly');
   const [seats, setSeats] = useState('5');
+  const [payment, setPayment] = useState<'card' | 'invoice'>('card');
+  const [purchaseOrder, setPurchaseOrder] = useState('');
+  const [contact, setContact] = useState({ name: '', jobTitle: '', seats: '', message: '' });
+  const [needs, setNeeds] = useState<Need[]>([]);
   const [sent, setSent] = useState<{ email: string; expiresAt: string } | undefined>(undefined);
+  const [enquired, setEnquired] = useState<{ email: string; reference: string } | undefined>(undefined);
   const { busy, problem, attempt, clear } = useAttempt();
+  useEffect(() => setPlan(linkedChoice()), []);
 
   const shortName = slugEdited ? slug : slugOf(name);
   const seatCount = Number.parseInt(seats, 10);
-  const valid = [
-    EMAIL.test(email.trim()),
-    name.trim() !== '' && SHORT_NAME.test(shortName),
-    Number.isInteger(seatCount) && seatCount >= 1 && seatCount <= 499,
-  ];
+  const enquirySeats = contact.seats.trim() === '' ? undefined : Number.parseInt(contact.seats, 10);
+  const planValid = plan === 'pilot' ? true
+    : plan === 'enterprise' ? contact.name.trim() !== '' && (enquirySeats === undefined || (Number.isInteger(enquirySeats) && enquirySeats >= 1))
+    : Number.isInteger(seatCount) && seatCount >= 1 && seatCount <= 499;
+  const valid = [EMAIL.test(email.trim()), name.trim() !== '' && SHORT_NAME.test(shortName), planValid];
 
   const go = (to: number) => {
     clear();
@@ -77,16 +107,50 @@ export function SignUp() {
     event.preventDefault();
     if (valid[step] === true) go(step + 1);
   };
-  const send = (event: FormEvent) => {
+  const enquire = (event: FormEvent) => {
     event.preventDefault();
     if (!valid.every(Boolean)) return;
     attempt(async () => {
+      const done = await api.call('submitEnterpriseEnquiry', {
+        body: {
+          name: contact.name.trim(), email: email.trim(), organisationName: name.trim(), needs,
+          ...(contact.jobTitle.trim() === '' ? {} : { jobTitle: contact.jobTitle.trim() }),
+          ...(enquirySeats === undefined ? {} : { seats: enquirySeats }),
+          ...(contact.message.trim() === '' ? {} : { message: contact.message.trim() }),
+        },
+      });
+      setEnquired({ email: email.trim(), reference: done.reference });
+    });
+  };
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    if (!valid.every(Boolean) || plan === 'enterprise') return;
+    attempt(async () => {
+      const common = { email: email.trim(), organisationName: name.trim(), organisationSlug: shortName };
       const started = await api.call('startSignup', {
-        body: { email: email.trim(), organisationName: name.trim(), organisationSlug: shortName, plan, term, seats: seatCount },
+        body: plan === 'pilot'
+          ? { ...common, plan, pilotPayment: payment, ...(payment === 'invoice' && purchaseOrder.trim() !== '' ? { purchaseOrder: purchaseOrder.trim() } : {}) }
+          : { ...common, plan, term, seats: seatCount },
       });
       setSent({ email: email.trim(), expiresAt: started.expiresAt });
     });
   };
+
+  if (enquired !== undefined) {
+    return (
+      <EntryFrame title="Thank you">
+        <p className={styles.intro}>
+          Silo will be in touch at <strong>{enquired.email}</strong> to talk about Enterprise. Your reference is <span className={own.mono}>{enquired.reference}</span>.
+        </p>
+        <p className={styles.intro}>Want to start sooner? A paid pilot gives five people {PILOT_OFFER.weeks} weeks with Enterprise features.</p>
+        <Button variant="link" className={styles.quiet} onClick={() => {
+          setEnquired(undefined);
+          setPlan('pilot');
+          go(2);
+        }}>Choose a pilot instead</Button>
+      </EntryFrame>
+    );
+  }
 
   if (sent !== undefined) {
     return (
@@ -95,6 +159,13 @@ export function SignUp() {
           We sent a link to <strong>{sent.email}</strong>. Open it before <Time value={sent.expiresAt} exact /> to confirm the address,
           then choose your name and password to finish.
         </p>
+        {plan === 'pilot' ? (
+          <p className={styles.intro}>
+            {payment === 'invoice'
+              ? 'Your pilot starts then, and its invoice is emailed to you with 30 days to pay.'
+              : 'You then pay for the pilot by card, and it starts once the payment arrives.'}
+          </p>
+        ) : null}
         <p className={styles.intro}>Nothing is created until the link is opened. If it does not arrive, check your spam folder, or start again.</p>
         <Button variant="link" className={styles.quiet} onClick={() => {
           setSent(undefined);
@@ -140,22 +211,70 @@ export function SignUp() {
   }
 
   if (step === 2) {
+    const intro = plan === 'enterprise'
+      ? 'Enterprise is agreed with Silo on an annual contract. Tell us what you need and we will be in touch.'
+      : plan === 'pilot'
+        ? 'Try Silo with Enterprise features before you commit. Pay by card now, or by invoice with a purchase order.'
+        : 'Choose a plan and the seats you need. Prices are shown at checkout, once your account is set up.';
     return (
-      <EntryFrame title={TITLE} progress={at(2)}
-        intro="Choose a plan and the seats you need. Prices are shown at checkout, once your account is set up.">
-        <form className={styles.form} onSubmit={next} noValidate>
-          <RadioGroup<SelfServePlan> name="plan" label="Plan" value={plan} onChange={setPlan}
-            options={(Object.keys(PLANS) as SelfServePlan[]).map((p) => ({ value: p, label: PLANS[p].name, hint: planLine(PLANS[p]) }))} />
-          <div className={styles.row}>
-            <RadioGroup<Start['term']> name="term" label="Billed" value={term} onChange={setTerm} options={[
-              { value: 'monthly', label: TERMS.monthly },
-              { value: 'annual', label: TERMS.annual },
-            ]} />
-            <TextField label="Seats" hint="People who will use Silo, 1 to 499" type="number" min={1} max={499} required value={seats}
-              onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !valid[2] ? 'A whole number from 1 to 499' : undefined} />
-          </div>
+      <EntryFrame title={TITLE} progress={at(2)} intro={intro}>
+        {problem !== undefined ? <Banner tone="danger" title="Not sent" urgent>{problem}</Banner> : null}
+        <form className={styles.form} onSubmit={plan === 'enterprise' ? enquire : next} noValidate>
+          <RadioGroup<Choice> name="plan" label="Plan" value={plan} onChange={(p) => {
+            clear();
+            setPlan(p);
+          }} options={[
+            ...(Object.keys(PLANS) as SelfServePlan[]).map((p) => ({ value: p, label: PLANS[p].name, hint: planLine(PLANS[p]) })),
+            { value: 'pilot' as const, label: 'Pilot', hint: pilotLine() },
+            { value: 'enterprise' as const, label: 'Enterprise', hint: 'Unlimited connections, SSO with SCIM, custom roles, dedicated or UK sovereign hosting · an annual contract' },
+          ]} />
+          {plan === 'standard' || plan === 'business' ? (
+            <div className={styles.row}>
+              <RadioGroup<Term> name="term" label="Billed" value={term} onChange={setTerm} options={[
+                { value: 'monthly', label: TERMS.monthly },
+                { value: 'annual', label: TERMS.annual },
+              ]} />
+              <TextField label="Seats" hint="People who will use Silo, 1 to 499" type="number" min={1} max={499} required value={seats}
+                onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !valid[2] ? 'A whole number from 1 to 499' : undefined} />
+            </div>
+          ) : null}
+          {plan === 'pilot' ? (
+            <>
+              <RadioGroup<'card' | 'invoice'> name="payment" label="Pay" value={payment} onChange={setPayment} options={[
+                { value: 'card', label: 'By card', hint: 'At checkout, once your account is set up; the pilot starts when it is paid' },
+                { value: 'invoice', label: 'By invoice', hint: `Emailed to you with ${PILOT_OFFER.invoiceDays} days to pay; the pilot starts at once` },
+              ]} />
+              {payment === 'invoice' ? (
+                <TextField label="Purchase order (optional)" hint="Shown on the invoice" maxLength={100} value={purchaseOrder}
+                  onChange={(e) => setPurchaseOrder(e.target.value)} />
+              ) : null}
+            </>
+          ) : null}
+          {plan === 'enterprise' ? (
+            <>
+              <div className={styles.row}>
+                <TextField label="Your name" autoComplete="name" required value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
+                <TextField label="Job title (optional)" autoComplete="organization-title" value={contact.jobTitle}
+                  onChange={(e) => setContact({ ...contact, jobTitle: e.target.value })} />
+              </div>
+              <TextField label="Roughly how many people (optional)" type="number" min={1} value={contact.seats}
+                onChange={(e) => setContact({ ...contact, seats: e.target.value })} />
+              <fieldset className={own.needs}>
+                <legend className={own.legend}>What would you like to discuss?</legend>
+                {NEEDS.map((n) => (
+                  <Checkbox key={n.value} label={n.label} checked={needs.includes(n.value)}
+                    onChange={(e) => setNeeds(e.target.checked ? [...needs, n.value] : needs.filter((x) => x !== n.value))} />
+                ))}
+              </fieldset>
+              <TextArea label="Anything else (optional)" rows={3} maxLength={4000} value={contact.message}
+                hint="What you would like Silo to do for you. Please leave out any of your data itself."
+                onChange={(e) => setContact({ ...contact, message: e.target.value })} />
+            </>
+          ) : null}
           <Actions onBack={() => go(1)}>
-            <Button type="submit" variant="primary" className={own.next} disabled={!valid[2]}>Continue</Button>
+            <Button type="submit" variant="primary" className={own.next} pending={plan === 'enterprise' && busy} disabled={!valid[2]}>
+              {plan === 'enterprise' ? 'Send to Silo' : 'Continue'}
+            </Button>
           </Actions>
         </form>
       </EntryFrame>
@@ -166,8 +285,13 @@ export function SignUp() {
     { label: 'Work email', value: email.trim(), step: 0 },
     { label: 'Organisation', value: name.trim(), step: 1 },
     { label: 'Short name', value: <span className={own.mono}>{shortName}</span>, step: 1 },
-    { label: 'Plan', value: `${PLANS[plan].name}, billed ${TERMS[term].toLowerCase()}`, step: 2 },
-    { label: 'Seats', value: String(seatCount), step: 2 },
+    ...plan === 'pilot' ? [
+      { label: 'Plan', value: `Pilot: ${PILOT_OFFER.weeks} weeks, ${PILOT_OFFER.seats} seats, ${pounds(PILOT_OFFER.feeMinor)} + VAT`, step: 2 },
+      { label: 'Paying', value: payment === 'card' ? 'By card, at checkout' : `By invoice${purchaseOrder.trim() === '' ? '' : `, purchase order ${purchaseOrder.trim()}`}`, step: 2 },
+    ] : plan === 'standard' || plan === 'business' ? [
+      { label: 'Plan', value: `${PLANS[plan].name}, billed ${TERMS[term].toLowerCase()}`, step: 2 },
+      { label: 'Seats', value: String(seatCount), step: 2 },
+    ] : [],
   ];
   return (
     <EntryFrame title={TITLE} progress={at(3)} intro="Check the details. Silo then emails a link to confirm your address; nothing is created until you open it.">

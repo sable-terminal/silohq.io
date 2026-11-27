@@ -6,7 +6,7 @@
 // member's allowance this period and whether it tops itself up; and enterprise contracts with
 // how much of their allocation is used.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -65,7 +65,8 @@ export function Billing() {
           <div className={styles.stack}>
             {portal.error !== undefined ? <ErrorMessage error={portal.error} /> : null}
             {b.billingStatus === 'past_due' ? <Banner tone="warn" title="Payment is overdue">Update your payment details to keep everything running.</Banner> : null}
-            {b.billingStatus === 'suspended' ? <Banner tone="danger" urgent title="Your organisation is suspended">Its data is safe and can be exported; Actions, Crons and connections are paused until payment is made.</Banner> : null}
+            {b.billingStatus === 'suspended' && b.pilot?.status !== 'ended' ? <Banner tone="danger" urgent title="Your organisation is suspended">Its data is safe and can be exported; Actions, Crons and connections are paused until payment is made.</Banner> : null}
+            {b.pilot !== null ? <PilotSection pilot={b.pilot} onChoosePlan={() => setChanging(true)} /> : null}
             <Section title="Plan">
               <Panel>
                 {b.subscription === null ? <p className={styles.muted}>No subscription: your organisation is billed under a contract or sovereign terms.</p> : (
@@ -114,6 +115,61 @@ export function Billing() {
       {changing ? <ChangePlan current={read.data?.subscription ?? null} onClose={() => setChanging(false)} /> : null}
       {buying ? <Buy onClose={() => setBuying(false)} onBought={(text) => say(text)} /> : null}
     </Page>
+  );
+}
+
+type Pilot = NonNullable<Billing['pilot']>;
+const PILOT_STATE: Record<Pilot['status'], { label: string; tone: Tone }> = {
+  awaiting_payment: { label: 'Waiting for payment', tone: 'warn' }, active: { label: 'Running', tone: 'ok' }, ended: { label: 'Ended: read-only', tone: 'warn' },
+  converted: { label: 'Converted', tone: 'ok' }, lapsed: { label: 'Lapsed', tone: 'neutral' },
+};
+
+/** The fixed paid pilot (decision 2026-11-27): where it stands, until when it may convert, and its credit. */
+function PilotSection({ pilot, onChoosePlan }: { pilot: Pilot; onChoosePlan: () => void }) {
+  const pay = useMutation('startPilot');
+  const fee = money(pilot.fee, pilot.currency);
+  return (
+    <Section title="Pilot" description={`${pilot.weeks} weeks for ${pilot.seats} people with Enterprise features, ${fee} plus VAT.`}>
+      {pilot.status === 'awaiting_payment' ? (
+        <Banner tone="info" title="Your pilot starts when it is paid">
+          {pilot.payment === 'card' ? 'Pay by card to start it.' : 'It starts once its invoice is issued.'}
+        </Banner>
+      ) : null}
+      {pilot.status === 'ended' && pilot.conversionDeadline !== null ? (
+        <Banner tone="warn" urgent title="Your pilot has ended">
+          Silo is read-only until <Time value={pilot.conversionDeadline} exact />. Choose a plan before then to carry on, and the {fee} you paid comes off your
+          first year.
+        </Banner>
+      ) : null}
+      {pay.error !== undefined ? <ErrorMessage error={pay.error} /> : null}
+      <Panel>
+        <Properties columns={3} items={[
+          ['State', <Badge key="s" tone={PILOT_STATE[pilot.status].tone}>{PILOT_STATE[pilot.status].label}</Badge>],
+          ['Paid', pilot.payment === 'card' ? 'By card' : `By invoice${pilot.purchaseOrder === null ? '' : `, purchase order ${pilot.purchaseOrder}`}`],
+          ['Runs', pilot.startsAt !== null && pilot.endsAt !== null ? <span key="r"><Time value={pilot.startsAt} /> to <Time value={pilot.endsAt} /></span> : 'Not started'],
+          ...(pilot.status === 'active' || pilot.status === 'ended') && pilot.conversionDeadline !== null
+            ? [['Convert by', <Time key="c" value={pilot.conversionDeadline} exact />] as [string, ReactNode]] : [],
+          ...pilot.status === 'converted' ? [
+            ['Became', pilot.convertedTo === 'contract' ? 'An Enterprise contract' : 'A subscription'] as [string, ReactNode],
+            ['Credit', pilot.creditRemaining !== null ? `${money(pilot.creditRemaining, pilot.currency)} of ${money(pilot.credit, pilot.currency)} left`
+              : `${money(pilot.credit, pilot.currency)} against your first year`] as [string, ReactNode],
+            ...pilot.creditExpiresAt !== null ? [['Credit until', <Time key="e" value={pilot.creditExpiresAt} />] as [string, ReactNode]] : [],
+          ] : [],
+        ]} />
+        {pilot.status === 'awaiting_payment' && pilot.payment === 'card' ? (
+          <div className={styles.row}>
+            <Button variant="primary" blocked={pay.blocked} pending={pay.pending} onClick={() => void pay.run({ body: { payment: 'card' } }).then((r) => {
+              if (r.ok && r.data.checkoutUrl !== null) window.location.assign(r.data.checkoutUrl);
+            })}>Pay for the pilot</Button>
+          </div>
+        ) : null}
+        {pilot.status === 'active' || pilot.status === 'ended' ? (
+          <div className={styles.row}>
+            <Button variant={pilot.status === 'ended' ? 'primary' : 'secondary'} onClick={onChoosePlan}>Choose a plan</Button>
+          </div>
+        ) : null}
+      </Panel>
+    </Section>
   );
 }
 

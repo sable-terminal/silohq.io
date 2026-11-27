@@ -2,6 +2,7 @@
 // Import models from here rather than file by file.
 
 export * from './cell.model.ts';
+export * from './enterpriseEnquiry.model.ts';
 export * from './fleetEventCopy.model.ts';
 export * from './incidentEventCopy.model.ts';
 export * from './modelCall.model.ts';

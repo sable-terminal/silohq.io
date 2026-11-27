@@ -316,6 +316,26 @@ describe('the web client in a browser', { skip }, () => {
     await answer('northwind').waitFor();
     await answer('founder@northwind.example').waitFor();
     await shot(page, 'entry-sign-up-review');
+
+    // A pilot instead: paid by invoice with a purchase order, its terms fixed.
+    await page.getByRole('button', { name: 'Change plan' }).click();
+    await page.getByRole('radio', { name: 'Pilot' }).check();
+    assert.equal(await page.getByLabel('Seats').count(), 0, 'a pilot\'s seats are fixed');
+    await page.getByLabel('By invoice').check();
+    await page.getByLabel('Purchase order (optional)').fill('PO-4471');
+    await shot(page, 'entry-sign-up-pilot');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await answer('Pilot: 8 weeks, 5 seats, £7,500 \\+ VAT').waitFor();
+    await answer('By invoice, purchase order PO-4471').waitFor();
+
+    // Enterprise is an enquiry, not a purchase: the plan step asks what they need and sends it to Silo.
+    await page.getByRole('button', { name: 'Change plan' }).click();
+    await page.getByRole('radio', { name: 'Enterprise' }).check();
+    await page.getByLabel('Your name').fill('Nia Northwind');
+    await page.getByLabel('UK sovereign hosting').check();
+    await page.getByRole('button', { name: 'Send to Silo' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Continue' }).count(), 0);
+    await shot(page, 'entry-sign-up-enterprise');
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
     await page.context().close();
   });

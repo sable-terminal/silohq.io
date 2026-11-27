@@ -43,5 +43,5 @@ export const FRAME_ROUTES: readonly RouteName[] = [
 /** Before sign-in: signing in, its second step, signing up, resetting a password, accepting an invitation. */
 export const ENTRY_ROUTES: readonly RouteName[] = [
   'signIn', 'verifyMfa', 'signInOptions', 'startSignInBySso', 'completeOidc', 'completeSaml', 'startSecurityKeyAssertion', 'verifySecurityKeyAssertion',
-  'requestPasswordReset', 'resetPassword', 'acceptInvitation', 'startSignup', 'completeSignup',
+  'requestPasswordReset', 'resetPassword', 'acceptInvitation', 'startSignup', 'completeSignup', 'submitEnterpriseEnquiry',
 ];
