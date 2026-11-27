@@ -45,6 +45,7 @@ import { CEL_TYPE, stillDeclared, WRITING_PROTOCOLS, type ActionTypes } from './
 import { physicalPlan, physicalPreview, recordPhysicalProposed, type PhysicalNode } from './physical.service.ts';
 import { actionTypeVersionRepo, mutationRepo, receiptRepo } from '../../repos/action/index.repo.ts';
 import { walkBlastRadius } from './blastRadius.service.ts';
+import { evaluateValuePolicies } from './valueConditions.service.ts';
 import { prepareGenericEdit, type GenericEdit } from './genericEdit.service.ts';
 import { recordActionEvent } from './events.service.ts';
 import {
@@ -295,6 +296,8 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
 
       // read prior state, then the submission criteria and the values
       const targets: PlannedTarget[] = [];
+      // Each read record's values now by property, for the approval policies' value conditions (D303).
+      const currentOf = new Map<string, Record<string, unknown>>();
       const notRestored: Preview['notRestored'] = [];
       const byConnection = new Map<string, ObjectReference[]>();
       for (const ref of resolved) byConnection.set(ref.connectionId, [...(byConnection.get(ref.connectionId) ?? []), ref]);
@@ -343,6 +346,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             if (ok !== true) throw new Refusal('resolve', `the record does not meet the submission criteria: ${version.submissionCriteria}`);
           }
           const targetId = uuidv7();
+          currentOf.set(targetId, current);
           if (deletes) {
             targets.push({
               id: targetId, objectId, connectionId, sourceObject, entityReference: ref.reference, operation: 'delete', fields: [], properties: [],
@@ -525,6 +529,28 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
       // or, for a delete, every property mapped on the connection.
       const touchedProperties = objectType.properties.filter((p) => p.mappings.some((m) => connectionIds.includes(m.connectionId)
         && (deletes || (updates && fullOn(m.connectionId)) || fieldsFor(m.connectionId).includes(m.fieldPath)))).map((p) => p.identityId).sort();
+      // The approval policies' value conditions (D303), over each record's values before and after by property.
+      const byProperty = (connectionId: string, values: Record<string, unknown> | null): Record<string, unknown> => {
+        const out: Record<string, unknown> = {};
+        if (values === null) return out;
+        for (const p of objectType.properties) {
+          const field = p.mappings.find((m) => m.connectionId === connectionId)?.fieldPath;
+          if (field !== undefined && field in values) out[p.apiName] = values[field];
+        }
+        return out;
+      };
+      const valuePolicies = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => evaluateValuePolicies(db, {
+        actionTypePolicyId: version.approvalPolicyId, bounds: CEL_BOUNDS,
+        facts: {
+          params, rows: targets.length, risk: riskClass,
+          targets: targets.map((t) => {
+            const fresh = t.operation === 'create' || (t.operation === 'upsert' && t.prior === null);
+            const before = fresh ? null : { ...byProperty(t.connectionId, t.prior), ...currentOf.get(t.id) };
+            const after = t.operation === 'delete' || t.operation === 'custom' ? null : { ...(before ?? {}), ...byProperty(t.connectionId, t.newValues) };
+            return { before, after };
+          }),
+        },
+      }), { readOnly: true });
       // A Cron in execute mode runs unattended only inside every bound (see the header).
       let cronMode: 'propose' | 'execute_within_bounds' = 'propose';
       const bounds = input.cron?.execute ?? null;
@@ -541,7 +567,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         id, organisationId, actionTypeVersionId: version.id, objectTypeId: objectType.id,
         origin: input.promotion !== undefined ? 'scenario_promotion' : input.cron === undefined ? 'action' : 'cron', promotion: input.promotion,
         proposerMembershipId: membershipId, cron: cronOf(cronMode), resolutionPolicy: input.resolutionPolicy, riskClass,
-        manifest: { ...manifest, connections: connectionIds, operations: [...new Set(targets.map((t) => t.operation))], touchedProperties },
+        manifest: { ...manifest, connections: connectionIds, operations: [...new Set(targets.map((t) => t.operation))], touchedProperties, valuePolicies },
         values, intent: input.intent, preview, targets, excluded, executionSeparated: deps.executionSeparated, blast: blast.rows,
         genericEdit: type.isSystem,
         dryRun: input.dryRun === true, ...(input.dryRunReceiptId === undefined ? {} : { dryRunReceiptId: input.dryRunReceiptId }),

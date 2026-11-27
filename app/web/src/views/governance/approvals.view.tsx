@@ -158,6 +158,14 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
           <ul className={styles.plainList}>{c.conditions.map((x) => (
             <li key={x.id}>{plural(x.count, 'approval')} from {QUALIFICATION[x.qualification]}{x.requiresAdmin ? ', an admin' : ''}{x.selfApprovalPermitted ? '' : '; never the requester'}</li>
           ))}</ul>
+          {c.valueConditions.length > 0 ? (
+            <ul className={styles.plainList} aria-label="Why a policy applies">{c.valueConditions.map((v) => (
+              <li key={v.policyId}>
+                {v.evaluated ? 'Asked for because its values meet ' : 'Asked for because a policy changed after the preview, so its condition was not checked: '}
+                <code className={styles.mono}>{v.condition}</code>
+              </li>
+            ))}</ul>
+          ) : null}
           <DataTable label="Steps" rows={c.steps} rowKey={(s) => s.id} dense columns={[
             { id: 'rule', header: 'Step', primary: true, cell: (s) => `${s.sequence !== null ? `${s.sequence}. ` : ''}${ruleText(s.qualifyingRule, c.conditions, connectionName)}` },
             { id: 'who', header: 'Approver', width: 'md', cell: (s) => (s.approverMembershipId === null ? (s.offered ? 'Open' : 'Not yet offered') : people.nameOf(s.approverMembershipId)) },

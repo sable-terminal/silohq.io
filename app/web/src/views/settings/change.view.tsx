@@ -61,7 +61,8 @@ export function ApprovalRouting() {
           <DataTable label="Approval policies" rows={live} rowKey={(p) => p.id} columns={[
             { id: 'where', header: 'For', primary: true, cell: (p) => `${connectionName(p.connectionId)}${p.scopeId !== null ? `, in ${people.scopeName(p.scopeId)}` : ''}` },
             { id: 'how', header: 'Approved by', cell: (p) => `${plural(p.approvalsRequired, 'approval')}: ${QUALIFICATION[p.approverQualification].toLowerCase()}${p.qualifyingRoleId !== null ? ` (${roles.data?.roles.find((r) => r.id === p.qualifyingRoleId)?.name ?? 'a role'})` : ''}${p.sequential ? ', in order' : ''}` },
-            { id: 'when', header: 'When', cell: (p) => [p.riskClassCondition !== null ? `risk ${p.riskClassCondition.join(' or ')}` : undefined, p.rowThreshold !== null ? `over ${p.rowThreshold} rows` : undefined].filter(Boolean).join('; ') || 'Always' },
+            { id: 'when', header: 'When', cell: (p) => [p.riskClassCondition !== null ? `risk ${p.riskClassCondition.join(' or ')}` : undefined, p.rowThreshold !== null ? `over ${p.rowThreshold} rows` : undefined,
+              p.valueCondition !== null ? `values meet ${p.valueCondition}` : undefined].filter(Boolean).join('; ') || 'Always' },
             { id: 'rules', header: 'Rules', cell: (p) => [p.selfApprovalPermitted ? 'self-approval allowed' : 'not by the proposer', p.sameScopeRequired ? 'approvers in the same scope' : undefined, p.requiresAdmin ? 'an administrator among them' : undefined, `expires after ${plural(p.expiryHours, 'hour')}`].filter(Boolean).join('; ') },
             { id: 'act', header: <span className="visually-hidden">Supersede</span>, align: 'end', cell: (p) => <Button size="sm" variant="ghost" onClick={() => setEditing(p)}>Replace</Button> },
           ]} />
@@ -105,12 +106,14 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | undefined; onClose
     requiresAdmin: policy?.requiresAdmin ?? false, sameScopeRequired: policy?.sameScopeRequired ?? false, selfApprovalPermitted: policy?.selfApprovalPermitted ?? false,
     sequential: policy?.sequential ?? false, rowThreshold: policy?.rowThreshold === null || policy === undefined ? '' : String(policy.rowThreshold),
     risks: policy?.riskClassCondition ?? [] as Risk[], expiryHours: String(policy?.expiryHours ?? 72),
+    valueCondition: policy?.valueCondition ?? '',
   });
   const body: PolicyBody = {
     connectionId: f.connectionId === '' ? null : f.connectionId, scopeId: f.scopeId === '' ? null : f.scopeId, approvalsRequired: Math.max(1, Number(f.approvalsRequired) || 1),
     approverQualification: f.approverQualification, qualifyingRoleId: f.qualifyingRoleId === '' ? null : f.qualifyingRoleId, requiresAdmin: f.requiresAdmin, sameScopeRequired: f.sameScopeRequired,
     selfApprovalPermitted: f.selfApprovalPermitted, sequential: f.sequential, rowThreshold: f.rowThreshold === '' ? null : Number(f.rowThreshold),
     riskClassCondition: f.risks.length === 0 ? null : f.risks, expiryHours: Math.max(1, Number(f.expiryHours) || 72),
+    valueCondition: f.valueCondition.trim() === '' ? null : f.valueCondition.trim(),
   };
   const pending = create.pending || supersede.pending;
   return (
@@ -142,6 +145,9 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | undefined; onClose
             <Checkbox key={r} label={`Its risk is ${r}`} checked={f.risks.includes(r)} onChange={(e) => setF({ ...f, risks: e.target.checked ? [...f.risks, r] : f.risks.filter((x) => x !== r) })} />
           ))}</div>
           <TextField label="It changes more rows than (optional)" type="number" min={1} value={f.rowThreshold} onChange={(e) => setF({ ...f, rowThreshold: e.target.value })} />
+          <TextArea label="Its values meet (optional)" className={styles.mono} rows={2} value={f.valueCondition} spellCheck={false}
+            onChange={(e) => setF({ ...f, valueCondition: e.target.value })}
+            hint="A condition over the change: targets (each record's before and after by property), params, rows and risk. For example targets.exists(t, t.after.amount > 1000000)" />
         </fieldset>
         <Checkbox label="Approvers decide one after another, in order" checked={f.sequential} onChange={(e) => setF({ ...f, sequential: e.target.checked })} />
         <Checkbox label="An administrator must be among them" checked={f.requiresAdmin} onChange={(e) => setF({ ...f, requiresAdmin: e.target.checked })} />

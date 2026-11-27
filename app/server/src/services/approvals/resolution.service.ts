@@ -15,6 +15,11 @@
 // The Action type's policy is a condition of its own; a physical Action adds the physical
 // floor (two approvers, never self-approval). The union keeps every condition.
 //
+// A value condition (D303) is CEL over the mutation's values, which only the actions service
+// holds: it evaluates each live policy's when the mutation is previewed and records which held
+// and which it evaluated. A policy with one applies where it held, and also where it was not
+// evaluated (a version written since the preview): unknown is stricter, never weaker.
+//
 // Slots: a chain holds one slot per required approver. Conditions are taken strictest first;
 // each adds only the approvers its count needs beyond the slots already reserved, so one
 // approver may satisfy several conditions and the number of distinct approvers is never
@@ -37,8 +42,19 @@ export interface PolicyRow {
   rowThreshold: number | null;
   riskClassCondition: string[] | null;
   markingCondition: string[] | null;
+  valueCondition: string | null;
   expiryHours: number;
 }
+
+/** Which value conditions the actions service evaluated at preview, and which of them held (D303). */
+export interface ValueConditionOutcome {
+  evaluated: ReadonlySet<string>;
+  met: ReadonlySet<string>;
+}
+
+/** Whether a policy's value condition lets it apply: none, held, or not evaluated (so it applies). */
+export const valueConditionApplies = (p: Pick<PolicyRow, 'id' | 'valueCondition'>, outcome: ValueConditionOutcome | undefined): boolean =>
+  p.valueCondition === null || outcome === undefined || !outcome.evaluated.has(p.id) || outcome.met.has(p.id);
 
 export interface FloorRow {
   id: string;
@@ -111,12 +127,15 @@ export function resolvePolicies(input: {
   actionTypePolicy?: PolicyRow | undefined;
   /** The markings the mutation touches (see the header). */
   markings?: ReadonlySet<string> | undefined;
+  /** The value conditions evaluated at preview (see the header). */
+  valueConditions?: ValueConditionOutcome | undefined;
 }): Resolution {
   const touched = input.markings ?? new Set<string>();
   const touches = (markings: readonly string[] | null) => markings === null || markings.length === 0 || markings.some((m) => touched.has(m));
   const applicable = (p: PolicyRow) => (p.rowThreshold === null || input.rowCount >= p.rowThreshold)
     && (p.riskClassCondition === null || p.riskClassCondition.includes(input.riskClass))
-    && touches(p.markingCondition);
+    && touches(p.markingCondition)
+    && valueConditionApplies(p, input.valueConditions);
   const conditions: ChainCondition[] = [];
   const policyIds = new Set<string>();
   const floorIds = new Set<string>();

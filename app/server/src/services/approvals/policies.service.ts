@@ -6,8 +6,9 @@
 // the named admin) and refuses a policy weaker than an applicable floor unless a super admin
 // sets it. Floors are set by a super admin only (the database checks set_by).
 
-import type { PolicyView } from '../../contracts/approvals/approval.contract.ts';
+import { VALUE_CONDITION_INPUTS, type PolicyView } from '../../contracts/approvals/approval.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
+import { compileCel } from '../expression-evaluator/cel.service.ts';
 import type { ApprovalPolicy } from '../../models/action/approvalPolicy.model.ts';
 import { approvalPolicyRepo, policyFloorRepo } from '../../repos/action/index.repo.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -29,6 +30,7 @@ export interface PolicyFields {
   rowThreshold: number | null;
   riskClassCondition: ('data' | 'bulk' | 'external' | 'physical')[] | null;
   markingCondition: string[] | null;
+  valueCondition: string | null;
   expiryHours: number;
 }
 
@@ -36,7 +38,7 @@ const viewOf = (p: ApprovalPolicy): PolicyView => ({
   id: p.id, connectionId: p.connectionId, scopeId: p.scopeId, approvalsRequired: p.approvalsRequired, approverQualification: p.approverQualification,
   qualifyingRoleId: p.qualifyingRoleId, requiresAdmin: p.requiresAdmin, sameScopeRequired: p.sameScopeRequired, selfApprovalPermitted: p.selfApprovalPermitted,
   sequential: p.sequential, rowThreshold: p.rowThreshold, riskClassCondition: p.riskClassCondition as PolicyView['riskClassCondition'],
-  markingCondition: p.markingCondition, expiryHours: p.expiryHours, createdBy: p.createdBy, createdAt: p.createdAt, supersededAt: p.supersededAt, supersededById: p.supersededById,
+  markingCondition: p.markingCondition, valueCondition: p.valueCondition, expiryHours: p.expiryHours, createdBy: p.createdBy, createdAt: p.createdAt, supersededAt: p.supersededAt, supersededById: p.supersededById,
 });
 
 function refusedByDatabase(error: unknown): never {
@@ -70,6 +72,15 @@ export function createPolicies(deps: WriteBackDeps) {
 
   async function insert(ctx: Context, fields: PolicyFields, supersedes?: ApprovalPolicy): Promise<PolicyView> {
     const { organisationId, membershipId } = memberOf(ctx, 'setting approval policy');
+    if (fields.valueCondition !== null) {
+      try {
+        compileCel(fields.valueCondition, VALUE_CONDITION_INPUTS);
+      } catch (error) {
+        throw new AppError('validation', `the value condition is not CEL over params, targets, rows and risk: ${error instanceof Error ? error.message : String(error)}`, {
+          code: 'approval_policy.condition_invalid',
+        });
+      }
+    }
     const id = uuidv7();
     try {
       await inTransaction(control, ctx.request, async (db) => {
@@ -78,7 +89,7 @@ export function createPolicies(deps: WriteBackDeps) {
           approverQualification: fields.approverQualification, qualifyingRoleId: fields.qualifyingRoleId, requiresAdmin: fields.requiresAdmin,
           sameScopeRequired: fields.sameScopeRequired, selfApprovalPermitted: fields.selfApprovalPermitted, sequential: fields.sequential,
           rowThreshold: fields.rowThreshold, riskClassCondition: fields.riskClassCondition, markingCondition: fields.markingCondition,
-          expiryHours: fields.expiryHours, createdBy: membershipId,
+          valueCondition: fields.valueCondition, expiryHours: fields.expiryHours, createdBy: membershipId,
         });
         if (supersedes !== undefined) {
           await approvalPolicyRepo.update(db, supersedes.id, { supersededAt: new Date().toISOString(), supersededById: id });
@@ -96,6 +107,7 @@ export function createPolicies(deps: WriteBackDeps) {
             connection_id: fields.connectionId, scope_id: fields.scopeId, from_policy_id: supersedes?.id ?? null,
             approvals_required_before: supersedes?.approvalsRequired ?? null, approvals_required_after: fields.approvalsRequired,
             self_approval_before: supersedes?.selfApprovalPermitted ?? null, self_approval_after: fields.selfApprovalPermitted,
+            value_condition_before: supersedes?.valueCondition ?? null, value_condition_after: fields.valueCondition,
           },
         });
       });

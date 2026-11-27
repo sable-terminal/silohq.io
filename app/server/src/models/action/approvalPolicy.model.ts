@@ -28,6 +28,11 @@ export interface ApprovalPolicy {
    */
   markingCondition: string[] | null;
   riskClassCondition: ('data' | 'bulk' | 'external' | 'physical')[] | null;
+  /**
+   * CEL over params, targets (before and after by property), rows and risk; the policy applies only
+   * where it holds (D303).
+   */
+  valueCondition: string | null;
   /** Provisional default of 24 until the spec decides. */
   expiryHours: number;
   createdBy: string;
@@ -52,6 +57,7 @@ export interface NewApprovalPolicy {
   rowThreshold?: number | null;
   markingCondition?: string[] | null;
   riskClassCondition?: ('data' | 'bulk' | 'external' | 'physical')[] | null;
+  valueCondition?: string | null;
   expiryHours?: number;
   createdBy: string;
   createdAt?: string;
@@ -82,6 +88,7 @@ export const approvalPolicyTable: TableSpec<ApprovalPolicy> = {
     rowThreshold: '"row_threshold"',
     markingCondition: '"marking_condition"',
     riskClassCondition: '"risk_class_condition"',
+    valueCondition: '"value_condition"',
     expiryHours: '"expiry_hours"',
     createdBy: '"created_by"',
     createdAt: '"created_at"',
@@ -104,6 +111,7 @@ export const approvalPolicyTable: TableSpec<ApprovalPolicy> = {
     '"row_threshold" as "rowThreshold"',
     '"marking_condition" as "markingCondition"',
     '"risk_class_condition" as "riskClassCondition"',
+    '"value_condition" as "valueCondition"',
     '"expiry_hours" as "expiryHours"',
     '"created_by" as "createdBy"',
     '"created_at" as "createdAt"',

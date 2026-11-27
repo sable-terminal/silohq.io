@@ -46,19 +46,29 @@ import {
   accessOf, callOptions, clearedFor, memberOf, permitted, readConnections, type Context, type WriteBackDeps,
 } from '../actions/deps.service.ts';
 import { recordActionEvent, recordMutationStage } from '../actions/events.service.ts';
-import { allocateSlots, resolvePolicies, strictness, type PolicyRow } from './resolution.service.ts';
+import { allocateSlots, resolvePolicies, strictness, type PolicyRow, type ValueConditionOutcome } from './resolution.service.ts';
 import { readConditions, storedConditions } from './snapshot.service.ts';
 
 const policyRow = (p: ApprovalPolicy): PolicyRow => ({
   id: p.id, connectionId: p.connectionId, scopeId: p.scopeId, approvalsRequired: p.approvalsRequired, approverQualification: p.approverQualification,
   qualifyingRoleId: p.qualifyingRoleId, requiresAdmin: p.requiresAdmin, selfApprovalPermitted: p.selfApprovalPermitted, sequential: p.sequential,
-  rowThreshold: p.rowThreshold, riskClassCondition: p.riskClassCondition, markingCondition: p.markingCondition, expiryHours: p.expiryHours,
+  rowThreshold: p.rowThreshold, riskClassCondition: p.riskClassCondition, markingCondition: p.markingCondition, valueCondition: p.valueCondition,
+  expiryHours: p.expiryHours,
 });
 
 interface Snapshot {
   /** As stored: snake_case keys (snapshot.service.ts). */
   conditions: unknown;
   sequential?: boolean;
+  /** D303: the value conditions that made a policy apply. */
+  value_conditions?: { policy_id: string; condition: string; evaluated: boolean }[];
+}
+
+/** What the actions service recorded at preview about each live policy's value condition (D303). */
+function valueOutcome(manifest: unknown): ValueConditionOutcome {
+  const recorded = (manifest as { valuePolicies?: { evaluated?: unknown; met?: unknown } }).valuePolicies;
+  const ids = (v: unknown): Set<string> => new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return { evaluated: ids(recorded?.evaluated), met: ids(recorded?.met) };
 }
 
 async function chainView(db: Queryable, chain: ApprovalChain): Promise<ChainView> {
@@ -71,6 +81,7 @@ async function chainView(db: Queryable, chain: ApprovalChain): Promise<ChainView
     riskClass: chain.riskClass, status: chain.status, approvalsRequired: chain.approvalsRequired, approvalsReceived: chain.approvalsReceived,
     sequential: snapshot.sequential === true, floorOverrodePolicy: chain.floorOverrodePolicy, expiresAt: chain.expiresAt, createdAt: chain.createdAt,
     conditions: readConditions(snapshot.conditions),
+    valueConditions: (snapshot.value_conditions ?? []).map((v) => ({ policyId: v.policy_id, condition: v.condition, evaluated: v.evaluated })),
     steps: steps.map((s) => ({
       id: s.id, sequence: s.sequence, qualifyingRule: s.qualifyingRule, offered: s.offeredAt !== null, approverMembershipId: s.approverMembershipId,
       decision: s.decision, selfApproval: s.selfApproval, decidedAt: s.decidedAt,
@@ -287,7 +298,13 @@ export function createChains(deps: WriteBackDeps) {
         })),
         rowCount: guardrailRows(mutation), riskClass: mutation.riskClass,
         actionTypePolicy: loaded.typePolicy === undefined ? undefined : policyRow(loaded.typePolicy), markings: loaded.markings,
+        valueConditions: valueOutcome(mutation.manifest),
       });
+      // The value conditions that made a policy apply, for the approver to read (D303).
+      const outcome = valueOutcome(mutation.manifest);
+      const applied = [...loaded.policies, ...(loaded.typePolicy === undefined ? [] : [loaded.typePolicy])]
+        .filter((p, i, all) => p.valueCondition !== null && resolution.policyIds.includes(p.id) && all.findIndex((q) => q.id === p.id) === i)
+        .map((p) => ({ policy_id: p.id, condition: p.valueCondition!, evaluated: outcome.evaluated.has(p.id) }));
       // Execute within bounds: the authorisation is the approval (43.11).
       const slots = authorised ? [] : allocateSlots(resolution.conditions);
       const chainId = uuidv7();
@@ -307,6 +324,7 @@ export function createChains(deps: WriteBackDeps) {
         actionTypePolicyId: loaded.typePolicy?.id ?? null, riskClass: mutation.riskClass, rowCount: mutation.rowCount, expiryHours: resolution.expiryHours,
         markings: [...loaded.markings].sort(),
         ...(resolution.overrides.length > 0 ? { override: resolution.overrides } : {}),
+        ...(applied.length > 0 ? { value_conditions: applied } : {}),
       };
       await inTransaction(control, ctx.request, async (db) => {
         await approvalChainRepo.insert(db, {

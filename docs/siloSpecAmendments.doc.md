@@ -167,6 +167,14 @@ Short notes only; each has its decision and design entry.
     holds references, never record values (8.5), and a Silo staff access request (13.3) names
     the ticket it serves.
 
+- **44.2 and 44.3 (approval by value; 27 November 2026; D303).** An approval policy may carry a
+  value condition: CEL over the mutation's parameters, each record's values before and after by
+  property, its row count and its risk class. It applies only where the condition holds, so a
+  limit on an amount routes to more or more senior approvers without another Action type. The
+  condition is evaluated when the change is previewed; one that cannot be evaluated holds, and a
+  policy changed since the preview applies, so a condition never weakens the approval a write
+  needs. The approver is shown the condition that asked for them.
+
 - **33.3 and 33.7 (sidebar categories and a fuller Home; 27 November 2026; D302).** Tommy, with
   screenshots of Foundry's home: "we need category seperation in the sidebar on different parts.
   Home needs to be more detailed".

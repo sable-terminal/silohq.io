@@ -14654,6 +14654,10 @@ create table action.approval_policies (
   risk_class_condition    text[] check (risk_class_condition is null
                                         or (cardinality(risk_class_condition) > 0
                                             and risk_class_condition <@ array['data', 'bulk', 'external', 'physical'])),
+  -- D303: CEL over the mutation's values (params; targets, each its values before and after by
+  -- property; rows; risk). The policy applies only where it holds. The actions service evaluates
+  -- it when the mutation is previewed; one it did not evaluate applies (stricter, never weaker).
+  value_condition         text check (value_condition is null or length(btrim(value_condition)) between 1 and 2000),
   expiry_hours            integer not null default 24 check (expiry_hours between 1 and 720),
   created_by              uuid not null,
   created_at              timestamptz not null default now(),
@@ -14681,6 +14685,8 @@ comment on column action.approval_policies.connection_id is 'Null means the orga
 comment on column action.approval_policies.marking_condition is
   'gov.markings ids, checked on insert; the policy applies only when the mutation touches a marked field.';
 comment on column action.approval_policies.expiry_hours is 'Provisional default of 24 until the spec decides.';
+comment on column action.approval_policies.value_condition is
+  'CEL over params, targets (before and after by property), rows and risk; the policy applies only where it holds (D303).';
 create index approval_policies_resolution on action.approval_policies (organisation_id, connection_id, scope_id)
   where superseded_at is null;
 create index approval_policies_scope on action.approval_policies (organisation_id, scope_id)

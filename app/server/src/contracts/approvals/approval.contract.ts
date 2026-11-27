@@ -62,6 +62,11 @@ export const chainView = z.object({
   expiresAt: z.string(),
   createdAt: z.string(),
   conditions: z.array(chainCondition),
+  /**
+   * D303: the value conditions that made a policy apply to this chain, each as written; one not
+   * evaluated at preview (the policy changed since) applied unasked, and says so.
+   */
+  valueConditions: z.array(z.object({ policyId: z.uuid(), condition: z.string(), evaluated: z.boolean() })),
   steps: z.array(z.object({
     id: z.uuid(),
     sequence: z.int().nullable(),
@@ -136,8 +141,22 @@ export const policyFields = z.strictObject({
   riskClassCondition: z.array(z.enum(['data', 'bulk', 'external', 'physical'])).min(1).nullable().default(null),
   /** The policy applies only when the mutation touches one of these markings (44.3 rule 3). */
   markingCondition: z.array(z.uuid()).min(1).max(50).nullable().default(null),
+  /**
+   * D303: the policy applies only where this CEL holds over the mutation's values (inputs in
+   * VALUE_CONDITION_INPUTS): `targets.exists(t, t.after.amount > 1000000)`. Evaluated when the
+   * mutation is previewed; a policy not evaluated then (a newer version since) applies.
+   */
+  valueCondition: z.string().trim().min(1).max(2000).nullable().default(null),
   expiryHours: z.int().min(1).max(720).default(24),
 });
+
+/**
+ * What a policy's value condition reads (D303): params, the Action's parameters by name;
+ * targets, a list with one entry a record written, each { before, after } by property API name
+ * (after is null for a delete and for a custom action, whose effect is the source's); rows, the
+ * row count; risk, the risk class.
+ */
+export const VALUE_CONDITION_INPUTS = { params: 'map', targets: 'dyn', rows: 'int', risk: 'string' } as const;
 
 export const policyView = policyFields.extend({
   id: z.uuid(),

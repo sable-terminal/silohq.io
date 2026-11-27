@@ -25,6 +25,7 @@ const columns = {
   rowThreshold: column.int4({ gte: 1 }).nullable(),
   markingCondition: column.array(column.uuid(), { minItems: 1 }).nullable(),
   riskClassCondition: column.array(z.enum(['data', 'bulk', 'external', 'physical']), { minItems: 1 }).nullable(),
+  valueCondition: column.text({ nonBlank: true }).nullable(),
   expiryHours: column.int4({ gte: 1, lte: 720 }),
   createdBy: column.uuid(),
   createdAt: column.timestamptz(),
@@ -51,6 +52,7 @@ export const newApprovalPolicySchema = z.strictObject({
   rowThreshold: columns.rowThreshold.exactOptional(),
   markingCondition: columns.markingCondition.exactOptional(),
   riskClassCondition: columns.riskClassCondition.exactOptional(),
+  valueCondition: columns.valueCondition.exactOptional(),
   expiryHours: columns.expiryHours.exactOptional(),
   createdBy: columns.createdBy,
   createdAt: columns.createdAt.exactOptional(),
@@ -63,3 +65,6 @@ export const approvalPolicyChangesSchema = z.strictObject({
   supersededAt: columns.supersededAt.exactOptional(),
   supersededById: columns.supersededById.exactOptional(),
 }) satisfies z.ZodType<ApprovalPolicyChanges>;
+
+// Checked by the database only (no Zod translation):
+// - value_condition: CHECK (((value_condition IS NULL) OR ((length(btrim(value_condition)) >= 1) AND (length(btrim(value_condition)) <= 2000))))
