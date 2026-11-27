@@ -47,6 +47,12 @@ export const signupRepo = {
     return rowCount === 1;
   },
 
+  /** Whether the database knows an IANA time zone, as the organisation's own check reads it. */
+  async knownTimeZone(db: Queryable, zone: string): Promise<boolean> {
+    const { rows } = await db.query('select exists (select 1 from pg_catalog.pg_timezone_names where name = $1) as known', [zone]);
+    return (rows[0] as { known: boolean }).known;
+  },
+
   /** Unverified sign-ups a day past their expiry: the address is not kept for nothing. */
   async purgeExpired(db: Queryable): Promise<number> {
     const { rowCount } = await db.query(`delete from iam.signups where completed_at is null and expires_at < now() - interval '1 day'`);

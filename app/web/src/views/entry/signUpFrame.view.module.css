@@ -1,5 +1,6 @@
 /* Creating an organisation's frame (signUpFrame.view.tsx): what Silo is on the left, one card on
-   the right, a wide soft circle of the surface colour behind the card. */
+   the right, a wide soft circle of the surface colour behind the card. The left column's spacing is
+   set so its last line ends level with the first card's bottom edge on a desktop screen (D300). */
 
 .page {
   position: relative;
@@ -51,7 +52,7 @@
 }
 
 .pitchTitle {
-  margin-top: 56px;
+  margin-top: 64px;
   font-size: 30px;
   font-weight: var(--weight-medium);
   line-height: 1.25;
@@ -60,7 +61,7 @@
 
 .pitchIntro {
   max-width: 520px;
-  margin-top: 16px;
+  margin-top: 20px;
   color: var(--text-muted);
   font-size: var(--text-lg);
   line-height: 1.6;
@@ -70,9 +71,9 @@
 .points {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 32px;
   max-width: 520px;
-  margin: 44px 0 0;
+  margin: 50px 0 0;
   padding: 0;
   list-style: none;
 }

@@ -2,8 +2,9 @@
 
 // Creating an organisation (self-serve sign-up, decision 2026-11-14) in two cards, in the frame
 // of signUpFrame.view.tsx (D300). The first takes the founder's name, work email and job title,
-// the organisation's name and the short name its people sign in with, and its calendar (time zone,
-// the day weeks start, the financial year), as Settings › Calendar sets it later. The second compares the plans
+// and the organisation's name and the short name its people sign in with; the organisation's time
+// zone is the browser's, sent without asking (Settings › Calendar changes it, and sets the rest of
+// the calendar). The second compares the plans
 // in one table and asks what the plan chosen needs: a subscription its billing and seats; the
 // fixed paid pilot (decision 2026-11-27) how it is paid, its terms stated in full; Enterprise,
 // which is sales-led, what to discuss, sent to Silo as an enquiry. Under that, the first card's
@@ -20,7 +21,7 @@ import type { Input } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
-import { Checkbox, Segmented, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { Checkbox, Segmented, TextArea, TextField } from '../../components/field.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { slugOf } from '../../utils/slug.util.ts';
@@ -37,22 +38,14 @@ type Start = NonNullable<Input<'startSignup'>['body']>;
 /** Creating an organisation is two cards: the details, then the plan (and send). */
 const CARDS = 2;
 
-/** ISO weekdays, Monday 1 to Sunday 7, and the months, as the organisation's calendar stores them. */
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-type YearLabel = 'end_year' | 'start_year';
-const YEAR_LABELS: Record<YearLabel, string> = { end_year: 'The year it ends in', start_year: 'The year it starts in' };
-
-/** The time zones this browser knows, and the one it is in (Europe/London where it cannot say). */
-function zones(): { all: readonly string[]; here: string } {
-  let here = 'Europe/London';
+/** The time zone this browser is in, if it can say: the organisation's until an administrator changes it. */
+function browserZone(): string | undefined {
   try {
-    here = Intl.DateTimeFormat().resolvedOptions().timeZone || here;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return zone !== undefined && zone !== '' && zone.length <= 64 ? zone : undefined;
   } catch {
-    // the default stands
+    return undefined;
   }
-  const all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [here];
-  return { all: all.includes(here) ? all : [here, ...all], here };
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -132,11 +125,6 @@ export function SignUp() {
   const [last, setLast] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [email, setEmail] = useState('');
-  const [timeZone, setTimeZone] = useState('Europe/London');
-  const [zoneList, setZoneList] = useState<readonly string[]>(['Europe/London']);
-  const [weekStart, setWeekStart] = useState(1);
-  const [yearStart, setYearStart] = useState<number | null>(null);
-  const [yearLabel, setYearLabel] = useState<YearLabel>('end_year');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
@@ -150,12 +138,7 @@ export function SignUp() {
   const [sent, setSent] = useState<{ email: string; expiresAt: string } | undefined>(undefined);
   const [enquired, setEnquired] = useState<{ email: string; reference: string } | undefined>(undefined);
   const { busy, problem, attempt, clear } = useAttempt();
-  useEffect(() => {
-    setPlan(linkedChoice());
-    const { all, here } = zones();
-    setZoneList(all);
-    setTimeZone(here);
-  }, []);
+  useEffect(() => setPlan(linkedChoice()), []);
 
   const subscription = plan === 'standard' || plan === 'business';
   const shortName = slugEdited ? slug : slugOf(name);
@@ -200,7 +183,7 @@ export function SignUp() {
       const common = {
         firstName: first.trim(), lastName: last.trim(), ...(jobTitle.trim() === '' ? {} : { jobTitle: jobTitle.trim() }),
         email: email.trim(), organisationName: name.trim(), organisationSlug: shortName,
-        timeZone, weekStartDay: weekStart, ...(yearStart === null ? {} : { financialYearStartMonth: yearStart, financialYearLabel: yearLabel }),
+        ...(browserZone() === undefined ? {} : { timeZone: browserZone() }),
       };
       const started = await api.call('startSignup', {
         body: plan === 'pilot'
@@ -294,22 +277,6 @@ export function SignUp() {
                 setSlug(e.target.value.toLowerCase());
               }} />
           </div>
-          <div className={styles.row}>
-            <SelectField label="Time zone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)}
-              options={zoneList.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
-            <SelectField label="Weeks start on" value={String(weekStart)} onChange={(e) => setWeekStart(Number(e.target.value))}
-              options={DAYS.map((d, i) => ({ value: String(i + 1), label: d }))} />
-          </div>
-          <div className={styles.row}>
-            <SelectField label="Financial year" value={yearStart === null ? '' : String(yearStart)}
-              onChange={(e) => setYearStart(e.target.value === '' ? null : Number(e.target.value))}
-              options={[{ value: '', label: 'The calendar year' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: `Starts in ${m}` }))]} />
-            {yearStart !== null ? (
-              <SelectField label="A year is named by" value={yearLabel} onChange={(e) => setYearLabel(e.target.value as YearLabel)}
-                options={(Object.keys(YEAR_LABELS) as YearLabel[]).map((l) => ({ value: l, label: YEAR_LABELS[l] }))} />
-            ) : null}
-          </div>
-          <p className={own.note}>Schedules, reports and financial periods follow this calendar. An administrator can change it later in Settings.</p>
         </div>
       </SignUpFrame>
     );
@@ -392,8 +359,6 @@ export function SignUp() {
             { label: 'Work email', value: email.trim() },
             { label: 'Organisation', value: name.trim() },
             { label: 'Short name', value: <span className={own.mono}>{shortName}</span> },
-            { label: 'Calendar', value: `${timeZone.replaceAll('_', ' ')}; weeks start on ${DAYS[weekStart - 1]}; `
-              + (yearStart === null ? 'the financial year is the calendar year' : `the financial year starts in ${MONTHS[yearStart - 1]}, named by the year it ${yearLabel === 'end_year' ? 'ends' : 'starts'} in`) },
           ]} />
         </Group>
       </div>

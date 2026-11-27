@@ -382,8 +382,10 @@ Each stage ends with the web suite and, where the server changed, the server sui
   (`signUpFrame.view.tsx`): what Silo does on the left (wordmark, heading, one line, three built
   capabilities, no logos), one card on the right with the step's title and "1/2" in its corner,
   the form, the action across the card and Back under it, and a soft surface-coloured circle
-  behind. Card 1 takes the founder's name, work email and job title, the organisation's name and short
-  name, and its calendar (time zone, week start, financial year) as Settings › Calendar sets it. Card 2
+  behind. Card 1 takes the founder's name, work email and job title, and the organisation's name and
+  short name; the organisation's time zone is the browser's, sent without asking, and Settings › Calendar
+  sets the rest of the calendar later. The left column's spacing ends its last line level with card 1's
+  bottom edge on a desktop screen. Card 2
   compares the plans in a table of radio rows with their allowances in mono columns
   (`planTable.view.tsx`), then billing and seats, the pilot's payment and terms, or Enterprise's
   enquiry fields, then card 1's answers with Change, "What happens next" and the send. The

@@ -2009,13 +2009,9 @@ create table iam.signups (
   first_name        text check (first_name is null or length(btrim(first_name)) between 1 and 100),
   last_name         text check (last_name is null or length(btrim(last_name)) between 1 and 100),
   job_title         text check (job_title is null or length(btrim(job_title)) between 1 and 200),
-  -- The organisation's calendar as the founder set it (D300; spec 26.6), written to the
-  -- organisation on completion: the time zone (checked as the organisation's is), the ISO weekday
-  -- weeks start on, and the financial year's first month and how a year is named.
+  -- The organisation's time zone (spec 26.6), the founder's browser's where the database knows it
+  -- (checked as the organisation's is), written to the organisation on completion.
   calendar_time_zone text not null default 'Europe/London',
-  week_start_day    integer not null default 1 check (week_start_day between 1 and 7),
-  financial_year_start_month integer check (financial_year_start_month between 1 and 12),
-  financial_year_label text check (financial_year_label in ('start_year', 'end_year')),
   token_hash        bytea not null unique check (octet_length(token_hash) = 32),
   expires_at        timestamptz not null,
   created_at        timestamptz not null default now(),
@@ -2027,8 +2023,7 @@ create table iam.signups (
   check ((plan = 'pilot') = (pilot_payment is not null)),
   check (purchase_order is null or pilot_payment = 'invoice'),
   check ((first_name is null) = (last_name is null)),
-  check (completed_at is not null or first_name is not null),
-  check ((financial_year_label is null) = (financial_year_start_month is null))
+  check (completed_at is not null or first_name is not null)
 );
 comment on table iam.signups is
   'A self-serve sign-up waiting for its address to be verified (decision 2026-11-14). No password is kept here.';

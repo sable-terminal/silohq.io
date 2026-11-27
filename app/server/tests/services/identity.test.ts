@@ -237,7 +237,7 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
   const start = (email: string, organisationSlug: string) => call(undefined, 'POST', '/signups', {
     body: {
       firstName: 'Fay', lastName: 'Founder', jobTitle: 'Operations Director', email, organisationName: 'Newco Ltd', organisationSlug,
-      timeZone: 'Europe/Paris', weekStartDay: 7, financialYearStartMonth: 4, financialYearLabel: 'end_year', plan: 'standard', term: 'monthly', seats: 3,
+      timeZone: 'Europe/Paris', plan: 'standard', term: 'monthly', seats: 3,
     },
   });
   const linkFor = (email: string) => [...signupLinks].reverse().find((s) => s.email === email)!.token;
@@ -249,9 +249,9 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     assert.deepEqual([nameless.status, nameless.body.error.category], [400, 'validation'], 'the founder\'s name comes with the sign-up (D300)');
     const body = { firstName: 'Fay', lastName: 'Founder', email: 'calendar@newco.example', organisationName: 'Newco Ltd', plan: 'standard', term: 'monthly', seats: 3 };
     const nowhere = await call(undefined, 'POST', '/signups', { body: { ...body, organisationSlug: 'newco-nowhere', timeZone: 'Mars/Olympus_Mons' } });
-    assert.deepEqual([nowhere.status, nowhere.body.error.code], [400, 'signup.time_zone'], 'a time zone the database does not know is refused at once');
-    const unnamed = await call(undefined, 'POST', '/signups', { body: { ...body, organisationSlug: 'newco-unnamed', financialYearStartMonth: 4 } });
-    assert.deepEqual([unnamed.status, unnamed.body.error.category], [400, 'validation'], 'a financial year comes with how its years are named');
+    assert.equal(nowhere.status, 202, nowhere.text);
+    const { rows: [zoned] } = await migrate.query(`select calendar_time_zone from iam.signups where email = 'calendar@newco.example'`);
+    assert.equal(zoned.calendar_time_zone, 'Europe/London', 'a browser time zone the database does not know falls back: nobody chose it');
     const taken = await start('founder@newco.example', 'acme');
     assert.deepEqual([taken.status, taken.body.error.code], [409, 'signup.slug_taken']);
     const started = await start('Founder@Newco.example', 'newco');
@@ -271,10 +271,10 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     const session = await call(who, 'GET', '/session');
     assert.equal(session.status, 200, session.text);
     const { rows: [org] } = await migrate.query(
-      `select id, plan, name, calendar_time_zone, week_start_day, financial_year_start_month, financial_year_label from iam.organisations where slug = 'newco'`);
+      `select id, plan, name, calendar_time_zone, week_start_day, financial_year_start_month from iam.organisations where slug = 'newco'`);
     assert.deepEqual([org.plan, org.name], ['standard', 'Newco Ltd']);
-    assert.deepEqual([org.calendar_time_zone, org.week_start_day, org.financial_year_start_month, org.financial_year_label], ['Europe/Paris', 7, 4, 'end_year'],
-      'the calendar set at sign-up');
+    assert.deepEqual([org.calendar_time_zone, org.week_start_day, org.financial_year_start_month], ['Europe/Paris', 1, null],
+      'the browser\'s time zone; weeks from Monday and the calendar year until Settings › Calendar changes them');
     const { rows: roles } = await migrate.query(
       `select r.name, u.email_verified_at is not null as verified from iam.role_assignments a join iam.roles r on r.id = a.role_id
          join iam.memberships m on m.id = a.membership_id join iam.users u on u.id = m.user_id where a.organisation_id = $1`, [org.id]);

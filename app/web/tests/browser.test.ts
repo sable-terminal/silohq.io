@@ -300,10 +300,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByLabel('Job title (optional)').fill('Head of Operations');
     await page.getByLabel('Organisation name').fill('Northwind Water Ltd');
     assert.equal(await page.getByLabel('Short name').inputValue(), 'northwind-water-ltd');
-    await page.getByLabel('Time zone').selectOption('Europe/London');
-    assert.equal(await page.getByLabel('A year is named by').count(), 0, 'the calendar year needs no naming');
-    await page.getByLabel('Financial year').selectOption({ label: 'Starts in April' });
-    await page.getByLabel('A year is named by').waitFor();
+    assert.equal(await page.getByLabel('Time zone').count(), 0, 'the time zone is the browser\'s; Settings › Calendar sets the rest');
     await page.getByText('Your people sign in with northwind-water-ltd').waitFor();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
@@ -312,7 +309,6 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByLabel('Annually').check();
     const answer = (text: string) => page.locator('dd').filter({ hasText: new RegExp(`^${text}$`) });
     await answer('Fay Founder, Head of Operations').waitFor();
-    await answer('Europe/London; weeks start on Monday; the financial year starts in April, named by the year it ends in').waitFor();
     await answer('founder@northwind.example').waitFor();
     await answer('northwind-water-ltd').waitFor();
     await shot(page, 'entry-sign-up-plan');
