@@ -1,0 +1,233 @@
+/* Creating an organisation's frame (signUpFrame.view.tsx): what Silo is on the left, one card on
+   the right, a wide soft circle of the surface colour behind the card. */
+
+.page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* The circle behind the card: the page's surface colour, no illustration. */
+.page::before {
+  content: "";
+  position: absolute;
+  top: -14vh;
+  right: -16vw;
+  width: max(900px, 60vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.layout {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 600px);
+  align-content: start;
+  align-items: start;
+  gap: 88px;
+  width: min(1240px, 100%);
+  margin: 0 auto;
+  padding: 64px 48px 40px;
+  flex: 1;
+}
+
+/* ---------- what Silo is ---------- */
+
+.pitch {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 8px;
+}
+
+.wordmark {
+  font-size: 26px;
+  color: var(--text);
+}
+
+.pitchTitle {
+  margin-top: 56px;
+  font-size: 30px;
+  font-weight: var(--weight-medium);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.pitchIntro {
+  max-width: 520px;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: var(--text-lg);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.points {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 520px;
+  margin: 44px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.point {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.tick {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+}
+
+.pointText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.pointTitle {
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+}
+
+/* ---------- the card ---------- */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 32px 36px 36px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(23 23 23 / 0.04), 0 8px 28px rgb(23 23 23 / 0.06);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.title {
+  font-size: 22px;
+  font-weight: var(--weight-medium);
+  line-height: 1.3;
+}
+
+.count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.intro {
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  margin-top: 16px;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.actions .submit {
+  width: 100%;
+  height: 38px;
+}
+
+.actions .back {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.foot {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 24px;
+  padding: 0 16px 28px;
+  font-size: var(--text-xs);
+}
+
+.foot a {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+
+.foot a:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
+/* ---------- a narrower screen: the heading above the card, the rest of the left column left out ---------- */
+
+@media (max-width: 1000px) {
+  .page::before {
+    display: none;
+  }
+
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    width: min(640px, 100%);
+    padding: 32px 16px 32px;
+  }
+
+  .pitch {
+    padding-top: 0;
+  }
+
+  .pitchTitle {
+    margin-top: 24px;
+    font-size: var(--text-xl);
+  }
+
+  .pitchIntro,
+  .points {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .card {
+    padding: 24px 20px 28px;
+  }
+}

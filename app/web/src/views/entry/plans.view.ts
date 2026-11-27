@@ -1,14 +1,17 @@
-// What each self-serve plan gives (spec 71.2 as amended by D76), and the fixed paid pilot
-// (decision 2026-11-27), as creating an organisation shows them. The figures are the server's
-// own (PLAN_ENTITLEMENTS and PILOT_ENTITLEMENT in app/server/src/services/billing/plans.service.ts,
-// PILOT_TERMS in its pilot contract); tests/plans.test.ts fails if they part. A subscription's
-// price is the checkout's, after the founder's password is set; the pilot's is fixed, so stated.
+// What each plan gives (spec 71.2 as amended by D76), the fixed paid pilot (decision 2026-11-27)
+// and Enterprise, as creating an organisation compares them: one row each, the allowances in
+// columns side by side. The figures are the server's own (PLAN_ENTITLEMENTS and PILOT_ENTITLEMENT
+// in app/server/src/services/billing/plans.service.ts, PILOT_TERMS in its pilot contract);
+// tests/plans.test.ts fails if they part. A subscription's price is the checkout's, after the
+// founder's password is set; the pilot's is fixed, so stated; Enterprise's is agreed in its contract.
 
 export type SelfServePlan = 'standard' | 'business';
 
+/** What a person may choose on the plan step: a subscription, the pilot, or to talk to Silo about Enterprise. */
+export type PlanChoice = SelfServePlan | 'pilot' | 'enterprise';
+
 export interface PlanOffer {
   name: string;
-  summary: string;
   connections: number;
   /** Tokens each person gets a month, and at most a day. */
   tokensPerSeat: number;
@@ -18,27 +21,9 @@ export interface PlanOffer {
 }
 
 export const PLANS: Record<SelfServePlan, PlanOffer> = {
-  standard: {
-    name: 'Standard', summary: 'For the core systems a team runs: accounts, CRM, operations.',
-    connections: 5, tokensPerSeat: 300, dailyTokens: 20, simulationsPerSeat: 0, sso: false,
-  },
-  business: {
-    name: 'Business', summary: 'For the range of systems a firm runs, signing in through its identity provider.',
-    connections: 15, tokensPerSeat: 1000, dailyTokens: 40, simulationsPerSeat: 5, sso: true,
-  },
+  standard: { name: 'Standard', connections: 5, tokensPerSeat: 300, dailyTokens: 20, simulationsPerSeat: 0, sso: false },
+  business: { name: 'Business', connections: 15, tokensPerSeat: 1000, dailyTokens: 40, simulationsPerSeat: 5, sso: true },
 };
-
-const count = (n: number) => n.toLocaleString('en-GB');
-
-/** What a plan gives, in one line under its name. */
-export function planLine(plan: PlanOffer): string {
-  return [
-    `${count(plan.connections)} connected systems`,
-    `${count(plan.tokensPerSeat)} tokens a person each month, up to ${count(plan.dailyTokens)} a day`,
-    ...plan.simulationsPerSeat > 0 ? [`${count(plan.simulationsPerSeat)} simulations a person each month`] : [],
-    ...plan.sso ? ['single sign-on'] : [],
-  ].join(' · ');
-}
 
 /** The fixed paid pilot's terms, the same for everyone. */
 export const PILOT_OFFER = {
@@ -51,10 +36,55 @@ export const PILOT_OFFER = {
 export const pounds = (minor: number): string =>
   new Intl.NumberFormat('en-GB', { style: 'currency', currency: PILOT_OFFER.currency, maximumFractionDigits: 0 }).format(minor / 100);
 
-/** The pilot, in one line under its name. */
-export function pilotLine(): string {
-  const p = PILOT_OFFER;
-  return `${p.weeks} weeks · ${p.seats} seats · Enterprise features · ${pounds(p.feeMinor)} + VAT, credited against your first year `
-    + `if you choose a plan within ${p.conversionWindowDays} days of its end`;
+const count = (n: number) => n.toLocaleString('en-GB');
+
+/** An allowance in the table: a number, no limit (null), or set in the contract. */
+export type Allowance = number | null | 'agreed';
+
+/** One row of the plan step's table. */
+export interface PlanRow {
+  value: PlanChoice;
+  name: string;
+  /** How it is bought, beside the name, where that is not a subscription. */
+  tag?: string;
+  /** What sets it apart, under the name. */
+  about: string;
+  connections: Allowance;
+  tokensPerSeat: Allowance;
+  simulationsPerSeat: Allowance;
 }
 
+export const PLAN_ROWS: readonly PlanRow[] = [
+  {
+    value: 'standard', name: PLANS.standard.name, about: 'The core systems one team runs',
+    connections: PLANS.standard.connections, tokensPerSeat: PLANS.standard.tokensPerSeat, simulationsPerSeat: PLANS.standard.simulationsPerSeat,
+  },
+  {
+    value: 'business', name: PLANS.business.name, about: 'Every system a firm runs, with SSO',
+    connections: PLANS.business.connections, tokensPerSeat: PLANS.business.tokensPerSeat, simulationsPerSeat: PLANS.business.simulationsPerSeat,
+  },
+  {
+    value: 'pilot', name: 'Pilot', tag: `${pounds(PILOT_OFFER.feeMinor)} + VAT`,
+    about: `${PILOT_OFFER.weeks} weeks, ${PILOT_OFFER.seats} seats, Enterprise features`,
+    connections: PILOT_OFFER.connections, tokensPerSeat: PILOT_OFFER.tokensPerSeat, simulationsPerSeat: PILOT_OFFER.simulationsPerSeat,
+  },
+  {
+    value: 'enterprise', name: 'Enterprise', tag: 'Annual contract', about: 'Dedicated or UK sovereign hosting',
+    connections: null, tokensPerSeat: 'agreed', simulationsPerSeat: 'agreed',
+  },
+];
+
+/** An allowance as its column shows it. */
+export const allowance = (value: Allowance): string =>
+  value === null ? 'Unlimited' : value === 'agreed' ? 'Agreed' : value === 0 ? '—' : count(value);
+
+/** The note under the table: whose the allowances are, and the daily cap on tokens, plan by plan. */
+export function allowanceNote(): string {
+  const caps = new Map<number, string[]>();
+  for (const [name, daily] of [[PLANS.standard.name, PLANS.standard.dailyTokens], [PLANS.business.name, PLANS.business.dailyTokens], ['the pilot', PILOT_OFFER.dailyTokens]] as const) {
+    caps.set(daily, [...caps.get(daily) ?? [], name]);
+  }
+  const list = (names: readonly string[]) => names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const parts = [...caps].map(([daily, names], i) => `${count(daily)}${i === 0 ? ' a day' : ''} on ${list(names)}`);
+  return `Tokens and simulations are each person's, every month. Tokens are also capped at ${list(parts)}.`;
+}

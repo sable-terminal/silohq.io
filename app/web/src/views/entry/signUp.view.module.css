@@ -1,21 +1,6 @@
-/* Creating an organisation, a step at a time (signUp.view.tsx). */
-
-/* Back and the step's own action: the action takes the rest of the row. */
-.actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.actions > .next {
-  flex: 1;
-}
-
-.preview {
-  margin-top: -6px;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
+/* Creating an organisation, a step at a time (signUp.view.tsx). The same few shapes on every
+   step: a bordered summary of labelled values in groups, a small uppercase title for each group,
+   figures in mono, and notes in the muted small size. */
 
 .mono {
   color: var(--text);
@@ -23,46 +8,165 @@
   font-size: 0.92em;
 }
 
-/* ---------- review ---------- */
+.figure {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+}
 
-.review {
-  margin: 0;
+.note {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* The plan table and its note, read as one. */
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- a summary: groups of labelled values in one bordered box ---------- */
+
+.summary {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+
+/* Terms to read, not to choose: set back from what can be chosen. */
+.quiet {
+  background: var(--surface);
+}
+
+.group {
+  padding: 12px 16px 14px;
+}
+
+.group + .group {
   border-top: 1px solid var(--border);
 }
 
-.reviewRow {
-  display: grid;
-  grid-template-columns: 104px 1fr auto;
-  align-items: baseline;
-  gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 22px;
+  margin-bottom: 6px;
 }
 
-.reviewLabel {
+.groupTitle {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.fact {
+  display: contents;
+}
+
+.facts dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: -3px 0;
+}
+
+/* ---------- what happens next: numbered, the numbers in mono ---------- */
+
+.next {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  line-height: 20px;
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step) / "";
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* ---------- an offer beside the outcome (the pilot, after an enquiry) ---------- */
+
+.callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.calloutText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
 
-.reviewValue {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-weight: var(--weight-medium);
-}
-
-.reviewChange {
-  margin: 0;
-}
-
-@media (max-width: 480px) {
-  .reviewRow {
-    grid-template-columns: 1fr auto;
-  }
-
-  .reviewLabel {
-    grid-column: 1 / -1;
-  }
+.calloutTitle {
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
 }
 
 /* ---------- an Enterprise enquiry ---------- */
@@ -70,11 +174,11 @@
 .needs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 16px;
+  gap: 8px 16px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
-  min-width: 0;
 }
 
 .legend {
@@ -84,8 +188,22 @@
   font-weight: var(--weight-medium);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 520px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .fact + .fact dt {
+    margin-top: 8px;
+  }
+
   .needs {
     grid-template-columns: 1fr;
+  }
+
+  .callout {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

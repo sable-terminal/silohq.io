@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PILOT_TERMS } from '../../server/src/contracts/billing/pilot.contract.ts';
 import { PILOT_ENTITLEMENT, PLAN_ENTITLEMENTS } from '../../server/src/services/billing/plans.service.ts';
-import { PILOT_OFFER, pilotLine, PLANS, planLine } from '../src/views/entry/plans.view.ts';
+import { allowance, allowanceNote, PILOT_OFFER, PLAN_ROWS, PLANS } from '../src/views/entry/plans.view.ts';
 
 test('each self-serve plan offers what billing grants', () => {
   assert.deepEqual(Object.keys(PLANS).sort(), Object.keys(PLAN_ENTITLEMENTS).sort());
@@ -18,11 +18,6 @@ test('each self-serve plan offers what billing grants', () => {
   }
 });
 
-test('a plan is told in one line under its name', () => {
-  assert.equal(planLine(PLANS.business), '15 connected systems · 1,000 tokens a person each month, up to 40 a day · 5 simulations a person each month · single sign-on');
-  assert.equal(planLine(PLANS.standard), '5 connected systems · 300 tokens a person each month, up to 20 a day');
-});
-
 test('the pilot is offered on the terms billing sells it, with what it grants', () => {
   for (const key of ['weeks', 'seats', 'conversionWindowDays', 'feeMinor', 'creditMinor', 'currency', 'invoiceDays'] as const) {
     assert.equal(PILOT_OFFER[key], PILOT_TERMS[key], key);
@@ -32,6 +27,23 @@ test('the pilot is offered on the terms billing sells it, with what it grants', 
   assert.equal(PILOT_OFFER.simulationsPerSeat, PILOT_ENTITLEMENT.simulationsPerSeatPeriod);
   assert.equal(PILOT_OFFER.connections, PILOT_ENTITLEMENT.connectionsLimit ?? null);
   assert.deepEqual([...PILOT_OFFER.capabilities].sort(), [...(PILOT_ENTITLEMENT.capabilities as string[])].sort());
-  assert.equal(pilotLine(), '8 weeks · 5 seats · Enterprise features · £7,500 + VAT, credited against your first year if you choose a plan within 30 days of its end');
 });
 
+test('the plan table compares the plans by what billing grants, column by column', () => {
+  const row = (value: string) => PLAN_ROWS.find((r) => r.value === value)!;
+  assert.deepEqual(PLAN_ROWS.map((r) => r.value), ['standard', 'business', 'pilot', 'enterprise']);
+  for (const plan of ['standard', 'business'] as const) {
+    const granted = PLAN_ENTITLEMENTS[plan];
+    assert.equal(row(plan).connections, granted.connectionsLimit, `${plan} connections`);
+    assert.equal(row(plan).tokensPerSeat, granted.tokensPerSeatPeriod, `${plan} tokens`);
+    assert.equal(row(plan).simulationsPerSeat, granted.simulationsPerSeatPeriod, `${plan} simulations`);
+  }
+  assert.equal(row('pilot').connections, PILOT_ENTITLEMENT.connectionsLimit ?? null);
+  assert.equal(row('pilot').tokensPerSeat, PILOT_ENTITLEMENT.tokensPerSeatPeriod);
+  assert.equal(row('pilot').tag, '£7,500 + VAT');
+  assert.equal(row('pilot').about, '8 weeks, 5 seats, Enterprise features');
+  assert.deepEqual(PLAN_ROWS.map((r) => [allowance(r.connections), allowance(r.tokensPerSeat), allowance(r.simulationsPerSeat)]), [
+    ['5', '300', '—'], ['15', '1,000', '5'], ['Unlimited', '1,000', '5'], ['Unlimited', 'Agreed', 'Agreed'],
+  ]);
+  assert.equal(allowanceNote(), "Tokens and simulations are each person's, every month. Tokens are also capped at 20 a day on Standard and 40 on Business and the pilot.");
+});

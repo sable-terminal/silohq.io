@@ -157,6 +157,84 @@
   margin-bottom: 4px;
 }
 
+/* A segmented choice: the options joined in one sunken track, the chosen one marked in the accent. */
+.segmented {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.segmented legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.segments {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  min-height: 34px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.segment {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+/* The radio itself lies unseen over its segment, so a press anywhere on the segment is a press on it. */
+.segmentInput {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmentLabel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: var(--radius-small);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.segment:hover .segmentLabel {
+  color: var(--text);
+}
+
+/* The chosen option in the accent, as a chosen row is marked elsewhere: clear in either theme. */
+.segmentInput:checked + .segmentLabel {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.segmentInput:focus-visible + .segmentLabel {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .switchRow {
   display: flex;
   align-items: flex-start;

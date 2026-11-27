@@ -1,0 +1,182 @@
+/* The plan step's table (planTable.view.tsx): one bordered table, a header of column names,
+   then a row a plan; the chosen row marked by the accent along its edge. */
+
+.table {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-raised);
+}
+
+.head,
+.row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 68px 60px 84px;
+  column-gap: 12px;
+  padding: 0 16px;
+}
+
+.head {
+  align-items: center;
+  height: 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.planHeading {
+  grid-column: 2;
+}
+
+.columnHeading {
+  text-align: right;
+}
+
+.row {
+  position: relative;
+  align-items: start;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+
+.row:hover {
+  background: var(--surface);
+}
+
+.chosen,
+.chosen:hover {
+  background: var(--accent-soft);
+}
+
+.chosen::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
+.radio {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nameLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 20px;
+}
+
+.name {
+  font-weight: var(--weight-strong);
+  line-height: 20px;
+}
+
+.tag {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.about {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.figure {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* A word in a column of figures (Unlimited, Agreed, none): quieter, so the numbers lead. */
+.word {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+}
+
+/* On a phone the columns fold under each name, each figure under its own heading. */
+@media (max-width: 520px) {
+  .head {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: 16px repeat(3, minmax(0, 1fr));
+    row-gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .plan {
+    grid-column: 2 / -1;
+  }
+
+  .figure {
+    grid-row: 2;
+    text-align: left;
+  }
+
+  .figure::before {
+    content: attr(data-heading) / "";
+    display: block;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: var(--weight-medium);
+    letter-spacing: 0.04em;
+    line-height: 14px;
+    text-transform: uppercase;
+  }
+
+  .column1 {
+    grid-column: 2;
+  }
+
+  .column2 {
+    grid-column: 3;
+  }
+
+  .column3 {
+    grid-column: 4;
+  }
+}

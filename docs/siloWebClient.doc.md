@@ -376,3 +376,14 @@ Each stage ends with the web suite and, where the server changed, the server sui
   (`/sign-up/?plan=pilot`). The billing page shows the pilot: where it stands, when it ends, the
   deadline to convert, the credit, "Pay for the pilot" when a card payment has not arrived, and a
   read-only banner once it ends.
+- **Creating an organisation redesigned (D300, 27 November 2026).** Tommy found the plan step
+  messy, asked for a complete redesign, then pointed at an enterprise platform's sign-up page as
+  the one to follow. Sign-up now has its own frame (`signUpFrame.view.tsx`): what Silo does on the
+  left (wordmark, heading, one line, three built capabilities, no logos), one card on the right
+  with the step's title and "1/4" in its corner, the form, the action across the card and Back
+  under it, and a soft surface-coloured circle behind. Email and organisation share the first
+  step, so it is four steps (three for an Enterprise enquiry). The plans compare in a table of
+  radio rows with their allowances in mono columns (`planTable.view.tsx`); billing and seats, or
+  the pilot's payment and terms, follow as a segmented control and a terms summary. The review
+  is a grouped summary with Change on each group and a numbered "What happens next". Sign-in
+  keeps its centred card (`frame.view.tsx`).

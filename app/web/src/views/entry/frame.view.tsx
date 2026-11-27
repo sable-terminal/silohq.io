@@ -1,13 +1,12 @@
 'use client';
 
 // The pages before sign-in, in Silo's brand: Silo's wordmark centred above one card in the
-// middle of the page, as an enterprise sign-in draws it, the form at the app's own size inside.
-// A page made of steps (creating an organisation) says at the card's head which step this is,
-// then shows every step as a point on a line, evenly spaced, those done filled and the one shown
-// ringed. The ways between the pages (sign in, create an organisation, reset a password) sit
-// under the card, less the page itself. Under the same strict policy as every page; nothing about
-// the person is kept but the organisation's short name, remembered on this device for the next
-// sign-in.
+// middle of the page, as an enterprise sign-in draws it, the form at the app's own size inside:
+// the page's heading and one line on why, then the form. The ways between the pages (sign in,
+// create an organisation, reset a password) sit under the card, less the page itself. Creating an
+// organisation has a frame of its own (signUpFrame.view.tsx). Under the same strict policy as
+// every page; nothing about the person is kept but the organisation's short name, remembered on
+// this device for the next sign-in.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -29,13 +28,6 @@ export function takeToken(): string | undefined {
   return token;
 }
 
-/** Where a page of steps is: the steps by name, and the one shown (those before it are done). */
-export interface Progress {
-  steps: readonly string[];
-  /** The step shown, from 0. */
-  current: number;
-}
-
 /** The ways between the pages before sign-in. */
 const WAYS_IN = [
   { href: '/sign-in/', label: 'Sign in' },
@@ -43,41 +35,22 @@ const WAYS_IN = [
   { href: '/reset-password/', label: 'Forgot your password?' },
 ] as const;
 
-function Timeline({ steps, current }: Progress) {
-  return (
-    <div className={styles.progress}>
-      <p className={styles.stepCount} aria-hidden="true">Step {Math.min(current + 1, steps.length)} of {steps.length}</p>
-      <ol className={styles.timeline} aria-label="Steps">
-        {steps.map((step, i) => {
-          const state = i < current ? 'done' : i === current ? 'current' : 'todo';
-          return (
-            <li key={step} className={[styles.stop, styles[state]].join(' ')} aria-current={state === 'current' ? 'step' : undefined}>
-              <span className={styles.point} aria-hidden="true" />
-              <span className={styles.stopName}>{step}{state === 'done' ? <span className="visually-hidden">, done</span> : null}</span>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
-export function EntryFrame({ title, intro, children, foot, progress }: {
+export function EntryFrame({ title, intro, children, foot }: {
   title: string;
   intro?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   foot?: ReactNode;
-  progress?: Progress | undefined;
 }) {
   const here = usePathname();
   return (
     <main id="main" className={styles.page}>
-      <div className={[styles.column, progress === undefined ? '' : styles.wizard].join(' ')}>
+      <div className={styles.column}>
         <Wordmark className={styles.wordmark} label="Silo" />
         <section className={styles.card} aria-labelledby="entry-title">
-          {progress !== undefined ? <Timeline {...progress} /> : null}
-          <h1 id="entry-title" className={styles.title}>{title}</h1>
-          {intro !== undefined ? <div className={styles.intro}>{intro}</div> : null}
+          <div className={styles.heading}>
+            <h1 id="entry-title" className={styles.title}>{title}</h1>
+            {intro !== undefined ? <div className={styles.intro}>{intro}</div> : null}
+          </div>
           {children}
         </section>
         <nav className={styles.foot} aria-label="Other ways in">

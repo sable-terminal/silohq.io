@@ -286,29 +286,30 @@ describe('the web client in a browser', { skip }, () => {
     await page.goto(`${origin}/accept-invitation/?organisation=acme`);
     await page.getByRole('heading', { name: 'This invitation link is incomplete' }).waitFor();
 
-    // Creating an organisation, a step at a time: the work email; the names, the short name following
-    // the organisation's name until the person edits it; the plan; then a review that goes back to
-    // any step, keeping everything else entered.
+    // Creating an organisation, a step at a time: the work email with the organisation's names, the
+    // short name following the organisation's name until the person edits it; the plan; then a
+    // review that goes back to any step, keeping everything else entered.
     await page.goto(`${origin}/sign-up/`);
-    const current = page.getByRole('list', { name: 'Steps' }).locator('[aria-current="step"]');
-    assert.equal(await current.innerText(), 'Email');
+    const count = page.locator('#entry-title + p');
+    await page.getByRole('heading', { name: 'Create your Silo organisation' }).waitFor();
+    assert.match(await count.innerText(), /1\D+4/);
     await shot(page, 'entry-sign-up');
-    await page.getByLabel('Your work email').fill('founder@northwind.example');
-    await page.getByRole('button', { name: 'Continue' }).click();
-    assert.equal(await current.innerText(), 'Organisation');
+    await page.getByLabel('Your work email', { exact: true }).fill('founder@northwind.example');
     await page.getByLabel('Organisation name').fill('Northwind Water Ltd');
     assert.equal(await page.getByLabel('Short name').inputValue(), 'northwind-water-ltd');
     await page.getByText('Your people sign in with northwind-water-ltd').waitFor();
     await page.getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('radio', { name: 'Business' }).check();
+    await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
+    await page.getByRole('radio', { name: 'Business', exact: true }).check();
     await page.getByLabel('Annually').check();
     await shot(page, 'entry-sign-up-plan');
     await page.getByRole('button', { name: 'Continue' }).click();
-    assert.equal(await current.innerText(), 'Review');
+    await page.getByRole('heading', { name: 'Review and confirm' }).waitFor();
     const answer = (text: string) => page.locator('dd').filter({ hasText: new RegExp(`^${text}$`) });
-    await answer('Business, billed annually').waitFor();
+    await answer('Business').waitFor();
+    await answer('Annually').waitFor();
     await answer('northwind-water-ltd').waitFor();
-    await page.getByRole('button', { name: 'Change short name' }).click();
+    await page.getByRole('button', { name: 'Change organisation' }).click();
     assert.equal(await page.getByLabel('Organisation name').inputValue(), 'Northwind Water Ltd', 'what was entered is kept');
     await page.getByLabel('Short name').fill('northwind');
     await page.getByRole('button', { name: 'Continue' }).click();
@@ -319,21 +320,27 @@ describe('the web client in a browser', { skip }, () => {
 
     // A pilot instead: paid by invoice with a purchase order, its terms fixed.
     await page.getByRole('button', { name: 'Change plan' }).click();
-    await page.getByRole('radio', { name: 'Pilot' }).check();
+    await page.getByRole('radio', { name: 'Pilot', exact: true }).check();
     assert.equal(await page.getByLabel('Seats').count(), 0, 'a pilot\'s seats are fixed');
-    await page.getByLabel('By invoice').check();
+    await page.getByText('After it ends').waitFor();
+    await page.getByLabel('Invoice', { exact: true }).check();
     await page.getByLabel('Purchase order (optional)').fill('PO-4471');
     await shot(page, 'entry-sign-up-pilot');
     await page.getByRole('button', { name: 'Continue' }).click();
-    await answer('Pilot: 8 weeks, 5 seats, £7,500 \\+ VAT').waitFor();
-    await answer('By invoice, purchase order PO-4471').waitFor();
+    await answer('Pilot').waitFor();
+    await answer('8 weeks, 5 seats').waitFor();
+    await answer('£7,500 \\+ VAT').waitFor();
+    await answer('Invoice, purchase order PO-4471').waitFor();
 
-    // Enterprise is an enquiry, not a purchase: the plan step asks what they need and sends it to Silo.
+    // Enterprise is an enquiry, not a purchase: its last step asks what they need and sends it to Silo.
     await page.getByRole('button', { name: 'Change plan' }).click();
-    await page.getByRole('radio', { name: 'Enterprise' }).check();
+    await page.getByRole('radio', { name: 'Enterprise', exact: true }).check();
+    assert.match(await count.innerText(), /2\D+3/, 'an enquiry has no review or account step');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Tell us what you need' }).waitFor();
     await page.getByLabel('Your name').fill('Nia Northwind');
     await page.getByLabel('UK sovereign hosting').check();
-    await page.getByRole('button', { name: 'Send to Silo' }).waitFor();
+    await page.getByRole('button', { name: 'Send enquiry' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Continue' }).count(), 0);
     await shot(page, 'entry-sign-up-enterprise');
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');

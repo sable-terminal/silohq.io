@@ -155,6 +155,37 @@ export function RadioGroup<V extends string>({ label, hint, value, onChange, opt
   );
 }
 
+/**
+ * A choice among two to four short options, drawn as one joined control (Monthly | Annually):
+ * radio buttons underneath, so arrow keys move between the options and a screen reader hears one
+ * group with its label.
+ */
+export function Segmented<V extends string>({ label, hint, value, onChange, options, name }: {
+  label: ReactNode;
+  hint?: ReactNode | undefined;
+  value: V;
+  onChange: (value: V) => void;
+  options: readonly { value: V; label: string }[];
+  name: string;
+}) {
+  const id = useId();
+  return (
+    <fieldset className={styles.segmented} aria-describedby={hint !== undefined ? `${id}-hint` : undefined}>
+      <legend className={styles.label}>{label}</legend>
+      <div className={styles.segments}>
+        {options.map((o) => (
+          <span key={o.value} className={styles.segment}>
+            <input type="radio" id={`${id}-${o.value}`} name={name} value={o.value} checked={value === o.value}
+              onChange={() => onChange(o.value)} className={styles.segmentInput} />
+            <label htmlFor={`${id}-${o.value}`} className={styles.segmentLabel}>{o.label}</label>
+          </span>
+        ))}
+      </div>
+      {hint !== undefined ? <span id={`${id}-hint`} className={styles.hint}>{hint}</span> : null}
+    </fieldset>
+  );
+}
+
 /** The row of buttons at the foot of a form. */
 export function FormActions({ children }: { children: ReactNode }) {
   return <div className={styles.actions}>{children}</div>;
