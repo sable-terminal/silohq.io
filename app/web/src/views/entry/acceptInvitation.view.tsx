@@ -61,7 +61,7 @@ export function AcceptInvitation() {
         </div>
         <TextField label="Password" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)}
           hint="A long passphrase is best. Silo refuses passwords known from breaches." />
-        <Button type="submit" variant="primary" size="lg" className={styles.wide} pending={busy} disabled={first.trim() === '' || last.trim() === '' || password === ''}>Join</Button>
+        <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={first.trim() === '' || last.trim() === '' || password === ''}>Join</Button>
       </form>
     </EntryFrame>
   );

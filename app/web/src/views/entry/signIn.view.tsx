@@ -188,7 +188,7 @@ export function SignIn() {
         <form className={styles.form} onSubmit={chooseOrganisation} noValidate>
           <TextField label="Organisation" hint="The short name your organisation uses in Silo, such as acme" name="organisation" autoComplete="organization"
             autoCapitalize="none" spellCheck={false} required value={organisation} onChange={(e) => setOrganisation(e.target.value)} autoFocus />
-          <Button type="submit" variant="primary" size="lg" className={styles.wide} pending={busy} disabled={organisation.trim() === ''}>Continue</Button>
+          <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={organisation.trim() === ''}>Continue</Button>
         </form>
       </EntryFrame>
     );
@@ -212,7 +212,7 @@ export function SignIn() {
             <form className={styles.form} onSubmit={signIn} noValidate>
               <TextField label="Email" type="email" name="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
               <TextField label="Password" type="password" name="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-              <Button type="submit" variant="primary" size="lg" className={styles.wide} pending={busy} disabled={email === '' || password === ''}>Sign in</Button>
+              <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={email === '' || password === ''}>Sign in</Button>
             </form>
             <Link className={styles.quiet} href={hrefWith('/reset-password/', { organisation: step.organisation }) as never}>Forgot your password?</Link>
           </>
@@ -236,7 +236,7 @@ export function SignIn() {
         ) : null}
         <TextField label="Code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={8} required value={code}
           onChange={(e) => setCode(e.target.value)} autoFocus />
-        <Button type="submit" variant="primary" size="lg" className={styles.wide} pending={busy} disabled={code.replace(/\s/g, '').length < 6}>
+        <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={code.replace(/\s/g, '').length < 6}>
           {step.kind === 'mfa' ? 'Verify' : 'Confirm and continue'}
         </Button>
         {step.kind === 'mfa' && securityKeys ? <Button className={styles.wide} disabled={busy} onClick={signInWithKey}>Use a security key</Button> : null}

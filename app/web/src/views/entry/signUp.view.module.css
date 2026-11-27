@@ -1,144 +1,26 @@
 /* Creating an organisation, a step at a time (signUp.view.tsx). */
 
-/* Back and the step's own action, right-aligned under a rule, as an enterprise setup's are. */
+/* Back and the step's own action: the action takes the rest of the row. */
 .actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding-top: 28px;
-  border-top: 1px solid var(--border);
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .actions > .next {
-  min-width: 176px;
-}
-
-/* The review's own last rule closes it; the actions need none of their own. */
-.review + .actions {
-  border-top: 0;
-  padding-top: 8px;
+  flex: 1;
 }
 
 .preview {
-  margin-top: -12px;
+  margin-top: -6px;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 
 .mono {
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 0.95em;
-}
-
-/* ---------- plans: a comparison, side by side ---------- */
-
-.plans {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.legend {
-  margin-bottom: 10px;
-  padding: 0;
-  font-size: 14px;
-  font-weight: var(--weight-strong);
-}
-
-.plan {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 22px 24px 26px;
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--border);
-  cursor: pointer;
-  transition: border-color var(--transition);
-}
-
-.plan + .plan {
-  border-left: 0;
-}
-
-.plan:first-of-type {
-  border-radius: 4px 0 0 4px;
-}
-
-.plan:last-of-type {
-  border-radius: 0 4px 4px 0;
-}
-
-.plan:hover {
-  border-top-color: var(--border-strong);
-}
-
-.plan:has(:checked) {
-  border-top-color: var(--accent);
-}
-
-.plan:has(:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.planHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.planName {
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.plan:has(:checked) .planName {
-  color: var(--accent);
-}
-
-.radio {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.radio:focus-visible {
-  outline: none;
-}
-
-.planBody {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.planSummary {
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.feature {
-  display: grid;
-  grid-template-columns: 16px 1fr;
-  gap: 10px;
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.tick {
-  margin-top: 1px;
-  color: var(--accent);
+  font-size: 0.92em;
 }
 
 /* ---------- review ---------- */
@@ -150,26 +32,22 @@
 
 .reviewRow {
   display: grid;
-  grid-template-columns: 150px 1fr auto;
+  grid-template-columns: 104px 1fr auto;
   align-items: baseline;
-  gap: 16px;
-  padding: 16px 0;
+  gap: 10px;
+  padding: 9px 0;
   border-bottom: 1px solid var(--border);
 }
 
 .reviewLabel {
   color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
 }
 
 .reviewValue {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 15px;
   font-weight: var(--weight-medium);
 }
 
@@ -177,31 +55,12 @@
   margin: 0;
 }
 
-@media (max-width: 640px) {
-  .plans {
-    grid-template-columns: 1fr;
-  }
-
-  .plan + .plan {
-    border-left: 1px solid var(--border);
-    border-top-width: 3px;
-    margin-top: 12px;
-  }
-
-  .plan:first-of-type,
-  .plan:last-of-type {
-    border-radius: 4px;
-  }
-
+@media (max-width: 480px) {
   .reviewRow {
     grid-template-columns: 1fr auto;
   }
 
   .reviewLabel {
     grid-column: 1 / -1;
-  }
-
-  .actions > button {
-    flex: 1;
   }
 }

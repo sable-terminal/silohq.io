@@ -68,7 +68,7 @@ export function ResetPassword() {
           <TextField label="Organisation" hint="The short name your organisation uses in Silo" autoCapitalize="none" spellCheck={false} required value={organisation}
             onChange={(e) => setOrganisation(e.target.value)} />
           <TextField label="Email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
-          <Button type="submit" variant="primary" size="lg" className={styles.wide} pending={busy} disabled={slug === '' || email.trim() === ''}>Email me a link</Button>
+          <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={slug === '' || email.trim() === ''}>Email me a link</Button>
         </form>
       </EntryFrame>
     );
@@ -94,7 +94,7 @@ export function ResetPassword() {
           hint="A long passphrase is best. Silo refuses passwords known from breaches." />
         <TextField label="The same again" type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)}
           error={mismatch ? 'The two do not match' : undefined} />
-        <Button type="submit" variant="primary" size="lg" className={styles.wide} pending={busy} disabled={password === '' || again === '' || mismatch || slug === ''}>Change my password</Button>
+        <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={password === '' || again === '' || mismatch || slug === ''}>Change my password</Button>
       </form>
     </EntryFrame>
   );

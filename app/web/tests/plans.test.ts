@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PLAN_ENTITLEMENTS } from '../../server/src/services/billing/plans.service.ts';
-import { PLANS, planFeatures } from '../src/views/entry/plans.view.ts';
+import { PLANS, planLine } from '../src/views/entry/plans.view.ts';
 
 test('each self-serve plan offers what billing grants', () => {
   assert.deepEqual(Object.keys(PLANS).sort(), Object.keys(PLAN_ENTITLEMENTS).sort());
@@ -17,12 +17,7 @@ test('each self-serve plan offers what billing grants', () => {
   }
 });
 
-test('a plan is described a line for each thing it gives', () => {
-  assert.deepEqual(planFeatures(PLANS.business), [
-    'Up to 15 connected systems',
-    '1,000 tokens a person each month, up to 40 a day',
-    '5 scenario simulations a person each month',
-    'Single sign-on through your identity provider',
-  ]);
-  assert.equal(planFeatures(PLANS.standard).length, 2);
+test('a plan is told in one line under its name', () => {
+  assert.equal(planLine(PLANS.business), '15 connected systems · 1,000 tokens a person each month, up to 40 a day · 5 simulations a person each month · single sign-on');
+  assert.equal(planLine(PLANS.standard), '5 connected systems · 300 tokens a person each month, up to 20 a day');
 });

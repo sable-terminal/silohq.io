@@ -18,7 +18,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link
 
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'disabled'> {
   variant?: ButtonVariant;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md';
   icon?: IconName | undefined;
   iconEnd?: IconName | undefined;
   pending?: boolean | undefined;
@@ -86,7 +86,7 @@ export function IconButton({ label, icon, shortcut, badge, tooltip = true, ...re
 export function LinkButton({ href, variant = 'secondary', size = 'md', icon, children, label, className }: {
   href: string;
   variant?: ButtonVariant;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md';
   icon?: IconName | undefined;
   children?: ReactNode;
   /** For an icon-only link: its name, read out and shown on hover. */

@@ -356,15 +356,14 @@ Each stage ends with the web suite and, where the server changed, the server sui
   client takes the brand of its website and marks: ink `#171717`, violet `#6d28d9` as the one
   accent (`#a78bfa` in the dark theme), the near-black `#141416` sidebar, Inter and JetBrains
   Mono served from `public/fonts`, and the "Silo." wordmark and "S." icon drawn from the brand's
-  own artwork (`brand.component.tsx`; the favicon is the icon). The pages before sign-in share
-  one frame in the manner of an enterprise sign-in (Microsoft's, Palantir's): a white page under
-  a bar holding the wordmark, a bold centred heading, the form on the page itself with no card,
-  larger and squarer fields and buttons (field.component's `--field-*` properties, Button's `lg`).
-  Creating an organisation is a wizard of five steps (email, organisation, plan, review, then the
-  emailed link's account step) under one heading, "Create your organisation", with "Step x of y"
-  and the steps as evenly spaced points on a line (done filled, the current one ringed); the
-  plans side by side as a comparison; Back and Continue right-aligned under a rule. Each step is a
-  form of its own with
+  own artwork (`brand.component.tsx`; the favicon is the icon). The pages before sign-in keep
+  their first layout (Tommy chose it over three alternatives): the wordmark centred above one
+  card on a light page, fields and buttons at the app's own size. Creating an organisation is a
+  wizard of five steps (email, organisation, plan, review, then the emailed link's account step)
+  under one heading, "Create your organisation", with "Step x of y" and the steps as evenly spaced
+  points on a line at the card's head (done filled, the current one ringed). Each step is a form
+  of its own with
   Back, and a review that changes any step while keeping the rest. The plans are described by the
   figures billing grants (`plans.view.ts`, checked against `PLAN_ENTITLEMENTS` by
-  `tests/plans.test.ts`); no price is stated, the checkout shows it.
+  `tests/plans.test.ts`) in one line under each plan's name; no price is stated, the checkout
+  shows it.

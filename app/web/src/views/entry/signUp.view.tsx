@@ -11,17 +11,16 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Input } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
-import { Icon } from '../../components/icon.component.tsx';
 import { RadioGroup, TextField } from '../../components/field.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { slugOf } from '../../utils/slug.util.ts';
 import { EntryFrame, rememberOrganisation, takeToken, type Progress } from './frame.view.tsx';
-import { PLANS, planFeatures, type SelfServePlan } from './plans.view.ts';
+import { PLANS, planLine, type SelfServePlan } from './plans.view.ts';
 import { useAttempt } from './signIn.view.tsx';
 import styles from './frame.view.module.css';
 import own from './signUp.view.module.css';
@@ -43,36 +42,9 @@ const TERMS: Record<Start['term'], string> = { monthly: 'Monthly', annual: 'Annu
 function Actions({ onBack, children }: { onBack?: (() => void) | undefined; children: ReactNode }) {
   return (
     <div className={own.actions}>
-      {onBack !== undefined ? <Button size="lg" onClick={onBack}>Back</Button> : null}
+      {onBack !== undefined ? <Button onClick={onBack}>Back</Button> : null}
       {children}
     </div>
-  );
-}
-
-function PlanChoice({ value, onChange }: { value: SelfServePlan; onChange: (plan: SelfServePlan) => void }) {
-  const id = useId();
-  return (
-    <fieldset className={own.plans}>
-      <legend className={own.legend}>Plan</legend>
-      {(Object.keys(PLANS) as SelfServePlan[]).map((plan) => {
-        const offer = PLANS[plan];
-        return (
-          <label key={plan} className={own.plan}>
-            <span className={own.planHead}>
-              <span id={`${id}-${plan}`} className={own.planName}>{offer.name}</span>
-              <input type="radio" name="plan" value={plan} checked={value === plan} onChange={() => onChange(plan)} className={own.radio}
-                aria-labelledby={`${id}-${plan}`} aria-describedby={`${id}-${plan}-gives`} />
-            </span>
-            <span id={`${id}-${plan}-gives`} className={own.planBody}>
-              <span className={own.planSummary}>{offer.summary}</span>
-              {planFeatures(offer).map((line) => (
-                <span key={line} className={own.feature}><Icon name="check" size={16} className={own.tick} />{line}</span>
-              ))}
-            </span>
-          </label>
-        );
-      })}
-    </fieldset>
   );
 }
 
@@ -138,7 +110,7 @@ export function SignUp() {
         intro="Start with your work email. Silo sends a link to confirm it, and you become the organisation's first administrator.">
         <form className={styles.form} onSubmit={next} noValidate>
           <TextField label="Your work email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
-          <Actions><Button type="submit" variant="primary" size="lg" className={own.next} disabled={!valid[0]}>Continue</Button></Actions>
+          <Actions><Button type="submit" variant="primary" className={own.next} disabled={!valid[0]}>Continue</Button></Actions>
         </form>
       </EntryFrame>
     );
@@ -160,7 +132,7 @@ export function SignUp() {
             <p className={own.preview}>Your people sign in with <span className={own.mono}>{shortName}</span></p>
           ) : null}
           <Actions onBack={() => go(0)}>
-            <Button type="submit" variant="primary" size="lg" className={own.next} disabled={!valid[1]}>Continue</Button>
+            <Button type="submit" variant="primary" className={own.next} disabled={!valid[1]}>Continue</Button>
           </Actions>
         </form>
       </EntryFrame>
@@ -170,9 +142,10 @@ export function SignUp() {
   if (step === 2) {
     return (
       <EntryFrame title={TITLE} progress={at(2)}
-        intro="Choose a plan. Asking a new question spends a token; running it again costs nothing. You see the price and pay at checkout, once your account is set up.">
+        intro="Choose a plan and the seats you need. Prices are shown at checkout, once your account is set up.">
         <form className={styles.form} onSubmit={next} noValidate>
-          <PlanChoice value={plan} onChange={setPlan} />
+          <RadioGroup<SelfServePlan> name="plan" label="Plan" value={plan} onChange={setPlan}
+            options={(Object.keys(PLANS) as SelfServePlan[]).map((p) => ({ value: p, label: PLANS[p].name, hint: planLine(PLANS[p]) }))} />
           <div className={styles.row}>
             <RadioGroup<Start['term']> name="term" label="Billed" value={term} onChange={setTerm} options={[
               { value: 'monthly', label: TERMS.monthly },
@@ -182,7 +155,7 @@ export function SignUp() {
               onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !valid[2] ? 'A whole number from 1 to 499' : undefined} />
           </div>
           <Actions onBack={() => go(1)}>
-            <Button type="submit" variant="primary" size="lg" className={own.next} disabled={!valid[2]}>Continue</Button>
+            <Button type="submit" variant="primary" className={own.next} disabled={!valid[2]}>Continue</Button>
           </Actions>
         </form>
       </EntryFrame>
@@ -212,7 +185,7 @@ export function SignUp() {
           ))}
         </dl>
         <Actions onBack={() => go(2)}>
-          <Button type="submit" variant="primary" size="lg" className={own.next} pending={busy} disabled={!valid.every(Boolean)} autoFocus>Send the link</Button>
+          <Button type="submit" variant="primary" className={own.next} pending={busy} disabled={!valid.every(Boolean)} autoFocus>Send the link</Button>
         </Actions>
       </form>
     </EntryFrame>
@@ -272,7 +245,7 @@ export function CompleteSignUp() {
         </div>
         <TextField label="Password" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)}
           hint="A long passphrase is best. Silo refuses passwords known from breaches." />
-        <Button type="submit" variant="primary" size="lg" className={styles.wide} pending={busy} disabled={first.trim() === '' || last.trim() === '' || password === ''}>
+        <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={first.trim() === '' || last.trim() === '' || password === ''}>
           Create the organisation
         </Button>
       </form>

@@ -29,12 +29,12 @@ export const PLANS: Record<SelfServePlan, PlanOffer> = {
 
 const count = (n: number) => n.toLocaleString('en-GB');
 
-/** What a plan gives, a line each. */
-export function planFeatures(plan: PlanOffer): string[] {
+/** What a plan gives, in one line under its name. */
+export function planLine(plan: PlanOffer): string {
   return [
-    `Up to ${count(plan.connections)} connected systems`,
+    `${count(plan.connections)} connected systems`,
     `${count(plan.tokensPerSeat)} tokens a person each month, up to ${count(plan.dailyTokens)} a day`,
-    ...plan.simulationsPerSeat > 0 ? [`${count(plan.simulationsPerSeat)} scenario simulations a person each month`] : [],
-    ...plan.sso ? ['Single sign-on through your identity provider'] : [],
-  ];
+    ...plan.simulationsPerSeat > 0 ? [`${count(plan.simulationsPerSeat)} simulations a person each month`] : [],
+    ...plan.sso ? ['single sign-on'] : [],
+  ].join(' · ');
 }
