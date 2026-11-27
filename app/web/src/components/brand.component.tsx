@@ -1,7 +1,7 @@
 // Silo's marks, drawn from the brand's own artwork (silo-wordmark.svg and silo-icon.svg): the
 // wordmark "Silo." and the square "S." icon. The letters take the colour of the text around them,
-// so one mark serves the light and dark themes and the dark sidebar; the dots are always the
-// brand's violet. Decorative where a name sits beside them; otherwise they are named "Silo".
+// so one mark serves the light and dark themes and the dark sidebar; the dots are the brand's
+// violet, except where a dark surface sets --brand-dot to a lighter one that reads on it. Decorative where a name sits beside them; otherwise they are named "Silo".
 
 import styles from './brand.component.module.css';
 

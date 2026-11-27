@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ROUTES } from '../src/api/routes.generated.ts';
 import type { RouteName } from '../src/api/client.api.ts';
-import { AREAS } from '../src/navigation/areas.navigation.ts';
+import { AREA_GROUPS, AREAS } from '../src/navigation/areas.navigation.ts';
 import { CREATE } from '../src/navigation/create.navigation.ts';
 import { PLACES, homesOf, placeOf } from '../src/navigation/places.navigation.ts';
 import { SUPPORT_ROUTES } from '../src/navigation/support.navigation.ts';
@@ -25,6 +25,11 @@ test('every route has exactly one home, and every home names a real route', () =
 
 test('the sidebar keeps spec 33.3\'s eleven areas in their fixed order', () => {
   assert.deepEqual(AREAS.map((a) => a.label), ['Home', 'Explorer', 'Clones', 'Studio', 'Ask', 'Scenarios', 'Governance', 'Connect', 'Ontology', 'Files', 'Siloes']);
+});
+
+test('the sidebar\'s categories (D302) take every area once, in that order', () => {
+  assert.deepEqual(AREA_GROUPS.flatMap((g) => g.areas), AREAS.map((a) => a.id));
+  assert.deepEqual(AREA_GROUPS.map((g) => g.label), [undefined, 'Work', 'Platform']);
 });
 
 test('places are unique and each page path resolves to its own place', () => {

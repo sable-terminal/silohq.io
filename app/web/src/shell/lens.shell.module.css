@@ -7,6 +7,14 @@
   text-overflow: ellipsis;
 }
 
+/* On a phone the chip is its icon; its name stays in its label. */
+@media (max-width: 640px) {
+  .chipText,
+  .chip > svg:last-child {
+    display: none;
+  }
+}
+
 .panel {
   width: 320px;
 }

@@ -1,4 +1,6 @@
+/* The wordmark's dot in the sidebar's violet: the brand's own reads at 2.3:1 on this fill. */
 .sidebar {
+  --brand-dot: var(--nav-accent);
   display: flex;
   flex-direction: column;
   width: var(--sidebar-width);
@@ -124,13 +126,40 @@
 
 .areas {
   flex: 1;
-  margin: 0;
   padding: 8px;
   overflow-x: hidden;
   overflow-y: auto;
-  list-style: none;
   scrollbar-width: thin;
   scrollbar-color: var(--nav-active) transparent;
+}
+
+/* Categories (D302): a rule and a small capitalised label between them; the rule alone when folded. */
+.group + .group {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--nav-active);
+}
+
+.collapsed .group + .group {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+.groupLabel {
+  display: block;
+  padding: 0 10px 6px;
+  color: var(--nav-muted);
+  font-size: 11px;
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.06em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .area {

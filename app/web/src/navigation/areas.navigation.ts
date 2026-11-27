@@ -547,3 +547,14 @@ export const AREAS: readonly Area[] = [
     ],
   },
 ];
+
+/**
+ * The sidebar's categories (D302): runs of the areas above in their fixed order, so grouping
+ * never reorders them. Home stands alone at the top; Work is where people use their data
+ * day to day; Platform is where the data is connected, modelled, kept and governed.
+ */
+export const AREA_GROUPS: readonly { id: string; label?: string; areas: readonly string[] }[] = [
+  { id: 'start', areas: ['home'] },
+  { id: 'work', label: 'Work', areas: ['explorer', 'clones', 'studio', 'ask', 'scenarios'] },
+  { id: 'platform', label: 'Platform', areas: ['governance', 'connect', 'ontology', 'files', 'siloes'] },
+];

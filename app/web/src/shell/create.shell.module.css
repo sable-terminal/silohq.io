@@ -84,3 +84,10 @@
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
+
+/* On a phone the New button is its plus; its name stays in its label. */
+@media (max-width: 640px) {
+  .newText {
+    display: none;
+  }
+}

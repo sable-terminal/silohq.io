@@ -174,9 +174,12 @@ describe('the web client in a browser', { skip }, () => {
     await signIn(page, 'root@acme.example');
     await page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Root$/ }).waitFor();
     await page.getByText('nothing waits for you').waitFor();
-    const sections = await page.locator('main section[aria-labelledby]').evaluateAll((all) => all.map((s) => s.querySelector('h2')?.textContent?.trim()));
+    // D302: the organisation panel and search above; the five sections read left column, then right.
+    await page.getByRole('search').getByRole('searchbox', { name: 'Search your systems' }).waitFor();
+    await page.getByRole('heading', { name: 'Your organisation' }).waitFor();
+    const sections = await page.locator('main section[data-briefing]').evaluateAll((all) => all.map((s) => s.querySelector('h2, h3')?.textContent?.trim()));
     assert.deepEqual(sections, ['Approvals waiting', 'Crons that fired', 'Findings', 'Favourited clones', 'Favourited apps', 'Your dashboard']);
-    assert.equal(await page.getByText('could not be read').count(), 0, 'every source answered');
+    assert.equal(await page.locator('main section[data-briefing]').getByText('could not be read').count(), 0, 'every briefing source answered');
     await shot(page, 'home');
     await page.emulateMedia({ colorScheme: 'dark' });
     await shot(page, 'home-dark');

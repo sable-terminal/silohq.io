@@ -89,4 +89,12 @@
     flex: none;
     width: 40px;
   }
+
+  .start {
+    gap: 4px;
+  }
+
+  .end {
+    gap: 0;
+  }
 }

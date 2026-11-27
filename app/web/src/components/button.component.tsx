@@ -83,11 +83,12 @@ export function IconButton({ label, icon, shortcut, badge, tooltip = true, ...re
 }
 
 /** A link that looks like a button: for a control that goes to a page (Settings, "Open"). */
-export function LinkButton({ href, variant = 'secondary', size = 'md', icon, children, label, className }: {
+export function LinkButton({ href, variant = 'secondary', size = 'md', icon, iconEnd, children, label, className }: {
   href: string;
   variant?: ButtonVariant;
   size?: 'sm' | 'md';
   icon?: IconName | undefined;
+  iconEnd?: IconName | undefined;
   children?: ReactNode;
   /** For an icon-only link: its name, read out and shown on hover. */
   label?: string | undefined;
@@ -99,6 +100,7 @@ export function LinkButton({ href, variant = 'secondary', size = 'md', icon, chi
       className={[styles.button, styles[variant], styles[size], iconOnly ? styles.iconOnly : '', className ?? ''].filter(Boolean).join(' ')}>
       {icon !== undefined ? <Icon name={icon} size={size === 'sm' ? 14 : 16} /> : null}
       {iconOnly ? null : <span className={styles.label}>{children}</span>}
+      {iconEnd !== undefined ? <Icon name={iconEnd} size={size === 'sm' ? 14 : 16} /> : null}
     </Link>
   );
   return iconOnly && label !== undefined ? <Tooltip content={label}>{link}</Tooltip> : link;

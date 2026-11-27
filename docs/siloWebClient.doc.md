@@ -405,3 +405,31 @@ Each stage ends with the web suite and, where the server changed, the server sui
   to checkout. The plan section of the billing page lists the systems, tokens and simulations
   bought and what they cost. `plans.view.ts` carries a copy of the server's pricing, held to it
   for every choice, term and seat count by `tests/plans.test.ts`.
+- **Sidebar categories and a fuller Home (D302, 27 November 2026).** Tommy, with two
+  screenshots of Foundry's home: "contrast on the purple dots on the black sidebar isnt very
+  good, we need category seperation in the sidebar on different parts. Home needs to be more
+  detailed". The sidebar's areas keep spec 33.3's order in `AREA_GROUPS`
+  (`areas.navigation.ts`): Home alone, then Work and Platform, each a list named by its small
+  capitalised label with a rule above; collapsed, the rule alone. `tests/navigation.test.ts`
+  holds the groups to the areas' order. The wordmark's dots take `--brand-dot` where it is set,
+  and the sidebar sets it to `--nav-accent` (6:1 and better on its fills; the brand violet is
+  2.3:1), which `tests/contrast.test.ts` checks. Home (`views/home`) now opens with a search
+  field that goes to Explorer's search, and the organisation at a glance (`estate.view.tsx`):
+  connections live, object types, active people, published apps, each a mono figure with a link
+  to its home, or, while there is none, the step that starts it (Add a connection, Derive the
+  ontology, Invite people, Create an app) and a count of how many are set up. A column whose read
+  the person may not make is not shown. The briefing follows in two columns, its five sections
+  in order reading left then right, with the organisation's published apps and Silo's tools as
+  tiles on the right. No "recent" list: Silo keeps no record of what each person last opened,
+  and Home shows nothing it cannot read. Tommy's second pass ("home still sucks… Everything has
+  to be lined up neatly. i dont really like grey cards… All buttons on a page should be the same
+  size. modernise the search bar… start from further in the left… take up more space"): Home is
+  `width="full"` with Page's new `hero` title; every card is white with the organisation panel's
+  outline and radius and one header row (icon, title, count, link), an empty one saying so on a
+  line beneath, so cards line up across the columns; both columns open with a heading on one
+  line; every button is the default size, the panel's "open" links among them (`LinkButton`
+  gained `iconEnd`); the search field is 56px, rounded, lifted by a soft shadow, with an Enter
+  hint and a primary Search button. Behind the top sits `backdrop.view.tsx`: a seeded network of
+  nodes and links over a dot grid and a soft violet light, kept to the right and faded out
+  downwards, in theme tokens so it is as faint in the dark theme. On a phone the header's New and Lens
+  controls fold to their icons, which stopped them running under the header's right-hand icons.

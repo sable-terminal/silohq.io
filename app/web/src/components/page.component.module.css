@@ -18,6 +18,17 @@
   max-width: none;
 }
 
+.hero .title {
+  font-size: 30px;
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.01em;
+  line-height: 38px;
+}
+
+.hero .description {
+  font-size: var(--text-md);
+}
+
 .header {
   display: flex;
   flex-direction: column;

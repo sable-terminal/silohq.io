@@ -17,8 +17,9 @@
   fill: currentColor;
 }
 
+/* The brand's violet, unless the surface asks for a lighter one to read against (the dark sidebar). */
 .dot {
-  fill: var(--brand-violet);
+  fill: var(--brand-dot, var(--brand-violet));
 }
 
 .tile {

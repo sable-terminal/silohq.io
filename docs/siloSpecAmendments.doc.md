@@ -167,6 +167,25 @@ Short notes only; each has its decision and design entry.
     holds references, never record values (8.5), and a Silo staff access request (13.3) names
     the ticket it serves.
 
+- **33.3 and 33.7 (sidebar categories and a fuller Home; 27 November 2026; D302).** Tommy, with
+  screenshots of Foundry's home: "we need category seperation in the sidebar on different parts.
+  Home needs to be more detailed".
+  - **33.3.** The sidebar's eleven items keep their fixed order in three categories: Home on its
+    own; **Work** (Explorer, Clones, Studio, Ask, Scenarios); **Platform** (Governance, Connect,
+    Ontology, Files, Siloes). Each category after the first has a rule above it and a small
+    capitalised label; collapsed, the rule alone. On the dark sidebar Silo's wordmark keeps its
+    dot in the sidebar's lighter violet, since the brand violet reads at 2.3:1 there.
+  - **33.7.** Home keeps the briefing's five sections in their order, and adds above them a
+    search across the connected systems and the organisation at a glance: its connections, its
+    ontology's object types, its people and its published apps, each a figure, or while there is
+    none the step that starts it with its button. Below, two columns under headings on one line:
+    "What needs your attention" (approvals, Crons, findings and favourited clones) and "Apps and
+    tools" (favourited apps as tiles, the apps published to the organisation, the dashboard, and
+    Silo's tools as tiles with what each does). An empty section shows its heading and one line
+    saying so. A figure the person may not read is not shown. Home spans the full width beside
+    the sidebar, with a larger greeting and a faint drawing behind its top (Tommy: "i dont mind
+    some light background graphics on home").
+
 ## A new part: features beyond the specification
 
 The specification has no chapter for the eight features built on 23 November 2026 at the owner's

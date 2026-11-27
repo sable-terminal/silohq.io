@@ -2,9 +2,12 @@
 
 // The sidebar: the organisation and cell at its head (switching organisation from there), spec
 // 33.3's eleven areas in their fixed order, each opening into its sections, and the collapse
-// control at its foot. Collapsed, it shows the areas' icons, each opening its sections in a
-// flyout. An area or section the person may not use is shown disabled with what it needs, never
-// hidden; Siloes alone is absent until the organisation switches Siloes on.
+// control at its foot. The areas sit in labelled categories (D302): Home alone, then Work, then
+// Platform, each its own list named by its label. Collapsed, it shows the areas' icons with a
+// rule between categories, each area opening its sections in a flyout. An area or section the
+// person may not use is shown disabled with what it needs, never hidden; Siloes alone is absent
+// until the organisation switches Siloes on. Silo's wordmark keeps its dot, drawn in the
+// sidebar's lighter violet so that it reads on the dark fill.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -16,7 +19,7 @@ import { Menu, type MenuEntry } from '../components/menu.component.tsx';
 import { Tooltip } from '../components/tooltip.component.tsx';
 import { useQuery } from '../data/query.data.ts';
 import { useStored } from '../hooks/storage.hook.ts';
-import { AREAS } from '../navigation/areas.navigation.ts';
+import { AREA_GROUPS, AREAS } from '../navigation/areas.navigation.ts';
 import { useOrganisationLogo } from '../hooks/organisationLogo.hook.ts';
 import { areaOf, placeOf } from '../navigation/places.navigation.ts';
 import type { Area, Place } from '../navigation/types.navigation.ts';
@@ -60,71 +63,84 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
         {collapsed ? <BrandIcon className={styles.brandIcon} /> : <Wordmark className={styles.wordmark} />}
       </Link>
       <OrganisationSwitcher collapsed={collapsed} />
-      <ul className={styles.areas}>
-        {areas.map((area) => {
-          const item = rail.get(area.id as never);
-          const needs = item !== undefined && !item.available && item.needs !== null
-            ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
-          const active = area.id === current?.id;
-          if (collapsed) return <CollapsedArea key={area.id} area={area} active={active} needs={needs} gate={gate} currentPlace={currentPlace?.place} />;
-          const single = area.sections.length === 1;
-          const expanded = !single && isOpen(area);
+      <div className={styles.areas}>
+        {AREA_GROUPS.map((group) => {
+          const members = areas.filter((area) => group.areas.includes(area.id));
+          if (members.length === 0) return null;
+          const labelId = `sidebar-group-${group.id}`;
           return (
-            <li key={area.id} className={styles.area}>
-              <div className={[styles.areaRow, active ? styles.activeArea : ''].join(' ')}>
-                {needs !== undefined ? (
-                  <Tooltip content={needs} side="right">
-                    <span className={styles.areaLink} aria-disabled="true" tabIndex={0} aria-describedby={`needs-${area.id}`}>
-                      <Icon name={area.icon} size={18} />
-                      <span className={styles.areaLabel}>{area.label}</span>
-                      <span id={`needs-${area.id}`} className="visually-hidden">{needs}</span>
-                    </span>
-                  </Tooltip>
-                ) : (
-                  <Link href={area.href as never} className={styles.areaLink} aria-current={single && active ? 'page' : undefined} title={area.tip}
-                    onClick={() => {
-                      if (!single && !open.includes(area.id)) setOpen([...open, area.id]);
-                      onNavigate();
-                    }}>
-                    <Icon name={area.icon} size={18} />
-                    <span className={styles.areaLabel}>{area.label}</span>
-                  </Link>
-                )}
-                {!single && needs === undefined ? (
-                  <button type="button" className={styles.disclose} aria-expanded={expanded} aria-controls={expanded ? `sections-${area.id}` : undefined}
-                    aria-label={`${expanded ? 'Hide' : 'Show'} ${area.label} sections`} onClick={() => toggle(area)}>
-                    <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={14} />
-                  </button>
-                ) : null}
-              </div>
-              {expanded ? (
-                <ul id={`sections-${area.id}`} className={styles.sections}>
-                  {area.sections.map((place) => {
-                    const blocked = gate(place);
-                    const here = currentPlace?.place === place;
-                    return (
-                      <li key={place.id}>
-                        {blocked !== undefined ? (
-                          <Tooltip content={blocked} side="right">
-                            <span className={styles.section} aria-disabled="true" tabIndex={0}>
-                              {place.label}
-                              <span className="visually-hidden">: {blocked}</span>
+            <div key={group.id} className={styles.group}>
+              {group.label !== undefined
+                ? <span id={labelId} className={collapsed ? 'visually-hidden' : styles.groupLabel}>{group.label}</span> : null}
+              <ul className={styles.list} aria-labelledby={group.label !== undefined ? labelId : undefined}>
+                {members.map((area) => {
+                  const item = rail.get(area.id as never);
+                  const needs = item !== undefined && !item.available && item.needs !== null
+                    ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
+                  const active = area.id === current?.id;
+                  if (collapsed) return <CollapsedArea key={area.id} area={area} active={active} needs={needs} gate={gate} currentPlace={currentPlace?.place} />;
+                  const single = area.sections.length === 1;
+                  const expanded = !single && isOpen(area);
+                  return (
+                    <li key={area.id} className={styles.area}>
+                      <div className={[styles.areaRow, active ? styles.activeArea : ''].join(' ')}>
+                        {needs !== undefined ? (
+                          <Tooltip content={needs} side="right">
+                            <span className={styles.areaLink} aria-disabled="true" tabIndex={0} aria-describedby={`needs-${area.id}`}>
+                              <Icon name={area.icon} size={18} />
+                              <span className={styles.areaLabel}>{area.label}</span>
+                              <span id={`needs-${area.id}`} className="visually-hidden">{needs}</span>
                             </span>
                           </Tooltip>
                         ) : (
-                          <Link href={place.href as never} className={styles.section} aria-current={here ? 'page' : undefined} onClick={onNavigate}>
-                            {place.label}
+                          <Link href={area.href as never} className={styles.areaLink} aria-current={single && active ? 'page' : undefined} title={area.tip}
+                            onClick={() => {
+                              if (!single && !open.includes(area.id)) setOpen([...open, area.id]);
+                              onNavigate();
+                            }}>
+                            <Icon name={area.icon} size={18} />
+                            <span className={styles.areaLabel}>{area.label}</span>
                           </Link>
                         )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-            </li>
+                        {!single && needs === undefined ? (
+                          <button type="button" className={styles.disclose} aria-expanded={expanded} aria-controls={expanded ? `sections-${area.id}` : undefined}
+                            aria-label={`${expanded ? 'Hide' : 'Show'} ${area.label} sections`} onClick={() => toggle(area)}>
+                            <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={14} />
+                          </button>
+                        ) : null}
+                      </div>
+                      {expanded ? (
+                        <ul id={`sections-${area.id}`} className={styles.sections}>
+                          {area.sections.map((place) => {
+                            const blocked = gate(place);
+                            const here = currentPlace?.place === place;
+                            return (
+                              <li key={place.id}>
+                                {blocked !== undefined ? (
+                                  <Tooltip content={blocked} side="right">
+                                    <span className={styles.section} aria-disabled="true" tabIndex={0}>
+                                      {place.label}
+                                      <span className="visually-hidden">: {blocked}</span>
+                                    </span>
+                                  </Tooltip>
+                                ) : (
+                                  <Link href={place.href as never} className={styles.section} aria-current={here ? 'page' : undefined} onClick={onNavigate}>
+                                    {place.label}
+                                  </Link>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
-      </ul>
+      </div>
       <div className={styles.foot}>
         <button type="button" className={styles.collapse} onClick={() => workspace.setPreferences({ railCollapsed: !workspace.preferences.railCollapsed })}
           aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-keyshortcuts="Control+B Meta+B" title={collapsed ? 'Expand the sidebar (Ctrl B)' : 'Collapse the sidebar (Ctrl B)'}>

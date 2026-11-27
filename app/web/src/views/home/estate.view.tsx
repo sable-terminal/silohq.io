@@ -1,0 +1,189 @@
+'use client';
+
+// The top of Home (D302): a search across every connected system, and the organisation at a
+// glance, in four columns: its connections, its ontology's object types, its people and its
+// published apps. Each column shows its figure, or, while there is nothing yet, the step that
+// starts it, with the button that does it. The figures are the reads the person may make; a
+// column whose read they may not make is not shown, and one whose read failed says so rather
+// than showing a nought.
+
+import { useRouter } from 'next/navigation';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import type { Output } from '../../api/client.api.ts';
+import { Button, LinkButton } from '../../components/button.component.tsx';
+import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { usePermit, useQuery, type QueryResult } from '../../data/query.data.ts';
+import styles from './estate.view.module.css';
+
+/** Searches objects in every connected system, on Explorer's search page. */
+export function HomeSearch() {
+  const router = useRouter();
+  const id = useId();
+  const [text, setText] = useState('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const q = text.trim();
+    router.push((q === '' ? '/explorer/search/' : `/explorer/search/?q=${encodeURIComponent(q)}`) as never);
+  };
+  return (
+    <form role="search" className={styles.search} onSubmit={submit} aria-labelledby={`${id}-label`}>
+      <label id={`${id}-label`} htmlFor={id} className="visually-hidden">Search your systems</label>
+      <span className={styles.searchIcon} aria-hidden="true"><Icon name="search" size={20} /></span>
+      <input id={id} type="search" className={styles.searchInput} value={text} onChange={(e) => setText(e.target.value)}
+        placeholder="Search for anything across your connected systems" autoComplete="off" spellCheck={false} />
+      <kbd className={styles.enter} aria-hidden="true">Enter ↵</kbd>
+      <Button type="submit" variant="primary">Search</Button>
+    </form>
+  );
+}
+
+interface Column {
+  id: string;
+  icon: IconName;
+  /** The column's name once started, and its figure. */
+  label: string;
+  read: QueryResult<unknown>;
+  figure: number | undefined;
+  detail: ReactNode;
+  open: { label: string; href: string };
+  /** Whether there is something yet; until then the column is the step that starts it. */
+  started: boolean;
+  start: { title: string; copy: string; action: string; href: string };
+}
+
+const count = (n: number) => n.toLocaleString('en-GB');
+const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
+
+function connectionsColumn(read: QueryResult<Output<'listConnections'>>): Column {
+  const held = (read.data?.connections ?? []).filter((c) => c.status !== 'revoked');
+  const live = held.filter((c) => c.status === 'active').length;
+  const halted = held.filter((c) => c.status === 'halted').length;
+  const setting = held.length - live - halted;
+  return {
+    id: 'connections', icon: 'plug', label: 'Connections', read, figure: read.data === undefined ? undefined : live,
+    detail: halted > 0 ? <span className={styles.warn}>{count(halted)} halted</span>
+      : setting > 0 ? <span>live, {count(setting)} being set up</span> : <span>live</span>,
+    open: { label: 'Open Connect', href: '/connect/connections/' }, started: held.length > 0,
+    start: {
+      title: 'Connect a system', copy: 'Connect the systems your organisation runs on, so that Silo can read them.',
+      action: 'Add a connection', href: '/connect/connections/?new=1',
+    },
+  };
+}
+
+function ontologyColumn(read: QueryResult<Output<'readVocabulary'>>): Column {
+  const types = read.data?.objectTypes.length ?? 0;
+  const links = read.data?.linkTypes.length ?? 0;
+  return {
+    id: 'ontology', icon: 'ontology', label: 'Object types', read, figure: read.data === undefined ? undefined : types,
+    detail: <span>{plural(links, 'link type', 'link types')}</span>,
+    open: { label: 'Open the ontology', href: '/ontology/model/' }, started: types > 0,
+    start: {
+      title: 'Model your ontology', copy: 'Turn what your systems hold into the objects, links and Actions your people work with.',
+      action: 'Derive the ontology', href: '/ontology/derive/',
+    },
+  };
+}
+
+function peopleColumn(read: QueryResult<Output<'listMembers'>>): Column {
+  const members = read.data?.members ?? [];
+  const active = members.filter((m) => m.status === 'active').length;
+  const invited = members.filter((m) => m.status === 'invited').length;
+  return {
+    id: 'people', icon: 'people', label: 'People', read, figure: read.data === undefined ? undefined : active,
+    detail: invited > 0 ? <span>{plural(invited, 'invitation', 'invitations')} open</span> : <span>active</span>,
+    open: { label: 'Members and invitations', href: '/settings/people/' }, started: active > 1 || invited > 0,
+    start: {
+      title: 'Invite your team', copy: 'Give people seats and roles. Each person sees only what their permissions allow.',
+      action: 'Invite people', href: '/settings/people/?new=1',
+    },
+  };
+}
+
+function appsColumn(read: QueryResult<Output<'listApps'>>): Column {
+  const apps = read.data?.apps.length ?? 0;
+  return {
+    id: 'apps', icon: 'studio', label: 'Published apps', read, figure: read.data === undefined ? undefined : apps,
+    detail: <span>{apps >= 200 ? 'the 200 most recent' : 'for your organisation'}</span>,
+    open: { label: 'Open Studio', href: '/studio/apps/' }, started: apps > 0,
+    start: {
+      title: 'Build an app', copy: 'Put the objects, figures and Actions a team needs on one screen.',
+      action: 'Create an app', href: '/studio/apps/?new=1',
+    },
+  };
+}
+
+/** The organisation's published apps, shared with the apps on Home's right. */
+export function usePublishedApps(allowed: boolean | undefined) {
+  return useQuery('listApps', allowed === false ? null : { query: { filter: 'published', limit: 200 } }, { staleMs: 60_000 });
+}
+
+export function Estate() {
+  const id = useId();
+  const can = {
+    connections: usePermit('listConnections').allowed,
+    ontology: usePermit('readVocabulary').allowed,
+    people: usePermit('listMembers').allowed,
+    apps: usePermit('listApps').allowed,
+  };
+  const connections = useQuery('listConnections', can.connections === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
+  const vocabulary = useQuery('readVocabulary', can.ontology === true ? { query: {} } : null, { staleMs: 5 * 60_000 });
+  const members = useQuery('listMembers', can.people === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
+  const apps = usePublishedApps(can.apps);
+
+  const columns = [
+    can.connections === true ? connectionsColumn(connections) : undefined,
+    can.ontology === true ? ontologyColumn(vocabulary) : undefined,
+    can.people === true ? peopleColumn(members) : undefined,
+    can.apps !== false ? appsColumn(apps) : undefined,
+  ].filter((c): c is Column => c !== undefined);
+  if (columns.length === 0) return null;
+  const known = columns.filter((c) => c.read.data !== undefined);
+  const done = known.filter((c) => c.started).length;
+
+  return (
+    <section className={styles.estate} aria-labelledby={id}>
+      <div className={styles.estateHead}>
+        <h2 id={id} className={styles.estateTitle}>Your organisation</h2>
+        {known.length === columns.length && done < columns.length
+          ? <span className={styles.progress}>{done} of {columns.length} set up</span> : null}
+      </div>
+      <div className={styles.columns} data-count={columns.length}>
+        {columns.map((c) => <EstateColumn key={c.id} column={c} />)}
+      </div>
+    </section>
+  );
+}
+
+function EstateColumn({ column: c }: { column: Column }) {
+  const id = useId();
+  const failed = c.read.status === 'error' && c.read.data === undefined;
+  const starting = c.read.data !== undefined && !c.started;
+  return (
+    <section className={styles.column} aria-labelledby={id}>
+      <span className={[styles.tile, starting ? styles.tileStart : ''].join(' ')} aria-hidden="true"><Icon name={c.icon} size={20} /></span>
+      {starting ? (
+        <>
+          <h3 id={id} className={styles.columnTitle}>{c.start.title}</h3>
+          <p className={styles.copy}>{c.start.copy}</p>
+          <div className={styles.actions}>
+            <LinkButton href={c.start.href} variant="primary" icon="plus">{c.start.action}</LinkButton>
+          </div>
+        </>
+      ) : (
+        <>
+          <h3 id={id} className={styles.columnTitle}>{c.label}</h3>
+          {failed ? <p className={styles.problem}>could not be read</p> : (
+            <p className={styles.figureLine}>
+              <span className={styles.figure}>{c.figure === undefined ? '—' : count(c.figure)}</span>
+              <span className={styles.detail}>{c.read.data === undefined ? null : c.detail}</span>
+            </p>
+          )}
+          <div className={styles.actions}>
+            <LinkButton href={c.open.href} iconEnd="arrowRight">{c.open.label}</LinkButton>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

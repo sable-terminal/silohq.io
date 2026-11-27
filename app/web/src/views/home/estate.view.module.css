@@ -1,0 +1,224 @@
+/* Home's search and the organisation at a glance (estate.view.tsx): a tall, rounded search field
+   lifted by a soft shadow, then one bordered panel of four columns divided by rules, each with
+   an icon tile, a title, a mono figure or the step that starts it, and one button of the page's
+   one size on its foot. Two columns on a narrow screen, one on a phone. */
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 12px 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(16 16 24 / 4%), 0 10px 28px -14px rgb(16 16 24 / 22%);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.search:hover {
+  border-color: var(--border-strong);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 10px 28px -14px rgb(16 16 24 / 22%);
+}
+
+.searchIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  outline: none;
+}
+
+.searchInput::placeholder {
+  color: var(--text-muted);
+}
+
+/* The browser's own clear button, which sits oddly beside the Enter hint. */
+.searchInput::-webkit-search-cancel-button {
+  display: none;
+}
+
+.enter {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.estate {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+}
+
+.estateHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 24px 0;
+}
+
+.estateTitle {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.progress {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 16px 0 22px;
+}
+
+.columns[data-count="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.columns[data-count="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.columns[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 24px;
+}
+
+.column + .column {
+  border-left: 1px solid var(--border);
+}
+
+.tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.tileStart {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.columnTitle {
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  line-height: 20px;
+}
+
+.copy {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 19px;
+}
+
+.figureLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 2px;
+}
+
+.figure {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+  line-height: 38px;
+}
+
+.detail {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.problem {
+  margin-top: 6px;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+/* The button or link sits on the column's foot, so the four line up whatever their copy's length. */
+.actions {
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  margin-top: 16px;
+}
+
+@media (max-width: 1100px) {
+  .columns,
+  .columns[data-count="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+
+  .column:nth-child(odd) {
+    border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .columns,
+  .columns[data-count="3"],
+  .columns[data-count="2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .column + .column {
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .enter {
+    display: none;
+  }
+}

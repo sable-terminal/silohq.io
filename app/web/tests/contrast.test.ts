@@ -53,6 +53,13 @@ for (const [theme, tokens] of [['light', block(':root')], ['dark', block(':root[
   });
 }
 
+test('on the dark sidebar the wordmark\'s dot is drawn in the sidebar\'s violet, which reads there (D302)', async () => {
+  const sidebar = await readFile(path.resolve(import.meta.dirname, '../src/shell/sidebar.shell.module.css'), 'utf8');
+  assert.match(sidebar, /\.sidebar \{[^}]*--brand-dot: var\(--nav-accent\);/);
+  const light = block(':root');
+  assert.ok(ratio(light['--brand-violet']!, light['--nav-bg']!) < 3, 'the brand violet alone would not read on the sidebar');
+});
+
 test('the dark theme the device asks for is the one a person chooses', () => {
   const start = css.indexOf(':root:not([data-theme="light"]) {');
   const body = css.slice(start, css.indexOf('}', start));
