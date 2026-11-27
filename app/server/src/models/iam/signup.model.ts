@@ -19,6 +19,11 @@ export interface Signup {
   seats: number;
   firstName: string | null;
   lastName: string | null;
+  jobTitle: string | null;
+  calendarTimeZone: string;
+  weekStartDay: number;
+  financialYearStartMonth: number | null;
+  financialYearLabel: 'start_year' | 'end_year' | null;
   tokenHash: Buffer;
   expiresAt: string;
   createdAt: string;
@@ -39,6 +44,11 @@ export interface NewSignup {
   seats: number;
   firstName?: string | null;
   lastName?: string | null;
+  jobTitle?: string | null;
+  calendarTimeZone?: string;
+  weekStartDay?: number;
+  financialYearStartMonth?: number | null;
+  financialYearLabel?: 'start_year' | 'end_year' | null;
   tokenHash: Buffer;
   expiresAt: string;
   createdAt?: string;
@@ -58,6 +68,11 @@ export type SignupChanges = Partial<Pick<Signup,
   | 'seats'
   | 'firstName'
   | 'lastName'
+  | 'jobTitle'
+  | 'calendarTimeZone'
+  | 'weekStartDay'
+  | 'financialYearStartMonth'
+  | 'financialYearLabel'
   | 'tokenHash'
   | 'expiresAt'
   | 'completedAt'
@@ -80,6 +95,11 @@ export const signupTable: TableSpec<Signup> = {
     seats: '"seats"',
     firstName: '"first_name"',
     lastName: '"last_name"',
+    jobTitle: '"job_title"',
+    calendarTimeZone: '"calendar_time_zone"',
+    weekStartDay: '"week_start_day"',
+    financialYearStartMonth: '"financial_year_start_month"',
+    financialYearLabel: '"financial_year_label"',
     tokenHash: '"token_hash"',
     expiresAt: '"expires_at"',
     createdAt: '"created_at"',
@@ -99,6 +119,11 @@ export const signupTable: TableSpec<Signup> = {
     '"seats"',
     '"first_name" as "firstName"',
     '"last_name" as "lastName"',
+    '"job_title" as "jobTitle"',
+    '"calendar_time_zone" as "calendarTimeZone"',
+    '"week_start_day" as "weekStartDay"',
+    '"financial_year_start_month" as "financialYearStartMonth"',
+    '"financial_year_label" as "financialYearLabel"',
     '"token_hash" as "tokenHash"',
     '"expires_at" as "expiresAt"',
     '"created_at" as "createdAt"',

@@ -29,7 +29,8 @@ import styles from './settings.view.module.css';
 
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** ISO weekdays: Monday is 1 and Sunday 7, as the calendar stores them. */
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /** /settings/profile/: the organisation's name, and its logo as people see it in the header. */
 export function OrganisationProfile() {
@@ -93,7 +94,7 @@ export function Calendar() {
             if (r.ok) say('Saved');
           }}>
             <SelectField label="Time zone" value={form.timeZone} onChange={(e) => setForm({ ...form, timeZone: e.target.value })} options={zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
-            <SelectField label="Weeks start on" value={String(form.weekStartDay)} onChange={(e) => setForm({ ...form, weekStartDay: Number(e.target.value) })} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
+            <SelectField label="Weeks start on" value={String(form.weekStartDay)} onChange={(e) => setForm({ ...form, weekStartDay: Number(e.target.value) })} options={DAYS.map((d, i) => ({ value: String(i + 1), label: d }))} />
             <SelectField label="Financial year" value={form.financialYearStartMonth === null ? '' : String(form.financialYearStartMonth)} onChange={(e) => setForm({ ...form, financialYearStartMonth: e.target.value === '' ? null : Number(e.target.value) })}
               options={[{ value: '', label: 'The calendar year' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: `Starts in ${m}` }))]} />
             {form.financialYearStartMonth !== null ? (

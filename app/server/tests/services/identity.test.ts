@@ -235,7 +235,10 @@ describe('switching membership (spec 60.2)', () => {
 
 describe('self-serve sign-up (decision 2026-11-14)', () => {
   const start = (email: string, organisationSlug: string) => call(undefined, 'POST', '/signups', {
-    body: { firstName: 'Fay', lastName: 'Founder', email, organisationName: 'Newco Ltd', organisationSlug, plan: 'standard', term: 'monthly', seats: 3 },
+    body: {
+      firstName: 'Fay', lastName: 'Founder', jobTitle: 'Operations Director', email, organisationName: 'Newco Ltd', organisationSlug,
+      timeZone: 'Europe/Paris', weekStartDay: 7, financialYearStartMonth: 4, financialYearLabel: 'end_year', plan: 'standard', term: 'monthly', seats: 3,
+    },
   });
   const linkFor = (email: string) => [...signupLinks].reverse().find((s) => s.email === email)!.token;
 
@@ -244,6 +247,11 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
       body: { email: 'nameless@newco.example', organisationName: 'Newco Ltd', organisationSlug: 'newco-nameless', plan: 'standard', term: 'monthly', seats: 3 },
     });
     assert.deepEqual([nameless.status, nameless.body.error.category], [400, 'validation'], 'the founder\'s name comes with the sign-up (D300)');
+    const body = { firstName: 'Fay', lastName: 'Founder', email: 'calendar@newco.example', organisationName: 'Newco Ltd', plan: 'standard', term: 'monthly', seats: 3 };
+    const nowhere = await call(undefined, 'POST', '/signups', { body: { ...body, organisationSlug: 'newco-nowhere', timeZone: 'Mars/Olympus_Mons' } });
+    assert.deepEqual([nowhere.status, nowhere.body.error.code], [400, 'signup.time_zone'], 'a time zone the database does not know is refused at once');
+    const unnamed = await call(undefined, 'POST', '/signups', { body: { ...body, organisationSlug: 'newco-unnamed', financialYearStartMonth: 4 } });
+    assert.deepEqual([unnamed.status, unnamed.body.error.category], [400, 'validation'], 'a financial year comes with how its years are named');
     const taken = await start('founder@newco.example', 'acme');
     assert.deepEqual([taken.status, taken.body.error.code], [409, 'signup.slug_taken']);
     const started = await start('Founder@Newco.example', 'newco');
@@ -262,16 +270,21 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     assert.ok(who.cookie, 'signed in');
     const session = await call(who, 'GET', '/session');
     assert.equal(session.status, 200, session.text);
-    const { rows: [org] } = await migrate.query(`select id, plan, name from iam.organisations where slug = 'newco'`);
+    const { rows: [org] } = await migrate.query(
+      `select id, plan, name, calendar_time_zone, week_start_day, financial_year_start_month, financial_year_label from iam.organisations where slug = 'newco'`);
     assert.deepEqual([org.plan, org.name], ['standard', 'Newco Ltd']);
+    assert.deepEqual([org.calendar_time_zone, org.week_start_day, org.financial_year_start_month, org.financial_year_label], ['Europe/Paris', 7, 4, 'end_year'],
+      'the calendar set at sign-up');
     const { rows: roles } = await migrate.query(
       `select r.name, u.email_verified_at is not null as verified from iam.role_assignments a join iam.roles r on r.id = a.role_id
          join iam.memberships m on m.id = a.membership_id join iam.users u on u.id = m.user_id where a.organisation_id = $1`, [org.id]);
     assert.deepEqual(roles, [{ name: 'Super admin', verified: true }]);
     const { rows: [founder] } = await migrate.query(`select first_name, last_name from iam.users where email = 'founder@newco.example'`);
     assert.deepEqual([founder.first_name, founder.last_name], ['Fay', 'Founder'], 'the account takes the name given with the sign-up');
-    const { rows: [kept] } = await migrate.query(`select first_name, last_name from iam.signups where created_organisation_id = $1`, [org.id]);
-    assert.deepEqual([kept.first_name, kept.last_name], [null, null], 'the sign-up does not keep the name once the account holds it');
+    const { rows: [membership] } = await migrate.query(`select job_title from iam.memberships where organisation_id = $1`, [org.id]);
+    assert.equal(membership.job_title, 'Operations Director', 'the founder\'s membership takes the job title');
+    const { rows: [kept] } = await migrate.query(`select first_name, last_name, job_title from iam.signups where created_organisation_id = $1`, [org.id]);
+    assert.deepEqual([kept.first_name, kept.last_name, kept.job_title], [null, null, null], 'the sign-up does not keep the name or title once used');
     assert.equal((await authEvents(org.id, 'organisation_signed_up')).length, 1);
     const { rows: placed } = await migrate.query(
       `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'tenant_placed'`, [org.id]);

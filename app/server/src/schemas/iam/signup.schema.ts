@@ -18,6 +18,11 @@ const columns = {
   seats: column.int4({ gte: 1, lte: 499 }),
   firstName: column.text({ nonBlank: true }).nullable(),
   lastName: column.text({ nonBlank: true }).nullable(),
+  jobTitle: column.text({ nonBlank: true }).nullable(),
+  calendarTimeZone: column.text(),
+  weekStartDay: column.int4({ gte: 1, lte: 7 }),
+  financialYearStartMonth: column.int4({ gte: 1, lte: 12 }).nullable(),
+  financialYearLabel: z.enum(['start_year', 'end_year']).nullable(),
   tokenHash: column.bytes({ minBytes: 32, maxBytes: 32 }),
   expiresAt: column.timestamptz(),
   createdAt: column.timestamptz(),
@@ -41,6 +46,11 @@ export const newSignupSchema = z.strictObject({
   seats: columns.seats,
   firstName: columns.firstName.exactOptional(),
   lastName: columns.lastName.exactOptional(),
+  jobTitle: columns.jobTitle.exactOptional(),
+  calendarTimeZone: columns.calendarTimeZone.exactOptional(),
+  weekStartDay: columns.weekStartDay.exactOptional(),
+  financialYearStartMonth: columns.financialYearStartMonth.exactOptional(),
+  financialYearLabel: columns.financialYearLabel.exactOptional(),
   tokenHash: columns.tokenHash,
   expiresAt: columns.expiresAt,
   createdAt: columns.createdAt.exactOptional(),
@@ -60,6 +70,11 @@ export const signupChangesSchema = z.strictObject({
   seats: columns.seats.exactOptional(),
   firstName: columns.firstName.exactOptional(),
   lastName: columns.lastName.exactOptional(),
+  jobTitle: columns.jobTitle.exactOptional(),
+  calendarTimeZone: columns.calendarTimeZone.exactOptional(),
+  weekStartDay: columns.weekStartDay.exactOptional(),
+  financialYearStartMonth: columns.financialYearStartMonth.exactOptional(),
+  financialYearLabel: columns.financialYearLabel.exactOptional(),
   tokenHash: columns.tokenHash.exactOptional(),
   expiresAt: columns.expiresAt.exactOptional(),
   completedAt: columns.completedAt.exactOptional(),
@@ -72,3 +87,4 @@ export const signupChangesSchema = z.strictObject({
 // - purchase_order: CHECK (((purchase_order IS NULL) OR ((length(btrim(purchase_order)) >= 1) AND (length(btrim(purchase_order)) <= 100))))
 // - first_name: CHECK (((first_name IS NULL) OR ((length(btrim(first_name)) >= 1) AND (length(btrim(first_name)) <= 100))))
 // - last_name: CHECK (((last_name IS NULL) OR ((length(btrim(last_name)) >= 1) AND (length(btrim(last_name)) <= 100))))
+// - job_title: CHECK (((job_title IS NULL) OR ((length(btrim(job_title)) >= 1) AND (length(btrim(job_title)) <= 200))))

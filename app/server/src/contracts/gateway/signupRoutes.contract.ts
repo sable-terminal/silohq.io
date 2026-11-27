@@ -3,7 +3,7 @@
 // from the same page, also before there is anyone to be (decision 2026-11-27).
 
 import { submitEnterpriseEnquiry as enquire } from '../admin-portal/enterpriseEnquiry.contract.ts';
-import { checkSignupPlan, SIGNUP_FIELDS, startSignup as start, completeSignup as complete } from '../auth/signup.contract.ts';
+import { checkSignup, SIGNUP_FIELDS, startSignup as start, completeSignup as complete } from '../auth/signup.contract.ts';
 import { sessionView } from '../auth/session.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 import { clientOf, viewOf } from './sessions.contract.ts';
@@ -11,7 +11,7 @@ import { z } from 'zod';
 
 export const startSignup = definePublicRoute({
   name: 'startSignup', method: 'POST', path: '/signups', session: 'none',
-  body: SIGNUP_FIELDS.omit({ client: true }).superRefine(checkSignupPlan),
+  body: SIGNUP_FIELDS.omit({ client: true }).superRefine(checkSignup),
   response: start.response,
   status: 202,
   forwards: start,

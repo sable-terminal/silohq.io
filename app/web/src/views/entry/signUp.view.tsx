@@ -1,8 +1,9 @@
 'use client';
 
 // Creating an organisation (self-serve sign-up, decision 2026-11-14) in two cards, in the frame
-// of signUpFrame.view.tsx (D300). The first takes the founder's name and work email, and the
-// organisation's name and the short name its people sign in with. The second compares the plans
+// of signUpFrame.view.tsx (D300). The first takes the founder's name, work email and job title,
+// the organisation's name and the short name its people sign in with, and its calendar (time zone,
+// the day weeks start, the financial year), as Settings › Calendar sets it later. The second compares the plans
 // in one table and asks what the plan chosen needs: a subscription its billing and seats; the
 // fixed paid pilot (decision 2026-11-27) how it is paid, its terms stated in full; Enterprise,
 // which is sales-led, what to discuss, sent to Silo as an enquiry. Under that, the first card's
@@ -19,7 +20,7 @@ import type { Input } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
-import { Checkbox, Segmented, TextArea, TextField } from '../../components/field.component.tsx';
+import { Checkbox, Segmented, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { slugOf } from '../../utils/slug.util.ts';
@@ -35,6 +36,24 @@ type Start = NonNullable<Input<'startSignup'>['body']>;
 
 /** Creating an organisation is two cards: the details, then the plan (and send). */
 const CARDS = 2;
+
+/** ISO weekdays, Monday 1 to Sunday 7, and the months, as the organisation's calendar stores them. */
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+type YearLabel = 'end_year' | 'start_year';
+const YEAR_LABELS: Record<YearLabel, string> = { end_year: 'The year it ends in', start_year: 'The year it starts in' };
+
+/** The time zones this browser knows, and the one it is in (Europe/London where it cannot say). */
+function zones(): { all: readonly string[]; here: string } {
+  let here = 'Europe/London';
+  try {
+    here = Intl.DateTimeFormat().resolvedOptions().timeZone || here;
+  } catch {
+    // the default stands
+  }
+  const all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [here];
+  return { all: all.includes(here) ? all : [here, ...all], here };
+}
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SHORT_NAME = /^[a-z0-9][a-z0-9-]{1,62}$/;
@@ -111,7 +130,13 @@ export function SignUp() {
   const [step, setStep] = useState(0);
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
+  const [jobTitle, setJobTitle] = useState('');
   const [email, setEmail] = useState('');
+  const [timeZone, setTimeZone] = useState('Europe/London');
+  const [zoneList, setZoneList] = useState<readonly string[]>(['Europe/London']);
+  const [weekStart, setWeekStart] = useState(1);
+  const [yearStart, setYearStart] = useState<number | null>(null);
+  const [yearLabel, setYearLabel] = useState<YearLabel>('end_year');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
@@ -120,12 +145,17 @@ export function SignUp() {
   const [seats, setSeats] = useState('5');
   const [payment, setPayment] = useState<Payment>('card');
   const [purchaseOrder, setPurchaseOrder] = useState('');
-  const [contact, setContact] = useState({ jobTitle: '', seats: '', message: '' });
+  const [contact, setContact] = useState({ seats: '', message: '' });
   const [needs, setNeeds] = useState<Need[]>([]);
   const [sent, setSent] = useState<{ email: string; expiresAt: string } | undefined>(undefined);
   const [enquired, setEnquired] = useState<{ email: string; reference: string } | undefined>(undefined);
   const { busy, problem, attempt, clear } = useAttempt();
-  useEffect(() => setPlan(linkedChoice()), []);
+  useEffect(() => {
+    setPlan(linkedChoice());
+    const { all, here } = zones();
+    setZoneList(all);
+    setTimeZone(here);
+  }, []);
 
   const subscription = plan === 'standard' || plan === 'business';
   const shortName = slugEdited ? slug : slugOf(name);
@@ -155,7 +185,7 @@ export function SignUp() {
       const done = await api.call('submitEnterpriseEnquiry', {
         body: {
           name: fullName, email: email.trim(), organisationName: name.trim(), needs,
-          ...(contact.jobTitle.trim() === '' ? {} : { jobTitle: contact.jobTitle.trim() }),
+          ...(jobTitle.trim() === '' ? {} : { jobTitle: jobTitle.trim() }),
           ...(enquirySeats === undefined ? {} : { seats: enquirySeats }),
           ...(contact.message.trim() === '' ? {} : { message: contact.message.trim() }),
         },
@@ -167,7 +197,11 @@ export function SignUp() {
     event.preventDefault();
     if (!ready || plan === 'enterprise') return;
     attempt(async () => {
-      const common = { firstName: first.trim(), lastName: last.trim(), email: email.trim(), organisationName: name.trim(), organisationSlug: shortName };
+      const common = {
+        firstName: first.trim(), lastName: last.trim(), ...(jobTitle.trim() === '' ? {} : { jobTitle: jobTitle.trim() }),
+        email: email.trim(), organisationName: name.trim(), organisationSlug: shortName,
+        timeZone, weekStartDay: weekStart, ...(yearStart === null ? {} : { financialYearStartMonth: yearStart, financialYearLabel: yearLabel }),
+      };
       const started = await api.call('startSignup', {
         body: plan === 'pilot'
           ? { ...common, plan, pilotPayment: payment, ...(payment === 'invoice' && purchaseOrder.trim() !== '' ? { purchaseOrder: purchaseOrder.trim() } : {}) }
@@ -196,7 +230,7 @@ export function SignUp() {
             <Facts rows={[
               { label: 'Reference', value: <span className={own.reference}><span className={own.figure}>{enquired.reference}</span><CopyButton value={enquired.reference} label="Copy the reference" /></span> },
               { label: 'Organisation', value: name.trim() },
-              { label: 'Contact', value: [fullName, contact.jobTitle.trim()].filter(Boolean).join(', ') },
+              { label: 'Contact', value: [fullName, jobTitle.trim()].filter(Boolean).join(', ') },
             ]} />
           </Group>
         </div>
@@ -248,6 +282,7 @@ export function SignUp() {
             <TextField label="Last name" autoComplete="family-name" aria-required maxLength={100} value={last} onChange={(e) => setLast(e.target.value)} />
           </div>
           <TextField label="Your work email" type="email" autoComplete="email" aria-required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <TextField label="Job title (optional)" autoComplete="organization-title" maxLength={200} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
           <div className={styles.row}>
             <TextField label="Organisation name" autoComplete="organization" aria-required value={name} onChange={(e) => setName(e.target.value)} />
             <TextField label="Short name" aria-required autoCapitalize="none" spellCheck={false} value={shortName} error={slugProblem}
@@ -259,6 +294,22 @@ export function SignUp() {
                 setSlug(e.target.value.toLowerCase());
               }} />
           </div>
+          <div className={styles.row}>
+            <SelectField label="Time zone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)}
+              options={zoneList.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
+            <SelectField label="Weeks start on" value={String(weekStart)} onChange={(e) => setWeekStart(Number(e.target.value))}
+              options={DAYS.map((d, i) => ({ value: String(i + 1), label: d }))} />
+          </div>
+          <div className={styles.row}>
+            <SelectField label="Financial year" value={yearStart === null ? '' : String(yearStart)}
+              onChange={(e) => setYearStart(e.target.value === '' ? null : Number(e.target.value))}
+              options={[{ value: '', label: 'The calendar year' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: `Starts in ${m}` }))]} />
+            {yearStart !== null ? (
+              <SelectField label="A year is named by" value={yearLabel} onChange={(e) => setYearLabel(e.target.value as YearLabel)}
+                options={(Object.keys(YEAR_LABELS) as YearLabel[]).map((l) => ({ value: l, label: YEAR_LABELS[l] }))} />
+            ) : null}
+          </div>
+          <p className={own.note}>Schedules, reports and financial periods follow this calendar. An administrator can change it later in Settings.</p>
         </div>
       </SignUpFrame>
     );
@@ -318,8 +369,6 @@ export function SignUp() {
         <div className={styles.form}>
           <p className={own.note}>Enterprise is priced and agreed with Silo on an annual contract. Tell us what you need and Silo will arrange a call.</p>
           <div className={styles.row}>
-            <TextField label="Job title (optional)" autoComplete="organization-title" value={contact.jobTitle}
-              onChange={(e) => setContact({ ...contact, jobTitle: e.target.value })} />
             <TextField label="People who would use Silo (optional)" type="number" min={1} value={contact.seats}
               onChange={(e) => setContact({ ...contact, seats: e.target.value })}
               error={enquirySeatsValid ? undefined : 'A whole number, 1 or more'} />
@@ -339,10 +388,12 @@ export function SignUp() {
       <div className={own.summary}>
         <Group title="Your details" onChange={() => go(0)}>
           <Facts rows={[
-            { label: 'Name', value: fullName },
+            { label: 'Name', value: [fullName, jobTitle.trim()].filter(Boolean).join(', ') },
             { label: 'Work email', value: email.trim() },
             { label: 'Organisation', value: name.trim() },
             { label: 'Short name', value: <span className={own.mono}>{shortName}</span> },
+            { label: 'Calendar', value: `${timeZone.replaceAll('_', ' ')}; weeks start on ${DAYS[weekStart - 1]}; `
+              + (yearStart === null ? 'the financial year is the calendar year' : `the financial year starts in ${MONTHS[yearStart - 1]}, named by the year it ${yearLabel === 'end_year' ? 'ends' : 'starts'} in`) },
           ]} />
         </Group>
       </div>
@@ -352,14 +403,6 @@ export function SignUp() {
     </SignUpFrame>
   );
 }
-
-const timeZone = (): string | undefined => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
-};
 
 /** The sign-up link's page: the founder's password (their name came with the sign-up); then they are signed in. */
 export function CompleteSignUp() {
@@ -381,9 +424,8 @@ export function CompleteSignUp() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     attempt(async () => {
-      const zone = timeZone();
       const done = await api.call('completeSignup', {
-        body: { token, password, ...(zone === undefined ? {} : { timeZone: zone }) },
+        body: { token, password },
       });
       setPassword('');
       cache.clear();

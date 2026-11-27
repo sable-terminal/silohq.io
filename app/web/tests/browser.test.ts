@@ -297,8 +297,13 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByLabel('First name').fill('Fay');
     await page.getByLabel('Last name').fill('Founder');
     await page.getByLabel('Your work email', { exact: true }).fill('founder@northwind.example');
+    await page.getByLabel('Job title (optional)').fill('Head of Operations');
     await page.getByLabel('Organisation name').fill('Northwind Water Ltd');
     assert.equal(await page.getByLabel('Short name').inputValue(), 'northwind-water-ltd');
+    await page.getByLabel('Time zone').selectOption('Europe/London');
+    assert.equal(await page.getByLabel('A year is named by').count(), 0, 'the calendar year needs no naming');
+    await page.getByLabel('Financial year').selectOption({ label: 'Starts in April' });
+    await page.getByLabel('A year is named by').waitFor();
     await page.getByText('Your people sign in with northwind-water-ltd').waitFor();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
@@ -306,7 +311,8 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('radio', { name: 'Business', exact: true }).check();
     await page.getByLabel('Annually').check();
     const answer = (text: string) => page.locator('dd').filter({ hasText: new RegExp(`^${text}$`) });
-    await answer('Fay Founder').waitFor();
+    await answer('Fay Founder, Head of Operations').waitFor();
+    await answer('Europe/London; weeks start on Monday; the financial year starts in April, named by the year it ends in').waitFor();
     await answer('founder@northwind.example').waitFor();
     await answer('northwind-water-ltd').waitFor();
     await shot(page, 'entry-sign-up-plan');
@@ -330,7 +336,7 @@ describe('the web client in a browser', { skip }, () => {
 
     // Enterprise is an enquiry, not a purchase: the same card asks what they need and sends it to Silo.
     await page.getByRole('radio', { name: 'Enterprise', exact: true }).check();
-    await page.getByLabel('Job title (optional)').fill('Head of Operations');
+    await page.getByLabel('People who would use Silo (optional)').fill('40');
     await page.getByLabel('UK sovereign hosting').check();
     await page.getByRole('button', { name: 'Send enquiry' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Send confirmation link' }).count(), 0);
