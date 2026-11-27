@@ -4,3 +4,5 @@ out/
 tsconfig.tsbuildinfo
 public/maplibre/
 public/three/
+# People's own accounts for npm run try (tests/tryAccounts.helper.ts): they hold passwords.
+tests/*.local.json

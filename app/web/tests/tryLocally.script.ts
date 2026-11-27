@@ -2,7 +2,9 @@
 // gateway at http://localhost:4000 (PORT to change it) over the recognition cell the browser tests
 // use, its suppliers held in two systems (a CRM and an ERP) with orders, deliveries and notes. The
 // export is built first, as a release builds it. Everything lives in a throwaway database that is
-// dropped on Ctrl-C, so each run starts from the same place.
+// dropped on Ctrl-C, so each run starts from the same place. People's own accounts, listed in
+// tests/tryAccounts.local.json (not committed), are made afresh each run as Enterprise
+// organisations of their own (tryAccounts.helper.ts).
 //
 // Not here: a language model (Ask and typed questions are refused, as in a cell with none
 // configured), live change streams, and the services of audit, billing, discovery, the FDE,
@@ -34,11 +36,14 @@ import { PASSWORD } from '../../server/tests/services/connect.helper.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { startRecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, skip, WEB_DIR } from './browser.helper.ts';
+import { ACCOUNTS_FILE, readAccounts, seedAccounts } from './tryAccounts.helper.ts';
 
 if (skip !== false && skip !== 'no Chrome here') {
   console.error(`Cannot start: ${skip}.`);
   process.exit(1);
 }
+// Read before the build, so a mistake in the file is said at once.
+const accounts = readAccounts();
 
 const port = Number(process.env['PORT'] ?? 4000);
 const origin = `http://localhost:${port}`;
@@ -93,6 +98,14 @@ await r.gateway.call(saveObjectSet, {
   body: { name: 'North suppliers', definition: { kind: 'filter', base: { objectTypeId: r.type('supplier').id }, predicate: { cel: 'object.region == "north"', properties: [region] } } },
 }, r.keyed(r.root));
 
+// People's own accounts, each an Enterprise organisation of its own (tryAccounts.helper.ts).
+const seeded = await seedAccounts(r, accounts);
+const own = seeded.map((s) => `
+  Organisation  ${s.slug}  (Enterprise, ${s.seats} seats)
+  Sign in as    ${s.email.padEnd(21)} (Super admin, ${s.name})
+  Password      as in ${path.relative(process.cwd(), ACCOUNTS_FILE)}
+`).join('');
+
 console.log(`
 Silo is running at ${origin}/  (open it in Chrome)
 
@@ -101,7 +114,7 @@ Silo is running at ${origin}/  (open it in Chrome)
   Sign in as    root@acme.example     (Admin)
                 editor@acme.example   (Super admin)
                 viewer@acme.example   (Member)
-
+${own}
 Ctrl-C stops it and throws its data away.`);
 
 let stopping = false;
