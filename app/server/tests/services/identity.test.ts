@@ -235,11 +235,15 @@ describe('switching membership (spec 60.2)', () => {
 
 describe('self-serve sign-up (decision 2026-11-14)', () => {
   const start = (email: string, organisationSlug: string) => call(undefined, 'POST', '/signups', {
-    body: { email, organisationName: 'Newco Ltd', organisationSlug, plan: 'standard', term: 'monthly', seats: 3 },
+    body: { firstName: 'Fay', lastName: 'Founder', email, organisationName: 'Newco Ltd', organisationSlug, plan: 'standard', term: 'monthly', seats: 3 },
   });
   const linkFor = (email: string) => [...signupLinks].reverse().find((s) => s.email === email)!.token;
 
   test('a taken slug is refused; otherwise a one-time link goes to the address', async () => {
+    const nameless = await call(undefined, 'POST', '/signups', {
+      body: { email: 'nameless@newco.example', organisationName: 'Newco Ltd', organisationSlug: 'newco-nameless', plan: 'standard', term: 'monthly', seats: 3 },
+    });
+    assert.deepEqual([nameless.status, nameless.body.error.category], [400, 'validation'], 'the founder\'s name comes with the sign-up (D300)');
     const taken = await start('founder@newco.example', 'acme');
     assert.deepEqual([taken.status, taken.body.error.code], [409, 'signup.slug_taken']);
     const started = await start('Founder@Newco.example', 'newco');
@@ -249,10 +253,10 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
 
   test('the link creates the organisation with its founder as super admin, signed in', async () => {
     const who: Browser = { cookie: undefined };
-    const bad = await call(who, 'POST', '/signups/complete', { body: { token: `silo_sup_${'A'.repeat(43)}`, password: PASSWORD, firstName: 'F', lastName: 'L' } });
+    const bad = await call(who, 'POST', '/signups/complete', { body: { token: `silo_sup_${'A'.repeat(43)}`, password: PASSWORD } });
     assert.deepEqual([bad.status, bad.body.error.code], [401, 'signup.invalid']);
     const token = linkFor('founder@newco.example');
-    const done = await call(who, 'POST', '/signups/complete', { body: { token, password: PASSWORD, firstName: 'Fay', lastName: 'Founder' } });
+    const done = await call(who, 'POST', '/signups/complete', { body: { token, password: PASSWORD } });
     assert.equal(done.status, 201, done.text);
     assert.equal(done.body.checkoutUrl, null, 'no billing service here: billing starts the checkout again');
     assert.ok(who.cookie, 'signed in');
@@ -264,11 +268,15 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
       `select r.name, u.email_verified_at is not null as verified from iam.role_assignments a join iam.roles r on r.id = a.role_id
          join iam.memberships m on m.id = a.membership_id join iam.users u on u.id = m.user_id where a.organisation_id = $1`, [org.id]);
     assert.deepEqual(roles, [{ name: 'Super admin', verified: true }]);
+    const { rows: [founder] } = await migrate.query(`select first_name, last_name from iam.users where email = 'founder@newco.example'`);
+    assert.deepEqual([founder.first_name, founder.last_name], ['Fay', 'Founder'], 'the account takes the name given with the sign-up');
+    const { rows: [kept] } = await migrate.query(`select first_name, last_name from iam.signups where created_organisation_id = $1`, [org.id]);
+    assert.deepEqual([kept.first_name, kept.last_name], [null, null], 'the sign-up does not keep the name once the account holds it');
     assert.equal((await authEvents(org.id, 'organisation_signed_up')).length, 1);
     const { rows: placed } = await migrate.query(
       `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'tenant_placed'`, [org.id]);
     assert.deepEqual(placed.map((r) => [r.detail.route, r.detail.plan]), [['signup', 'standard']], 'placed in this cell, in its own log');
-    const again = await call(undefined, 'POST', '/signups/complete', { body: { token, password: PASSWORD, firstName: 'F', lastName: 'L' } });
+    const again = await call(undefined, 'POST', '/signups/complete', { body: { token, password: PASSWORD } });
     assert.deepEqual([again.status, again.body.error.code], [401, 'signup.invalid'], 'the link works once');
   });
 
@@ -282,6 +290,8 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     const { rows } = await migrate.query(
       `select count(*)::int as n from iam.memberships m join iam.organisations o on o.id = m.organisation_id where m.user_id = $1 and o.slug = 'rootco'`, [acme.userId]);
     assert.equal(rows[0].n, 1);
+    const { rows: [root] } = await migrate.query(`select first_name from iam.users where id = $1`, [acme.userId]);
+    assert.equal(root.first_name, 'Root', 'an existing account keeps its own name');
   });
 });
 
@@ -299,7 +309,7 @@ describe('email domains (decision 2026-11-14)', () => {
     assert.equal((await authEvents(acme.organisationId, 'domain_verified')).length, 1);
 
     const blocked = await call(undefined, 'POST', '/signups', {
-      body: { email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'standard', term: 'monthly', seats: 1 },
+      body: { firstName: 'Sam', lastName: 'Someone', email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'standard', term: 'monthly', seats: 1 },
     });
     assert.deepEqual([blocked.status, blocked.body.error.code], [409, 'signup.domain_claimed']);
 
@@ -315,7 +325,7 @@ describe('email domains (decision 2026-11-14)', () => {
 
     assert.equal((await call(root, 'DELETE', `/domains/${added.body.id}`, {})).status, 204);
     const open = await call(undefined, 'POST', '/signups', {
-      body: { email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'standard', term: 'monthly', seats: 1 },
+      body: { firstName: 'Sam', lastName: 'Someone', email: 'someone@acme.example', organisationName: 'Shadow', organisationSlug: 'shadow-acme', plan: 'standard', term: 'monthly', seats: 1 },
     });
     assert.equal(open.status, 202, 'the claim ended with the domain');
   });

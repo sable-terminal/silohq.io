@@ -14,6 +14,9 @@ export const SIGNUP_HOURS = 24;
 
 /** What a sign-up names, before the rule tying it to its plan (checkSignupPlan). */
 export const SIGNUP_FIELDS = z.strictObject({
+  /** The founder's name, for the account the link creates (D300); kept only until it completes. */
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
   email: z.string().max(320).trim().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'must be an email address'),
   organisationName: z.string().trim().min(1).max(200),
   organisationSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,62}$/),
@@ -58,8 +61,8 @@ export const startSignup = defineContract({
 });
 
 /**
- * Completes it with the emailed link's token: a new person chooses a password and gives
- * their name; a person who already has an account proves it with their current password.
+ * Completes it with the emailed link's token: a new person chooses a password (their name came
+ * with the sign-up); a person who already has an account proves it with their current password.
  * Answers with the founder's session, and the checkout link (null where it could not be
  * started; billing's own route starts it again).
  */
@@ -70,8 +73,6 @@ export const completeSignup = defineContract({
   body: z.strictObject({
     token: z.string().min(1).max(200),
     password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
-    firstName: z.string().trim().min(1).max(100).optional(),
-    lastName: z.string().trim().min(1).max(100).optional(),
     timeZone: z.string().min(1).max(64).optional(),
     client: client.optional(),
   }),

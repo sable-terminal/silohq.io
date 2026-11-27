@@ -271,7 +271,7 @@ describe('the pilot credit a year on (decision 2026-11-27)', () => {
 describe('a pilot at sign-up (decision 2026-11-27)', () => {
   test('a subscription\'s fields and a pilot\'s are not mixed', async () => {
     const gateway = cell.client('gateway');
-    const base = { email: 'mixed@delta.example', organisationName: 'Delta', organisationSlug: 'delta-mixed' };
+    const base = { firstName: 'Dee', lastName: 'Founder', email: 'mixed@delta.example', organisationName: 'Delta', organisationSlug: 'delta-mixed' };
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot', term: 'monthly', pilotPayment: 'card' } }), { category: 'validation' });
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'pilot' } }), { category: 'validation' });
     await assert.rejects(gateway.call(startSignup, { body: { ...base, plan: 'business', term: 'monthly', seats: 5, pilotPayment: 'card' } }), { category: 'validation' });
@@ -281,10 +281,10 @@ describe('a pilot at sign-up (decision 2026-11-27)', () => {
   test('by invoice, the pilot starts when the emailed link is opened', async () => {
     const gateway = cell.client('gateway');
     await gateway.call(startSignup, {
-      body: { email: 'founder@delta.example', organisationName: 'Delta Ltd', organisationSlug: 'delta', plan: 'pilot', pilotPayment: 'invoice', purchaseOrder: 'PO-9' },
+      body: { firstName: 'Dee', lastName: 'Founder', email: 'founder@delta.example', organisationName: 'Delta Ltd', organisationSlug: 'delta', plan: 'pilot', pilotPayment: 'invoice', purchaseOrder: 'PO-9' },
     });
     const token = cell.emailed.signups.findLast((s) => s.email === 'founder@delta.example')!.token;
-    const done = await gateway.call(completeSignup, { body: { token, password: PASSWORD, firstName: 'Dee', lastName: 'Founder' } });
+    const done = await gateway.call(completeSignup, { body: { token, password: PASSWORD } });
     assert.equal(done.checkoutUrl, null, 'by invoice there is no checkout');
     const pilot = await pilotOf(done.organisationId);
     assert.deepEqual([pilot.status, pilot.payment, pilot.purchase_order, pilot.started_by], ['active', 'invoice', 'PO-9', 'signup']);

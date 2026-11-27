@@ -39,10 +39,11 @@ export const signupRepo = {
     return rows[0] as Signup | undefined;
   },
 
-  /** Marks it completed by the organisation it created, once. */
+  /** Marks it completed by the organisation it created, once; the founder's name is not kept past it. */
   async complete(db: Queryable, id: string, organisationId: string): Promise<boolean> {
     const { rowCount } = await db.query(
-      `update iam.signups set completed_at = now(), created_organisation_id = $2 where id = $1 and completed_at is null and expires_at > now()`, [id, organisationId]);
+      `update iam.signups set completed_at = now(), created_organisation_id = $2, first_name = null, last_name = null
+        where id = $1 and completed_at is null and expires_at > now()`, [id, organisationId]);
     return rowCount === 1;
   },
 

@@ -16,6 +16,8 @@ const columns = {
   pilotPayment: z.enum(['card', 'invoice']).nullable(),
   purchaseOrder: column.text({ nonBlank: true }).nullable(),
   seats: column.int4({ gte: 1, lte: 499 }),
+  firstName: column.text({ nonBlank: true }).nullable(),
+  lastName: column.text({ nonBlank: true }).nullable(),
   tokenHash: column.bytes({ minBytes: 32, maxBytes: 32 }),
   expiresAt: column.timestamptz(),
   createdAt: column.timestamptz(),
@@ -37,6 +39,8 @@ export const newSignupSchema = z.strictObject({
   pilotPayment: columns.pilotPayment.exactOptional(),
   purchaseOrder: columns.purchaseOrder.exactOptional(),
   seats: columns.seats,
+  firstName: columns.firstName.exactOptional(),
+  lastName: columns.lastName.exactOptional(),
   tokenHash: columns.tokenHash,
   expiresAt: columns.expiresAt,
   createdAt: columns.createdAt.exactOptional(),
@@ -54,6 +58,8 @@ export const signupChangesSchema = z.strictObject({
   pilotPayment: columns.pilotPayment.exactOptional(),
   purchaseOrder: columns.purchaseOrder.exactOptional(),
   seats: columns.seats.exactOptional(),
+  firstName: columns.firstName.exactOptional(),
+  lastName: columns.lastName.exactOptional(),
   tokenHash: columns.tokenHash.exactOptional(),
   expiresAt: columns.expiresAt.exactOptional(),
   completedAt: columns.completedAt.exactOptional(),
@@ -64,3 +70,5 @@ export const signupChangesSchema = z.strictObject({
 // - email: CHECK (((POSITION(('@'::text) IN (email)) > 1) AND ((email)::text = btrim((email)::text))))
 // - organisation_name: CHECK (((length(btrim(organisation_name)) >= 1) AND (length(btrim(organisation_name)) <= 200)))
 // - purchase_order: CHECK (((purchase_order IS NULL) OR ((length(btrim(purchase_order)) >= 1) AND (length(btrim(purchase_order)) <= 100))))
+// - first_name: CHECK (((first_name IS NULL) OR ((length(btrim(first_name)) >= 1) AND (length(btrim(first_name)) <= 100))))
+// - last_name: CHECK (((last_name IS NULL) OR ((length(btrim(last_name)) >= 1) AND (length(btrim(last_name)) <= 100))))

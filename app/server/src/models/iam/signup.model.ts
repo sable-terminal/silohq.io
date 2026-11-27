@@ -17,6 +17,8 @@ export interface Signup {
   pilotPayment: 'card' | 'invoice' | null;
   purchaseOrder: string | null;
   seats: number;
+  firstName: string | null;
+  lastName: string | null;
   tokenHash: Buffer;
   expiresAt: string;
   createdAt: string;
@@ -35,6 +37,8 @@ export interface NewSignup {
   pilotPayment?: 'card' | 'invoice' | null;
   purchaseOrder?: string | null;
   seats: number;
+  firstName?: string | null;
+  lastName?: string | null;
   tokenHash: Buffer;
   expiresAt: string;
   createdAt?: string;
@@ -52,6 +56,8 @@ export type SignupChanges = Partial<Pick<Signup,
   | 'pilotPayment'
   | 'purchaseOrder'
   | 'seats'
+  | 'firstName'
+  | 'lastName'
   | 'tokenHash'
   | 'expiresAt'
   | 'completedAt'
@@ -72,6 +78,8 @@ export const signupTable: TableSpec<Signup> = {
     pilotPayment: '"pilot_payment"',
     purchaseOrder: '"purchase_order"',
     seats: '"seats"',
+    firstName: '"first_name"',
+    lastName: '"last_name"',
     tokenHash: '"token_hash"',
     expiresAt: '"expires_at"',
     createdAt: '"created_at"',
@@ -89,6 +97,8 @@ export const signupTable: TableSpec<Signup> = {
     '"pilot_payment" as "pilotPayment"',
     '"purchase_order" as "purchaseOrder"',
     '"seats"',
+    '"first_name" as "firstName"',
+    '"last_name" as "lastName"',
     '"token_hash" as "tokenHash"',
     '"expires_at" as "expiresAt"',
     '"created_at" as "createdAt"',

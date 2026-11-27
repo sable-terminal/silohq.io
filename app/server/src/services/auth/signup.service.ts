@@ -2,7 +2,8 @@
 // pilot (decision 2026-11-27); Enterprise stays on contract, and the sovereign build has no
 // self-serve sign-up.
 //
-// Start: the address and the organisation's name, slug, plan, term and seats. A link with a
+// Start: the founder's name and address, and the organisation's name, slug, plan, term and
+// seats (the name is kept only until the sign-up completes). A link with a
 // one-time token goes to the address; the answer is the same whether or not the address has
 // an account. Requests are limited per client address and per address, like resets.
 //
@@ -45,7 +46,7 @@ function available(deps: AuthDeps): void {
 }
 
 export async function startSignup(deps: AuthDeps, input: {
-  email: string; organisationName: string; organisationSlug: string; plan: 'standard' | 'business' | 'pilot';
+  firstName: string; lastName: string; email: string; organisationName: string; organisationSlug: string; plan: 'standard' | 'business' | 'pilot';
   term?: 'monthly' | 'annual' | undefined; seats?: number | undefined; pilotPayment?: 'card' | 'invoice' | undefined;
   purchaseOrder?: string | undefined; client?: Client;
 }, correlationId: string): Promise<{ expiresAt: string }> {
@@ -71,7 +72,7 @@ export async function startSignup(deps: AuthDeps, input: {
     await signupRepo.purgeExpired(db);
     const pilot = input.plan === 'pilot';
     await signupRepo.insert(db, {
-      id: uuidv7(), email, organisationName: input.organisationName, organisationSlug: input.organisationSlug, plan: input.plan,
+      id: uuidv7(), firstName: input.firstName, lastName: input.lastName, email, organisationName: input.organisationName, organisationSlug: input.organisationSlug, plan: input.plan,
       term: pilot ? null : input.term!, seats: pilot ? PILOT_TERMS.seats : input.seats!, pilotPayment: pilot ? input.pilotPayment! : null,
       purchaseOrder: pilot ? input.purchaseOrder ?? null : null, tokenHash: hash, expiresAt,
     });
@@ -81,7 +82,7 @@ export async function startSignup(deps: AuthDeps, input: {
 }
 
 export async function completeSignup(deps: AuthDeps, input: {
-  token: string; password: string; firstName?: string | undefined; lastName?: string | undefined; timeZone?: string | undefined; client?: Client;
+  token: string; password: string; timeZone?: string | undefined; client?: Client;
 }, correlationId: string): Promise<SessionView & { sessionToken: string; checkoutUrl: string | null }> {
   available(deps);
   const control = deps.databases.pool('control');
@@ -99,9 +100,6 @@ export async function completeSignup(deps: AuthDeps, input: {
     }
     userId = existing.id;
   } else {
-    if (input.firstName === undefined || input.lastName === undefined) {
-      throw new AppError('validation', 'a new account needs a first and last name', { code: 'signup.name_required' });
-    }
     await checkNewPassword(deps, input.password);
     userId = uuidv7();
     newUser = { passwordHash: await deps.hasher.hash(input.password) };
@@ -117,7 +115,7 @@ export async function completeSignup(deps: AuthDeps, input: {
       });
       if (newUser) {
         await userRepo.insert(db, {
-          id: userId, firstName: input.firstName!, lastName: input.lastName!, email: signup.email, passwordHash: newUser.passwordHash,
+          id: userId, firstName: signup.firstName!, lastName: signup.lastName!, email: signup.email, passwordHash: newUser.passwordHash,
           emailVerifiedAt: new Date().toISOString(),
         });
       }

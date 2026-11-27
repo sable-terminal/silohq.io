@@ -377,13 +377,13 @@ Each stage ends with the web suite and, where the server changed, the server sui
   deadline to convert, the credit, "Pay for the pilot" when a card payment has not arrived, and a
   read-only banner once it ends.
 - **Creating an organisation redesigned (D300, 27 November 2026).** Tommy found the plan step
-  messy, asked for a complete redesign, then pointed at an enterprise platform's sign-up page as
-  the one to follow. Sign-up now has its own frame (`signUpFrame.view.tsx`): what Silo does on the
-  left (wordmark, heading, one line, three built capabilities, no logos), one card on the right
-  with the step's title and "1/4" in its corner, the form, the action across the card and Back
-  under it, and a soft surface-coloured circle behind. Email and organisation share the first
-  step, so it is four steps (three for an Enterprise enquiry). The plans compare in a table of
-  radio rows with their allowances in mono columns (`planTable.view.tsx`); billing and seats, or
-  the pilot's payment and terms, follow as a segmented control and a terms summary. The review
-  is a grouped summary with Change on each group and a numbered "What happens next". Sign-in
-  keeps its centred card (`frame.view.tsx`).
+  messy, asked for a complete redesign, pointed at an enterprise platform's sign-up page as the
+  one to follow, then asked for two stages with longer cards. Sign-up has its own frame
+  (`signUpFrame.view.tsx`): what Silo does on the left (wordmark, heading, one line, three built
+  capabilities, no logos), one card on the right with the step's title and "1/2" in its corner,
+  the form, the action across the card and Back under it, and a soft surface-coloured circle
+  behind. Card 1 takes the founder's name, work email, organisation name and short name. Card 2
+  compares the plans in a table of radio rows with their allowances in mono columns
+  (`planTable.view.tsx`), then billing and seats, the pilot's payment and terms, or Enterprise's
+  enquiry fields, then card 1's answers with Change, "What happens next" and the send. The
+  emailed link's page asks only for a password. Sign-in keeps its centred card (`frame.view.tsx`).

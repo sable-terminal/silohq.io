@@ -2004,6 +2004,10 @@ create table iam.signups (
   pilot_payment     text check (pilot_payment in ('card', 'invoice')),
   purchase_order    text check (purchase_order is null or length(btrim(purchase_order)) between 1 and 100),
   seats             integer not null check (seats between 1 and 499),
+  -- The founder's name, given with the address (D300), for the account the link creates; cleared
+  -- once the sign-up completes, when the person's own record holds it (or they already had one).
+  first_name        text check (first_name is null or length(btrim(first_name)) between 1 and 100),
+  last_name         text check (last_name is null or length(btrim(last_name)) between 1 and 100),
   token_hash        bytea not null unique check (octet_length(token_hash) = 32),
   expires_at        timestamptz not null,
   created_at        timestamptz not null default now(),
@@ -2013,7 +2017,9 @@ create table iam.signups (
   check ((completed_at is null) = (created_organisation_id is null)),
   check ((plan = 'pilot') = (term is null)),
   check ((plan = 'pilot') = (pilot_payment is not null)),
-  check (purchase_order is null or pilot_payment = 'invoice')
+  check (purchase_order is null or pilot_payment = 'invoice'),
+  check ((first_name is null) = (last_name is null)),
+  check (completed_at is not null or first_name is not null)
 );
 comment on table iam.signups is
   'A self-serve sign-up waiting for its address to be verified (decision 2026-11-14). No password is kept here.';
