@@ -76,6 +76,7 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   element_deprecated: 'Something you own uses a deprecated part of the ontology',
   element_retiring: 'Something you own uses a part of the ontology that retires in seven days',
   pipeline_run_failed: 'A scheduled run of a pipeline you own failed',
+  use_case_question: 'The AI FDE has a question for you about a use case',
   support_replied: 'Silo support replied to your ticket',
 };
 

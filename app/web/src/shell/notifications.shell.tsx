@@ -38,6 +38,7 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'element_retiring': return { text: 'Something in the ontology you rely on is being retired', href: hrefWith('/ontology/model/', { element: n.ontologyElementId }), icon: 'ontology' };
     case 'pipeline_run_failed': return { text: 'A scheduled run of a pipeline you own failed', href: hrefWith('/studio/pipelines/', { run: n.pipelineRunId }), icon: 'error' };
     case 'support_replied': return { text: 'Silo support replied to your ticket', href: hrefWith('/support/', { ticket: n.supportTicketId }), icon: 'ticket' };
+    case 'use_case_question': return { text: 'The AI FDE has a question for you about a use case', href: hrefWith('/connect/fde/', { question: n.useCaseQuestionId }), icon: 'sparkle' };
   }
 }
 

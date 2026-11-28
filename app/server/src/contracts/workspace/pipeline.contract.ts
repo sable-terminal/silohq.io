@@ -25,12 +25,14 @@ const cel = z.string().trim().min(1).max(2_000);
 export const pipelineInput = z.strictObject({
   /** The input's name: a join names it, and its columns are prefixed with it when joined. */
   id: slug,
-  objectSetId: z.uuid(),
+  /** A saved object set it reads, or (D325) every object of a type it may see: exactly one. */
+  objectSetId: z.uuid().optional(),
+  objectTypeId: z.uuid().optional(),
   propertyIds: z.array(z.uuid()).min(1).max(50),
   limit: z.int().min(1).max(50_000).default(10_000),
   /** D322: a column holding each row's object (its Silo id), so a plan's chosen rows can be staged as Actions on their objects. */
   idColumn: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).optional(),
-});
+}).refine((i) => (i.objectSetId === undefined) !== (i.objectTypeId === undefined), 'an input reads a saved object set or every object of a type, exactly one');
 
 const ref = z.string().min(1).max(100);
 export const PERIODS = ['day', 'week', 'month', 'quarter', 'year'] as const;
@@ -159,7 +161,8 @@ const params = z.strictObject({ pipelineId: z.uuid() });
 const name = z.string().trim().min(1).max(200);
 
 export const createPipeline = defineContract({
-  service: 'workspace', name: 'createPipeline', method: 'POST', path: '/v1/pipelines', callers: CALLERS,
+  // fde-orchestrator: a use case's pipeline saved as the person who accepted it (D325).
+  service: 'workspace', name: 'createPipeline', method: 'POST', path: '/v1/pipelines', callers: [...CALLERS, 'fde-orchestrator'],
   context: 'organisation', idempotency: 'keyed', body: z.strictObject({ name, document: pipelineDocument }), response: pipelineView, status: 201,
 });
 
@@ -186,6 +189,17 @@ export const previewPipeline = defineContract({
   service: 'workspace', name: 'previewPipeline', method: 'POST', path: '/v1/pipelines/:pipelineId/previews', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params,
   body: z.strictObject({ document: pipelineDocument.optional(), /** A scenario branch of the caller's to preview it in (D321). */ branchId: z.uuid().optional() }),
+  response: pipelinePreview,
+});
+
+/**
+ * A document previewed with no pipeline saved (D325): the AI FDE verifying what it built, as its
+ * principal, before anyone is asked to accept it. The steps run as a preview's do; nothing is kept.
+ */
+export const previewPipelineDocument = defineContract({
+  service: 'workspace', name: 'previewPipelineDocument', method: 'POST', path: '/v1/pipeline-previews', callers: ['fde-orchestrator'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ document: pipelineDocument }),
   response: pipelinePreview,
 });
 

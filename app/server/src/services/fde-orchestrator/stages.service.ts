@@ -16,6 +16,9 @@ import { AppError } from '../../utils/errors.util.ts';
 import { asPrincipal, engagementView, nowOf, recordEvent, STAGES, stageView, type Context, type FdeDeps, type FdeRole } from './deps.service.ts';
 import { enterStage, loadEngagement } from './engagements.service.ts';
 
+/** The use-case task kinds (useCaseTasks.service.ts), named here so a stage's quiet ignores them without importing that module. */
+const USE_CASE_TASKS: ReadonlySet<string> = new Set(['compile_use_case', 'build_use_case', 'present_use_case']);
+
 export interface Criterion { criterion: string; check: string }
 export type Evaluated = Criterion & { met: boolean | null };
 
@@ -78,7 +81,8 @@ export function createStages(deps: FdeDeps) {
   async function evaluate(e: FdeEngagement, stage: FdeStage): Promise<Evaluated[]> {
     const read = <T>(work: (db: Queryable) => Promise<T>) => inTransaction(pool, { organisationId: e.organisationId }, work, { readOnly: true });
     const kinds = STAGES[stage.stageNumber]!.kinds;
-    const quiet = await read(async (db) => (await fdeTaskRepo.runnable(db, e.id)).filter((t) => t.stageId === stage.id).length === 0);
+    // A use case's tasks (D325) wait on no stage, and no stage waits on them.
+    const quiet = await read(async (db) => (await fdeTaskRepo.runnable(db, e.id)).filter((t) => t.stageId === stage.id && !USE_CASE_TASKS.has(t.kind)).length === 0);
     const decided = quiet && await read(async (db) => (await fdeProposalRepo.pendingOfKinds(db, e.id, kinds)) === 0);
     const met: Record<string, boolean | null> = {};
     switch (stage.stageNumber) {

@@ -4,6 +4,7 @@
 // the service decides, with the reason written here.
 
 import * as f from '../fde-orchestrator/engagement.contract.ts';
+import * as uc from '../fde-orchestrator/useCase.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
 const view = { permission: 'fde.view' } as const;
@@ -180,6 +181,55 @@ export const withdrawFdeSystem = definePublicRoute({
     call: (i) => ({ params: i.params }), reply: (o) => o,
   });
 
+// Use cases (D325): a person's own words compiled by the AI FDE, which asks people what it cannot know.
+const DESCRIBER = 'fde-orchestrator allows fde.engage or fde.confirm: describing a use case spends the engagement\'s budget';
+const ASKED = 'fde-orchestrator allows the person a question is asked of, or the person who described the use case';
+const STEWARD = 'fde-orchestrator allows the person who described the use case, or one holding fde.engage';
+const MINE = 'fde-orchestrator shows the caller only the questions asked of them';
+
+export const describeUseCase = definePublicRoute({
+    name: 'describeUseCase', method: 'POST', path: '/fde/engagements/:engagementId/use-cases', session: 'complete', decidedByService: DESCRIBER,
+    params: uc.describeUseCase.params, body: uc.describeUseCase.body, response: uc.describeUseCase.response, status: 201, forwards: uc.describeUseCase,
+    call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const listUseCases = definePublicRoute({
+    name: 'listUseCases', method: 'GET', path: '/fde/engagements/:engagementId/use-cases', session: 'complete', permission: view,
+    params: uc.listUseCases.params, response: uc.listUseCases.response, forwards: uc.listUseCases, call: engagementId, reply: (o) => o,
+  });
+
+export const getUseCase = definePublicRoute({
+    name: 'getUseCase', method: 'GET', path: '/fde/use-cases/:useCaseId', session: 'complete', permission: view,
+    params: uc.getUseCase.params, response: uc.getUseCase.response, forwards: uc.getUseCase, call: (i) => ({ params: i.params }), reply: (o) => o,
+  });
+
+export const listMyUseCaseQuestions = definePublicRoute({
+    name: 'listMyUseCaseQuestions', method: 'GET', path: '/fde/use-case-questions', session: 'complete', decidedByService: MINE,
+    response: uc.listMyUseCaseQuestions.response, forwards: uc.listMyUseCaseQuestions, call: () => ({}), reply: (o) => o,
+  });
+
+export const answerUseCaseQuestion = definePublicRoute({
+    name: 'answerUseCaseQuestion', method: 'POST', path: '/fde/use-case-questions/:questionId/answer', session: 'complete', decidedByService: ASKED,
+    params: uc.answerUseCaseQuestion.params, body: uc.answerUseCaseQuestion.body, response: uc.answerUseCaseQuestion.response, forwards: uc.answerUseCaseQuestion,
+    call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const assignUseCaseQuestion = definePublicRoute({
+    name: 'assignUseCaseQuestion', method: 'POST', path: '/fde/use-case-questions/:questionId/assignee', session: 'complete', decidedByService: STEWARD,
+    params: uc.assignUseCaseQuestion.params, body: uc.assignUseCaseQuestion.body, response: uc.assignUseCaseQuestion.response, forwards: uc.assignUseCaseQuestion,
+    call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const buildUseCase = definePublicRoute({
+    name: 'buildUseCase', method: 'POST', path: '/fde/use-cases/:useCaseId/builds', session: 'complete', decidedByService: STEWARD,
+    params: uc.buildUseCase.params, response: uc.buildUseCase.response, forwards: uc.buildUseCase, call: (i) => ({ params: i.params }), reply: (o) => o,
+  });
+
+export const abandonUseCase = definePublicRoute({
+    name: 'abandonUseCase', method: 'POST', path: '/fde/use-cases/:useCaseId/abandonment', session: 'complete', decidedByService: STEWARD,
+    params: uc.abandonUseCase.params, response: uc.abandonUseCase.response, forwards: uc.abandonUseCase, call: (i) => ({ params: i.params }), reply: (o) => o,
+  });
+
 export const FDE_ROUTES = [
   startEngagement,
   listEngagements,
@@ -211,4 +261,12 @@ export const FDE_ROUTES = [
   addFdeSystem,
   listFdeSystems,
   withdrawFdeSystem,
+  describeUseCase,
+  listUseCases,
+  getUseCase,
+  listMyUseCaseQuestions,
+  answerUseCaseQuestion,
+  assignUseCaseQuestion,
+  buildUseCase,
+  abandonUseCase,
 ] as const;

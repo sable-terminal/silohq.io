@@ -21,7 +21,7 @@ import { holds, loadEngagement } from './engagements.service.ts';
 
 const KIND_ORDER = ['estate_entry', 'discovery_finding', 'connector_manifest', 'connector_mapping', 'object_type', 'interface', 'link_type',
   'field_alias', 'time_field', 'resolution_pair', 'field_authority', 'action_type', 'write_enablement', 'studio_app', 'object_view_layout',
-  'dashboard', 'cron_notify', 'detector_configuration', 'dependency_edge', 'heal_review', 'reliability_finding'];
+  'dashboard', 'cron_notify', 'detector_configuration', 'dependency_edge', 'heal_review', 'reliability_finding', 'use_case_pipeline'];
 const BAND_ORDER = ['high', 'medium', 'low'];
 
 /** The business area a proposal concerns: its object type or its system. */

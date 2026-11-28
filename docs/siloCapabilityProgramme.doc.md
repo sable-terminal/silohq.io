@@ -65,7 +65,7 @@ connector items (D326, D327). The building blocks:
     ">=1.2 <2", "[1.0,2.0)", "^1.2"), as expression functions wherever CEL runs (pipeline steps,
     object set filters, Action rules, Crons), so advisories meet deployed software; the advisory
     checks order Maven, RubyGems and RPM ecosystems too.
-23. **D325 The AI FDE as a use-case compiler.** A person describes a use case in their own words;
+23. **D325 The AI FDE as a use-case compiler** (done for pipelines; the other pieces follow). A person describes a use case in their own words;
     the AI FDE breaks it into patterns, checks the connected data can support it and names what
     is missing, and asks the people who know the business what it cannot know ("how is lifetime
     demand worked out?", "is this figure right for last quarter?"), waiting for their answers,
@@ -73,6 +73,14 @@ connector items (D326, D327). The building blocks:
     code, scenarios, optimisations, Actions with their approval policies and undo, Crons, apps),
     verified (tests of each function, a replay against history, a reconciliation with figures the
     customer knows, writes tried in the sandbox) and presented stage by stage for approval.
+    Built: the description compiled into building blocks with its gaps named and every name
+    checked against the ontology; questions put to people (passed to whoever knows, who is told)
+    and waited on; pipelines drafted from the answers (any step, code and optimisation included),
+    run over the live data, a failing draft sent back once with why; each figure the pipeline
+    computes put to a person, a wrong one sending it back to be built again with what they said;
+    then each pipeline proposed with the answers as evidence and saved as the person who accepts
+    it. Not yet built from a use case: object types, links, Actions with their policies, Crons and
+    apps (the onboarding stages propose those today), and a replay against history.
 
 After the data items (D310 to D318):
 

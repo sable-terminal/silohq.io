@@ -6,6 +6,7 @@
 // no other range. An export computes every sheet for the exporter and files the values in Files
 // as a spreadsheet, carrying the markings of what the live ranges read.
 
+import type { SetDefinition } from '../../contracts/ontology/objectSet.contract.ts';
 import { readResultPage, runObjectSet, type ResultObject } from '../../contracts/executor/result.contract.ts';
 import { createExport, previewExportMarkings, type FileView } from '../../contracts/files/file.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
@@ -168,9 +169,12 @@ export interface RangeRead {
 }
 
 /** One live range read as the caller: up to its limit, a property they may not see left blank. */
-export async function readRange(deps: WorkspaceDeps, ctx: Context, r: Pick<LiveRange, 'id' | 'objectSetId' | 'propertyIds' | 'limit'>, typeId?: string | null): Promise<RangeRead> {
+export async function readRange(deps: WorkspaceDeps, ctx: Context,
+  r: Pick<LiveRange, 'id' | 'propertyIds' | 'limit'> & { objectSetId?: string | undefined; definition?: SetDefinition | undefined }, typeId?: string | null): Promise<RangeRead> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
-  const out = await deps.services.call(runObjectSet, { body: { objectSetId: r.objectSetId, select: r.propertyIds, trigger: 'saved_view_run', useCache: true } }, options)
+  // A saved set, or a definition given whole (a pipeline input over every object of a type, D325).
+  const which = r.definition !== undefined ? { definition: r.definition } : { objectSetId: r.objectSetId };
+  const out = await deps.services.call(runObjectSet, { body: { ...which, select: r.propertyIds, trigger: 'saved_view_run', useCache: true } }, options)
     .catch((error: unknown) => (isAppError(error) && (error.category === 'not_found' || error.category === 'forbidden') ? { outcome: 'refusal' as const, refusal: { code: error.code, reason: error.message } } : Promise.reject(error)));
   if (out.outcome === 'refusal') {
     return { id: r.id, header: [], rows: [], total: 0, truncated: false, computedAt: null, withheld: 0, refused: out.refusal.reason, lineage: [], ids: [] };

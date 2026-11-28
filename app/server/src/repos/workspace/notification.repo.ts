@@ -36,13 +36,15 @@ export const notificationRepo = {
     const inserted = await db.query(
       `insert into workspace.notifications (id, organisation_id, recipient_membership_id, automation_run_action_id, approval_chain_id,
          finding_id, simulation_run_id, operator_access_session_id, receipt_id, action_event_subscription_id, object_view_layout_id,
-         ontology_element_id, kind, channel, delivered_at, acknowledge_due_at, pipeline_run_id, support_ticket_message_id, support_ticket_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+         ontology_element_id, kind, channel, delivered_at, acknowledge_due_at, pipeline_run_id, support_ticket_message_id, support_ticket_id,
+         use_case_question_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
        on conflict do nothing returning ${notificationTable.select}`,
       [row.id, row.organisationId, row.recipientMembershipId, row.automationRunActionId ?? null, row.approvalChainId ?? null,
         row.findingId ?? null, row.simulationRunId ?? null, row.operatorAccessSessionId ?? null, row.receiptId ?? null,
         row.actionEventSubscriptionId ?? null, row.objectViewLayoutId ?? null, row.ontologyElementId ?? null, row.kind, row.channel ?? 'in_app',
-        row.deliveredAt ?? null, row.acknowledgeDueAt ?? null, row.pipelineRunId ?? null, row.supportTicketMessageId ?? null, row.supportTicketId ?? null]);
+        row.deliveredAt ?? null, row.acknowledgeDueAt ?? null, row.pipelineRunId ?? null, row.supportTicketMessageId ?? null, row.supportTicketId ?? null,
+        row.useCaseQuestionId ?? null]);
     if (inserted.rows[0]) return { notification: inserted.rows[0] as Notification, created: true };
     const { rows } = await db.query(
       `select ${notificationTable.select} from workspace.notifications
@@ -52,12 +54,12 @@ export const notificationRepo = {
          and operator_access_session_id is not distinct from $9 and receipt_id is not distinct from $10
          and action_event_subscription_id is not distinct from $11 and object_view_layout_id is not distinct from $12
          and ontology_element_id is not distinct from $13 and pipeline_run_id is not distinct from $14
-         and support_ticket_message_id is not distinct from $15
+         and support_ticket_message_id is not distinct from $15 and use_case_question_id is not distinct from $16
        order by created_at desc limit 1`,
       [row.organisationId, row.recipientMembershipId, row.kind, row.channel ?? 'in_app', row.automationRunActionId ?? null,
         row.approvalChainId ?? null, row.findingId ?? null, row.simulationRunId ?? null, row.operatorAccessSessionId ?? null,
         row.receiptId ?? null, row.actionEventSubscriptionId ?? null, row.objectViewLayoutId ?? null, row.ontologyElementId ?? null, row.pipelineRunId ?? null,
-        row.supportTicketMessageId ?? null]);
+        row.supportTicketMessageId ?? null, row.useCaseQuestionId ?? null]);
     return { notification: rows[0] as Notification, created: false };
   },
 

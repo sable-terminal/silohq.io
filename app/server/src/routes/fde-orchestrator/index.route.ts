@@ -5,6 +5,9 @@
 
 import * as c from '../../contracts/fde-orchestrator/engagement.contract.ts';
 import { fdeController } from '../../controllers/fde-orchestrator/fde.controller.ts';
+import { useCaseController } from '../../controllers/fde-orchestrator/useCase.controller.ts';
+import * as uc from '../../contracts/fde-orchestrator/useCase.contract.ts';
+import { createUseCases } from '../../services/fde-orchestrator/useCases.service.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService, type ServiceDefinition } from '../../infra/service.infra.ts';
 import type { FdeDeps } from '../../services/fde-orchestrator/deps.service.ts';
@@ -31,6 +34,7 @@ export function createFdeOrchestratorService(options: { now?: () => Date; schedu
         engagements: createEngagements(shared), stages: createStages(shared), proposals: createProposals(shared),
         sessions: createSessions(shared), metrics: createMetrics(shared), systems: createSystems(shared),
       });
+      const cases = useCaseController(createUseCases(shared));
       return {
         routes: [
           route(c.startEngagement, h.start), route(c.listEngagements, h.list), route(c.getEngagement, h.get),
@@ -43,6 +47,9 @@ export function createFdeOrchestratorService(options: { now?: () => Date; schedu
           route(c.endSession, h.endSession), route(c.raiseEscalation, h.raise), route(c.resolveEscalation, h.resolve), route(c.listEscalations, h.escalations),
           route(c.listSessions, h.sessions),
           route(c.addEngagementSystem, h.addSystem), route(c.listEngagementSystems, h.systems), route(c.withdrawEngagementSystem, h.withdrawSystem),
+          route(uc.describeUseCase, cases.describe), route(uc.listUseCases, cases.list), route(uc.getUseCase, cases.get),
+          route(uc.listMyUseCaseQuestions, cases.mine), route(uc.answerUseCaseQuestion, cases.answer), route(uc.assignUseCaseQuestion, cases.assign),
+          route(uc.buildUseCase, cases.build), route(uc.abandonUseCase, cases.abandon),
         ],
         workers: options.schedule === false ? [] : [orchestratorWorker(createOrchestrator(shared), deps.config.fde.tickSeconds * 1000, deps.logger)],
       };

@@ -32,6 +32,7 @@ const columns = {
   detectorConfigurationId: column.uuid().nullable(),
   dependencyEdgeId: column.uuid().nullable(),
   healProposalId: column.uuid().nullable(),
+  pipelineId: column.uuid().nullable(),
   createdAt: column.timestamptz(),
 };
 
@@ -65,5 +66,6 @@ export const newFdeProposalTargetSchema = z.strictObject({
   detectorConfigurationId: columns.detectorConfigurationId.exactOptional(),
   dependencyEdgeId: columns.dependencyEdgeId.exactOptional(),
   healProposalId: columns.healProposalId.exactOptional(),
+  pipelineId: columns.pipelineId.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
 }) satisfies z.ZodType<NewFdeProposalTarget>;

@@ -50,7 +50,9 @@ export const STAGES: readonly StageDefinition[] = [
   { number: 9, name: 'Handover and steady state', kinds: ['heal_review', 'reliability_finding'] },
 ];
 
-export const stageOfKind = (kind: ProposalKind): number => STAGES.find((s) => s.kinds.includes(kind))!.number;
+/** A use case's pieces (D325) are the Application stage's kind of work, but no stage waits on them: they come whenever a person describes one. */
+const USE_CASE_STAGE = 6;
+export const stageOfKind = (kind: ProposalKind): number => STAGES.find((s) => s.kinds.includes(kind))?.number ?? USE_CASE_STAGE;
 
 /** Cell defaults for the limits of 52.5. */
 export const DEFAULT_LIMITS: RateLimits = {

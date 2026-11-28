@@ -52,7 +52,7 @@ export type AuthEmail =
 export type NotificationSource =
   | { automationRunActionId: string } | { approvalChainId: string } | { findingId: string } | { simulationRunId: string }
   | { operatorAccessSessionId: string } | { receiptId: string } | { actionEventSubscriptionId: string } | { objectViewLayoutId: string }
-  | { ontologyElementId: string } | { pipelineRunId: string } | { supportTicketMessageId: string; supportTicketId: string };
+  | { ontologyElementId: string } | { pipelineRunId: string } | { supportTicketMessageId: string; supportTicketId: string } | { useCaseQuestionId: string };
 
 const SOURCE_OF_KIND: Record<Notification['kind'], string> = {
   cron_notify: 'automationRunActionId',
@@ -69,6 +69,7 @@ const SOURCE_OF_KIND: Record<Notification['kind'], string> = {
   element_retiring: 'ontologyElementId',
   pipeline_run_failed: 'pipelineRunId',
   support_replied: 'supportTicketMessageId',
+  use_case_question: 'useCaseQuestionId',
 };
 
 const encodeCursor = (n: { createdAt: string; id: string }): string => Buffer.from(`${n.createdAt}|${n.id}`, 'utf8').toString('base64url');

@@ -34,6 +34,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
+import { MyQuestions, UseCases } from './useCases.view.tsx';
 
 type Engagement = Output<'getEngagement'>;
 type Summary = Output<'listEngagements'>['engagements'][number];
@@ -58,7 +59,7 @@ const KIND: Record<Kind, string> = {
   action_type: 'Action type', connector_manifest: 'Connector', connector_mapping: 'Connector mapping', cron_notify: 'Cron', dashboard: 'Dashboard', dependency_edge: 'Dependency',
   detector_configuration: 'Detector', discovery_finding: 'Discovery finding', estate_entry: 'System in scope', field_alias: 'Field name', field_authority: 'Field authority',
   heal_review: 'Repair', interface: 'Interface', link_type: 'Link type', object_type: 'Object type', object_view_layout: 'Object page layout', reliability_finding: 'Reliability finding',
-  resolution_pair: 'Resolution', studio_app: 'App', time_field: 'Time field', write_enablement: 'Writes',
+  resolution_pair: 'Resolution', studio_app: 'App', time_field: 'Time field', write_enablement: 'Writes', use_case_pipeline: 'Pipeline for a use case',
 };
 const CAUSE: Record<Escalation['cause'], string> = {
   unsupported_transport: 'A system it cannot reach', contested_ontology_decision: 'A contested ontology decision', no_eligible_decider: 'Nobody may decide it',
@@ -757,7 +758,7 @@ function Handover({ engagement }: { engagement: Engagement }) {
 
 // ----------------------------------------------------------------------------- the engagement page and list
 
-type TabId = 'overview' | 'systems' | 'proposals' | 'sessions' | 'escalations' | 'results' | 'handover';
+type TabId = 'overview' | 'usecases' | 'systems' | 'proposals' | 'sessions' | 'escalations' | 'results' | 'handover';
 
 function EngagementPage({ engagementId }: { engagementId: string }) {
   const say = useToast();
@@ -774,7 +775,7 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
   const e = read.data;
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: e?.name ?? 'An AI FDE engagement' });
   const tabs: readonly TabDef<TabId>[] = [
-    { id: 'overview', label: 'Overview' }, { id: 'systems', label: 'Systems and tasks' },
+    { id: 'overview', label: 'Overview' }, { id: 'usecases', label: 'Use cases' }, { id: 'systems', label: 'Systems and tasks' },
     { id: 'proposals', label: 'Proposals', count: e?.proposals.pending !== undefined && e.proposals.pending > 0 ? e.proposals.pending : undefined },
     { id: 'sessions', label: 'Sessions' }, { id: 'escalations', label: 'Escalations', count: e !== undefined && e.openEscalations > 0 ? e.openEscalations : undefined },
     { id: 'results', label: 'Cost and measures' }, { id: 'handover', label: 'Hand-over' },
@@ -814,6 +815,7 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
       <Tabs label="Engagement" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
         {tab === 'overview' ? <Overview engagement={e} /> : null}
+        {tab === 'usecases' ? <UseCases engagementId={e.id} onProposals={() => setTab('proposals')} /> : null}
         {tab === 'systems' ? <Systems engagement={e} /> : null}
         {tab === 'proposals' ? <Proposals engagement={e} /> : null}
         {tab === 'sessions' ? <Sessions engagement={e} /> : null}
@@ -853,6 +855,7 @@ function EngagementList() {
     <Page title="AI FDE" description="The AI forward-deployed engineer: from connected systems to a confirmed ontology, governed Actions and working apps. It proposes; your people confirm."
       crumbs={[{ label: 'Connect' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Start an engagement</Button>}>
+      <MyQuestions />
       <QueryView query={list} what="Engagements" isEmpty={(d) => d.engagements.length === 0}
         empty={<EmptyState icon="sparkle" title="No engagement yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Start one</Button>}>
           Give it your goals and a budget, list the systems, and confirm what it proposes stage by stage.

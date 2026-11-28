@@ -12,6 +12,7 @@ import { createApp } from '../../contracts/studio/app.contract.ts';
 import { createObjectViewLayout } from '../../contracts/studio/layout.contract.ts';
 import { favouriteView, openView, saveView } from '../../contracts/workspace/view.contract.ts';
 import { createCron } from '../../contracts/scheduler/cron.contract.ts';
+import { createPipeline } from '../../contracts/workspace/pipeline.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import {
   confirmDecisions, getProposal as getOntologyProposal, listProposals as listOntologyProposals, mergeProposal, rebaseBranch,
@@ -208,6 +209,15 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
       return { column: 'dependencyEdgeId', id: confirmed.edge.id };
     }
 
+    case 'use_case_pipeline': {
+      // A pipeline a use case built (D325), saved as the person who accepted it: they own it, and
+      // its inputs are checked against what they may see, so it never reads more than they could.
+      if (decision === 'reject') return undefined;
+      const created = await deps.services.call(createPipeline, { body: { name: String(edited['name']).slice(0, 200), document: edited['document'] as never } },
+        { ...call, idempotencyKey: `fde.${p.id}.pipeline` });
+      return { column: 'pipelineId', id: created.id };
+    }
+
     default:
       throw new AppError('conflict', `${p.kind} proposals are not applied in this build`, { code: 'fde.kind_not_applied' });
   }
@@ -225,4 +235,5 @@ export const EDITABLE: Readonly<Partial<Record<FdeProposal['kind'], readonly str
   link_type: ['definition'],
   detector_configuration: ['properties'],
   dependency_edge: ['kind', 'leadTime', 'buffer', 'reason'],
+  use_case_pipeline: ['name'],
 };

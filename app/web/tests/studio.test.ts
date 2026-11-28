@@ -488,7 +488,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await page.getByRole('button', { name: 'New pipeline' }).first().click();
     const pipe = page.getByRole('dialog', { name: 'New pipeline' });
     await pipe.getByLabel('Name', { exact: true }).first().fill('Suppliers by region');
-    await pipe.getByLabel('Object set').selectOption({ label: 'All suppliers' });
+    await pipe.getByLabel('Reads').selectOption({ label: 'All suppliers' });
     await pipe.getByLabel('Region region').check();
     await pipe.getByLabel('Rating rating').check();
     await pipe.getByRole('button', { name: 'Make the pipeline' }).click();

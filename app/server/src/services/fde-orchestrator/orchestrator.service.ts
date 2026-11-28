@@ -20,6 +20,9 @@ import { limitsOf, nowOf, recordEvent, type FdeDeps } from './deps.service.ts';
 import { createProposal } from './proposals.service.ts';
 import { planStage, TaskFailure, TASKS, type ModelUse } from './roles.service.ts';
 import { createStages } from './stages.service.ts';
+import { failUseCase, isUseCaseTask, markPresented, USE_CASE_TASK_RUNNERS } from './useCaseTasks.service.ts';
+
+const refsOf = (task: FdeTask): Record<string, unknown> => (task.inputRefs ?? {}) as Record<string, unknown>;
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -89,7 +92,7 @@ export function createOrchestrator(deps: FdeDeps) {
       return updated;
     });
     try {
-      const run = TASKS[task.kind];
+      const run = TASKS[task.kind] ?? USE_CASE_TASK_RUNNERS[task.kind];
       if (run === undefined) throw new TaskFailure('unsupported_transport', 'plan', `${task.kind} is not built`);
       const outcome = await run({ deps, e, task: started, principal: principal.servicePrincipalId, correlationId: task.id });
       if ('wait' in outcome) {
@@ -103,7 +106,9 @@ export function createOrchestrator(deps: FdeDeps) {
         await pauseForLimit(e, 'provider_cost_budget');
       }
       await tx(e, async (db) => {
-        for (const p of outcome.proposals) await createProposal(db, e, started, p, task.id);
+        const created = [];
+        for (const p of outcome.proposals) created.push(await createProposal(db, e, started, p, task.id));
+        if (task.kind === 'present_use_case') await markPresented(db, String(refsOf(task)['useCaseId']), created);
         await fdeTaskRepo.update(db, task.id, { status: 'succeeded', completedAt: nowOf(deps).toISOString() });
         await recordEvent(db, { organisationId: e.organisationId, correlationId: task.id, event: 'fde_task_completed', engagementId: e.id,
           actor: { servicePrincipalId: principal.servicePrincipalId }, resource: { type: 'fde_task', id: task.id },
@@ -117,6 +122,8 @@ export function createOrchestrator(deps: FdeDeps) {
           ? { status: 'failed', failedAtStage: subStage, errorSemantic: semantic, completedAt: nowOf(deps).toISOString() }
           : { status: 'queued' });
         if (!final) return;
+        // A use case's task that stopped for good: the use case says why (D325).
+        if (isUseCaseTask(task.kind)) await failUseCase(db, String(refsOf(task)['useCaseId']), `the AI FDE stopped at ${subStage}: ${(error as Error).message}`);
         await recordEvent(db, { organisationId: e.organisationId, correlationId: task.id, event: 'fde_task_failed', engagementId: e.id,
           actor: { servicePrincipalId: principal.servicePrincipalId }, resource: { type: 'fde_task', id: task.id },
           detail: { role: task.role, kind: task.kind, failed_at_stage: subStage, error_semantic: semantic } });
@@ -138,7 +145,7 @@ export function createOrchestrator(deps: FdeDeps) {
       if (semantic === 'limit') await pauseForLimit(e, 'token_budget');
       // A stage whose only task failed has nothing else to go on (51.1): it names itself and stops.
       const others = await tx(e, async (db) => (await fdeTaskRepo.listForStage(db, stage.id)).filter((t) => t.id !== task.id && t.status !== 'failed'));
-      if (others.length === 0 && task.connectionId === null) {
+      if (others.length === 0 && task.connectionId === null && !isUseCaseTask(task.kind)) {
         await stages.fail(e, stage, { mechanism: task.kind, subStage, errorSemantic: semantic, taskId: task.id }, task.id);
       }
     }
@@ -162,6 +169,22 @@ export function createOrchestrator(deps: FdeDeps) {
     });
   }
 
+  /** The use cases' queued tasks (D325), whichever stage queued them, within the engagement's limits. */
+  async function runUseCaseTasks(e: FdeEngagement, stage: FdeStage): Promise<void> {
+    const limits = limitsOf(e.rateLimits);
+    const at = nowOf(deps);
+    const started = await tx(e, (db) => fdeTaskRepo.startedSince(db, e.id, new Date(at.getTime() - MINUTE).toISOString()));
+    let budget = Math.min(limits.concurrentTasks, Math.max(0, limits.modelCallsPerMinute - started));
+    const queued = (await tx(e, (db) => fdeTaskRepo.runnable(db, e.id))).filter((t) => isUseCaseTask(t.kind));
+    for (const task of queued) {
+      if (budget <= 0) break;
+      budget -= 1;
+      await runTask(e, stage, task);
+      const fresh = await tx(e, (db) => fdeEngagementRepo.findById(db, e.id));
+      if (fresh?.status !== 'active') return;
+    }
+  }
+
   /** One engagement, as far as it can go this tick. */
   async function step(organisationId: string, engagementId: string): Promise<void> {
     const e = await tx({ organisationId }, (db) => fdeEngagementRepo.findById(db, engagementId));
@@ -169,12 +192,15 @@ export function createOrchestrator(deps: FdeDeps) {
     if (BigInt(e.tokensConsumed) >= BigInt(e.tokenBudget) && BigInt(e.tokenBudget) > 0n) return pauseForLimit(e, 'token_budget');
     if (Number(e.providerCostConsumed) >= Number(e.providerCostBudget) && Number(e.providerCostBudget) > 0) return pauseForLimit(e, 'provider_cost_budget');
     const stage = await tx(e, (db) => fdeStageRepo.latest(db, e.id, e.currentStage));
-    if (stage === undefined || stage.status !== 'running') return;
+    if (stage === undefined) return;
+    // A use case's work (D325) waits on no stage: it runs whatever the stage's status, within the same limits.
+    await runUseCaseTasks(e, stage);
+    if (stage.status !== 'running') return;
 
     // Planning is repeatable: a stage with no tasks yet plans again until it has some, or
     // has nothing to do (its criteria are the platform's own state).
     // Stage 9 is steady state: once its look has finished, Reliability looks again a day later.
-    const tasks = await tx(e, (db) => fdeTaskRepo.listForStage(db, stage!.id));
+    const tasks = (await tx(e, (db) => fdeTaskRepo.listForStage(db, stage!.id))).filter((t) => !isUseCaseTask(t.kind));
     const latest = tasks.reduce((at, t) => Math.max(at, Date.parse(t.createdAt)), 0);
     if (tasks.length === 0 || (stage.stageNumber === 9 && tasks.every((t) => t.status !== 'queued' && t.status !== 'running')
       && latest <= nowOf(deps).getTime() - RELIABILITY_EVERY_MS)) await plan(e, stage);
@@ -186,7 +212,7 @@ export function createOrchestrator(deps: FdeDeps) {
       proposed: await fdeProposalRepo.createdSince(db, e.id, new Date(at.getTime() - HOUR).toISOString()),
       pending: await fdeProposalRepo.pendingFor(db, e.id, null),
     }));
-    const runnable = (await tx(e, (db) => fdeTaskRepo.runnable(db, e.id))).filter((t) => t.stageId === stage!.id);
+    const runnable = (await tx(e, (db) => fdeTaskRepo.runnable(db, e.id))).filter((t) => t.stageId === stage!.id && !isUseCaseTask(t.kind));
     const mayRun = room.proposed < limits.proposalsPerHour && room.pending < limits.pendingProposalsPerDecider;
     let budget = Math.min(limits.concurrentTasks, Math.max(0, limits.modelCallsPerMinute - room.started));
     for (const task of runnable) {

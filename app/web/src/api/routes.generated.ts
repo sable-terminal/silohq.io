@@ -43,6 +43,7 @@ import type * as m37 from '../../../server/src/contracts/gateway/workspaceRoutes
 export const ROUTES = {
   abandonAppBranch: { method: 'POST', path: '/api/v1/studio/apps/:appId/branches/:branchId/abandon', keyed: false, session: 'complete', access: 'own', writes: true },
   abandonOntologyBranch: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/abandon', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
+  abandonUseCase: { method: 'POST', path: '/api/v1/fde/use-cases/:useCaseId/abandonment', keyed: false, session: 'complete', access: 'service', writes: true },
   acceptFdeProposalGroup: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/group-acceptances', keyed: false, session: 'complete', access: 'service', writes: true },
   acceptHandover: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/handover', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   acceptInvitation: { method: 'POST', path: '/api/v1/invitations/accept', keyed: false, session: 'none', access: 'open', writes: false },
@@ -57,6 +58,7 @@ export const ROUTES = {
   addMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
+  answerUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/answer', keyed: false, session: 'complete', access: 'service', writes: true },
   applyMarking: { method: 'POST', path: '/api/v1/governance/resource-markings', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   applyMediaLinkRule: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/link-rule/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   approveAgentPoolUpdate: { method: 'PUT', path: '/api/v1/connect/agent-pools/:poolId/approved-version', keyed: false, session: 'complete', access: { permission: 'agent.manage' }, writes: true },
@@ -85,10 +87,12 @@ export const ROUTES = {
   assignFdeEngineer: { method: 'PUT', path: '/api/v1/fde/engagements/:engagementId/engineer', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   assignFdeProposals: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/assignments', keyed: false, session: 'complete', access: 'service', writes: true },
   assignSeat: { method: 'POST', path: '/api/v1/seats/assignments', keyed: false, session: 'complete', access: { permission: 'seat.allocate' }, writes: true },
+  assignUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/assignee', keyed: false, session: 'complete', access: 'service', writes: true },
   beginMediaUpload: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/uploads', keyed: false, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   beginSiloUpload: { method: 'POST', path: '/api/v1/import-siloes/:siloId/sources/:sourceId/uploads', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   beginUploadToFiles: { method: 'POST', path: '/api/v1/files/upload-transfers', keyed: false, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   browseConnectorCatalogue: { method: 'GET', path: '/api/v1/connect/catalogue', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
+  buildUseCase: { method: 'POST', path: '/api/v1/fde/use-cases/:useCaseId/builds', keyed: false, session: 'complete', access: 'service', writes: true },
   buySeats: { method: 'POST', path: '/api/v1/billing/seats', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   changeCaptureProperties: { method: 'POST', path: '/api/v1/siloes/:siloId/types/:objectTypeId/properties', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   changeConnectionStatus: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/status', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -188,6 +192,7 @@ export const ROUTES = {
   deleteFile: { method: 'DELETE', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   deprecateOntologyElement: { method: 'POST', path: '/api/v1/ontology/elements/:kind/:elementId/deprecation', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
   deriveSimulationEdges: { method: 'POST', path: '/api/v1/simulation/edges/derivations', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
+  describeUseCase: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/use-cases', keyed: true, session: 'complete', access: 'service', writes: true },
   designateRecognitionOutcome: { method: 'POST', path: '/api/v1/recognition/outcomes', keyed: false, session: 'complete', access: { permission: 'outcome.designate' }, writes: true },
   disableStream: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/disable', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   discoverOAuthProvider: { method: 'POST', path: '/api/v1/connect/oauth-discovery', keyed: false, session: 'complete', access: { permission: 'oauth_client.manage' }, writes: true },
@@ -272,6 +277,7 @@ export const ROUTES = {
   getSiloesWeb: { method: 'GET', path: '/api/v1/siloes/web', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getSiloExtraction: { method: 'GET', path: '/api/v1/import-siloes/:siloId/extractions/:extractionId', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: false },
   getTenantMigration: { method: 'GET', path: '/api/v1/tenant-migrations/:migrationId', keyed: false, session: 'complete', access: { permission: 'org.residency.view' }, writes: false },
+  getUseCase: { method: 'GET', path: '/api/v1/fde/use-cases/:useCaseId', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getWarehouse: { method: 'GET', path: '/api/v1/warehouses/current', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getWorkbook: { method: 'GET', path: '/api/v1/workbooks/:workbookId', keyed: false, session: 'complete', access: 'own', writes: false },
   getWriteClassStatus: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/write-class', keyed: false, session: 'complete', access: { permission: 'connector.verify' }, writes: false },
@@ -359,6 +365,7 @@ export const ROUTES = {
   listMutations: { method: 'GET', path: '/api/v1/actions/mutations', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   listMyMemberships: { method: 'GET', path: '/api/v1/session/memberships', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   listMyPermittedScopes: { method: 'GET', path: '/api/v1/session/permitted-scopes', keyed: false, session: 'complete', access: 'own', writes: false },
+  listMyUseCaseQuestions: { method: 'GET', path: '/api/v1/fde/use-case-questions', keyed: false, session: 'complete', access: 'service', writes: false },
   listNotebooks: { method: 'GET', path: '/api/v1/notebooks', keyed: false, session: 'complete', access: 'own', writes: false },
   listNotebookShares: { method: 'GET', path: '/api/v1/notebooks/:notebookId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listNotifications: { method: 'GET', path: '/api/v1/notifications', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -433,6 +440,7 @@ export const ROUTES = {
   listTenantMigrations: { method: 'GET', path: '/api/v1/tenant-migrations', keyed: false, session: 'complete', access: { permission: 'org.residency.view' }, writes: false },
   listTerminologySkins: { method: 'GET', path: '/api/v1/workspace/terminology-skins', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listTokenLedger: { method: 'GET', path: '/api/v1/token-ledger', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
+  listUseCases: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId/use-cases', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   listWarehouseSqlGrants: { method: 'GET', path: '/api/v1/warehouses/:warehouseId/sql-grants', keyed: false, session: 'complete', access: { permission: 'warehouse.sql_access' }, writes: false },
   listWebhookDeliveries: { method: 'GET', path: '/api/v1/actions/mutations/:mutationId/webhook-deliveries', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   listWorkbooks: { method: 'GET', path: '/api/v1/workbooks', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -805,6 +813,7 @@ export const ROUTES = {
 export interface Routes {
   abandonAppBranch: typeof m33.abandonAppBranch;
   abandonOntologyBranch: typeof m19.abandonOntologyBranch;
+  abandonUseCase: typeof m12.abandonUseCase;
   acceptFdeProposalGroup: typeof m12.acceptFdeProposalGroup;
   acceptHandover: typeof m12.acceptHandover;
   acceptInvitation: typeof m1.acceptInvitation;
@@ -819,6 +828,7 @@ export interface Routes {
   addMediaItem: typeof m13.addMediaItem;
   addScopeMember: typeof m3.addScopeMember;
   allocateSeatPool: typeof m26.allocateSeatPool;
+  answerUseCaseQuestion: typeof m12.answerUseCaseQuestion;
   applyMarking: typeof m3.applyMarking;
   applyMediaLinkRule: typeof m13.applyMediaLinkRule;
   approveAgentPoolUpdate: typeof m10.approveAgentPoolUpdate;
@@ -847,10 +857,12 @@ export interface Routes {
   assignFdeEngineer: typeof m12.assignFdeEngineer;
   assignFdeProposals: typeof m12.assignFdeProposals;
   assignSeat: typeof m26.assignSeat;
+  assignUseCaseQuestion: typeof m12.assignUseCaseQuestion;
   beginMediaUpload: typeof m13.beginMediaUpload;
   beginSiloUpload: typeof m29.beginSiloUpload;
   beginUploadToFiles: typeof m13.beginUploadToFiles;
   browseConnectorCatalogue: typeof m9.browseConnectorCatalogue;
+  buildUseCase: typeof m12.buildUseCase;
   buySeats: typeof m6.buySeats;
   changeCaptureProperties: typeof m29.changeCaptureProperties;
   changeConnectionStatus: typeof m10.changeConnectionStatusRoute;
@@ -950,6 +962,7 @@ export interface Routes {
   deleteFile: typeof m13.deleteFile;
   deprecateOntologyElement: typeof m19.deprecateOntologyElement;
   deriveSimulationEdges: typeof m30.deriveSimulationEdges;
+  describeUseCase: typeof m12.describeUseCase;
   designateRecognitionOutcome: typeof m22.designateRecognitionOutcome;
   disableStream: typeof m32.disableStream;
   discoverOAuthProvider: typeof m9.discoverOAuthProvider;
@@ -1034,6 +1047,7 @@ export interface Routes {
   getSiloesWeb: typeof m29.getSiloesWeb;
   getSiloExtraction: typeof m29.getSiloExtraction;
   getTenantMigration: typeof m35.getTenantMigration;
+  getUseCase: typeof m12.getUseCase;
   getWarehouse: typeof m36.getWarehouseRoute;
   getWorkbook: typeof m37.getWorkbook;
   getWriteClassStatus: typeof m2.getWriteClassStatus;
@@ -1121,6 +1135,7 @@ export interface Routes {
   listMutations: typeof m2.listMutations;
   listMyMemberships: typeof m0.listMyMemberships;
   listMyPermittedScopes: typeof m0.listMyPermittedScopes;
+  listMyUseCaseQuestions: typeof m12.listMyUseCaseQuestions;
   listNotebooks: typeof m37.listNotebooks;
   listNotebookShares: typeof m37.listNotebookShares;
   listNotifications: typeof m17.listNotifications;
@@ -1195,6 +1210,7 @@ export interface Routes {
   listTenantMigrations: typeof m35.listTenantMigrations;
   listTerminologySkins: typeof m37.listTerminologySkins;
   listTokenLedger: typeof m6.listTokenLedger;
+  listUseCases: typeof m12.listUseCases;
   listWarehouseSqlGrants: typeof m36.listWarehouseSqlGrantsRoute;
   listWebhookDeliveries: typeof m2.listWebhookDeliveries;
   listWorkbooks: typeof m37.listWorkbooks;

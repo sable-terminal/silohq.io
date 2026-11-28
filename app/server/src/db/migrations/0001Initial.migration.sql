@@ -11254,12 +11254,16 @@ create table workspace.notifications (
   -- carried beside it for the link.
   support_ticket_message_id uuid,
   support_ticket_id        uuid,
+  -- A question the AI FDE asks about a use case, passed to this person (D325). Its foreign key is
+  -- added after fde.fde_use_case_questions exists.
+  use_case_question_id     uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
                                                          'action_completed', 'action_event_dead_lettered',
                                                          'object_view_layout_invalidated', 'element_deprecated',
-                                                         'element_retiring', 'pipeline_run_failed', 'support_replied')),
+                                                         'element_retiring', 'pipeline_run_failed', 'support_replied',
+                                                         'use_case_question')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -11274,7 +11278,7 @@ create table workspace.notifications (
   foreign key (organisation_id, support_ticket_id) references platform.support_tickets (organisation_id, id),
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
-                      support_ticket_message_id) = 1),
+                      support_ticket_message_id, use_case_question_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -11291,6 +11295,7 @@ create table workspace.notifications (
            when 'element_retiring'          then ontology_element_id is not null
            when 'pipeline_run_failed'       then pipeline_run_id is not null
            when 'support_replied'           then support_ticket_message_id is not null
+           when 'use_case_question'         then use_case_question_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -11318,6 +11323,9 @@ create unique index notifications_once_pipeline_run
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, pipeline_run_id)
   where pipeline_run_id is not null;
 create index notifications_pipeline_run on workspace.notifications (organisation_id, pipeline_run_id) where pipeline_run_id is not null;
+create unique index notifications_once_use_case_question
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, use_case_question_id)
+  where use_case_question_id is not null;
 create index notifications_support_message on workspace.notifications (organisation_id, support_ticket_message_id)
   where support_ticket_message_id is not null;
 create index notifications_support_ticket on workspace.notifications (organisation_id, support_ticket_id) where support_ticket_id is not null;
@@ -14067,7 +14075,7 @@ create table fde.fde_proposals (
                             'write_enablement', 'object_type', 'link_type', 'interface', 'resolution_pair',
                             'field_authority', 'field_alias', 'time_field', 'action_type', 'studio_app',
                             'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration',
-                            'dependency_edge', 'heal_review', 'reliability_finding')),
+                            'dependency_edge', 'heal_review', 'reliability_finding', 'use_case_pipeline')),
   payload                 jsonb not null check (jsonb_typeof(payload) = 'object'),
   evidence                jsonb not null check (fde.evidence_valid(evidence)),
   confidence              numeric(4,3) not null check (confidence between 0 and 1),
@@ -14194,6 +14202,7 @@ create table fde.fde_proposal_targets (
   detector_configuration_id  uuid,
   dependency_edge_id     uuid,
   heal_proposal_id       uuid,
+  pipeline_id            uuid,
   created_at             timestamptz not null default now(),
   unique (organisation_id, id),
   constraint fde_proposal_targets_relation_key unique (organisation_id, proposal_id, relation),
@@ -14201,11 +14210,13 @@ create table fde.fde_proposal_targets (
     foreign key (organisation_id, proposal_id, proposal_kind) references fde.fde_proposals (organisation_id, id, kind),
   constraint fde_proposal_targets_automation_fkey
     foreign key (organisation_id, automation_id) references automation.automations (organisation_id, id),
+  constraint fde_proposal_targets_pipeline_fkey
+    foreign key (organisation_id, pipeline_id) references workspace.pipelines (organisation_id, id),
   constraint fde_proposal_targets_one_target check (num_nonnulls(
     discovery_finding_id, estate_snapshot_id, connector_manifest_id, property_mapping_id, connection_id,
     object_type_id, link_type_id, interface_id, resolution_proposal_id, field_authority_id, field_alias_id,
     time_field_id, action_type_id, app_id, object_view_layout_id, saved_view_id, automation_id,
-    detector_configuration_id, dependency_edge_id, heal_proposal_id) = 1),
+    detector_configuration_id, dependency_edge_id, heal_proposal_id, pipeline_id) = 1),
   constraint fde_proposal_targets_kind_column check (case proposal_kind
     when 'discovery_finding'      then discovery_finding_id is not null
     when 'estate_entry'           then estate_snapshot_id is not null
@@ -14229,6 +14240,8 @@ create table fde.fde_proposal_targets (
     when 'detector_configuration' then detector_configuration_id is not null
     when 'dependency_edge'        then dependency_edge_id is not null
     when 'heal_review'            then heal_proposal_id is not null
+    -- A pipeline a use case built (D325), created as the person who accepted it.
+    when 'use_case_pipeline'      then pipeline_id is not null
     else false
   end)
 );
@@ -14277,6 +14290,8 @@ create index fde_proposal_targets_detector_configuration on fde.fde_proposal_tar
   (organisation_id, detector_configuration_id) where detector_configuration_id is not null;
 create index fde_proposal_targets_dependency_edge on fde.fde_proposal_targets (organisation_id, dependency_edge_id)
   where dependency_edge_id is not null;
+create index fde_proposal_targets_pipeline on fde.fde_proposal_targets (organisation_id, pipeline_id)
+  where pipeline_id is not null;
 create index fde_proposal_targets_heal_proposal on fde.fde_proposal_targets (organisation_id, heal_proposal_id)
   where heal_proposal_id is not null;
 select platform.enable_tenant_rls('fde.fde_proposal_targets');
@@ -14407,6 +14422,103 @@ select platform.enable_tenant_rls('fde.fde_escalations');
 
 grant select, insert, update on fde.fde_escalations to silo_app;
 grant select on fde.fde_escalations to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- Use cases (D325): a person's own words compiled by the AI FDE into building blocks; the
+-- questions it puts to the people who know the business, waited on before it builds; and what
+-- it built and verified, presented as proposals with those answers as their evidence.
+
+create table fde.fde_use_cases (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  engagement_id   uuid not null,
+  requested_by    uuid not null,
+  description     text not null check (length(btrim(description)) between 1 and 4000),
+  status          text not null default 'compiling' check (status in (
+                    'compiling', 'asking', 'ready', 'building', 'confirming', 'presenting', 'presented', 'failed', 'abandoned')),
+  plan            jsonb not null default '{}' check (jsonb_typeof(plan) = 'object'),
+  build           jsonb not null default '{}' check (jsonb_typeof(build) = 'object'),
+  failure         text check (failure is null or length(btrim(failure)) between 1 and 2000),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, engagement_id) references fde.fde_engagements (organisation_id, id),
+  constraint fde_use_cases_requested_by_fkey
+    foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  check ((status = 'failed') = (failure is not null))
+);
+comment on table fde.fde_use_cases is
+  'A use case a person described, compiled by the AI FDE into building blocks (D325): its plan, its questions, what it built.';
+comment on column fde.fde_use_cases.plan is
+  'The building blocks, the ontology elements they use and what the data lacks: structure only, never a record value.';
+comment on column fde.fde_use_cases.build is
+  'The pieces built and verified: each document, its preview''s counts and the figures put to people.';
+create index fde_use_cases_list on fde.fde_use_cases (organisation_id, engagement_id, created_at desc);
+create index fde_use_cases_requested_by on fde.fde_use_cases (organisation_id, requested_by);
+create trigger fde_use_cases_frozen before update on fde.fde_use_cases
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'engagement_id', 'requested_by', 'description', 'created_at');
+select platform.add_updated_at_trigger('fde.fde_use_cases');
+select platform.enable_tenant_rls('fde.fde_use_cases');
+
+grant select, insert, update on fde.fde_use_cases to silo_app;
+grant select on fde.fde_use_cases to silo_report;
+
+create table fde.fde_use_case_questions (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  use_case_id     uuid not null,
+  ordinal         integer not null check (ordinal between 1 and 500),
+  phase           text not null check (phase in ('before_build', 'figure')),
+  asked_of        uuid not null,
+  question        text not null check (length(btrim(question)) between 1 and 1000),
+  purpose         text not null check (length(btrim(purpose)) between 1 and 1000),
+  answer_kind     text not null check (answer_kind in ('text', 'number', 'choice', 'yes_no')),
+  options         jsonb not null default '[]' check (jsonb_typeof(options) = 'array'),
+  figure          jsonb check (figure is null or jsonb_typeof(figure) = 'object'),
+  required        boolean not null default true,
+  status          text not null default 'open' check (status in ('open', 'answered', 'withdrawn')),
+  answer          jsonb,
+  answered_by     uuid,
+  answered_at     timestamptz,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, use_case_id, ordinal),
+  constraint fde_use_case_questions_use_case_id_fkey
+    foreign key (organisation_id, use_case_id) references fde.fde_use_cases (organisation_id, id),
+  constraint fde_use_case_questions_asked_of_fkey
+    foreign key (organisation_id, asked_of) references iam.memberships (organisation_id, id),
+  constraint fde_use_case_questions_answered_by_fkey
+    foreign key (organisation_id, answered_by) references iam.memberships (organisation_id, id),
+  check ((phase = 'figure') = (figure is not null)),
+  check (num_nonnulls(answer, answered_by, answered_at) = case when status = 'answered' then 3 else 0 end)
+);
+comment on table fde.fde_use_case_questions is
+  'What the AI FDE asks a person while it builds a use case (D325): before it builds, and of each figure it computed.';
+comment on column fde.fde_use_case_questions.purpose is 'What the answer decides in what is built, shown with the question.';
+comment on column fde.fde_use_case_questions.figure is
+  'For a figure question: the pipeline it came from, the measure and its value as computed, for the person to confirm.';
+comment on column fde.fde_use_case_questions.answer is
+  'The person''s answer: an organisation statement, evidence for what is built from it (52.2).';
+comment on constraint fde_use_case_questions_use_case_id_fkey on fde.fde_use_case_questions is
+  'lint:no-index served by unique (organisation_id, use_case_id, ordinal)';
+create index fde_use_case_questions_asked_of on fde.fde_use_case_questions (organisation_id, asked_of, status);
+create index fde_use_case_questions_answered_by on fde.fde_use_case_questions (organisation_id, answered_by)
+  where answered_by is not null;
+create trigger fde_use_case_questions_frozen before update on fde.fde_use_case_questions
+  for each row execute function platform.freeze_columns(
+    'id', 'organisation_id', 'use_case_id', 'ordinal', 'phase', 'question', 'purpose', 'answer_kind', 'options', 'figure', 'created_at');
+select platform.add_updated_at_trigger('fde.fde_use_case_questions');
+select platform.enable_tenant_rls('fde.fde_use_case_questions');
+
+grant select, insert, update on fde.fde_use_case_questions to silo_app;
+grant select on fde.fde_use_case_questions to silo_report;
+
+-- A notification about a question (D325): workspace.notifications was made before this table.
+alter table workspace.notifications add constraint notifications_use_case_question_fkey
+  foreign key (organisation_id, use_case_question_id) references fde.fde_use_case_questions (organisation_id, id);
+comment on constraint notifications_use_case_question_fkey on workspace.notifications is
+  'lint:no-index served by notifications_once_use_case_question';
 
 -- ---------------------------------------------------------------------------
 

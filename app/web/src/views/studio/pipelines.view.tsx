@@ -128,7 +128,7 @@ function NewPipeline({ onClose }: { onClose: () => void }) {
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || input.objectSetId === '' || input.propertyIds.length === 0}>Make the pipeline</Button>
+          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || (input.objectSetId ?? input.objectTypeId ?? '') === '' || input.propertyIds.length === 0}>Make the pipeline</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -138,7 +138,15 @@ function NewPipeline({ onClose }: { onClose: () => void }) {
 function InputEditor({ input, onChange, onRemove }: { input: Input; onChange: (i: Input) => void; onRemove?: (() => void) | undefined }) {
   const { data: vocabulary } = useVocabulary();
   const sets = useQuery('listOntologyObjectSets', { query: {} });
-  const type = vocabulary?.objectTypes.find((t) => t.id === sets.data?.objectSets.find((s) => s.id === input.objectSetId)?.baseTypeId);
+  // A saved set, or every object of a type (D325).
+  const typeId = input.objectTypeId ?? sets.data?.objectSets.find((s) => s.id === input.objectSetId)?.baseTypeId;
+  const type = vocabulary?.objectTypes.find((t) => t.id === typeId);
+  const reads = input.objectTypeId !== undefined ? `type:${input.objectTypeId}` : input.objectSetId ? `set:${input.objectSetId}` : '';
+  const choose = (value: string) => {
+    const { objectSetId: _s, objectTypeId: _t, ...rest } = input;
+    const [kind, id] = value.split(':') as ['set' | 'type', string];
+    onChange(kind === 'type' ? { ...rest, objectTypeId: id, propertyIds: [] } : { ...rest, objectSetId: id, propertyIds: [] });
+  };
   return (
     <div className={styles.card}>
       <div className={styles.cardHead}>
@@ -148,9 +156,13 @@ function InputEditor({ input, onChange, onRemove }: { input: Input; onChange: (i
       <div className={styles.fields}>
         <TextField label="Name" className={styles.mono} value={input.id} onChange={(e) => onChange({ ...input, id: e.target.value })}
           error={INPUT_NAME.test(input.id) ? undefined : 'Lower-case letters, digits and underscores, starting with a letter'} />
-        <SelectField label="Object set" required value={input.objectSetId} placeholder={sets.data === undefined ? 'Listing…' : 'Choose a saved set'}
-          onChange={(e) => onChange({ ...input, objectSetId: e.target.value, propertyIds: [] })} options={(sets.data?.objectSets ?? []).map((s) => ({ value: s.id, label: s.name }))}
-          hint={sets.data !== undefined && sets.data.objectSets.length === 0 ? 'Save an object set in Explorer first.' : undefined} />
+        <SelectField label="Reads" required value={reads} placeholder={sets.data === undefined ? 'Listing…' : 'Choose a saved set or a type'}
+          onChange={(e) => choose(e.target.value)}
+          options={[
+            ...(sets.data?.objectSets ?? []).map((s) => ({ value: `set:${s.id}`, label: s.name })),
+            ...(vocabulary?.objectTypes ?? []).map((t) => ({ value: `type:${t.id}`, label: `Every ${t.displayName}` })),
+          ]}
+          hint="A saved object set, or every object of a type you may see." />
         <TextField label="At most" type="number" min={1} max={50_000} value={input.limit} onChange={(e) => onChange({ ...input, limit: Math.max(1, Math.min(50_000, Number(e.target.value) || 1)) })} />
         <TextField label="Each row's object as" className={styles.mono} value={input.idColumn ?? ''} placeholder="Not included"
           hint="A column holding each row's object, so a plan's chosen rows can be staged as Actions on them."

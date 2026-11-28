@@ -57,6 +57,8 @@ export async function createProposal(db: Queryable, e: FdeEngagement, task: FdeT
 const TARGET_COLUMN: Record<string, string> = {
   objectTypeId: 'objectTypeId', linkTypeId: 'linkTypeId', resolutionProposalId: 'resolutionProposalId',
   detectorConfigurationId: 'detectorConfigurationId', dependencyEdgeId: 'dependencyEdgeId',
+  // D325: the pipeline a use case's proposal saved.
+  pipelineId: 'pipelineId',
 };
 
 export function createProposals(deps: FdeDeps) {

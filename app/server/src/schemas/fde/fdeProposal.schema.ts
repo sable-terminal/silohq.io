@@ -11,7 +11,7 @@ const columns = {
   organisationId: column.uuid(),
   engagementId: column.uuid(),
   taskId: column.uuid(),
-  kind: z.enum(['discovery_finding', 'estate_entry', 'connector_manifest', 'connector_mapping', 'write_enablement', 'object_type', 'link_type', 'interface', 'resolution_pair', 'field_authority', 'field_alias', 'time_field', 'action_type', 'studio_app', 'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration', 'dependency_edge', 'heal_review', 'reliability_finding']),
+  kind: z.enum(['discovery_finding', 'estate_entry', 'connector_manifest', 'connector_mapping', 'write_enablement', 'object_type', 'link_type', 'interface', 'resolution_pair', 'field_authority', 'field_alias', 'time_field', 'action_type', 'studio_app', 'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration', 'dependency_edge', 'heal_review', 'reliability_finding', 'use_case_pipeline']),
   payload: column.json({ type: 'object' }),
   evidence: column.json(),
   confidence: column.numeric({ precision: 4, scale: 3, gte: 0, lte: 1 }),

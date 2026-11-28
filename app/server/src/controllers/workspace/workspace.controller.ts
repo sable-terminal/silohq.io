@@ -103,6 +103,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     getPipeline: { handle: (input, ctx) => pipelines.get(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.getPipeline>,
     savePipeline: { handle: (input, ctx) => pipelines.save(deps, ctx, input.params.pipelineId, input.body) } satisfies RouteHandlers<typeof pl.savePipeline>,
     previewPipeline: { handle: (input, ctx) => pipelines.preview(deps, ctx, input.params.pipelineId, input.body.document, input.body.branchId) } satisfies RouteHandlers<typeof pl.previewPipeline>,
+    previewPipelineDocument: { handle: (input, ctx) => pipelines.previewDocument(deps, ctx, input.body.document) } satisfies RouteHandlers<typeof pl.previewPipelineDocument>,
     stagePipelinePlan: {
       handle: (input, ctx) => pipelines.stagePlan(deps, ctx, input.params.pipelineId, input.body),
       // A retry: the staged Action the first request made, and its counts (no values).

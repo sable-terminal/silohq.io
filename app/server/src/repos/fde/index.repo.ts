@@ -13,3 +13,5 @@ export * from './fdeProposalMarking.repo.ts';
 export * from './fdeProposalTarget.repo.ts';
 export * from './fdeStage.repo.ts';
 export * from './fdeTask.repo.ts';
+export * from './fdeUseCase.repo.ts';
+export * from './fdeUseCaseQuestion.repo.ts';

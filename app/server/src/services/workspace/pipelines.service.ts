@@ -87,11 +87,17 @@ async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDoc
   const manifest = await deps.services.call(getManifest, { query: {} }, options);
   for (const input of doc.inputs) {
     let set: { baseTypeId: string | null };
-    try {
-      set = await deps.services.call(getObjectSet, { params: { objectSetId: input.objectSetId } }, options);
-    } catch (error) {
-      if (isAppError(error) && (error.category === 'not_found' || error.category === 'forbidden')) throw refuse(`the input ${input.id} reads an object set you may not see`, 'workspace.pipeline_set_unknown');
-      throw error;
+    if (input.objectTypeId !== undefined) {
+      // Every object of a type (D325): a type the caller's manifest shows.
+      if (!manifest.objectTypes.some((t) => t.id === input.objectTypeId)) throw refuse(`the input ${input.id} reads an object type you may not see`, 'workspace.pipeline_type_unknown');
+      set = { baseTypeId: input.objectTypeId };
+    } else {
+      try {
+        set = await deps.services.call(getObjectSet, { params: { objectSetId: input.objectSetId! } }, options);
+      } catch (error) {
+        if (isAppError(error) && (error.category === 'not_found' || error.category === 'forbidden')) throw refuse(`the input ${input.id} reads an object set you may not see`, 'workspace.pipeline_set_unknown');
+        throw error;
+      }
     }
     const known = new Set(manifest.objectTypes.find((t) => t.id === set.baseTypeId)?.properties.map((p) => p.identityId) ?? []);
     if (input.propertyIds.some((p) => !known.has(p))) throw refuse(`the input ${input.id} names a property its set's type does not have`, 'workspace.pipeline_property_unknown');
@@ -108,12 +114,17 @@ interface Read {
   ids: Map<string, string[]>;
 }
 
+/** Every object of a type, as a set's definition given whole (D325). */
+const everyOf = (objectTypeId: string) => ({ kind: 'filter' as const, base: { objectTypeId }, predicate: { cel: 'true', properties: [] } });
+
 /** Every input read as the caller: its columns named by the properties' API names. */
 async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<Read> {
   const manifest = await deps.services.call(getManifest, { query: {} }, { request: ctx.request, correlationId: ctx.correlationId });
   const apiName = new Map(manifest.objectTypes.flatMap((t) => t.properties.map((p) => [p.identityId, p.apiName] as const)));
-  const types = await typesOf(deps, ctx, doc.inputs.map((i) => i.objectSetId));
-  const reads = await Promise.all(doc.inputs.map((i) => readRange(deps, ctx, { id: i.id, objectSetId: i.objectSetId, propertyIds: i.propertyIds, limit: i.limit }, types.get(i.objectSetId))));
+  const types = await typesOf(deps, ctx, doc.inputs.flatMap((i) => (i.objectSetId === undefined ? [] : [i.objectSetId])));
+  const reads = await Promise.all(doc.inputs.map((i) => readRange(deps, ctx, {
+    id: i.id, objectSetId: i.objectSetId, definition: i.objectTypeId === undefined ? undefined : everyOf(i.objectTypeId), propertyIds: i.propertyIds, limit: i.limit,
+  }, i.objectTypeId ?? types.get(i.objectSetId!))));
   const tables = new Map<string, Table>();
   doc.inputs.forEach((input, n) => {
     const r = reads[n]!;
@@ -252,6 +263,19 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
   }
 }
 
+/** A document previewed with nothing saved (D325): see previewPipelineDocument. As the caller, a person or the AI FDE's principal. */
+export async function previewDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument) {
+  await checkDocument(deps, ctx, doc);
+  const read = await readInputs(deps, ctx, doc);
+  try {
+    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(doc.steps));
+    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null };
+  } catch (error) {
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null };
+    throw error;
+  }
+}
+
 /**
  * A plan staged in a branch (D322): see stagePipelinePlan. The rows are the caller's, read as them;
  * the branch must be theirs (simulation decides); the Action type is checked as any staging is.
@@ -372,8 +396,8 @@ async function inputConnections(deps: WorkspaceDeps, ctx: Context, doc: Pipeline
   const manifest = await deps.services.call(getManifest, { query: {} }, options);
   const ids = new Set<string>();
   for (const input of doc.inputs) {
-    const set = await deps.services.call(getObjectSet, { params: { objectSetId: input.objectSetId } }, options).catch(() => undefined);
-    for (const c of manifest.objectTypes.find((t) => t.id === set?.baseTypeId)?.contributingObjects ?? []) ids.add(c.connectionId);
+    const typeId = input.objectTypeId ?? (await deps.services.call(getObjectSet, { params: { objectSetId: input.objectSetId! } }, options).catch(() => undefined))?.baseTypeId;
+    for (const c of manifest.objectTypes.find((t) => t.id === typeId)?.contributingObjects ?? []) ids.add(c.connectionId);
   }
   return [...ids].sort();
 }

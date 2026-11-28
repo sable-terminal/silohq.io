@@ -16,6 +16,9 @@ export const FDE_EVENTS = [
   'fde_owner_named',
   // Not in 52.8: a system listed for the engagement with its documentation (51.2 to 51.4), and withdrawn.
   'fde_system_listed', 'fde_system_withdrawn',
+  // D325: a use case described, a question put to a person and answered, a build asked for, what it built presented, abandoned.
+  'fde_use_case_described', 'fde_use_case_question_asked', 'fde_use_case_question_answered', 'fde_use_case_build_requested',
+  'fde_use_case_presented', 'fde_use_case_abandoned',
 ] as const;
 export type FdeEvent = (typeof FDE_EVENTS)[number];
 
@@ -50,7 +53,7 @@ export const ROLE_TOOL_PERMISSIONS: Readonly<Record<FdeRole, readonly string[]>>
 export const PROPOSAL_KINDS = [
   'discovery_finding', 'estate_entry', 'connector_manifest', 'connector_mapping', 'write_enablement', 'object_type', 'link_type',
   'interface', 'resolution_pair', 'field_authority', 'field_alias', 'time_field', 'action_type', 'studio_app', 'object_view_layout',
-  'dashboard', 'cron_notify', 'detector_configuration', 'dependency_edge', 'heal_review', 'reliability_finding',
+  'dashboard', 'cron_notify', 'detector_configuration', 'dependency_edge', 'heal_review', 'reliability_finding', 'use_case_pipeline',
 ] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
@@ -60,7 +63,7 @@ export const ROLE_PROPOSAL_KINDS: Readonly<Record<FdeRole, readonly ProposalKind
   integration: ['connector_manifest', 'connector_mapping', 'write_enablement'],
   ontology: ['object_type', 'link_type', 'interface', 'resolution_pair', 'field_authority', 'field_alias', 'time_field'],
   action: ['action_type'],
-  application: ['studio_app', 'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration'],
+  application: ['studio_app', 'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration', 'use_case_pipeline'],
   simulation: ['dependency_edge'],
   reliability: ['heal_review', 'reliability_finding'],
 };
@@ -89,6 +92,8 @@ export const KIND_PERMISSION: Readonly<Record<ProposalKind, string>> = {
   dependency_edge: 'graph.confirm',
   heal_review: 'connector.heal_review',
   reliability_finding: 'connector.heal_review',
+  // D325: a pipeline a use case built, saved as the person who accepts it.
+  use_case_pipeline: 'pipeline.save',
 };
 
 /** 52.3: never accepted as a group: each changes what a value is, what can be written, or what every simulation concludes. */

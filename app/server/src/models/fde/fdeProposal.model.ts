@@ -33,7 +33,8 @@ export interface FdeProposal {
     | 'detector_configuration'
     | 'dependency_edge'
     | 'heal_review'
-    | 'reliability_finding';
+    | 'reliability_finding'
+    | 'use_case_pipeline';
   /** The artefact in the target system's own schema. References and structure only. */
   payload: JsonValue;
   /** At least one item, each with a known type (52.4), checked by fde.evidence_valid. */
@@ -96,7 +97,8 @@ export interface NewFdeProposal {
     | 'detector_configuration'
     | 'dependency_edge'
     | 'heal_review'
-    | 'reliability_finding';
+    | 'reliability_finding'
+    | 'use_case_pipeline';
   payload: JsonValue;
   evidence: JsonValue;
   confidence: string;

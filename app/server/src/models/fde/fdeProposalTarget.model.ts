@@ -31,6 +31,7 @@ export interface FdeProposalTarget {
   detectorConfigurationId: string | null;
   dependencyEdgeId: string | null;
   healProposalId: string | null;
+  pipelineId: string | null;
   createdAt: string;
 }
 
@@ -61,6 +62,7 @@ export interface NewFdeProposalTarget {
   detectorConfigurationId?: string | null;
   dependencyEdgeId?: string | null;
   healProposalId?: string | null;
+  pipelineId?: string | null;
   createdAt?: string;
 }
 
@@ -95,6 +97,7 @@ export const fdeProposalTargetTable: TableSpec<FdeProposalTarget> = {
     detectorConfigurationId: '"detector_configuration_id"',
     dependencyEdgeId: '"dependency_edge_id"',
     healProposalId: '"heal_proposal_id"',
+    pipelineId: '"pipeline_id"',
     createdAt: '"created_at"',
   },
   json: [],
@@ -124,6 +127,7 @@ export const fdeProposalTargetTable: TableSpec<FdeProposalTarget> = {
     '"detector_configuration_id" as "detectorConfigurationId"',
     '"dependency_edge_id" as "dependencyEdgeId"',
     '"heal_proposal_id" as "healProposalId"',
+    '"pipeline_id" as "pipelineId"',
     '"created_at" as "createdAt"',
   ].join(', '),
 };
