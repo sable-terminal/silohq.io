@@ -11,7 +11,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { recordStreamEvent, type ChangeStreamDeps } from './deps.service.ts';
 
 export type StreamHealth = 'live' | 'delayed' | 'stale' | 'stopped';
-export type SourceInUse = 'webhook' | 'cdc' | 'poll' | 'email' | 'mqtt' | 'opcua' | 'none';
+export type SourceInUse = 'webhook' | 'cdc' | 'poll' | 'email' | 'mqtt' | 'opcua' | 'hl7v2' | 'none';
 
 export interface HealthRecord {
   status: StreamHealth;

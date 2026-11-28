@@ -34,7 +34,7 @@ export const sourceChangeSchema = z.strictObject({
   /** How the manifest orders this object's changes (spec 18.6). */
   ordering: z.enum(['source_sequence', 'observed_at']),
   /** The source of change that produced it. */
-  source: z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua']),
+  source: z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua', 'hl7v2']),
   markings: z.array(z.uuid()).max(50),
 });
 export type SourceChange = z.infer<typeof sourceChangeSchema>;

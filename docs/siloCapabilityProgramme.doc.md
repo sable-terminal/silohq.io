@@ -58,7 +58,7 @@ recorded in `siloDatabaseDesign.doc.md` and, where it changes the specification,
    list) and raises each candidate as a finding with its probability and evidence; those under a
    floor the organisation sets are cleared under a standing approval (D304). A labelled test set
    measures recall and precision, recall first.
-6. **D308 HL7v2.** A protocol engine for HL7 version 2: messages parsed and written in ER7 with
+6. **D308 HL7v2** (done). A protocol engine for HL7 version 2: messages parsed and written in ER7 with
    its escapes, fields addressed as `PID-5.1`, sent over MLLP through the agent inside the
    hospital's network with acknowledgements checked (AA, AE, AR), and inbound feeds (ADT, SIU)
    received into a Silo so their state can be read. Bookings write back as SIU messages.

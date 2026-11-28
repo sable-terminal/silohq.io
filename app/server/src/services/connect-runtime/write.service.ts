@@ -32,6 +32,7 @@ import type { Connection } from '../../models/connect/connection.model.ts';
 import { connectionRepo, connectorManifestRepo, industrialEndpointRepo } from '../../repos/connect/index.repo.ts';
 import { opcuaCall, opcuaCallStatements, opcuaStatements, opcuaWrite } from './protocols/opcua/write.protocol.ts';
 import { mqttPublish, mqttStatements } from './protocols/mqtt/publish.protocol.ts';
+import { hl7Send, hl7Statements } from './protocols/hl7v2/write.protocol.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { objectOf, splitPushdown } from '../pushdown-compiler/compile.service.ts';
@@ -211,7 +212,7 @@ async function checked(deps: RuntimeDeps, caller: Caller, input: WriteInput) {
       const declared = object.writes.custom.find((c) => c.name === op.customAction);
       const kind = manifest.protocol.kind;
       if (declared === undefined || !(kind === 'rest' ? declared.request !== undefined : kind === 'opc_ua' ? declared.opcua !== undefined
-        : kind === 'mqtt' && declared.mqtt !== undefined)) {
+        : kind === 'hl7v2' ? declared.hl7 !== undefined : kind === 'mqtt' && declared.mqtt !== undefined)) {
         throw new AppError('validation', `the manifest declares no custom action ${op.customAction ?? ''} on ${object.name}`, {
           code: 'write.operation_undeclared', details: { operation: 'custom' },
         });
@@ -257,6 +258,11 @@ export async function prepareWrites(deps: RuntimeDeps, caller: Caller, input: Wr
     const statements = await physicalStatements(ctx, connection, manifest, object, input);
     return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
   }
+  if (manifest.protocol.kind === 'hl7v2') {
+    // Messages through the agent (D308): exactly as sent, with their control ids, are what the grant covers.
+    const statements = await hl7Statements(ctx, connection, object, input.operations, { at: momentOf(input, ctx), sandbox: input.sandbox === true });
+    return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
+  }
   if (manifest.protocol.kind !== 'sql') return { grantRequired: false };
   const { statements } = sqlStatements(ctx, object, input.operations);
   return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
@@ -299,6 +305,13 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
     results = manifest.protocol.kind === 'mqtt' ? await mqttPublish(ctx, connection, input.operations, statements as never, input.grant)
       : commandsIn(input) ? await opcuaCall(ctx, connection, object, input.operations, statements as never, input.grant)
         : await opcuaWrite(ctx, connection, object, input.operations, input.grant, dryRun);
+  } else if (manifest.protocol.kind === 'hl7v2') {
+    // Checked here before it leaves the cell; the agent checks it again.
+    const statements = await hl7Statements(ctx, connection, object, input.operations, { at: momentOf(input, ctx), sandbox: input.sandbox === true });
+    if (deps.grantKey !== undefined) {
+      verifyExecutionGrant(deps.grantKey, input.grant, { organisationId: connection.organisationId, connectionId: connection.id, object: object.name, statements });
+    }
+    results = await hl7Send(ctx, connection, input.operations, statements, input.grant);
   } else if (manifest.protocol.kind === 'odata') {
     results = await odataWrite(ctx, object, input.operations.map((op) => ({
       key: op.key, operation: op.operation, identifier: op.identifier, values: op.values, customAction: op.customAction,
@@ -323,6 +336,9 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
   }
   return { results, transactional: manifest.protocol.kind === 'sql', connectorVersion: manifest.identity.version };
 }
+
+/** The plan's moment: what a statement computed for its grant is computed at again when it is sent. */
+const momentOf = (input: WriteInput, ctx: ReadContext): Date => (input.at === undefined ? ctx.now : new Date(input.at));
 
 /** A physical plan's statements, as they are sent (47.1): setpoints or method calls on OPC UA, commands published on MQTT. */
 async function physicalStatements(ctx: ReadContext, connection: Connection, manifest: Manifest, object: ManifestObject, input: WriteInput): Promise<unknown[]> {

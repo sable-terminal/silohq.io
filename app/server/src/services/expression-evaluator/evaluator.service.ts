@@ -75,6 +75,11 @@ export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
   'field': { language: 'jsonata', bindings: ['params'], result: z.json(), ...JSONATA_DEFAULT, maxOutputBytes: 64 * KB },
   // An MQTT message (20.2) to its record, or null to skip it: one message an evaluation.
   'source.decode': { language: 'jsonata', bindings: ['params'], result: z.union([z.record(z.string(), z.json()), z.null()]), ...JSONATA_DEFAULT, maxOutputBytes: 64 * KB },
+  // An HL7 v2 message's view (D308) to its record, or its records (a repeating group, one an OBX), or null to skip it.
+  'source.hl7': {
+    language: 'jsonata', bindings: ['params'], result: z.union([z.record(z.string(), z.json()), z.array(z.record(z.string(), z.json())).max(1_000), z.null()]),
+    steps: 100_000, timeMs: 100, maxOutputBytes: KB * KB,
+  },
   'paging.next': {
     language: 'cel', inputs: { request: 'dyn', response: 'dyn', page: 'dyn', links: 'dyn', params: 'dyn' },
     result: requestPatch.nullable(), ...CEL_DEFAULT,

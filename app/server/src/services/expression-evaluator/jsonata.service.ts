@@ -14,6 +14,7 @@
 
 import jsonata from 'jsonata';
 import { AppError } from '../../utils/errors.util.ts';
+import { hl7Timestamp } from '../../utils/hl7.util.ts';
 import { parseLinkHeader, sha256, hex } from './library.service.ts';
 
 export interface JsonataBounds {
@@ -142,6 +143,8 @@ export function compileJsonata(source: string, bounds: JsonataBounds): CompiledJ
   }, '<s-ns?:s>');
   expression.registerFunction('sha256Hex', (text: string) => hex(sha256(text)), '<s-:s>');
   expression.registerFunction('parseLinkHeader', (text: string) => parseLinkHeader(text), '<s-:o>');
+  // An HL7 v2 timestamp (D308) as ISO 8601, with its offset where it has one; undefined where it does not read.
+  expression.registerFunction('hl7Time', (text: string) => hl7Timestamp(text) ?? undefined, '<s-:s>');
 
   return {
     async evaluate(input, bindings, now) {

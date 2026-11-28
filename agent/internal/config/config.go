@@ -5,15 +5,19 @@
 package config
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"silohq.io/agent/internal/hl7"
 	"silohq.io/agent/internal/login"
 	"silohq.io/agent/internal/private"
 )
@@ -27,6 +31,23 @@ type Connection struct {
 	// ReplicationDSN is the customer's read-only replication login, for change capture (spec 10.4).
 	ReplicationDSN     string `json:"replicationDsn,omitempty"`
 	ReplicationDSNFile string `json:"replicationDsnFile,omitempty"`
+	// HL7 is an HL7 v2 feed this agent receives for the connection over MLLP (D308).
+	HL7 *HL7Listen `json:"hl7,omitempty"`
+}
+
+// HL7Listen is where an HL7 v2 feed is received, and from whom (D308). The host's owner decides
+// both: the cell never opens a port.
+type HL7Listen struct {
+	// Listen is host:port (":2575" every interface).
+	Listen string `json:"listen"`
+	// Senders are the addresses (an IP, or a CIDR range) that may send: at least one.
+	Senders []string `json:"senders"`
+	// TLSCertFile and TLSKeyFile make it MLLP over TLS; ClientCAFile then also checks the senders' certificates.
+	TLSCertFile  string `json:"tlsCertFile,omitempty"`
+	TLSKeyFile   string `json:"tlsKeyFile,omitempty"`
+	ClientCAFile string `json:"clientCaFile,omitempty"`
+	// MaxMessageKB bounds one message (default 2048, at most 2048: the tunnel's frame bound).
+	MaxMessageKB int `json:"maxMessageKb,omitempty"`
 }
 
 type Config struct {
@@ -185,8 +206,13 @@ func (c *Config) check() error {
 		}
 	}
 	for id, conn := range c.Connections {
-		if (conn.DSN == "") == (conn.DSNFile == "") {
+		if conn.DSN != "" && conn.DSNFile != "" || conn.DSN == "" && conn.DSNFile == "" && conn.HL7 == nil {
 			return fmt.Errorf("connection %s: give dsn or dsnFile, one of them", id)
+		}
+		if conn.HL7 != nil {
+			if err := conn.HL7.validate(); err != nil {
+				return fmt.Errorf("connection %s: hl7: %w", id, err)
+			}
 		}
 		if conn.ReplicationDSN != "" && conn.ReplicationDSNFile != "" {
 			return fmt.Errorf("connection %s: give replicationDsn or replicationDsnFile, not both", id)
@@ -198,7 +224,7 @@ func (c *Config) check() error {
 // DSN is the connection's DSN, read from its file where it names one.
 func (c *Config) DSN(connectionID string) (string, bool, error) {
 	conn, ok := c.Connections[connectionID]
-	if !ok {
+	if !ok || conn.DSN == "" && conn.DSNFile == "" {
 		return "", false, nil
 	}
 	if conn.DSN != "" {
@@ -243,4 +269,84 @@ func privateFile(path string) error {
 		return fmt.Errorf("cannot read %s: %w", path, err)
 	}
 	return nil
+}
+
+func (l *HL7Listen) validate() error {
+	host, port, err := net.SplitHostPort(l.Listen)
+	if err != nil || port == "" {
+		return errors.New("listen is host:port, as :2575")
+	}
+	if host != "" && net.ParseIP(host) == nil {
+		return errors.New("listen's host is an IP address, or empty for every interface")
+	}
+	if len(l.Senders) == 0 || len(l.Senders) > 100 {
+		return errors.New("senders names from 1 to 100 addresses or ranges")
+	}
+	for _, s := range l.Senders {
+		if _, err := senderPrefix(s); err != nil {
+			return fmt.Errorf("senders: %s is not an IP address or CIDR range", s)
+		}
+	}
+	if (l.TLSCertFile == "") != (l.TLSKeyFile == "") {
+		return errors.New("give tlsCertFile and tlsKeyFile together")
+	}
+	if l.ClientCAFile != "" && l.TLSCertFile == "" {
+		return errors.New("clientCaFile checks senders over TLS: give tlsCertFile and tlsKeyFile")
+	}
+	if l.MaxMessageKB < 0 || l.MaxMessageKB > hl7.DefaultMaxMessageBytes>>10 {
+		return fmt.Errorf("maxMessageKb is at most %d", hl7.DefaultMaxMessageBytes>>10)
+	}
+	return nil
+}
+
+func senderPrefix(s string) (netip.Prefix, error) {
+	if strings.Contains(s, "/") {
+		p, err := netip.ParsePrefix(s)
+		return p.Masked(), err
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()), nil
+}
+
+// HL7Listener is the connection's HL7 feed as the listener takes it: its TLS key read now, from
+// a file only the agent may read.
+func (c *Config) HL7Listener(connectionID string) (hl7.ListenConfig, bool, error) {
+	conn, ok := c.Connections[connectionID]
+	if !ok || conn.HL7 == nil {
+		return hl7.ListenConfig{}, false, nil
+	}
+	l := conn.HL7
+	cfg := hl7.ListenConfig{Address: l.Listen, MaxMessageBytes: l.MaxMessageKB << 10}
+	for _, s := range l.Senders {
+		p, err := senderPrefix(s)
+		if err != nil {
+			return hl7.ListenConfig{}, true, err
+		}
+		cfg.Senders = append(cfg.Senders, p)
+	}
+	if l.TLSCertFile != "" {
+		if err := privateFile(l.TLSKeyFile); err != nil {
+			return hl7.ListenConfig{}, true, err
+		}
+		cert, err := tls.LoadX509KeyPair(l.TLSCertFile, l.TLSKeyFile)
+		if err != nil {
+			return hl7.ListenConfig{}, true, fmt.Errorf("cannot read the HL7 listener's certificate: %w", err)
+		}
+		cfg.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		if l.ClientCAFile != "" {
+			raw, err := os.ReadFile(l.ClientCAFile)
+			if err != nil {
+				return hl7.ListenConfig{}, true, fmt.Errorf("cannot read the HL7 senders' CA file: %w", err)
+			}
+			pool := x509.NewCertPool()
+			if !pool.AppendCertsFromPEM(raw) {
+				return hl7.ListenConfig{}, true, errors.New("the HL7 senders' CA file holds no certificate")
+			}
+			cfg.TLS.ClientCAs, cfg.TLS.ClientAuth = pool, tls.RequireAndVerifyClientCert
+		}
+	}
+	return cfg, true, nil
 }

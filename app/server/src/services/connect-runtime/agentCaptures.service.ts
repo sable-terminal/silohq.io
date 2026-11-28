@@ -154,7 +154,7 @@ export function createAgentCaptures(deps: CaptureDeps) {
   const startFrame = (slot: CdcSlot, tables: Map<string, CaptureTable[]>, mqtt?: MqttStart, opcua?: OpcUaStart): DownFrame => ({
     type: 'cdc.start', slotId: slot.id, connectionId: slot.connectionId, method: slot.method, slotName: slot.slotName,
     ...(slot.publication === null ? {} : { publication: slot.publication }),
-    ...(slot.method === 'logical_replication' || slot.method === 'mqtt' || slot.method === 'opcua' ? {} : { tables: tables.get(slot.id) ?? [] }),
+    ...(slot.method === 'logical_replication' || slot.method === 'mqtt' || slot.method === 'opcua' || slot.method === 'hl7v2' ? {} : { tables: tables.get(slot.id) ?? [] }),
     ...(slot.acknowledgedPosition === null ? {} : { position: slot.acknowledgedPosition }),
     ...(mqtt === undefined ? {} : { mqtt: { endpointUrl: mqtt.endpointUrl, topics: mqtt.topics, ...(mqtt.credential === undefined ? {} : { credential: mqtt.credential }) } }),
     ...(opcua === undefined ? {} : { opcua }),
@@ -363,6 +363,18 @@ export function createAgentCaptures(deps: CaptureDeps) {
                 send({ type: 'cdc.ack', slotId, ...(frame.position === undefined ? {} : { position: frame.position }),
                   ...(frame.spoolId === undefined ? {} : { received: frame.spoolId }) });
               }
+              return;
+            }
+            case 'hl7': {
+              // An HL7 feed's message (D308): spooled by the agent before it was acknowledged, so the
+              // spool lets it go only once change-stream has it and its position is recorded.
+              if (held.dropping) throw new AppError('conflict', 'the capture is being dropped', { code: 'agent.capture_dropping' });
+              await report(agent, slotId, { kind: 'hl7', agentId: agent.agentId, position: frame.position, receivedAt: frame.receivedAt, message: frame.message });
+              const recorded = await inTransaction(control, { organisationId: agent.organisationId },
+                (db) => cdcSlotRepo.acknowledge(db, slotId, agent.agentId, frame.position, laterPosition));
+              if (!recorded) throw new AppError('conflict', 'the capture\'s lease has ended', { code: 'agent.capture_lease_lost' });
+              state.waits.delete(slotId);
+              send({ type: 'cdc.ack', slotId, position: frame.position, ...(frame.spoolId === undefined ? {} : { received: frame.spoolId }) });
               return;
             }
             case 'started':

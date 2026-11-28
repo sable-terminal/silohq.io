@@ -11,7 +11,7 @@ const columns = {
   organisationId: column.uuid(),
   connectionId: column.uuid(),
   agentPoolId: column.uuid(),
-  method: z.enum(['logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua']),
+  method: z.enum(['logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua', 'hl7v2']),
   slotName: column.text({ pattern: /^[a-z0-9_]{1,63}$/su }),
   publication: column.text({ pattern: /^[a-z0-9_]{1,63}$/su }).nullable(),
   confirmedBy: column.uuid(),

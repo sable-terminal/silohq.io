@@ -812,7 +812,7 @@ export const changeStatusKeys = defineKeyspace({
   values: false,
   schema: z.object({
     status: z.enum(['live', 'delayed', 'stale', 'stopped']),
-    source: z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua', 'none']),
+    source: z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua', 'hl7v2', 'none']),
     since: hashField.timestamp(),
     lastDeliveryAt: hashField.timestamp().optional(),
     lastDeltaAt: hashField.timestamp().optional(),

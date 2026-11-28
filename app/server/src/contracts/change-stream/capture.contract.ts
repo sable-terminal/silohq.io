@@ -64,6 +64,14 @@ export const reportCapture = defineContract({
       kind: z.literal('messages'), agentId: z.uuid(),
       messages: z.array(z.strictObject({ topic: z.string().min(1).max(65_535), payload: z.string(), retained: z.boolean(), receivedAt: z.iso.datetime({ offset: true }) })).max(1_000),
     }),
+    /**
+     * hl7v2 (D308): one message of an HL7 feed (base64, in the character set its MSH-18 names),
+     * decoded here with each object's decode; its position orders the deltas. Values in memory only.
+     */
+    z.strictObject({
+      kind: z.literal('hl7'), agentId: z.uuid(), position: z.string().min(1).max(100), receivedAt: z.iso.datetime({ offset: true }),
+      message: z.string().min(1).max(3 * 1024 * 1024),
+    }),
     /** opcua (spec 20.3): values the server published, each naming its object, instance and browse path; values in memory only. */
     z.strictObject({ kind: z.literal('samples'), agentId: z.uuid(), samples: z.array(capturedSample).max(1_000) }),
     z.strictObject({ kind: z.literal('lost'), agentId: z.uuid() }),

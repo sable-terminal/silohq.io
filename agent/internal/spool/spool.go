@@ -636,6 +636,10 @@ func (q *Queue) sync() error {
 	return nil
 }
 
+// Flush makes the queue's appended records durable now, for a source that answers for each
+// record once it is spooled (an HL7 feed's acknowledgement, D308).
+func (q *Queue) Flush() error { return q.sync() }
+
 // Synced is the newest final record made durable: what the source may let go of in need.
 func (q *Queue) Synced() (uint64, string) {
 	q.mu.Lock()

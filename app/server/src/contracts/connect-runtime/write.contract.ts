@@ -67,6 +67,8 @@ export const writeResult = z.object({
     })).max(500),
     reason: z.string().max(40).optional(),
   }).optional(),
+  /** An HL7 v2 message (D308): the receiver's acknowledgement, and its error code from HL7's table 0357 (never its text). */
+  acknowledgement: z.object({ code: z.enum(['AA', 'AE', 'AR', 'CA', 'CE', 'CR']), errorCode: z.string().max(20).optional() }).optional(),
 });
 export type WriteResult = z.infer<typeof writeResult>;
 

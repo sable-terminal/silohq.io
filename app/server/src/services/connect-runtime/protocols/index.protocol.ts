@@ -27,6 +27,13 @@ export const ENGINES: Readonly<Record<Manifest['protocol']['kind'], ProtocolEngi
   mqtt: mqttEngine,
   // OPC UA (20.3): the agent's plugin browses and reads.
   opc_ua: opcUaEngine,
+  // HL7 v2 (D308): records arrive only in a feed's messages, received by the agent; read live, or through Capture.
+  hl7v2: {
+    read: async () => {
+      throw new AppError('validation', 'an HL7 feed\'s records arrive only in its messages: read them live, or through a Capture Silo',
+        { code: 'hl7.not_readable' });
+    },
+  },
   // Email fallback: records arrive only in notifications (spec 14.4); they are read live or through Capture.
   email: {
     read: async () => {

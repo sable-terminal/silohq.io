@@ -265,6 +265,8 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 	sql := work.NewSQL(c.DSN, grants, logins, targets, databaseRoots)
 	defer sql.Close()
 	webhooks := work.NewHTTP(grants, targets)
+	// HL7 v2 over MLLP (D308): messages to a hospital system's receiver, on their grant, for the targets allowed.
+	hl7Senders := work.NewMLLP(grants, targets)
 	// The MQTT plugin (spec 20.2): brokers on the customer's network, for the targets allowed.
 	brokers := work.NewMQTT(logins, targets)
 	// The OPC UA plugin (spec 20.3): servers on the customer's network, for the targets allowed.
@@ -283,6 +285,7 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 			return err
 		}
 		webhooks.Roots = roots
+		hl7Senders.Roots = roots
 	}
 	s.Heartbeat = *heartbeat
 	s.Handlers = map[string]tunnel.Handler{
@@ -293,6 +296,8 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 		"sql.transaction": sql.Transaction,
 		// Outbound webhooks to private targets (spec 20.4): a post on its grant, a status read without.
 		"http.send": webhooks.Send,
+		// HL7 v2 messages over MLLP (D308), each acknowledged in turn, on their grant.
+		"mllp.send": hl7Senders.Send,
 		// MQTT reads (spec 20.2): the retained messages on the manifest's topic filters.
 		"mqtt.snapshot": brokers.Snapshot,
 		// OPC UA reads (spec 20.3): the instances under a root node and their values at the manifest's browse paths.
@@ -320,6 +325,8 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 	}
 	s.DiscoveryDisabled = c.DiscoveryDisabled || !discoveryBuilt
 	s.ReplicationDSNs = c.ReplicationDSN
+	// HL7 v2 feeds (D308): received where the host's owner configured each connection's listener.
+	s.HL7Listeners = c.HL7Listener
 	// The spool (spec 10.6). A queue holding nothing the source no longer has is dropped: the
 	// source still holds it for the next reader.
 	store, err := spool.Open(filepath.Join(c.StateDir, "spool"), int64(c.SpoolMaxMB)<<20, time.Duration(c.SpoolMaxDays)*24*time.Hour)

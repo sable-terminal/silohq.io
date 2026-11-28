@@ -30,7 +30,7 @@ import { JWT_ALGORITHMS } from '../../utils/jwt.util.ts';
 export const MANIFEST_SCHEMA_VERSION = '1';
 
 /** Protocols with an engine. Each has its own module under services/connect-runtime/protocols. */
-export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery'] as const;
+export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery', 'hl7v2'] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
 /** How a secret reaches a request (spec 15.1). Named canonicalisations are expressions here. */
@@ -140,7 +140,8 @@ const transport = z.strictObject({
    * The origin requests go to, with an optional base path. {params.<name>} may name a host
    * part (a tenant subdomain). Absent for protocols without a URL (SQL).
    */
-  baseUrl: z.string().max(500).regex(/^(?:(https?|sftp):\/\/[^\s/?#]+(\/[^\s?#]*)?|file:\/\/\/[^\s?#]+)$/, 'an http(s) origin, or an sftp host, and optional path; or a file share\'s file:/// root').optional(),
+  baseUrl: z.string().max(500).regex(/^(?:(https?|sftp):\/\/[^\s/?#]+(\/[^\s?#]*)?|file:\/\/\/[^\s?#]+|mllps?:\/\/[^\s/?#]+)$/,
+    'an http(s) origin, or an sftp host, and optional path; a file share\'s file:/// root; or an HL7 receiver\'s mllp(s)://host:port').optional(),
   tls: z.strictObject({ minVersion: z.enum(['1.2', '1.3']) }).optional(),
   /** Per request; the engine's own bound applies when absent. */
   timeoutMs: z.int().min(100).max(120_000).optional(),
@@ -193,9 +194,19 @@ const mqttProtocol = z.strictObject({ kind: z.literal('mqtt'), version: z.enum([
  * endpoint; nodes are named by namespace URI and identifier, never by namespace index.
  */
 const opcUaProtocol = z.strictObject({ kind: z.literal('opc_ua') });
+/** The HL7 version 2 releases a message may name in MSH-12. */
+export const HL7_VERSIONS = ['2.3', '2.3.1', '2.4', '2.5', '2.5.1', '2.6', '2.7', '2.7.1', '2.8', '2.8.1', '2.8.2'] as const;
+/**
+ * HL7 version 2 (D308), spoken inside a hospital's network by the Silo Agent: messages received
+ * from its systems' feeds (ADT, SIU, ORU...) where the agent's owner configured a listener, and
+ * written messages sent over MLLP to the receiver at the manifest's mllp(s):// base, each
+ * acknowledged. version is MSH-12 of what Silo writes.
+ */
+const hl7v2Protocol = z.strictObject({ kind: z.literal('hl7v2'), version: z.enum(HL7_VERSIONS).default('2.5.1') });
 /** Protocols with an engine in this release. The others are refused at save until theirs exists. */
 const protocol = z.discriminatedUnion('kind', [
   restProtocol, sqlProtocol, graphqlProtocol, soapProtocol, odataProtocol, emailProtocol, sftpProtocol, fileShareProtocol, mqttProtocol, opcUaProtocol,
+  hl7v2Protocol,
 ]);
 
 /** The connection parameter pinning an SFTP server: its host key's SHA-256, as OpenSSH prints it ("SHA256:" and base64). */
@@ -440,6 +451,27 @@ export type OdataSource = z.infer<typeof odataSource>;
 /** Email fallback: an object whose records arrive only in notifications; it is never read on demand. */
 export const emailSource = z.strictObject({ kind: z.literal('email') });
 
+/** An HL7 message type and trigger event, as MSH-9 names them: ADT^A01, SIU^S12. */
+export const hl7Event = z.string().regex(/^[A-Z][A-Z0-9]{2}\^[A-Z0-9]{3}$/, 'an HL7 message type and trigger event, as ADT^A01');
+
+/**
+ * HL7 v2 (D308): an object whose records arrive in a feed's messages; it is never read on demand
+ * (a Capture Silo keeps their state to read). A message of one of events is decoded by decode,
+ * JSONata over the message's view (services/connect-runtime/protocols/hl7v2/view.protocol.ts:
+ * type, event, structure, controlId, version, sentAt, receivedAt, sending and receiving
+ * applications and facilities; fields, every value by its HL7 path as `PID-5.1` or
+ * `PID-3[2].1`; segments, each with its own fields by relative path, for repeating groups),
+ * giving a record, or a list of records (an ORU's results, one an OBX). A message of one of
+ * deletes says the record its identifier names is gone (a cancelled appointment, SIU^S15).
+ */
+export const hl7v2Source = z.strictObject({
+  kind: z.literal('hl7v2'),
+  events: z.array(hl7Event).min(1).max(100),
+  decode: jsonataExpression,
+  deletes: z.array(hl7Event).max(50).default([]),
+});
+export type Hl7v2Source = z.infer<typeof hl7v2Source>;
+
 /**
  * SFTP: the object's records are the rows of the files in a directory whose names match a
  * pattern (* and ? only), read in name order. CSV (a header row names the columns, which the
@@ -593,6 +625,30 @@ const mqttCommand = z.strictObject({
 });
 export type MqttCommand = z.infer<typeof mqttCommand>;
 
+/** An application or facility as MSH carries it (HD): a namespace, or namespace^universal id^type. */
+const hl7Designator = z.string().max(227).regex(/^[^|~\\&\r\n]*$/, 'an HL7 application or facility: namespace, or namespace^universal id^type');
+
+/**
+ * An HL7 v2 message (D308): its header from here (MSH-3 to MSH-6, MSH-9; MSH-12 the protocol's
+ * version; MSH-10 a control id unique to the operation, kept when it is sent again; MSH-11 P,
+ * or T while a connection is verified), and its fields the body's: JSONata over the inputs
+ * ($identifier the record's) giving an object of HL7 path to value ({"PID-3.1": nhs_number}) or
+ * a list of {path, value}. segments are the segments after MSH in the order the message carries them; a
+ * path names only those, and a segment repeated (OBX[2]) follows its declared place. Every value
+ * is escaped. original asks the receiving application's AA, AE or AR; enhanced, the receiver's
+ * commit acknowledgement (MSH-15 AL, MSH-16 NE).
+ */
+const hl7Message = z.strictObject({
+  messageType: z.string().regex(/^[A-Z][A-Z0-9]{2}\^[A-Z0-9]{3}(\^[A-Z][A-Z0-9_]{2,9})?$/, 'an HL7 message type, trigger event and structure, as SIU^S12^SIU_S12'),
+  segments: z.array(z.string().regex(/^[A-Z][A-Z0-9]{2}$/, 'a segment id, as PID')).min(1).max(100),
+  sendingApplication: hl7Designator.default('SILO'),
+  sendingFacility: hl7Designator.default(''),
+  receivingApplication: hl7Designator.default(''),
+  receivingFacility: hl7Designator.default(''),
+  acknowledgement: z.enum(['original', 'enhanced']).default('original'),
+});
+export type Hl7Message = z.infer<typeof hl7Message>;
+
 /**
  * A custom action endpoint (spec 42.5): an operation that is not create, read, update or
  * delete ("convert lead", "close case"). A REST custom action names its request and declares
@@ -624,6 +680,8 @@ const customAction = z.strictObject({
   }).optional(),
   /** MQTT: the command published. */
   mqtt: mqttCommand.optional(),
+  /** HL7 v2 (D308): the message sent, its fields the body's, by path. */
+  hl7: hl7Message.optional(),
   /**
    * From the inputs (and identifier) to the body (REST), the payload (MQTT) or the method's input
    * arguments by name (OPC UA). Default: the inputs themselves.
@@ -664,7 +722,8 @@ const object = z.strictObject({
    */
   uniqueKeys: z.array(z.array(name).min(1).max(16)).max(50).optional(),
   fields: z.array(field).min(1).max(2_000),
-  source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource]),
+  source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource,
+    hl7v2Source]),
   pushdown: pushdown.default({ filters: [], sort: [] }),
   writes: writes.optional(),
   relationships: z.array(z.strictObject({
@@ -710,7 +769,7 @@ const mapping = z.strictObject({
  * runs. Database change data capture, MQTT telemetry and OPC UA subscriptions run in the Silo
  * Agent; provider event APIs join when their engine exists.
  */
-export const CHANGE_SOURCE_KINDS = ['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua'] as const;
+export const CHANGE_SOURCE_KINDS = ['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua', 'hl7v2'] as const;
 export type ChangeSourceKind = (typeof CHANGE_SOURCE_KINDS)[number];
 
 /** How a delta changes the entity it names (spec 18.2). */
@@ -787,6 +846,11 @@ const changeSource = z.discriminatedUnion('kind', [
     queueSize: z.int().min(1).max(1_000).default(10),
     deadband: z.strictObject({ type: z.enum(['absolute', 'percent']), value: z.number().min(0).max(1e12) }).optional(),
   }),
+  /**
+   * An HL7 v2 feed (D308): received by the Silo Agent holding the capture, where its owner
+   * configured the connection's listener; each message spooled before it is acknowledged.
+   */
+  z.strictObject({ kind: z.literal('hl7v2') }),
 ]);
 
 const changeStreamObject = z.strictObject({
@@ -931,6 +995,32 @@ export const manifestSchema = z.strictObject({
       }
     });
   }
+  // HL7 v2 (D308): inside the hospital's network, by the agent; a feed is received, a message sent to the receiver at the base.
+  if (m.protocol.kind === 'hl7v2') {
+    if (!m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'HL7 v2 is spoken inside the hospital\'s network, by the Silo Agent' });
+    if (m.auth.strategy !== 'none') ctx.addIssue({ code: 'custom', path: ['auth', 'strategy'], message: 'MLLP carries no login: the network, TLS and the agent\'s targets decide' });
+    if (m.transport.baseUrl !== undefined && !/^mllps?:\/\//.test(m.transport.baseUrl)) {
+      ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: 'an HL7 receiver is mllp://host:port, or mllps:// over TLS' });
+    }
+    m.objects.forEach((o, i) => {
+      if (o.writes !== undefined) {
+        const w = o.writes;
+        if (w.create !== undefined || w.update !== undefined || w.updateFull !== undefined || w.delete !== undefined || w.upsert !== undefined) {
+          ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes'], message: 'an HL7 object sends messages: its custom actions' });
+        }
+        if (m.transport.baseUrl === undefined) ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: 'an HL7 connection that sends names its receiver: mllp://host:port' });
+      }
+      if (o.pushdown.filters.length > 0 || o.pushdown.sort.length > 0 || o.pushdown.limit !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['objects', i, 'pushdown'], message: 'messages arrive whole: an HL7 feed is never queried' });
+      }
+      if (o.source.kind === 'hl7v2') {
+        const events = new Set(o.source.events);
+        o.source.deletes.forEach((e, j) => {
+          if (!events.has(e)) ctx.addIssue({ code: 'custom', path: ['objects', i, 'source', 'deletes', j], message: `${e} is decoded as the other events are: list it in events` });
+        });
+      }
+    });
+  }
   if (m.protocol.kind === 'email' && m.changeStream?.email === undefined) {
     ctx.addIssue({ code: 'custom', path: ['changeStream', 'email'], message: 'an email connection declares how its notifications are read' });
   }
@@ -1023,8 +1113,20 @@ export const manifestSchema = z.strictObject({
     o.writes?.custom.forEach((c, j) => {
       const here = (...p: (string | number)[]) => at('writes', 'custom', j, ...p);
       const kind = m.protocol.kind;
-      if (kind !== 'rest' && kind !== 'opc_ua' && kind !== 'mqtt') {
-        ctx.addIssue({ code: 'custom', path: here(), message: 'custom actions are REST endpoints, OPC UA methods or MQTT commands' });
+      if (kind !== 'rest' && kind !== 'opc_ua' && kind !== 'mqtt' && kind !== 'hl7v2') {
+        ctx.addIssue({ code: 'custom', path: here(), message: 'custom actions are REST endpoints, OPC UA methods, MQTT commands or HL7 messages' });
+      }
+      if (kind === 'hl7v2') {
+        if (c.hl7 === undefined || c.request !== undefined || c.opcua !== undefined || c.mqtt !== undefined) {
+          ctx.addIssue({ code: 'custom', path: here('hl7'), message: 'an HL7 custom action names the message it sends' });
+        }
+        if (c.body === undefined) ctx.addIssue({ code: 'custom', path: here('body'), message: 'an HL7 message\'s fields are the body\'s, by path' });
+        if (c.changes.length > 0) {
+          ctx.addIssue({ code: 'custom', path: here('changes'), message: 'a message changes no field read here: it is verified by its acknowledgement' });
+        }
+        if (c.hl7?.segments.includes('MSH')) ctx.addIssue({ code: 'custom', path: here('hl7', 'segments'), message: 'MSH is the header, written from the message\'s settings' });
+      } else if (c.hl7 !== undefined) {
+        ctx.addIssue({ code: 'custom', path: here('hl7'), message: 'only an HL7 connection sends HL7 messages' });
       }
       if (kind === 'rest' && (c.request === undefined || c.opcua !== undefined || c.mqtt !== undefined)) {
         ctx.addIssue({ code: 'custom', path: here('request'), message: 'a REST custom action names its request' });
@@ -1126,6 +1228,9 @@ export const manifestSchema = z.strictObject({
         if (source.kind === 'mqtt' && object.source.kind !== 'mqtt') {
           ctx.addIssue({ code: 'custom', path: at('sources', j), message: 'only an MQTT object streams by MQTT' });
         }
+        if ((source.kind === 'hl7v2') !== (object.source.kind === 'hl7v2')) {
+          ctx.addIssue({ code: 'custom', path: at('sources', j), message: 'an HL7 object streams from its feed, and only an HL7 object does' });
+        }
         if (source.kind === 'opcua') {
           if (object.source.kind !== 'opc_ua') ctx.addIssue({ code: 'custom', path: at('sources', j), message: 'only an OPC UA object streams by subscription' });
           // Each sample names its instance, so the record is known without a read: identified by the instance itself.
@@ -1204,6 +1309,8 @@ export const EXPRESSION_BLOCKS = [
   'auth.sign', 'auth.jwt', 'write.body', 'write.result', 'write.valueCheck', 'change.verify', 'change.decode', 'change.dedupKey', 'webhook.payload',
   // An MQTT message to its record (20.2): { topic: [levels], payload, receivedAt }.
   'source.decode',
+  // An HL7 v2 message's view to its record or records (D308).
+  'source.hl7',
 ] as const;
 export type ExpressionBlock = (typeof EXPRESSION_BLOCKS)[number];
 
@@ -1230,6 +1337,8 @@ export function manifestExpressions(m: Manifest): ManifestExpression[] {
     }
     if (o.source.kind === 'graphql' || o.source.kind === 'soap') cel('paging.next', o.source.paging?.next, `${at}.source.paging.next`);
     if (o.source.kind === 'mqtt') jsonata('source.decode', o.source.decode, `${at}.source.decode`);
+    if (o.source.kind === 'hl7v2') jsonata('source.hl7', o.source.decode, `${at}.source.decode`);
+    o.writes?.custom.forEach((c, j) => jsonata('write.body', c.body, `${at}.writes.custom.${j}.body`));
     o.pushdown.filters.forEach((f, j) => cel('pushdown.filter', f.patch, `${at}.pushdown.filters.${j}.patch`));
     o.pushdown.sort.forEach((s, j) => cel('pushdown.sort', s.patch, `${at}.pushdown.sort.${j}.patch`));
     cel('pushdown.limit', o.pushdown.limit?.patch, `${at}.pushdown.limit.patch`);

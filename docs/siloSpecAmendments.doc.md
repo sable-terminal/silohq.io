@@ -202,6 +202,16 @@ Short notes only; each has its decision and design entry.
   while nothing about it changes. Unlike the other detectors, a model takes part, a statistical one
   and no language model; its result is a probability, stated with its evidence.
 
+- **14.4 and 20.1 (HL7 version 2; 28 November 2026; D308).** A protocol for hospitals' systems,
+  run by the Silo Agent inside the hospital's network. A feed (ADT, SIU, ORU and the rest) is
+  received where the agent's owner configures a listener for the connection, from the senders
+  they list; each message is stored on the agent's host before it is acknowledged, then decoded
+  into records by the manifest and published on the change stream (a Capture Silo keeps its state
+  to read). Messages Silo writes (bookings as SIU, for example) are custom actions: sent by the
+  agent on their execution grant, in order, each acknowledged, a rejection the outcome with its
+  error code. A connection is verified by sending its message as a training message (processing
+  id T) before writes are enabled.
+
 - **33.3 and 33.7 (sidebar categories and a fuller Home; 27 November 2026; D302).** Tommy, with
   screenshots of Foundry's home: "we need category seperation in the sidebar on different parts.
   Home needs to be more detailed".

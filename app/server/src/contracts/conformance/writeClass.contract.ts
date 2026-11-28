@@ -7,7 +7,10 @@
 //   values, read back and compared; updated with the sample update and verified, where the
 //   object declares update; then deleted, and its absence verified (the undo);
 // - an object that declares update only: the named record's sampled fields are read, updated,
-//   verified, and restored to what they were, and the restoration verified (the undo).
+//   verified, and restored to what they were, and the restoration verified (the undo);
+// - an HL7 v2 message (D308): the custom action is sent with the sample inputs as a training
+//   message (MSH-11 T), which a receiver takes without applying, and passes on its
+//   acknowledgement (AA or CA). It changes nothing, so there is nothing to undo.
 // The sample values are the requester's: no engine can invent values a source will accept.
 // The run is recorded in connect.conformance_runs with class write_verify_undo; results hold
 // test ids, outcomes and reason codes, never values.
@@ -38,8 +41,10 @@ export const runWriteClass = defineContract({
     identifier: z.string().min(1).max(500).optional(),
     /** Fields to change, to exercise the update and its verification. */
     update: values.optional(),
-  }).refine((b) => b.create !== undefined || (b.identifier !== undefined && b.update !== undefined),
-    'give values for a test record, or a record and the update to make and undo'),
+    /** An HL7 v2 message to send as a training message: its custom action, the record it names, and its inputs. */
+    message: z.strictObject({ customAction: name, identifier: z.string().min(1).max(500), values }).optional(),
+  }).refine((b) => b.create !== undefined || (b.identifier !== undefined && b.update !== undefined) || b.message !== undefined,
+    'give values for a test record, a record and the update to make and undo, or an HL7 message to send'),
   response: z.object({
     runId: z.uuid(),
     passed: z.boolean(),

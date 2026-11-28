@@ -45,8 +45,8 @@ export const streamStatusView = z.object({
    */
   capture: z.object({
     slotId: z.uuid(),
-    /** mqtt: an MQTT subscription (20.6), leased and read as a capture is. */
-    method: z.enum(['logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua']),
+    /** mqtt: an MQTT subscription (20.6), leased and read as a capture is; hl7v2: an HL7 feed's listener (D308). */
+    method: z.enum(['logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua', 'hl7v2']),
     slotName: z.string(),
     publication: z.string().nullable(),
     status: z.enum(['active', 'lost', 'dropping']),
@@ -71,8 +71,8 @@ export const streamStatusView = z.object({
   /** Health per streamed object: the source in use and why (spec 18.7). */
   objects: z.array(z.object({
     object: objectName,
-    declared: z.array(z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua'])),
-    inUse: z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua', 'none']),
+    declared: z.array(z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua', 'hl7v2'])),
+    inUse: z.enum(['webhook', 'cdc', 'poll', 'email', 'mqtt', 'opcua', 'hl7v2', 'none']),
     status: z.enum(STREAM_STATUSES),
     lastDeltaAt: timestamp.nullable(),
     reason: z.string().nullable(),

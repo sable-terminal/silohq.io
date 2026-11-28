@@ -45,7 +45,7 @@ export const heartbeatFrame = z.strictObject({
 });
 export type HeartbeatFrame = z.infer<typeof heartbeatFrame>;
 
-export const WORK_KINDS = ['ping', 'sql.read', 'sql.transaction', 'discovery.scan', 'http.send', 'mqtt.snapshot', 'opcua.read', 'opcua.probe', 'opcua.write', 'opcua.call', 'mqtt.publish', 'files.list', 'files.read', 'sftp.list', 'sftp.read'] as const;
+export const WORK_KINDS = ['ping', 'sql.read', 'sql.transaction', 'discovery.scan', 'http.send', 'mqtt.snapshot', 'opcua.read', 'opcua.probe', 'opcua.write', 'opcua.call', 'mqtt.publish', 'files.list', 'files.read', 'sftp.list', 'sftp.read', 'mllp.send'] as const;
 
 /**
  * Why an agent did not take the login the cell sealed for a piece of work (spec 10.7): it has no
@@ -86,7 +86,7 @@ export const closeFrame = z.strictObject({
 /** Where a captured source's log stands: an LSN, a binlog file and offset, a change version. Never a record value. */
 export const logPosition = z.string().min(1).max(100).regex(/^[\x21-\x7e]+$/);
 const slotName = z.string().regex(/^[a-z0-9_]{1,63}$/);
-export const CDC_METHODS = ['logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua'] as const;
+export const CDC_METHODS = ['logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua', 'hl7v2'] as const;
 
 const sealedFrameValue = z.strictObject({ sealed: z.string().max(65_536), expiresAt: z.iso.datetime({ offset: true }) });
 
@@ -237,6 +237,18 @@ export const captureFrame = z.discriminatedUnion('type', [
     committedAt: z.iso.datetime({ offset: true }),
     position: logPosition.optional(),
     changes: z.array(capturedChange).max(1_000),
+  }),
+  /**
+   * hl7v2 (D308): one message of an HL7 feed, received by the agent and spooled before it was
+   * acknowledged; its bytes base64 (MSH-18 names the character set), its position the agent's
+   * own count, to acknowledge.
+   */
+  z.strictObject({
+    type: z.literal('hl7'),
+    spoolId: spoolId.optional(),
+    position: logPosition,
+    receivedAt: z.iso.datetime({ offset: true }),
+    message: z.string().min(1).max(3 * 1024 * 1024),
   }),
   /** The reader is streaming from the source's log. */
   z.strictObject({ type: z.literal('started') }),

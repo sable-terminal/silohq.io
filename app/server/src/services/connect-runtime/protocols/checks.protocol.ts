@@ -38,6 +38,8 @@ const STRATEGIES: Readonly<Record<Manifest['protocol']['kind'], readonly AuthStr
   sftp: ['username_password', 'ssh_key'],
   // No login: the agent's host reads the share with its own permissions, beneath its owner's roots.
   file_share: ['none'],
+  // MLLP carries no login (D308): the hospital's network, TLS and the agent's owner's targets and senders decide.
+  hl7v2: ['none'],
   // The broker's login, sealed by the credential service to the agent for one piece of work.
   mqtt: ['none', 'username_password'],
   // The server's user login, sealed to the agent for one piece of work; anonymous otherwise.

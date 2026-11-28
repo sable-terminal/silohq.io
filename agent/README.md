@@ -29,7 +29,8 @@ The binary is about 11 MB and has no runtime dependencies. Release builds are re
      "targets": ["db.corp.example", "*.plant.corp.example", "10.20.0.0/16"],
      "fileRoots": ["/mnt/exports"],
      "connections": {
-       "<connection id>": { "dsnFile": "/etc/silo-agent/erp.dsn", "replicationDsnFile": "/etc/silo-agent/erp-replication.dsn" }
+       "<connection id>": { "dsnFile": "/etc/silo-agent/erp.dsn", "replicationDsnFile": "/etc/silo-agent/erp-replication.dsn" },
+       "<HL7 connection id>": { "hl7": { "listen": "10.20.4.15:2575", "senders": ["10.20.8.0/24"] } }
      }
    }
    ```
@@ -43,6 +44,8 @@ The binary is about 11 MB and has no runtime dependencies. Release builds are re
    `fileRoots` lists the directories a file share may be read beneath (spec 14.4): absolute paths on this host, such as where a network share is mounted. A file share connection's manifest names its root as `file:///…`; the agent lists a directory's regular files and reads a file in chunks only where the path, every link resolved, lies within one of these roots, and with none listed it reads no file. It never writes, and the host's own permissions still apply.
 
    `replicationDsn` or `replicationDsnFile` is the read-only replication login used for change data capture, where the connection streams by it. A capture reader runs on, through tunnel drops, beyond any one call, so its login is always held here.
+
+   `hl7` is where an HL7 v2 connection's feed is received (D308): `listen` (an address on this host and a port, `:2575` for every interface), `senders` (the addresses or networks of the systems that send, at least one; anything else is disconnected at once), and optionally `tlsCertFile` and `tlsKeyFile` (MLLP over TLS; the key file only the agent's user may read), `clientCaFile` (the senders' certificates must be signed by it) and `maxMessageKb` (at most 2048). The cell never opens a port: only this file does. Messages Silo sends go to the receiver the connection's manifest names, which must be within `targets` (over TLS for `mllps://`, trusting `webhookCaFile` beside the host's own).
 
    Optional settings:
    - `spoolMaxMb` (default 10240), `spoolMaxDays` (default 7) and `airGapped` (default spool age 30 days): the store-and-forward spool's bounds;
@@ -74,7 +77,7 @@ The binary is about 11 MB and has no runtime dependencies. Release builds are re
 
 ## Ports, proxies and certificates
 
-- **The agent listens on one port only: its health endpoint, `127.0.0.1:9440` by default.** If something else holds that port, the agent refuses to start and says so (`cannot listen on 127.0.0.1:9440 for health`); set `healthListen` to another loopback address and port. It never needs an inbound port.
+- **The agent listens on one port only: its health endpoint, `127.0.0.1:9440` by default**, unless this file configures an HL7 feed's listener (`hl7`), which listens where it says, for the senders it lists, while the cell has the feed's capture with this agent. If something else holds the health port, the agent refuses to start and says so (`cannot listen on 127.0.0.1:9440 for health`); set `healthListen` to another loopback address and port. It needs no inbound port from outside the customer's network.
 - **Outbound, it needs `agent.<cell>` on TCP 443 only**, directly or through an HTTP CONNECT proxy (`proxy`). A proxy that asks for a username and password takes them in its address (`http://user:password@proxy.corp:3128`, sent as Basic). Windows sign-in to a proxy (NTLM, Kerberos) is not supported: let the agent's host reach `agent.<cell>` without proxy sign-in.
 - **A TLS-inspecting proxy breaks mutual TLS by design.** The agent refuses it and names the issuer of the certificate it was shown; exempt `agent.<cell>` from inspection.
 - **Databases with certificates from an internal certificate authority:** set `databaseCaFile` to a PEM bundle of that CA. A connection with `sslmode` `verify-full` then trusts it beside the host's own (PostgreSQL, MySQL and MariaDB, SQL Server; Oracle uses its wallet). `require` and `prefer` encrypt without checking the certificate, as libpq's do; use `verify-full` where it matters.
@@ -152,6 +155,9 @@ On Windows the file permissions are access lists rather than modes. The agent re
   - The cell receipts every record, a part of a large transaction included.
   - The heartbeat names the slots the agent reads and the spools holding what only they have, so the cell gives those slots back to it on reconnecting.
   - The spool's size and gaps are logged once a minute.
+- **HL7 v2 (D308):**
+  - **Feeds:** the cell leases an HL7 connection's capture to an agent whose file configures that connection's listener (others refuse it). The agent listens over MLLP (or MLLP over TLS), disconnects any sender not listed, and answers each message only once it is in the spool and on disk: AA (CA where the sender asks for enhanced acknowledgement in MSH-15), so a message the hospital's system was told is received survives this host failing; AR with the reason for a message with no MSH segment, one over the bound, or a spool that is full (which a sender sends again). Messages go up the capture stream in order and the spool lets each go once the cell has it.
+  - **Sending:** `mllp.send` runs only on an execution grant for exactly its messages, to a receiver within `targets`; it checks each message's control id is its own, sends them in order and waits for each acknowledgement. AE, AR, CE or CR is the outcome and nothing after it is sent; a connection that breaks before the answer is opened again once and the same message, with the same control id, sent again. The cell is told the code and its HL7 error code, never the receiver's text.
 - **Certificate renewal:** with a new key when less than 10 days are left (at 20 of 30).
 - **Writes (spec 10.4):** a write runs only on an execution grant the cell's actions signed (Ed25519) for exactly its statements. The agent checks the grant itself, with the key the cell gave it at enrolment or renewal (`stateDir/grant.pem`):
   - the signature over the grant's exact text, and the signing key's id;
@@ -183,9 +189,7 @@ On Windows the file permissions are access lists rather than modes. The agent re
 
 ## Still to come
 
-- other databases (SQL Server, Oracle, MySQL), each with the user's approval of its driver;
 - discovery catalogues of databases other than Postgres;
-- MQTT and OPC UA;
 - the sovereign agent taking its countersigned updates (with the on-premises Fleet agent's bundles);
 
 The tunnel's frames are defined in `app/server/src/contracts/connect-runtime/agentTunnel.contract.ts` and mirrored in `internal/protocol`.

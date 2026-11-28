@@ -507,8 +507,11 @@ export async function changeConnectionStatus(deps: RegistryDeps, ctx: Context, c
       throw new AppError('validation', 'a halt says why', { code: 'connection.halt_reason_required' });
     }
     // An email connection reads nothing (spec 14.4): its notifications are checked rule by rule as
-    // they arrive, so the suite's read, pagination and error classes do not apply to it.
-    if (input.move === 'confirm' && (await manifestOf(deps, ctx, connection)).protocol.kind !== 'email') {
+    // they arrive, so the suite's read, pagination and error classes do not apply to it. Nor to an
+    // HL7 connection (D308): its feed's messages arrive, and what it sends is verified by the write
+    // class's training message.
+    const kind = input.move === 'confirm' ? (await manifestOf(deps, ctx, connection)).protocol.kind : undefined;
+    if (input.move === 'confirm' && kind !== 'email' && kind !== 'hl7v2') {
       // Spec 17.1, 17.2: confirmation follows a conformance run on this version that passed
       // the read, pagination and error classes.
       const run = await inTransaction(deps.databases.pool('control'), ctx.request,

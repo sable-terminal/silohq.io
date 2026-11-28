@@ -224,6 +224,34 @@ export interface AgentMqttPublish {
   sealLogin: boolean;
 }
 
+/** One HL7 v2 message for mllp.send (D308): exactly as sent, and its control id (MSH-10), which the agent checks is the message's. */
+export interface AgentMllpStatement {
+  key: string;
+  controlId: string;
+  message: string;
+}
+
+/** HL7 v2 messages through the agent (D308): the receiver, the statements and their grant. */
+export interface AgentMllpSend {
+  organisationId: string;
+  connectionId: string;
+  agentPoolId: string;
+  /** mllp://host:port, or mllps:// over TLS. */
+  endpoint: string;
+  statements: AgentMllpStatement[];
+  grant?: SignedExecutionGrant | undefined;
+  timeoutMs: number;
+  signal: AbortSignal;
+}
+
+/** What became of a message: acknowledged AA or CA, rejected (AE, AR, CE, CR, with its error code), unanswered, or not sent. */
+export interface AgentMllpResult {
+  key: string;
+  outcome: 'applied' | 'rejected' | 'unknown' | 'not_attempted';
+  /** The acknowledgement's code, and ":" and its error code where it gave one; or why it is unknown. */
+  reason?: string | undefined;
+}
+
 /** A node a physical write named: its address, allow-list entry and status (good, bad, unknown, or unset where not written). */
 export interface AgentPhysicalNode {
   path: string;
@@ -277,6 +305,8 @@ export interface AgentChannel {
   }): Promise<AgentPhysicalResult[]>;
   /** MQTT command publishes, on their grant, checked by the agent against its signed allow-list (47.4). */
   mqttPublish?(input: AgentMqttPublish): Promise<AgentPhysicalResult[]>;
+  /** HL7 v2 messages over MLLP, on their grant, each acknowledged in turn (D308). */
+  mllpSend?(input: AgentMllpSend): Promise<AgentMllpResult[]>;
   /** Writes; absent on a channel that only reads. */
   transaction?(input: AgentTransaction): Promise<AgentTransactionResult>;
   /** Outbound webhooks to private targets; absent on a channel without them. */
@@ -313,6 +343,8 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
     ...(sftp === undefined ? {} : { sftp: (input: AgentSftp) => sftp({ ...input, login }) }),
     ...(write === undefined ? {} : { transaction: (input: AgentTransaction) => write({ ...input, login }) }),
     ...(channel.http === undefined ? {} : { http: channel.http.bind(channel) }),
+    // MLLP carries no login: the receiver is reached as the agent's owner allows.
+    ...(channel.mllpSend === undefined ? {} : { mllpSend: channel.mllpSend.bind(channel) }),
   };
 }
 
@@ -531,6 +563,32 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
         },
       }), 'the server refused the connection');
     },
+    async mllpSend(input) {
+      const rows: AgentMllpResult[] = [];
+      for await (const frame of tunnels.dispatch({
+        organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'mllp.send', timeoutMs: input.timeoutMs, signal: input.signal,
+        payload: { connectionId: input.connectionId, endpoint: input.endpoint, statements: input.statements, ...(input.grant === undefined ? {} : { grant: input.grant }) },
+      })) {
+        if (frame.type === 'rows') {
+          for (const r of frame.rows) {
+            const outcome = r['outcome'];
+            if (typeof r['key'] !== 'string' || (outcome !== 'applied' && outcome !== 'rejected' && outcome !== 'unknown' && outcome !== 'not_attempted')) {
+              throw new AppError('integrity', 'the agent answered an HL7 send it was not asked', { code: 'agent.answer_broken' });
+            }
+            rows.push({ key: r['key'], outcome, ...(typeof r['reason'] === 'string' ? { reason: r['reason'].slice(0, 40) } : {}) });
+          }
+        }
+        if (frame.type === 'error') {
+          if (frame.category === 'target_refused') {
+            throw new AppError('forbidden', 'the agent\'s owner does not let it reach that HL7 receiver: add it to targets in the agent\'s configuration', { code: 'agent.target_refused' });
+          }
+          if (frame.category === 'source_unreachable') throw new AppError('source_unreachable', 'the agent could not reach the HL7 receiver', { code: 'hl7.receiver_unreachable' });
+          throw refusal(frame);
+        }
+        if (frame.type === 'done') return rows;
+      }
+      throw new AppError('source_unreachable', 'the agent ended without an answer', { code: 'agent.answer_broken' });
+    },
     async mqttPublish(input) {
       return physicalResults(tunnels.dispatch({
         organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'mqtt.publish', timeoutMs: input.timeoutMs, signal: input.signal,
@@ -619,6 +677,9 @@ export const NO_AGENT_TUNNEL: AgentChannel = {
     throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
   },
   async mqttPublish() {
+    throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
+  },
+  async mllpSend() {
     throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool is connected', { code: 'agent.unavailable' });
   },
   async transaction() {

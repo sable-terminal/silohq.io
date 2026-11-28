@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"silohq.io/agent/internal/hl7"
 	"silohq.io/agent/internal/protocol"
 	"silohq.io/agent/internal/spool"
 )
@@ -47,6 +48,8 @@ type Settings struct {
 	Handlers          map[string]Handler
 	// ReplicationDSNs finds a connection's replication login for change capture.
 	ReplicationDSNs ReplicationDSNs
+	// HL7Listeners finds the HL7 v2 feed a connection receives here, as its host's owner configured it (D308).
+	HL7Listeners func(connectionID string) (hl7.ListenConfig, bool, error)
 	// Spool holds change events until the cell has them (spec 10.6).
 	Spool *spool.Store
 	// Telemetry runs mqtt captures (spec 20.2, 20.6): subscriptions whose messages go up as they arrive, never spooled.

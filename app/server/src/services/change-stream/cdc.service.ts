@@ -25,7 +25,8 @@ import type { CaptureFailure, CapturedChange, CapturedSample, SpoolGapReason } f
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { cdcSlotRepo } from '../../repos/connect/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
-import type { MqttSource } from '../../contracts/connect/manifest.contract.ts';
+import type { Hl7v2Source, MqttSource } from '../../contracts/connect/manifest.contract.ts';
+import { decodeBytes, messageView } from '../connect-runtime/protocols/hl7v2/view.protocol.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import { coerce, getPath, type ReadStats } from '../connect-runtime/engine.service.ts';
 import { decodeMqttPayload } from '../connect-runtime/protocols/mqtt/payload.protocol.ts';
@@ -126,6 +127,60 @@ export async function draftsFromMessages(sources: ConnectionSources, messages: r
   return { drafts, unmatched };
 }
 
+/** An HL7 feed's message as the agent delivered it (D308): its bytes base64, its position the agent's count. */
+export interface CapturedHl7 { position: string; receivedAt: string; message: string }
+
+/**
+ * An HL7 v2 message (D308) as deltas of the objects that stream it from the feed: a message
+ * belongs to each such object whose events name its type and trigger event, decoded by the
+ * object's decode over the message's view (view.protocol.ts), giving a record or a list of
+ * records. Each record's identifier fields give the entity; a message of the object's deletes is
+ * the record's delete. MSH-7 is the delta's source time where it carries its offset (else the
+ * time the agent received it), and the agent's position its source sequence. A message no object
+ * takes, one that does not read as HL7, or a decode that fails, is discarded and counted.
+ */
+export async function draftsFromHl7(sources: ConnectionSources, captured: CapturedHl7)
+  : Promise<{ drafts: ChangeDeltaDraft[]; unmatched: number; unread: boolean }> {
+  let view: ReturnType<typeof messageView>;
+  try {
+    view = messageView(decodeBytes(Buffer.from(captured.message, 'base64')), captured.receivedAt);
+  } catch {
+    return { drafts: [], unmatched: 1, unread: true };
+  }
+  const event = `${view.type}^${view.event}`;
+  const streamed = [...sources.streamed.values()].filter((s) => s.kinds.includes('hl7v2') && s.object.source.kind === 'hl7v2'
+    && (s.object.source as Hl7v2Source).events.includes(event));
+  const stats: ReadStats = { pages: 0, sourceRows: 0, typeMismatches: 0, retries: 0 };
+  const params = parametersOf(sources.connection.parameters);
+  const sourceAt = view.sentAt !== null && /[+-]\d{2}:\d{2}$/.test(view.sentAt) ? new Date(view.sentAt).toISOString() : captured.receivedAt;
+  const drafts: ChangeDeltaDraft[] = [];
+  for (const s of streamed) {
+    const source = s.object.source as Hl7v2Source;
+    let decoded: unknown;
+    try {
+      decoded = await compileExpression('source.hl7', 'jsonata', source.decode.jsonata).evaluate({ input: view, params }, new Date(captured.receivedAt));
+    } catch {
+      continue;
+    }
+    const deletes = source.deletes.includes(event);
+    for (const record of Array.isArray(decoded) ? decoded : [decoded]) {
+      if (record === null || record === undefined || typeof record !== 'object' || Array.isArray(record)) continue;
+      const row: Record<string, unknown> = {};
+      for (const field of s.object.fields) {
+        const value = getPath(record, field.path ?? field.name);
+        if (value !== undefined) row[field.name] = coerce(value, field.type, stats);
+      }
+      const entityRef = entityRefOf(s.object, row);
+      if (entityRef === undefined) continue;
+      drafts.push({
+        object: s.object.name, entityRef, operation: deletes ? 'delete' : 'update', sourceAt, sourceSeq: captured.position,
+        changed: deletes ? {} : row as ChangeDeltaDraft['changed'],
+      });
+    }
+  }
+  return { drafts, unmatched: drafts.length === 0 ? 1 : 0, unread: false };
+}
+
 /**
  * OPC UA samples (spec 20.3) as deltas: one partial update a sample, naming the record by its
  * instance ($browseName or $nodeId, as the object's identifier fields say), the field at the
@@ -164,7 +219,7 @@ export function draftsFromSamples(sources: ConnectionSources, samples: readonly 
 }
 
 /** The source a capture's health is told as. */
-const sourceOf = (method: string): 'cdc' | 'mqtt' | 'opcua' => (method === 'mqtt' || method === 'opcua' ? method : 'cdc');
+const sourceOf = (method: string): 'cdc' | 'mqtt' | 'opcua' | 'hl7v2' => (method === 'mqtt' || method === 'opcua' || method === 'hl7v2' ? method : 'cdc');
 
 const FAILURE_REASONS: Record<CaptureFailure, string> = {
   not_configured: 'the reading agent holds no replication login for this connection',
@@ -184,6 +239,7 @@ export type CaptureReport =
   | { kind: 'changes'; agentId: string; committedAt: string; changes: CapturedChange[] }
   | { kind: 'messages'; agentId: string; messages: CapturedMessage[] }
   | { kind: 'samples'; agentId: string; samples: CapturedSample[] }
+  | ({ kind: 'hl7'; agentId: string } & CapturedHl7)
   | { kind: 'started'; agentId: string }
   | { kind: 'lost'; agentId: string }
   | { kind: 'dropped'; agentId: string }
@@ -226,6 +282,22 @@ export function createCaptureReports(deps: ChangeStreamDeps, catalogue: SourceCa
           const outcome = decoded.drafts.length === 0 ? { accepted: 0, discarded: 0, objects: new Set<string>() }
             : await publishChanges(deps, sources, 'mqtt', decoded.drafts);
           await health.report(organisationId, connectionId, { status: 'live', source: 'mqtt', delivered: true, deltas: outcome.objects.size > 0 });
+          return { accepted: outcome.accepted, discarded: outcome.discarded + decoded.unmatched };
+        }
+        case 'hl7': {
+          // An HL7 feed (D308): decoded here with each object's decode, values in memory; the agent's spool held it until now.
+          if (slot.status !== 'active') return { accepted: 0, discarded: 1 };
+          const sources = await catalogue.load(request, connectionId);
+          if (sources.connection.status !== 'active') return { accepted: 0, discarded: 1 };
+          const decoded = await draftsFromHl7(sources, report);
+          const outcome = decoded.drafts.length === 0 ? { accepted: 0, discarded: 0, objects: new Set<string>() }
+            : await publishChanges(deps, sources, 'hl7v2', decoded.drafts);
+          await health.report(organisationId, connectionId, { status: 'live', source: 'hl7v2', delivered: true, deltas: outcome.objects.size > 0 });
+          if (decoded.unmatched > 0) {
+            deps.logger.info(decoded.unread ? 'an HL7 message did not read' : 'an HL7 message no streamed object takes', {
+              event: decoded.unread ? 'stream.hl7_unread' : 'stream.hl7_unmatched', connectionId, count: 1,
+            });
+          }
           return { accepted: outcome.accepted, discarded: outcome.discarded + decoded.unmatched };
         }
         case 'samples': {

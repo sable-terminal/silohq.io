@@ -92,6 +92,7 @@ export const SOURCE: Record<StreamObject['inUse'], string> = {
   email: 'forwarded email',
   mqtt: 'MQTT',
   opcua: 'OPC UA',
+  hl7v2: 'HL7 feed',
   poll: 'polling',
   webhook: 'webhook',
   none: 'nothing',
@@ -126,6 +127,7 @@ export const CAPTURE_METHOD: Record<NonNullable<Output<'readStream'>['capture']>
   logical_replication: 'Postgres logical replication',
   mqtt: 'MQTT subscription',
   opcua: 'OPC UA subscription',
+  hl7v2: 'HL7 feed, received by the agent',
 };
 
 /** A slot name Silo proposes from the connection's name: lower case, digits and underscores, at most 63. */

@@ -203,7 +203,11 @@ func (c *Client) startCapture(ctx context.Context, client *http.Client, frame pr
 		go c.reportCapture(ctx, client, frame.SlotID, protocol.NewError(protocol.NotConfigured, ""))
 		return
 	}
-	r, refusal := c.ensureReader(frame)
+	ensure := c.ensureReader
+	if frame.Method == "hl7v2" {
+		ensure = c.ensureListener
+	}
+	r, refusal := ensure(frame)
 	if refusal != nil {
 		log.Warn("change capture not started here", "event", "agent.cdc_refused", "category", refusal.Category)
 		go c.reportCapture(ctx, client, frame.SlotID, *refusal)
@@ -419,8 +423,8 @@ func gapFrame(g spool.Gap) protocol.Gap {
 // dropCapture drops the slot on the customer's database and reports it dropped, or why not.
 func (c *Client) dropCapture(ctx context.Context, client *http.Client, frame protocol.Down) {
 	log := c.settings.Logger.With("slot_id", frame.SlotID)
-	if frame.Method == "binlog" || frame.Method == "change_tracking" || frame.Method == "mqtt" || frame.Method == "opcua" {
-		// A binary log or change tracking reader, or an MQTT or OPC UA subscription, keeps nothing on the server: only the spool goes.
+	if frame.Method == "binlog" || frame.Method == "change_tracking" || frame.Method == "mqtt" || frame.Method == "opcua" || frame.Method == "hl7v2" {
+		// A binary log or change tracking reader, an MQTT or OPC UA subscription, or an HL7 listener keeps nothing on the server: only the spool goes.
 		if c.settings.Spool != nil {
 			_ = c.settings.Spool.Remove(frame.SlotID)
 		}

@@ -61,3 +61,38 @@ func TestRefusesWhatTheAgentMustNotDo(t *testing.T) {
 		}
 	}
 }
+
+// An HL7 v2 feed's listener (D308): the owner names the address and the senders; the cell opens nothing.
+func TestAnHL7ListenerIsTheOwnersToConfigure(t *testing.T) {
+	const id = "0190f4b2-0000-7000-8000-000000000002"
+	feed := func(hl7 string) string {
+		return strings.Replace(good, `"connections":{`, `"connections":{"`+id+`":{"hl7":`+hl7+`},`, 1)
+	}
+	c, err := Load(write(t, feed(`{"listen":"127.0.0.1:2575","senders":["10.1.2.0/24","10.9.9.9"]}`), 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, known, err := c.HL7Listener(id)
+	if err != nil || !known || cfg.Address != "127.0.0.1:2575" || len(cfg.Senders) != 2 || cfg.Senders[1].String() != "10.9.9.9/32" || cfg.TLS != nil {
+		t.Fatalf("listener: %+v %v %v", cfg, known, err)
+	}
+	if _, known, _ := c.DSN(id); known {
+		t.Fatal("an HL7 connection has no DSN")
+	}
+	if _, known, _ := c.HL7Listener("0190f4b2-0000-7000-8000-000000000001"); known {
+		t.Fatal("a database connection has no listener")
+	}
+	for name, hl7 := range map[string]string{
+		"no senders":             `{"listen":":2575","senders":[]}`,
+		"a sender not an IP":     `{"listen":":2575","senders":["pas.example"]}`,
+		"no port":                `{"listen":"127.0.0.1","senders":["10.0.0.1"]}`,
+		"a host name":            `{"listen":"pas.example:2575","senders":["10.0.0.1"]}`,
+		"a key without its cert": `{"listen":":2575","senders":["10.0.0.1"],"tlsKeyFile":"/k.pem"}`,
+		"client CAs without TLS": `{"listen":":2575","senders":["10.0.0.1"],"clientCaFile":"/ca.pem"}`,
+		"too large a message":    `{"listen":":2575","senders":["10.0.0.1"],"maxMessageKb":9000}`,
+	} {
+		if _, err := Load(write(t, feed(hl7), 0o600)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

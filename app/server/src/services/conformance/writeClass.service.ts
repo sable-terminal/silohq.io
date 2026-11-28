@@ -69,7 +69,10 @@ export function createWriteClass(deps: { databases: Databases; services: Service
       }, { readOnly: true });
     },
 
-    async run(ctx: Context, connectionId: string, input: { object: string; create?: Record<string, unknown> | undefined; identifier?: string | undefined; update?: Record<string, unknown> | undefined }) {
+    async run(ctx: Context, connectionId: string, input: {
+      object: string; create?: Record<string, unknown> | undefined; identifier?: string | undefined; update?: Record<string, unknown> | undefined;
+      message?: { customAction: string; identifier: string; values: Record<string, unknown> } | undefined;
+    }) {
       const connection = await load(ctx, connectionId);
       if (connection.owningMembershipId !== ctx.request.membershipId && !await decide(ctx, 'connector.verify', connection)) {
         throw new AppError('forbidden', 'you do not hold connector.verify here', { code: 'connect.not_permitted', details: { permission: 'connector.verify' } });
@@ -89,7 +92,8 @@ export function createWriteClass(deps: { databases: Databases; services: Service
         tests.push({ id: at(step), class: 'write_verify_undo', object: object.name, outcome, durationMs: Math.round(performance.now() - started), reason, operator: null });
       // The run's id is the Action a write through the Silo Agent's grant names (spec 10.4).
       const runId = uuidv7();
-      const write = async (op: { operation: 'create' | 'update_partial' | 'delete'; identifier?: string; values?: Record<string, unknown> }): Promise<WriteResult> => {
+      const write = async (op: { operation: 'create' | 'update_partial' | 'delete' | 'custom'; identifier?: string; values?: Record<string, unknown>; customAction?: string })
+        : Promise<WriteResult> => {
         const body = { connectionId, object: object.name, sandbox: true as const, operations: [{ key: uuidv7(), ...op, values: (op.values ?? {}) as never }] };
         const prepared = await deps.services.call(prepareWrites, { body }, options(ctx));
         const grant = !prepared.grantRequired ? undefined : await deps.services.call(signSandboxWriteGrant, {
@@ -105,7 +109,16 @@ export function createWriteClass(deps: { databases: Databases; services: Service
         observed !== null && Object.entries(intended).every(([f, v]) => same(observed[f], v));
 
       let testRecord: string | null = null;
-      if (input.create !== undefined) {
+      if (input.message !== undefined) {
+        // An HL7 message (D308): sent as a training message, verified by its acknowledgement; nothing to undo.
+        if (manifest.protocol.kind !== 'hl7v2' || !object.writes?.custom.some((c) => c.name === input.message!.customAction && c.hl7 !== undefined)) {
+          throw new AppError('validation', 'only an HL7 connection\'s message is sent as a training message', { code: 'conformance.message_not_hl7' });
+        }
+        const started = performance.now();
+        const sent = await write({ operation: 'custom', identifier: input.message.identifier, values: input.message.values, customAction: input.message.customAction });
+        record('message', sent.outcome === 'applied' ? 'passed' : 'failed', started,
+          sent.outcome === 'applied' ? null : sent.acknowledgement === undefined ? sent.error?.code ?? 'not_sent' : `hl7.${sent.acknowledgement.code.toLowerCase()}`);
+      } else if (input.create !== undefined) {
         if (object.writes?.create === undefined || object.writes.delete === undefined) {
           record('create', 'not_applicable', performance.now(), 'create_or_delete_undeclared');
         } else {

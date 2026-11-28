@@ -12,7 +12,7 @@ export interface CdcSlot {
   organisationId: string;
   connectionId: string;
   agentPoolId: string;
-  method: 'logical_replication' | 'binlog' | 'change_tracking' | 'mqtt' | 'opcua';
+  method: 'logical_replication' | 'binlog' | 'change_tracking' | 'mqtt' | 'opcua' | 'hl7v2';
   slotName: string;
   /** The Postgres publication the customer made for the captured tables (logical replication only). */
   publication: string | null;
@@ -41,7 +41,7 @@ export interface NewCdcSlot {
   organisationId: string;
   connectionId: string;
   agentPoolId: string;
-  method: 'logical_replication' | 'binlog' | 'change_tracking' | 'mqtt' | 'opcua';
+  method: 'logical_replication' | 'binlog' | 'change_tracking' | 'mqtt' | 'opcua' | 'hl7v2';
   slotName: string;
   publication?: string | null;
   confirmedBy: string;

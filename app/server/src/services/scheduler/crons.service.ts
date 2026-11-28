@@ -203,9 +203,9 @@ interface Subject {
   streams: { connectionId: string; sourceKind: ChangeStreamSubscription['sourceKind'] }[];
 }
 
-/** A change source as a subscription records it (spec 18.4): email notifications are the provider's events; OPC UA's are its subscription. */
+/** A change source as a subscription records it (spec 18.4): email notifications and an HL7 feed's messages are the provider's events; OPC UA's are its subscription. */
 const SUBSCRIPTION_SOURCE: Record<ChangeSourceKind, ChangeStreamSubscription['sourceKind']> = {
-  webhook: 'webhook', cdc: 'cdc', poll: 'poll', email: 'provider_events', mqtt: 'mqtt', opcua: 'opcua_subscription',
+  webhook: 'webhook', cdc: 'cdc', poll: 'poll', email: 'provider_events', mqtt: 'mqtt', opcua: 'opcua_subscription', hl7v2: 'provider_events',
 };
 
 /**

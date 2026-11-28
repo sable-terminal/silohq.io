@@ -6240,7 +6240,9 @@ create table connect.cdc_slots (
   agent_pool_id         uuid not null,
   -- mqtt (spec 20.2, 20.6): an agent's subscription to the connection's broker, leased as a
   -- capture is; slot_name is the client identifier the broker sees. Nothing is kept on a disk.
-  method                text not null check (method in ('logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua')),
+  -- hl7v2 (D308): an HL7 feed the agent receives over MLLP where its owner configured it; each
+  -- message is spooled before it is acknowledged, and the position is the agent's own count.
+  method                text not null check (method in ('logical_replication', 'binlog', 'change_tracking', 'mqtt', 'opcua', 'hl7v2')),
   slot_name             text not null check (slot_name ~ '^[a-z0-9_]{1,63}$'),
   publication           text check (publication ~ '^[a-z0-9_]{1,63}$'),
   confirmed_by          uuid not null,

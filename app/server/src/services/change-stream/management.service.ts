@@ -91,8 +91,9 @@ export function createStreamManagement(deps: ChangeStreamDeps, catalogue: Source
       objects: [...sources.streamed.values()].map((s) => {
         const webhookUsable = s.kinds.includes('webhook') && endpoint?.status === 'active';
         const captured = s.kinds.includes('cdc') && reading;
-        // MQTT telemetry (20.6) and OPC UA subscriptions (20.3) are read by the agent holding the capture, as change data capture is.
-        const subscription = s.kinds.includes('mqtt') ? 'mqtt' as const : s.kinds.includes('opcua') ? 'opcua' as const : undefined;
+        // MQTT telemetry (20.6), OPC UA subscriptions (20.3) and HL7 feeds (D308) are read by the agent holding the capture, as change data capture is.
+        const subscription = s.kinds.includes('mqtt') ? 'mqtt' as const : s.kinds.includes('opcua') ? 'opcua' as const
+          : s.kinds.includes('hl7v2') ? 'hl7v2' as const : undefined;
         const subscribed = subscription !== undefined && reading;
         const pollable = s.kinds.includes('poll');
         const inUse = halted ? 'none' as const
@@ -104,7 +105,8 @@ export function createStreamManagement(deps: ChangeStreamDeps, catalogue: Source
         const status = halted ? 'stopped' as const : inUse === 'none' ? (lapsed ? 'stale' as const : 'not_streamed' as const) : record?.status ?? 'live';
         const reason = halted ? `connection ${connection.status}` : inUse === 'none'
           ? (leased
-            ? captureReason(capture, record?.source === 'cdc' || record?.source === 'mqtt' || record?.source === 'opcua' ? record.reason : undefined)
+            ? captureReason(capture, record?.source === 'cdc' || record?.source === 'mqtt' || record?.source === 'opcua' || record?.source === 'hl7v2'
+              ? record.reason : undefined)
             : 'no source is enabled')
           : record?.reason ?? null;
         const mode = modes.get(s.object.name)!;
@@ -134,9 +136,9 @@ export function createStreamManagement(deps: ChangeStreamDeps, catalogue: Source
       await permitted(ctx, sources, 'stream.enable');
       const { connection } = sources;
       if (connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection streams nothing', { code: 'connection.revoked' });
-      // An MQTT or OPC UA subscription (20.6, 20.3) is set up as a capture is; an MQTT one's slot name is the client identifier the broker sees.
+      // An MQTT or OPC UA subscription (20.6, 20.3), or an HL7 feed's listener (D308), is set up as a capture is; an MQTT one's slot name is the client identifier the broker sees.
       const methods = new Set([...sources.streamed.values()].flatMap((s) => s.stream.sources.flatMap((source) =>
-        (source.kind === 'cdc' ? [source.method] : source.kind === 'mqtt' || source.kind === 'opcua' ? [source.kind] : []))));
+        (source.kind === 'cdc' ? [source.method] : source.kind === 'mqtt' || source.kind === 'opcua' || source.kind === 'hl7v2' ? [source.kind] : []))));
       if (methods.size === 0) throw new AppError('validation', 'the connector streams nothing by change data capture', { code: 'stream.cdc_not_declared' });
       if (methods.size > 1) throw new AppError('integrity', 'the connector declares more than one capture method', { code: 'stream.cdc_methods_mixed' });
       const method = [...methods][0]!;
@@ -146,7 +148,7 @@ export function createStreamManagement(deps: ChangeStreamDeps, catalogue: Source
       if (method !== 'logical_replication' && input.publication !== undefined) {
         throw new AppError('validation', `a ${method} capture reads no publication`, { code: 'stream.publication_not_used', details: { method } });
       }
-      if (method !== 'logical_replication' && method !== 'mqtt' && method !== 'opcua') {
+      if (method !== 'logical_replication' && method !== 'mqtt' && method !== 'opcua' && method !== 'hl7v2') {
         // A binary log carries every database of the server, and change tracking is read table by table: each names its schema.
         const unqualified = cdcTables(sources.manifest).filter((t) => t.schema === undefined).map((t) => t.object);
         if (unqualified.length > 0) {
