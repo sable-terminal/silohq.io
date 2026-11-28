@@ -16,8 +16,8 @@ import { Environment, serialize, type ASTNode } from '@marcbachmann/cel-js';
 import { AppError } from '../../utils/errors.util.ts';
 import { comparatorNamed, versionInRange } from '../../utils/versions.util.ts';
 import {
-  base64, base64Decode, base64url, canonicalQuery, epochMillis, epochSeconds, hex, hmacSha256, httpDate, parseLinkHeader, rfc3339,
-  sha256, urlEncode, urlPath, urlQuery,
+  base64, base64Decode, base64url, canonicalQuery, epochMillis, epochSeconds, geoBBox, geoDistance, geoInBBox, geoIntersects, geoWithin, geoWithinDistance,
+  hex, hmacSha256, httpDate, parseLinkHeader, rfc3339, sha256, urlEncode, urlPath, urlQuery,
 } from './library.service.ts';
 
 export type CelType = 'dyn' | 'int' | 'string' | 'bool' | 'timestamp' | 'map';
@@ -159,6 +159,14 @@ const base = new Environment({ homogeneousAggregateLiterals: false, limits: LIMI
   .registerFunction('version_in(string, string, string): bool', versionIn)
   .registerFunction('version_max(list, string): dyn', (list: readonly unknown[], scheme: string) => versionExtreme(list, scheme, 1))
   .registerFunction('version_min(list, string): dyn', (list: readonly unknown[], scheme: string) => versionExtreme(list, scheme, -1))
+  // Where things are (D310): geometries as GeoJSON, WKT, WKB, {lat, lon} or [lon, lat]; distances in metres on the ellipsoid.
+  .registerFunction('geo_distance(dyn, dyn): double', geoDistance)
+  .registerFunction('geo_within_distance(dyn, dyn, double): bool', geoWithinDistance)
+  .registerFunction('geo_within_distance(dyn, dyn, int): bool', geoWithinDistance)
+  .registerFunction('geo_within(dyn, dyn): bool', geoWithin)
+  .registerFunction('geo_intersects(dyn, dyn): bool', geoIntersects)
+  .registerFunction('geo_in_bbox(dyn, list): bool', geoInBBox)
+  .registerFunction('geo_bbox(dyn): list', geoBBox)
   .registerFunction('sha256(string): bytes', sha256)
   .registerFunction('sha256(bytes): bytes', sha256)
   .registerFunction('hmac_sha256(bytes, string): bytes', hmacSha256)

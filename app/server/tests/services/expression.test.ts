@@ -283,3 +283,30 @@ describe('versions compared as versions (D324)', () => {
     assert.deepEqual(['1:3.0.7-27.el9', '1:3.0.7-28.el9', '1:3.1.0-1.el9', 'not known'].map((version) => affected({ version })), [true, false, false, false]);
   });
 });
+
+describe('where things are (D310)', () => {
+  const bounds = { steps: 10_000, timeMs: 50 };
+  const run = (source: string, activation: Record<string, unknown> = {}) => compileCel(source, { row: 'dyn' }).evaluate(activation, bounds);
+  const westminster = '{"type":"Polygon","coordinates":[[[-0.15,51.49],[-0.11,51.49],[-0.11,51.51],[-0.15,51.51],[-0.15,51.49]]]}';
+
+  test('distances on the ellipsoid, inside, intersecting and within a box, from every form a geometry comes in', () => {
+    const km = Number(run('geo_distance({"lat": 51.5007, "lon": -0.1246}, "POINT(2.2945 48.8584)")')) / 1000;
+    assert.ok(Math.abs(km - 340.6) < 2, `Big Ben to the Eiffel Tower: ${km} km`);
+    assert.equal(run('geo_within_distance(row.site, [-0.1246, 51.5007], 500)', { row: { site: { latitude: 51.5033, longitude: -0.1195 } } }), true);
+    assert.equal(run('geo_within_distance(row.site, [-0.1246, 51.5007], 100)', { row: { site: { latitude: 51.5033, longitude: -0.1195 } } }), false);
+    assert.equal(run(`geo_within({"lat": 51.5007, "lon": -0.1246}, '${westminster}')`), true);
+    assert.equal(run(`geo_within({"lat": 51.52, "lon": -0.1246}, '${westminster}')`), false);
+    assert.equal(run(`geo_intersects("LINESTRING(-0.2 51.5, 0 51.5)", '${westminster}')`), true);
+    assert.equal(run('geo_in_bbox([-0.1246, 51.5007], [-1, 51, 1, 52])'), true);
+    assert.deepEqual(run(`geo_bbox('${westminster}')`), [-0.15, 51.49, -0.11, 51.51]);
+    assert.equal(run(`geo_distance({"lat": 51.5007, "lon": -0.1246}, '${westminster}')`), 0, 'inside a shape is no distance from it');
+  });
+
+  test('what is not a place is an error, never a guess; as an object set\'s filter, a site near a point', () => {
+    for (const source of ['geo_distance("somewhere", [0, 0])', 'geo_within_distance([0, 0], [0, 1], -5)', 'geo_in_bbox([0, 0], [1, 2])', 'geo_distance([200, 0], [0, 0])']) {
+      assert.throws(() => run(source), { message: 'the expression failed on this input' }, source);
+    }
+    const near = predicateTest('geo_within_distance(object.location, centre, 1000)', { centre: [-0.1246, 51.5007] });
+    assert.deepEqual([{ lat: 51.5033, lon: -0.1195 }, { lat: 51.6, lon: -0.12 }, 'nowhere'].map((location) => near({ location })), [true, false, false]);
+  });
+});

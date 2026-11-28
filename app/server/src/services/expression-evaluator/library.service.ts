@@ -1,8 +1,10 @@
 // The fixed library of pure functions an expression may call (spec 14.2): hashes, HMAC,
-// encodings, canonical query strings, time formats and link header parsing. No network,
-// file, environment, clock or randomness. Additions are Silo releases.
+// encodings, canonical query strings, time formats and link header parsing; and (D310) where
+// things are: distance on the ellipsoid, inside, intersecting, within a box. No network, file,
+// environment, clock or randomness. Additions are Silo releases.
 
 import { createHash, createHmac } from 'node:crypto';
+import { bboxOf, distanceToMetres, inBBox, intersects, positionsOf, readGeometry, within, type Geometry } from '../../utils/geometry.util.ts';
 
 const bytesOf = (value: string | Uint8Array): Buffer => (typeof value === 'string' ? Buffer.from(value, 'utf8') : Buffer.from(value));
 
@@ -74,3 +76,58 @@ export function urlQuery(text: string): Record<string, string> {
   for (const [k, v] of new URL(text, 'https://relative.invalid').searchParams) out[k] ??= v;
   return out;
 }
+
+// ----------------------------------------------------------------------------- where things are (D310)
+
+const num = (v: unknown): number | undefined => (typeof v === 'bigint' ? Number(v) : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+/**
+ * A geometry from what a record or an expression holds: GeoJSON (a map or its text), WKT or WKB
+ * text, a map with lat and lon (or latitude and longitude), or a [lon, lat] list. Anything else is
+ * an error, so a filter leaves the row out rather than guess where it is.
+ */
+export function geoOf(value: unknown): Geometry {
+  const v = value instanceof Map ? Object.fromEntries(value) : value;
+  if (Array.isArray(v) && v.length === 2 && num(v[0]) !== undefined && num(v[1]) !== undefined) return point(num(v[0])!, num(v[1])!);
+  if (v !== null && typeof v === 'object' && !(v instanceof Uint8Array)) {
+    const o = v as Record<string, unknown>;
+    const lat = num(o['lat'] ?? o['latitude']);
+    const lon = num(o['lon'] ?? o['lng'] ?? o['longitude']);
+    if (lat !== undefined && lon !== undefined && o['type'] === undefined) return point(lon, lat);
+    return readGeometry(JSON.parse(JSON.stringify(o, (_k, x) => (typeof x === 'bigint' ? Number(x) : x instanceof Map ? Object.fromEntries(x) : x))));
+  }
+  return readGeometry(v);
+}
+
+function point(lon: number, lat: number): Geometry {
+  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) throw new RangeError('a point outside longitude -180 to 180 and latitude -90 to 90');
+  return { type: 'Point', coordinates: [lon, lat] };
+}
+
+/** Metres between two geometries on the WGS84 ellipsoid: 0 where they meet. */
+export function geoDistance(a: unknown, b: unknown): number {
+  const x = geoOf(a);
+  const y = geoOf(b);
+  if (x.type === 'Point') return distanceToMetres(x.coordinates, y);
+  if (y.type === 'Point') return distanceToMetres(y.coordinates, x);
+  if (intersects(x, y)) return 0;
+  let best = Infinity;
+  for (const p of positionsOf(x)) best = Math.min(best, distanceToMetres(p, y));
+  for (const q of positionsOf(y)) best = Math.min(best, distanceToMetres(q, x));
+  return best;
+}
+
+export const geoWithinDistance = (a: unknown, b: unknown, metres: unknown): boolean => {
+  const m = num(metres);
+  if (m === undefined || m < 0) throw new RangeError('a distance is a number of metres, not negative');
+  return geoDistance(a, b) <= m;
+};
+export const geoWithin = (a: unknown, b: unknown): boolean => within(geoOf(a), geoOf(b));
+export const geoIntersects = (a: unknown, b: unknown): boolean => intersects(geoOf(a), geoOf(b));
+export function geoInBBox(a: unknown, box: readonly unknown[]): boolean {
+  const b = box.map(num);
+  if (b.length !== 4 || b.some((x) => x === undefined)) throw new RangeError('a box is [west, south, east, north] in degrees');
+  return inBBox(geoOf(a), b as [number, number, number, number]);
+}
+/** The box [west, south, east, north] around a geometry. */
+export const geoBBox = (a: unknown): number[] => bboxOf(geoOf(a));
