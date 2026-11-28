@@ -13,16 +13,16 @@
 //   .prj's reference system recognised (WGS84, British National Grid, Web Mercator, UTM) and
 //   converted; one Silo does not know is refused, never guessed.
 // - GeoPackage (SQLite): every feature table its gpkg_contents names, by gpkg_geometry_columns,
-//   each geometry blob's srs converted; read with Node's own SQLite (node:sqlite).
+//   each geometry blob's srs converted; read from the SQLite file format itself (sqliteFile.util:
+//   no database engine, no SQL).
 //
 // Bounded: 500,000 features and 10,000,000 positions a file; past that the file is refused.
 // XML with a DTD is refused, as everywhere in Silo.
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
 import { fromGeoJson, fromGeoPackage, positionsOf, reproject, type Geometry, type Position } from './geometry.util.ts';
+import { openSqliteFile, SqliteFileError } from './sqliteFile.util.ts';
 import { zipContents, zipEntries } from './zip.util.ts';
 
 export const MAX_FEATURES = 500_000;
@@ -358,37 +358,35 @@ async function readShapefile(bytes: Buffer): Promise<{ features: GeoFeature[]; l
 // ----------------------------------------------------------------------------- GeoPackage
 
 async function readGeoPackage(bytes: Buffer): Promise<{ features: GeoFeature[]; layers: string[] }> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'silo-gpkg-'));
-  const file = path.join(dir, 'file.gpkg');
   try {
-    await writeFile(file, bytes, { mode: 0o600 });
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(file, { readOnly: true });
-    try {
-      const tables = db.prepare(`select c.table_name as t, g.column_name as g from gpkg_contents c
-        join gpkg_geometry_columns g on g.table_name = c.table_name where c.data_type = 'features' order by c.table_name`).all() as { t: string; g: string }[];
-      const bounds = new Bounds();
-      const features: GeoFeature[] = [];
-      const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
-      for (const { t, g } of tables) {
-        for (const row of db.prepare(`select * from ${quote(t)}`).iterate() as Iterable<Record<string, unknown>>) {
-          const blob = row[g];
-          if (!(blob instanceof Uint8Array)) continue;
-          const properties: GeoFeature['properties'] = {};
-          for (const [k, v] of Object.entries(row)) if (k !== g) properties[k] = v instanceof Uint8Array ? null : scalar(typeof v === 'bigint' ? Number(v) : v);
-          features.push(bounds.add({ geometry: fromGeoPackage(Buffer.from(blob)).geometry, properties, layer: t }));
-        }
+    const db = openSqliteFile(bytes);
+    const contents = db.table('gpkg_contents');
+    const columns = db.table('gpkg_geometry_columns');
+    if (contents === undefined || columns === undefined) return refuse('unreadable', 'the file is SQLite but not a GeoPackage: it has no gpkg_contents and gpkg_geometry_columns');
+    const featureTables = new Set([...db.read(contents)].filter((r) => r['data_type'] === 'features').map((r) => String(r['table_name'])));
+    const layers = [...db.read(columns)]
+      .map((r) => ({ t: String(r['table_name']), g: String(r['column_name']) }))
+      .filter((x) => featureTables.has(x.t))
+      .sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+    const bounds = new Bounds();
+    const features: GeoFeature[] = [];
+    for (const { t, g } of layers) {
+      const table = db.table(t);
+      if (table === undefined) return refuse('unreadable', `the GeoPackage names a feature table, ${t}, that it does not hold`);
+      for (const row of db.read(table)) {
+        const blob = row[g];
+        if (!(blob instanceof Uint8Array)) continue;
+        const properties: GeoFeature['properties'] = {};
+        for (const [k, v] of Object.entries(row)) if (k !== g) properties[k] = v instanceof Uint8Array ? null : scalar(typeof v === 'bigint' ? Number(v) : v);
+        features.push(bounds.add({ geometry: fromGeoPackage(Buffer.from(blob)).geometry, properties, layer: t }));
       }
-      return { features, layers: tables.map((x) => x.t) };
-    } finally {
-      db.close();
     }
+    return { features, layers: layers.map((x) => x.t) };
   } catch (error) {
     if (error instanceof GeoFileError) throw error;
+    if (error instanceof SqliteFileError) return refuse('unreadable', `the GeoPackage could not be read: ${error.message}`);
     if (error instanceof Error && 'reason' in error) throw new GeoFileError(String((error as { reason: unknown }).reason), error.message);
     return refuse('unreadable', 'the file is not a GeoPackage Silo reads');
-  } finally {
-    await rm(dir, { recursive: true, force: true });
   }
 }
 
