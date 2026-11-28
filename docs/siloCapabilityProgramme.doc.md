@@ -22,7 +22,66 @@ recorded in `siloDatabaseDesign.doc.md` and, where it changes the specification,
 | Geospatial and raster | geopoint and geoshape types; map layouts and tiles in the canvas | spatial filters (distance, area, bounding box) pushed to each database; coordinate systems (WGS84, British National Grid, UTM, MGRS); GeoJSON, KML/KMZ, GPX, Shapefile, GeoPackage; raster (GeoTIFF, NITF, JPEG 2000) and elevation |
 | Ontology | objects, links, Actions, entity resolution, approvals, Crons, simulations, models | name screening; approvals by value; predictions as triggers |
 
-## The items, in order
+## The order since 28 November 2026
+
+Tommy, on the defence scenarios: "we cant keep building for specific scnarios if we are to cover
+every industry ... how do we automate that thats the entire point of silo". So no item below is a
+scenario's feature. Scenarios break down into patterns that recur in every industry (what a
+failure reaches; demand netted against supply over time; capacity over time against a threshold;
+eligibility that expires; ranking and choosing; optimising a plan under constraints; propose,
+approve, write back, verify and undo; watch and trigger), and Silo builds the general building
+blocks those patterns need, which the AI FDE then assembles for each customer, as Palantir's
+forward-deployed engineers assemble Foundry's with code.
+
+The order is now: D308 and D309, then the building blocks (D319 to D324), then the AI FDE as a
+use-case compiler (D325), then the remaining data items (D310 to D318) and the copies and
+connector items (D326, D327). The building blocks:
+
+17. **D319 Richer pipelines.** Steps any analysis needs: a date range expanded into a series (a
+    window into its weeks), running totals and window calculations (rank, lag, moving average),
+    joins as of a time, and recursive traversal (a bill of materials exploded to every level).
+    A pipeline's output is an object type built from the customer's data, as Foundry's
+    transforms are.
+18. **D320 Computed values everywhere.** An Action's values, and a Cron's, worked out per record
+    (each record its own quantity, its own replacement); relative time in questions ("in the
+    next 30 days"); totals and extremes across links (the earliest run-out over a programme's
+    parts).
+19. **D321 General what-if.** A scenario branch recomputes any measure, question, function or
+    pipeline over its hypothetical state, stepped over a horizon (week by week), with thresholds
+    flagged, and the dependency walk's buffers and edge kinds taken from each object's own data
+    (its stock cover, whether it is single-sourced).
+20. **D322 Optimisation.** Decision variables, constraints and an objective declared over the
+    ontology and solved by an embedded solver; the plan it finds is staged Actions in a branch,
+    approved as any change is. Scheduling, allocation, staggering and quantities, for any
+    industry.
+21. **D323 Sandboxed code** (Tommy: "Yes go with the sandboxed code thing"). Functions and
+    pipeline steps in TypeScript or Python compiled to WebAssembly: no network, the same input
+    always the same answer, bounded in time and memory, versioned, tested and approved like any
+    change. What the building blocks cannot express is written, by a person or the AI FDE.
+22. **D324 Version and range matching.** Versions compared as versions (semantic, Debian, RPM,
+    Maven) and ranges matched ("below 2.4.7"), as functions and filters, so advisories meet
+    deployed software.
+23. **D325 The AI FDE as a use-case compiler.** A person describes a use case in their own words;
+    the AI FDE breaks it into patterns, checks the connected data can support it and names what
+    is missing, and asks the people who know the business what it cannot know ("how is lifetime
+    demand worked out?", "is this figure right for last quarter?"), waiting for their answers,
+    before it builds anything: then every piece on a branch (types, links, pipelines, functions,
+    code, scenarios, optimisations, Actions with their approval policies and undo, Crons, apps),
+    verified (tests of each function, a replay against history, a reconciliation with figures the
+    customer knows, writes tried in the sandbox) and presented stage by stage for approval.
+
+After the data items (D310 to D318):
+
+24. **D326 Copies where the customer keeps them.** Copies stay optional (a Silo is made only when
+    someone chooses one). A Silo's copy may be held in the customer's own cloud account or data
+    centre (their bucket, warehouse or database), reached over a private VPC-to-VPC link from a
+    hosted cell, as a self-managed install already keeps everything on site.
+25. **D327 Screen scraping** (Tommy: "add screen scraping for worst case"). For a system with no
+    API, database or file to read or write: a recorded, versioned browser session run by the Silo
+    Agent on the customer's network, its reads and writes verified like any connector's, its
+    login sealed as every login is. Used only where nothing else reaches the system.
+
+## The items as first ordered (27 November 2026)
 
 1. **D303 Approval by value** (done). An approval policy may carry a condition (CEL over the mutation's
    parameters, each target's values before and after, and its row count), and applies only where
@@ -62,7 +121,7 @@ recorded in `siloDatabaseDesign.doc.md` and, where it changes the specification,
    its escapes, fields addressed as `PID-5.1`, sent over MLLP through the agent inside the
    hospital's network with acknowledgements checked (AA, AE, AR), and inbound feeds (ADT, SIU)
    received into a Silo so their state can be read. Bookings write back as SIU messages.
-7. **D309 Push to tablets without an app.** Silo's web client installs as an app (a web app
+7. **D309 Push to tablets without an app** (done). Silo's web client installs as an app (a web app
    manifest and a service worker) and receives Web Push (VAPID, encrypted per RFC 8291), so a
    technician's tablet gets the notification with its link.
 8. **D310 Geospatial.** Spatial filters (within a distance of a point, inside an area, inside a
@@ -107,3 +166,13 @@ recorded in `siloDatabaseDesign.doc.md` and, where it changes the specification,
   name). Each is pinned to an exact version.
 - Standing approvals: yes (D304).
 - Transcription: through the model gateway, and a local model on sovereign cells (D318).
+
+## Tommy's decisions (28 November 2026)
+
+- Building blocks and the AI FDE before the remaining data items; never a feature for one
+  scenario.
+- Sandboxed code: yes (D323).
+- Screen scraping for the worst case (D327).
+- Writing back only where a system accepts writes: accepted.
+- Copies optional, and storable on site or in the customer's own VPC (D326).
+- The AI FDE asks people questions while it builds, so what it builds comes out right (D325).
