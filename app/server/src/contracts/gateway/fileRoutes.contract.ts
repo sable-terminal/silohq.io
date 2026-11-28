@@ -12,6 +12,7 @@ import { mapTilesSource as tiles, readMapTile as tile } from '../files/mapTiles.
 import { renderExport } from '../render/render.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 import * as ft from '../files/fileText.contract.ts';
+import * as mr from '../files/mediaRaster.contract.ts';
 
 export const exportToFiles = definePublicRoute({
   name: 'exportToFiles', method: 'POST', path: '/exports', session: 'complete', permission: { permission: 'file.export' },
@@ -286,6 +287,23 @@ export const getMediaItemText = definePublicRoute({
   call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
 });
 
+// D316: a raster item's map tiles and elevation.
+export const getMediaItemRaster = definePublicRoute({
+  name: 'getMediaItemRaster', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/raster', session: 'complete', ownRecords: true,
+  params: mr.getMediaItemRaster.params, response: mr.getMediaItemRaster.response, forwards: mr.getMediaItemRaster,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const readMediaItemTile = definePublicRoute({
+  name: 'readMediaItemTile', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/tiles/:z/:x/:y', session: 'complete', ownRecords: true,
+  params: mr.readMediaItemTile.params, response: mr.readMediaItemTile.response, forwards: mr.readMediaItemTile,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const readMediaItemElevation = definePublicRoute({
+  name: 'readMediaItemElevation', reads: true, method: 'POST', path: '/media-sets/:mediaSetId/items/:itemId/elevation', session: 'complete', ownRecords: true,
+  params: mr.readMediaItemElevation.params, body: mr.readMediaItemElevation.body, response: mr.readMediaItemElevation.response, status: 201, forwards: mr.readMediaItemElevation,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const FILE_ROUTES = [
   setOrganisationLogo, readOrganisationLogo,
   mapTilesSource, readMapTile,
@@ -296,4 +314,5 @@ export const FILE_ROUTES = [
   setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, listVirtualMediaItems, openVirtualMediaItem,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
   searchFileText, getFileText, getMediaItemText,
+  getMediaItemRaster, readMediaItemTile, readMediaItemElevation,
 ];

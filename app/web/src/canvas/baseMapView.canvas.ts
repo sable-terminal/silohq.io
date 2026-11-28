@@ -41,8 +41,8 @@ export interface MountedBaseMap {
   remove(): void;
 }
 
-export async function mountBaseMap(el: HTMLElement, source: BaseMapSource, colours: BaseMapColours, view: { target: readonly number[]; zoom: number },
-  onUnavailable: (reason: string) => void): Promise<MountedBaseMap> {
+/** MapLibre, its worker from this origin, and the base map's tile protocol registered once for the page. */
+export async function loadMapLibre(): Promise<typeof import('maplibre-gl')> {
   const maplibre = await import('maplibre-gl');
   maplibre.setWorkerUrl(`/maplibre/maplibre-gl-worker.mjs?v=${maplibre.getVersion()}`);
   if (!registered) {
@@ -59,6 +59,12 @@ export async function mountBaseMap(el: HTMLElement, source: BaseMapSource, colou
     });
     registered = true;
   }
+  return maplibre;
+}
+
+export async function mountBaseMap(el: HTMLElement, source: BaseMapSource, colours: BaseMapColours, view: { target: readonly number[]; zoom: number },
+  onUnavailable: (reason: string) => void): Promise<MountedBaseMap> {
+  const maplibre = await loadMapLibre();
   const start = cameraOf(view);
   const map = new maplibre.Map({
     container: el, style: baseMapStyle(source, colours) as never, interactive: false, attributionControl: false, renderWorldCopies: false,

@@ -17885,7 +17885,7 @@ create table files.media_items (
   organisation_id uuid not null references iam.organisations (id),
   media_set_id    uuid not null,
   file_id         uuid not null,
-  kind            text not null check (kind in ('image', 'video', 'audio', 'document', 'point_cloud')),
+  kind            text not null check (kind in ('image', 'video', 'audio', 'document', 'point_cloud', 'raster')),
   content_type    text not null check (length(content_type) between 1 and 100),
   size_bytes      bigint not null check (size_bytes >= 0),
   width           integer check (width > 0),
@@ -18349,6 +18349,93 @@ create index file_text_terms_by_file on siloes.file_text_terms (organisation_id,
 select platform.enable_tenant_rls('siloes.file_text_terms');
 
 grant select, insert, delete on siloes.file_text_terms to silo_app;
+
+-- -----------------------------------------------------------------------------
+-- siloes.file_rasters (D316)
+-- -----------------------------------------------------------------------------
+-- A Silo file that is a raster (GeoTIFF, NITF): drawn into map tiles once stored, kept as one PMTiles archive beside the
+-- file (its Silo's prefix, so its protection, retention, markings and purge). Its shape and footprint, never a pixel.
+create table siloes.file_rasters (
+  organisation_id  uuid not null references iam.organisations (id),
+  silo_id          uuid not null,
+  silo_file_id     uuid not null,
+  status           text not null default 'pending' check (status in ('pending', 'done', 'failed')),
+  attempts         integer not null default 0 check (attempts between 0 and 10),
+  lease_expires_at timestamptz,
+  tiles_key        text check (length(tiles_key) between 1 and 1024),
+  format           text check (format in ('geotiff', 'nitf')),
+  width            integer check (width > 0),
+  height           integer check (height > 0),
+  bands            integer check (bands > 0),
+  -- The CRS its georeference was in (EPSG), or null for NITF corners (longitude and latitude).
+  epsg             integer,
+  west             double precision check (west between -180 and 180),
+  south            double precision check (south between -90 and 90),
+  east             double precision check (east between -180 and 180),
+  north            double precision check (north between -90 and 90),
+  min_zoom         smallint check (min_zoom between 0 and 24),
+  max_zoom         smallint check (max_zoom between 0 and 24),
+  tiles            integer check (tiles >= 0),
+  -- One band that is not 8-bit imagery: elevation, read at a point and along a line.
+  elevation        boolean,
+  failure          text check (failure ~ '^[a-z_.]{1,80}$'),
+  tiled_at         timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  primary key (organisation_id, silo_file_id),
+  constraint file_rasters_file_fkey
+    foreign key (organisation_id, silo_id, silo_file_id) references siloes.silo_files (organisation_id, silo_id, id),
+  check (status <> 'done' or (tiles_key is not null and format is not null and width is not null and height is not null and bands is not null
+                              and west is not null and south is not null and east is not null and north is not null
+                              and min_zoom is not null and max_zoom is not null and tiles is not null and elevation is not null and tiled_at is not null)),
+  check ((status = 'failed') = (failure is not null))
+);
+comment on table siloes.file_rasters is
+  'A Silo file that is a raster (D316): its map tiles'' archive key (beside the file), its shape, CRS, footprint and zooms, whether it is elevation. Never a pixel.';
+comment on column siloes.file_rasters.failure is 'Why it could not be tiled (a code: format, georeference, compression, bounds, unreadable), never a value.';
+create index file_rasters_by_silo on siloes.file_rasters (organisation_id, silo_id, silo_file_id);
+create index file_rasters_due on siloes.file_rasters (lease_expires_at nulls first) where status = 'pending';
+select platform.add_updated_at_trigger('siloes.file_rasters');
+select platform.enable_tenant_rls('siloes.file_rasters');
+create trigger file_rasters_frozen before update on siloes.file_rasters
+  for each row execute function platform.freeze_columns('organisation_id', 'silo_id', 'silo_file_id', 'created_at');
+
+grant select, insert, update, delete on siloes.file_rasters to silo_app;
+grant select on siloes.file_rasters to silo_report;
+
+-- File rasters due across organisations for the import worker: identifiers only, each leased for fifteen minutes.
+create function siloes.claim_file_rasters(batch_size integer, now timestamptz)
+returns table (organisation_id uuid, silo_file_id uuid)
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+#variable_conflict use_column
+begin
+  if claim_file_rasters.batch_size is null or claim_file_rasters.batch_size not between 1 and 100 then
+    raise exception 'batch_size must be between 1 and 100' using errcode = 'invalid_parameter_value';
+  end if;
+  if claim_file_rasters.now is null then
+    raise exception 'now must be given' using errcode = 'invalid_parameter_value';
+  end if;
+  return query
+  with due as (
+    select r.organisation_id, r.silo_file_id
+    from siloes.file_rasters r
+    where r.status = 'pending' and (r.lease_expires_at is null or r.lease_expires_at <= claim_file_rasters.now)
+    order by r.lease_expires_at nulls first, r.created_at
+    limit claim_file_rasters.batch_size
+    for update of r skip locked
+  )
+  update siloes.file_rasters r
+     set lease_expires_at = claim_file_rasters.now + interval '15 minutes', attempts = least(r.attempts + 1, 10)
+    from due
+   where r.organisation_id = due.organisation_id and r.silo_file_id = due.silo_file_id
+  returning r.organisation_id, r.silo_file_id;
+end
+$$;
+revoke all on function siloes.claim_file_rasters(integer, timestamptz) from public;
+grant execute on function siloes.claim_file_rasters(integer, timestamptz) to silo_app;
 
 -- File texts due across organisations for the import worker: identifiers only, each leased for fifteen minutes.
 create function siloes.claim_file_texts(batch_size integer, now timestamptz)

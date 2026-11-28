@@ -41,3 +41,9 @@
 .textPageLabel { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); font-weight: 600; }
 .textBody { margin: 0; padding: 12px; background: var(--surface-sunken); border-radius: var(--radius); font-family: var(--font-mono); font-size: var(--text-sm);
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
+
+/* D316: a raster on the map, and an elevation profile. */
+.rasterMap { width: 100%; height: 420px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); overflow: hidden; }
+.profile { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.profileChart { width: 100%; height: 160px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); }
+.profileLine { fill: none; stroke: var(--info); stroke-width: 2; vector-effect: non-scaling-stroke; }

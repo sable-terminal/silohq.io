@@ -6,6 +6,8 @@ import { importController } from '../../controllers/siloes-import/import.control
 import { seriesController } from '../../controllers/siloes-import/series.controller.ts';
 import { fileTextController } from '../../controllers/siloes-import/fileText.controller.ts';
 import * as ft from '../../contracts/siloes/fileText.contract.ts';
+import * as fr from '../../contracts/siloes/fileRaster.contract.ts';
+import { fileRasterController } from '../../controllers/siloes-import/fileRaster.controller.ts';
 import { createOcr, type OcrEngine } from '../../infra/ocr.infra.ts';
 import * as se from '../../contracts/siloes/series.contract.ts';
 import { cellLocation } from '../../infra/bigquery.infra.ts';
@@ -39,6 +41,7 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
       const h = importController(shared);
       const series = seriesController(shared);
       const texts = fileTextController(shared);
+      const rasters = fileRasterController(shared);
       return {
         routes: [
           route(c.createImportSilo, h.createImportSilo), route(c.acknowledgeCarveout, h.acknowledgeCarveout), route(c.publishDefinition, h.publishDefinition),
@@ -52,6 +55,8 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
           route(se.readSeriesSiloTotals, series.readSeriesSiloTotals),
           // D313: files' text.
           route(ft.matchFileTexts, texts.matchFileTexts), route(ft.readFileTextPassages, texts.readFileTextPassages), route(ft.readFileText, texts.readFileText),
+          // D316: rasters' map tiles and elevation.
+          route(fr.getFileRaster, rasters.getFileRaster), route(fr.readFileTile, rasters.readFileTile), route(fr.readFileElevation, rasters.readFileElevation),
         ],
         // The OCR's worker thread stops with the service (an engine passed in is its owner's).
         close: async () => { if (options.ocr === undefined) await shared.ocr.close(); },

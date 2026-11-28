@@ -191,7 +191,10 @@ After the data items (D310 to D318):
     to give the gap at each fastener and the shim each needs before the parts meet. Results are
     objects linked to the part, so Crons and Actions act on them; the 3D view colours the scan by
     deviation.
-14. **D316 Raster and elevation.** GeoTIFF and NITF imagery (with JPEG 2000) tiled for the map,
+14. **D316 Raster and elevation** (done: GeoTIFF and NITF (uncompressed or JPEG 2000) kept in media sets,
+    tiled for the map on arrival and drawn over the base map; elevation at a point and along a line
+    with its profile. Not yet: NITF's other compressions and image segments after the first; rasters
+    over 64 megapixels; smoothing or hillshade in tiles). GeoTIFF and NITF imagery (with JPEG 2000) tiled for the map,
     elevation read at a point and along a line.
 15. **D317 Avro, Iceberg and maps.** Avro container files, Iceberg tables read through their
     metadata into Parquet, and a map data type.

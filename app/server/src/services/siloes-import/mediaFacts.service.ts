@@ -6,7 +6,7 @@
 // page), so a large file is never read whole. A fact that cannot be read is left out, never
 // guessed: the file is still media.
 
-export type MediaKind = 'image' | 'video' | 'audio' | 'document' | 'point_cloud';
+export type MediaKind = 'image' | 'video' | 'audio' | 'document' | 'point_cloud' | 'raster';
 
 export interface MediaFacts {
   kind: MediaKind;
@@ -51,6 +51,9 @@ export function mediaFacts(head: Buffer, tail: Buffer = Buffer.alloc(0), size = 
     // D315: scans, by their bytes (text clouds, XYZ and PTS, have none to tell them by).
     const cloud = pointCloudFacts(head);
     if (cloud !== undefined) return cloud;
+    // D316: imagery and elevation, by their bytes.
+    const raster = rasterFacts(head);
+    if (raster !== undefined) return raster;
   } catch {
     // Bytes that end early or lie about their lengths: what the kind is stays known only if checked above.
   }
@@ -363,5 +366,39 @@ function pointCloudFacts(head: Buffer): MediaFacts | undefined {
     return { kind: 'point_cloud', contentType: compressed ? 'application/vnd.laszip' : 'application/vnd.las', ...points(wide || legacy) };
   }
   if (ascii(head, 0, 8) === 'ASTM-E57') return { kind: 'point_cloud', contentType: 'model/e57' };
+  return undefined;
+}
+
+/** A raster's kind, type and size from its header: a TIFF's first directory (classic TIFF), a NITF's first image subheader. */
+function rasterFacts(head: Buffer): MediaFacts | undefined {
+  const tiff = ascii(head, 0, 4);
+  if (tiff === 'II*\0' || tiff === 'MM\0*') {
+    const le = tiff === 'II*\0';
+    const u16 = (at: number) => (le ? head.readUInt16LE(at) : head.readUInt16BE(at));
+    const u32 = (at: number) => (le ? head.readUInt32LE(at) : head.readUInt32BE(at));
+    const ifd = u32(4);
+    let width = 0;
+    let height = 0;
+    if (ifd + 2 <= head.length) {
+      const n = u16(ifd);
+      for (let i = 0; i < n && ifd + 2 + i * 12 + 12 <= head.length; i++) {
+        const at = ifd + 2 + i * 12;
+        const tag = u16(at);
+        const value = u16(at + 2) === 3 ? u16(at + 8) : u32(at + 8);
+        if (tag === 256) width = value;
+        if (tag === 257) height = value;
+      }
+    }
+    return { kind: 'raster', contentType: 'image/tiff', ...dims(width, height) };
+  }
+  if (tiff === 'II+\0' || tiff === 'MM\0+') return { kind: 'raster', contentType: 'image/tiff' };
+  const nitf = ascii(head, 0, 9);
+  if (nitf === 'NITF02.10' || nitf === 'NSIF01.00') {
+    // The image subheader follows the file header (its length at byte 354); rows and columns 333 bytes into it.
+    const hl = Number(ascii(head, 354, 6));
+    const rows = Number(ascii(head, hl + 333, 8));
+    const cols = Number(ascii(head, hl + 341, 8));
+    return { kind: 'raster', contentType: 'application/vnd.nitf', ...(Number.isFinite(hl) ? dims(cols, rows) : {}) };
+  }
   return undefined;
 }

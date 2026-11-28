@@ -29,7 +29,7 @@ import { inTransaction, type Queryable, type RequestContext } from '../../infra/
 import type { PurgeReceipt, PurgeRequest, Silo } from '../../models/siloes/index.model.ts';
 import { approvalChainRepo, approvalPolicyRepo, approvalStepRepo } from '../../repos/action/index.repo.ts';
 import {
-  fileTextRepo, indexDefinitionRepo, purgeReceiptRepo, purgeRequestRepo, seriesHoldingRepo, siloExtractionRepo, siloFileRepo, siloObjectTypeRepo, siloRepo,
+  fileRasterRepo, fileTextRepo, indexDefinitionRepo, purgeReceiptRepo, purgeRequestRepo, seriesHoldingRepo, siloExtractionRepo, siloFileRepo, siloObjectTypeRepo, siloRepo,
   siloSourceRepo, transitionRepo, warehouseProjectRepo,
 } from '../../repos/siloes/index.repo.ts';
 import { folderOf, seriesPrefix } from '../../utils/seriesStore.util.ts';
@@ -41,7 +41,7 @@ import { storedConditions } from '../approvals/snapshot.service.ts';
 import { demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { purgeSpatialForFiles } from '../canvas-layout/spatial.service.ts';
 import { drainSilo } from './capture.service.ts';
-import { fileTextKey, loadSilo, person, requireSiloes, type Context, type SiloesDeps } from './deps.service.ts';
+import { fileTextKey, fileTilesKey, loadSilo, person, requireSiloes, type Context, type SiloesDeps } from './deps.service.ts';
 
 /** A wipe step a store refused for a moment (unreachable, timed out, at capacity) is tried this many times, waiting a little longer each time. */
 const WIPE_ATTEMPTS = 4;
@@ -53,7 +53,7 @@ export interface PurgeDeps extends SiloesDeps {
 }
 
 /**
- * D313: files' texts go with them: the row and its blind index first (a worker writing the text
+ * D313 and D316: files' texts and raster tiles go with them: the row and its blind index first (a worker writing the text
  * then finds it gone and removes what it wrote), then the text kept beside each file, at its fixed
  * key, whether or not it was ever written (so a purge run again still removes it).
  */
@@ -61,8 +61,15 @@ export async function purgeFileTexts(deps: Pick<PurgeDeps, 'databases' | 'store'
   files: readonly { id: string; siloId: string }[]): Promise<number> {
   if (files.length === 0) return 0;
   if (deps.store === undefined) throw new AppError('configuration', 'purging files needs object storage', { code: 'config.siloes_storage' });
-  const removed = await inTransaction(deps.databases.pool('control'), request, (db) => fileTextRepo.removeForFiles(db, files.map((f) => f.id)));
-  for (const f of files) await deps.store.purge('siloes', fileTextKey(organisationId, f.siloId, f.id));
+  const removed = await inTransaction(deps.databases.pool('control'), request, async (db) => {
+    // D316: a raster's tile archive likewise.
+    await fileRasterRepo.removeForFiles(db, files.map((f) => f.id));
+    return fileTextRepo.removeForFiles(db, files.map((f) => f.id));
+  });
+  for (const f of files) {
+    await deps.store.purge('siloes', fileTextKey(organisationId, f.siloId, f.id));
+    await deps.store.purge('siloes', fileTilesKey(organisationId, f.siloId, f.id));
+  }
   return removed;
 }
 

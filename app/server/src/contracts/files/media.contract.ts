@@ -26,8 +26,8 @@ import { defineContract } from '../endpoint.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 const MAX_BASE64 = Math.ceil(MAX_EXPORT_BYTES / 3) * 4;
-/** D315: point_cloud, a scan (PLY, LAS, LAZ, E57) read by its bytes. */
-export const MEDIA_KINDS = ['image', 'video', 'audio', 'document', 'point_cloud'] as const;
+/** D315: point_cloud, a scan (PLY, LAS, LAZ, E57) read by its bytes. D316: raster, imagery or elevation (GeoTIFF, NITF). */
+export const MEDIA_KINDS = ['image', 'video', 'audio', 'document', 'point_cloud', 'raster'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 const name = z.string().trim().min(1).max(200).refine((n) => !/[\u0000-\u001f/\\]/.test(n), 'a name has no control characters or slashes');

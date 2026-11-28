@@ -63,8 +63,8 @@ export async function filesBlockOf(deps: FilesDeps, ctx: Context, connectionId: 
 /** What a file is, from its name alone: a virtual item is not read to list it. */
 const BY_EXTENSION: Record<string, { kind: MediaKind; contentType: string }> = {
   jpg: { kind: 'image', contentType: 'image/jpeg' }, jpeg: { kind: 'image', contentType: 'image/jpeg' }, png: { kind: 'image', contentType: 'image/png' },
-  gif: { kind: 'image', contentType: 'image/gif' }, webp: { kind: 'image', contentType: 'image/webp' }, tif: { kind: 'image', contentType: 'image/tiff' },
-  tiff: { kind: 'image', contentType: 'image/tiff' }, heic: { kind: 'image', contentType: 'image/heic' },
+  gif: { kind: 'image', contentType: 'image/gif' }, webp: { kind: 'image', contentType: 'image/webp' }, tif: { kind: 'raster', contentType: 'image/tiff' },
+  tiff: { kind: 'raster', contentType: 'image/tiff' }, ntf: { kind: 'raster', contentType: 'application/vnd.nitf' }, nitf: { kind: 'raster', contentType: 'application/vnd.nitf' }, heic: { kind: 'image', contentType: 'image/heic' },
   mp4: { kind: 'video', contentType: 'video/mp4' }, mov: { kind: 'video', contentType: 'video/quicktime' }, webm: { kind: 'video', contentType: 'video/webm' },
   mp3: { kind: 'audio', contentType: 'audio/mpeg' }, wav: { kind: 'audio', contentType: 'audio/wav' }, flac: { kind: 'audio', contentType: 'audio/flac' },
   m4a: { kind: 'audio', contentType: 'audio/mp4' }, ogg: { kind: 'audio', contentType: 'audio/ogg' }, pdf: { kind: 'document', contentType: 'application/pdf' },

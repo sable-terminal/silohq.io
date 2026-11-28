@@ -258,6 +258,7 @@ export const ROUTES = {
   getHealProposal: { method: 'GET', path: '/api/v1/connect/heal-proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: false },
   getInferenceSettings: { method: 'GET', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   getMeasurementPlan: { method: 'GET', path: '/api/v1/measurement-plans/:planId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getMediaItemRaster: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/raster', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaItemText: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/text', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaSet: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMlModel: { method: 'GET', path: '/api/v1/ml-models/:mlModelId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -542,6 +543,8 @@ export const ROUTES = {
   readLineage: { method: 'GET', path: '/api/v1/lineage/upstream', keyed: false, session: 'complete', access: { permission: 'lineage.view' }, writes: false },
   readMapTile: { method: 'GET', path: '/api/v1/map-tiles/:z/:x/:y', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   readMeasurementView: { method: 'POST', path: '/api/v1/measurement-plans/:planId/views', keyed: false, session: 'complete', access: 'own', writes: false },
+  readMediaItemElevation: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/elevation', keyed: false, session: 'complete', access: 'own', writes: false },
+  readMediaItemTile: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/tiles/:z/:x/:y', keyed: false, session: 'complete', access: 'own', writes: false },
   readMemberAllowance: { method: 'GET', path: '/api/v1/members/:membershipId/allowance', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readMyPermissions: { method: 'GET', path: '/api/v1/session/permissions', keyed: false, session: 'complete', access: 'own', writes: false },
   readNotification: { method: 'GET', path: '/api/v1/notifications/:notificationId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1055,6 +1058,7 @@ export interface Routes {
   getHealProposal: typeof m16.getHealProposal;
   getInferenceSettings: typeof m3.getInferenceSettings;
   getMeasurementPlan: typeof m37.getMeasurementPlan;
+  getMediaItemRaster: typeof m13.getMediaItemRaster;
   getMediaItemText: typeof m13.getMediaItemText;
   getMediaSet: typeof m13.getMediaSet;
   getMlModel: typeof m37.getMlModel;
@@ -1339,6 +1343,8 @@ export interface Routes {
   readLineage: typeof m15.readLineage;
   readMapTile: typeof m13.readMapTile;
   readMeasurementView: typeof m37.readMeasurementView;
+  readMediaItemElevation: typeof m13.readMediaItemElevation;
+  readMediaItemTile: typeof m13.readMediaItemTile;
   readMemberAllowance: typeof m6.readMemberAllowance;
   readMyPermissions: typeof m0.readMyPermissions;
   readNotification: typeof m17.readNotification;

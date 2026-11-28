@@ -46,6 +46,7 @@ import { fromSerial, parseWorkbook } from './workbook.service.ts';
 import { geographicTable } from './geographic.service.ts';
 import { GeoFileError } from '../../utils/geoFiles.util.ts';
 import { queueFileText, readsText } from './fileText.service.ts';
+import { queueFileRaster, tilesRaster } from './fileRaster.service.ts';
 
 /** A geographic file Silo cannot read, said as a validation refusal with the reader's reason. */
 const geoRefusal = (error: unknown): never => {
@@ -293,6 +294,8 @@ export async function storeFile(deps: ImportDeps, ctx: Context, source: SiloSour
     });
     // D313: a document's text is read once it is stored, by the worker; never while the upload waits.
     if (readsText(file, input.bytes, source.definitionId === null)) await queueFileText(db, file);
+    // D316: a raster is drawn into map tiles once stored, likewise.
+    if (tilesRaster(input.bytes)) await queueFileRaster(db, file);
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'file_received', resource: { type: 'silo', id: source.siloId },
       detail: { file_id: fileId, source_id: source.id, content_class: contentClass, bytes: input.bytes.length }, service: 'siloes-import',

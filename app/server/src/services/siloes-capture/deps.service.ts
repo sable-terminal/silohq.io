@@ -71,6 +71,10 @@ export async function loadSilo(db: Queryable, siloId: string, kind?: Silo['kind'
 export const fileTextKey = (organisationId: string, siloId: string, siloFileId: string): ObjectKey =>
   objectKey.organisation(organisationId, 'silo', siloId, 'text', siloFileId);
 
+/** Where a Silo raster's map tiles are kept (D316): beside the file, fixed by it, as its text is. */
+export const fileTilesKey = (organisationId: string, siloId: string, siloFileId: string): ObjectKey =>
+  objectKey.organisation(organisationId, 'silo', siloId, 'tiles', siloFileId);
+
 export function open(silo: Silo): Silo {
   if (silo.status === 'purging' || silo.status === 'disabled' || silo.disabledAt !== null) {
     throw new AppError('conflict', 'the Silo is being purged or is disabled', { code: 'siloes.closed' });

@@ -38,6 +38,7 @@ import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import { MediaSyncs, VirtualGallery } from './mediaSyncs.view.tsx';
 import styles from './files.view.module.css';
 import { FileTextDialog } from './fileText.view.tsx';
+import { RasterMap } from './rasterMap.view.tsx';
 
 type MediaSet = Output<'getMediaSet'>;
 export type Item = Output<'listMediaItems'>['items'][number];
@@ -45,8 +46,8 @@ type Kind = Item['kind'];
 type MediaShare = Output<'listMediaSetShares'>['shares'][number];
 /** Above this an image is not read for a thumbnail: it is shown when opened. */
 const THUMB_BYTES = 4 * 1024 * 1024;
-const KIND_LABEL: Record<Kind, string> = { image: 'Images', video: 'Video', audio: 'Audio', document: 'PDFs', point_cloud: 'Scans' };
-const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud scan' };
+const KIND_LABEL: Record<Kind, string> = { image: 'Images', video: 'Video', audio: 'Audio', document: 'PDFs', point_cloud: 'Scans', raster: 'Imagery and terrain' };
+const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud scan', raster: 'Raster (imagery or elevation)' };
 const KINDS: TabDef<'all' | Kind>[] = [{ id: 'all', label: 'All' }, ...(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ id: k, label: KIND_LABEL[k] }))];
 const ACCESS = [
   { value: 'view' as const, label: 'View it', hint: 'Open its items, as they are cleared to' },
@@ -354,6 +355,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
               : item.kind === 'image' ? <img src={url} alt={item.name} className={styles.full} />
                 : item.kind === 'video' ? <video src={url} controls preload="metadata" className={styles.full} aria-label={item.name} />
                   : item.kind === 'audio' ? <audio src={url} controls preload="metadata" aria-label={item.name} />
+                    : item.kind === 'raster' ? <><RasterMap mediaSetId={item.mediaSetId} itemId={item.id} name={item.name} /><LinkButton href={url} icon="download">Download the raster</LinkButton></>
                     : <LinkButton href={url} icon="download">{item.kind === 'point_cloud' ? 'Download the scan' : 'Download the PDF'}</LinkButton>}
         <Properties columns={1} items={[
           ['Kind', `${KIND_ONE[item.kind]} (${item.contentType})`],

@@ -17,6 +17,8 @@ import { mediaController } from '../../controllers/files/media.controller.ts';
 import * as ms from '../../contracts/files/mediaSync.contract.ts';
 import { mediaSyncController } from '../../controllers/files/mediaSync.controller.ts';
 import * as ft from '../../contracts/files/fileText.contract.ts';
+import * as mr from '../../contracts/files/mediaRaster.contract.ts';
+import { mediaRasterController } from '../../controllers/files/mediaRaster.controller.ts';
 import { fileTextController } from '../../controllers/files/fileText.controller.ts';
 import { mediaSyncWorker } from '../../workers/files/mediaSync.worker.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -45,6 +47,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
       const media = mediaController(files);
       const syncs = mediaSyncController(files);
       const texts = fileTextController(files);
+      const rasters = mediaRasterController(files);
       return {
         routes: [
           // After a restore, before traffic (8.2, 12.5; D251).
@@ -71,6 +74,8 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           route(ms.runMediaSyncNow, syncs.runMediaSyncNow),
           // D313: files by their text.
           route(ft.searchFileText, texts.searchFileText), route(ft.getFileText, texts.getFileText), route(ft.getMediaItemText, texts.getMediaItemText),
+          // D316: rasters' map tiles and elevation.
+          route(mr.getMediaItemRaster, rasters.getMediaItemRaster), route(mr.readMediaItemTile, rasters.readMediaItemTile), route(mr.readMediaItemElevation, rasters.readMediaItemElevation),
           route(m.listVirtualMediaItems, syncs.listVirtualMediaItems), route(m.openVirtualMediaItem, syncs.openVirtualMediaItem),
         ],
         workers: [retentionWorker(files), ...(options.mediaSyncs === false ? [] : [mediaSyncWorker(files)])],

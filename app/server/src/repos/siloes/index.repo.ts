@@ -3,6 +3,7 @@
 
 export * from './actionLedger.repo.ts';
 export * from './extractionConfirmation.repo.ts';
+export * from './fileRaster.repo.ts';
 export * from './fileText.repo.ts';
 export * from './fileTextTerm.repo.ts';
 export * from './indexDefinition.repo.ts';
