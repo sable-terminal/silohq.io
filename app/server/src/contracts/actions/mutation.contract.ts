@@ -12,6 +12,7 @@
 // counts.
 
 import { z } from 'zod';
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
 export const MUTATION_STATUSES = [
@@ -24,6 +25,13 @@ export const objectReference = z.strictObject({
   connectionId: z.uuid(),
   /** The record's identifier in that source. */
   reference: z.string().min(1).max(500),
+  /**
+   * The values the question or set that chose this object read for it, by property API name,
+   * computed properties included (D320): an Action type's rules read them as row, so each record
+   * gets its own value (its own quantity, its own replacement). Record values: used while the
+   * proposal is planned, never stored apart from what the rules make of them.
+   */
+  row: recordValue(z.record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.json())).optional(),
 });
 export type ObjectReference = z.infer<typeof objectReference>;
 

@@ -40,6 +40,14 @@ describe('period resolution (spec 26.8)', () => {
     assert.deepEqual(at({ kind: 'trailing', unit: 'day', count: 7 }), { from: '2026-10-26', to: '2026-11-02', basis: 'date' });
   });
 
+  test('"the next 30 days" starts now (D320): today and the days after it, or now to the same time then', () => {
+    assert.deepEqual(at({ kind: 'leading', unit: 'day', count: 30 }), { from: '2026-11-01', to: '2026-12-01', basis: 'date' });
+    assert.deepEqual(at({ kind: 'leading', unit: 'month', count: 3 }), { from: '2026-11-01', to: '2027-02-01', basis: 'date' });
+    assert.deepEqual(at({ kind: 'leading', unit: 'week', count: 6 }, 'timestamp'), { from: '2026-11-01T10:00:00.000Z', to: '2026-12-13T10:00:00.000Z', basis: 'timestamp' });
+    // Across the clocks going forward: the same wall time six months on, in the zone.
+    assert.deepEqual(at({ kind: 'leading', unit: 'month', count: 6 }, 'timestamp'), { from: '2026-11-01T10:00:00.000Z', to: '2027-05-01T09:00:00.000Z', basis: 'timestamp' });
+  });
+
   test('a date-only field is a calendar date in the organisation\'s zone, east of UTC too (a recorded defect)', () => {
     const tokyo: Calendar = { ...london, timeZone: 'Asia/Tokyo' };
     // 20:00 UTC on 1 November is 05:00 on 2 November in Tokyo: today there is the 2nd.

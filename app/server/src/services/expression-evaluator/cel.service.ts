@@ -77,8 +77,46 @@ installMeter();
 
 const LIMITS = { maxAstNodes: 2_000, maxDepth: 48, maxListElements: 200, maxMapEntries: 200, maxCallArguments: 8 };
 
+/**
+ * Totals and extremes over a list (D320), so an expression can sum, average or take the earliest
+ * or largest across linked objects: links.parts.map(p, p.cover_days). Nulls are skipped; a sum of
+ * whole numbers is whole, with any decimal it is decimal; the average and extremes of nothing are
+ * null; values of different kinds are not compared.
+ */
+function listValues(list: readonly unknown[]): unknown[] {
+  return list.filter((v) => v !== null && v !== undefined);
+}
+function listSum(list: readonly unknown[]): bigint | number {
+  let whole = 0n;
+  let decimal = 0;
+  let mixed = false;
+  for (const v of listValues(list)) {
+    if (typeof v === 'bigint') whole += v;
+    else if (typeof v === 'number') { decimal += v; mixed = true; } else throw new Error('sum() adds numbers');
+  }
+  return mixed ? decimal + Number(whole) : whole;
+}
+function listAvg(list: readonly unknown[]): number | null {
+  const values = listValues(list);
+  if (values.length === 0) return null;
+  return Number(listSum(values)) / values.length;
+}
+function listExtreme(list: readonly unknown[], pick: 1 | -1): unknown {
+  const values = listValues(list);
+  if (values.length === 0) return null;
+  const kind = (v: unknown) => (v instanceof Date ? 'time' : typeof v === 'bigint' || typeof v === 'number' ? 'number' : typeof v);
+  const first = kind(values[0]);
+  if (values.some((v) => kind(v) !== first) || !['time', 'number', 'string'].includes(first)) throw new Error('min() and max() compare numbers, times or text of one kind');
+  const key = (v: unknown) => (v instanceof Date ? v.getTime() : v as number | string | bigint);
+  return values.reduce((best, v) => ((key(v) > key(best)) === (pick === 1) && key(v) !== key(best) ? v : best));
+}
+
 // The library, registered once; each block's environment is a clone with its inputs.
 const base = new Environment({ homogeneousAggregateLiterals: false, limits: LIMITS })
+  .registerFunction('sum(list): dyn', listSum)
+  .registerFunction('avg(list): dyn', listAvg)
+  .registerFunction('min(list): dyn', (list: readonly unknown[]) => listExtreme(list, -1))
+  .registerFunction('max(list): dyn', (list: readonly unknown[]) => listExtreme(list, 1))
   .registerFunction('sha256(string): bytes', sha256)
   .registerFunction('sha256(bytes): bytes', sha256)
   .registerFunction('hmac_sha256(bytes, string): bytes', hmacSha256)

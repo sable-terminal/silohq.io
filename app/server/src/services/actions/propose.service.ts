@@ -114,9 +114,9 @@ export function resolveParameters(defs: readonly ParameterDefinition[], given: R
   return values;
 }
 
-function valueOf(source: ValueSource, params: Record<string, unknown>, current: Record<string, unknown>): unknown {
+function valueOf(source: ValueSource, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}): unknown {
   if ('parameter' in source) return params[source.parameter] ?? null;
-  return compileCel(source.cel, { params: 'map', current: 'map' }).evaluate({ params, current }, CEL_BOUNDS);
+  return compileCel(source.cel, { params: 'map', current: 'map', row: 'map' }).evaluate({ params, current, row }, CEL_BOUNDS);
 }
 
 /** A custom action's preview rows: the inputs sent, then each field it changes with its prior value, proposed unknown. */
@@ -364,7 +364,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             const changes = changesOf(connectionId);
             targets.push({
               id: targetId, objectId, connectionId, sourceObject, entityReference: ref.reference, operation: 'custom', customAction: custom.customAction,
-              fields: changes, properties: [], newValues: Object.fromEntries(Object.entries(custom.inputs).map(([k, v]) => [k, valueOf(v, params, current)])),
+              fields: changes, properties: [], newValues: Object.fromEntries(Object.entries(custom.inputs).map(([k, v]) => [k, valueOf(v, params, current, ref.row ?? {})])),
               prior: Object.fromEntries(changes.map((f) => [f, record[f] ?? null])), idempotencyKey: `${id}:${targetId}`, connectorVersion: read.connectorVersion,
             });
             continue;
@@ -382,7 +382,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             if (rule.kind !== 'set_property' && rule.kind !== 'clear_property') continue;
             const field = fieldOf(objectType, rule.property, connectionId);
             if (field === undefined || keptCurrent(connectionId, ref.reference, rule.property)) continue;
-            newValues[field] = rule.kind === 'clear_property' ? null : valueOf(rule.value, params, current);
+            newValues[field] = rule.kind === 'clear_property' ? null : valueOf(rule.value, params, current, ref.row ?? {});
             properties.push(rule.property);
           }
           if (Object.keys(newValues).length === 0) {

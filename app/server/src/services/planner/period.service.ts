@@ -8,7 +8,8 @@
 //   two dates, never instants at midnight UTC (the recorded defect east of UTC).
 // - A timestamp field gets instants: the zone's midnight at each end, through daylight
 //   saving changes.
-// - Ranges are [from, to): "the past year" is twelve months ending now, not one day.
+// - Ranges are [from, to): "the past year" is twelve months ending now, not one day; "the next 30
+//   days" (leading, D320) is thirty days starting now: today and the 29 after it, for a date.
 // The model never does this arithmetic; this module does, from the clock.
 
 import type { PeriodExpression, PlanParameters, Refusal } from '../../contracts/planner/plan.contract.ts';
@@ -175,6 +176,18 @@ export function resolvePeriod(expression: PeriodExpression, basis: 'date' | 'tim
       }
       back.setTime(now - days * 86_400_000);
       return { from: back.toISOString(), to: nowIso, basis };
+    }
+    case 'leading': {
+      const months = expression.unit === 'month' ? expression.count : expression.unit === 'year' ? expression.count * 12 : 0;
+      const days = expression.unit === 'day' ? expression.count : expression.unit === 'week' ? expression.count * 7 : 0;
+      if (basis === 'date') return asDate(today, months > 0 ? addMonths(today, months) : addDays(today, days));
+      if (months > 0) {
+        const local = addMonths(today, months);
+        const time = now + offsetAt(now, cal.timeZone) - Date.UTC(today.y, today.m - 1, today.d);
+        const wall = Date.UTC(local.y, local.m - 1, local.d) + time;
+        return { from: nowIso, to: new Date(wall - offsetAt(wall, cal.timeZone)).toISOString(), basis };
+      }
+      return { from: nowIso, to: new Date(now + days * 86_400_000).toISOString(), basis };
     }
     case 'to_date': {
       const p = periodContaining(today, expression.unit, cal);

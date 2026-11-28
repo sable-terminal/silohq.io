@@ -150,7 +150,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
           </div>
         </Section>
         <TextArea label="Rules (JSON)" required rows={8} spellCheck={false} className={styles.code} value={rules} onChange={(e) => setRules(e.target.value)} error={rulesProblem}
-          hint={`Each a change to the object: set_property, clear_property, create_object, delete_object, add_link, remove_link or invoke_custom.${type !== undefined ? ` ${type.displayName} has ${type.properties.map((p) => p.apiName).slice(0, 12).join(', ')}.` : ''}`} />
+          hint={`Each a change to the object: set_property, clear_property, create_object, delete_object, add_link, remove_link or invoke_custom. A value is a parameter, or CEL over params, current (the record as it is now) and row (what the question or set that chose it read, computed properties included).${type !== undefined ? ` ${type.displayName} has ${type.properties.map((p) => p.apiName).slice(0, 12).join(', ')}.` : ''}`} />
         <TextField label="Submission criteria (CEL, optional)" value={criteria} onChange={(e) => setCriteria(e.target.value)} spellCheck={false} hint="When it may be proposed at all, over the object and its parameters." />
         <fieldset className={styles.choices}>
           <legend>Connections it writes through</legend>

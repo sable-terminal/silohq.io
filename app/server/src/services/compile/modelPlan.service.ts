@@ -41,6 +41,7 @@ const modelFilter = z.object({
 const modelExpression = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('calendar'), unit: z.enum(CALENDAR_UNITS), offset: z.int().min(-120).max(120) }),
   z.object({ kind: z.literal('trailing'), unit: z.enum(TRAILING_UNITS), count: z.int().min(1).max(3_660) }),
+  z.object({ kind: z.literal('leading'), unit: z.enum(TRAILING_UNITS), count: z.int().min(1).max(3_660) }),
   z.object({ kind: z.literal('to_date'), unit: z.enum(TO_DATE_UNITS) }),
   z.object({ kind: z.literal('between'), from: z.string().max(40), to: z.string().max(40) }),
 ]);
@@ -138,7 +139,7 @@ export const INSTRUCTIONS = [
   'Where the question is about everything with a shared shape ("everything with a status"), nodes[0] may name an interface instead: then use only its properties, with no hops and no period.',
   'Filters compare a property of a node with a literal from the question. Use is_null and is_not_null without a value, and in with a list.',
   'A period names a declared time field (or none, for the type\'s default) and the asker\'s words. Use calendar with an offset (0 this, -1 last) for whole periods,',
-  'trailing with a count for periods ending now ("the past 30 days"), to_date for "so far this ...", and between with dates written YYYY-MM-DD. Never compute dates yourself.',
+  'trailing with a count for periods ending now ("the past 30 days"), leading with a count for periods starting now ("the next 30 days", "due within six weeks"), to_date for "so far this ...", and between with dates written YYYY-MM-DD. Never compute dates yourself.',
   'Use select for the properties to show, aggregate for counts, sums, averages, minimums and maximums with optional grouping by root properties, sort by a property or a measure name, and limit for "top N".',
   'For how things stood at a past moment ("as of 1 March", "at the end of last year"), set asOf with the date written YYYY-MM-DD (or a date and time with its offset) and the asker\'s words.',
   'For how properties changed over a period ("how did ratings change this quarter"), set history with a period expression and the asker\'s words, and select the properties whose changes to list.',

@@ -176,6 +176,35 @@ describe('Crons that mutate (spec 40.5, 43.11)', () => {
     assert.ok(INVOICES.every((i) => i.status === 'disputed'), 'written with the value the person set');
   });
 
+  test('each record its own value (D320): the Action type\'s rule reads what the Cron\'s question read for that object', async () => {
+    const type = invoiceType(f.manifest);
+    const created = await f.gateway.call(proposeActionType, { body: { apiName: 'triage', displayName: 'Triage', owningScopeId: f.cell.scopes['engineering']! } },
+      f.keyed(f.root));
+    await f.gateway.call(publishActionTypeVersion, { params: { actionTypeId: created.id }, body: {
+      ontologyVersionId: f.manifest.version.id, objectTypeId: type, properties: ['status'],
+      rules: [{ kind: 'set_property', property: 'status', value: { cel: 'has(row.total) && double(row.total) >= 200.0 ? "review" : "routine"' } }], permittedConnections: [f.crm],
+    } }, f.keyed(f.root));
+    resetInvoices();
+    const withTotals = (await f.view(f.root, {
+      nodes: [{ objectTypeId: type, filters: [] }],
+      select: [{ node: 0, property: f.prop('invoice_id') }, { node: 0, property: f.prop('total') }], sort: [{ property: f.prop('invoice_id'), direction: 'asc' }],
+    }, 'Invoices with totals')).viewId;
+    const cron = await f.gateway.call(createCron, { body: {
+      name: 'Triage by size', subject: { savedViewId: withTotals }, trigger: { schedule: '0 7 * * *' }, actions: [{ kind: 'mutate', actionTypeId: created.id }],
+    } as never }, f.keyed(f.root));
+    const action = (await ranOnce(cron.id)).actions.find((a) => a.kind === 'mutate')!;
+    assert.equal(action.outcome, 'proposed', JSON.stringify(action));
+    const m = await settled(action.mutationId!);
+    await f.gateway.call(decideApproval, { params: { chainId: m.chain!.id }, body: { decision: 'approved', diffHash: m.diffHash! } }, f.cell.as(approver));
+    await until('completion', async () => {
+      const x = await f.gateway.call(getMutation, { params: { mutationId: m.id } }, f.cell.as(f.root));
+      return x.completedAt !== null ? x : undefined;
+    });
+    const written = Object.fromEntries(INVOICES.map((i) => [i.id, i.status]));
+    assert.equal(written['i3'], 'review', 'its total of 300, as the question read it');
+    assert.equal(written['i1'], 'routine', 'its total of 120');
+  });
+
   test('an execute authorisation is recorded as its person\'s; once it expires the Cron proposes instead (40.6)', async () => {
     resetInvoices();
     const lapsing = await mutate('Close until it lapses', {

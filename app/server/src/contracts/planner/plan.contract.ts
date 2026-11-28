@@ -84,6 +84,8 @@ export const periodExpression = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('calendar'), unit: z.enum(CALENDAR_UNITS), offset: z.int().min(-120).max(120) }),
   /** Ending now: "the past year" is twelve months ending now, not one day (spec 26.8). */
   z.strictObject({ kind: z.literal('trailing'), unit: z.enum(TRAILING_UNITS), count: z.int().min(1).max(3_660) }),
+  /** Starting now (D320): "the next 30 days", what falls due or expires before then. */
+  z.strictObject({ kind: z.literal('leading'), unit: z.enum(TRAILING_UNITS), count: z.int().min(1).max(3_660) }),
   /** From the start of the current period to now ("year to date"). */
   z.strictObject({ kind: z.literal('to_date'), unit: z.enum(TO_DATE_UNITS) }),
   /** Between two dates the asker named, as parameters: from inclusive, to exclusive. */

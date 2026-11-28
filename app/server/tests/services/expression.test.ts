@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { compileCel } from '../../src/services/expression-evaluator/cel.service.ts';
 import { compileExpression, checkManifestExpressions } from '../../src/services/expression-evaluator/evaluator.service.ts';
 import { canonicalQuery, hex, hmacSha256, parseLinkHeader } from '../../src/services/expression-evaluator/library.service.ts';
 import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts';
@@ -222,5 +223,33 @@ describe('regular expressions', () => {
     await refused(() => jsonata('field', '$match(name, /^(a+)+$/)'), 'expression.invalid');
     await refused(() => jsonata('field', '$replace(name, /a/, "b")'), 'expression.invalid');
     assert.equal(await jsonata('field', '$replace(name, "a", "b")').evaluate({ input: { name: 'banana' } }, NOW), 'bbnbnb');
+  });
+});
+
+describe('totals and extremes over a list (D320)', () => {
+  const bounds = { steps: 10_000, timeMs: 50 };
+  const run = (source: string, activation: Record<string, unknown>) => compileCel(source, { links: 'dyn' }).evaluate(activation, bounds);
+  const links = {
+    parts: [
+      { cover_days: 40n, unit_cost: 2.5, runs_out: new Date('2027-02-01T00:00:00Z'), name: 'B' },
+      { cover_days: 12n, unit_cost: 10.0, runs_out: new Date('2026-12-10T00:00:00Z'), name: 'A' },
+      { cover_days: null, unit_cost: null, runs_out: null, name: 'C' },
+    ],
+  };
+
+  test('across linked objects: a total, an average, the earliest and the least, nulls skipped', () => {
+    assert.equal(run('sum(links.parts.map(p, p.cover_days))', { links }), 52);
+    assert.equal(run('sum(links.parts.map(p, p.unit_cost))', { links }), 12.5);
+    assert.equal(run('avg(links.parts.map(p, p.cover_days))', { links }), 26);
+    assert.equal((run('min(links.parts.map(p, p.runs_out))', { links }) as Date).toISOString(), '2026-12-10T00:00:00.000Z');
+    assert.equal(run('min(links.parts.map(p, p.cover_days))', { links }), 12);
+    assert.equal(run('max(links.parts.map(p, p.name))', { links }), 'C');
+    assert.equal(run('min(links.parts.filter(p, p.cover_days != null && p.cover_days > 100).map(p, p.cover_days))', { links }), null, 'nothing is null');
+    assert.equal(run('sum([])', {}), 0);
+  });
+
+  test('values of different kinds are not compared, and text is not added', () => {
+    assert.throws(() => run('min([1, "a"])', {}));
+    assert.throws(() => run('sum(["a"])', {}));
   });
 });

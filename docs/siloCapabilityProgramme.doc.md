@@ -42,7 +42,7 @@ connector items (D326, D327). The building blocks:
     joins as of a time, and recursive traversal (a bill of materials exploded to every level).
     A pipeline's output is an object type built from the customer's data, as Foundry's
     transforms are.
-18. **D320 Computed values everywhere.** An Action's values, and a Cron's, worked out per record
+18. **D320 Computed values everywhere** (done). An Action's values, and a Cron's, worked out per record
     (each record its own quantity, its own replacement); relative time in questions ("in the
     next 30 days"); totals and extremes across links (the earliest run-out over a programme's
     parts).

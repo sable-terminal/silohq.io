@@ -168,7 +168,7 @@ export function checkDefinition(def: VersionDefinition, ontology: OntologyManife
     if ('parameter' in value) {
       if (!names.has(value.parameter)) throw refused(`${value.parameter} is not a parameter`, 'action_type.parameter_unknown', { at });
     } else {
-      checkCel(value.cel, { params: 'map', current: 'map' }, at);
+      checkCel(value.cel, { params: 'map', current: 'map', row: 'map' }, at);
     }
   };
   def.rules.forEach((rule, i) => {

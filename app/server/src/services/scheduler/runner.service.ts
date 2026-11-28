@@ -504,7 +504,10 @@ async function mutate(deps: SchedulerDeps, automation: Automation, runId: string
     if (type === undefined) return await failed('scheduler.mutate_type_unknown');
     // Each object's records, as the answer named them (single-source: its one; resolvable: one per
     // system holding it). actions writes those in the systems the Action type may write through.
-    const references = acted.flatMap((o) => (o.records ?? []).map((r) => ({ connectionId: r.connectionId, reference: r.reference })));
+    // With each, what the question read for its object (D320), so the Action type's rules give each
+    // record its own value; a value the Cron sees masked or redacted is left out, never passed on.
+    const rowOf = (o: (typeof acted)[number]) => Object.fromEntries(Object.entries(o.values).filter(([k]) => !o.masked.includes(k) && !o.redacted.includes(k)));
+    const references = acted.flatMap((o) => (o.records ?? []).map((r) => ({ connectionId: r.connectionId, reference: r.reference, row: rowOf(o) })));
     if (acted.some((o) => (o.records ?? []).length === 0)) return await failed('scheduler.mutate_records_unknown');
     const seen = new Set<string>();
     const objects = references.filter((r) => { const k = `${r.connectionId} ${r.reference}`; if (seen.has(k)) return false; seen.add(k); return true; });

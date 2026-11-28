@@ -53,7 +53,11 @@ export const parameterDefinition = z.strictObject({
 });
 export type ParameterDefinition = z.output<typeof parameterDefinition>;
 
-/** Where a written value comes from: a parameter, or CEL over params and current (the target's properties). */
+/**
+ * Where a written value comes from: a parameter, or CEL over params, current (the target's
+ * properties as read now) and row (D320: what the question or set that chose the target read for
+ * it, computed properties included; empty where none chose it).
+ */
 export const valueSource = z.union([
   z.strictObject({ parameter: apiName }),
   z.strictObject({ cel }),
