@@ -463,9 +463,10 @@ export const AREAS: readonly Area[] = [
       {
         id: 'all', label: 'All files', href: '/files/all/', icon: 'files',
         purpose: 'Exports Silo made for you and files you uploaded.',
-        does: ['Upload and download', 'Rename and delete', 'Open any export'],
-        keywords: ['documents', 'downloads', 'uploads', 'exports'],
-        routes: ['listFiles', 'readFile', 'updateFile', 'deleteFile', 'downloadFile', 'fileDownloadLink', 'uploadToFiles', 'beginUploadToFiles', 'completeUploadToFiles', 'exportToFiles'],
+        does: ['Upload and download', 'Rename and delete', 'Open any export', 'Search what files say, and read their text'],
+        keywords: ['documents', 'downloads', 'uploads', 'exports', 'search', 'text', 'ocr', 'pdf', 'word', 'email'],
+        routes: ['listFiles', 'readFile', 'updateFile', 'deleteFile', 'downloadFile', 'fileDownloadLink', 'uploadToFiles', 'beginUploadToFiles', 'completeUploadToFiles', 'exportToFiles',
+          'searchFileText', 'getFileText'],
       },
       {
         id: 'folders', label: 'Folders', href: '/files/folders/', icon: 'folder',
@@ -488,7 +489,7 @@ export const AREAS: readonly Area[] = [
         keywords: ['images', 'photos', 'video', 'audio', 'unstructured'],
         routes: ['listMediaSets', 'getMediaSet', 'createMediaSet', 'saveMediaSet', 'archiveMediaSet', 'listMediaItems', 'addMediaItem', 'removeMediaItem', 'openMediaItem',
           'beginMediaUpload', 'completeMediaUpload', 'linkMediaItem', 'unlinkMediaItem', 'setMediaLinkRule', 'applyMediaLinkRule', 'shareMediaSet', 'listMediaSetShares', 'setMediaSync', 'listMediaSyncs', 'removeMediaSync', 'runMediaSyncNow', 'listVirtualMediaItems', 'openVirtualMediaItem',
-          'revokeMediaSetShare', 'listObjectMedia'],
+          'revokeMediaSetShare', 'listObjectMedia', 'getMediaItemText'],
       },
     ],
   },

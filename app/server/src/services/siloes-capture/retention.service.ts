@@ -21,7 +21,7 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import { seriesHoldingRepo, siloExtractionRepo, siloFileRepo, siloRepo, transitionRepo } from '../../repos/siloes/index.repo.ts';
 import { recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { Context } from './deps.service.ts';
-import type { PurgeDeps } from './purge.service.ts';
+import { purgeFileTexts, type PurgeDeps } from './purge.service.ts';
 
 const DAY = 86_400_000;
 
@@ -50,8 +50,11 @@ export async function sweepSilo(deps: PurgeDeps, organisationId: string, siloId:
       const files = await inTransaction(pool, ctx.request, (db) => siloFileRepo.heldBefore(db, silo.id, cutoff), { readOnly: true });
       let extractions = 0;
       let bytes = 0;
+      let texts = 0;
       for (const f of files) {
         if (deps.store !== undefined) await deps.store.purge('siloes', f.objectStoreKey as ObjectKey);
+        // D313: its text, kept beside it, and its blind index.
+        if (deps.store !== undefined) texts += await purgeFileTexts(deps, ctx.request, organisationId, [f]);
         bytes += Number(f.sizeBytes);
         extractions += await inTransaction(pool, ctx.request, async (db) => {
           const removed = await siloExtractionRepo.purge(db, organisationId, silo.id, f.id, null);
@@ -65,7 +68,7 @@ export async function sweepSilo(deps: PurgeDeps, organisationId: string, siloId:
           deps.logger.failure('Import rows could not be swept this pass', error, { event: 'siloes.retention_rows_failed', organisationId });
           return { tables: 0, rowsDeleted: 0 };
         });
-      counts = { files: files.length, bytes, extractions, rows: rows.rowsDeleted };
+      counts = { files: files.length, bytes, extractions, rows: rows.rowsDeleted, ...(texts > 0 ? { texts } : {}) };
       break;
     }
     case 'object_index': {

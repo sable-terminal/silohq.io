@@ -167,7 +167,7 @@ export function loadConfig(env: Env = process.env): Config {
     },
     siloes: siloes ?? {
       captureDrainSeconds: 5, purgePollSeconds: 10, retentionSweepSeconds: 86_400, importProcessSeconds: 10, importMaxFileBytes: 25 * 1024 * 1024,
-      postgresPricePerGibMonth: undefined, storagePricePerGibMonth: undefined,
+      postgresPricePerGibMonth: undefined, storagePricePerGibMonth: undefined, ocrLanguages: 'eng', ocrLangPath: undefined, textSeconds: 10,
     },
     tenantMigrations: tenantMigrations ?? { tickSeconds: 30, exportTickSeconds: 30, exportMaxBytes: 2 * 1024 ** 3 },
     fde: fde ?? { tickSeconds: 15, providerPrice: { inputPerMillion: 0, outputPerMillion: 0 } },

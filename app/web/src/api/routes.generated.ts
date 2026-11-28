@@ -246,10 +246,12 @@ export const ROUTES = {
   getEstateMap: { method: 'GET', path: '/api/v1/estate/map', keyed: false, session: 'complete', access: { permission: 'estate.view' }, writes: false },
   getFdeMetrics: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId/metrics', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getFdeProposal: { method: 'GET', path: '/api/v1/fde/proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
+  getFileText: { method: 'GET', path: '/api/v1/files/:fileId/text', keyed: false, session: 'complete', access: 'own', writes: false },
   getFinding: { method: 'GET', path: '/api/v1/discovery/findings/:findingId', keyed: false, session: 'complete', access: { permission: 'discovery.review' }, writes: false },
   getHandover: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId/handover', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getHealProposal: { method: 'GET', path: '/api/v1/connect/heal-proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: false },
   getInferenceSettings: { method: 'GET', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  getMediaItemText: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/text', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaSet: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMlModel: { method: 'GET', path: '/api/v1/ml-models/:mlModelId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMlModelVersion: { method: 'GET', path: '/api/v1/ml-models/:mlModelId/versions/:versionId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -704,6 +706,7 @@ export const ROUTES = {
   saveWorkbook: { method: 'PUT', path: '/api/v1/workbooks/:workbookId', keyed: false, session: 'complete', access: { permission: 'workbook.save' }, writes: true },
   saveWorkspaceView: { method: 'POST', path: '/api/v1/workspace/views', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   scopeAskThread: { method: 'PUT', path: '/api/v1/ask/threads/:threadId/scope', keyed: false, session: 'complete', access: 'own', writes: true },
+  searchFileText: { method: 'GET', path: '/api/v1/file-searches', keyed: false, session: 'complete', access: 'own', writes: false },
   searchObjects: { method: 'POST', path: '/api/v1/search/objects', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   searchVocabulary: { method: 'POST', path: '/api/v1/search/vocabulary', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   setActionEventSubscriptionStatus: { method: 'POST', path: '/api/v1/actions/event-subscriptions/:subscriptionId/status', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: true },
@@ -1026,10 +1029,12 @@ export interface Routes {
   getEstateMap: typeof m8.getEstateMap;
   getFdeMetrics: typeof m12.getFdeMetrics;
   getFdeProposal: typeof m12.getFdeProposal;
+  getFileText: typeof m13.getFileText;
   getFinding: typeof m11.getFinding;
   getHandover: typeof m12.getHandover;
   getHealProposal: typeof m16.getHealProposal;
   getInferenceSettings: typeof m3.getInferenceSettings;
+  getMediaItemText: typeof m13.getMediaItemText;
   getMediaSet: typeof m13.getMediaSet;
   getMlModel: typeof m37.getMlModel;
   getMlModelVersion: typeof m37.getMlModelVersion;
@@ -1484,6 +1489,7 @@ export interface Routes {
   saveWorkbook: typeof m37.saveWorkbook;
   saveWorkspaceView: typeof m37.saveWorkspaceView;
   scopeAskThread: typeof m4.scopeAskThread;
+  searchFileText: typeof m13.searchFileText;
   searchObjects: typeof m25.searchObjects;
   searchVocabulary: typeof m25.searchVocabulary;
   setActionEventSubscriptionStatus: typeof m2.setActionEventSubscriptionStatus;

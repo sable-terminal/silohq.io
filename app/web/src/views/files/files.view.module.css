@@ -29,3 +29,15 @@
 /* D312: a media set's folder syncs, one a line with its actions at the end. */
 .rowBetween { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .virtualImage { max-width: 100%; height: auto; }
+
+/* D313: files by their text. */
+.hits { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.hit { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.hitName { font-weight: 600; color: var(--text); }
+.passage { margin: 0; font-size: var(--text-sm); color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.passageWhere { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
+.mark { background: var(--accent-soft); color: var(--text); padding: 0 1px; border-radius: 2px; }
+.textPage { display: flex; flex-direction: column; gap: 6px; }
+.textPageLabel { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); font-weight: 600; }
+.textBody { margin: 0; padding: 12px; background: var(--surface-sunken); border-radius: var(--radius); font-family: var(--font-mono); font-size: var(--text-sm);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }

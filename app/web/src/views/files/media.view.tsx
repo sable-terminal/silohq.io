@@ -37,6 +37,7 @@ import { Directory, FILTERS, idFrom, NotFound } from '../studio/kit.view.tsx';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import { MediaSyncs, VirtualGallery } from './mediaSyncs.view.tsx';
 import styles from './files.view.module.css';
+import { FileTextDialog } from './fileText.view.tsx';
 
 type MediaSet = Output<'getMediaSet'>;
 export type Item = Output<'listMediaItems'>['items'][number];
@@ -326,6 +327,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
   const [url, setUrl] = useState<string | undefined>();
   const [problem, setProblem] = useState<unknown>();
   const [removing, setRemoving] = useState(false);
+  const [reading, setReading] = useState(false);
   useEffect(() => {
     if (!item.canOpen) return;
     let revoke: (() => void) | undefined;
@@ -379,8 +381,14 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
           )}
         </Section>
         {unlink.error !== undefined ? <ErrorMessage error={unlink.error} /> : null}
-        {mayRemove ? <Button variant="ghost" icon="trash" blocked={remove.blocked} onClick={() => setRemoving(true)}>Remove from the set</Button> : null}
+        <div className={styles.row}>
+          {/* D313: a document's or an image's text, read on arrival (OCR for scans and images). */}
+          {item.kind === 'document' || item.kind === 'image' ? <Button icon="document" blocked={item.canOpen ? undefined : 'You do not hold every marking on it'}
+            onClick={() => setReading(true)}>Read its text</Button> : null}
+          {mayRemove ? <Button variant="ghost" icon="trash" blocked={remove.blocked} onClick={() => setRemoving(true)}>Remove from the set</Button> : null}
+        </div>
       </div>
+      {reading ? <FileTextDialog source={{ mediaSetId: item.mediaSetId, itemId: item.id }} name={item.name} onClose={() => setReading(false)} /> : null}
       <ConfirmDialog open={removing} onClose={() => setRemoving(false)} title={`Remove ${item.name} from the set?`} confirmLabel="Remove" tone="danger"
         onConfirm={() => remove.run({ params: { mediaSetId: item.mediaSetId, itemId: item.id } }).then((r) => {
           if (r.ok) onRemoved();

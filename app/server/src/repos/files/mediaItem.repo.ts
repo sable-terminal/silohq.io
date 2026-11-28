@@ -34,6 +34,14 @@ export const mediaItemRepo = {
     return new Map(rows.map((r) => [r.setId as string, r.n as number]));
   },
 
+  /** The items still in a set whose upload is one of these files (D313: a text search's matches). */
+  async listLiveForFiles(db: Queryable, fileIds: readonly string[]): Promise<MediaItem[]> {
+    if (fileIds.length === 0) return [];
+    const { rows } = await db.query(
+      `select ${mediaItemTable.select} from files.media_items where file_id = any($1::uuid[]) and removed_at is null order by added_at desc, id`, [[...fileIds]]);
+    return rows as MediaItem[];
+  },
+
   /** A page of a set's items, newest first, each with its upload's name; after an item, of a kind. */
   async page(db: Queryable, setId: string, input: { kind?: MediaItem['kind'] | undefined; after?: string | undefined; limit: number })
     : Promise<{ item: MediaItem; name: string }[]> {

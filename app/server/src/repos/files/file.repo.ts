@@ -25,7 +25,7 @@ export const fileRepo = {
    * the organisation). Never a count of the rest (spec 41.1).
    */
   async listVisible(db: Queryable, input: { membershipId: string; scopePaths: readonly string[]; which: 'all' | 'mine' | 'shared';
-    folderId?: string | undefined; fileId?: string | undefined; limit: number }): Promise<(File & { access: 'owner' | 'view' | 'download' })[]> {
+    folderId?: string | undefined; fileId?: string | undefined; fileIds?: readonly string[] | undefined; limit: number }): Promise<(File & { access: 'owner' | 'view' | 'download' })[]> {
     const { rows } = await db.query(
       `with shared as (
          select s.file_id, max(case s.access when 'download' then 2 else 1 end) as level
@@ -41,13 +41,20 @@ export const fileRepo = {
        where f.status = 'available'
          and (case $3 when 'mine' then f.created_by = $1 when 'shared' then f.created_by <> $1 and sh.file_id is not null
                       else f.created_by = $1 or sh.file_id is not null end)
-         and ($4::uuid is null or f.folder_id = $4) and ($5::uuid is null or f.id = $5)
+         and ($4::uuid is null or f.folder_id = $4) and ($5::uuid is null or f.id = $5) and ($7::uuid[] is null or f.id = any($7::uuid[]))
        order by f.created_at desc, f.id limit $6`,
-      [input.membershipId, [...input.scopePaths], input.which, input.folderId ?? null, input.fileId ?? null, input.limit]);
+      [input.membershipId, [...input.scopePaths], input.which, input.folderId ?? null, input.fileId ?? null, input.limit,
+        input.fileIds === undefined ? null : [...input.fileIds]]);
     return rows as (File & { access: 'owner' | 'view' | 'download' })[];
   },
 
-  /** Locks the file for a change that must not cross a deletion. */
+  /** The live entries of uploads kept as these Silo files, unlocked (D313: a text search's matches). */
+  async listAvailableForSiloFiles(db: Queryable, siloFileIds: readonly string[]): Promise<File[]> {
+    if (siloFileIds.length === 0) return [];
+    const { rows } = await db.query(`select ${fileTable.select} from files.files where silo_file_id = any($1::uuid[]) and status = 'available'`, [siloFileIds]);
+    return rows as File[];
+  },
+
   /** The entries of uploads kept as these Silo files. */
   async listForSiloFiles(db: Queryable, siloFileIds: readonly string[]): Promise<File[]> {
     if (siloFileIds.length === 0) return [];

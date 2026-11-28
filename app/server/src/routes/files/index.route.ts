@@ -16,6 +16,8 @@ import * as m from '../../contracts/files/media.contract.ts';
 import { mediaController } from '../../controllers/files/media.controller.ts';
 import * as ms from '../../contracts/files/mediaSync.contract.ts';
 import { mediaSyncController } from '../../controllers/files/mediaSync.controller.ts';
+import * as ft from '../../contracts/files/fileText.contract.ts';
+import { fileTextController } from '../../controllers/files/fileText.controller.ts';
 import { mediaSyncWorker } from '../../workers/files/mediaSync.worker.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
@@ -42,6 +44,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
       const logo = logoController(files);
       const media = mediaController(files);
       const syncs = mediaSyncController(files);
+      const texts = fileTextController(files);
       return {
         routes: [
           // After a restore, before traffic (8.2, 12.5; D251).
@@ -66,6 +69,8 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           // Folders kept in step with media sets (D312).
           route(ms.setMediaSync, syncs.setMediaSync), route(ms.listMediaSyncs, syncs.listMediaSyncs), route(ms.removeMediaSync, syncs.removeMediaSync),
           route(ms.runMediaSyncNow, syncs.runMediaSyncNow),
+          // D313: files by their text.
+          route(ft.searchFileText, texts.searchFileText), route(ft.getFileText, texts.getFileText), route(ft.getMediaItemText, texts.getMediaItemText),
           route(m.listVirtualMediaItems, syncs.listVirtualMediaItems), route(m.openVirtualMediaItem, syncs.openVirtualMediaItem),
         ],
         workers: [retentionWorker(files), ...(options.mediaSyncs === false ? [] : [mediaSyncWorker(files)])],

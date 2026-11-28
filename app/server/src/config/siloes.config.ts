@@ -3,6 +3,8 @@
 // in one upload; and the provider prices Capture (Postgres) and Import files (object
 // storage) are metered at. The prices have no defaults: a price nobody set is never billed
 // as zero, so each service refuses to start without its own.
+// Document text (D313): the OCR's languages (Tesseract's names joined by +, such as eng+deu)
+// and the folder of their models (unset: English only, bundled); how often texts are read.
 
 import { z } from 'zod';
 import { parseSection, read, zPositiveInt, type Env } from './env.config.ts';
@@ -17,6 +19,9 @@ const schema = z.object({
   importMaxFileBytes: zPositiveInt(32 * 1024 * 1024).default(25 * 1024 * 1024),
   postgresPricePerGibMonth: price.optional(),
   storagePricePerGibMonth: price.optional(),
+  ocrLanguages: z.string().regex(/^[a-z_]{3,16}(\+[a-z_]{3,16}){0,7}$/, 'must be Tesseract language names joined by +, such as eng+deu').default('eng'),
+  ocrLangPath: z.string().min(1).max(1024).optional(),
+  textSeconds: zPositiveInt(3_600).default(10),
 });
 
 export interface SiloesConfig {
@@ -30,6 +35,12 @@ export interface SiloesConfig {
   postgresPricePerGibMonth: string | undefined;
   /** Pounds per GiB-month of Import files in object storage (required by siloes-import). */
   storagePricePerGibMonth: string | undefined;
+  /** The OCR's languages, Tesseract's names joined by +. */
+  ocrLanguages: string;
+  /** The folder of the OCR's language models (name.traineddata.gz); undefined: the bundled English model. */
+  ocrLangPath: string | undefined;
+  /** How often siloes-import reads files' text. */
+  textSeconds: number;
 }
 
 export function loadSiloesConfig(env: Env, problems: string[]): SiloesConfig | undefined {
@@ -41,13 +52,18 @@ export function loadSiloesConfig(env: Env, problems: string[]): SiloesConfig | u
     importMaxFileBytes: read(env, 'SILOES_IMPORT_MAX_FILE_BYTES'),
     postgresPricePerGibMonth: read(env, 'SILOES_POSTGRES_PRICE_PER_GIB_MONTH'),
     storagePricePerGibMonth: read(env, 'SILOES_STORAGE_PRICE_PER_GIB_MONTH'),
+    ocrLanguages: read(env, 'SILOES_OCR_LANGUAGES'),
+    ocrLangPath: read(env, 'SILOES_OCR_LANG_PATH'),
+    textSeconds: read(env, 'SILOES_TEXT_SECONDS'),
   }, {
     captureDrainSeconds: 'SILOES_CAPTURE_DRAIN_SECONDS', purgePollSeconds: 'SILOES_PURGE_POLL_SECONDS',
     retentionSweepSeconds: 'SILOES_RETENTION_SWEEP_SECONDS', importProcessSeconds: 'SILOES_IMPORT_PROCESS_SECONDS',
     importMaxFileBytes: 'SILOES_IMPORT_MAX_FILE_BYTES', postgresPricePerGibMonth: 'SILOES_POSTGRES_PRICE_PER_GIB_MONTH',
-    storagePricePerGibMonth: 'SILOES_STORAGE_PRICE_PER_GIB_MONTH',
+    storagePricePerGibMonth: 'SILOES_STORAGE_PRICE_PER_GIB_MONTH', ocrLanguages: 'SILOES_OCR_LANGUAGES', ocrLangPath: 'SILOES_OCR_LANG_PATH',
+    textSeconds: 'SILOES_TEXT_SECONDS',
   }, problems);
   return parsed === undefined ? undefined : {
     ...parsed, postgresPricePerGibMonth: parsed.postgresPricePerGibMonth ?? undefined, storagePricePerGibMonth: parsed.storagePricePerGibMonth ?? undefined,
+    ocrLangPath: parsed.ocrLangPath ?? undefined,
   };
 }

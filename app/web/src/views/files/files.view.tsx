@@ -15,6 +15,7 @@ import { FormActions, SelectField, TextField } from '../../components/field.comp
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
+import { SearchInput } from '../../components/search.component.tsx';
 import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable, type Column } from '../../components/table.component.tsx';
 import { type TabDef, TabPanel, Tabs, useTab } from '../../components/tabs.component.tsx';
@@ -28,6 +29,7 @@ import { formatBytes, humanise } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom, NameDialog } from '../studio/kit.view.tsx';
 import { FileDetail, useDownload, type FileRow } from './fileDetail.view.tsx';
+import { FileTextResults } from './fileText.view.tsx';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import styles from './files.view.module.css';
 
@@ -75,6 +77,8 @@ export function AllFiles() {
   const [dialog, setDialog] = useState<'upload' | 'export' | undefined>(params.get('upload') !== null ? 'upload' : undefined);
   usePageContext({ scope: { kind: 'page', page: 'files' }, scopeLabel: 'Files' });
   const folder = folders.data?.folders.find((f) => f.id === folderId);
+  // D313: what the files say, searched.
+  const q = params.get('q')?.trim() ?? '';
   return (
     <Page title={folder === undefined ? 'Files' : folder.name} description="Exports Silo made for you and files uploaded into an Import Silo. Each opens under your own access."
       crumbs={folder === undefined ? [{ label: 'Files' }] : [{ label: 'Files', href: '/files/all/' }, { label: 'Folders', href: '/files/folders/' }]}
@@ -86,16 +90,18 @@ export function AllFiles() {
       }>
       <div className={styles.stack}>
         <div className={styles.rowEnd}>
-          <SelectField label="Folder" value={folderId ?? ''} onChange={(e) => set({ folder: e.target.value || undefined })}
-            options={[{ value: '', label: 'Every folder' }, ...(folders.data?.folders ?? []).map((f) => ({ value: f.id, label: f.name }))]} />
+          <SearchInput label="Search inside files" placeholder="Search what files say" value={q} delayMs={400} onChange={(v) => set({ q: v.trim() || undefined })} />
+          {q === '' ? <SelectField label="Folder" value={folderId ?? ''} onChange={(e) => set({ folder: e.target.value || undefined })}
+            options={[{ value: '', label: 'Every folder' }, ...(folders.data?.folders ?? []).map((f) => ({ value: f.id, label: f.name }))]} /> : null}
         </div>
-        <Tabs label="Which files" tabs={WHICH} current={which} onChange={setWhich} />
-        <TabPanel id={which}>
+        {q !== '' ? <FileTextResults q={q} /> : null}
+        {q !== '' ? null : <Tabs label="Which files" tabs={WHICH} current={which} onChange={setWhich} />}
+        {q !== '' ? null : <TabPanel id={which}>
           <QueryView query={list} what="Files" isEmpty={(d) => d.files.length === 0}
             empty={<EmptyState icon="files" title="No files here" action={<Button icon="upload" onClick={() => setDialog('upload')}>Upload</Button>}>Exports you make, and files you upload, are kept here.</EmptyState>}>
             {(d) => <DataTable label="Files" rows={d.files} rowKey={(f) => f.id} rowHref={(f) => hrefWith('/files/all/', { which: which === 'all' ? undefined : which, folder: folderId, file: f.id })} columns={columns} />}
           </QueryView>
-        </TabPanel>
+        </TabPanel>}
       </div>
       <OpenFile />
       {dialog === 'upload' ? <UploadDialog folderId={folderId} onClose={() => setDialog(undefined)} /> : null}

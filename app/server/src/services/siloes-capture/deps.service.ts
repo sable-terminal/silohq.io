@@ -9,6 +9,7 @@ import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import type { SiloView } from '../../contracts/siloes/siloes.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
+import { objectKey, type ObjectKey } from '../../infra/objectStorage.infra.ts';
 import { inTransaction, type Databases, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RedisStore } from '../../infra/redis.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
@@ -61,6 +62,14 @@ export async function loadSilo(db: Queryable, siloId: string, kind?: Silo['kind'
   if (silo === undefined || (kind !== undefined && silo.kind !== kind)) throw new AppError('not_found', 'no such Silo', { code: 'siloes.not_found' });
   return silo;
 }
+
+/**
+ * Where a Silo file's text is kept (D313): beside the file, under its Silo's prefix, so it has the
+ * file's protection, retention and markings. Fixed by the file, so a purge removes it whether or
+ * not its text was ever written.
+ */
+export const fileTextKey = (organisationId: string, siloId: string, siloFileId: string): ObjectKey =>
+  objectKey.organisation(organisationId, 'silo', siloId, 'text', siloFileId);
 
 export function open(silo: Silo): Silo {
   if (silo.status === 'purging' || silo.status === 'disabled' || silo.disabledAt !== null) {

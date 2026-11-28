@@ -24,6 +24,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { formatBytes, humanise } from '../../utils/format.util.ts';
 import { NameDialog } from '../studio/kit.view.tsx';
 import { ONE_REQUEST, saveBytes } from './transfer.view.ts';
+import { FileTextDialog } from './fileText.view.tsx';
 import styles from './files.view.module.css';
 
 export type FileRow = Output<'listFiles'>['files'][number];
@@ -75,7 +76,7 @@ export function FileDetail({ fileId, onClose }: { fileId: string; onClose: () =>
   const share = useMutation('shareFile', { invalidates: ['listFileShares'] });
   const revoke = useMutation('revokeFileShare', { invalidates: ['listFileShares'] });
   const { download, pending, error } = useDownload();
-  const [dialog, setDialog] = useState<'rename' | 'move' | 'share' | 'delete' | undefined>();
+  const [dialog, setDialog] = useState<'rename' | 'move' | 'share' | 'delete' | 'text' | undefined>();
   const [folderId, setFolderId] = useState('');
   return (
     <Dialog open onClose={onClose} drawer title={read.data?.name ?? 'File'} description={read.data === undefined ? undefined : <Badge>{read.data.kind === 'export' ? 'An export' : 'An upload'}</Badge>}>
@@ -99,6 +100,8 @@ export function FileDetail({ fileId, onClose }: { fileId: string; onClose: () =>
             <div className={styles.row}>
               <Button variant="primary" icon="download" pending={pending === f.id} blocked={!f.canOpen ? 'You do not hold every marking on it' : f.access === 'view' ? 'Shared with you to view only' : undefined}
                 onClick={() => void download(f)}>Download</Button>
+              {f.kind === 'upload' ? <Button icon="document" blocked={!f.canOpen ? 'You do not hold every marking on it' : f.access === 'view' ? 'Shared with you to view only' : undefined}
+                onClick={() => setDialog('text')}>Read its text</Button> : null}
               {owner ? <Button icon="share" blocked={share.blocked} onClick={() => setDialog('share')}>Share</Button> : null}
               {owner ? <Button icon="edit" blocked={update.blocked} onClick={() => setDialog('rename')}>Rename</Button> : null}
               {owner ? <Button icon="folder" blocked={update.blocked} onClick={() => {
@@ -108,6 +111,7 @@ export function FileDetail({ fileId, onClose }: { fileId: string; onClose: () =>
               {owner ? <Button variant="ghost" icon="trash" blocked={remove.blocked} onClick={() => setDialog('delete')}>Delete</Button> : null}
             </div>
             {error !== undefined ? <ErrorMessage error={error} /> : null}
+            {dialog === 'text' ? <FileTextDialog source={{ fileId }} name={f.name} onClose={() => setDialog(undefined)} /> : null}
             <NameDialog key={`rename:${f.name}`} open={dialog === 'rename'} title="Rename the file" initial={f.name} action="Rename" pending={update.pending} error={update.error}
               onClose={() => setDialog(undefined)}
               onSave={(name) => void update.run({ params: { fileId }, body: { name } }).then((r) => {

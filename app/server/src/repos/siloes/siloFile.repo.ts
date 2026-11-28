@@ -31,6 +31,12 @@ export const siloFileRepo = {
     return updateRow(db, siloFileTable, { id }, changes);
   },
 
+  async listByIds(db: Queryable, ids: readonly string[]): Promise<SiloFile[]> {
+    if (ids.length === 0) return [];
+    const { rows } = await db.query(`select ${siloFileTable.select} from siloes.silo_files where id = any($1::uuid[])`, [ids]);
+    return rows as SiloFile[];
+  },
+
   async listForSilo(db: Queryable, siloId: string): Promise<SiloFile[]> {
     const { rows } = await db.query(`select ${siloFileTable.select} from siloes.silo_files where silo_id = $1 order by received_at desc, id`, [siloId]);
     return rows as SiloFile[];

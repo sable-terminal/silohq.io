@@ -4,6 +4,9 @@
 import * as c from '../../contracts/siloes/import.contract.ts';
 import { importController } from '../../controllers/siloes-import/import.controller.ts';
 import { seriesController } from '../../controllers/siloes-import/series.controller.ts';
+import { fileTextController } from '../../controllers/siloes-import/fileText.controller.ts';
+import * as ft from '../../contracts/siloes/fileText.contract.ts';
+import { createOcr, type OcrEngine } from '../../infra/ocr.infra.ts';
 import * as se from '../../contracts/siloes/series.contract.ts';
 import { cellLocation } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -12,7 +15,7 @@ import { defineService } from '../../infra/service.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { importWorkers } from '../../workers/siloes-import/import.worker.ts';
 
-export function createSiloesImportService(options: { store?: ObjectStore; schedule?: boolean; now?: () => number } = {}) {
+export function createSiloesImportService(options: { store?: ObjectStore; schedule?: boolean; now?: () => number; ocr?: OcrEngine } = {}) {
   return defineService({
     name: 'siloes-import',
     needs: { postgres: ['control'], redis: ['data'] },
@@ -30,9 +33,12 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
         databases: deps.databases, services: deps.services, logger: deps.logger, store,
         location: deps.config.bigQuery?.location ?? cellLocation(deps.config.cell.id, deps.config.cell.residency),
         maxFileBytes: config.importMaxFileBytes, loadRows: deps.config.bigqueryJobs.importMaxRows, now: options.now ?? Date.now,
+        // D313: the cell's own OCR, its models from local files (nothing fetched).
+        ocr: options.ocr ?? createOcr({ languages: config.ocrLanguages, ...(config.ocrLangPath === undefined ? {} : { langPath: config.ocrLangPath }) }),
       };
       const h = importController(shared);
       const series = seriesController(shared);
+      const texts = fileTextController(shared);
       return {
         routes: [
           route(c.createImportSilo, h.createImportSilo), route(c.acknowledgeCarveout, h.acknowledgeCarveout), route(c.publishDefinition, h.publishDefinition),
@@ -44,10 +50,14 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
           // D311: series Siloes.
           route(se.createSeriesSilo, series.createSeriesSilo), route(se.appendSeriesPoints, series.appendSeriesPoints),
           route(se.readSeriesSiloTotals, series.readSeriesSiloTotals),
+          // D313: files' text.
+          route(ft.matchFileTexts, texts.matchFileTexts), route(ft.readFileTextPassages, texts.readFileTextPassages), route(ft.readFileText, texts.readFileText),
         ],
+        // The OCR's worker thread stops with the service (an engine passed in is its owner's).
+        close: async () => { if (options.ocr === undefined) await shared.ocr.close(); },
         workers: options.schedule === false ? [] : importWorkers(shared, {
           processSeconds: config.importProcessSeconds, meteringSeconds: deps.config.bigqueryJobs.meteringIntervalSeconds,
-          pricePerGibMonth: config.storagePricePerGibMonth,
+          pricePerGibMonth: config.storagePricePerGibMonth, textSeconds: config.textSeconds,
         }),
       };
     },

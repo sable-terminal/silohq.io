@@ -29,7 +29,7 @@ import { inTransaction, type Queryable, type RequestContext } from '../../infra/
 import type { PurgeReceipt, PurgeRequest, Silo } from '../../models/siloes/index.model.ts';
 import { approvalChainRepo, approvalPolicyRepo, approvalStepRepo } from '../../repos/action/index.repo.ts';
 import {
-  indexDefinitionRepo, purgeReceiptRepo, purgeRequestRepo, seriesHoldingRepo, siloExtractionRepo, siloFileRepo, siloObjectTypeRepo, siloRepo,
+  fileTextRepo, indexDefinitionRepo, purgeReceiptRepo, purgeRequestRepo, seriesHoldingRepo, siloExtractionRepo, siloFileRepo, siloObjectTypeRepo, siloRepo,
   siloSourceRepo, transitionRepo, warehouseProjectRepo,
 } from '../../repos/siloes/index.repo.ts';
 import { folderOf, seriesPrefix } from '../../utils/seriesStore.util.ts';
@@ -41,7 +41,7 @@ import { storedConditions } from '../approvals/snapshot.service.ts';
 import { demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { purgeSpatialForFiles } from '../canvas-layout/spatial.service.ts';
 import { drainSilo } from './capture.service.ts';
-import { loadSilo, person, requireSiloes, type Context, type SiloesDeps } from './deps.service.ts';
+import { fileTextKey, loadSilo, person, requireSiloes, type Context, type SiloesDeps } from './deps.service.ts';
 
 /** A wipe step a store refused for a moment (unreachable, timed out, at capacity) is tried this many times, waiting a little longer each time. */
 const WIPE_ATTEMPTS = 4;
@@ -50,6 +50,20 @@ const WIPE_RETRY_MS = 500;
 export interface PurgeDeps extends SiloesDeps {
   /** gcs-siloes: Import files. */
   store: ObjectStore | undefined;
+}
+
+/**
+ * D313: files' texts go with them: the row and its blind index first (a worker writing the text
+ * then finds it gone and removes what it wrote), then the text kept beside each file, at its fixed
+ * key, whether or not it was ever written (so a purge run again still removes it).
+ */
+export async function purgeFileTexts(deps: Pick<PurgeDeps, 'databases' | 'store'>, request: RequestContext, organisationId: string,
+  files: readonly { id: string; siloId: string }[]): Promise<number> {
+  if (files.length === 0) return 0;
+  if (deps.store === undefined) throw new AppError('configuration', 'purging files needs object storage', { code: 'config.siloes_storage' });
+  const removed = await inTransaction(deps.databases.pool('control'), request, (db) => fileTextRepo.removeForFiles(db, files.map((f) => f.id)));
+  for (const f of files) await deps.store.purge('siloes', fileTextKey(organisationId, f.siloId, f.id));
+  return removed;
 }
 
 const HISTORY_DETECTORS = ['timing_deviation', 'drift', 'recurrence'] as const;
@@ -456,6 +470,8 @@ async function wipe(deps: PurgeDeps, ctx: Context, silo: Silo, t: Target, add: (
         await deps.store.purge('siloes', f.objectStoreKey as ObjectKey);
         add('gcs', { files: 1, bytes: Number(f.sizeBytes) });
       }
+      const texts = await purgeFileTexts(deps, ctx.request, organisationId, files);
+      if (texts > 0) add('gcs', { texts });
       const spatial = await inTransaction(pool, ctx.request, async (db) => {
         add('postgres', { extractions: await siloExtractionRepo.purge(db, organisationId, silo.id, t.scope === 'file' ? t.fileId! : null, null) });
         // Plans and models registered from these files go with them; their rows stay as the record (66.4; D208).

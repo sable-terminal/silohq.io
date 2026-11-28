@@ -11,6 +11,7 @@ import * as sy from '../files/mediaSync.contract.ts';
 import { mapTilesSource as tiles, readMapTile as tile } from '../files/mapTiles.contract.ts';
 import { renderExport } from '../render/render.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
+import * as ft from '../files/fileText.contract.ts';
 
 export const exportToFiles = definePublicRoute({
   name: 'exportToFiles', method: 'POST', path: '/exports', session: 'complete', permission: { permission: 'file.export' },
@@ -268,6 +269,23 @@ export const openVirtualMediaItem = definePublicRoute({
   forwards: md.openVirtualMediaItem, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+// D313: files by their text.
+export const searchFileText = definePublicRoute({
+  name: 'searchFileText', method: 'GET', path: '/file-searches', session: 'complete', ownRecords: true,
+  query: ft.searchFileText.query, response: ft.searchFileText.response, forwards: ft.searchFileText,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+export const getFileText = definePublicRoute({
+  name: 'getFileText', method: 'GET', path: '/files/:fileId/text', session: 'complete', ownRecords: true,
+  params: ft.getFileText.params, query: ft.getFileText.query, response: ft.getFileText.response, forwards: ft.getFileText,
+  call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
+});
+export const getMediaItemText = definePublicRoute({
+  name: 'getMediaItemText', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/text', session: 'complete', ownRecords: true,
+  params: ft.getMediaItemText.params, query: ft.getMediaItemText.query, response: ft.getMediaItemText.response, forwards: ft.getMediaItemText,
+  call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
+});
+
 export const FILE_ROUTES = [
   setOrganisationLogo, readOrganisationLogo,
   mapTilesSource, readMapTile,
@@ -277,4 +295,5 @@ export const FILE_ROUTES = [
   openMediaItem, removeMediaItem, shareMediaSet, revokeMediaSetShare, listMediaSetShares,
   setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, listVirtualMediaItems, openVirtualMediaItem,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
+  searchFileText, getFileText, getMediaItemText,
 ];

@@ -3,6 +3,8 @@
 
 export * from './actionLedger.schema.ts';
 export * from './extractionConfirmation.schema.ts';
+export * from './fileText.schema.ts';
+export * from './fileTextTerm.schema.ts';
 export * from './indexDefinition.schema.ts';
 export * from './indexRefresh.schema.ts';
 export * from './purgeReceipt.schema.ts';

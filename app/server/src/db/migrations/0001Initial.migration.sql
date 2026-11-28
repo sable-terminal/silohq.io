@@ -17975,6 +17975,7 @@ create table files.media_sync_entries (
 comment on table files.media_sync_entries is 'A file a media set sync has taken (D312): its size, time and hash as last read, and its item.';
 comment on column files.media_sync_entries.name is 'Its key in its source: its name in a folder, or its identifier in a listing.';
 comment on column files.media_sync_entries.modified_at is 'As the server reports it: text, compared as it was given, never parsed into an instant.';
+create index media_sync_entries_media_item on files.media_sync_entries (organisation_id, media_item_id) where media_item_id is not null;
 select platform.enable_tenant_rls('files.media_sync_entries');
 
 grant select, insert, update, delete on files.media_sync_entries to silo_app;
@@ -18146,10 +18147,114 @@ create table siloes.series_holdings (
 comment on table siloes.series_holdings is
   'One series a series Silo holds: its key (the SHA-256 of the Silo and its name, never the name), how many points and bytes its '
   'raw files hold, and its first and last point. A row is locked while its files are written, so appends to a series take turns.';
+create index series_holdings_silo on siloes.series_holdings (organisation_id, silo_id, silo_kind);
 select platform.add_updated_at_trigger('siloes.series_holdings');
 select platform.enable_tenant_rls('siloes.series_holdings');
 
 grant select, insert, update, delete on siloes.series_holdings to silo_app;
+
+-- -----------------------------------------------------------------------------
+-- siloes.file_texts, siloes.file_text_terms (D313)
+-- -----------------------------------------------------------------------------
+-- A Silo file's text: read from the document (Word, PowerPoint, Excel, email, HTML, RTF, PDF) or by OCR (a scan, an image)
+-- after it is stored, kept in object storage beside the file (its Silo's prefix, so its protection, retention, markings and
+-- purge), never in the database. Searched by a blind index: each distinct term as a keyed hash under the organisation's HMAC
+-- key (credential service, purpose document_term), never the term.
+create table siloes.file_texts (
+  organisation_id  uuid not null references iam.organisations (id),
+  silo_id          uuid not null,
+  silo_file_id     uuid not null,
+  status           text not null default 'pending' check (status in ('pending', 'done', 'failed', 'reindex')),
+  attempts         integer not null default 0 check (attempts between 0 and 10),
+  lease_expires_at timestamptz,
+  text_key         text check (length(text_key) between 1 and 1024),
+  format           text check (format in ('pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image')),
+  method           text check (method in ('native', 'ocr', 'mixed')),
+  pages            integer check (pages >= 0),
+  chars            integer check (chars >= 0),
+  truncated        boolean,
+  ocr_confidence   smallint check (ocr_confidence between 0 and 100),
+  terms            integer check (terms >= 0),
+  terms_truncated  boolean,
+  key_version_id   uuid,
+  failure          text check (failure ~ '^[a-z_.]{1,80}$'),
+  extracted_at     timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  primary key (organisation_id, silo_file_id),
+  constraint file_texts_file_fkey
+    foreign key (organisation_id, silo_id, silo_file_id) references siloes.silo_files (organisation_id, silo_id, id),
+  check (status not in ('done', 'reindex') or (text_key is not null and format is not null and method is not null and pages is not null
+                                               and chars is not null and truncated is not null and terms is not null
+                                               and terms_truncated is not null and extracted_at is not null
+                                               and (key_version_id is not null or terms = 0))),
+  check ((status = 'failed') = (failure is not null))
+);
+comment on table siloes.file_texts is
+  'A Silo file''s text (D313): where it is kept (text_key, beside the file), how it was read and its size; never the text. '
+  'pending until the import worker reads it; reindex when the organisation''s HMAC key has rotated since its terms were hashed.';
+comment on column siloes.file_texts.failure is 'Why it could not be read (a code such as format, encrypted, unreadable), never a value.';
+comment on column siloes.file_texts.key_version_id is 'The HMAC key version its terms were hashed under (iam.organisation_keys); null for a text with no terms.';
+create index file_texts_by_silo on siloes.file_texts (organisation_id, silo_id, silo_file_id);
+create index file_texts_due on siloes.file_texts (lease_expires_at nulls first) where status in ('pending', 'reindex');
+select platform.add_updated_at_trigger('siloes.file_texts');
+select platform.enable_tenant_rls('siloes.file_texts');
+create trigger file_texts_frozen before update on siloes.file_texts
+  for each row execute function platform.freeze_columns('organisation_id', 'silo_id', 'silo_file_id', 'created_at');
+
+grant select, insert, update, delete on siloes.file_texts to silo_app;
+grant select on siloes.file_texts to silo_report;
+
+create table siloes.file_text_terms (
+  organisation_id uuid not null references iam.organisations (id),
+  term            bytea not null check (length(term) = 16),
+  silo_file_id    uuid not null,
+  primary key (organisation_id, term, silo_file_id),
+  constraint file_text_terms_text_fkey
+    foreign key (organisation_id, silo_file_id) references siloes.file_texts (organisation_id, silo_file_id) on delete cascade
+);
+comment on table siloes.file_text_terms is
+  'The blind index of file texts (D313): one row per distinct term of a file, the term as the first 16 bytes of its HMAC-SHA-256 '
+  'under the organisation''s key. A search hashes its own terms the same way; nothing here reads back as a word.';
+create index file_text_terms_by_file on siloes.file_text_terms (organisation_id, silo_file_id);
+select platform.enable_tenant_rls('siloes.file_text_terms');
+
+grant select, insert, delete on siloes.file_text_terms to silo_app;
+
+-- File texts due across organisations for the import worker: identifiers only, each leased for fifteen minutes.
+create function siloes.claim_file_texts(batch_size integer, now timestamptz)
+returns table (organisation_id uuid, silo_file_id uuid)
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+#variable_conflict use_column
+begin
+  if claim_file_texts.batch_size is null or claim_file_texts.batch_size not between 1 and 100 then
+    raise exception 'batch_size must be between 1 and 100' using errcode = 'invalid_parameter_value';
+  end if;
+  if claim_file_texts.now is null then
+    raise exception 'now must be given' using errcode = 'invalid_parameter_value';
+  end if;
+  return query
+  with due as (
+    select t.organisation_id, t.silo_file_id
+    from siloes.file_texts t
+    where t.status in ('pending', 'reindex')
+      and (t.lease_expires_at is null or t.lease_expires_at <= claim_file_texts.now)
+    order by t.lease_expires_at nulls first, t.created_at
+    limit claim_file_texts.batch_size
+    for update of t skip locked
+  )
+  update siloes.file_texts t
+     set lease_expires_at = claim_file_texts.now + interval '15 minutes', attempts = least(t.attempts + 1, 10)
+    from due
+   where t.organisation_id = due.organisation_id and t.silo_file_id = due.silo_file_id
+  returning t.organisation_id, t.silo_file_id;
+end
+$$;
+revoke all on function siloes.claim_file_texts(integer, timestamptz) from public;
+grant execute on function siloes.claim_file_texts(integer, timestamptz) to silo_app;
 grant select on siloes.index_definitions to silo_report;
 
 -- ===========================================================================

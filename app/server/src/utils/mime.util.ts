@@ -100,8 +100,10 @@ export function htmlText(html: string): string {
     .replace(/<td[^>]*>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
-      if (entity.startsWith('#x') || entity.startsWith('#X')) return String.fromCodePoint(parseInt(entity.slice(2), 16));
-      if (entity.startsWith('#')) return String.fromCodePoint(parseInt(entity.slice(1), 10));
+      if (entity.startsWith('#')) {
+        const code = entity[1] === 'x' || entity[1] === 'X' ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
+        return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '';
+      }
       return ENTITIES[entity.toLowerCase()] ?? whole;
     })
     .replace(/[ \t]+\n/g, '\n')

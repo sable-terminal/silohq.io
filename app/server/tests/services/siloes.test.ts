@@ -907,7 +907,7 @@ describe('Import (spec 68)', () => {
     assert.equal(done.status, 'completed', JSON.stringify(done));
     assert.equal(store.keys('siloes').some((k) => k.endsWith(note.id)), false, 'the source document is gone, not only its rows');
     assert.equal(bq.table(importTableOf('Notes'))!.appended.length, 0);
-    assert.deepEqual([done.receipt!.removed['gcs'], done.receipt!.removed['postgres']], [{ files: 1, bytes: note.sizeBytes }, { extractions: 1 }]);
+    assert.deepEqual([done.receipt!.removed['gcs'], done.receipt!.removed['postgres']], [{ files: 1, bytes: note.sizeBytes, texts: 1 }, { extractions: 1 }], 'the file, and its text kept beside it (D313)');
     assert.equal((await sql('select status from siloes.silo_files where id = $1', [note.id])).rows[0].status, 'purged');
     assert.equal((await events('silo_import_purged')).length, 1);
   });
