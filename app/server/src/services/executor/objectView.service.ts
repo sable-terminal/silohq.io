@@ -155,7 +155,7 @@ function propertiesOf(run: Run, node: NodeProgram, object: MergedObject, shown: 
     const readings = p.computed !== undefined ? [] : object.records.flatMap((r) => {
       const mapping = p.property.mappings.find((m) => m.connectionId === r.source.connectionId && m.sourceObject === r.source.sourceObject);
       if (mapping === undefined) return [];
-      const raw = typed(r.row[mapping.fieldPath], p.property.dataType, mapping);
+      const raw = typed(r.row[mapping.fieldPath], p.property.dataType, mapping, p.property.typeParams);
       const reference = identifierText(r.row[r.source.identifierFieldPath]);
       const flag = extractions.find((e) => e.connectionId === r.source.connectionId && e.sourceObject === r.source.sourceObject
         && e.rowRef === reference && e.field === mapping.fieldPath);

@@ -10,6 +10,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { parseDelimited } from '../../utils/delimited.util.ts';
 import { decoded, fixedWidthSpans, type Encoding } from './fixedWidth.service.ts';
 import { geographicType, type GeoContentType } from './geographic.service.ts';
+import { columnarType, type ColumnarContentType } from './columnar.service.ts';
 export { parseDelimited };
 
 export type Sniffed =
@@ -20,11 +21,16 @@ export type Sniffed =
   | { kind: 'workbook'; contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
   | { kind: 'other'; contentType: 'application/octet-stream' }
   /** GeoJSON, KML, KMZ, GPX, a zipped Shapefile or a GeoPackage, read as a table (geographic.service.ts, D310). */
-  | { kind: 'geographic'; contentType: GeoContentType };
+  | { kind: 'geographic'; contentType: GeoContentType }
+  /** Avro, Parquet, or an Iceberg table zipped, read as a table (columnar.service.ts, D317). */
+  | { kind: 'columnar'; contentType: ColumnarContentType };
 
 const starts = (bytes: Buffer, magic: number[]) => magic.every((b, i) => bytes[i] === b);
 
 export function sniff(bytes: Buffer, filename: string): Sniffed {
+  // Columnar first: an Iceberg table is a zip too, and its metadata says what it is.
+  const columnar = columnarType(bytes);
+  if (columnar !== undefined) return { kind: 'columnar', contentType: columnar };
   const geographic = geographicType(bytes, filename);
   if (geographic !== undefined) return { kind: 'geographic', contentType: geographic };
   if (starts(bytes, [0x25, 0x50, 0x44, 0x46])) return { kind: 'document', contentType: 'application/pdf' };

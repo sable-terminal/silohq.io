@@ -95,7 +95,7 @@ export function declaredKey(node: NodeProgram, source: ContributingObjectView, r
     const property = node.access.properties.get(mk.propertyIdentityId);
     const mapping = mappingOf(node, mk.propertyIdentityId, source);
     if (property === undefined || mapping === undefined) return undefined;
-    const value = normalised(mk.normalisation, typed(row[mapping.fieldPath], property.property.dataType, mapping));
+    const value = normalised(mk.normalisation, typed(row[mapping.fieldPath], property.property.dataType, mapping, property.property.typeParams));
     if (value === null) return undefined;
     parts.push(value);
   }
@@ -110,7 +110,7 @@ function valueFrom(node: NodeProgram, identityId: string, records: readonly Sour
     if (connectionId !== undefined && record.source.connectionId !== connectionId) continue;
     const mapping = mappingOf(node, identityId, record.source);
     if (mapping === undefined) continue;
-    const value = typed(record.row[mapping.fieldPath], property.property.dataType, mapping);
+    const value = typed(record.row[mapping.fieldPath], property.property.dataType, mapping, property.property.typeParams);
     if (value !== null) return value;
   }
   return null;
@@ -124,7 +124,7 @@ function decideWithin(node: NodeProgram, identityId: string, records: readonly S
   for (const record of records) {
     const mapping = mappingOf(node, identityId, record.source);
     if (mapping === undefined) continue;
-    const value = typed(record.row[mapping.fieldPath], property.property.dataType, mapping);
+    const value = typed(record.row[mapping.fieldPath], property.property.dataType, mapping, property.property.typeParams);
     if (value !== null && !held.some((h) => sameValue(h, value))) held.push(value);
   }
   return held.length === 0 ? { value: null, state: 'empty' } : held.length > 1 ? { value: null, state: 'disputed' } : { value: held[0]!, state: 'only' };

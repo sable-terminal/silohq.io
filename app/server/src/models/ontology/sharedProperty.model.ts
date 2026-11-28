@@ -25,7 +25,8 @@ export interface SharedProperty {
     | 'geoshape'
     | 'struct'
     | 'array'
-    | 'timeseries';
+    | 'timeseries'
+    | 'map';
   typeParams: JsonValue;
   status: 'proposed' | 'active' | 'deprecated' | 'retired';
   originBranchId: string | null;
@@ -58,7 +59,8 @@ export interface NewSharedProperty {
     | 'geoshape'
     | 'struct'
     | 'array'
-    | 'timeseries';
+    | 'timeseries'
+    | 'map';
   typeParams?: JsonValue;
   status: 'proposed' | 'active' | 'deprecated' | 'retired';
   originBranchId?: string | null;

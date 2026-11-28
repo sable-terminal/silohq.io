@@ -17,7 +17,7 @@ const columns = {
   apiName: column.text(),
   displayName: column.text(),
   description: column.text().nullable(),
-  dataType: z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'struct', 'array', 'timeseries']),
+  dataType: z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'struct', 'array', 'timeseries', 'map']),
   typeParams: column.json({ type: 'object' }),
   status: z.enum(['proposed', 'active', 'deprecated', 'retired']),
   originBranchId: column.uuid().nullable(),

@@ -47,6 +47,7 @@ import { geographicTable } from './geographic.service.ts';
 import { GeoFileError } from '../../utils/geoFiles.util.ts';
 import { queueFileText, readsText } from './fileText.service.ts';
 import { queueFileRaster, tilesRaster } from './fileRaster.service.ts';
+import { columnarTable, columnValue, draftColumnar, type ColumnarContentType } from './columnar.service.ts';
 
 /** A geographic file Silo cannot read, said as a validation refusal with the reader's reason. */
 const geoRefusal = (error: unknown): never => {
@@ -281,7 +282,7 @@ export async function storeFile(deps: ImportDeps, ctx: Context, source: SiloSour
   // A text file read by a fixed-width definition is tabular whatever it looks like (a short file may not show its columns).
   const byPosition = sniffed.contentType === 'text/plain' && doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'position')) === true;
   const contentClass: SiloFile['contentClass'] = input.contentClass
-    ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' || sniffed.kind === 'fixed_width' || sniffed.kind === 'geographic' || byPosition ? 'tabular'
+    ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' || sniffed.kind === 'fixed_width' || sniffed.kind === 'geographic' || sniffed.kind === 'columnar' || byPosition ? 'tabular'
       : doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'prose')) === true ? 'prose' : 'structured');
   const fileId = input.fileId ?? uuidv7();
   const key = objectKey.organisation(source.organisationId, 'silo', source.siloId, 'files', fileId);
@@ -372,6 +373,8 @@ export async function draftDefinition(deps: ImportDeps, ctx: Context, siloId: st
   // Fixed-width records: drafted from the columns blank on every line, and a header line where one names them.
   const sniffed = sniff(bytes, file.filename);
   if (sniffed.kind === 'fixed_width') return draftFixedWidthFile(bytes, file.filename, sniffed.encoding);
+  // D317: Avro, Parquet or an Iceberg table carries its own types; the draft takes them.
+  if (sniffed.kind === 'columnar') return draftColumnarFile(bytes, file.filename, sniffed.contentType);
   const workbook = sniffed.kind === 'workbook' ? parseWorkbook(bytes) : undefined;
   // A geographic file reads as a table: each feature a row, its geometry as GeoJSON (D310).
   const geographic = sniffed.kind === 'geographic' ? await geographicTable(bytes, file.filename).catch(geoRefusal) : undefined;
@@ -394,6 +397,25 @@ export async function draftDefinition(deps: ImportDeps, ctx: Context, siloId: st
     return values.every((v) => v.length > 0) && new Set(values).size === values.length;
   })();
   return { document: parsed.data, probe: { rows: rows.length, fields, identifierUnique } };
+}
+
+/** A columnar file's draft: its columns and their types, probed against every row as processing will read them. */
+async function draftColumnarFile(bytes: Buffer, filename: string, contentType: ColumnarContentType) {
+  const table = await columnarTable(bytes, contentType);
+  const parsed = definitionDocument.safeParse({ objects: [draftColumnar(objectNameOf(filename), table)] });
+  if (!parsed.success) throw new AppError('validation', 'the file\'s structure does not make a definition: name its fields in the builder', { code: 'import.draft_invalid' });
+  const object = parsed.data.objects[0]!;
+  const fields = object.fields.map((f) => {
+    const column = (f.extraction as { column: string }).column;
+    const present = table.rows.filter((r) => r[column] !== null && r[column] !== undefined);
+    return { field: f.name, present: present.length, unreadable: present.filter((r) => columnValue(r[column], f.type) === undefined).length };
+  });
+  const id = object.fields.find((f) => f.name === object.identifier);
+  const identifierUnique = id === undefined ? null : (() => {
+    const values = table.rows.map((r) => r[(id.extraction as { column: string }).column]);
+    return values.every((v) => v !== null && v !== undefined && v !== '') && new Set(values.map(String)).size === values.length;
+  })();
+  return { document: parsed.data, probe: { rows: table.rows.length, fields, identifierUnique } };
 }
 
 /** How long a signed upload URL lives (design: short expiry). */

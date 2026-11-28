@@ -29,6 +29,7 @@ import { recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { extractionBinding, storeFile, type ImportDeps } from './import.service.ts';
 import { decoded, linesOf, positionedValue, recordsOf, textAt } from './fixedWidth.service.ts';
 import { cellValue, parseDelimited, sniff } from './tabular.service.ts';
+import { columnarTable, columnValue, isColumnar, type ColumnarContentType } from './columnar.service.ts';
 import { fromSerial, parseWorkbook } from './workbook.service.ts';
 import { GeoFileError } from '../../utils/geoFiles.util.ts';
 import { GEO_CONTENT_TYPES, geographicTable } from './geographic.service.ts';
@@ -38,8 +39,36 @@ type Row = { rowRef: string; values: Record<string, unknown>; extraction: Record
 
 const fail = (code: string, message: string, details: Record<string, string | number> = {}) => new AppError('validation', message, { code, details });
 
-/** A tabular file's rows, a geographic file read as a table first (D310). */
+/** A columnar file's rows (D317): each definition object whose columns the table has, each value as its field's type. */
+async function columnarRows(bytes: Buffer, contentType: ColumnarContentType, doc: DefinitionDocument): Promise<{ object: string; fields: Field[]; rows: Row[] }[]> {
+  const table = await columnarTable(bytes, contentType);
+  const names = new Set(table.columns.map((c) => c.name));
+  const out: { object: string; fields: Field[]; rows: Row[] }[] = [];
+  for (const o of doc.objects) {
+    const fields = o.fields.filter((f) => f.extraction.kind === 'column');
+    if (fields.length === 0 || fields.some((f) => !names.has((f.extraction as { column: string }).column))) continue;
+    out.push({
+      object: o.name, fields,
+      rows: table.rows.map((r, index) => {
+        const values: Record<string, unknown> = {};
+        for (const f of fields) {
+          const value = columnValue(r[(f.extraction as { column: string }).column], f.type);
+          // Named by row and field, never by value.
+          if (value === undefined) throw fail('import.cell_type', `row ${index + 1}: ${f.name} is not a ${f.type}`, { row: index + 1, field: f.name });
+          values[f.name] = value;
+        }
+        const identifier = o.identifier === undefined ? undefined : values[o.identifier];
+        return { rowRef: identifier === undefined || identifier === null ? `r${index + 1}` : String(identifier), values, extraction: {} };
+      }),
+    });
+  }
+  if (out.length === 0) throw fail('import.columns_missing', 'no definition object\'s columns are all in the file\'s columns');
+  return out;
+}
+
+/** A tabular file's rows, a geographic file read as a table first (D310), a columnar file as its own (D317). */
 async function tabularOf(bytes: Buffer, contentType: string, doc: DefinitionDocument, filename: string): Promise<ReturnType<typeof tabularRows>> {
+  if (isColumnar(contentType)) return columnarRows(bytes, contentType, doc);
   if (!(Object.values(GEO_CONTENT_TYPES) as string[]).includes(contentType)) return tabularRows(bytes, contentType, doc, filename);
   try {
     return tabularRows(bytes, contentType, doc, filename, await geographicTable(bytes, filename));

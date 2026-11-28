@@ -34,8 +34,11 @@ function wallToInstant(text: string, timeZone: string): number {
   return guess - offset(first);
 }
 
+/** A mapping with nothing declared: a map's values are typed through it. */
+const PLAIN: Mapping = { valueMap: null, sourceTimeZone: null } as unknown as Mapping;
+
 /** A source value as the property's type. Unreadable values are empty, never guessed. */
-export function typed(raw: unknown, type: DataType, mapping: Mapping): Json | null {
+export function typed(raw: unknown, type: DataType, mapping: Mapping, typeParams?: Record<string, unknown>): Json | null {
   if (raw === null || raw === undefined) return null;
   if (mapping.valueMap !== null) {
     const mapped = mapping.valueMap[String(raw)];
@@ -67,6 +70,19 @@ export function typed(raw: unknown, type: DataType, mapping: Mapping): Json | nu
     // D311: a time series' value is the name of its series.
     case 'timeseries':
       return typeof raw === 'object' ? null : String(raw);
+    // D317: text keys to values of one type; JSON text read as its object; a value not of the type left out, never guessed.
+    case 'map': {
+      let object: unknown = raw;
+      if (typeof raw === 'string') { try { object = JSON.parse(raw); } catch { return null; } }
+      if (object === null || typeof object !== 'object' || Array.isArray(object)) return null;
+      const values = typeof typeParams?.['values'] === 'string' ? typeParams['values'] as DataType : undefined;
+      const out: Record<string, Json> = {};
+      for (const [k, v] of Object.entries(object as Record<string, unknown>)) {
+        const value = values === undefined ? (v !== null && typeof v === 'object' ? null : (v as Json)) : typed(v, values, PLAIN);
+        if (value !== null) out[k] = value;
+      }
+      return out;
+    }
     default:
       return raw as Json;
   }

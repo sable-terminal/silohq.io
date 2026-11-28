@@ -19,7 +19,7 @@ import type {
   FunctionDefinition, InterfaceDefinition, LinkTypeDefinition, ObjectTypeDefinition, SharedPropertyDefinition,
 } from '../../contracts/ontology/element.contract.ts';
 import {
-  timeSeriesParams, type FunctionView, type InterfaceView, type LinkTypeView, type ObjectTypeView, type SharedPropertyView, type TimeSeriesParams, type VersionView,
+  mapParams, timeSeriesParams, type FunctionView, type InterfaceView, type LinkTypeView, type ObjectTypeView, type SharedPropertyView, type TimeSeriesParams, type VersionView,
 } from '../../contracts/ontology/manifest.contract.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -73,6 +73,13 @@ export interface Authoring {
  * D311: a time series names where its points are, and they must be there: a source object with
  * a field naming the series (text or a number), a timestamp and a numeric value.
  */
+/** D317: a map property's parameters: the type of its values. */
+function mapParamsOf(property: string, raw: Record<string, unknown>): ObjectTypeDefinition['properties'][number]['typeParams'] {
+  const parsed = mapParams.safeParse(raw);
+  if (!parsed.success) throw refuse('ontology.map_params', `${property} is a map: name the type of its values (string, integer, decimal, boolean, date or timestamp)`, { property });
+  return parsed.data as never;
+}
+
 async function seriesParams(sources: SourceSchemas, property: string, raw: Record<string, unknown>): Promise<ObjectTypeDefinition['properties'][number]['typeParams']> {
   const parsed = timeSeriesParams.safeParse(raw);
   if (!parsed.success) {
@@ -151,7 +158,15 @@ export async function resolveObjectType(def: Omit<ObjectTypeDefinition, 'expecte
         confirmedBy: kept?.confirmedBy ?? a.confirmer, confirmedAt: kept?.confirmedAt ?? a.now,
       });
     }
-    const typeParams = p.dataType === 'timeseries' ? await seriesParams(a.sources, p.apiName, p.typeParams) : p.typeParams;
+    const typeParams = p.dataType === 'timeseries' ? await seriesParams(a.sources, p.apiName, p.typeParams)
+      : p.dataType === 'map' ? mapParamsOf(p.apiName, p.typeParams) : p.typeParams;
+    // D317: a map is read from a field holding one (JSON), or text of one.
+    if (p.dataType === 'map') {
+      for (const m of p.mappings) {
+        const field = await a.sources.field(m.connectionId, m.sourceObject, m.fieldPath);
+        if (field.type !== 'json' && field.type !== 'string') throw refuse('ontology.map_field_type', `${p.apiName} is a map: it maps from a field holding one (JSON) or its text`, { property: p.apiName });
+      }
+    }
     properties.push({
       identityId: previous?.identityId ?? uuidv7(), apiName: p.apiName, displayName: p.displayName, description: p.description ?? null,
       dataType: p.dataType, typeParams, nullable: p.nullable, isMatchKey: def.matchKeys.some((k) => k.property === p.apiName),

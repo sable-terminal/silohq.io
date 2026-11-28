@@ -333,6 +333,13 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
                   </div>
                   {r.dataType === 'enum' ? <TextField label="Values" value={r.values} onChange={(e) => change(r.key, { values: e.target.value })} hint="Separated by commas, in order." /> : null}
                   {r.dataType === 'decimal' ? <TextField label="Decimal places" type="number" min={0} max={18} value={r.scale} onChange={(e) => change(r.key, { scale: e.target.value })} /> : null}
+                  {r.dataType === 'map' ? (
+                    // D317: its keys are text; its values one type.
+                    <SelectField label="Its values" value={typeof r.typeParams['values'] === 'string' ? r.typeParams['values'] : 'string'}
+                      onChange={(e) => change(r.key, { typeParams: { ...r.typeParams, values: e.target.value } })}
+                      options={(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp'] as const).map((d) => ({ value: d, label: DATA_TYPE[d] }))}
+                      hint="Each key is text; each value this type. A value of another type is left out." />
+                  ) : null}
                   {r.dataType === 'timeseries' ? (() => {
                     // D311: where its points are; the value mapped below is each object's series name (a tag).
                     const points = (r.typeParams['points'] ?? {}) as Record<string, string>;

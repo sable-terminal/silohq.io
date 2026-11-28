@@ -216,7 +216,7 @@ export function computeProperties(node: NodeProgram, objects: readonly MergedObj
         const out = program.evaluate({ object, links: {}, params: {}, now }, { steps: spec.costLimit, timeMs: COMPUTE_TIME_MS });
         // A computed value is typed by the property as a source value would be, with no value map or time zone to apply.
         const raw = out instanceof Date ? out.toISOString() : out;
-        const value = raw === null || raw === undefined ? null : typed(raw, p.property.dataType, COMPUTED_MAPPING);
+        const value = raw === null || raw === undefined ? null : typed(raw, p.property.dataType, COMPUTED_MAPPING, p.property.typeParams);
         o.values.set(p.property.identityId, value === null ? { value: null, state: 'empty' } : { value, state: 'only' });
       } catch {
         o.values.set(p.property.identityId, { value: null, state: 'unchecked' });
@@ -733,7 +733,7 @@ export class Run {
         try {
           const out = program.evaluate({ object, links, params: {}, now: this.now }, { steps: spec.costLimit, timeMs: COMPUTE_TIME_MS });
           const raw = out instanceof Date ? out.toISOString() : out;
-          const value = raw === null || raw === undefined ? null : typed(raw, p.property.dataType, COMPUTED_MAPPING);
+          const value = raw === null || raw === undefined ? null : typed(raw, p.property.dataType, COMPUTED_MAPPING, p.property.typeParams);
           o.values.set(p.property.identityId, value === null ? { value: null, state: 'empty' } : { value, state: 'only' });
         } catch {
           o.values.set(p.property.identityId, { value: null, state: 'unchecked' });

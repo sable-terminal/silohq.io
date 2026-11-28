@@ -6,7 +6,7 @@ const numbers = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 6 });
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
 const moments = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
-export type DataType = 'array' | 'boolean' | 'date' | 'decimal' | 'duration' | 'enum' | 'geopoint' | 'geoshape' | 'integer' | 'money' | 'string' | 'struct' | 'timeseries' | 'timestamp';
+export type DataType = 'array' | 'boolean' | 'date' | 'decimal' | 'duration' | 'enum' | 'geopoint' | 'geoshape' | 'integer' | 'map' | 'money' | 'string' | 'struct' | 'timeseries' | 'timestamp';
 export type ValueState = 'declared' | 'agreed' | 'only' | 'disputed' | 'empty' | 'unchecked';
 
 export function formatValue(dataType: DataType | undefined, value: unknown): string {
@@ -26,6 +26,13 @@ export function formatValue(dataType: DataType | undefined, value: unknown): str
       const parsed = typeof value === 'string' ? Date.parse(value) : Number.NaN;
       return Number.isNaN(parsed) ? String(value) : moments.format(parsed);
     }
+    // D317: each key and its value, in the map's order.
+    case 'map':
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        const entries = Object.entries(value as Record<string, unknown>);
+        return entries.length === 0 ? 'None' : entries.map(([k, v]) => `${k}: ${typeof v === 'number' ? numbers.format(v) : String(v)}`).join(', ');
+      }
+      return String(value);
     default:
       if (typeof value === 'number') return numbers.format(value);
       return typeof value === 'object' ? JSON.stringify(value) : String(value);

@@ -489,7 +489,7 @@ function AddItems({ mediaSetId, onClose, onAdded }: { mediaSetId: string; onClos
       }}>
         <label className={styles.stackTight}>
           <span>Images, video, audio or PDFs</span>
-          <input ref={input} type="file" multiple accept="image/*,video/*,audio/*,application/pdf" required className={styles.fileInput} aria-label="Files to add" />
+          <input ref={input} type="file" multiple accept="image/*,video/*,audio/*,application/pdf,.ply,.las,.laz,.e57,.tif,.tiff,.ntf,.nitf" required className={styles.fileInput} aria-label="Files to add" />
         </label>
         {report.length > 0 ? (
           <ul className={styles.plainList} role="status">{report.map((r) => <li key={r.name}>{r.name}: {r.ok ? 'added' : <ErrorMessage error={r.error} />}</li>)}</ul>

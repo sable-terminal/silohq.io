@@ -47,12 +47,12 @@ export const ORIGIN: Record<Proposal['origin'], string> = { person: 'A person', 
 
 export const OPERATION: Record<'create' | 'change' | 'retire', string> = { create: 'New', change: 'Changed', retire: 'Retired' };
 
-export const DATA_TYPES: readonly DataType[] = ['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'timeseries', 'array', 'struct'];
+export const DATA_TYPES: readonly DataType[] = ['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'timeseries', 'array', 'struct', 'map'];
 
 export const DATA_TYPE: Record<DataType, string> = {
   string: 'Text', integer: 'Whole number', decimal: 'Decimal', boolean: 'Yes or no', date: 'Date', timestamp: 'Date and time', duration: 'Duration',
   money: 'Money', enum: 'One of a list', geopoint: 'Point on a map', geoshape: 'Area on a map', array: 'List', struct: 'Structure',
-  timeseries: 'Time series',
+  timeseries: 'Time series', map: 'Keys and values',
 };
 
 export const CARDINALITY: Record<LinkType['cardinality'], string> = { one_to_one: 'One to one', one_to_many: 'One to many', many_to_many: 'Many to many' };

@@ -196,7 +196,9 @@ After the data items (D310 to D318):
     with its profile. Not yet: NITF's other compressions and image segments after the first; rasters
     over 64 megapixels; smoothing or hillshade in tiles). GeoTIFF and NITF imagery (with JPEG 2000) tiled for the map,
     elevation read at a point and along a line.
-15. **D317 Avro, Iceberg and maps.** Avro container files, Iceberg tables read through their
+15. **D317 Avro, Iceberg and maps** (done: Avro and Parquet files and zipped Iceberg tables imported into
+    Import Siloes with definitions drafted from their own types; the map data type. Not yet: Iceberg
+    tables with row-level deletes, Iceberg read live from a catalog or bucket, ORC). Avro container files, Iceberg tables read through their
     metadata into Parquet, and a map data type.
 16. **D318 Audio and video transcription**, through the model gateway on commercial cells and a
     local speech model on sovereign and air-gapped cells.

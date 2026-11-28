@@ -54,6 +54,8 @@ export const DATA_TYPES = [
   'string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'struct', 'array',
   // D311: the object's value names its series (a tag, a stream); its points are read where they live.
   'timeseries',
+  // D317: keys (text) to values of one type, as Avro, Parquet and Iceberg maps hold them.
+  'map',
 ] as const;
 export type DataType = (typeof DATA_TYPES)[number];
 
@@ -77,6 +79,11 @@ export const timeSeriesParams = z.strictObject({
   unit: z.string().trim().min(1).max(32).optional(),
 });
 export type TimeSeriesParams = z.infer<typeof timeSeriesParams>;
+
+/** D317: a map property's type parameters: the type of its values (its keys are text). */
+export const MAP_VALUE_TYPES = ['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp'] as const;
+export const mapParams = z.strictObject({ values: z.enum(MAP_VALUE_TYPES).default('string') });
+export type MapParams = z.output<typeof mapParams>;
 
 export const ELEMENT_STATUSES = ['proposed', 'active', 'deprecated', 'retired'] as const;
 export const CARDINALITIES = ['one_to_one', 'one_to_many', 'many_to_many'] as const;

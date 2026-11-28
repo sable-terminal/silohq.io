@@ -98,7 +98,7 @@ function LinkHere({ objectTypeId, objectId }: { objectTypeId: string; objectId: 
       <Button type="submit" pending={link.pending} blocked={link.blocked} disabled={itemId === ''}>Link it here</Button>
       <label className={styles.stackTight}>
         <span>Or upload one</span>
-        <input ref={file} type="file" accept="image/*,video/*,audio/*,application/pdf" className={styles.fileInput} aria-label="A file to add to the set and link here" />
+        <input ref={file} type="file" accept="image/*,video/*,audio/*,application/pdf,.ply,.las,.laz,.e57,.tif,.tiff,.ntf,.nitf" className={styles.fileInput} aria-label="A file to add to the set and link here" />
       </label>
       <Button pending={uploading} disabled={setId === ''} onClick={() => void upload()}>Upload and link here</Button>
       {link.error !== undefined ? <ErrorMessage error={link.error} /> : null}
