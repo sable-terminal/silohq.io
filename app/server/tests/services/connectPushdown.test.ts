@@ -154,7 +154,7 @@ describe('where things are, in each dialect and in Silo (D310)', () => {
     }],
   });
   const area = JSON.stringify({ type: 'Polygon', coordinates: [[[-0.15, 51.49], [-0.15, 51.51], [-0.11, 51.51], [-0.11, 51.49], [-0.15, 51.49]]] });
-  const sqlOf = (dialect: string, filter: PlanStepInput['filters'][number]) => {
+  const sqlOf = (dialect: string, filter: NonNullable<PlanStepInput['filters']>[number]) => {
     const m = geoManifest(dialect);
     const s = split(m, { object: 'pumps', filters: [filter] });
     assert.equal(s.native.filters.length, 1, 'declared: native');
@@ -196,7 +196,7 @@ describe('where things are, in each dialect and in Silo (D310)', () => {
       { id: 1, site: '{"type":"Point","coordinates":[-0.1195,51.5033]}' }, { id: 2, site: 'POINT (-0.12 51.6)' }, { id: 3, site: { lat: 51.5007, lon: -0.1246 } },
       { id: 4, site: null }, { id: 5, site: 'somewhere' },
     ];
-    const residual = (filter: PlanStepInput['filters'][number]) => {
+    const residual = (filter: NonNullable<PlanStepInput['filters']>[number]) => {
       const step = planStep.parse({ object: 'pumps', filters: [filter] });
       void m;
       return applyResidual(rows as never, { filters: step.filters, aggregate: null, sort: [], limit: null }).map((r) => r['id']);

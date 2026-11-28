@@ -30,18 +30,33 @@ import { extractionBinding, storeFile, type ImportDeps } from './import.service.
 import { decoded, linesOf, positionedValue, recordsOf, textAt } from './fixedWidth.service.ts';
 import { cellValue, parseDelimited, sniff } from './tabular.service.ts';
 import { fromSerial, parseWorkbook } from './workbook.service.ts';
+import { GeoFileError } from '../../utils/geoFiles.util.ts';
+import { GEO_CONTENT_TYPES, geographicTable } from './geographic.service.ts';
 
 type Field = DefinitionDocument['objects'][number]['fields'][number];
 type Row = { rowRef: string; values: Record<string, unknown>; extraction: Record<string, { method: 'near' | 'inferred' | 'certain'; extractionId: string }> };
 
 const fail = (code: string, message: string, details: Record<string, string | number> = {}) => new AppError('validation', message, { code, details });
 
+/** A tabular file's rows, a geographic file read as a table first (D310). */
+async function tabularOf(bytes: Buffer, contentType: string, doc: DefinitionDocument, filename: string): Promise<ReturnType<typeof tabularRows>> {
+  if (!(Object.values(GEO_CONTENT_TYPES) as string[]).includes(contentType)) return tabularRows(bytes, contentType, doc, filename);
+  try {
+    return tabularRows(bytes, contentType, doc, filename, await geographicTable(bytes, filename));
+  } catch (error) {
+    if (error instanceof GeoFileError) throw fail('import.geographic_unreadable', error.message, { reason: error.reason });
+    throw error;
+  }
+}
+
 /**
  * Rows of a tabular file for each definition object it holds: an object read by position takes
  * the file's fixed-width records (fixedWidth.service.ts); one read by column, a delimited file's or
  * workbook's rows when every one of its columns is in the header.
  */
-function tabularRows(bytes: Buffer, contentType: string, doc: DefinitionDocument, filename: string): { object: string; fields: Field[]; rows: Row[] }[] {
+function tabularRows(bytes: Buffer, contentType: string, doc: DefinitionDocument, filename: string,
+  /** A geographic file already read as a table (D310). */
+  geographic?: { header: string[]; rows: Record<string, string>[] }): { object: string; fields: Field[]; rows: Row[] }[] {
   const out: { object: string; fields: Field[]; rows: Row[] }[] = [];
   const identified = (o: DefinitionDocument['objects'][number], values: Record<string, unknown>, index: number) => {
     const identifier = o.identifier === undefined ? undefined : values[o.identifier];
@@ -74,7 +89,7 @@ function tabularRows(bytes: Buffer, contentType: string, doc: DefinitionDocument
   if (columned.length > 0 && sniffed.kind !== 'fixed_width' && contentType !== 'text/plain') {
     // An Excel workbook's first sheet reads like a CSV; its numbers in date fields are serial dates.
     const workbook = sniffed.kind === 'workbook' ? parseWorkbook(bytes) : undefined;
-    const { header, rows } = workbook ?? parseDelimited(bytes, contentType === 'text/tab-separated-values' ? '\t' : ',');
+    const { header, rows } = geographic ?? workbook ?? parseDelimited(bytes, contentType === 'text/tab-separated-values' ? '\t' : ',');
     const typed = (text: string, type: Field['type']) => (workbook !== undefined && (type === 'date' || type === 'timestamp')
       ? fromSerial(text, workbook.dateSystem, type) ?? cellValue(text, type) : cellValue(text, type));
     for (const o of columned) {
@@ -226,7 +241,7 @@ export async function rebuildImportSilo(deps: ImportDeps, ctx: Context, siloId: 
     const definition = loaded.definitions.get(file.sourceId);
     if (definition === undefined) continue;
     const objects = file.contentClass === 'tabular'
-      ? tabularRows(await deps.store.get('siloes', file.objectStoreKey as ObjectKey), file.contentType, definition.document, file.filename)
+      ? await tabularOf(await deps.store.get('siloes', file.objectStoreKey as ObjectKey), file.contentType, definition.document, file.filename)
       : await rowsFromExtractions(deps, ctx, file, definition.document);
     rows += await loadObjects(deps, ctx, file, definition.version, objects, loaded.markings, 'rebuild\u0000');
     files += 1;
@@ -288,7 +303,7 @@ export async function processFile(deps: ImportDeps, organisationId: string, file
       const bytes = await deps.store.get('siloes', file.objectStoreKey as ObjectKey);
       if (file.contentClass === 'tabular') {
         stage = 'tabular';
-        objects = tabularRows(bytes, file.contentType, doc, file.filename);
+        objects = await tabularOf(bytes, file.contentType, doc, file.filename);
       } else {
         stage = 'extraction';
         if (!definition.requiresModel) throw fail('import.document_needs_fields', 'a document is read by labelled or prose fields, and this definition has none');

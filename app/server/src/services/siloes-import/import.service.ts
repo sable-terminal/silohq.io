@@ -43,6 +43,14 @@ import { siloManifestOf, siloObjectNameOf } from './source.service.ts';
 import { decoded, draftFixedWidth, linesOf, positionedValue, recordsOf, textAt, type Encoding } from './fixedWidth.service.ts';
 import { cellValue, draftTabular, parseDelimited, sniff } from './tabular.service.ts';
 import { fromSerial, parseWorkbook } from './workbook.service.ts';
+import { geographicTable } from './geographic.service.ts';
+import { GeoFileError } from '../../utils/geoFiles.util.ts';
+
+/** A geographic file Silo cannot read, said as a validation refusal with the reader's reason. */
+const geoRefusal = (error: unknown): never => {
+  if (error instanceof GeoFileError) throw new AppError('validation', error.message, { code: 'import.geographic_unreadable', details: { reason: error.reason } });
+  throw error;
+};
 
 export interface ImportDeps {
   databases: Databases;
@@ -271,7 +279,7 @@ export async function storeFile(deps: ImportDeps, ctx: Context, source: SiloSour
   // A text file read by a fixed-width definition is tabular whatever it looks like (a short file may not show its columns).
   const byPosition = sniffed.contentType === 'text/plain' && doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'position')) === true;
   const contentClass: SiloFile['contentClass'] = input.contentClass
-    ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' || sniffed.kind === 'fixed_width' || byPosition ? 'tabular'
+    ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' || sniffed.kind === 'fixed_width' || sniffed.kind === 'geographic' || byPosition ? 'tabular'
       : doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'prose')) === true ? 'prose' : 'structured');
   const fileId = input.fileId ?? uuidv7();
   const key = objectKey.organisation(source.organisationId, 'silo', source.siloId, 'files', fileId);
@@ -358,8 +366,10 @@ export async function draftDefinition(deps: ImportDeps, ctx: Context, siloId: st
   // Fixed-width records: drafted from the columns blank on every line, and a header line where one names them.
   const sniffed = sniff(bytes, file.filename);
   if (sniffed.kind === 'fixed_width') return draftFixedWidthFile(bytes, file.filename, sniffed.encoding);
-  const workbook = sniff(bytes, file.filename).kind === 'workbook' ? parseWorkbook(bytes) : undefined;
-  const { header, rows } = workbook ?? parseDelimited(bytes, file.contentType === 'text/tab-separated-values' ? '\t' : ',');
+  const workbook = sniffed.kind === 'workbook' ? parseWorkbook(bytes) : undefined;
+  // A geographic file reads as a table: each feature a row, its geometry as GeoJSON (D310).
+  const geographic = sniffed.kind === 'geographic' ? await geographicTable(bytes, file.filename).catch(geoRefusal) : undefined;
+  const { header, rows } = geographic ?? workbook ?? parseDelimited(bytes, file.contentType === 'text/tab-separated-values' ? '\t' : ',');
   const typed = (text: string, type: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp') => (workbook !== undefined && (type === 'date' || type === 'timestamp')
     ? fromSerial(text, workbook.dateSystem, type) ?? cellValue(text, type) : cellValue(text, type));
   const draft = draftTabular(objectNameOf(file.filename), header, rows, typed);
