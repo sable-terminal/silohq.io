@@ -12151,6 +12151,14 @@ create table simulation.dependency_edges (
   capacity_period                  text check (capacity_period in ('day', 'week', 'month')),
   lead_time                        jsonb,
   buffer                           jsonb,
+  -- Per object (D321): a numeric property of the from type giving each object's own buffer in
+  -- buffer_property_unit (its stock cover, in days), where buffer is one for every object; and a
+  -- boolean property of the from type saying for each object whether the edge is hard for it
+  -- (single-sourced), where kind is one for every object. An object without a value takes the
+  -- edge's own.
+  buffer_property_id               uuid,
+  buffer_property_unit             text check (buffer_property_unit in ('minutes', 'hours', 'days', 'weeks')),
+  hard_property_id                 uuid,
   source                           text not null check (source in ('structure', 'history', 'stated')),
   evidence_ref                     jsonb,
   status                           text not null default 'proposed'
@@ -12173,6 +12181,8 @@ create table simulation.dependency_edges (
     foreign key (organisation_id, confirmed_by) references iam.memberships (organisation_id, id),
   check (num_nonnulls(proposed_by_membership_id, proposed_by_service_principal_id) = 1),
   check (lead_time is null or (jsonb_typeof(lead_time) = 'object' and lead_time ?& array['value', 'unit'])),
+  check ((buffer_property_id is null) = (buffer_property_unit is null)),
+  check (kind <> 'resource' or (buffer_property_id is null and hard_property_id is null)),
   check (buffer is null or (jsonb_typeof(buffer) = 'object' and buffer ?& array['value', 'unit'])),
   check ((confirmed_by is null) = (confirmed_at is null)),
   check (status <> 'proposed' or (confirmed_at is null and retired_at is null)),

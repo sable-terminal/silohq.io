@@ -19,8 +19,31 @@ export function edgeView(e: DependencyEdge): EdgeView {
     capacity: e.consumption === null || e.capacityPropertyId === null || e.demandPropertyId === null || e.capacityPeriod === null ? null
       : { consumption: Number(e.consumption), capacityPropertyId: e.capacityPropertyId, demandPropertyId: e.demandPropertyId,
         period: e.capacityPeriod as 'day' | 'week' | 'month' },
+    perObject: e.bufferPropertyId === null && e.hardPropertyId === null ? null
+      : { bufferPropertyId: e.bufferPropertyId, bufferUnit: e.bufferPropertyUnit as Duration['unit'] | null, hardPropertyId: e.hardPropertyId },
   };
 }
+
+type PerObject = { bufferPropertyId?: string | undefined; bufferUnit?: Duration['unit'] | undefined; hardPropertyId?: string | undefined };
+
+/** A per-object buffer is a number on the edge's from type, its kind a yes or no there (D321). */
+async function checkPerObject(deps: SimulationDeps, ctx: Context, edge: DependencyEdge, perObject: PerObject): Promise<void> {
+  const manifest = await readManifest(deps, ctx);
+  const from = manifest.objectTypes.find((t) => t.id === edge.fromObjectTypeId);
+  const property = (id: string | undefined, types: readonly string[], what: string) => {
+    if (id === undefined) return;
+    const p = from?.properties.find((x) => x.identityId === id && x.status !== 'retired');
+    if (p === undefined || !types.includes(p.dataType)) {
+      throw new AppError('validation', `the ${what} is a ${types.join(' or ')} property of the edge's upstream type`, { code: 'simulation.per_object_property' });
+    }
+  };
+  property(perObject.bufferPropertyId, ['integer', 'decimal'], 'buffer');
+  property(perObject.hardPropertyId, ['boolean'], 'kind');
+}
+
+const perObjectColumns = (perObject: PerObject | null | undefined) => (perObject === undefined ? {} : {
+  bufferPropertyId: perObject?.bufferPropertyId ?? null, bufferPropertyUnit: perObject?.bufferUnit ?? null, hardPropertyId: perObject?.hardPropertyId ?? null,
+});
 
 type Capacity = { consumption: number; capacityPropertyId: string; demandPropertyId: string; period: 'day' | 'week' | 'month' };
 
@@ -39,6 +62,9 @@ const capacityColumns = (c: Capacity | undefined) => c === undefined ? {}
 
 const stateOf = (e: DependencyEdge) => ({
   kind: e.kind, lead_time: e.leadTime, buffer: e.buffer, source: e.source, status: e.status,
+  ...(e.bufferPropertyId === null && e.hardPropertyId === null ? {} : {
+    buffer_property_id: e.bufferPropertyId, buffer_property_unit: e.bufferPropertyUnit, hard_property_id: e.hardPropertyId,
+  }),
   ...(e.kind === 'resource' ? { consumption: e.consumption, capacity_property_id: e.capacityPropertyId, demand_property_id: e.demandPropertyId,
     capacity_period: e.capacityPeriod } : {}),
 });
@@ -146,15 +172,17 @@ async function change(deps: SimulationDeps, ctx: Context, edgeId: string, kind: 
 
 /** graph.confirm: a person states the kind and lead time; a structure proposal becomes stated (39.3). */
 export async function confirmEdge(deps: SimulationDeps, ctx: Context, edgeId: string,
-  input: { kind: DependencyEdge['kind']; leadTime: Duration; buffer: Duration | null; reason: string; version: number; capacity?: Capacity | undefined }) {
-  if (input.capacity !== undefined) {
+  input: { kind: DependencyEdge['kind']; leadTime: Duration; buffer: Duration | null; reason: string; version: number; capacity?: Capacity | undefined;
+    perObject?: PerObject | undefined }) {
+  if (input.capacity !== undefined || input.perObject !== undefined) {
     const edge = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dependencyEdgeRepo.findById(db, edgeId), { readOnly: true });
     if (edge === undefined) throw edgeNotFound();
-    await checkCapacity(deps, ctx, edge, input.capacity);
+    if (input.capacity !== undefined) await checkCapacity(deps, ctx, edge, input.capacity);
+    if (input.perObject !== undefined) await checkPerObject(deps, ctx, edge, input.perObject);
   }
   return change(deps, ctx, edgeId, 'confirmed', input.version, input.reason, (edge, now, by) => ({
     kind: input.kind, leadTime: input.leadTime, buffer: input.buffer, status: 'confirmed', confirmedBy: by, confirmedAt: now,
-    ...capacityColumns(input.capacity),
+    ...capacityColumns(input.capacity), ...perObjectColumns(input.perObject),
     // A structural proposal carries no lead time: the person who confirms states it. An observed
     // one stays history only if the person confirms the lead time observed (39.3: the output says which).
     source: edge.source === 'structure' || (edge.source === 'history' && JSON.stringify(input.leadTime) !== JSON.stringify(edge.leadTime)) ? 'stated' : edge.source,
@@ -163,14 +191,15 @@ export async function confirmEdge(deps: SimulationDeps, ctx: Context, edgeId: st
 
 export async function reviseEdge(deps: SimulationDeps, ctx: Context, edgeId: string,
   input: { kind?: DependencyEdge['kind'] | undefined; leadTime?: Duration | undefined; buffer?: Duration | null | undefined; reason: string; version: number;
-    capacity?: Capacity | undefined }) {
-  if (input.capacity !== undefined) {
+    capacity?: Capacity | undefined; perObject?: PerObject | null | undefined }) {
+  if (input.capacity !== undefined || (input.perObject !== undefined && input.perObject !== null)) {
     const edge = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => dependencyEdgeRepo.findById(db, edgeId), { readOnly: true });
     if (edge === undefined) throw edgeNotFound();
-    await checkCapacity(deps, ctx, edge, input.capacity);
+    if (input.capacity !== undefined) await checkCapacity(deps, ctx, edge, input.capacity);
+    if (input.perObject !== undefined && input.perObject !== null) await checkPerObject(deps, ctx, edge, input.perObject);
   }
   return change(deps, ctx, edgeId, 'revised', input.version, input.reason, () => ({
-    ...capacityColumns(input.capacity),
+    ...capacityColumns(input.capacity), ...perObjectColumns(input.perObject),
     ...(input.kind === undefined ? {} : { kind: input.kind }), ...(input.leadTime === undefined ? {} : { leadTime: input.leadTime, source: 'stated' as const }),
     ...(input.buffer === undefined ? {} : { buffer: input.buffer }),
   }));

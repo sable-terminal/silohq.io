@@ -71,3 +71,20 @@ describe('the walk (spec 39.4)', () => {
     assert.deepEqual(out.reached, []);
   });
 });
+
+describe('each object\'s own buffer and kind (D321)', () => {
+  test('per object: the kind and buffer each upstream object gives, the edge\'s own where it gives none', async () => {
+    // Parts p1, p2, p3 fail; the part → assembly edge is soft with 2 days' lead; each part's cover is its own buffer; p1 is single-sourced: hard.
+    const feeds = edge('e1', 'P', 'A', { kind: 'soft', leadSeconds: 10 * DAY, bufferSeconds: DAY, bufferProperty: { propertyId: 'cover', secondsPerUnit: DAY }, hardProperty: 'single' });
+    const perObject = new Map([['p1', { hard: true }], ['p2', { bufferSeconds: 3 * DAY }], ['p3', { bufferSeconds: 30 * DAY }]]);
+    const out = await walk(input([feeds], {}, {
+      origins: ['p1', 'p2', 'p3', 'p4'].map((objectId) => ({ objectTypeId: 'P', objectId, delaySeconds: null })),
+      links: async () => ({ kind: 'links', links: new Map([['p1', ['a1']], ['p2', ['a2']], ['p3', ['a3']], ['p4', ['a4']]]), perObject }),
+    }));
+    const by = (id: string) => out.reached.find((r) => r.objectId === id);
+    assert.equal(by('a1')?.delaySeconds, null, 'single-sourced: hard, it fails outright');
+    assert.equal(by('a2')?.delaySeconds, 7 * DAY, 'its own 3 days of cover off the 10-day lead');
+    assert.equal(by('a3')?.delaySeconds, 0, 'its own 30 days of cover outlast the lead time: reached, not late');
+    assert.equal(by('a4')?.delaySeconds, 9 * DAY, 'no value of its own: the edge\'s stated buffer of a day');
+  });
+});

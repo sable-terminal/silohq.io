@@ -9,7 +9,7 @@ import {
 import {
   compareRuns, getLatestSimulationRun, listSimulationRuns, getScenario, getSimulationRun, listObjectScenarios, listScenarios, runScenario, saveScenario, copyScenario, listScenarioShares, revokeScenarioShare, shareScenario } from '../../contracts/simulation/scenario.contract.ts';
 import {
-  closeBranch, compareBranch, createBranch, getBranch, listBranches, openBranch, promoteBranch, resolveStagedConflicts, restageAction, stageAction,
+  closeBranch, compareBranch, createBranch, getBranch, listBranches, openBranch, promoteBranch, readBranchOverlay, resolveStagedConflicts, restageAction, stageAction,
 } from '../../contracts/simulation/branch.contract.ts';
 import { simulationController } from '../../controllers/simulation/simulation.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -30,7 +30,7 @@ export const service = defineService({
         route(runScenario, c.runScenario), route(getSimulationRun, c.getSimulationRun), route(getLatestSimulationRun, c.getLatestSimulationRun), route(listSimulationRuns, c.listSimulationRuns), route(compareRuns, c.compareRuns),
         route(createBranch, c.createBranch), route(listBranches, c.listBranches), route(getBranch, c.getBranch), route(stageAction, c.stageAction),
         route(restageAction, c.restageAction), route(resolveStagedConflicts, c.resolveStagedConflicts), route(openBranch, c.openBranch),
-        route(compareBranch, c.compareBranch), route(promoteBranch, c.promoteBranch), route(closeBranch, c.closeBranch),
+        route(compareBranch, c.compareBranch), route(readBranchOverlay, c.readBranchOverlay), route(promoteBranch, c.promoteBranch), route(closeBranch, c.closeBranch),
       ],
     };
   },

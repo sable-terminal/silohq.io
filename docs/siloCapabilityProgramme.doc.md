@@ -46,7 +46,7 @@ connector items (D326, D327). The building blocks:
     (each record its own quantity, its own replacement); relative time in questions ("in the
     next 30 days"); totals and extremes across links (the earliest run-out over a programme's
     parts).
-19. **D321 General what-if.** A scenario branch recomputes any measure, question, function or
+19. **D321 General what-if** (done). A scenario branch recomputes any measure, question, function or
     pipeline over its hypothetical state, stepped over a horizon (week by week), with thresholds
     flagged, and the dependency walk's buffers and edge kinds taken from each object's own data
     (its stock cover, whether it is single-sourced).

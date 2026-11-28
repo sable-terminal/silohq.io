@@ -102,7 +102,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     listPipelines: { handle: (input, ctx) => pipelines.list(deps, ctx, input.query.archived, input.query.limit) } satisfies RouteHandlers<typeof pl.listPipelines>,
     getPipeline: { handle: (input, ctx) => pipelines.get(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.getPipeline>,
     savePipeline: { handle: (input, ctx) => pipelines.save(deps, ctx, input.params.pipelineId, input.body) } satisfies RouteHandlers<typeof pl.savePipeline>,
-    previewPipeline: { handle: (input, ctx) => pipelines.preview(deps, ctx, input.params.pipelineId, input.body.document) } satisfies RouteHandlers<typeof pl.previewPipeline>,
+    previewPipeline: { handle: (input, ctx) => pipelines.preview(deps, ctx, input.params.pipelineId, input.body.document, input.body.branchId) } satisfies RouteHandlers<typeof pl.previewPipeline>,
     runPipeline: {
       handle: (input, ctx) => pipelines.run(deps, ctx, input.params.pipelineId), resultRef: (out) => `${out.pipelineId}.${out.id}`,
       // A retry: the run the first request started, as it stands now.

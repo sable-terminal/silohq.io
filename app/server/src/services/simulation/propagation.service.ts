@@ -34,7 +34,13 @@ export interface WalkEdge {
   status: DependencyEdge['status'];
   leadSeconds: number;
   bufferSeconds: number;
+  /** D321: the properties of the from type giving each object's own buffer (seconds per unit) and kind. */
+  bufferProperty?: { propertyId: string; secondsPerUnit: number } | undefined;
+  hardProperty?: string | undefined;
 }
+
+/** Each upstream object's own buffer and kind, where the edge takes them from its properties (D321). */
+export interface PerObjectEdge { bufferSeconds?: number | undefined; hard?: boolean | undefined }
 
 export function walkEdge(e: DependencyEdge): WalkEdge {
   const seconds = (d: unknown): number => {
@@ -44,6 +50,9 @@ export function walkEdge(e: DependencyEdge): WalkEdge {
   return {
     id: e.id, from: e.fromObjectTypeId, to: e.toObjectTypeId, via: e.viaLinkTypeId, kind: e.kind, source: e.source, status: e.status,
     leadSeconds: seconds(e.leadTime), bufferSeconds: seconds(e.buffer),
+    ...(e.bufferPropertyId === null || e.bufferPropertyUnit === null ? {}
+      : { bufferProperty: { propertyId: e.bufferPropertyId, secondsPerUnit: SECONDS[e.bufferPropertyUnit as keyof typeof SECONDS] } }),
+    ...(e.hardPropertyId === null ? {} : { hardProperty: e.hardPropertyId }),
   };
 }
 
@@ -85,7 +94,7 @@ export interface Walk {
 }
 
 /** For one edge, each upstream object's linked downstream objects: read through the executor. */
-export type LinkReader = (edge: WalkEdge) => Promise<{ kind: 'links'; links: Map<string, string[]> } | { kind: 'bounded' }>;
+export type LinkReader = (edge: WalkEdge) => Promise<{ kind: 'links'; links: Map<string, string[]>; perObject?: Map<string, PerObjectEdge> } | { kind: 'bounded' }>;
 
 export interface WalkInput {
   /** One per object; several kinds of failure may start one walk (a branch's effects). */
@@ -114,7 +123,7 @@ export async function walk(input: WalkInput): Promise<Walk> {
   };
   let resourceEdgesSkipped = 0;
   let boundedAtHop: number | null = null;
-  const linkCache = new Map<string, Map<string, string[]>>();
+  const linkCache = new Map<string, { links: Map<string, string[]>; perObject: Map<string, PerObjectEdge> | undefined }>();
 
   const recovery = input.recoverySeconds ?? ((e: WalkEdge) => e.leadSeconds);
   let frontier: Reach[] = input.origins.map((o) => ({
@@ -131,33 +140,38 @@ export async function walk(input: WalkInput): Promise<Walk> {
       if (!input.cleared(edge.to)) { stop({ reason: 'uncleared_object_type', edgeId: null, objectTypeId: edge.to, hop: null }); continue; }
       const upstream = frontier.filter((r) => r.objectTypeId === edge.from);
       if (upstream.length === 0) continue;
-      let links = linkCache.get(edge.id);
-      if (links === undefined) {
+      let cached = linkCache.get(edge.id);
+      if (cached === undefined) {
         const read = await input.links(edge);
         if (read.kind === 'bounded') { bounded = true; break; }
-        links = read.links;
-        linkCache.set(edge.id, links);
+        cached = { links: read.links, perObject: read.perObject };
+        linkCache.set(edge.id, cached);
       }
+      const { links, perObject } = cached;
       for (const r of upstream) {
+        // The edge as it stands for this object (D321): its own buffer and kind where its data gives them.
+        const own = perObject?.get(r.objectId);
+        const kind: WalkEdge['kind'] = own?.hard === undefined ? edge.kind : own.hard ? 'hard' : 'soft';
+        const bufferSeconds = own?.bufferSeconds ?? edge.bufferSeconds;
         for (const objectId of links.get(r.objectId) ?? []) {
           let delaySeconds: number | null;
           let unavailableSeconds: number | null = null;
           if (r.delaySeconds === null && r.unavailableSeconds !== null) {
             // Out for a period: hard carries the outage on, soft makes it late by the outage less the buffer.
-            if (edge.kind === 'hard') {
+            if (kind === 'hard') {
               delaySeconds = null;
               unavailableSeconds = Math.max(r.unavailableSeconds, recovery(edge));
             } else {
-              delaySeconds = r.unavailableSeconds - edge.bufferSeconds;
+              delaySeconds = r.unavailableSeconds - bufferSeconds;
               if (delaySeconds <= 0 && input.keepAbsorbed !== true) continue;
             }
           } else if (r.delaySeconds === null) {
-            delaySeconds = edge.kind === 'hard' ? null : Math.max(edge.leadSeconds - edge.bufferSeconds, 0);
+            delaySeconds = kind === 'hard' ? null : Math.max(edge.leadSeconds - bufferSeconds, 0);
           } else {
-            delaySeconds = r.delaySeconds - edge.bufferSeconds;
+            delaySeconds = r.delaySeconds - bufferSeconds;
             if (delaySeconds <= 0 && input.keepAbsorbed !== true) continue; // the buffer absorbs it: nothing downstream is late on this path
           }
-          const viaSoftEdge = r.viaSoftEdge || edge.kind === 'soft';
+          const viaSoftEdge = r.viaSoftEdge || kind === 'soft';
           const reach: Reach = {
             objectTypeId: edge.to, objectId, delaySeconds, unavailableSeconds, originDelaySeconds: r.originDelaySeconds, viaSoftEdge, path: [...r.path, edge],
           };

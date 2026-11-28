@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
+import { overlaid } from '../../src/services/workspace/pipelines.service.ts';
 import { periodsBetween, periodStart, runSteps, StepError, toCsv, type Compile, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
 
 // A tiny stand-in for CEL: column names and number literals with > and *, enough to test the steps.
@@ -130,4 +131,23 @@ test('the document takes the new steps, and refuses a malformed one', () => {
   assert.ok(doc({ op: 'traverse', input: 'a', node: 'n', parent: 'p', child: 'c', direction: 'down' }).success);
   assert.ok(!doc({ op: 'series', from: 'a', to: 'b', period: 'fortnight', as: 'x' }).success);
   assert.ok(!doc({ op: 'window', partition: [], order: [], functions: [{ as: 'p', fn: 'moving_avg', column: 'x' }] }).success, 'a moving average names its rows');
+});
+
+test('what-if (D321): a branch laid over the inputs, a removed object dropped, a staged value in its column; the same steps over both', () => {
+  const windows: Table = { columns: ['vehicle', 'starts', 'ends'], rows: [['V1', '2026-11-02', '2026-11-15'], ['V2', '2026-11-09', '2026-11-20'], ['V3', '2026-11-09', '2026-11-10']] };
+  const ids = new Map([['windows', ['o1', 'o2', 'o3']]]);
+  // The branch moves V2's window a fortnight later and takes V3's away.
+  const laid = overlaid(new Map([['windows', windows]]), ids, [
+    { objectId: 'o2', removed: false, values: { starts: '2026-11-23', ends: '2026-12-04', other: 'ignored' } },
+    { objectId: 'o3', removed: true, values: {} },
+  ]);
+  assert.deepEqual([laid.changed, laid.removed], [1, 1]);
+  const steps: Parameters<typeof runSteps>[2] = [
+    { op: 'series', from: 'starts', to: 'ends', period: 'week', as: 'week' },
+    { op: 'aggregate', by: ['week'], measures: [{ as: 'out', fn: 'count_distinct', column: 'vehicle' }] },
+    { op: 'sort', by: [{ column: 'week', direction: 'asc' }] },
+  ];
+  assert.deepEqual(runSteps(new Map([['windows', windows]]), 'windows', steps, compile).rows, [['2026-11-02', 1], ['2026-11-09', 3], ['2026-11-16', 1]]);
+  assert.deepEqual(runSteps(laid.tables, 'windows', steps, compile).rows, [['2026-11-02', 1], ['2026-11-09', 1], ['2026-11-23', 1], ['2026-11-30', 1]],
+    'staggered: never more than one vehicle out in a week');
 });

@@ -24,6 +24,7 @@ import { checkFilesSilo, uploadFile } from '../../contracts/siloes/import.contra
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
+import { readBranchOverlay } from '../../contracts/simulation/branch.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Pipeline } from '../../models/workspace/pipeline.model.ts';
@@ -95,7 +96,11 @@ async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDoc
   }
 }
 
-interface Read { tables: Map<string, Table>; inputs: { id: string; rows: number; truncated: boolean; withheld: number; refused: string | null }[]; lineage: { node: NodeRef; relation: Relation }[] }
+interface Read {
+  tables: Map<string, Table>; inputs: { id: string; rows: number; truncated: boolean; withheld: number; refused: string | null }[]; lineage: { node: NodeRef; relation: Relation }[];
+  /** Each input's rows' objects, in order: a branch's staged values are laid over them (D321). */
+  ids: Map<string, string[]>;
+}
 
 /** Every input read as the caller: its columns named by the properties' API names. */
 async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<Read> {
@@ -113,6 +118,7 @@ async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocume
   });
   return {
     tables,
+    ids: new Map(doc.inputs.map((input, n) => [input.id, reads[n]!.ids])),
     inputs: doc.inputs.map((input, n) => ({ id: input.id, rows: reads[n]!.rows.length, truncated: reads[n]!.truncated, withheld: reads[n]!.withheld, refused: reads[n]!.refused })),
     lineage: [...new Map(reads.flatMap((r) => r.lineage).map((l) => [`${l.node.kind}${l.node.refId}${l.node.version}`, l])).values()],
   };
@@ -167,17 +173,74 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
   });
 }
 
-export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, draft: PipelineDocument | undefined) {
+/**
+ * The inputs as a branch's staged Actions would leave them (D321): a removed object's row dropped,
+ * a changed property's column given its staged value. Columns are properties by API name, as the
+ * staged values are; an object the branch does not touch is as read now.
+ */
+export function overlaid(tables: ReadonlyMap<string, Table>, ids: ReadonlyMap<string, string[]>,
+  overlay: readonly { objectId: string; removed: boolean; values: Record<string, unknown> }[]): { tables: Map<string, Table>; changed: number; removed: number } {
+  const byId = new Map(overlay.map((o) => [o.objectId, o]));
+  const out = new Map<string, Table>();
+  let changed = 0;
+  let removed = 0;
+  for (const [name, t] of tables) {
+    const rowIds = ids.get(name) ?? [];
+    const rows: Cell[][] = [];
+    t.rows.forEach((r, i) => {
+      const o = byId.get(rowIds[i] ?? '');
+      if (o === undefined) { rows.push(r); return; }
+      if (o.removed) { removed += 1; return; }
+      let touched = false;
+      const next = t.columns.map((c, j) => {
+        if (!(c in o.values)) return r[j] ?? null;
+        const v = o.values[c];
+        touched = true;
+        return v === null || v === undefined ? null : typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : JSON.stringify(v);
+      });
+      if (touched) changed += 1;
+      rows.push(next);
+    });
+    out.set(name, { columns: t.columns, rows });
+  }
+  return { tables: out, changed, removed };
+}
+
+export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, draft: PipelineDocument | undefined, branchId?: string) {
   const me = member(ctx);
   const p = await owned(deps, me, id);
   const doc = draft ?? documentOf(p);
   if (draft !== undefined) await checkDocument(deps, ctx, draft);
   const read = await readInputs(deps, ctx, doc);
+  const overlay = branchId === undefined ? undefined
+    : await deps.services.call(readBranchOverlay, { params: { branchId } }, { request: ctx.request, correlationId: ctx.correlationId });
+  const first = doc.inputs[0]!.id;
   try {
-    const out = runSteps(read.tables, doc.inputs[0]!.id, doc.steps, compile);
-    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null };
+    if (overlay === undefined) {
+      const out = runSteps(read.tables, first, doc.steps, compile);
+      return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null };
+    }
+    // The same steps over the inputs now and as the branch would leave them, compared row by row.
+    const baseline = runSteps(read.tables, first, doc.steps, compile);
+    const laid = overlaid(read.tables, read.ids, overlay.objects as never);
+    const out = runSteps(laid.tables, first, doc.steps, compile);
+    const count = (rows: Cell[][]) => {
+      const m = new Map<string, number>();
+      for (const r of rows) m.set(JSON.stringify(r), (m.get(JSON.stringify(r)) ?? 0) + 1);
+      return m;
+    };
+    const before = count(baseline.rows);
+    const after = count(out.rows);
+    const surplus = (a: Map<string, number>, b: Map<string, number>) => [...a].reduce((n, [k, c]) => n + Math.max(0, c - (b.get(k) ?? 0)), 0);
+    return {
+      columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null,
+      whatIf: {
+        branchId: branchId!, baseline: { columns: baseline.columns, rows: baseline.rows.slice(0, 100), total: baseline.rows.length },
+        changedRows: laid.changed, removedRows: laid.removed, created: overlay.created, added: surplus(after, before), dropped: surplus(before, after),
+      },
+    };
   } catch (error) {
-    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message } };
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null };
     throw error;
   }
 }

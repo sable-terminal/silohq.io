@@ -321,3 +321,24 @@ describe('resources and capacity (decision 2026-11-14)', () => {
     assert.equal((await runIt(most.id)).reached.filter((x) => x.effect === 'constrained').length, 0, 'nine units cover seven');
   });
 });
+
+describe('each object\'s own buffer and kind (D321)', () => {
+  test('a number of the upstream type, checked; a property of another type, or a number as the kind, refused', async () => {
+    const supplier = r.manifest.objectTypes.find((t) => t.apiName === 'supplier')!;
+    const order = r.manifest.objectTypes.find((t) => t.apiName === 'order')!;
+    const rating = supplier.properties.find((p) => p.apiName === 'rating')!.identityId;
+    const units = order.properties.find((p) => p.apiName === 'units')!.identityId;
+    const current = async () => (await r.gateway.call(listEdges, { query: {} }, r.cell.as(r.root))).edges.find((e) => e.id === edges['supplier_orders']!.id)!;
+    const revise = async (perObject: unknown) => r.gateway.call(reviseEdge, {
+      params: { edgeId: edges['supplier_orders']!.id }, body: { reason: 'cover per supplier', version: (await current()).version, perObject } as never,
+    }, r.cell.as(r.root));
+    await assert.rejects(revise({ bufferPropertyId: units, bufferUnit: 'days' }), { code: 'simulation.per_object_property' });
+    await assert.rejects(revise({ hardPropertyId: rating }), { code: 'simulation.per_object_property' });
+    await assert.rejects(revise({ bufferPropertyId: rating }), { code: 'contract.request_invalid' });
+    const set = await revise({ bufferPropertyId: rating, bufferUnit: 'days' });
+    assert.deepEqual(set.edge.perObject, { bufferPropertyId: rating, bufferUnit: 'days', hardPropertyId: null });
+    const cleared = await revise(null);
+    assert.equal(cleared.edge.perObject, null);
+  });
+
+});

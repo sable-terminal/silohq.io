@@ -17,7 +17,7 @@ import { getMutation, getReceipt, proposeMutation, type MutationView } from '../
 import { decideApproval } from '../../src/contracts/approvals/approval.contract.ts';
 import { grantAllowance } from '../../src/contracts/metering/allowance.contract.ts';
 import {
-  closeBranch, compareBranch, createBranch, getBranch, openBranch, promoteBranch, resolveStagedConflicts, restageAction, stageAction,
+  closeBranch, compareBranch, createBranch, getBranch, openBranch, promoteBranch, readBranchOverlay, resolveStagedConflicts, restageAction, stageAction,
   type BranchView, type OpenedBranchView,
 } from '../../src/contracts/simulation/branch.contract.ts';
 import { confirmEdge, deriveEdges } from '../../src/contracts/simulation/graph.contract.ts';
@@ -184,6 +184,10 @@ describe('staging and opening (spec 39.8)', () => {
     const charged = await inTx(wb.cell.app, { orgId: wb.cell.org }, () => wb.cell.app.query(
       `select count(*)::int as n from billing.token_transactions where organisation_id = $1 and operation = 'compile'`, [wb.cell.org]));
     assert.equal(charged.rows[0].n, 1, 'staging is metered as a compile; a refused staging is not');
+    // What the branch would leave (D321), for a computation over it: its creator's, never another member's.
+    const overlay = await wb.cell.client('workspace').call(readBranchOverlay, { params: { branchId: slip.id } }, as());
+    assert.deepEqual([overlay.objects.map((o) => [o.removed, o.values]), overlay.created], [[[false, { due: '2026-12-04' }]], 0]);
+    await assert.rejects(wb.cell.client('workspace').call(readBranchOverlay, { params: { branchId: slip.id } }, as(second)), { code: 'simulation.branch_not_found' });
   });
 
   test('opening walks each effect over the confirmed graph as a run of the branch, charged as a re-run', async () => {

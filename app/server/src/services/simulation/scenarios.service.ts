@@ -274,11 +274,13 @@ export function linkReader(deps: SimulationDeps, ctx: Context, manifest: Ontolog
     const routeId = link?.defaultRouteId ?? link?.routes[0]?.id;
     if (link === undefined || routeId === undefined) return { kind: 'links', links: new Map() };
     const call = { request: ctx.request, correlationId: ctx.correlationId };
+    // D321: each upstream object's own buffer and kind, read with its links.
+    const own = [edge.bufferProperty?.propertyId, edge.hardProperty].filter((p): p is string => p !== undefined);
     const out = await deps.services.call(runPlan, {
       body: {
         plan: {
           schemaVersion: '1', ontologyVersionId: manifest.version.id, nodes: [{ objectTypeId: edge.from, filters: [] }, { objectTypeId: edge.to, filters: [] }],
-          hops: [{ from: 0, to: 1, linkTypeId: link.id, routeId }], select: [], sort: [],
+          hops: [{ from: 0, to: 1, linkTypeId: link.id, routeId }], select: own.map((property) => ({ node: 0, property })), sort: [],
         },
         parameters: {}, trigger: 'structured', useCache: false,
       },
@@ -293,7 +295,20 @@ export function linkReader(deps: SimulationDeps, ctx: Context, manifest: Ontolog
     for (let index = 1; index < out.result.page.count; index += 1) {
       objects.push(...(await deps.services.call(readResultPage, { params: { queryId: out.result.queryId, page: index } }, call)).objects);
     }
-    return { kind: 'links', links: new Map(objects.map((o) => [o.id, (o.links['0'] ?? o.links[0] ?? []).map((x) => x.id)])) };
+    const from = manifest.objectTypes.find((t) => t.id === edge.from);
+    const nameOf = (id: string | undefined) => (id === undefined ? undefined : from?.properties.find((p) => p.identityId === id)?.apiName);
+    const bufferName = nameOf(edge.bufferProperty?.propertyId);
+    const hardName = nameOf(edge.hardProperty);
+    const perObject = own.length === 0 ? undefined : new Map(objects.map((o) => {
+      const buffer = bufferName === undefined ? undefined : o.values[bufferName];
+      const hard = hardName === undefined ? undefined : o.values[hardName];
+      return [o.id, {
+        ...(typeof buffer === 'number' || (typeof buffer === 'string' && buffer.trim() !== '' && Number.isFinite(Number(buffer)))
+          ? { bufferSeconds: Math.max(0, Number(buffer)) * edge.bufferProperty!.secondsPerUnit } : {}),
+        ...(typeof hard === 'boolean' ? { hard } : {}),
+      }];
+    }));
+    return { kind: 'links', links: new Map(objects.map((o) => [o.id, (o.links['0'] ?? o.links[0] ?? []).map((x) => x.id)])), ...(perObject === undefined ? {} : { perObject }) };
   };
 }
 

@@ -20,6 +20,7 @@
 // the value now, the staged value) appear only in what the opener reads on open and compare.
 
 import { z } from 'zod';
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { objectReference } from '../actions/mutation.contract.ts';
 import { defineContract, MAX_TIMEOUT_MS } from '../endpoint.contract.ts';
 import { bounds, runView } from './scenario.contract.ts';
@@ -268,4 +269,23 @@ export const closeBranch = defineContract({
   params: branchId,
   body: z.strictObject({ version: z.int().min(1) }),
   response: branchView,
+});
+
+/**
+ * What a branch's staged Actions would leave (D321), for a computation run over the branch's
+ * hypothetical state (a pipeline previewed in it): each object they change, by its Silo id, with
+ * the value each touched property would have (later staged Actions over earlier), or removed. Its
+ * creator's alone; record values, returned to them and kept nowhere. Records a branch creates
+ * have no object yet: they are counted, not given.
+ */
+export const readBranchOverlay = defineContract({
+  service: 'simulation', name: 'readBranchOverlay', method: 'GET', path: '/v1/simulation/branches/:branchId/overlay', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ branchId: z.uuid() }),
+  response: z.object({
+    objects: recordValue(z.array(z.object({
+      objectId: z.uuid(), objectTypeId: z.uuid(), removed: z.boolean(), values: z.record(z.string(), z.json()),
+    }))),
+    created: z.int(),
+  }),
 });

@@ -114,6 +114,19 @@ export const pipelinePreview = z.object({
   total: z.int(),
   inputs: z.array(z.object({ id: z.string(), rows: z.int(), truncated: z.boolean(), withheld: z.int(), refused: z.string().nullable() })),
   failedStep: z.object({ step: z.int(), message: z.string() }).nullable(),
+  /**
+   * Previewed in a scenario branch (D321): the same steps over the inputs as the branch's staged
+   * Actions would leave them, beside what they give now; rows here are the branch's. A changed
+   * value does not move an object into or out of an input's set: the sets are as read now.
+   */
+  whatIf: z.object({
+    branchId: z.uuid(),
+    baseline: z.object({ columns: z.array(z.string()), rows: recordValue(z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])))), total: z.int() }),
+    /** Input rows the branch changes or removes, and records it creates that no input can hold yet. */
+    changedRows: z.int(), removedRows: z.int(), created: z.int(),
+    /** Output rows not in the baseline, and baseline rows not in the output. */
+    added: z.int(), dropped: z.int(),
+  }).nullable().default(null),
 });
 
 const params = z.strictObject({ pipelineId: z.uuid() });
@@ -145,7 +158,8 @@ export const savePipeline = defineContract({
 /** The steps run over the inputs as the caller reads them, nothing written: a draft document may be previewed before it is saved. */
 export const previewPipeline = defineContract({
   service: 'workspace', name: 'previewPipeline', method: 'POST', path: '/v1/pipelines/:pipelineId/previews', callers: CALLERS,
-  context: 'organisation', idempotency: 'none', params, body: z.strictObject({ document: pipelineDocument.optional() }),
+  context: 'organisation', idempotency: 'none', params,
+  body: z.strictObject({ document: pipelineDocument.optional(), /** A scenario branch of the caller's to preview it in (D321). */ branchId: z.uuid().optional() }),
   response: pipelinePreview,
 });
 

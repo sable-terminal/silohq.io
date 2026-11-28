@@ -298,31 +298,78 @@ function OutputEditor({ doc, onChange }: { doc: Doc; onChange: (d: Doc) => void 
   );
 }
 
+/** One of the person's open scenario branches to preview in (D321): a scenario, then its branch; none previews over the data as it is. */
+function BranchChooser({ value, onChange }: { value: string; onChange: (branchId: string) => void }) {
+  const scenarios = useQuery('listSimulationScenarios', { query: { filter: 'mine' } }, { staleMs: 60_000 });
+  const [scenarioId, setScenarioId] = useState('');
+  const branches = useQuery('listSimulationBranches', scenarioId === '' ? null : { params: { scenarioId } });
+  const open = (branches.data?.branches ?? []).filter((b) => b.status === 'open');
+  return (
+    <div className={styles.fields}>
+      <SelectField label="In a scenario" value={scenarioId} placeholder="As things are now" onChange={(e) => { setScenarioId(e.target.value); onChange(''); }}
+        options={[{ value: '', label: 'As things are now' }, ...(scenarios.data?.scenarios ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
+      {scenarioId !== '' ? (
+        <SelectField label="Branch" value={value} placeholder="Choose a branch" onChange={(e) => onChange(e.target.value)}
+          options={open.map((b) => ({ value: b.id, label: b.name }))} hint={open.length === 0 ? 'This scenario has no open branch: stage changes in one first.' : 'Its staged changes are laid over the inputs.'} />
+      ) : null}
+    </div>
+  );
+}
+
+function ResultTable({ columns, rows }: { columns: readonly string[]; rows: readonly (readonly (string | number | boolean | null)[])[] }) {
+  return (
+    <div className={styles.tableWrap}>
+      <table className={styles.dataTable}>
+        <thead><tr>{columns.map((c) => <th key={c} scope="col" className={styles.mono}>{c}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === null ? '' : String(v)}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
 function PreviewPanel({ pipelineId, doc, edited }: { pipelineId: string; doc: Doc; edited: boolean }) {
   const preview = useMutation('previewPipeline', { refresh: false });
+  const [branchId, setBranchId] = useState('');
   const shown = preview.data;
   return (
     <div className={styles.stack}>
+      <BranchChooser value={branchId} onChange={setBranchId} />
       <div className={styles.row}>
-        <Button variant="primary" icon="play" pending={preview.pending} blocked={preview.blocked} onClick={() => void preview.run({ params: { pipelineId }, body: { document: doc } })}>
+        <Button variant="primary" icon="play" pending={preview.pending} blocked={preview.blocked}
+          onClick={() => void preview.run({ params: { pipelineId }, body: { document: doc, ...(branchId === '' ? {} : { branchId }) } })}>
           {shown === undefined ? 'Preview it' : 'Preview it again'}
         </Button>
-        <span className={styles.muted}>Over what you may read now{edited ? ', with your unsaved changes' : ''}; nothing is written.</span>
+        <span className={styles.muted}>Over what you may read now{branchId === '' ? '' : ', as the branch would leave it'}{edited ? ', with your unsaved changes' : ''}; nothing is written.</span>
       </div>
       {preview.error !== undefined ? <ErrorMessage error={preview.error} /> : null}
       {shown !== undefined ? (
         <>
           {shown.inputs.filter((i) => i.refused !== null).map((i) => <Banner key={i.id} tone="info" title={`${i.id} was not read for you`}>{i.refused}</Banner>)}
           <p className={styles.muted}>{shown.inputs.map((i) => `${i.id}: ${formatNumber(i.rows)} rows${i.truncated ? ' (cut at its limit)' : ''}${i.withheld > 0 ? `, ${plural(i.withheld, 'column')} withheld` : ''}`).join('; ')}</p>
-          {shown.failedStep !== null ? <Banner tone="danger" title={`Step ${shown.failedStep.step} fails`}>{shown.failedStep.message}</Banner> : (
+          {shown.failedStep !== null ? <Banner tone="danger" title={`Step ${shown.failedStep.step} fails`}>{shown.failedStep.message}</Banner> : shown.whatIf !== null ? (
+            <div className={styles.stackTight}>
+              <Banner tone="info" title="In the branch">
+                {`It changes ${plural(shown.whatIf.changedRows, 'input row')} and removes ${formatNumber(shown.whatIf.removedRows)}`}
+                {shown.whatIf.created > 0 ? `; ${plural(shown.whatIf.created, 'record')} it creates are not in any input yet` : ''}
+                {`. The result gains ${plural(shown.whatIf.added, 'row')} and loses ${formatNumber(shown.whatIf.dropped)}. An input's set is as read now: a changed value does not move an object into or out of it.`}
+              </Banner>
+              <div className={styles.compare}>
+                <div className={styles.stackTight}>
+                  <h4>Now</h4>
+                  <p className={styles.muted}>{plural(shown.whatIf.baseline.total, 'row')}.</p>
+                  <ResultTable columns={shown.whatIf.baseline.columns} rows={shown.whatIf.baseline.rows} />
+                </div>
+                <div className={styles.stackTight}>
+                  <h4>In the branch</h4>
+                  <p className={styles.muted}>{plural(shown.total, 'row')}.</p>
+                  <ResultTable columns={shown.columns} rows={shown.rows} />
+                </div>
+              </div>
+            </div>
+          ) : (
             <div className={styles.stackTight}>
               <p className={styles.muted}>{plural(shown.total, 'row')}; the first {formatNumber(shown.rows.length)} shown.</p>
-              <div className={styles.tableWrap}>
-                <table className={styles.dataTable}>
-                  <thead><tr>{shown.columns.map((c) => <th key={c} scope="col" className={styles.mono}>{c}</th>)}</tr></thead>
-                  <tbody>{shown.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === null ? '' : String(v)}</td>)}</tr>)}</tbody>
-                </table>
-              </div>
+              <ResultTable columns={shown.columns} rows={shown.rows} />
             </div>
           )}
         </>

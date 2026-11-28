@@ -22,6 +22,9 @@ export interface DependencyEdge {
   leadTime: JsonValue | null;
   /** {"value": n, "unit": "..."}. */
   buffer: JsonValue | null;
+  bufferPropertyId: string | null;
+  bufferPropertyUnit: 'minutes' | 'hours' | 'days' | 'weeks' | null;
+  hardPropertyId: string | null;
   source: 'structure' | 'history' | 'stated';
   /** Reference to the evidence (observation window, sample count). References only. */
   evidenceRef: JsonValue | null;
@@ -51,6 +54,9 @@ export interface NewDependencyEdge {
   capacityPeriod?: 'day' | 'week' | 'month' | null;
   leadTime?: JsonValue | null;
   buffer?: JsonValue | null;
+  bufferPropertyId?: string | null;
+  bufferPropertyUnit?: 'minutes' | 'hours' | 'days' | 'weeks' | null;
+  hardPropertyId?: string | null;
   source: 'structure' | 'history' | 'stated';
   evidenceRef?: JsonValue | null;
   status?: 'proposed' | 'confirmed' | 'retired';
@@ -76,6 +82,9 @@ export type DependencyEdgeChanges = Partial<Pick<DependencyEdge,
   | 'capacityPeriod'
   | 'leadTime'
   | 'buffer'
+  | 'bufferPropertyId'
+  | 'bufferPropertyUnit'
+  | 'hardPropertyId'
   | 'source'
   | 'evidenceRef'
   | 'status'
@@ -104,6 +113,9 @@ export const dependencyEdgeTable: TableSpec<DependencyEdge> = {
     capacityPeriod: '"capacity_period"',
     leadTime: '"lead_time"',
     buffer: '"buffer"',
+    bufferPropertyId: '"buffer_property_id"',
+    bufferPropertyUnit: '"buffer_property_unit"',
+    hardPropertyId: '"hard_property_id"',
     source: '"source"',
     evidenceRef: '"evidence_ref"',
     status: '"status"',
@@ -130,6 +142,9 @@ export const dependencyEdgeTable: TableSpec<DependencyEdge> = {
     '"capacity_period" as "capacityPeriod"',
     '"lead_time" as "leadTime"',
     '"buffer"',
+    '"buffer_property_id" as "bufferPropertyId"',
+    '"buffer_property_unit" as "bufferPropertyUnit"',
+    '"hard_property_id" as "hardPropertyId"',
     '"source"',
     '"evidence_ref" as "evidenceRef"',
     '"status"',

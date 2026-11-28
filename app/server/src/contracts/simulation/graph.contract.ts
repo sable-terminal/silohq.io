@@ -36,8 +36,20 @@ export const edgeView = z.object({
   capacity: z.object({
     consumption: z.number(), capacityPropertyId: z.uuid(), demandPropertyId: z.uuid(), period: z.enum(['day', 'week', 'month']),
   }).nullable(),
+  /** D321: each upstream object's own buffer and kind, from its properties, where the edge's are one for all. */
+  perObject: z.object({ bufferPropertyId: z.uuid().nullable(), bufferUnit: z.enum(DURATION_UNITS).nullable(), hardPropertyId: z.uuid().nullable() }).nullable(),
 });
 export type EdgeView = z.infer<typeof edgeView>;
+
+/**
+ * Per object (D321): a numeric property of the from type giving each object's own buffer, in a
+ * unit (its stock cover in days), and a boolean property of the from type saying whether the edge
+ * is hard for it (single-sourced: true). An object without a value takes the edge's own.
+ */
+export const edgePerObject = z.strictObject({
+  bufferPropertyId: z.uuid().optional(), bufferUnit: z.enum(DURATION_UNITS).optional(), hardPropertyId: z.uuid().optional(),
+}).refine((p) => (p.bufferPropertyId === undefined) === (p.bufferUnit === undefined), 'a buffer property names its unit')
+  .refine((p) => p.bufferPropertyId !== undefined || p.hardPropertyId !== undefined, 'name a buffer property, a kind property or both');
 
 export const edgeCapacity = z.strictObject({
   /** Units of the resource one unit of the dependant consumes. */
@@ -90,7 +102,9 @@ export const confirmEdge = defineContract({
     version: z.int().min(1),
     /** Resource edges only, and required for them (decision 2026-11-14). */
     capacity: edgeCapacity.optional(),
-  }).refine((b) => (b.kind === 'resource') === (b.capacity !== undefined), 'a resource edge states its capacity, and only it'),
+    perObject: edgePerObject.optional(),
+  }).refine((b) => (b.kind === 'resource') === (b.capacity !== undefined), 'a resource edge states its capacity, and only it')
+    .refine((b) => b.kind !== 'resource' || b.perObject === undefined, 'a resource edge has no per-object buffer or kind'),
   response: z.object({ edge: edgeView, graphVersion: z.int() }),
 });
 
@@ -130,6 +144,8 @@ export const reviseEdge = defineContract({
     kind: z.enum(EDGE_KINDS).optional(), leadTime: duration.optional(), buffer: duration.nullable().optional(),
     reason: z.string().trim().min(1).max(500), version: z.int().min(1),
     capacity: edgeCapacity.optional(),
+    /** null takes the per-object buffer and kind away. */
+    perObject: edgePerObject.nullable().optional(),
   }),
   response: z.object({ edge: edgeView, graphVersion: z.int() }),
 });

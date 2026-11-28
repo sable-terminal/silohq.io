@@ -772,3 +772,27 @@ async function branchSimulation(deps: SimulationDeps, who: Actor, branchId: stri
     };
   }, { readOnly: true });
 }
+
+/**
+ * What the branch's staged Actions would leave (D321): its creator's own, the staged values opened
+ * for them, in staging order so a later Action's value stands over an earlier one's.
+ */
+export async function branchOverlay(deps: SimulationDeps, ctx: Context, branchId: string) {
+  const who = member(ctx);
+  const { branch } = await ownBranch(deps, who, branchId);
+  const staged = await inTransaction(control(deps), who.request, (db) => stagedActionRepo.listForBranch(db, branch.id), { readOnly: true });
+  const objects = new Map<string, { objectId: string; objectTypeId: string; removed: boolean; values: Record<string, unknown> }>();
+  let created = 0;
+  for (const sa of [...staged].sort((a, b) => a.sequence - b.sequence)) {
+    const manifest = sa.manifest as unknown as StagedManifest;
+    const { targets } = await targetsOf(deps, ctx, who, sa);
+    for (const t of targets) {
+      if (t.operation === 'create') { created += 1; continue; }
+      const o = objects.get(t.objectId) ?? { objectId: t.objectId, objectTypeId: manifest.objectTypeId, removed: false, values: {} };
+      if (t.operation === 'delete') o.removed = true;
+      for (const e of t.entries) o.values[e.property] = e.staged;
+      objects.set(t.objectId, o);
+    }
+  }
+  return { objects: [...objects.values()] as never, created };
+}
