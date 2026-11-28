@@ -96,12 +96,14 @@ export function pagePolicy(hashes: { scripts: string[]; styles: string[] }, conn
 /**
  * A script's own policy. A page's script ignores it, but a dedicated worker takes the policy of
  * the script it runs from (the canvas lays out in one, 29.8): it may load its chunks from this
- * origin and reach what the page may, and nothing else.
+ * origin and reach what the page may, and nothing else. The service worker (D309) shows a
+ * notification with this origin's icons.
  */
 export function workerPolicy(connectOrigins: readonly string[] = []): string {
   return [
     "default-src 'none'",
     "script-src 'self'",
+    "img-src 'self'",
     `connect-src 'self' ${connectOrigins.join(' ')}`.trim(),
     "base-uri 'none'",
     "form-action 'none'",

@@ -18,8 +18,8 @@ export const ACCOUNT: readonly Place[] = [
   },
   {
     id: 'devices', label: 'Notifications and devices', href: '/account/devices/', icon: 'bell', purpose: 'Where Silo sends your notifications.',
-    does: ['See and remove the devices that receive push notifications', 'Allow notifications in this browser'], keywords: ['push', 'mobile'],
-    routes: ['listPushDevices', 'registerPushDevice', 'removePushDevice'],
+    does: ['See and remove the devices that receive push notifications', 'Allow notifications in this browser'], keywords: ['push', 'mobile', 'tablet', 'browser', 'install'],
+    routes: ['listPushDevices', 'registerPushDevice', 'removePushDevice', 'readWebPushKey'],
   },
   {
     id: 'allowance', label: 'Allowance', href: '/account/allowance/', icon: 'chart', purpose: 'How much of today\'s model allowance you have used.',

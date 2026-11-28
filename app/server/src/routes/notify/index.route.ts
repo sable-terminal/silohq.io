@@ -3,8 +3,9 @@
 // customer systems that subscribe. References only, never record values. Its login is a
 // member of silo_app.
 
-import { listPushDevices, registerPushDevice, removePushDevice } from '../../contracts/notify/notification.contract.ts';
+import { listPushDevices, readWebPushKey, registerPushDevice, removePushDevice } from '../../contracts/notify/notification.contract.ts';
 import { createPushSender, type PushSender } from '../../infra/push.infra.ts';
+import { createWebPushSender, type WebPushSender } from '../../infra/webPush.infra.ts';
 import { createWebhookDelivery, type WebhookDelivery } from '../../services/notify/webhooks.service.ts';
 import { sendAuthEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import {
@@ -31,6 +32,8 @@ export interface NotifyOptions {
   egress?: Egress;
   /** In place of the configured push provider (a test's sender). */
   push?: PushSender;
+  /** In place of the configured Web Push sender (a test's, to a local push service). */
+  webPush?: WebPushSender;
   onActionEvents?: (delivery: ActionEventDelivery) => void;
   onWebhooks?: (delivery: WebhookDelivery) => void;
 }
@@ -47,7 +50,8 @@ export function createNotifyService(options: NotifyOptions = {}): ServiceDefinit
       if (!config) throw new AppError('configuration', 'notify is not configured', { code: 'config.notify' });
       const mailer = options.mailer ?? createSmtpMailer(config);
       const push = options.push ?? (config.push === undefined ? undefined : createPushSender(config.push));
-      const notify = createNotify({ config, databases: deps.databases, mailer, logger: deps.logger, push });
+      const webPush = options.webPush ?? (config.webPush === undefined ? undefined : createWebPushSender(config.webPush));
+      const notify = createNotify({ config, databases: deps.databases, mailer, logger: deps.logger, push, webPush });
       const controller = notifyController(notify);
       const actionEvents = createActionEventDelivery({
         databases: deps.databases, services: deps.services, egress: options.egress ?? createEgress(deps.config.connect), notify, logger: deps.logger,
@@ -75,6 +79,7 @@ export function createNotifyService(options: NotifyOptions = {}): ServiceDefinit
           route(raiseNotification, controller.raiseNotification),
           route(listNotifications, controller.listNotifications),
           route(registerPushDevice, controller.registerPushDevice), route(listPushDevices, controller.listPushDevices),
+          route(readWebPushKey, controller.readWebPushKey),
           route(removePushDevice, controller.removePushDevice),
           route(markNotificationRead, controller.markNotificationRead), route(readNotification, controller.readNotification),
           route(acknowledgeNotification, controller.acknowledgeNotification),

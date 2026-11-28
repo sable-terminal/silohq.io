@@ -6,7 +6,7 @@
 import {
   acknowledgeNotification as acknowledge, listNotifications as list, listPushDevices as listDevices, markNotificationRead as markRead,
   readNotification as readOne,
-  registerPushDevice as registerDevice, removePushDevice as removeDevice,
+  readWebPushKey as webKey, registerPushDevice as registerDevice, removePushDevice as removeDevice,
 } from '../notify/notification.contract.ts';
 import { z } from 'zod';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -55,6 +55,12 @@ export const registerPushDevice = definePublicRoute({
   name: 'registerPushDevice', method: 'POST', path: '/push-devices', session: 'complete', ownRecords: true,
   body: registerDevice.body, response: registerDevice.response, status: 201, forwards: registerDevice,
   call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+// The cell's Web Push key (D309): public, for this browser to subscribe with.
+export const readWebPushKey = definePublicRoute({
+  name: 'readWebPushKey', method: 'GET', path: '/push-devices/web-key', session: 'complete', ownRecords: true,
+  response: webKey.response, forwards: webKey, call: () => ({}), reply: (output) => output,
 });
 
 export const listPushDevices = definePublicRoute({

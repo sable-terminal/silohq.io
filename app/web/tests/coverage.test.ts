@@ -8,9 +8,7 @@ import { ROUTES } from '../src/api/routes.generated.ts';
 import { calledRoutes } from './coverage.helper.ts';
 
 /** Routes a browser reaches without a page calling them by name, and why. */
-const NOT_FETCHED: Record<string, string> = {
-  registerPushDevice: 'the Silo mobile app registers its device with the push provider\'s token; a browser has no such token (D85)',
-};
+const NOT_FETCHED: Record<string, string> = {};
 
 test('every route is called from the client, or says why no page fetches it', async () => {
   const called = await calledRoutes();

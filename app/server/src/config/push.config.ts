@@ -2,8 +2,25 @@
 // directly in the sovereign build (FCM is Google-owned). Off unless configured. Credentials
 // are secrets: the FCM service account's JSON key, the APNs signing key (.p8).
 
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { parseSection, read, readSecret, zPositiveInt, type Env } from './env.config.ts';
+
+/** The push services' hosts a commercial cell sends to; a sovereign cell, Apple's only (as for mobile push, D85). */
+export const WEB_PUSH_HOSTS = {
+  commercial: ['fcm.googleapis.com', '*.push.services.mozilla.com', 'web.push.apple.com', '*.notify.windows.com'],
+  sovereign: ['web.push.apple.com'],
+} as const;
+
+export interface WebPushConfig {
+  privateKey: string;
+  /** mailto: or https: the push services' way to reach the cell's operator. */
+  subject: string;
+  hosts: readonly string[];
+  timeoutMs: number;
+  /** Tests only: http endpoints (a local push service). */
+  insecure?: boolean;
+}
 
 export type PushConfig =
   | { provider: 'fcm'; projectId: string; clientEmail: string; privateKey: string; endpoint: string; tokenUrl: string; timeoutMs: number }
@@ -63,4 +80,32 @@ export function loadPushConfig(env: Env, problems: string[]): PushConfig | undef
   }
   problems.push('PUSH_PROVIDER: fcm, apns or none');
   return undefined;
+}
+
+/**
+ * Web Push (D309): the cell's VAPID key (an EC P-256 private key, PKCS#8 PEM) and the address
+ * push services may reach its operator at (mailto: or https:). Off unless the key is set. A
+ * sovereign cell sends to Apple's push service only, as its mobile push goes through APNs
+ * directly (D85): a browser on another push service is refused when it registers.
+ */
+export function loadWebPushConfig(env: Env, problems: string[]): WebPushConfig | undefined {
+  const privateKey = readSecret(env, 'WEB_PUSH_VAPID_PRIVATE_KEY', problems);
+  if (privateKey === undefined) return undefined;
+  try {
+    const key = createPrivateKey(privateKey);
+    if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new Error('not P-256');
+  } catch {
+    problems.push('WEB_PUSH_VAPID_PRIVATE_KEY: an EC P-256 private key in PKCS#8 PEM (openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)');
+    return undefined;
+  }
+  const subject = read(env, 'WEB_PUSH_SUBJECT');
+  if (subject === undefined || !/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/.test(subject)) {
+    problems.push('WEB_PUSH_SUBJECT: mailto: and the operator\'s address, or an https: URL (RFC 8292)');
+    return undefined;
+  }
+  const timeout = zPositiveInt(30_000).default(5_000).safeParse(read(env, 'PUSH_TIMEOUT_MS'));
+  const sovereign = read(env, 'SILO_BUILD_TARGET') === 'sovereign';
+  return {
+    privateKey, subject, hosts: sovereign ? WEB_PUSH_HOSTS.sovereign : WEB_PUSH_HOSTS.commercial, timeoutMs: timeout.success ? timeout.data : 5_000,
+  };
 }

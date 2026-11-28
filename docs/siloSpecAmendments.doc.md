@@ -212,6 +212,13 @@ Short notes only; each has its decision and design entry.
   error code. A connection is verified by sending its message as a training message (processing
   id T) before writes are enabled.
 
+- **7.5 and 85 (Web Push; 28 November 2026; D309).** The web client installs as an app (on a
+  tablet's Home Screen) and receives notifications through Web Push, encrypted end to end for
+  each browser (RFC 8291) and signed by the cell (RFC 8292), carrying a title, a count and a link
+  only, as mobile push does. A person turns it on per browser under their notifications and
+  devices. A cell sends only to the browsers' push services it knows; a sovereign cell, to
+  Apple's only.
+
 - **33.3 and 33.7 (sidebar categories and a fuller Home; 27 November 2026; D302).** Tommy, with
   screenshots of Foundry's home: "we need category seperation in the sidebar on different parts.
   Home needs to be more detailed".

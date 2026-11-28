@@ -8,8 +8,11 @@ export interface PushDevice {
   id: string;
   organisationId: string;
   membershipId: string;
-  platform: 'fcm' | 'apns';
+  platform: 'fcm' | 'apns' | 'web';
   token: string;
+  webP256dh: string | null;
+  webAuth: string | null;
+  label: string | null;
   registeredAt: string;
   lastSentAt: string | null;
   revokedAt: string | null;
@@ -20,15 +23,18 @@ export interface NewPushDevice {
   id: string;
   organisationId: string;
   membershipId: string;
-  platform: 'fcm' | 'apns';
+  platform: 'fcm' | 'apns' | 'web';
   token: string;
+  webP256dh?: string | null;
+  webAuth?: string | null;
+  label?: string | null;
   registeredAt?: string;
   lastSentAt?: string | null;
   revokedAt?: string | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type PushDeviceChanges = Partial<Pick<PushDevice, 'lastSentAt' | 'revokedAt'>>;
+export type PushDeviceChanges = Partial<Pick<PushDevice, 'label' | 'lastSentAt' | 'revokedAt'>>;
 
 export type PushDevicePrimaryKey = Pick<PushDevice, 'id'>;
 
@@ -41,6 +47,9 @@ export const pushDeviceTable: TableSpec<PushDevice> = {
     membershipId: '"membership_id"',
     platform: '"platform"',
     token: '"token"',
+    webP256dh: '"web_p256dh"',
+    webAuth: '"web_auth"',
+    label: '"label"',
     registeredAt: '"registered_at"',
     lastSentAt: '"last_sent_at"',
     revokedAt: '"revoked_at"',
@@ -52,6 +61,9 @@ export const pushDeviceTable: TableSpec<PushDevice> = {
     '"membership_id" as "membershipId"',
     '"platform"',
     '"token"',
+    '"web_p256dh" as "webP256dh"',
+    '"web_auth" as "webAuth"',
+    '"label"',
     '"registered_at" as "registeredAt"',
     '"last_sent_at" as "lastSentAt"',
     '"revoked_at" as "revokedAt"',

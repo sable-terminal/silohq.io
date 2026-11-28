@@ -101,7 +101,7 @@ describe('the web client at the public origin', () => {
     assert.equal(await plain.text(), BUNDLE);
     // A script run as a worker takes this policy: its chunks from this origin, and nothing else.
     assert.equal(plain.headers.get('content-security-policy'),
-      "default-src 'none'; script-src 'self'; connect-src 'self' https://storage.googleapis.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      "default-src 'none'; script-src 'self'; img-src 'self'; connect-src 'self' https://storage.googleapis.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     // node:http, which leaves the body as sent (fetch decompresses it).
     const { headers, body } = await new Promise<{ headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
       httpGet(`${url}/_next/static/chunks/main-abc123.js`, { headers: { 'accept-encoding': 'gzip, br' } }, (res) => {

@@ -14,8 +14,11 @@ const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
   membershipId: column.uuid(),
-  platform: z.enum(['fcm', 'apns']),
+  platform: z.enum(['fcm', 'apns', 'web']),
   token: column.text({ minChars: 16, maxChars: 4096 }),
+  webP256dh: column.text({ pattern: /^[A-Za-z0-9_-]{87}$/su }).nullable(),
+  webAuth: column.text({ pattern: /^[A-Za-z0-9_-]{22}$/su }).nullable(),
+  label: column.text({ minChars: 1, maxChars: 100 }).nullable(),
   registeredAt: column.timestamptz(),
   lastSentAt: column.timestamptz().nullable(),
   revokedAt: column.timestamptz().nullable(),
@@ -31,6 +34,9 @@ export const newPushDeviceSchema = z.strictObject({
   membershipId: columns.membershipId,
   platform: columns.platform,
   token: columns.token,
+  webP256dh: columns.webP256dh.exactOptional(),
+  webAuth: columns.webAuth.exactOptional(),
+  label: columns.label.exactOptional(),
   registeredAt: columns.registeredAt.exactOptional(),
   lastSentAt: columns.lastSentAt.exactOptional(),
   revokedAt: columns.revokedAt.exactOptional(),
@@ -38,6 +44,7 @@ export const newPushDeviceSchema = z.strictObject({
 
 /** What a service may change. Unknown properties are refused. */
 export const pushDeviceChangesSchema = z.strictObject({
+  label: columns.label.exactOptional(),
   lastSentAt: columns.lastSentAt.exactOptional(),
   revokedAt: columns.revokedAt.exactOptional(),
 }) satisfies z.ZodType<PushDeviceChanges>;

@@ -11167,24 +11167,32 @@ grant select on workspace.analysis_steps to silo_report;
 -- token, on the platform the cell's provider serves (FCM, or APNs directly in the sovereign
 -- build). A push carries a count and a link only, never a record value. A token the provider
 -- reports gone is revoked.
+-- web (D309): a browser's Web Push subscription. token is its endpoint on the push service its
+-- browser uses; web_p256dh and web_auth its keys (RFC 8291), which encrypt what is sent to it;
+-- label how the person tells it apart ("Chrome on iPad").
 create table workspace.push_devices (
   id              uuid primary key,
   organisation_id uuid not null references iam.organisations (id),
   membership_id   uuid not null,
-  platform        text not null check (platform in ('fcm', 'apns')),
+  platform        text not null check (platform in ('fcm', 'apns', 'web')),
   token           text not null check (length(token) between 16 and 4096),
+  web_p256dh      text check (web_p256dh ~ '^[A-Za-z0-9_-]{87}$'),
+  web_auth        text check (web_auth ~ '^[A-Za-z0-9_-]{22}$'),
+  label           text check (length(label) between 1 and 100),
   registered_at   timestamptz not null default now(),
   last_sent_at    timestamptz,
   revoked_at      timestamptz,
   unique (organisation_id, id),
-  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  check ((platform = 'web') = (web_p256dh is not null and web_auth is not null)),
+  check (platform = 'web' or label is null)
 );
 comment on table workspace.push_devices is 'A member''s device for mobile push; the push carries a count and a link only (D85).';
 create unique index push_devices_live on workspace.push_devices (organisation_id, platform, token) where revoked_at is null;
 create index push_devices_member on workspace.push_devices (organisation_id, membership_id) where revoked_at is null;
 select platform.enable_tenant_rls('workspace.push_devices');
 create trigger push_devices_frozen before update on workspace.push_devices
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'platform', 'token', 'registered_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'platform', 'token', 'web_p256dh', 'web_auth', 'registered_at');
 grant select, insert, update on workspace.push_devices to silo_app;
 
 -- Ask's web context per scope (36.7; decision 2026-11-14; D89). On by default; an admin

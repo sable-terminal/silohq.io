@@ -18,7 +18,7 @@ import { DISCOVERY_ROUTES } from './discoveryRoutes.contract.ts';
 import { MAINTENANCE_ROUTES } from './maintenanceRoutes.contract.ts';
 import { LINEAGE_ROUTES } from './lineageRoutes.contract.ts';
 import {
-  acknowledgeNotification, listNotifications, listPushDevices, markNotificationRead, readNotification, registerPushDevice, removePushDevice,
+  acknowledgeNotification, listNotifications, listPushDevices, markNotificationRead, readNotification, readWebPushKey, registerPushDevice, removePushDevice,
 } from './notificationRoutes.contract.ts';
 import { ONTOLOGY_ROUTES } from './ontologyRoutes.contract.ts';
 import { QUERY_ROUTES } from './queryRoutes.contract.ts';
@@ -51,7 +51,7 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   signIn, currentSession, signOut, signOutWithProvider, verifyMfa, startTotpEnrolment, confirmTotpEnrolment,
   requestPasswordReset, resetPassword, createInvitation, acceptInvitation,
   listAuditEvents, listAuthEvents, listCredentialUnwraps, listChainHeads, readAuditChain, listPartitionSeals,
-  listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice,
+  listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice, readWebPushKey,
   readBilling, listSiloCharges, buySeats, setAutoTopup, startCheckout, changeSubscription, startPilot, openBillingPortal, purchase, readOwnAllowance, readMemberAllowance, listTokenLedger, readEngagementCost,
   readContracts, readContractUsage,
   paymentWebhook,

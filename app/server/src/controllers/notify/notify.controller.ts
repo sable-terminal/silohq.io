@@ -2,7 +2,8 @@
 
 import type { sendAuthEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import type {
-  acknowledgeNotification, listNotifications, listPushDevices, markNotificationRead, readNotification, raiseNotification, registerPushDevice, removePushDevice,
+  acknowledgeNotification, listNotifications, listPushDevices, markNotificationRead, readNotification, raiseNotification, readWebPushKey, registerPushDevice,
+  removePushDevice,
 } from '../../contracts/notify/notification.contract.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
 import type { Notify } from '../../services/notify/notify.service.ts';
@@ -22,6 +23,7 @@ export function notifyController(notify: Notify): {
   raiseNotification: RouteHandlers<typeof raiseNotification>;
   listNotifications: RouteHandlers<typeof listNotifications>;
   registerPushDevice: RouteHandlers<typeof registerPushDevice>;
+  readWebPushKey: RouteHandlers<typeof readWebPushKey>;
   listPushDevices: RouteHandlers<typeof listPushDevices>;
   removePushDevice: RouteHandlers<typeof removePushDevice>;
   markNotificationRead: RouteHandlers<typeof markNotificationRead>;
@@ -45,6 +47,7 @@ export function notifyController(notify: Notify): {
     listNotifications: { handle: (input, ctx) => notify.list(ctx.request.organisationId!, recipient(ctx), input.query) },
     registerPushDevice: { handle: (input, ctx) => notify.registerPushDevice(ctx.request.organisationId!, recipient(ctx), input.body) },
     listPushDevices: { handle: (_input, ctx) => notify.listPushDevices(ctx.request.organisationId!, recipient(ctx)) },
+    readWebPushKey: { handle: async (_input, ctx) => { recipient(ctx); return notify.readWebPushKey(); } },
     removePushDevice: {
       handle: async (input, ctx) => {
         await notify.removePushDevice(ctx.request.organisationId!, recipient(ctx), input.params.deviceId);

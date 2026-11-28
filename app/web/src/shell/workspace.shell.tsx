@@ -10,6 +10,7 @@ import { Boundary } from '../components/boundary.component.tsx';
 import { ErrorState, Loading } from '../components/states.component.tsx';
 import { ToastProvider } from '../components/toast.component.tsx';
 import { useClientStatus } from '../data/query.data.ts';
+import { useWebPushSync } from '../hooks/webPush.hook.ts';
 import { placeOf, trailOf } from '../navigation/places.navigation.ts';
 import { AskPanel } from './ask.shell.tsx';
 import { Banners } from './banners.shell.tsx';
@@ -25,6 +26,8 @@ function Frame({ children }: { children: ReactNode }) {
   const workspace = useWorkspace();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  // A browser allowed notifications tells Silo its subscription again, once a session (D309).
+  useWebPushSync();
 
   // Places opened, for search's recent list.
   useEffect(() => {

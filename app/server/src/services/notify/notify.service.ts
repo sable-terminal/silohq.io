@@ -16,6 +16,7 @@
 
 import type { PushDevice } from '../../models/workspace/pushDevice.model.ts';
 import type { PushOutcome, PushSender } from '../../infra/push.infra.ts';
+import type { WebPushSender } from '../../infra/webPush.infra.ts';
 import { membershipRepo } from '../../repos/iam/index.repo.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
@@ -37,10 +38,12 @@ export interface NotifyDeps {
   logger: Logger;
   /** Mobile push (decision 2026-11-14); absent where the cell has no provider. */
   push?: PushSender | undefined;
+  /** Web Push (D309); absent where the cell has no VAPID key. */
+  webPush?: WebPushSender | undefined;
 }
 
 /** A device as its owner sees it: never the token. */
-const pushView = (d: PushDevice) => ({ id: d.id, platform: d.platform as 'fcm' | 'apns', registeredAt: d.registeredAt, lastSentAt: d.lastSentAt });
+const pushView = (d: PushDevice) => ({ id: d.id, platform: d.platform, registeredAt: d.registeredAt, lastSentAt: d.lastSentAt, label: d.label });
 
 export type AuthEmail =
   | { kind: 'password_reset'; to: string; token: string; expiresAt: string }
@@ -109,26 +112,34 @@ export function createNotify(deps: NotifyDeps) {
   }
 
   /**
-   * Mobile push (decision 2026-11-14): to each of the recipient's live devices on the cell's
-   * platform, a count and a link only. Delivered when one device took it; a device the
-   * provider reports gone is revoked. With no provider the item waits undelivered.
+   * Mobile push (decision 2026-11-14) and Web Push (D309): to each of the recipient's live
+   * devices on the cell's platform, and each browser subscribed, a count and a link only.
+   * Delivered when one device took it; a device the provider or push service reports gone is
+   * revoked. With neither configured the item waits undelivered.
    */
   async function pushTo(organisationId: string, notification: Notification): Promise<void> {
-    if (deps.push === undefined) {
+    if (deps.push === undefined && deps.webPush === undefined) {
       deps.logger.warn('a push was asked for, and this cell has no push provider', { event: 'push.unconfigured', organisationId });
       return;
     }
     const sender = deps.push;
+    const web = deps.webPush;
     const scope = { organisationId, membershipId: notification.recipientMembershipId };
     const { devices, unread } = await inTransaction(control, scope, async (db) => ({
-      devices: await pushDeviceRepo.liveFor(db, notification.recipientMembershipId, sender.platform),
+      devices: [
+        ...(sender === undefined ? [] : await pushDeviceRepo.liveFor(db, notification.recipientMembershipId, sender.platform)),
+        ...(web === undefined ? [] : await pushDeviceRepo.liveFor(db, notification.recipientMembershipId, 'web')),
+      ],
       unread: await notificationRepo.unreadCount(db, notification.recipientMembershipId),
     }), { readOnly: true });
     const badge = Math.max(unread, 1);
     const message = { title: 'Silo', body: `${badge} new in Silo`, link: `${baseUrl}/notifications/`, badge };
     let sent = 0;
     for (const device of devices) {
-      const outcome = await sender.send(device.token, message).catch((): PushOutcome => 'failed');
+      // A browser's service worker opens a link within Silo: the path, never another origin.
+      const outcome = await (device.platform === 'web'
+        ? web!.send({ endpoint: device.token, p256dh: device.webP256dh!, auth: device.webAuth! }, { ...message, link: '/notifications/' })
+        : sender!.send(device.token, message)).catch((): PushOutcome => 'failed');
       await inTransaction(control, scope, async (db) => {
         if (outcome === 'sent') await pushDeviceRepo.markSent(db, device.id);
         if (outcome === 'gone') await pushDeviceRepo.revoke(db, device.id);
@@ -141,16 +152,34 @@ export function createNotify(deps: NotifyDeps) {
 
   return {
     /** A member's device for push: re-registering a live token returns it. */
-    async registerPushDevice(organisationId: string, membershipId: string, input: { platform: 'fcm' | 'apns'; token: string }) {
-      if (deps.push !== undefined && deps.push.platform !== input.platform) {
+    async registerPushDevice(organisationId: string, membershipId: string, input: {
+      platform: 'fcm' | 'apns' | 'web'; token: string; keys?: { p256dh: string; auth: string } | undefined; label?: string | undefined;
+    }) {
+      if (input.platform === 'web') {
+        // A browser's endpoint is on its push service: only one this cell sends to is taken, never another host.
+        if (deps.webPush === undefined) throw new AppError('validation', 'this cell sends no Web Push', { code: 'push.web_unavailable' });
+        if (!deps.webPush.allows(input.token)) {
+          throw new AppError('validation', 'this cell does not send to that browser\'s push service', { code: 'push.service_not_allowed' });
+        }
+      } else if (deps.push !== undefined && deps.push.platform !== input.platform) {
         throw new AppError('validation', `this cell sends push through ${deps.push.platform}`, { code: 'push.platform_unserved' });
       }
       return inTransaction(control, { organisationId, membershipId }, async (db) => {
         const existing = await pushDeviceRepo.findLive(db, input.platform, input.token);
-        if (existing !== undefined && existing.membershipId === membershipId) return pushView(existing);
+        const same = existing !== undefined && existing.membershipId === membershipId
+          && (input.platform !== 'web' || (existing.webP256dh === input.keys!.p256dh && existing.webAuth === input.keys!.auth));
+        if (same) return pushView(existing!);
         if (existing !== undefined) await pushDeviceRepo.revoke(db, existing.id);
-        return pushView(await pushDeviceRepo.insert(db, { id: uuidv7(), organisationId, membershipId, platform: input.platform, token: input.token }));
+        return pushView(await pushDeviceRepo.insert(db, {
+          id: uuidv7(), organisationId, membershipId, platform: input.platform, token: input.token,
+          ...(input.platform === 'web' ? { webP256dh: input.keys!.p256dh, webAuth: input.keys!.auth, label: input.label ?? null } : {}),
+        }));
       });
+    },
+
+    /** The cell's Web Push key (D309), or null where it sends none. */
+    readWebPushKey(): { publicKey: string | null } {
+      return { publicKey: deps.webPush?.publicKey ?? null };
     },
 
     async listPushDevices(organisationId: string, membershipId: string) {

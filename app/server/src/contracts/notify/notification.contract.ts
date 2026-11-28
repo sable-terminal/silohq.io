@@ -113,16 +113,33 @@ export const acknowledgeNotification = defineContract({
 // ----------------------------------------------------------------------------- push devices (decision 2026-11-14)
 
 export const pushDeviceView = z.object({
-  id: z.uuid(), platform: z.enum(['fcm', 'apns']), registeredAt: z.string(), lastSentAt: z.string().nullable(),
+  id: z.uuid(), platform: z.enum(['fcm', 'apns', 'web']), registeredAt: z.string(), lastSentAt: z.string().nullable(),
+  /** A browser's (D309): how the person tells it apart. */
+  label: z.string().nullable(),
 });
 
-/** The member registers their device's push token: their own record. */
+/**
+ * The member registers their device's push token: their own record. A browser (D309) registers
+ * its Web Push subscription: token its endpoint, and its keys (RFC 8291), base64url.
+ */
 export const registerPushDevice = defineContract({
   service: 'notify', name: 'registerPushDevice', method: 'POST', path: '/v1/push-devices', callers: ['gateway'],
   // Registering a live token again returns its device.
   context: 'organisation', idempotency: 'none',
-  body: z.strictObject({ platform: z.enum(['fcm', 'apns']), token: z.string().min(16).max(4096) }),
+  body: z.strictObject({
+    platform: z.enum(['fcm', 'apns', 'web']), token: z.string().min(16).max(4096),
+    keys: z.strictObject({ p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }).optional(),
+    label: z.string().trim().min(1).max(100).optional(),
+  }).refine((b) => (b.platform === 'web') === (b.keys !== undefined), 'a browser gives its subscription\'s keys, and only a browser does')
+    .refine((b) => b.platform === 'web' || b.label === undefined, 'only a browser is labelled'),
   response: pushDeviceView, status: 201, maxBodyBytes: 8192,
+});
+
+/** The cell's Web Push key (D309), which a browser subscribes with; null where the cell sends no Web Push. */
+export const readWebPushKey = defineContract({
+  service: 'notify', name: 'readWebPushKey', method: 'GET', path: '/v1/push-devices/web-key', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ publicKey: z.string().nullable() }),
 });
 
 export const listPushDevices = defineContract({

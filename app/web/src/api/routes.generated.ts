@@ -550,6 +550,7 @@ export const ROUTES = {
   readSupportTicket: { method: 'GET', path: '/api/v1/support/tickets/:ticketId', keyed: false, session: 'complete', access: 'service', writes: false },
   readViewPreference: { method: 'GET', path: '/api/v1/render/preferences', keyed: false, session: 'complete', access: 'own', writes: false },
   readVocabulary: { method: 'GET', path: '/api/v1/vocabulary', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  readWebPushKey: { method: 'GET', path: '/api/v1/push-devices/web-key', keyed: false, session: 'complete', access: 'own', writes: false },
   readWorkbookRanges: { method: 'GET', path: '/api/v1/workbooks/:workbookId/ranges', keyed: false, session: 'complete', access: 'own', writes: false },
   readWorkspaceAnalysis: { method: 'GET', path: '/api/v1/workspace/analyses/:manifestId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   rebaseOntologyBranch: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/rebase', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
@@ -1310,6 +1311,7 @@ export interface Routes {
   readSupportTicket: typeof m34.readSupportTicket;
   readViewPreference: typeof m8.readViewPreference;
   readVocabulary: typeof m21.readVocabulary;
+  readWebPushKey: typeof m17.readWebPushKey;
   readWorkbookRanges: typeof m37.readWorkbookRanges;
   readWorkspaceAnalysis: typeof m37.readWorkspaceAnalysis;
   rebaseOntologyBranch: typeof m19.rebaseOntologyBranch;

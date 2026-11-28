@@ -6,7 +6,7 @@
 // Production refuses a relay without TLS. Links in an email point at the web client:
 // NOTIFY_LINK_BASE_URL is its origin, https in production.
 
-import { loadPushConfig, type PushConfig } from './push.config.ts';
+import { loadPushConfig, loadWebPushConfig, type PushConfig, type WebPushConfig } from './push.config.ts';
 import { z } from 'zod';
 import { parseSection, read, readSecret, zPort, type Env } from './env.config.ts';
 
@@ -41,6 +41,8 @@ export interface NotifyConfig {
   linkBaseUrl: string | undefined;
   /** Mobile push (decision 2026-11-14); undefined where none is configured. */
   push: PushConfig | undefined;
+  /** Web Push (D309); undefined where the cell has no VAPID key. */
+  webPush: WebPushConfig | undefined;
 }
 
 export function loadNotifyConfig(env: Env, problems: string[]): NotifyConfig | undefined {
@@ -77,5 +79,6 @@ export function loadNotifyConfig(env: Env, problems: string[]): NotifyConfig | u
     from: { address: parsed.fromAddress, name: parsed.fromName },
     linkBaseUrl: parsed.linkBaseUrl?.replace(/\/+$/, ''),
     push: loadPushConfig(env, problems),
+    webPush: loadWebPushConfig(env, problems),
   };
 }
