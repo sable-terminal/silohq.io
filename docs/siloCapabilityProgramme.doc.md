@@ -54,10 +54,12 @@ connector items (D326, D327). The building blocks:
     ontology and solved by an embedded solver; the plan it finds is staged Actions in a branch,
     approved as any change is. Scheduling, allocation, staggering and quantities, for any
     industry.
-21. **D323 Sandboxed code** (Tommy: "Yes go with the sandboxed code thing"). Functions and
-    pipeline steps in TypeScript or Python compiled to WebAssembly: no network, the same input
-    always the same answer, bounded in time and memory, versioned, tested and approved like any
-    change. What the building blocks cannot express is written, by a person or the AI FDE.
+21. **D323 Sandboxed code** (done for pipeline and notebook steps; Tommy: "Yes go with the
+    sandboxed code thing"). Pipeline steps in TypeScript or Python run in WebAssembly engines: no
+    network, file or host environment, the same input always the same answer, bounded in time and
+    memory, saved with the pipeline it belongs to. What the building blocks cannot express is
+    written, by a person or the AI FDE. Not built: named functions with their own versions,
+    callable from Action rules and computed values (they wait until the AI FDE needs them).
 22. **D324 Version and range matching.** Versions compared as versions (semantic, Debian, RPM,
     Maven) and ranges matched ("below 2.4.7"), as functions and filters, so advisories meet
     deployed software.

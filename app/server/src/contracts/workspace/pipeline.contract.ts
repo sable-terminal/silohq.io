@@ -85,6 +85,14 @@ export const pipelineStep = z.discriminatedUnion('op', [
     seconds: z.int().min(1).max(60).default(10),
   }).refine((s) => s.type !== 'binary' || (s.lower === undefined && s.upper === undefined), 'a yes-or-no variable has its own bounds')
     .refine((s) => new Set(s.constraints.map((c) => c.name)).size === s.constraints.length, 'each constraint has its own name'),
+  /**
+   * Sandboxed code (D323): main(rows) in TypeScript or Python, given the table as row objects and
+   * returning rows, run with no file, network or clock of the host's, within its time limit.
+   */
+  z.strictObject({
+    op: z.literal('code'), language: z.enum(['typescript', 'python']), source: z.string().min(1).max(100_000),
+    seconds: z.int().min(1).max(60).default(10),
+  }).refine((s) => s.source.trim() !== '', 'the code is empty'),
 ]);
 
 /** The other inputs a step reads, besides the table it is given: a join's, an as-of join's, a traversal's links, a union's rows. */

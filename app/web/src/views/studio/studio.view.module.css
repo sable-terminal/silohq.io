@@ -37,6 +37,17 @@
   overflow-wrap: anywhere;
 }
 
+/* A code step's source (D323): monospaced, its lines as written. */
+.code textarea {
+  min-height: 240px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  tab-size: 4;
+}
+
 .form {
   display: flex;
   flex-direction: column;

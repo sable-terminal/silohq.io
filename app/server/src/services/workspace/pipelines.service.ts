@@ -39,9 +39,13 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { checkSchedule, missedBetween, nextOccurrence, parseSchedule, validTimeZone } from '../scheduler/schedule.service.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
+import { runSandboxed } from '../../utils/sandbox.util.ts';
 import { solverFor } from '../../utils/solver.util.ts';
-import { runSteps, StepError, toCsv, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
+import { runStepsWith, StepError, type Step, type StepTools, toCsv, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
 import { readRange, typesOf } from './workbooks.service.ts';
+
+/** The solver when a step optimises, and the sandbox for code steps (D323). */
+const stepTools = async (steps: readonly Step[]): Promise<StepTools> => ({ solve: await solverFor(steps), code: runSandboxed });
 
 type Keyed = Context & Pick<HandlerContext, 'idempotencyKey'>;
 const notFound = () => new AppError('not_found', 'no such pipeline', { code: 'workspace.pipeline_not_found' });
@@ -220,13 +224,13 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
   const first = doc.inputs[0]!.id;
   try {
     if (overlay === undefined) {
-      const out = runSteps(read.tables, first, doc.steps, compile, await solverFor(doc.steps));
+      const out = await runStepsWith(read.tables, first, doc.steps, compile, await stepTools(doc.steps));
       return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null };
     }
     // The same steps over the inputs now and as the branch would leave them, compared row by row.
-    const baseline = runSteps(read.tables, first, doc.steps, compile, await solverFor(doc.steps));
+    const baseline = await runStepsWith(read.tables, first, doc.steps, compile, await stepTools(doc.steps));
     const laid = overlaid(read.tables, read.ids, overlay.objects as never);
-    const out = runSteps(laid.tables, first, doc.steps, compile, await solverFor(doc.steps));
+    const out = await runStepsWith(laid.tables, first, doc.steps, compile, await stepTools(doc.steps));
     const count = (rows: Cell[][]) => {
       const m = new Map<string, number>();
       for (const r of rows) m.set(JSON.stringify(r), (m.get(JSON.stringify(r)) ?? 0) + 1);
@@ -263,7 +267,7 @@ export async function stagePlan(deps: WorkspaceDeps, ctx: Keyed, id: string, inp
   const read = await readInputs(deps, ctx, doc);
   let table: Table;
   try {
-    table = runSteps(read.tables, doc.inputs[0]!.id, doc.steps, compile, await solverFor(doc.steps));
+    table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(doc.steps));
   } catch (error) {
     if (error instanceof StepError) throw refuse(`step ${error.step}: ${error.message}`, 'workspace.pipeline_step_failed');
     throw error;
@@ -335,7 +339,7 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
     if (refused !== undefined) return finish({ status: 'failed', failure: `the input ${refused.id} was not read for you: ${refused.refused}` });
     let table: Table;
     try {
-      table = runSteps(read.tables, doc.inputs[0]!.id, doc.steps, compile, await solverFor(doc.steps));
+      table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(doc.steps));
     } catch (error) {
       if (error instanceof StepError) return finish({ status: 'failed', failure: `step ${error.step}: ${error.message}` });
       throw error;

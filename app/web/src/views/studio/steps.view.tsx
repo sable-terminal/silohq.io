@@ -4,7 +4,8 @@
 // keep rows where a condition holds, add a computed column, choose and rename columns, join
 // another input, group and measure, remove duplicates, sort and keep the first rows; and the
 // general steps (D319): spread a range over its periods, rank and running totals, join as of a
-// time, follow links to every level, one row per item of a list, and add another input's rows. Each step
+// time, follow links to every level, one row per item of a list, and add another input's rows; a
+// plan chosen by the solver (D322); and code (D323), TypeScript or Python run sealed off. Each step
 // knows the columns it is given (stepColumns.view.ts), so a column is chosen from them; where they
 // are not known yet it is typed. Conditions and expressions are CEL over the columns; the cell
 // checks them, not the browser. Under each step, the columns it makes.
@@ -12,7 +13,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button, IconButton } from '../../components/button.component.tsx';
-import { Checkbox, SelectField, TextField } from '../../components/field.component.tsx';
+import { Checkbox, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { columnsThrough, type Columns } from './stepColumns.view.ts';
 import styles from './studio.view.module.css';
 
@@ -21,7 +22,15 @@ export type Step = Output<'getPipeline'>['document']['steps'][number];
 export const STEP_LABEL: Record<Step['op'], string> = {
   filter: 'Keep rows where', compute: 'Add a column', select: 'Choose columns', join: 'Join', aggregate: 'Group and measure', dedupe: 'Remove duplicates', sort: 'Sort', limit: 'Keep the first',
   series: 'Spread over periods', window: 'Rank and running totals', as_of_join: 'Join as of a time', traverse: 'Follow links to every level', unnest: 'One row per item',
-  union: 'Add rows from', optimise: 'Choose a plan (optimise)',
+  union: 'Add rows from', optimise: 'Choose a plan (optimise)', code: 'Run code',
+};
+
+type Code = Extract<Step, { op: 'code' }>;
+
+/** What a new code step starts with: main passing its rows through, in each language. */
+export const CODE_START: Record<Code['language'], string> = {
+  python: 'def main(rows):\n    # rows: a list of dicts, each a row\'s column values\n    return rows\n',
+  typescript: 'function main(rows: Record<string, unknown>[]) {\n  // rows: each a row\'s column values\n  return rows;\n}\n',
 };
 
 export function blankStep(op: Step['op']): Step {
@@ -41,6 +50,7 @@ export function blankStep(op: Step['op']): Step {
     case 'unnest': return { op, column: '' };
     case 'union': return { op, input: '' };
     case 'optimise': return { op, as: 'chosen', key: [], type: 'binary', objective: { sense: 'minimise', coefficient: '1' }, constraints: [], seconds: 10 };
+    case 'code': return { op, language: 'python', source: CODE_START.python, seconds: 10 };
   }
 }
 
@@ -323,7 +333,31 @@ export function StepEditor({ step, inputs, columns, inputColumns, onChange }: {
         options={inputs.map((i) => ({ value: i, label: i }))} hint="Columns are matched by name; one the other lacks is left empty." />;
     case 'optimise':
       return <OptimiseEditor step={step} columns={columns} onChange={onChange} />;
+    case 'code':
+      return <CodeEditor step={step} columns={columns} onChange={onChange} />;
   }
+}
+
+/** Code (D323): main(rows) in TypeScript or Python, run in the cell's sandbox. */
+function CodeEditor({ step, columns, onChange }: { step: Code; columns: Columns; onChange: (s: Step) => void }) {
+  return (
+    <div className={styles.stackTight}>
+      <p className={styles.muted}>
+        main(rows) is given this step&apos;s rows, each its column values by name, and returns the rows that go on, the same way. It runs sealed off: no files, no network, the clock fixed at the run&apos;s moment.
+        {columns !== undefined && columns.length > 0 ? ` Columns: ${columns.join(', ')}.` : ''}
+      </p>
+      <div className={styles.fields}>
+        <SelectField label="Language" value={step.language} onChange={(e) => {
+          const language = e.target.value as Code['language'];
+          onChange({ ...step, language, source: step.source === CODE_START[step.language] ? CODE_START[language] : step.source });
+        }} options={[{ value: 'python', label: 'Python' }, { value: 'typescript', label: 'TypeScript' }]} />
+        <TextField label="Seconds allowed" type="number" min={1} max={60} value={step.seconds} onChange={(e) => onChange({ ...step, seconds: Math.min(60, Math.max(1, Number(e.target.value) || 10)) })} />
+      </div>
+      <TextArea label="Code" className={styles.code} rows={12} spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off" value={step.source}
+        hint={step.language === 'python' ? 'Python 3.12 with its standard library; no packages.' : 'Types are removed, not checked; enums and namespaces are not allowed.'}
+        onChange={(e) => onChange({ ...step, source: e.target.value })} />
+    </div>
+  );
 }
 
 type Optimise = Extract<Step, { op: 'optimise' }>;

@@ -1,12 +1,13 @@
 // Pipeline steps (D235): filter, compute, join, aggregate, sort, select, dedupe and limit; an error
 // naming its step; CSV that cannot run as a spreadsheet formula. The general steps (D319): series,
-// window, as-of join, traverse, unnest and union.
+// window, as-of join, traverse, unnest and union. Optimise (D322); code in the sandbox (D323).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { overlaid } from '../../src/services/workspace/pipelines.service.ts';
-import { periodsBetween, periodStart, runSteps, StepError, toCsv, type Compile, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
+import { periodsBetween, periodStart, runSteps, runStepsWith, StepError, tableFrom, toCsv, type Compile, type RunCode, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
+import { runSandboxed } from '../../src/utils/sandbox.util.ts';
 
 // A tiny stand-in for CEL: column names and number literals with > and *, enough to test the steps.
 const compile: Compile = (expression, columns) => {
@@ -192,4 +193,60 @@ test('optimise (D322): a plan no assignment meets says so; coefficients must be 
   assert.throws(() => runSteps(new Map([['items', items]]), 'items', [{
     op: 'optimise', as: 'take', key: [], type: 'binary', objective: { sense: 'maximise', coefficient: 'weight' }, constraints: [], seconds: 5,
   }], numbers), (e) => e instanceof StepError && /no solver/.test(e.message));
+});
+
+test('code (D323): main(rows) in the sandbox between the closed steps; its rows become the table, columns in the order first seen', async () => {
+  const out = await runStepsWith(new Map([['invoices', invoices]]), 'invoices', [
+    { op: 'filter', cel: 'total > 6' },
+    {
+      op: 'code', language: 'python', seconds: 10, source: [
+        'def main(rows):',
+        '    by = {}',
+        '    for r in rows:',
+        '        by.setdefault(r["customer"], []).append(r["total"])',
+        '    return [{"customer": c, "totals": t, "share": sum(t) / 90} for c, t in sorted(by.items())]',
+      ].join('\n'),
+    },
+    { op: 'unnest', column: 'totals', as: 'total' },
+    { op: 'compute', as: 'doubled', cel: 'total * 2' },
+    { op: 'code', language: 'typescript', seconds: 5, source: 'function main(rows: { customer: string; doubled: number }[]) { return rows.filter((r) => r.doubled > 30) }' },
+  ], compile, { code: runSandboxed });
+  assert.deepEqual(out.columns, ['customer', 'totals', 'share', 'total', 'doubled']);
+  assert.deepEqual(out.rows.map((r) => [r[0], r[3], r[4]]), [['c1', 50, 100], ['c2', 30, 60]]);
+  assert.equal(out.rows[0]![1], '[10,50]', 'a list is kept as JSON, as unnest reads it');
+});
+
+test('code (D323): a fault fails its step with the line and what it printed; no sandbox, no code step', async () => {
+  const inputs = new Map([['invoices', invoices]]);
+  await assert.rejects(runStepsWith(inputs, 'invoices', [
+    { op: 'dedupe', by: [] },
+    { op: 'code', language: 'python', seconds: 5, source: 'def main(rows):\n    print("looking at", len(rows))\n    return rows[0]["missing"]\n' },
+  ], compile, { code: runSandboxed }), (e: unknown) => e instanceof StepError && e.step === 2 && /at line 3: KeyError/.test(e.message) && /looking at 4/.test(e.message));
+  await assert.rejects(runStepsWith(inputs, 'invoices', [{ op: 'code', language: 'typescript', seconds: 1, source: 'function main() { while (true) {} }' }], compile, { code: runSandboxed }),
+    (e: unknown) => e instanceof StepError && e.message === 'the code ran past its 1 s limit');
+  assert.throws(() => runSteps(inputs, 'invoices', [{ op: 'code', language: 'python', seconds: 5, source: 'def main(r): return r' }], compile), /sandbox is available/);
+  await assert.rejects(runStepsWith(inputs, 'invoices', [{ op: 'code', language: 'python', seconds: 5, source: 'def main(r): return r' }], compile, {}), /sandbox is available/);
+});
+
+test('code (D323): what main returns as a table: row objects, or { columns, rows } that names its columns even with no rows', async () => {
+  assert.deepEqual(tableFrom([{ a: 1 }, { b: { x: 1 }, a: 2 }], 1), { columns: ['a', 'b'], rows: [[1, null], [2, '{"x":1}']] });
+  assert.deepEqual(tableFrom({ columns: ['a', 'b'], rows: [] }, 1), { columns: ['a', 'b'], rows: [] });
+  assert.deepEqual(tableFrom({ columns: ['a', 'b'], rows: [[1, 2], { b: 3 }] }, 1), { columns: ['a', 'b'], rows: [[1, 2], [null, 3]] });
+  assert.throws(() => tableFrom(3, 4), (e: unknown) => e instanceof StepError && e.step === 4 && /list of rows/.test(e.message));
+  assert.throws(() => tableFrom([{ a: 1 }, 2], 1), /row 2/);
+  assert.throws(() => tableFrom({ columns: ['a'], rows: [{ z: 1 }] }, 1), /did not name/);
+  assert.throws(() => tableFrom({ columns: ['a'], rows: [[1, 2]] }, 1), /2 values for 1 columns/);
+  assert.throws(() => tableFrom({ columns: ['a', 'a'], rows: [] }, 1), /twice/);
+  const stub: RunCode = async () => ({ ok: true, value: [{ n: 1 }], log: '' });
+  assert.deepEqual(await runStepsWith(new Map([['i', invoices]]), 'i', [{ op: 'code', language: 'typescript', seconds: 5, source: 'x' }], compile, { code: stub }), { columns: ['n'], rows: [[1]] });
+});
+
+test('code (D323): the document accepts a code step, its limit 1 to 60 seconds', () => {
+  const doc = (step: Record<string, unknown>) => pipelineDocument.safeParse({ schemaVersion: '1', inputs: [{ id: 'a', objectSetId: '00000000-0000-4000-8000-000000000001', propertyIds: ['00000000-0000-4000-8000-000000000002'] }], steps: [step] });
+  const parsed = doc({ op: 'code', language: 'python', source: 'def main(r): return r' });
+  assert.ok(parsed.success);
+  assert.deepEqual(parsed.data.steps[0], { op: 'code', language: 'python', source: 'def main(r): return r', seconds: 10 });
+  assert.equal(doc({ op: 'code', language: 'python', source: 'x', seconds: 61 }).success, false);
+  assert.equal(doc({ op: 'code', language: 'ruby', source: 'x' }).success, false);
+  assert.equal(doc({ op: 'code', language: 'python', source: '   ' }).success, false);
 });

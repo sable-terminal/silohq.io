@@ -69,6 +69,21 @@ describe('data pipelines (D235)', () => {
     ] } } }, f.keyed(f.root)), { code: 'workspace.pipeline_input_unknown' });
   });
 
+  test('code through a real preview (D323): Python then TypeScript in the sandbox, between closed steps; a fault named at its step', async () => {
+    const preview = await f.gateway.call(previewPipeline, { params: { pipelineId }, body: { document: { ...doc(), steps: [
+      { op: 'filter', cel: 'total > 100' },
+      { op: 'code', language: 'python', seconds: 10, source: 'def main(rows):\n    return [{"invoice": r["invoice_id"], "band": "high" if r["total"] > 200 else "mid"} for r in rows]\n' },
+      { op: 'code', language: 'typescript', seconds: 10, source: 'function main(rows: { invoice: string; band: string }[]) {\n  return rows.map((r) => ({ ...r, label: `${r.invoice}:${r.band}` }));\n}' },
+      { op: 'sort', by: [{ column: 'invoice', direction: 'asc' }] },
+    ] } } }, f.cell.as(f.root));
+    assert.equal(preview.failedStep, null, JSON.stringify(preview.failedStep));
+    assert.deepEqual([preview.columns, preview.rows], [['invoice', 'band', 'label'], [['i1', 'mid', 'i1:mid'], ['i3', 'high', 'i3:high']]]);
+    const broken = await f.gateway.call(previewPipeline, { params: { pipelineId }, body: { document: { ...doc(), steps: [
+      { op: 'code', language: 'python', seconds: 10, source: 'def main(rows):\n    return 1 / 0\n' },
+    ] } } }, f.cell.as(f.root));
+    assert.deepEqual(broken.failedStep, { step: 1, message: 'the code failed at line 2: ZeroDivisionError: division by zero' });
+  });
+
   test('run into an Import Silo source as CSV, recorded with its rows and file', async () => {
     const run = await f.gateway.call(runPipeline, { params: { pipelineId } }, f.keyed(f.root));
     assert.deepEqual([run.status, run.rows, run.failure], ['completed', 2, null]);

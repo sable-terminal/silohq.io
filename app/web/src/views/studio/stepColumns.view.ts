@@ -6,7 +6,8 @@
 // joined on; grouping makes the groups' columns and then the measures. The general steps (D319):
 // a series adds its period column, a window its results, an as-of join as a join does, a traversal
 // the input's root, node, depth and quantity, an unnest its item column (or none, replacing the
-// list), a union the other input's columns this table lacks. Where what comes in is not
+// list), a union the other input's columns this table lacks. An optimisation adds its decision and
+// the plan's standing; code (D323) makes whatever its main returns, known only once it runs. Where what comes in is not
 // known yet (a question not yet asked, a table not yet run) nothing is guessed: undefined, and the
 // editor lets the name be typed.
 
@@ -43,6 +44,7 @@ export function columnsAfter(step: Step, columns: Columns, inputColumns: (input:
       return [...columns, ...other.filter((c) => !columns.includes(c))];
     }
     case 'optimise': return columns === undefined ? undefined : [...columns, step.as, `${step.as}_plan`];
+    case 'code': return undefined;
   }
 }
 

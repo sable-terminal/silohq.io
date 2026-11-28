@@ -29,7 +29,14 @@
 //   of each key's variable times its coefficient. The variable's value goes into a new column on
 //   every row of its key, and the plan's standing (optimal, or the best found in the time allowed)
 //   into another. A plan no assignment meets, or one with no bound, fails the step and says so.
+// - code (D323): what no closed step expresses, written in TypeScript or Python and run in the
+//   sandbox (utils/sandbox): main(rows) is given the table as a list of row objects (column to
+//   value) and returns rows the same way (columns in the order first seen), or { columns, rows }
+//   to name its columns even when it returns no rows. Lists and objects in a value are kept as
+//   JSON, as unnest reads them. Its time limit is the step's; a fault fails the step with the line
+//   and what the code printed last. The sandbox is injected (StepTools), so this module stays pure.
 
+import type { CodeLanguage, RunCode, SandboxResult } from '../../utils/sandbox.util.ts';
 import type { Solve } from '../../utils/solver.util.ts';
 
 export type Cell = string | number | boolean | null;
@@ -55,9 +62,16 @@ export type Step =
     objective: { sense: 'minimise' | 'maximise'; coefficient: string };
     constraints: { name: string; group: string[]; coefficient?: string | undefined; op: '<=' | '>=' | '='; rhs: string }[];
     seconds: number;
-  };
+  }
+  | { op: 'code'; language: CodeLanguage; source: string; seconds: number };
 
-export type { Solve };
+export type { RunCode, Solve };
+
+/** What the steps that reach outside the table use: the solver (optimise) and the sandbox (code). */
+export interface StepTools { solve?: Solve | undefined; code?: RunCode | undefined }
+
+/** A code step returns at most this many columns. */
+export const MAX_CODE_COLUMNS = 500;
 
 /** An optimisation's bounds: a larger programme is refused, never cut. */
 export const MAX_VARIABLES = 20_000;
@@ -156,11 +170,31 @@ export function periodsBetween(from: number, to: number, period: Period): string
 
 const asNumber = (v: Cell): number | undefined => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
-/** The steps run over the first input, others joined by name; each step's error names the step. */
+const startOf = (inputs: ReadonlyMap<string, Table>, first: string): Table => ({ columns: [...inputs.get(first)!.columns], rows: inputs.get(first)!.rows.map((r) => [...r]) });
+
+/** The steps run over the first input, others joined by name; each step's error names the step. No code step (see runStepsWith). */
 export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, steps: readonly Step[], compile: Compile, solve?: Solve): Table {
-  let t: Table = { columns: [...inputs.get(first)!.columns], rows: inputs.get(first)!.rows.map((r) => [...r]) };
+  return applySteps(startOf(inputs, first), inputs, steps, 0, compile, solve);
+}
+
+/** The steps with every tool they may need: the closed steps between code steps, each code step in the sandbox. */
+export async function runStepsWith(inputs: ReadonlyMap<string, Table>, first: string, steps: readonly Step[], compile: Compile, tools: StepTools): Promise<Table> {
+  let t = startOf(inputs, first);
+  let from = 0;
+  for (let i = 0; i <= steps.length; i++) {
+    const s = steps[i];
+    if (s !== undefined && s.op !== 'code') continue;
+    t = applySteps(t, inputs, steps.slice(from, i), from, compile, tools.solve);
+    if (s !== undefined) t = await codeStep(t, s, i + 1, tools.code);
+    from = i + 1;
+  }
+  return t;
+}
+
+function applySteps(start: Table, inputs: ReadonlyMap<string, Table>, steps: readonly Step[], offset: number, compile: Compile, solve?: Solve): Table {
+  let t = start;
   steps.forEach((s, n) => {
-    const step = n + 1;
+    const step = offset + n + 1;
     switch (s.op) {
       case 'filter': {
         let test: ReturnType<Compile>;
@@ -255,9 +289,75 @@ export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, step
         if (solve === undefined) throw new StepError(step, 'no solver is available here');
         t = optimise(t, s, step, compile, solve);
         break;
+      case 'code': throw new StepError(step, 'code runs only where its sandbox is available');
     }
   });
   return t;
+}
+
+// ----------------------------------------------------------------------------- code (D323)
+
+function codeFailure(r: Extract<SandboxResult, { ok: false }>, seconds: number): string {
+  const at = r.line === undefined ? '' : ` at line ${r.line}`;
+  const why = r.kind === 'syntax' ? `the code does not parse${at}: ${r.message}`
+    : r.kind === 'timeout' ? `the code ran past its ${seconds} s limit`
+      : r.kind === 'memory' ? 'the code ran out of memory'
+        : r.kind === 'no_main' ? 'the code defines no function main(rows)'
+          : r.kind === 'not_json' ? `main's result cannot be a table: ${r.message}`
+            : r.kind === 'input' ? `the table is too large to give to code: ${r.message}`
+              : r.kind === 'output' ? r.message
+                : `the code failed${at}: ${r.message}`;
+  const printed = r.log.trim();
+  return printed === '' ? why : `${why} (it printed last: ${printed.length > 500 ? `…${printed.slice(-500)}` : printed})`;
+}
+
+async function codeStep(t: Table, s: Extract<Step, { op: 'code' }>, step: number, code: RunCode | undefined): Promise<Table> {
+  if (code === undefined) throw new StepError(step, 'code runs only where its sandbox is available');
+  const result = await code(s.language, s.source, t.rows.map((r) => record(t.columns, r)), { limits: { timeMs: s.seconds * 1000 } });
+  if (!result.ok) throw new StepError(step, codeFailure(result, s.seconds));
+  return tableFrom(result.value, step);
+}
+
+const isRowObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** What main returned, as a table: a list of row objects, or { columns, rows } with each row an object or a list in column order. */
+export function tableFrom(value: unknown, step: number): Table {
+  let named: string[] | undefined;
+  let items: unknown[];
+  if (Array.isArray(value)) items = value;
+  else if (isRowObject(value) && Array.isArray(value.columns) && Array.isArray(value.rows)) {
+    named = value.columns.map((c, i) => {
+      if (typeof c !== 'string' || c.trim() === '' || c.length > 100) throw new StepError(step, `column ${i + 1} that main named is not a name of 1 to 100 characters`);
+      return c;
+    });
+    if (new Set(named).size !== named.length) throw new StepError(step, 'main named a column twice');
+    items = value.rows;
+  } else throw new StepError(step, 'main must return a list of rows (each an object of column values), or { columns, rows }');
+  if (items.length > MAX_ROWS) throw new StepError(step, `the code makes more than ${MAX_ROWS} rows`);
+  const columns = named ?? [];
+  const at = new Map(columns.map((c, i) => [c, i]));
+  for (const [n, item] of items.entries()) {
+    if (Array.isArray(item) && named !== undefined) {
+      if (item.length !== named.length) throw new StepError(step, `row ${n + 1} has ${item.length} values for ${named.length} columns`);
+      continue;
+    }
+    if (!isRowObject(item)) throw new StepError(step, `row ${n + 1} that main returned is not an object of column values`);
+    for (const k of Object.keys(item)) {
+      if (at.has(k)) continue;
+      if (named !== undefined) throw new StepError(step, `row ${n + 1} has a column ${k} that main did not name`);
+      if (k.trim() === '' || k.length > 100) throw new StepError(step, `row ${n + 1} has a column whose name is not 1 to 100 characters`);
+      if (columns.length >= MAX_CODE_COLUMNS) throw new StepError(step, `the code makes more than ${MAX_CODE_COLUMNS} columns`);
+      at.set(k, columns.length);
+      columns.push(k);
+    }
+  }
+  const rows = items.map((item) => {
+    if (Array.isArray(item)) return item.map(cell);
+    const out: Cell[] = new Array<Cell>(columns.length).fill(null);
+    for (const [k, v] of Object.entries(item as Record<string, unknown>)) out[at.get(k)!] = cell(v);
+    return out;
+  });
+  return { columns, rows };
 }
 
 function inputOf(inputs: ReadonlyMap<string, Table>, name: string, step: number): Table {

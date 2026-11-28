@@ -1,0 +1,283 @@
+// The sandbox's worker thread (D323): one run of sandboxed code, then the thread is ended by the
+// caller. It posts { started } when the code is about to run (the time limit counts from there) and
+// { done, outcome } when it has an answer. See sandbox.util.ts for the boundary each language has.
+
+import { stripTypeScriptTypes } from 'node:module';
+import { parentPort, workerData } from 'node:worker_threads';
+import { ConsoleStdout, File, OpenFile, WASI } from '@bjorn3/browser_wasi_shim';
+import { wasm, type WasmInstance, type WasmModule } from './wasm.util.ts';
+import { newQuickJSWASMModuleFromVariant, shouldInterruptAfterDeadline, type QuickJSContext, type QuickJSHandle } from 'quickjs-emscripten-core';
+
+export interface WorkerJob {
+  language: 'typescript' | 'python';
+  source: string;
+  /** The input, as JSON. */
+  input: string;
+  memoryBytes: number;
+  timeMs: number;
+  outputBytes: number;
+  logBytes: number;
+  now: number;
+  seed: number;
+  /** CPython, compiled with its memory capped (Python only). */
+  python?: WasmModule | undefined;
+}
+
+export type WorkerOutcome =
+  | { ok: true; json: string; log: string }
+  | { ok: false; kind: 'syntax' | 'runtime' | 'memory' | 'timeout' | 'output' | 'no_main' | 'not_json'; message: string; line?: number | undefined; log: string };
+
+export type WorkerMessage = { type: 'started' } | { type: 'done'; outcome: WorkerOutcome };
+
+const post = (m: WorkerMessage): void => parentPort!.postMessage(m);
+
+// ----- TypeScript -----
+
+const PRELUDE = `(function (now, seed, logMax) {
+  const RealDate = Date;
+  function SiloDate(...args) {
+    if (!new.target) return new RealDate(now).toString();
+    return args.length === 0 ? new RealDate(now) : new RealDate(...args);
+  }
+  SiloDate.prototype = RealDate.prototype;
+  SiloDate.now = () => now;
+  SiloDate.UTC = RealDate.UTC;
+  SiloDate.parse = RealDate.parse;
+  Object.defineProperty(RealDate.prototype, 'constructor', { value: SiloDate, writable: true, configurable: true });
+  globalThis.Date = SiloDate;
+  let s = seed | 0;
+  Math.random = function () {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const lines = [];
+  let size = 0;
+  const show = (v) => { if (typeof v === 'string') return v; try { const j = JSON.stringify(v); return j === undefined ? String(v) : j; } catch { return String(v); } };
+  const write = (...a) => { const line = a.map(show).join(' '); size += line.length + 1; if (size <= logMax) lines.push(line); };
+  globalThis.console = { log: write, info: write, warn: write, error: write, debug: write };
+  globalThis.__silo_log = () => lines.join('\\n') + (size > logMax ? '\\n…' : '');
+})`;
+
+const RUN = `(function () {
+  if (typeof main !== 'function') return 'no_main';
+  let state = { done: false };
+  Promise.resolve(main(JSON.parse(__silo_input))).then(
+    (v) => { const json = JSON.stringify(v); state = json === undefined ? { done: true, empty: true } : { done: true, json }; },
+    (e) => { state = { done: true, error: e }; });
+  globalThis.__silo_state = () => state;
+  return 'running';
+})()`;
+
+function lineOf(stack: unknown): number | undefined {
+  const m = typeof stack === 'string' ? /main\.ts:(\d+)/.exec(stack) : null;
+  return m ? Number(m[1]) : undefined;
+}
+
+function failure(error: unknown, log: string, syntax: boolean): WorkerOutcome {
+  const e = (error && typeof error === 'object' ? error : { message: String(error) }) as { name?: string; message?: string; stack?: string };
+  const message = `${e.name ? `${e.name}: ` : ''}${e.message ?? String(error)}`;
+  if (e.name === 'InternalError' && e.message === 'interrupted') return { ok: false, kind: 'timeout', message: 'the code ran past its time limit', log };
+  if (e.name === 'InternalError' && e.message === 'out of memory') return { ok: false, kind: 'memory', message: 'the code ran out of memory', log };
+  if (e.name === 'InternalError' && e.message === 'stack overflow') return { ok: false, kind: 'runtime', message: 'the code recursed too deeply (stack overflow)', line: lineOf(e.stack), log };
+  return { ok: false, kind: syntax && e.name === 'SyntaxError' ? 'syntax' : 'runtime', message, line: lineOf(e.stack), log };
+}
+
+/** The stripper names no position, so the first line at which a prefix of the code fails the same way. */
+function stripErrorLine(source: string, message: string | undefined): number | undefined {
+  const lines = source.split('\n');
+  if (message === undefined || lines.length > 5_000) return undefined;
+  for (let k = 1; k <= lines.length; k++) {
+    try { stripTypeScriptTypes(lines.slice(0, k).join('\n'), { mode: 'strip' }); } catch (e) {
+      if ((e as Error).message === message) return k;
+    }
+  }
+  return undefined;
+}
+
+async function runTypeScript(job: WorkerJob): Promise<WorkerOutcome> {
+  if (/^\s*export\s/m.test(job.source)) return { ok: false, kind: 'syntax', message: 'define main without export: function main(rows) { … }', log: '' };
+  let js: string;
+  try { js = stripTypeScriptTypes(job.source, { mode: 'strip' }); } catch (e) {
+    const err = e as { code?: string; message?: string };
+    const first = (err.message ?? String(e)).split('\n')[0]!;
+    return { ok: false, kind: 'syntax', message: err.code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX' ? `${first} (types are removed, not compiled: enums, namespaces and parameter properties are not allowed)` : first, line: stripErrorLine(job.source, err.message), log: '' };
+  }
+  const qjs = await newQuickJSWASMModuleFromVariant(import('@jitl/quickjs-wasmfile-release-sync'));
+  const runtime = qjs.newRuntime();
+  runtime.setMemoryLimit(job.memoryBytes);
+  runtime.setMaxStackSize(512 << 10);
+  const ctx = runtime.newContext();
+  const take = (h: QuickJSHandle): unknown => { const v = ctx.dump(h); h.dispose(); return v; };
+  const log = (): string => { const r = ctx.evalCode('typeof __silo_log === "function" ? __silo_log() : ""', 'log.js'); return r.error ? (r.error.dispose(), '') : String(take(r.value)); };
+  const evaluate = (code: string, file: string): { value?: QuickJSHandle; error?: unknown } => {
+    try {
+      const r = ctx.evalCode(code, file);
+      return r.error ? { error: take(r.error) } : { value: r.value };
+    } catch (e) {
+      // The host's own stack ran out first (deep recursion through the engine).
+      return { error: { name: 'InternalError', message: e instanceof RangeError ? 'stack overflow' : String(e) } };
+    }
+  };
+  {
+    const input = ctx.newString(job.input);
+    ctx.setProp(ctx.global, '__silo_input', input);
+    input.dispose();
+    const prelude = evaluate(`${PRELUDE}(${job.now}, ${job.seed | 0}, ${job.logBytes})`, 'prelude.js');
+    if (prelude.error !== undefined) return failure(prelude.error, '', false);
+    prelude.value!.dispose();
+  }
+  post({ type: 'started' });
+  runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + job.timeMs));
+  const loaded = evaluate(js, 'main.ts');
+  if (loaded.error !== undefined) return failure(loaded.error, log(), true);
+  loaded.value!.dispose();
+  const started = evaluate(RUN, 'run.js');
+  if (started.error !== undefined) return failure(started.error, log(), false);
+  if (take(started.value!) === 'no_main') return { ok: false, kind: 'no_main', message: 'the code defines no function main', log: log() };
+  const jobs = runtime.executePendingJobs(-1);
+  if (jobs.error) return failure(take(jobs.error), log(), false);
+  jobs.dispose();
+  const read = evaluate('__silo_state()', 'state.js');
+  if (read.error !== undefined) return failure(read.error, log(), false);
+  return readState(ctx, read.value!, log(), job.outputBytes);
+}
+
+function readState(ctx: QuickJSContext, handle: QuickJSHandle, log: string, outputBytes: number): WorkerOutcome {
+  const done = ctx.getProp(handle, 'done');
+  const finished = ctx.dump(done) === true;
+  done.dispose();
+  if (!finished) { handle.dispose(); return { ok: false, kind: 'runtime', message: 'main returned a promise that never settled', log }; }
+  const error = ctx.getProp(handle, 'error');
+  if (ctx.typeof(error) !== 'undefined') { const e = ctx.dump(error); error.dispose(); handle.dispose(); return failure(e, log, false); }
+  error.dispose();
+  const json = ctx.getProp(handle, 'json');
+  handle.dispose();
+  if (ctx.typeof(json) !== 'string') { json.dispose(); return { ok: false, kind: 'not_json', message: 'main returned nothing', log }; }
+  const text = ctx.getString(json);
+  json.dispose();
+  if (Buffer.byteLength(text) > outputBytes) return { ok: false, kind: 'output', message: `main returned more than ${outputBytes >> 20} MB`, log };
+  return { ok: true, json: text, log };
+}
+
+// ----- Python -----
+
+const RUNNER = `
+import sys, json, io, traceback, datetime, decimal
+def _silo_plain(o):
+    if isinstance(o, (datetime.datetime, datetime.date, datetime.time)):
+        return o.isoformat()
+    if isinstance(o, decimal.Decimal):
+        return float(o)
+    if isinstance(o, (set, frozenset, tuple)):
+        return list(o)
+    raise TypeError(f"main returned a value of type {type(o).__name__!r}, which JSON cannot hold")
+def _silo():
+    data = json.loads(sys.stdin.buffer.read())
+    out = sys.stdout
+    log = io.StringIO()
+    sys.stdout = log
+    sys.stderr = log
+    limit = int(data['logMax'])
+    def finish(o):
+        text = log.getvalue()
+        o['log'] = text if len(text) <= limit else text[:limit] + '\\n…'
+        out.write(json.dumps(o))
+        out.flush()
+    def line_of(e):
+        for f in reversed(traceback.extract_tb(e.__traceback__)):
+            if f.filename == 'main.py':
+                return f.lineno
+        return None
+    try:
+        code = compile(data['code'], 'main.py', 'exec')
+    except SyntaxError as e:
+        return finish({'error': 'syntax', 'message': f"SyntaxError: {e.msg}", 'line': e.lineno})
+    scope = {'__name__': '__silo__'}
+    try:
+        exec(code, scope)
+        main = scope.get('main')
+        if not callable(main):
+            return finish({'error': 'no_main', 'message': 'the code defines no function main'})
+        value = main(data['input'])
+    except MemoryError:
+        return finish({'error': 'memory', 'message': 'the code ran out of memory'})
+    except RecursionError as e:
+        return finish({'error': 'runtime', 'message': 'the code recursed too deeply (RecursionError)', 'line': line_of(e)})
+    except BaseException as e:
+        return finish({'error': 'runtime', 'message': f"{type(e).__name__}: {e}", 'line': line_of(e)})
+    if value is None:
+        return finish({'error': 'not_json', 'message': 'main returned nothing'})
+    try:
+        text = json.dumps(value, allow_nan=False, default=_silo_plain)
+    except (TypeError, ValueError) as e:
+        return finish({'error': 'not_json', 'message': str(e)})
+    except MemoryError:
+        return finish({'error': 'memory', 'message': 'the code ran out of memory'})
+    finish({'value': None})
+    out.write('\\x00' + text)
+    out.flush()
+_silo()
+`;
+
+const ENOTSUP = 58;
+
+async function runPython(job: WorkerJob): Promise<WorkerOutcome> {
+  const chunks: Uint8Array[] = [];
+  let written = 0;
+  const cap = job.outputBytes + job.logBytes + 4096;
+  const stdout = new ConsoleStdout((b) => {
+    written += b.byteLength;
+    if (written > cap) throw new Error('output');
+    chunks.push(b.slice());
+  });
+  const stdin = new File(Buffer.from(`{"logMax":${job.logBytes},"code":${JSON.stringify(job.source)},"input":${job.input}}`));
+  const wasi = new WASI(['python', '-S', '-c', RUNNER], ['PYTHONHASHSEED=0', 'PYTHONDONTWRITEBYTECODE=1', 'PYTHONIOENCODING=utf-8'], [new OpenFile(stdin), stdout, new ConsoleStdout(() => undefined)], { debug: false });
+  const memory = (): DataView => new DataView((wasi.inst as unknown as WasmInstance).exports.memory.buffer);
+  const realtime = BigInt(Math.trunc(job.now)) * 1_000_000n;
+  let monotonic = 0n;
+  let seed = job.seed | 0;
+  Object.assign(wasi.wasiImport, {
+    clock_time_get(id: number, _precision: bigint, at: number): number { memory().setBigUint64(at, id === 0 ? realtime : (monotonic += 1_000n), true); return 0; },
+    random_get(at: number, length: number): number {
+      const bytes = new Uint8Array((wasi.inst as unknown as WasmInstance).exports.memory.buffer, at, length);
+      for (let i = 0; i < length; i++) {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        bytes[i] = (t ^ (t >>> 14)) & 0xff;
+      }
+      return 0;
+    },
+    // No waiting, no sockets: each says it is not supported, and Python raises OSError.
+    poll_oneoff: () => ENOTSUP,
+    sock_accept: () => ENOTSUP,
+    sock_recv: () => ENOTSUP,
+    sock_send: () => ENOTSUP,
+    sock_shutdown: () => ENOTSUP,
+  });
+  const instance = await wasm.instantiate(job.python!, { wasi_snapshot_preview1: wasi.wasiImport as unknown as Record<string, unknown> });
+  post({ type: 'started' });
+  let exit: number;
+  try { exit = wasi.start(instance as unknown as Parameters<WASI['start']>[0]); } catch (e: unknown) {
+    if (e instanceof Error && e.message === 'output') return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log: '' };
+    if (e instanceof RangeError) return { ok: false, kind: 'runtime', message: 'the code recursed too deeply (stack overflow)', log: '' };
+    if (e instanceof wasm.RuntimeError && /memory|bounds/i.test(e.message)) return { ok: false, kind: 'memory', message: 'the code ran out of memory', log: '' };
+    return { ok: false, kind: 'runtime', message: `the interpreter stopped: ${String(e)}`, log: '' };
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  const split = text.indexOf('\x00');
+  let head: { error?: string; message?: string; line?: number | null; log?: string };
+  try { head = JSON.parse(split < 0 ? text : text.slice(0, split)) as typeof head; } catch {
+    return { ok: false, kind: 'runtime', message: `the code ended the interpreter before main returned (exit code ${exit})`, log: '' };
+  }
+  const log = head.log ?? '';
+  if (head.error !== undefined) return { ok: false, kind: head.error as Exclude<WorkerOutcome, { ok: true }>['kind'], message: head.message ?? '', line: head.line ?? undefined, log };
+  const json = split < 0 ? '' : text.slice(split + 1);
+  if (Buffer.byteLength(json) > job.outputBytes) return { ok: false, kind: 'output', message: `main returned more than ${job.outputBytes >> 20} MB`, log };
+  return { ok: true, json, log };
+}
+
+const job = workerData as WorkerJob;
+post({ type: 'done', outcome: await (job.language === 'python' ? runPython(job) : runTypeScript(job)) });

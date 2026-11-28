@@ -65,3 +65,12 @@ test('optimise (D322) adds its decision and the plan\'s standing', () => {
   const steps: Step[] = [{ op: 'optimise', as: 'chosen', key: ['vehicle'], type: 'binary', objective: { sense: 'minimise', coefficient: 'start' }, constraints: [], seconds: 10 }];
   assert.deepEqual(columnsThrough(['vehicle', 'start'], steps, () => undefined).at(-1), ['vehicle', 'start', 'chosen', 'chosen_plan']);
 });
+
+test('code (D323) makes whatever its main returns: not known until it runs, and a later step that names its columns knows them again', () => {
+  const steps: Step[] = [
+    { op: 'code', language: 'python', source: 'def main(rows):\n    return rows\n', seconds: 10 },
+    { op: 'filter', cel: 'true' },
+    { op: 'select', columns: [{ from: 'supplier' }] },
+  ];
+  assert.deepEqual(columnsThrough(['order_id', 'supplier'], steps, of), [['order_id', 'supplier'], undefined, undefined, ['supplier']]);
+});
