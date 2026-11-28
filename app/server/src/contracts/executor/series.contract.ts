@@ -107,3 +107,40 @@ export const readSeries = defineContract({
   ]),
   maxBodyBytes: 4096,
 });
+
+/** Series one summary reads: a Cron's objects, at most. */
+export const SUMMARY_MAX_NAMES = 500;
+
+/**
+ * Several series of one property summarised over one range (D311): what a Cron's series condition
+ * reads of its objects' series over its look-back, in one read. The caller names the series (the
+ * values of the property it read as the objects' own answer); the property, its points' connection
+ * and fields are checked against the caller's access as a series read checks them. avg, min, max,
+ * sum and count are computed by the source where it aggregates (grouped by series); first, last
+ * and twa by Silo over the points, within the per-step row bound (more is refused). A series with
+ * no points in the range has count 0 and null measures.
+ */
+export const summariseSeries = defineContract({
+  service: 'executor', name: 'summariseSeries', method: 'POST', path: '/v1/series/summaries',
+  callers: ['scheduler'],
+  timeoutMs: RUN_TIMEOUT_MS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    objectTypeId: z.uuid(),
+    propertyId: z.uuid(),
+    names: z.array(z.string().min(1).max(4_096)).min(1).max(SUMMARY_MAX_NAMES),
+    from: instant,
+    to: instant,
+    functions: z.array(z.enum(WINDOW_FUNCTIONS)).min(1).max(WINDOW_FUNCTIONS.length),
+  }),
+  response: z.discriminatedUnion('outcome', [
+    z.object({
+      outcome: z.literal('summaries'),
+      computedBy: z.enum(['source', 'silo']),
+      summaries: z.array(z.object({ name: z.string(), count: z.int(), values: z.record(z.string(), z.number().nullable()) })),
+    }),
+    z.object({ outcome: z.literal('not_found') }),
+    z.object({ outcome: z.literal('refusal'), refusal }),
+  ]),
+  maxBodyBytes: 2 * 1024 * 1024,
+});

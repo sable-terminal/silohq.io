@@ -31,6 +31,7 @@
 
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
+import { WINDOW_FUNCTIONS } from '../../utils/timeSeries.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { shareGrantee, viewShareView } from '../workspace/sharing.contract.ts';
 
@@ -118,12 +119,36 @@ export const predictionCondition = z.strictObject({
   .refine((c) => (c.operator !== 'class_predicted') === (c.threshold !== undefined), 'a score condition names a threshold; class_predicted does not')
   .refine((c) => c.operator === 'class_predicted' || c.minProbability === undefined, 'only class_predicted takes a probability');
 
+/** A series condition's look-back: at most a year. */
+export const SERIES_LOOKBACK_UNITS = { minute: 60_000, hour: 3_600_000, day: 86_400_000 } as const;
+
+/**
+ * A series condition (D311): each object's time series over the look-back before the run (the
+ * last `every` minutes, hours or days), one measure of it (avg, min, max, sum, count, first, last,
+ * twa) above or below the owner's threshold; or no_data, no point at all in the look-back (a
+ * sensor gone quiet). Over the Cron's object set, the property one of its type's time series,
+ * read as the Cron in one read for every object. Where it holds, the Cron's mutate actions act on
+ * the objects whose series passed, never on all its set returned. More objects than one read
+ * takes, or a series that could not be read, is indeterminate.
+ */
+export const seriesCondition = z.strictObject({
+  kind: z.literal('series'),
+  operator: z.enum(['above', 'below', 'no_data']),
+  propertyId: z.uuid(),
+  lookback: z.strictObject({ every: z.int().min(1).max(1_000), unit: z.enum(['minute', 'hour', 'day']) })
+    .refine((l) => l.every * SERIES_LOOKBACK_UNITS[l.unit] <= 366 * 86_400_000, 'a look-back is at most a year'),
+  measure: z.enum(WINDOW_FUNCTIONS).optional(),
+  threshold: z.number().finite().optional(),
+}).refine((c) => (c.operator === 'no_data' ? c.measure === undefined && c.threshold === undefined : c.measure !== undefined && c.threshold !== undefined),
+  'above and below name a measure and a threshold; no_data neither');
+
 export type ConditionInput =
   | z.infer<typeof resultCondition> | z.infer<typeof valueCondition> | z.infer<typeof findingCondition> | z.infer<typeof predictionCondition>
+  | z.infer<typeof seriesCondition>
   | { kind: 'composite'; combinator: 'AND' | 'OR'; operands: ConditionInput[] };
 
 export const conditionInput: z.ZodType<ConditionInput> = z.lazy(() => z.union([
-  resultCondition, valueCondition, findingCondition, predictionCondition,
+  resultCondition, valueCondition, findingCondition, predictionCondition, seriesCondition,
   z.strictObject({ kind: z.literal('composite'), combinator: z.enum(['AND', 'OR']), operands: z.array(conditionInput).min(2).max(10) }),
 ]));
 
@@ -193,7 +218,7 @@ export const PAUSED_REASONS = ['manual', 'repeated_failure', 'connection_halted'
 
 export interface ConditionView {
   id: string;
-  kind: 'result' | 'value' | 'finding' | 'prediction' | 'composite';
+  kind: 'result' | 'value' | 'finding' | 'prediction' | 'series' | 'composite';
   operator: string | null;
   combinator: 'AND' | 'OR' | null;
   target: unknown;
@@ -203,7 +228,7 @@ export interface ConditionView {
 
 export const conditionView: z.ZodType<ConditionView> = z.lazy(() => z.object({
   id: z.uuid(),
-  kind: z.enum(['result', 'value', 'finding', 'prediction', 'composite']),
+  kind: z.enum(['result', 'value', 'finding', 'prediction', 'series', 'composite']),
   operator: z.string().nullable(),
   combinator: z.enum(['AND', 'OR']).nullable(),
   target: z.unknown(),

@@ -3,14 +3,14 @@
 
 import type { resolveActionTargets } from '../../contracts/executor/actionTargets.contract.ts';
 import type { readObjectView } from '../../contracts/executor/objectView.contract.ts';
-import type { readSeries } from '../../contracts/executor/series.contract.ts';
+import type { readSeries, summariseSeries } from '../../contracts/executor/series.contract.ts';
 import type { readResult, readResultPage, runObjectSet, runPlan } from '../../contracts/executor/result.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import { resolveActionTargets as targetsOf } from '../../services/executor/actionTargets.service.ts';
 import { readPage, readResult as readWhole, runPlan as run, type ExecutorDeps } from '../../services/executor/execute.service.ts';
 import { runObjectSet as runSet } from '../../services/executor/objectSet.service.ts';
 import { readObjectView as readView } from '../../services/executor/objectView.service.ts';
-import { readSeries as readPoints } from '../../services/executor/series.service.ts';
+import { readSeries as readPoints, summariseSeries as summarisePoints } from '../../services/executor/series.service.ts';
 
 export function runController(deps: ExecutorDeps): {
   runPlan: RouteHandlers<typeof runPlan>;
@@ -19,6 +19,7 @@ export function runController(deps: ExecutorDeps): {
   runObjectSet: RouteHandlers<typeof runObjectSet>;
   readObjectView: RouteHandlers<typeof readObjectView>;
   readSeries: RouteHandlers<typeof readSeries>;
+  summariseSeries: RouteHandlers<typeof summariseSeries>;
   resolveActionTargets: RouteHandlers<typeof resolveActionTargets>;
 } {
   return {
@@ -45,6 +46,9 @@ export function runController(deps: ExecutorDeps): {
       handle: ({ body }, ctx) => readPoints(deps, {
         request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal, purposeSessionIds: body.purposeSessionIds,
       }, { objectTypeId: body.objectTypeId, object: body.object, propertyId: body.propertyId, from: body.from, to: body.to, read: body.read }),
+    },
+    summariseSeries: {
+      handle: ({ body }, ctx) => summarisePoints(deps, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),
     },
     readResult: {
       handle: ({ params }, ctx) => readWhole(deps, { request: ctx.request, correlationId: ctx.correlationId }, params.queryId),

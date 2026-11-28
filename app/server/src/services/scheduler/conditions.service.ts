@@ -19,6 +19,10 @@
 // superseded before the new one was raised, not by it). Findings that could not be read are
 // indeterminate.
 //
+// Series conditions (D311) read each object's series over the look-back: met where any object's
+// measure is past the threshold, or (no_data) any has no point in it; undefined facts (more
+// objects than one read takes, a series that could not be read) are indeterminate.
+//
 // Composites: AND is not met if any operand is not met, else indeterminate if any is, else
 // met. OR is met if any operand is met, else indeterminate if any is, else not met.
 
@@ -39,6 +43,31 @@ export interface RunFacts {
   findings?(condition: ConditionView): readonly FindingFact[] | undefined;
   /** A prediction condition's predictions over the Cron's set (D305), or undefined where they could not be made. */
   predictions?(condition: ConditionView): readonly PredictionFact[] | undefined;
+  /** A series condition's measures of each object's series over its look-back (D311), or undefined where they could not be read. */
+  series?(condition: ConditionView): readonly SeriesFact[] | undefined;
+}
+
+/** One object's series over a look-back (D311): how many points, and the condition's measure (null with none). Held for the run only. */
+export interface SeriesFact { objectId: string; count: number; value: number | null }
+
+/** The objects a series condition flags (D311): past the threshold, or with no point in the look-back. Pure. */
+export function seriesFlagged(node: ConditionView, facts: readonly SeriesFact[]): string[] {
+  const value = node.value as { threshold: number } | null;
+  return facts.filter((f) => {
+    switch (node.operator) {
+      case 'no_data': return f.count === 0;
+      case 'above': return f.value !== null && f.value > value!.threshold;
+      case 'below': return f.value !== null && f.value < value!.threshold;
+      default: return false;
+    }
+  }).map((f) => f.objectId);
+}
+
+/** The tree's series conditions. */
+export function seriesNodes(node: ConditionView | null): ConditionView[] {
+  if (node === null) return [];
+  if (node.kind === 'series') return [node];
+  return node.operands.flatMap(seriesNodes);
 }
 
 /** One object's prediction (D305): a class with its probability, or a regression's value. Held in memory for the run only. */
@@ -147,6 +176,11 @@ function evaluateNode(node: ConditionView, facts: RunFacts, previous: PreviousSt
       }
       default: return 'indeterminate';
     }
+  }
+  if (node.kind === 'series') {
+    const series = facts.series?.(node);
+    if (series === undefined) return 'indeterminate';
+    return seriesFlagged(node, series).length > 0 ? 'met' : 'not_met';
   }
   if (node.kind === 'prediction') {
     const predictions = facts.predictions?.(node);

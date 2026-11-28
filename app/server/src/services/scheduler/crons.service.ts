@@ -27,7 +27,7 @@ import { getActionType } from '../../contracts/actions/actionType.contract.ts';
 import { getCompiledPlan } from '../../contracts/compile/compile.contract.ts';
 import { manifestSchema, type ChangeSourceKind } from '../../contracts/connect/manifest.contract.ts';
 import type { ChangeStreamSubscription } from '../../models/connect/changeStreamSubscription.model.ts';
-import { getManifest, getVersionManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { getManifest, getVersionManifest, timeSeriesParams } from '../../contracts/ontology/manifest.contract.ts';
 import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import {
   CRON_STATUSES, PAUSED_REASONS, createCron as createCronContract, type ActionInput, type ConditionInput, type ConditionView,
@@ -155,6 +155,14 @@ async function insertCondition(db: Queryable, organisationId: string, automation
     });
     return;
   }
+  if (condition.kind === 'series') {
+    await automationConditionRepo.insert(db, {
+      ...base, kind: 'series', combinator: null, operator: condition.operator,
+      target: { propertyId: condition.propertyId, every: condition.lookback.every, unit: condition.lookback.unit },
+      value: condition.operator === 'no_data' ? null : { measure: condition.measure!, threshold: condition.threshold! },
+    });
+    return;
+  }
   if (condition.kind === 'prediction') {
     await automationConditionRepo.insert(db, {
       ...base, kind: 'prediction', combinator: null, operator: condition.operator, target: { mlModelId: condition.mlModelId },
@@ -170,6 +178,30 @@ async function insertCondition(db: Queryable, organisationId: string, automation
 
 const predictionConditions = (c: ConditionInput): Extract<ConditionInput, { kind: 'prediction' }>[] =>
   c.kind === 'prediction' ? [c] : c.kind === 'composite' ? c.operands.flatMap(predictionConditions) : [];
+
+const seriesConditions = (c: ConditionInput): Extract<ConditionInput, { kind: 'series' }>[] =>
+  c.kind === 'series' ? [c] : c.kind === 'composite' ? c.operands.flatMap(seriesConditions) : [];
+
+/**
+ * A series condition (D311) reads a time series of the set's type, which the owner may see; the
+ * connection its points are read from joins the Cron's, so a halted one pauses it.
+ */
+async function checkSeries(deps: SchedulerDeps, ctx: Context, condition: ConditionInput, root: Root | undefined): Promise<string[]> {
+  const named = seriesConditions(condition);
+  if (named.length === 0) return [];
+  const manifest = await deps.services.call(getManifest, { query: {} }, { request: ctx.request, correlationId: ctx.correlationId });
+  const type = manifest.objectTypes.find((t) => t.id === root?.typeId);
+  const connections: string[] = [];
+  for (const c of named) {
+    const property = type?.properties.find((p) => p.identityId === c.propertyId && p.status !== 'retired');
+    const params = property?.dataType === 'timeseries' ? timeSeriesParams.safeParse(property.typeParams) : undefined;
+    if (params === undefined || !params.success) {
+      throw new AppError('validation', 'a series condition reads a time series of the set\'s type', { code: 'scheduler.series_property', details: { propertyId: c.propertyId } });
+    }
+    connections.push(params.data.points.connectionId);
+  }
+  return connections;
+}
 
 /** The connections a compiled plan reads: every contributing object of every node's type. */
 async function planConnections(deps: SchedulerDeps, ctx: Context, planId: string): Promise<{ connectionIds: string[]; root: Root }> {
@@ -311,7 +343,12 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
   if (input.condition !== undefined && predictionConditions(input.condition).length > 0 && subject.objectSetId === null) {
     throw new AppError('validation', 'a prediction condition scores the Cron\'s object set: make an object set its subject', { code: 'scheduler.prediction_needs_set' });
   }
-  const connectionIds = subject.connectionIds;
+  // A series condition (D311) reads each of the Cron's objects' series: its subject is an object set.
+  if (input.condition !== undefined && seriesConditions(input.condition).length > 0 && subject.objectSetId === null) {
+    throw new AppError('validation', 'a series condition reads the series of the Cron\'s objects: make an object set its subject', { code: 'scheduler.series_needs_set' });
+  }
+  const seriesConnections = input.condition === undefined ? [] : await checkSeries(deps, ctx, input.condition, subject.root);
+  const connectionIds = [...new Set([...subject.connectionIds, ...seriesConnections])].sort();
   const mutateChecks = new Map<number, string[]>();
   for (const [i, action] of input.actions.entries()) {
     if (action.kind === 'mutate') mutateChecks.set(i, await checkMutate(deps, ctx, action, subject.root!));

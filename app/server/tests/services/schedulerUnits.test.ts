@@ -3,8 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { ConditionView } from '../../src/contracts/scheduler/cron.contract.ts';
-import { evaluate, type PreviousState, type RunFacts } from '../../src/services/scheduler/conditions.service.ts';
+import { conditionInput, type ConditionView } from '../../src/contracts/scheduler/cron.contract.ts';
+import { evaluate, seriesFlagged, type PreviousState, type RunFacts } from '../../src/services/scheduler/conditions.service.ts';
 import { checkSchedule, missedBetween, nextOccurrence, occurrences, parseSchedule } from '../../src/services/scheduler/schedule.service.ts';
 import { isAppError } from '../../src/utils/errors.util.ts';
 
@@ -123,5 +123,36 @@ describe('conditions (spec 40.3)', () => {
     assert.equal(evaluate(or(notMet, unknown), facts(2), none, NOW).outcome, 'indeterminate');
     assert.equal(evaluate(or(unknown, met), facts(2), none, NOW).outcome, 'met');
     assert.equal(evaluate(or(notMet, and(met, met)), facts(2), none, NOW).outcome, 'met');
+  });
+});
+
+describe('series conditions (D311)', () => {
+  const watched = [{ objectId: 'p1', count: 60, value: 4.4 }, { objectId: 'p2', count: 0, value: null }, { objectId: 'p3', count: 12, value: 6.1 }];
+  const withSeries = (series: NonNullable<RunFacts['series']>): RunFacts => ({ ...facts(3), series });
+
+  test('above and below over each object\'s measure; no_data where an object has no point in the look-back; the objects that passed are flagged', () => {
+    const above = node('series', 'above', { measure: 'max', threshold: 5 }, { propertyId: 'x', every: 1, unit: 'hour' });
+    assert.equal(evaluate(above, withSeries(() => watched), none, NOW).outcome, 'met');
+    assert.deepEqual(seriesFlagged(above, watched), ['p3']);
+    assert.deepEqual(seriesFlagged(node('series', 'below', { measure: 'avg', threshold: 5 }), watched), ['p1'], 'no points is not a low value');
+    const quiet = node('series', 'no_data', null, { propertyId: 'x', every: 15, unit: 'minute' });
+    assert.deepEqual(seriesFlagged(quiet, watched), ['p2']);
+    assert.equal(evaluate(node('series', 'above', { measure: 'max', threshold: 7 }), withSeries(() => watched), none, NOW).outcome, 'not_met');
+  });
+
+  test('series that could not be read leave the condition undecided, never a quiet no', () => {
+    const above = node('series', 'above', { measure: 'max', threshold: 5 });
+    assert.equal(evaluate(above, withSeries(() => undefined), none, NOW).outcome, 'indeterminate');
+    assert.equal(evaluate(above, facts(3), none, NOW).outcome, 'indeterminate');
+    assert.equal(evaluate(node('composite', null, null, null, 'OR', [above, node('result', 'returned_rows')]), withSeries(() => undefined), none, NOW).outcome, 'met');
+  });
+
+  test('the condition\'s input: a measure and a threshold, or no_data alone; a look-back of at most a year', () => {
+    const ok = (c: object) => conditionInput.safeParse({ kind: 'series', propertyId: '00000000-0000-7000-8000-000000000001', lookback: { every: 15, unit: 'minute' }, ...c }).success;
+    assert.equal(ok({ operator: 'above', measure: 'avg', threshold: 5 }), true);
+    assert.equal(ok({ operator: 'no_data' }), true);
+    assert.equal(ok({ operator: 'above', threshold: 5 }), false);
+    assert.equal(ok({ operator: 'no_data', measure: 'avg' }), false);
+    assert.equal(ok({ operator: 'no_data', lookback: { every: 400, unit: 'day' } }), false);
   });
 });

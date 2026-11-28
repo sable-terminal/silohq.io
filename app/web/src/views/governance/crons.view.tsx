@@ -49,9 +49,21 @@ const SCHEDULES: readonly { value: string; label: string }[] = [
   { value: '0 9 * * 1', label: 'Mondays at 09:00' }, { value: '0 9 1 * *', label: 'The first of each month at 09:00' },
 ];
 
+const MEASURE_WORDS: Record<string, string> = {
+  avg: 'average', twa: 'time-weighted average', max: 'highest', min: 'lowest', last: 'latest', first: 'first', sum: 'total', count: 'number of readings',
+};
+
 function conditionText(c: Condition | null): string {
   if (c === null) return 'Every run';
   if (c.kind === 'composite') return c.operands.map(conditionText).join(c.combinator === 'AND' ? ' and ' : ' or ');
+  if (c.kind === 'series') {
+    // D311: in words, never as stored.
+    const t = c.target as { every: number; unit: string };
+    const over = `over the last ${t.every} ${t.unit}${t.every === 1 ? '' : 's'}`;
+    if (c.operator === 'no_data') return `When an object's series reads nothing ${over}`;
+    const v = c.value as { measure: string; threshold: number };
+    return `When an object's series ${MEASURE_WORDS[v.measure] ?? v.measure} ${over} is ${c.operator} ${v.threshold}`;
+  }
   const op = (c.operator ?? '').replaceAll('_', ' ');
   const v = c.value === null || c.value === undefined ? '' : ` ${typeof c.value === 'object' ? JSON.stringify(c.value) : String(c.value)}`;
   return c.kind === 'result' ? `When it ${op}${v}` : c.kind === 'finding' ? `When a detector ${op}${v}` : c.kind === 'prediction' ? `When a model's prediction is ${op}${v}` : `When the figure is ${op}${v}`;
@@ -83,7 +95,13 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const [custom, setCustom] = useState('');
   const [watched, setWatched] = useState<Set<string>>(new Set());
   const [windowMinutes, setWindowMinutes] = useState('5');
-  const [conditionKind, setConditionKind] = useState<'none' | 'result' | 'value' | 'finding' | 'prediction'>('result');
+  const [conditionKind, setConditionKind] = useState<'none' | 'result' | 'value' | 'finding' | 'prediction' | 'series'>('result');
+  // A series condition (D311): each object's time series over a look-back.
+  const [seriesId, setSeriesId] = useState('');
+  const [seriesOp, setSeriesOp] = useState<'above' | 'below' | 'no_data'>('above');
+  const [seriesMeasure, setSeriesMeasure] = useState<'avg' | 'min' | 'max' | 'sum' | 'count' | 'first' | 'last' | 'twa'>('avg');
+  const [lookback, setLookback] = useState('15');
+  const [lookbackUnit, setLookbackUnit] = useState<'minute' | 'hour' | 'day'>('minute');
   // A prediction condition (D305): a published model over the Cron's object set.
   const [modelId, setModelId] = useState('');
   const [predictionOp, setPredictionOp] = useState<'class_predicted' | 'score_above' | 'score_below'>('class_predicted');
@@ -127,6 +145,10 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       const n = Number(threshold);
       return { kind: 'value', operator: valueOp, figure: figureKind === 'measure' ? { measure: figureName } : { property: figureName },
         ...(valueOp === 'above' || valueOp === 'below' ? { threshold: n } : valueOp === 'changed_by_proportion' ? { proportion: n / 100 } : { hours: n }) };
+    }
+    if (conditionKind === 'series') {
+      const base = { kind: 'series' as const, propertyId: seriesId, lookback: { every: Math.max(1, Number(lookback) || 1), unit: lookbackUnit } };
+      return seriesOp === 'no_data' ? { ...base, operator: 'no_data' } : { ...base, operator: seriesOp, measure: seriesMeasure, threshold: Number(threshold) };
     }
     if (conditionKind === 'prediction') {
       return predictionOp === 'class_predicted'
@@ -203,7 +225,9 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
         <Section title="If">
           <SelectField label="Condition" value={conditionKind} onChange={(e) => setConditionKind(e.target.value as typeof conditionKind)} options={[
             { value: 'result', label: 'Something about the answer' }, { value: 'value', label: 'A figure in the answer' }, { value: 'finding', label: 'A detector found something' },
-            ...(subjectKind === 'set' ? [{ value: 'prediction', label: 'A model predicts something' }] : []), { value: 'none', label: 'Always' },
+            ...(subjectKind === 'set' ? [{ value: 'prediction', label: 'A model predicts something' }] : []),
+            ...(subjectKind === 'set' && (watchType?.properties ?? []).some((p) => p.dataType === 'timeseries') ? [{ value: 'series', label: 'A series reads something' }] : []),
+            { value: 'none', label: 'Always' },
           ]} />
           {conditionKind === 'result' ? (
             <div className={styles.split}>
@@ -243,6 +267,33 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
                 </>
               ) : <TextField label="Score" type="number" value={threshold} onChange={(e) => setThreshold(e.target.value)} />}
             </div>
+          ) : null}
+          {conditionKind === 'series' ? (
+            <>
+              <div className={styles.split}>
+                <SelectField label="Series" value={seriesId} onChange={(e) => setSeriesId(e.target.value)} placeholder="Choose a time series"
+                  options={(watchType?.properties ?? []).filter((p) => p.dataType === 'timeseries').map((p) => ({ value: p.identityId, label: p.displayName }))}
+                  hint="Each object's series is read every run; its actions then act on the objects whose series passed." />
+                <TextField label="Over the last" type="number" min={1} max={1000} value={lookback} onChange={(e) => setLookback(e.target.value)} />
+                <SelectField label="Of" value={lookbackUnit} onChange={(e) => setLookbackUnit(e.target.value as typeof lookbackUnit)} options={[
+                  { value: 'minute', label: 'minutes' }, { value: 'hour', label: 'hours' }, { value: 'day', label: 'days' },
+                ]} />
+              </div>
+              <div className={styles.split}>
+                <SelectField label="When" value={seriesOp} onChange={(e) => setSeriesOp(e.target.value as typeof seriesOp)} options={[
+                  { value: 'above', label: 'it goes above' }, { value: 'below', label: 'it goes below' }, { value: 'no_data', label: 'it reads nothing' },
+                ]} />
+                {seriesOp !== 'no_data' ? (
+                  <>
+                    <SelectField label="Its" value={seriesMeasure} onChange={(e) => setSeriesMeasure(e.target.value as typeof seriesMeasure)} options={[
+                      { value: 'avg', label: 'average' }, { value: 'twa', label: 'time-weighted average' }, { value: 'max', label: 'highest' }, { value: 'min', label: 'lowest' },
+                      { value: 'last', label: 'latest' }, { value: 'first', label: 'first' }, { value: 'sum', label: 'total' }, { value: 'count', label: 'number of readings' },
+                    ]} />
+                    <TextField label="Threshold" type="number" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+                  </>
+                ) : null}
+              </div>
+            </>
           ) : null}
           {conditionKind === 'finding' ? (
             <div className={styles.split}>

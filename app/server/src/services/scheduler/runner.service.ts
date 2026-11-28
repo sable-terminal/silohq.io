@@ -20,14 +20,17 @@
 
 import { proposeCronMutation } from '../../contracts/actions/mutation.contract.ts';
 import { getCompiledPlan } from '../../contracts/compile/compile.contract.ts';
-import { getManifest, getVersionManifest, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
+import { getManifest, getVersionManifest, timeSeriesParams, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
-import { readResultPage, runObjectSet, runPlan, type QueryResult, type RunOutcome } from '../../contracts/executor/result.contract.ts';
+import { readResultPage, runObjectSet, runPlan, type QueryResult, type ResultObject, type RunOutcome } from '../../contracts/executor/result.contract.ts';
+import { SUMMARY_MAX_NAMES, summariseSeries } from '../../contracts/executor/series.contract.ts';
+import { SERIES_LOOKBACK_UNITS } from '../../contracts/scheduler/cron.contract.ts';
+import type { WindowFunction } from '../../utils/timeSeries.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { renderExport } from '../../contracts/render/render.contract.ts';
-import type { Figure, FailurePolicy } from '../../contracts/scheduler/cron.contract.ts';
+import type { ConditionView as ConditionNode, Figure, FailurePolicy } from '../../contracts/scheduler/cron.contract.ts';
 import { inTransaction, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { Automation, AutomationAction } from '../../models/automation/index.model.ts';
 import {
@@ -43,7 +46,8 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import {
-  evaluate, figureKey, findingNodes, flaggedBy, needsHash, predictionNodes, type FigureState, type FindingFact, type Outcome, type PredictionFact, type PreviousState,
+  evaluate, figureKey, findingNodes, flaggedBy, needsHash, predictionNodes, seriesFlagged, seriesNodes, type FigureState, type FindingFact, type Outcome,
+  type PredictionFact, type PreviousState, type SeriesFact,
 } from './conditions.service.ts';
 import { predictMlModelForCron } from '../../contracts/workspace/mlModel.contract.ts';
 import { listFindings } from '../../contracts/recognition/finding.contract.ts';
@@ -194,7 +198,9 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
       const type = manifest.objectTypes.find((t) => t.id === set.baseTypeId);
       root = async () => type;
       const watched = (automation.watch as { properties?: string[] } | null)?.properties ?? [];
-      const select = [...new Set([...(type?.primaryKeyPropertyIdentityId ? [type.primaryKeyPropertyIdentityId] : []), ...watched])];
+      // D311: a series condition reads each object's series by its name, the property's value.
+      const named = seriesNodes(conditions).map((n) => (n.target as { propertyId: string }).propertyId);
+      const select = [...new Set([...(type?.primaryKeyPropertyIdentityId ? [type.primaryKeyPropertyIdentityId] : []), ...watched, ...named])];
       out = await deps.services.call(runObjectSet, { body: { objectSetId: automation.objectSetId, select, trigger: 'cron_run', useCache: false, references: true } }, options);
     } else {
       if (manifestId === '') throw failure('scheduler.view_unavailable');
@@ -241,13 +247,31 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
       predictions.set(node.id, undefined);
     }
   }
+  // Series conditions (D311): each object's series over the look-back, read as the Cron in one read, held for this run only.
+  const series = new Map<string, SeriesFact[] | undefined>();
+  const seriesConnections = new Set<string>();
+  const watching = seriesNodes(conditions);
+  if (watching.length > 0) {
+    const type = answered === undefined || automation.objectSetId === null ? undefined : await root().catch(() => undefined);
+    // Every object of the set, or none: a condition over part of it would act on part of what it should.
+    const objects = answered === undefined || type === undefined || answered.result.kind !== 'objects' || answered.result.total > SUMMARY_MAX_NAMES ? undefined
+      : (answered.rows.length > 0 ? answered.rows : await allRows(deps, answered.result, options).catch(() => undefined)) as ResultObject[] | undefined;
+    for (const node of watching) {
+      series.set(node.id, objects === undefined || type === undefined ? undefined
+        : await seriesFacts(deps, node, type, objects, options).then((out) => {
+          if (out !== undefined) seriesConnections.add(out.connectionId);
+          return out?.facts;
+        }).catch(() => undefined));
+    }
+  }
   const evaluation = evaluate(conditions, {
     total: answered?.result.total ?? 0, resultHash, figure: (f) => (answered === undefined ? undefined : figureOf(answered.result, f)),
-    findings: (node) => findings.get(node.id), predictions: (node) => predictions.get(node.id),
+    findings: (node) => findings.get(node.id), predictions: (node) => predictions.get(node.id), series: (node) => series.get(node.id),
   }, previous, deps.now());
-  // What the predictions flagged: a met condition's mutate actions act on these objects only (D305).
-  const flagged = predictions.size === 0 ? undefined
-    : new Set(predictionNodes(conditions).flatMap((node) => flaggedBy(node, predictions.get(node.id) ?? [])));
+  // What the predictions and series flagged: a met condition's mutate actions act on these objects only (D305, D311).
+  const flagged = predictions.size === 0 && series.size === 0 ? undefined
+    : new Set([...predictionNodes(conditions).flatMap((node) => flaggedBy(node, predictions.get(node.id) ?? [])),
+      ...watching.flatMap((node) => seriesFlagged(node, series.get(node.id) ?? []))]);
   // What a finding-only Cron's notification counts: the findings raised since the last check.
   const since = previous.findingsSince === undefined ? Number.NEGATIVE_INFINITY : Date.parse(previous.findingsSince);
   const freshFindings = [...findings.values()].flatMap((f) => f ?? []).filter((f) => Date.parse(f.raisedAt) > since).length;
@@ -276,7 +300,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
 
   const sealedValue = Object.keys(evaluation.next.figures).length === 0 ? null
     : await sealFigures(deps, automation.id, evaluation.next.figures, options);
-  const readConnections = [...new Set((answered?.result.lineage ?? []).flatMap((l) => l.sources.map((s) => s.connectionId)))];
+  const readConnections = [...new Set([...(answered?.result.lineage ?? []).flatMap((l) => l.sources.map((s) => s.connectionId)), ...seriesConnections])];
   await inTransaction(control, { organisationId }, async (db) => {
     const at = new Date(deps.now()).toISOString();
     await automationRunRepo.update(db, runId, { status: 'completed', completedAt: at, conditionOutcome: evaluation.outcome });
@@ -343,6 +367,43 @@ async function finishFailed(deps: SchedulerDeps, automation: Automation, runId: 
 // ----------------------------------------------------------------------------- the answer
 
 /** Every page of the answer, for its hash: bounded by the executor's result bound. */
+/**
+ * One series condition's facts (D311): each object's series over the look-back before now, read in
+ * one summary as the Cron. An object naming no series is not counted; one whose name the Cron
+ * cannot read plainly (disputed, masked, redacted) leaves the condition undecided.
+ */
+async function seriesFacts(deps: SchedulerDeps, node: ConditionNode, type: ObjectTypeView, objects: readonly ResultObject[],
+  options: { request: RequestContext; correlationId: string }): Promise<{ facts: SeriesFact[]; connectionId: string } | undefined> {
+  const target = node.target as { propertyId: string; every: number; unit: keyof typeof SERIES_LOOKBACK_UNITS };
+  const value = node.value as { measure: WindowFunction; threshold: number } | null;
+  const property = type.properties.find((p) => p.identityId === target.propertyId);
+  const params = property === undefined ? undefined : timeSeriesParams.safeParse(property.typeParams);
+  if (property === undefined || params === undefined || !params.success) return undefined;
+  const api = property.apiName;
+  if (objects.some((o) => o.disputed.includes(api) || o.masked.includes(api) || o.redacted.includes(api))) return undefined;
+  const named = objects.flatMap((o) => {
+    const name = o.values[api];
+    return typeof name === 'string' || typeof name === 'number' ? [{ id: o.id, name: String(name) }] : [];
+  });
+  const to = deps.now();
+  const from = to - target.every * SERIES_LOOKBACK_UNITS[target.unit];
+  const measure = value?.measure ?? 'count';
+  const names = [...new Set(named.map((n) => n.name))];
+  const out = names.length === 0 ? { outcome: 'summaries' as const, summaries: [] }
+    : await deps.services.call(summariseSeries, {
+      body: { objectTypeId: type.id, propertyId: property.identityId, names, from: new Date(from).toISOString(), to: new Date(to).toISOString(), functions: [measure] },
+    }, options);
+  if (out.outcome !== 'summaries') return undefined;
+  const byName = new Map(out.summaries.map((x) => [x.name, x]));
+  return {
+    connectionId: params.data.points.connectionId,
+    facts: named.map((n) => {
+      const summary = byName.get(n.name);
+      return { objectId: n.id, count: summary?.count ?? 0, value: value === null ? null : summary?.values[measure] ?? null };
+    }),
+  };
+}
+
 async function allRows(deps: SchedulerDeps, result: QueryResult, options: { request: RequestContext; correlationId: string }): Promise<unknown[]> {
   const rows: unknown[] = result.kind === 'groups' ? [...result.page.groups] : [...result.page.objects];
   for (let index = 1; rows.length < result.total && result.page.count > 0; index += 1) {

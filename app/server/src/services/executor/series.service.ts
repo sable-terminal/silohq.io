@@ -18,16 +18,18 @@
 import type { z } from 'zod';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import type { PlanStepInput, StepFilter } from '../../contracts/connect/step.contract.ts';
-import { SERIES_MAX_WINDOWS, type readSeries as contract, type SeriesRead, type SeriesView } from '../../contracts/executor/series.contract.ts';
+import {
+  SERIES_MAX_WINDOWS, type readSeries as contract, type SeriesRead, type SeriesView, type summariseSeries as summaryContract,
+} from '../../contracts/executor/series.contract.ts';
 import type { ObjectReference } from '../../contracts/executor/objectView.contract.ts';
-import { PLAN_SCHEMA_VERSION, queryPlan } from '../../contracts/planner/plan.contract.ts';
+import { PLAN_SCHEMA_VERSION, queryPlan, type Refusal } from '../../contracts/planner/plan.contract.ts';
 import { explainPushdown } from '../../contracts/pushdown-compiler/pushdown.contract.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import {
-  cleanPoints, fixedWindow, instantOf, isFixed, m4, SeriesError, windowed, windowOf, type Bucket, type FixedUnit, type Point, type Window,
+  cleanPoints, fixedWindow, instantOf, isFixed, m4, SeriesError, summarise, windowed, windowOf, type Bucket, type FixedUnit, type Point, type Window,
   type WindowFunction,
 } from '../../utils/timeSeries.util.ts';
-import { isRefusal, pointsOf } from '../planner/access.service.ts';
+import { isRefusal, pointsOf, type PropertyAccess } from '../planner/access.service.ts';
 import { buildProgram } from '../planner/decompose.service.ts';
 import { callOptions, type PlanCall } from '../planner/deps.service.ts';
 import { activeVersion } from '../planner/manifests.service.ts';
@@ -36,6 +38,7 @@ import { Refused, refusalOfRead, show, type ExecutorDeps } from './execute.servi
 import { rootOf } from './objectView.service.ts';
 
 type Outcome = z.output<typeof contract.response>;
+type SummaryOutcome = z.output<typeof summaryContract.response>;
 type Call = PlanCall & { signal: AbortSignal };
 type Points = NonNullable<ReturnType<typeof pointsOf>>;
 type Row = Record<string, unknown>;
@@ -60,6 +63,8 @@ export function chartWindow(span: number, width: number): { every: number; unit:
   return found ?? { every: Math.min(100_000, Math.ceil(pixel / fixedWindow(1, 'week').width)), unit: 'week' };
 }
 
+const numberOrNull = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+
 const refuse = (code: string, reason: string, remedy?: string): never => {
   throw new Refused({ code, reason, ...(remedy === undefined ? {} : { remedy }) });
 };
@@ -75,14 +80,15 @@ class Reader {
   readonly from: number;
   readonly to: number;
 
-  constructor(deps: ExecutorDeps, call: Call, points: Points, name: string, from: number, to: number) {
+  /** One series by its name, or several (a summary) by theirs. */
+  constructor(deps: ExecutorDeps, call: Call, points: Points, series: string | readonly string[], from: number, to: number) {
     this.deps = deps;
     this.call = call;
     this.points = points;
     this.from = from;
     this.to = to;
     this.filters = [
-      { field: points.seriesField, op: 'eq', value: name },
+      typeof series === 'string' ? { field: points.seriesField, op: 'eq', value: series } : { field: points.seriesField, op: 'in', value: [...series] },
       { field: points.timeField, op: 'gte', value: new Date(from).toISOString() },
       { field: points.timeField, op: 'lt', value: new Date(to).toISOString() },
     ];
@@ -111,11 +117,51 @@ class Reader {
     }
   }
 
-  /** Every point in the range, in time order. */
+  /**
+   * Every point in the range, in time order. Kept to [from, to) here as well, for a source whose
+   * range is inclusive at its end (a historian's recorded values).
+   */
   async raw(): Promise<Point[]> {
-    const { timeField, valueField, sourceObject } = this.points;
-    const rows = await this.read({ object: sourceObject, fields: [timeField, valueField], filters: this.filters, sort: [{ field: timeField, direction: 'asc' }] });
-    return cleanPoints(rows.map((r) => ({ t: instantOf(r[timeField]) ?? Number.NaN, v: typeof r[valueField] === 'string' ? Number(r[valueField]) : r[valueField] })));
+    return (await this.rawBySeries()).get(undefined) ?? [];
+  }
+
+  /** Every point in the range by series (keyed undefined for a single series), in time order. */
+  async rawBySeries(): Promise<Map<string | undefined, Point[]>> {
+    const { seriesField, timeField, valueField, sourceObject } = this.points;
+    const several = this.filters[0]!.op === 'in';
+    const rows = await this.read({
+      object: sourceObject, fields: several ? [seriesField, timeField, valueField] : [timeField, valueField], filters: this.filters,
+      sort: [{ field: timeField, direction: 'asc' }],
+    });
+    const grouped = new Map<string | undefined, { t: number; v: unknown }[]>();
+    for (const r of rows) {
+      const key = several ? (r[seriesField] === null || r[seriesField] === undefined ? undefined : String(r[seriesField])) : undefined;
+      if (several && key === undefined) continue;
+      const list = grouped.get(key) ?? [];
+      list.push({ t: instantOf(r[timeField]) ?? Number.NaN, v: typeof r[valueField] === 'string' ? Number(r[valueField]) : r[valueField] });
+      grouped.set(key, list);
+    }
+    return new Map([...grouped].map(([k, list]) => [k, cleanPoints(list).filter((p) => p.t >= this.from && p.t < this.to)]));
+  }
+
+  /** count, sum, min and max of each series over the whole range, where the source computes them grouped; undefined where it cannot. */
+  async bySeries(): Promise<Map<string, Measures> | undefined> {
+    const { seriesField, valueField, sourceObject } = this.points;
+    const step: PlanStepInput = {
+      object: sourceObject, filters: this.filters,
+      aggregate: {
+        groupBy: [seriesField],
+        measures: [{ fn: 'count', field: valueField, as: 'n' }, { fn: 'sum', field: valueField, as: 'total' },
+          { fn: 'min', field: valueField, as: 'lowest' }, { fn: 'max', field: valueField, as: 'highest' }],
+      },
+    };
+    if ((await this.split(step)).native.aggregate === null) return undefined;
+    const out = new Map<string, Measures>();
+    for (const r of await this.read(step)) {
+      if (r[seriesField] === null || r[seriesField] === undefined) continue;
+      out.set(String(r[seriesField]), { count: numberOrNull(r['n']) ?? 0, sum: numberOrNull(r['total']), min: numberOrNull(r['lowest']), max: numberOrNull(r['highest']) });
+    }
+    return out;
   }
 
   /** The last point before the range, where the source can give just it (a native sort and limit); else none. */
@@ -143,11 +189,10 @@ class Reader {
     };
     if ((await this.split(step)).native.aggregate === null) return undefined;
     const out = new Map<number, Measures>();
-    const num = (v: unknown) => (v === null || v === undefined ? null : Number.isFinite(Number(v)) ? Number(v) : null);
     for (const r of await this.read(step)) {
-      const start = num(r['w']);
+      const start = numberOrNull(r['w']);
       if (start === null) continue;
-      out.set(start, { count: num(r['n']) ?? 0, sum: num(r['total']), min: num(r['lowest']), max: num(r['highest']) });
+      out.set(start, { count: numberOrNull(r['n']) ?? 0, sum: numberOrNull(r['total']), min: numberOrNull(r['lowest']), max: numberOrNull(r['highest']) });
     }
     return out;
   }
@@ -222,10 +267,13 @@ async function chartOf(reader: Reader, width: number)
   return { points: null, chart: { width, method: 'envelope', envelope }, computedBy: 'source' };
 }
 
-export async function readSeries(deps: ExecutorDeps, given: Call, input: SeriesInput): Promise<Outcome> {
+type Refusing = { outcome: 'not_found' } | { outcome: 'refusal'; refusal: Refusal };
+
+/** A read within the executor's wall-time bound, its refusals answered as refusals. */
+async function guarded<T>(deps: ExecutorDeps, given: Call, read: (call: Call) => Promise<T | Refusing>): Promise<T | Refusing> {
   const call: Call = { ...given, signal: AbortSignal.any([given.signal, AbortSignal.timeout(deps.bounds.wallTimeMs)]) };
   try {
-    return await seriesOf(deps, call, input);
+    return await read(call);
   } catch (error) {
     if (error instanceof Refused) return { outcome: 'refusal', refusal: error.refusal };
     if (error instanceof SeriesError) return { outcome: 'refusal', refusal: { code: 'series.range', reason: error.message } };
@@ -239,14 +287,14 @@ export async function readSeries(deps: ExecutorDeps, given: Call, input: SeriesI
   }
 }
 
-async function seriesOf(deps: ExecutorDeps, call: Call, input: SeriesInput): Promise<Outcome> {
+/** The range, the version and the property as the reader may see it: unknown, withheld or unreadable points are not found. */
+async function propertyOf(deps: ExecutorDeps, call: Call, input: { objectTypeId: string; propertyId: string; from: string; to: string })
+  : Promise<Refusing | { from: number; to: number; version: { id: string }; plan: (body: object) => z.output<typeof queryPlan>; access: PropertyAccess; points: Points }> {
   const from = Date.parse(input.from);
   const to = Date.parse(input.to);
   if (!(to > from)) throw new AppError('validation', 'a range ends after it starts', { code: 'series.range' });
   const version = await activeVersion(deps, call);
   const plan = (body: object) => queryPlan.parse({ schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: version.id, ...body });
-
-  // The property as the reader may see it: unknown, withheld or unreadable points are not found.
   const probe = await buildProgram(deps, call, plan({ nodes: [{ objectTypeId: input.objectTypeId }] }), {}, { index: false });
   if (isRefusal(probe)) return probe.code === 'plan.object_type_unavailable' ? { outcome: 'not_found' } : { outcome: 'refusal', refusal: probe };
   const access = probe.nodes[0]!.access.properties.get(input.propertyId);
@@ -256,6 +304,17 @@ async function seriesOf(deps: ExecutorDeps, call: Call, input: SeriesInput): Pro
   if (access.effect !== 'allow') {
     return { outcome: 'refusal', refusal: { code: 'series.name_hidden', reason: 'the series\' name is masked or redacted for you, so its points are not read', element: { kind: 'property', id: input.propertyId } } };
   }
+  return { from, to, version, plan, access, points };
+}
+
+export async function readSeries(deps: ExecutorDeps, given: Call, input: SeriesInput): Promise<Outcome> {
+  return guarded(deps, given, (call) => seriesOf(deps, call, input));
+}
+
+async function seriesOf(deps: ExecutorDeps, call: Call, input: SeriesInput): Promise<Outcome> {
+  const found = await propertyOf(deps, call, input);
+  if ('outcome' in found) return found;
+  const { from, to, version, plan, access, points } = found;
 
   const program = await buildProgram(deps, call, plan({ nodes: [{ objectTypeId: input.objectTypeId }], select: [{ node: 0, property: input.propertyId }] }), {}, { index: false });
   if (isRefusal(program)) return { outcome: 'refusal', refusal: program };
@@ -301,4 +360,35 @@ async function seriesOf(deps: ExecutorDeps, call: Call, input: SeriesInput): Pro
       readAt: new Date().toISOString(), ...out,
     },
   };
+}
+
+export interface SummaryInput { objectTypeId: string; propertyId: string; names: readonly string[]; from: string; to: string; functions: readonly WindowFunction[] }
+
+/** Several series of one property over one range, in one read (a Cron's look-back). */
+export async function summariseSeries(deps: ExecutorDeps, given: Call, input: SummaryInput): Promise<SummaryOutcome> {
+  return guarded(deps, given, async (call) => {
+    const found = await propertyOf(deps, call, input);
+    if ('outcome' in found) return found;
+    const names = [...new Set(input.names)];
+    const reader = new Reader(deps, call, found.points, names, found.from, found.to);
+    const empty = (name: string) => ({ name, count: 0, values: Object.fromEntries(input.functions.map((fn) => [fn, fn === 'count' ? 0 : null])) });
+    if (input.functions.every((fn) => SOURCE_FUNCTIONS.has(fn))) {
+      const grouped = await reader.bySeries();
+      if (grouped !== undefined) {
+        const summaries = names.map((name) => {
+          const m = grouped.get(name);
+          if (m === undefined || m.count === 0) return empty(name);
+          const b: Bucket = { start: found.from, end: found.to, count: m.count, sum: m.sum ?? 0, min: m.min, max: m.max, avg: (m.sum ?? 0) / m.count, first: null, last: null, twa: null };
+          return { name, count: m.count, values: valuesOfBucket(b, input.functions) };
+        });
+        return { outcome: 'summaries' as const, computedBy: 'source' as const, summaries };
+      }
+    }
+    const bySeries = await reader.rawBySeries();
+    const summaries = names.map((name) => {
+      const b = summarise(bySeries.get(name) ?? [], found.from, found.to);
+      return b.count === 0 ? empty(name) : { name, count: b.count, values: valuesOfBucket(b, input.functions) };
+    });
+    return { outcome: 'summaries' as const, computedBy: 'silo' as const, summaries };
+  });
 }

@@ -10,7 +10,7 @@ export interface AutomationCondition {
   automationId: string;
   /** Null for the root. A composite condition is the parent of its operands; at most three levels. */
   parentConditionId: string | null;
-  kind: 'result' | 'finding' | 'value' | 'composite' | 'prediction';
+  kind: 'result' | 'finding' | 'value' | 'composite' | 'prediction' | 'series';
   detectorId: string | null;
   objectTypeId: string | null;
   target: JsonValue | null;
@@ -28,7 +28,7 @@ export interface NewAutomationCondition {
   organisationId: string;
   automationId: string;
   parentConditionId?: string | null;
-  kind: 'result' | 'finding' | 'value' | 'composite' | 'prediction';
+  kind: 'result' | 'finding' | 'value' | 'composite' | 'prediction' | 'series';
   detectorId?: string | null;
   objectTypeId?: string | null;
   target?: JsonValue | null;

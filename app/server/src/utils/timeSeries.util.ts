@@ -92,10 +92,23 @@ export function windowed(points: readonly Point[], w: Window, from: number, to: 
   const buckets: Bucket[] = [];
   for (let start = windowOf(from, w)[0]; start < to;) {
     const end = windowOf(start, w)[1];
-    buckets.push({ start, end, avg: null, min: null, max: null, sum: 0, count: 0, first: null, last: null, twa: null });
+    buckets.push(emptyBucket(start, end));
     if (buckets.length > MAX_WINDOWS) throw new SeriesError(`the range holds more than ${MAX_WINDOWS} windows: choose a wider window`);
     start = end;
   }
+  return fill(buckets, points, from, to, before);
+}
+
+/** The whole of [from, to) as one window: what a Cron reads of a series over its look-back (D311). */
+export function summarise(points: readonly Point[], from: number, to: number, before?: Point): Bucket {
+  if (!(to > from)) throw new SeriesError('a range ends after it starts');
+  return fill([emptyBucket(from, to)], points, from, to, before)[0]!;
+}
+
+const emptyBucket = (start: number, end: number): Bucket => ({ start, end, avg: null, min: null, max: null, sum: 0, count: 0, first: null, last: null, twa: null });
+
+/** Each point in [from, to) into its window, in order; then each window's averages. */
+function fill(buckets: Bucket[], points: readonly Point[], from: number, to: number, before: Point | undefined): Bucket[] {
   let b = 0;
   for (const p of points) {
     if (p.t < from || p.t >= to) continue;
@@ -117,7 +130,8 @@ export function windowed(points: readonly Point[], w: Window, from: number, to: 
   for (const k of buckets) {
     let area = 0;
     let covered = 0;
-    let cursor = k.start;
+    // A first window starting before the range counts only the range's part of it.
+    let cursor = Math.max(k.start, from);
     while (i < inRange.length && inRange[i]!.t < k.end) {
       const p = inRange[i]!;
       if (held !== undefined && p.t > cursor) { area += held.v * (p.t - cursor); covered += p.t - cursor; }

@@ -1,9 +1,11 @@
 // Time series (D311) end to end: pumps in a plant database reached through a fake Silo Agent,
 // each pump's pressure a series in the plant's historian table (readings: tag, at, value), which
-// filters, sorts and aggregates by window itself; and each pump's flow a series in a meter API
-// (a fake) that pushes nothing down, so Silo reduces what it reads. Real processes: credential,
-// policy, auth, connect-registry, ontology, connect-runtime, pushdown-compiler, resolution,
-// planner and executor. One step reads at most 1,000 rows.
+// filters, sorts and aggregates by window itself; each pump's flow a series in a meter API (a
+// fake) that pushes nothing down, so Silo reduces what it reads; and its speed in a historian
+// shaped like PI Web API (recorded values by stream, a time range in the query, inclusive at its
+// end, quality flags), described by its manifest alone. Crons watch the series. Real processes:
+// credential, policy, auth, connect-registry, ontology, connect-runtime, pushdown-compiler,
+// resolution, actions, planner, executor, notify and scheduler. One step reads at most 1,000 rows.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -12,7 +14,9 @@ import pg from 'pg';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { readObjectView } from '../../src/contracts/executor/objectView.contract.ts';
-import { readSeries, type SeriesRead, type SeriesView } from '../../src/contracts/executor/series.contract.ts';
+import { readSeries, summariseSeries, type SeriesRead, type SeriesView } from '../../src/contracts/executor/series.contract.ts';
+import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
+import { createCron, listCronRuns, runCronNow, type CronRunView } from '../../src/contracts/scheduler/cron.contract.ts';
 import { putObjectType } from '../../src/contracts/ontology/element.contract.ts';
 import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
@@ -21,6 +25,8 @@ import { DEFAULT_ADMIN_URL, urlFor } from '../../src/db/scripts/bootstrapLocal.s
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
+import { createNotifyService } from '../../src/routes/notify/index.route.ts';
+import { createSchedulerService } from '../../src/routes/scheduler/index.route.ts';
 import { service as executorService } from '../../src/routes/executor/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
 import { service as plannerService } from '../../src/routes/planner/index.route.ts';
@@ -30,6 +36,7 @@ import { SourceSqlError, type AgentChannel } from '../../src/services/connect-ru
 import { cleanPoints, windowed, type Point } from '../../src/utils/timeSeries.util.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
+import { until } from './scheduler.helper.ts';
 
 const ROWS = 1_000;
 const T0 = Date.UTC(2026, 10, 26);
@@ -45,6 +52,14 @@ let editor: Signed;
 let viewer: Signed;
 let plant: string;
 let meters: string;
+let pi: string;
+/** Paths the PI-shaped historian was asked for. */
+const piRequests: URL[] = [];
+/** Recorded values of one stream: ten minutes apart from T0, one of bad quality, one a digital state. */
+const RECORDED = Array.from({ length: 13 }, (_, i) => ({
+  Timestamp: iso(T0 + i * 10 * MIN).replace('.000Z', i === 0 ? 'Z' : '.0000000Z'),
+  Value: i === 4 ? { Name: 'Shutdown', Value: 248 } : i * 1.5, Good: i !== 3,
+}));
 let manifest: OntologyManifest;
 let api: Server;
 let customer: pg.Pool;
@@ -87,7 +102,18 @@ before(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
-    res.end(JSON.stringify({ results: new URL(req.url!, 'http://x').pathname === '/v1/flow' ? FLOW : [] }));
+    const url = new URL(req.url!, 'http://x');
+    const stream = /^\/piwebapi\/streams\/([^/]+)\/recorded$/.exec(url.pathname);
+    if (stream !== null) {
+      piRequests.push(url);
+      if (decodeURIComponent(stream[1]!) !== 'F1DP/pump1') { res.statusCode = 404; res.end('{}'); return; }
+      // Inside: from startTime to endTime, both included.
+      const start = Date.parse(url.searchParams.get('startTime') ?? '1970-01-01T00:00:00Z');
+      const end = Date.parse(url.searchParams.get('endTime') ?? '9999-01-01T00:00:00Z');
+      res.end(JSON.stringify({ Links: {}, Items: RECORDED.filter((r) => Date.parse(r.Timestamp) >= start && Date.parse(r.Timestamp) <= end) }));
+      return;
+    }
+    res.end(JSON.stringify({ results: url.pathname === '/v1/flow' ? FLOW : [] }));
   });
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
@@ -99,8 +125,9 @@ before(async () => {
   customer = new pg.Pool({ connectionString: urlFor(DEFAULT_ADMIN_URL, customerDb), max: 4 });
   await customer.query(`
     create schema plant;
-    create table plant.pumps (code text primary key, name text, pressure_tag text, flow_tag text);
-    insert into plant.pumps values ('P1', 'Feed pump', 'P1.PRESSURE', 'P1.FLOW'), ('P2', 'Return pump', 'P2.PRESSURE', null), ('P3', 'Spare', null, null);
+    create table plant.pumps (code text primary key, name text, pressure_tag text, flow_tag text, speed_stream text);
+    insert into plant.pumps values ('P1', 'Feed pump', 'P1.PRESSURE', 'P1.FLOW', 'F1DP/pump1'), ('P2', 'Return pump', 'P2.PRESSURE', null, null),
+      ('P3', 'Spare', null, null, null);
     create table plant.readings (tag text not null, at timestamptz not null, value double precision);
     -- A reading a minute for two days from 26 November, with one spike; one before, a gap, and two in October.
     insert into plant.readings (tag, at, value)
@@ -131,6 +158,11 @@ before(async () => {
   await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app');
   await cell.start(plannerService, 'planner', 'test_app', bounds);
   await cell.start(executorService, 'executor', 'test_app', bounds);
+  await cell.start(createNotifyService({ mailer: { async send() {}, close() {} } }), 'notify', 'test_app', {
+    SMTP_HOST: '127.0.0.1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'https://app.example',
+  });
+  // The scheduler's clock stands at noon on 26 November, inside the historian's readings.
+  await cell.start(createSchedulerService({ now: () => T0 + 12 * HOUR }), 'scheduler', 'test_app', { SCHEDULER_TICK_MS: '150' });
   gateway = cell.client('gateway');
   root = await cell.signIn('root@acme.example');
   editor = await cell.member('editor@acme.example', 'Super admin');
@@ -158,7 +190,8 @@ before(async () => {
     auth: { strategy: 'username_password', fields: [{ name: 'username', kind: 'public', label: 'User', role: 'username' }, { name: 'password', kind: 'secret', label: 'Password', role: 'password' }] },
     objects: [{
       name: 'pumps', identifier: ['code'], source: { kind: 'sql', schema: 'plant', table: 'pumps' },
-      fields: [{ name: 'code', type: 'string', nullable: false }, { name: 'name', type: 'string' }, { name: 'pressure_tag', type: 'string' }, { name: 'flow_tag', type: 'string' }],
+      fields: [{ name: 'code', type: 'string', nullable: false }, { name: 'name', type: 'string' }, { name: 'pressure_tag', type: 'string' }, { name: 'flow_tag', type: 'string' },
+        { name: 'speed_stream', type: 'string' }],
       pushdown: { filters: [{ field: 'code', ops: ['eq', 'in'] }] },
     }, {
       name: 'readings', identifier: ['tag', 'at'], source: { kind: 'sql', schema: 'plant', table: 'readings' },
@@ -177,6 +210,21 @@ before(async () => {
       fields: [{ name: 'tag', type: 'string', nullable: false }, { name: 'at', type: 'date-time', nullable: false }, { name: 'value', type: 'number' }],
     }],
   }, { token: 'tok_valid' });
+  // PI Web API's shape, as data: the stream in the path (one encoded segment), the range in the query, values by quality.
+  pi = await activate('pi', {
+    schemaVersion: '1', identity: { name: 'Historian', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl },
+    protocol: { kind: 'rest' }, auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+    objects: [{
+      name: 'recorded', identifier: ['web_id', 'at'],
+      source: { kind: 'rest', request: { method: 'GET', path: '/piwebapi/streams/none/recorded', query: { maxCount: 150000, boundaryType: 'Inside' } }, records: { jsonata: 'Items' } },
+      fields: [{ name: 'web_id', type: 'string', path: 'WebId' }, { name: 'at', type: 'date-time', nullable: false, path: 'Timestamp' },
+        { name: 'value', type: 'number', value: { jsonata: 'Good = true and $type(Value) = "number" ? Value : null' } }],
+      pushdown: { filters: [
+        { field: 'web_id', ops: ['eq'], patch: { cel: '{"path": "/piwebapi/streams/" + url_encode(value) + "/recorded"}' } },
+        { field: 'at', ops: ['gte', 'lt'], patch: { cel: 'op == "gte" ? {"query": {"startTime": value}} : {"query": {"endTime": value}}' } },
+      ] },
+    }],
+  }, { token: 'tok_valid' });
 
   const branch = await gateway.call(openBranch, { body: { name: 'plant' } }, keyed(editor));
   const m = (fieldPath: string) => ({ connectionId: plant, sourceObject: 'pumps', fieldPath });
@@ -191,6 +239,8 @@ before(async () => {
           typeParams: { points: { connectionId: plant, sourceObject: 'readings', seriesField: 'tag', timeField: 'at', valueField: 'value' }, unit: 'bar' } },
         { apiName: 'flow', displayName: 'Flow', dataType: 'timeseries', mappings: [m('flow_tag')],
           typeParams: { points: { connectionId: meters, sourceObject: 'flow', seriesField: 'tag', timeField: 'at', valueField: 'value' } } },
+        { apiName: 'speed', displayName: 'Speed', dataType: 'timeseries', mappings: [m('speed_stream')],
+          typeParams: { points: { connectionId: pi, sourceObject: 'recorded', seriesField: 'web_id', timeField: 'at', valueField: 'value' }, unit: 'rpm' } },
       ],
       primaryKey: 'code', title: 'name',
     } as never,
@@ -329,12 +379,92 @@ describe('reading a series where it lives (D311)', () => {
     assert.deepEqual(await gateway.call(readSeries, { body: { ...body, propertyId: prop('flow') } }, cell.as(viewer)), { outcome: 'not_found' },
       'the meters connection is not theirs');
     const view = await gateway.call(readObjectView, { body: { objectTypeId: pump().id, object: { connectionId: plant, reference: 'P1' } } }, cell.as(viewer));
-    assert.deepEqual((view as { view: { withheld: { apiName: string }[] } }).view.withheld.map((p) => p.apiName), ['flow']);
+    assert.deepEqual((view as { view: { withheld: { apiName: string }[] } }).view.withheld.map((p) => p.apiName), ['flow', 'speed']);
 
     const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
       `select payload from platform.outbox where organisation_id = $1 and event = 'audit_event' and payload->>'event' = 'series_read'`, [cell.org]));
     assert.ok(rows.length >= 8);
     const detail = rows.at(-1).payload.detail;
     assert.deepEqual(Object.keys(detail).sort(), ['computed_by', 'object_id', 'object_type_id', 'property_id', 'read']);
+  });
+});
+
+describe('a historian described by its manifest alone (D311)', () => {
+  test('PI Web API\'s shape: the stream as one encoded path segment, the range in the query, bad quality and digital states as gaps, its inclusive end left out', async () => {
+    const s = await seriesOf('P1', 'speed', T0, T0 + HOUR, { kind: 'points' });
+    assert.deepEqual(s.points!.map((p) => [p.t, p.v]), [[T0, 0], [T0 + 10 * MIN, 1.5], [T0 + 20 * MIN, 3], [T0 + 50 * MIN, 7.5]]);
+    assert.equal(s.unit, 'rpm');
+    const asked = piRequests.at(-1)!;
+    assert.equal(asked.pathname, '/piwebapi/streams/F1DP%2Fpump1/recorded');
+    assert.deepEqual([asked.searchParams.get('startTime'), asked.searchParams.get('endTime'), asked.searchParams.get('maxCount')], [iso(T0), iso(T0 + HOUR), '150000']);
+    const hourly = await seriesOf('P1', 'speed', T0, T0 + 2 * HOUR, { kind: 'windows', every: 1, unit: 'hour', functions: ['count', 'last', 'twa'] });
+    assert.deepEqual(hourly.windows!.map((w) => [w.count, w.values['last']]), [[4, 7.5], [6, 16.5]]);
+  });
+});
+
+describe('summaries of many series in one read, for a Cron (D311)', () => {
+  const summary = (body: Partial<{ names: string[]; functions: string[]; from: number; to: number }>) => cell.client('scheduler').call(summariseSeries, {
+    body: {
+      objectTypeId: pump().id, propertyId: prop('pressure'), names: body.names ?? ['P1.PRESSURE', 'P2.PRESSURE', 'P9.PRESSURE'],
+      from: iso(body.from ?? T0), to: iso(body.to ?? T0 + HOUR), functions: (body.functions ?? ['count', 'max', 'avg']) as never,
+    },
+  }, cell.as(root));
+
+  test('grouped by series at the source; a series with nothing in the range has count 0', async () => {
+    const out = await summary({});
+    assert.equal(out.outcome, 'summaries');
+    const s = out as Extract<typeof out, { outcome: 'summaries' }>;
+    assert.equal(s.computedBy, 'source');
+    const by = new Map(s.summaries.map((x) => [x.name, x]));
+    assert.deepEqual([by.get('P1.PRESSURE')!.count, by.get('P2.PRESSURE')!.count, by.get('P2.PRESSURE')!.values['max']], [60, 3, 3]);
+    assert.deepEqual(by.get('P9.PRESSURE'), { name: 'P9.PRESSURE', count: 0, values: { count: 0, max: null, avg: null } });
+    const expected = (await historian('P1.PRESSURE')).filter((p) => p.t >= T0 && p.t < T0 + HOUR);
+    assert.ok(close(by.get('P1.PRESSURE')!.values['avg'], expected.reduce((a, p) => a + p.v, 0) / expected.length));
+  });
+
+  test('last and the time weighted average by Silo over the points of every series', async () => {
+    const out = await summary({ functions: ['last', 'twa'] }) as Extract<Awaited<ReturnType<typeof summary>>, { outcome: 'summaries' }>;
+    assert.equal(out.computedBy, 'silo');
+    const p2 = out.summaries.find((x) => x.name === 'P2.PRESSURE')!;
+    // 1 for ten minutes, 2 for ten, 3 for the forty left: 150 over 60.
+    assert.deepEqual([p2.values['last'], p2.values['twa']], [3, 150 / 60]);
+  });
+});
+
+describe('Crons watching a series (D311)', () => {
+  let setId = '';
+  const runs = async (cronId: string): Promise<CronRunView[]> => (await gateway.call(listCronRuns, { params: { cronId }, query: {} }, cell.as(root))).runs;
+  async function ranOnce(cronId: string): Promise<CronRunView> {
+    await gateway.call(runCronNow, { params: { cronId } }, cell.as(root));
+    return until('the run', async () => {
+      const [run] = await runs(cronId);
+      return run !== undefined && run.status !== 'running' ? run : undefined;
+    });
+  }
+  const cron = (name: string, condition: object) => gateway.call(createCron, {
+    body: { name, subject: { objectSetId: setId }, trigger: { schedule: '*/15 * * * *' }, condition, actions: [{ kind: 'notify' }] } as never,
+  }, keyed(root));
+
+  before(async () => {
+    setId = (await gateway.call(saveObjectSet, {
+      body: { name: 'Every pump', definition: { kind: 'filter', base: { objectTypeId: pump().id }, predicate: { cel: 'true', properties: [] } } },
+    }, keyed(root))).id;
+  });
+
+  test('a series condition names a time series of the set\'s type', async () => {
+    await assert.rejects(cron('Not a series', { kind: 'series', operator: 'no_data', propertyId: prop('name'), lookback: { every: 1, unit: 'hour' } }),
+      { code: 'scheduler.series_property' });
+  });
+
+  test('over the hour before the run: the highest pressure past a threshold, or a pump gone quiet; otherwise not met', async () => {
+    // Noon on the 26th: P1 read 4.0 to 4.5 in the hour before; P2 nothing since 00:20; P3 names no series.
+    const high = await ranOnce((await cron('Pressure high', { kind: 'series', operator: 'above', propertyId: prop('pressure'), lookback: { every: 1, unit: 'hour' }, measure: 'max', threshold: 4.4 })).id);
+    assert.deepEqual([high.status, high.conditionOutcome], ['completed', 'met'], JSON.stringify(high));
+    const calm = await ranOnce((await cron('Pressure very high', { kind: 'series', operator: 'above', propertyId: prop('pressure'), lookback: { every: 1, unit: 'hour' }, measure: 'max', threshold: 6 })).id);
+    assert.deepEqual([calm.conditionOutcome, calm.actions.length], ['not_met', 0]);
+    const quiet = await ranOnce((await cron('Gone quiet', { kind: 'series', operator: 'no_data', propertyId: prop('pressure'), lookback: { every: 1, unit: 'hour' } })).id);
+    assert.equal(quiet.conditionOutcome, 'met', 'P2 has read nothing for hours');
+    const flowing = await ranOnce((await cron('Flow quiet', { kind: 'series', operator: 'no_data', propertyId: prop('flow'), lookback: { every: 1, unit: 'day' } })).id);
+    assert.equal(flowing.conditionOutcome, 'not_met', 'the one pump naming a flow series read in the day');
   });
 });
