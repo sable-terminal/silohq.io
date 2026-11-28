@@ -4,6 +4,9 @@
 // a failure means. The engine sends each request through the credential service, which
 // places the secret; it never sees one.
 //
+// A published file (CSV, XML, NDJSON, fixed width, zipped or gzipped; D306) is read the same
+// way once feed.protocol.ts has decoded its body.
+//
 // Paging stops when the expression returns null, or refuses when it would go past the
 // manifest's page bound. Rows past the step's bound are refused, never truncated. A token
 // that expired is refreshed once, under the OAuth engine's lock, and the request retried.
@@ -18,6 +21,7 @@ import { restPatches } from '../../../pushdown-compiler/compile.service.ts';
 import {
   checkDeadline, classify, coerce, getPath, limited, rowsBound, SourceError, withRetries, type ErrorInput, type ProtocolEngine, type ReadContext, type Row,
 } from '../../engine.service.ts';
+import { decodeFeed, isFeed } from './feed.protocol.ts';
 
 /** HTTP's own meanings, after the manifest's rules (spec 14.5 errors.defaults: http_standard). */
 export function httpStandard(input: ErrorInput): ErrorMeaning | undefined {
@@ -81,10 +85,13 @@ function initial(source: RestSource, params: Record<string, string>): Request {
   };
 }
 
-export async function sendOnce(ctx: ReadContext, request: Request): Promise<{ status: number; headers: Record<string, string>; body: unknown }> {
+export async function sendOnce(ctx: ReadContext, request: Request, options: { file?: true } = {})
+  : Promise<{ status: number; headers: Record<string, string>; body: unknown; bytes?: Buffer }> {
   const prepared: PreparedRequest = {
     method: request.method, path: request.path, query: request.query, headers: request.headers,
     ...(request.body === undefined ? {} : { body: request.body as never }),
+    // A file (D306): its bytes come back whole, decoded by the feed reader, not parsed as JSON here.
+    ...(options.file === true ? { binary: true as const } : {}),
   };
   let refreshed = false;
   for (;;) {
@@ -102,19 +109,20 @@ export async function sendOnce(ctx: ReadContext, request: Request): Promise<{ st
       throw error;
     }
     let body: unknown = null;
-    const text = response.body.trim();
-    if (text !== '') {
+    const bytes = options.file === true ? Buffer.from(response.body, response.encoding === 'base64' ? 'base64' : 'utf8') : undefined;
+    const text = (bytes === undefined ? response.body : bytes.toString('utf8')).trim();
+    if (text !== '' && (bytes === undefined || response.status < 200 || response.status >= 300)) {
       try {
         body = JSON.parse(text);
       } catch {
         body = null;
-        if (response.status >= 200 && response.status < 300) {
+        if (bytes === undefined && response.status >= 200 && response.status < 300) {
           throw new SourceError('upstream', { reason: 'response_not_json', status: response.status });
         }
       }
     }
     const error = await classify(ctx.manifest, { status: response.status, headers: response.headers, body, sqlstate: '' }, httpStandard, ctx.now);
-    if (error === undefined) return { status: response.status, headers: response.headers, body };
+    if (error === undefined) return { status: response.status, headers: response.headers, body, ...(bytes === undefined ? {} : { bytes }) };
     // A provider that rejects an expired token (not yet past its recorded expiry): refresh once.
     if (error.meaning === 'auth' && !refreshed && ctx.manifest.auth.strategy.startsWith('oauth2_')) {
       refreshed = true;
@@ -151,9 +159,12 @@ export const restEngine: ProtocolEngine = {
     const limit = native.limit;
     const rows: Row[] = [];
 
+    const file = isFeed(source);
     for (let page = 1; ; page++) {
-      const response = await withRetries(ctx, () => sendOnce(ctx, request));
+      const response = await withRetries(ctx, () => sendOnce(ctx, request, file ? { file: true } : {}));
       ctx.stats.pages += 1;
+      // A published file (D306): decoded into rows or a tree for the records expression.
+      if (file) response.body = await decodeFeed(source, response.bytes ?? Buffer.alloc(0));
       const found = await records.evaluate({ input: response.body, headers: response.headers, params: ctx.params }, ctx.now);
       const list = Array.isArray(found) ? found : found === null ? [] : [found];
       ctx.stats.sourceRows += list.length;

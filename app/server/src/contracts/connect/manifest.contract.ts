@@ -321,11 +321,29 @@ const field = z.strictObject({
 export const restSource = z.strictObject({
   kind: z.literal('rest'),
   request: requestTemplate.refine((r) => r.method === 'GET' || r.method === 'POST', 'a read is a GET or a POST'),
-  /** From the response body to the records: an array, or one object. */
+  /** From the response body to the records: an array, or one object. For a file (D306), from its decoded rows or tree. */
   records: jsonataExpression,
   /** Absent: one page. */
   paging: z.strictObject({ next: celExpression, maxPages: z.int().min(1).max(10_000) }).optional(),
-});
+  /**
+   * D306: the body is JSON from an API (the default), or a published file: NDJSON, CSV (or any
+   * delimiter), XML, or fixed-width text (feed.protocol.ts decodes it for the records expression).
+   */
+  format: z.enum(['json', 'ndjson', 'csv', 'xml', 'fixed_width']).default('json'),
+  /** D306: the text's encoding. */
+  encoding: z.enum(['utf-8', 'latin1', 'utf-16le']).default('utf-8'),
+  /** D306, csv: the delimiter, lines to skip before the header (a title above it), and whether there is a header (else c1, c2…). */
+  csv: z.strictObject({
+    delimiter: z.enum([',', '\t', ';', '|']).default(','), skipRows: z.int().min(0).max(100).default(0), header: z.boolean().default(true),
+  }).optional(),
+  /** D306, fixed_width: each column by its first character (from 1) and its width. */
+  columns: z.array(z.strictObject({ name: z.string().min(1).max(100), start: z.int().min(1).max(100_000), width: z.int().min(1).max(100_000) })).min(1).max(500).optional(),
+  /** D306: the body is compressed: gzip, or a zip holding the file (member: its name pattern; default its only file). */
+  archive: z.strictObject({
+    kind: z.enum(['gzip', 'zip']), member: z.string().min(1).max(200).regex(/^[A-Za-z0-9._*?-]+$/).optional(),
+  }).refine((a) => a.kind === 'zip' || a.member === undefined, 'only a zip names a member').optional(),
+}).refine((s) => s.format === 'csv' || s.csv === undefined, { path: ['csv'], message: 'csv options go with format csv' })
+  .refine((s) => (s.format === 'fixed_width') === (s.columns !== undefined), { path: ['columns'], message: 'fixed_width names its columns, and nothing else does' });
 export type RestSource = z.infer<typeof restSource>;
 
 /** SQL: a table or view in the customer's database. The engine generates every statement. */

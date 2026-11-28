@@ -45,6 +45,8 @@ export const preparedRequest = z.strictObject({
   headers: z.record(headerName, z.string().max(8_192)),
   /** A JSON body. */
   body: z.json().optional(),
+  /** D306: the response is a file whose bytes matter (an archive, an encoding): its body comes back as base64. */
+  binary: z.literal(true).optional(),
   /** An XML body instead (SOAP): its text, sent as is, and one of SOAP's content types (1.2's with its action). */
   xml: z.strictObject({
     text: z.string().max(1_048_576),
@@ -58,6 +60,8 @@ export const egressResponse = z.object({
   /** Lower-cased names. Set-Cookie is never returned. */
   headers: z.record(z.string(), z.string()),
   body: z.string(),
+  /** D306: base64 where the request asked for its bytes (binary). */
+  encoding: z.enum(['text', 'base64']).optional(),
 });
 export type EgressResponse = z.infer<typeof egressResponse>;
 

@@ -357,12 +357,14 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
           url, method: request.method, body, timeoutMs: manifest.transport.timeoutMs, minTlsVersion: manifest.transport.tls?.minVersion,
           privateLinks: loaded.privateLinks,
           headers: {
-            accept: request.xml !== undefined ? 'text/xml, application/soap+xml' : 'application/json', ...callerHeaders(request.headers),
+            accept: request.xml !== undefined ? 'text/xml, application/soap+xml' : request.binary === true ? '*/*' : 'application/json', ...callerHeaders(request.headers),
             ...(contentType === undefined ? {} : { 'content-type': contentType }),
             ...placed.headers,
           },
         });
-        return { status: result.status, headers: result.headers, body: result.body.toString('utf8') };
+        return request.binary === true
+          ? { status: result.status, headers: result.headers, body: result.body.toString('base64'), encoding: 'base64' as const }
+          : { status: result.status, headers: result.headers, body: result.body.toString('utf8') };
       };
       if (options.invalidCredentials === true) {
         if (reason !== 'probe') throw new AppError('validation', 'wrong credentials are sent only to probe', { code: 'credential.invalid_needs_probe' });

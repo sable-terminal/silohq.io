@@ -24,25 +24,24 @@ recorded in `siloDatabaseDesign.doc.md` and, where it changes the specification,
 
 ## The items, in order
 
-1. **D303 Approval by value.** An approval policy may carry a condition (CEL over the mutation's
+1. **D303 Approval by value** (done). An approval policy may carry a condition (CEL over the mutation's
    parameters, each target's values before and after, and its row count), and applies only where
    it holds: "an amendment over £1m also needs a senior underwriter". The approver sees the values
    the condition read. Closes the reinsurance routing without two Action types.
-2. **D304 Standing approvals** (Tommy: "Standing approvals"). A named person, holding the
+2. **D304 Standing approvals** (done) (Tommy: "Standing approvals"). A named person, holding the
    approval the writes would need, approves a rule once: which Action type, under which Cron,
    within which limits (a CEL condition over the same facts as D303, a cap on rows and on writes
    a day), until when. A write the Cron proposes inside the rule is approved under it, recorded
    with that approval and its approver; outside it, it waits for a person as now. Physical
    Actions never run under a standing approval. A rule is revoked at once by its approver or an
    admin, and lapses at its expiry.
-3. **D305 Predictions as triggers.** A Cron condition on a published model's predictions over the
+3. **D305 Predictions as triggers** (done). A Cron condition on a published model's predictions over the
    watched set: a class predicted, or a score over a threshold, at a confidence. "Predictive
    failure" becomes a model, not only a threshold.
-4. **D306 Files over HTTPS.** The REST engine reads CSV, TSV, NDJSON, XML (no DTDs, no entities)
-   and fixed-width bodies as well as JSON, from a zip where the feed is zipped, with conditional
-   requests (ETag, Last-Modified) and a content hash so an unchanged feed is not read again, and
-   ceilings on size. Sanctions lists (OFSI, UN, OFAC, EU) and other published feeds connect
-   directly.
+4. **D306 Files over HTTPS** (done). The REST engine reads CSV, TSV, NDJSON, XML (no DTDs, no
+   entities) and fixed-width bodies as well as JSON, gzipped or from a zip, with ceilings on
+   size. Sanctions lists (OFSI, UN, OFAC, EU) and other published feeds connect directly.
+   Skipping an unchanged feed moved to D312, where a stored copy exists to compare against.
 5. **D307 Name screening.** Not one fuzzy algorithm: the layered method screening engines use,
    inside Silo's existing probabilistic matcher. Names are normalised (Unicode, accents, case,
    punctuation, honorifics) and transliterated (Cyrillic, Greek, Arabic, Hebrew and others to
@@ -76,7 +75,8 @@ recorded in `siloDatabaseDesign.doc.md` and, where it changes the specification,
    history, PI Web API and similar over REST, a SQL table) or a series Silo (Parquet by series
    and time, with roll-ups), queried by window (average, minimum, maximum, last, count),
    downsampled for charts so a billion points draw as a line, and watched by Crons.
-10. **D312 Files from where they live.** The agent syncs folders on shared drives and servers
+10. **D312 Files from where they live.** Feeds and files are fetched with conditional requests
+    (ETag, Last-Modified) and a content hash, so what has not changed is not read again. The agent syncs folders on shared drives and servers
     (new and changed files only, by size, time and hash, on a schedule) into media sets; cloud
     drives and buckets (SharePoint and OneDrive through Microsoft Graph, Google Drive, S3, Azure
     Blob, Google Cloud Storage) sync the same way over their APIs; a virtual media set reads a
