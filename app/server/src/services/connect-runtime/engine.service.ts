@@ -14,6 +14,7 @@ import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
 import type { AgentChannel } from './agent.service.ts';
 import type { SiloStoreChannel } from './siloStore.service.ts';
 import { spatialMatch, spatialOperand } from '../../utils/spatialFilter.util.ts';
+import { fixedWindow, instantOf } from '../../utils/timeSeries.util.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -262,11 +263,20 @@ export function getPath(record: unknown, path: string): unknown {
 const comparable = (v: unknown): number | string | boolean | null =>
   v === null || v === undefined ? null : typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? v : JSON.stringify(v);
 
+// Two moments compare as instants, whatever offset each was written with; one without an offset
+// is UTC, as Silo reads a timestamp without a zone everywhere (D311).
+const MOMENT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
 function compare(a: unknown, b: unknown): number {
   const x = comparable(a);
   const y = comparable(b);
   if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
   if (typeof x === 'number' && typeof y === 'number') return x - y;
+  if (typeof x === 'string' && typeof y === 'string' && MOMENT.test(x) && MOMENT.test(y)) {
+    const tx = instantOf(x);
+    const ty = instantOf(y);
+    if (tx !== undefined && ty !== undefined) return tx - ty;
+  }
   const sx = String(x);
   const sy = String(y);
   return sx < sy ? -1 : sx > sy ? 1 : 0;
@@ -308,16 +318,26 @@ export function sortRows(rows: Row[], sort: readonly StepSort[]): Row[] {
     .map(({ row }) => row);
 }
 
+/** D311: the start of the window a record's time falls in, epoch milliseconds; null where it has no readable time. */
+function windowStart(row: Row, window: NonNullable<StepAggregate['window']>): number | null {
+  const t = instantOf(row[window.field]);
+  if (t === undefined) return null;
+  const { width, origin } = fixedWindow(window.every, window.unit);
+  return Math.floor((t - origin) / width) * width + origin;
+}
+
 export function aggregateRows(rows: Row[], aggregate: StepAggregate): Row[] {
   const groups = new Map<string, { key: Row; rows: Row[] }>();
+  const window = aggregate.window;
   for (const row of rows) {
     const key = Object.fromEntries(aggregate.groupBy.map((g) => [g, row[g] ?? null]));
-    const id = JSON.stringify(aggregate.groupBy.map((g) => row[g] ?? null));
+    if (window !== undefined) key[window.as] = windowStart(row, window);
+    const id = JSON.stringify([...aggregate.groupBy.map((g) => row[g] ?? null), ...(window === undefined ? [] : [key[window.as]])]);
     const group = groups.get(id) ?? { key, rows: [] };
     group.rows.push(row);
     groups.set(id, group);
   }
-  if (groups.size === 0 && aggregate.groupBy.length === 0) groups.set('[]', { key: {}, rows: [] });
+  if (groups.size === 0 && aggregate.groupBy.length === 0 && window === undefined) groups.set('[]', { key: {}, rows: [] });
   return [...groups.values()].map(({ key, rows: members }) => {
     const out: Row = { ...key };
     for (const m of aggregate.measures) {

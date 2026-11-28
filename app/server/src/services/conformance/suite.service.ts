@@ -261,6 +261,22 @@ export async function runSuite(manifest: Manifest, classes: readonly RunnableCla
             return close(Number(native.rows[0]?.['v']), Number(expected[0]?.['v'])) ? { outcome: 'passed' } : { outcome: 'failed', reason: 'value_differs' };
           });
         }
+        // D311: rows counted by day on the first timestamp, each day's start and count as Silo computes them.
+        const time = object.fields.find((f) => f.type === 'date-time');
+        if (aggregates.windows) {
+          await test(at('filter_pushdown', 'aggregate', 'window'), 'filter_pushdown', name, { field: time?.name ?? '*', op: 'window' }, async () => {
+            const blocked = unavailable();
+            if (blocked !== undefined) return blocked;
+            if (time === undefined) return na('no_timestamp_field');
+            const aggregate = { groupBy: [], window: { field: time.name, every: 1, unit: 'day' as const, as: 'w' }, measures: [{ fn: 'count' as const, as: 'v' }] };
+            const native = await read(step(name, { aggregate }));
+            const counts = (rows: readonly Row[]) => new Map(rows.map((r) => [Number(r['w']), Number(r['v'])]));
+            const got = counts(native.rows);
+            const expected = counts(aggregateRows([...whole!.rows], aggregate));
+            const same = got.size === expected.size && [...expected].every(([w, v]) => got.get(w) === v);
+            return same ? { outcome: 'passed' } : { outcome: 'failed', reason: `windows_differ:${got.size}/expected:${expected.size}` };
+          });
+        }
       }
     }
 

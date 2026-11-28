@@ -333,6 +333,29 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
                   </div>
                   {r.dataType === 'enum' ? <TextField label="Values" value={r.values} onChange={(e) => change(r.key, { values: e.target.value })} hint="Separated by commas, in order." /> : null}
                   {r.dataType === 'decimal' ? <TextField label="Decimal places" type="number" min={0} max={18} value={r.scale} onChange={(e) => change(r.key, { scale: e.target.value })} /> : null}
+                  {r.dataType === 'timeseries' ? (() => {
+                    // D311: where its points are; the value mapped below is each object's series name (a tag).
+                    const points = (r.typeParams['points'] ?? {}) as Record<string, string>;
+                    const setPoints = (patch: Record<string, string>) => change(r.key, { typeParams: { ...r.typeParams, points: { ...points, ...patch } } });
+                    return (
+                      <>
+                        <div className={styles.split}>
+                          <SelectField label="Points from" value={points['connectionId'] ?? ''} onChange={(e) => setPoints({ connectionId: e.target.value })}
+                            placeholder="Choose a connection" options={connections.all.map((x) => ({ value: x.id, label: x.name }))} />
+                          <TextField label="Object" value={points['sourceObject'] ?? ''} spellCheck={false} onChange={(e) => setPoints({ sourceObject: e.target.value })} hint="The historian's table or recorded values." />
+                          <TextField label="Unit" value={typeof r.typeParams['unit'] === 'string' ? r.typeParams['unit'] : ''} onChange={(e) => {
+                            const { unit: _unit, ...rest } = r.typeParams;
+                            change(r.key, { typeParams: e.target.value.trim() === '' ? rest : { ...rest, unit: e.target.value } });
+                          }} hint="As shown, such as bar or kWh." />
+                        </div>
+                        <div className={styles.split}>
+                          <TextField label="Series field" value={points['seriesField'] ?? ''} spellCheck={false} onChange={(e) => setPoints({ seriesField: e.target.value })} hint="Equal to the property's value." />
+                          <TextField label="Time field" value={points['timeField'] ?? ''} spellCheck={false} onChange={(e) => setPoints({ timeField: e.target.value })} />
+                          <TextField label="Value field" value={points['valueField'] ?? ''} spellCheck={false} onChange={(e) => setPoints({ valueField: e.target.value })} />
+                        </div>
+                      </>
+                    );
+                  })() : null}
                   {r.computed !== undefined ? <p className={styles.muted}>Computed by a function.</p> : sources.map((c) => {
                     const at = r.mappings.findIndex((m) => m.connectionId === c.connectionId && m.sourceObject === c.sourceObject);
                     const value = at === -1 ? '' : r.mappings[at]!.fieldPath;

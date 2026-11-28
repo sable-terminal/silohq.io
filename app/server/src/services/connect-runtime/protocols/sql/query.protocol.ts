@@ -12,11 +12,12 @@
 // once conformance has run it on the source (spec 17.2).
 
 import type { ManifestField, ManifestObject } from '../../../../contracts/connect/manifest.contract.ts';
-import type { PushdownSplit, StepFilter } from '../../../../contracts/connect/step.contract.ts';
+import type { PushdownSplit, StepFilter, StepWindow } from '../../../../contracts/connect/step.contract.ts';
 import { ident, keyword, render, sql, type Dialect, type RenderedSql, type SqlFragment } from '../../../../utils/sqlBuilder.util.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
 import { orientRings, toWkt } from '../../../../utils/geometry.util.ts';
 import { boxPolygon, isSpatialOp, spatialOperand, type SpatialOperand } from '../../../../utils/spatialFilter.util.ts';
+import { fixedWindow } from '../../../../utils/timeSeries.util.ts';
 
 const COMPARISON = { eq: '=', ne: '<>', lt: '<', lte: '<=', gt: '>', gte: '>=' } as const;
 
@@ -67,6 +68,35 @@ function spatialCondition(dialect: Dialect, column: SqlFragment, operand: Spatia
     case 'databricks':
       throw new AppError('validation', 'spatial filters on Databricks are computed in Silo, not by the source', { code: 'connect.spatial_not_native' });
   }
+}
+
+/**
+ * D311: seconds since the Unix epoch of a timestamp column, each engine's own way; a time
+ * without an offset (a timestamp without a zone) counts as UTC, as Silo reads it everywhere.
+ */
+function epochSeconds(dialect: Dialect, column: SqlFragment): SqlFragment {
+  switch (dialect) {
+    case 'postgres': return sql`extract(epoch from ${column})`;
+    case 'sqlserver': return sql`datediff_big(second, cast('1970-01-01' as datetime2), ${column})`;
+    case 'oracle': return sql`((cast(${column} as date) - date '1970-01-01') * 86400)`;
+    case 'mysql': return sql`timestampdiff(second, '1970-01-01 00:00:00', ${column})`;
+    case 'snowflake': return sql`date_part(epoch_second, ${column})`;
+    case 'bigquery': return sql`unix_seconds(${column})`;
+    case 'databricks': return sql`unix_timestamp(${column})`;
+  }
+}
+
+/**
+ * The start of the window a timestamp falls in, epoch milliseconds: floor((t - origin) / width)
+ * * width + origin, the same arithmetic Silo does (utils/timeSeries.util.ts). SQL Server divides
+ * integers as integers, so its width is a float.
+ */
+function windowStart(dialect: Dialect, column: SqlFragment, window: StepWindow): SqlFragment {
+  const { width, origin } = fixedWindow(window.every, window.unit);
+  const seconds = width / 1000;
+  const at = origin / 1000;
+  const divisor = dialect === 'sqlserver' ? sql`cast(${seconds} as float)` : sql`${seconds}`;
+  return sql`(floor((${epochSeconds(dialect, column)} - ${at}) / ${divisor}) * ${seconds} + ${at}) * 1000`;
 }
 
 /** A field as the SELECT reads it: a geometry column as GeoJSON (WKT where the engine writes no GeoJSON), so Silo reads it whatever the engine (D310). */
@@ -135,6 +165,39 @@ export function selectStatement(dialect: Dialect, object: ManifestObject, native
     return sql`${ident(field.column ?? field.name)}`;
   };
 
+  const table = source.schema === undefined ? ident(source.table) : ident(source.schema, source.table);
+  // A table that refuses an unfiltered scan is read from the start of time on its partition column.
+  const conditions = [
+    ...(source.partitionColumn === undefined ? [] : [sql`${ident(source.partitionColumn)} >= ${new Date(0)}`]),
+    ...native.filters.map((f) => condition(dialect, column(f.field), f)),
+  ];
+  const where = (statement: SqlFragment) => (conditions.length > 0 ? sql`${statement} where ${sql.join(conditions, sql` and `)}` : statement);
+  const ordered = (statement: SqlFragment) => (native.sort.length > 0
+    ? sql`${statement} order by ${sql.join(native.sort.map((s) => sql`${ident(s.field)} ${keyword(s.direction)}`), sql`, `)}` : statement);
+
+  // D311: grouped by time window. The window is computed once, in a derived table, and grouped
+  // by its alias, so every engine sees one expression with its values bound once.
+  const window = native.aggregate?.window;
+  if (native.aggregate !== null && window !== undefined) {
+    const groups = native.aggregate.groupBy;
+    const inputs = [...new Set(native.aggregate.measures.flatMap((m) => (m.field === undefined ? [] : [m.field])))];
+    const inner = sql.join([
+      sql`${windowStart(dialect, column(window.field), window)} as ${ident('w0')}`,
+      ...groups.map((g, i) => sql`${column(g)} as ${ident(`g${i}`)}`),
+      ...inputs.map((f, i) => sql`${column(f)} as ${ident(`m${i}`)}`),
+    ], sql`, `);
+    const outer = sql.join([
+      sql`${ident('w0')} as ${ident(window.as)}`,
+      ...groups.map((g, i) => sql`${ident(`g${i}`)} as ${ident(g)}`),
+      ...native.aggregate.measures.map((m) => (m.field === undefined
+        ? sql`count(*) as ${ident(m.as)}`
+        : sql`${keyword(m.fn)}(${ident(`m${inputs.indexOf(m.field)}`)}) as ${ident(m.as)}`)),
+    ], sql`, `);
+    const keys = sql.join([ident('w0'), ...groups.map((_, i) => ident(`g${i}`))].map((k) => sql`${k}`), sql`, `);
+    const statement = ordered(sql`select ${outer} from (${where(sql`select ${inner} from ${table}`)}) ${ident('w')} group by ${keys}`);
+    return render(withRowLimit(dialect, statement, native.sort.length > 0, fetch), dialect);
+  }
+
   let selected: SqlFragment;
   if (native.aggregate !== null) {
     const groups = native.aggregate.groupBy.map((g) => sql`${column(g)} as ${ident(g)}`);
@@ -145,19 +208,9 @@ export function selectStatement(dialect: Dialect, object: ManifestObject, native
   } else {
     selected = sql.join(fields.map((f) => sql`${selectColumn(dialect, column(f.name), f)} as ${ident(f.name)}`), sql`, `);
   }
-  const table = source.schema === undefined ? ident(source.table) : ident(source.schema, source.table);
-  let statement = sql`select ${selected} from ${table}`;
-  // A table that refuses an unfiltered scan is read from the start of time on its partition column.
-  const conditions = [
-    ...(source.partitionColumn === undefined ? [] : [sql`${ident(source.partitionColumn)} >= ${new Date(0)}`]),
-    ...native.filters.map((f) => condition(dialect, column(f.field), f)),
-  ];
-  if (conditions.length > 0) statement = sql`${statement} where ${sql.join(conditions, sql` and `)}`;
+  let statement = where(sql`select ${selected} from ${table}`);
   if (native.aggregate !== null && native.aggregate.groupBy.length > 0) {
     statement = sql`${statement} group by ${sql.join(native.aggregate.groupBy.map(column), sql`, `)}`;
   }
-  if (native.sort.length > 0) {
-    statement = sql`${statement} order by ${sql.join(native.sort.map((s) => sql`${ident(s.field)} ${keyword(s.direction)}`), sql`, `)}`;
-  }
-  return render(withRowLimit(dialect, statement, native.sort.length > 0, fetch), dialect);
+  return render(withRowLimit(dialect, ordered(statement), native.sort.length > 0, fetch), dialect);
 }

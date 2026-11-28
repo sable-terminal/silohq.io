@@ -52,8 +52,31 @@ export const MANIFEST_SCHEMA_VERSION = '1';
 
 export const DATA_TYPES = [
   'string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'struct', 'array',
+  // D311: the object's value names its series (a tag, a stream); its points are read where they live.
+  'timeseries',
 ] as const;
 export type DataType = (typeof DATA_TYPES)[number];
+
+/**
+ * D311: a time-series property's type parameters. Each object's value is its series' name (a
+ * historian's tag, a stream's id), mapped from a field like any other value; its points are
+ * records of one source object (a historian's table or recorded values, a series Silo's points):
+ * the series field equal to that name, a time and a numeric value. Points are read through the
+ * connection under the reader's access, never copied into the ontology; a reader sees the
+ * property only where they may read the points too.
+ */
+export const timeSeriesParams = z.strictObject({
+  points: z.strictObject({
+    connectionId: z.uuid(),
+    sourceObject: z.string().min(1).max(512),
+    seriesField: z.string().min(1).max(512),
+    timeField: z.string().min(1).max(512),
+    valueField: z.string().min(1).max(512),
+  }),
+  /** The unit its values are in, as shown ("bar", "degC", "kWh"). */
+  unit: z.string().trim().min(1).max(32).optional(),
+});
+export type TimeSeriesParams = z.infer<typeof timeSeriesParams>;
 
 export const ELEMENT_STATUSES = ['proposed', 'active', 'deprecated', 'retired'] as const;
 export const CARDINALITIES = ['one_to_one', 'one_to_many', 'many_to_many'] as const;

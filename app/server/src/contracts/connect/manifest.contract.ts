@@ -556,6 +556,8 @@ const pushdown = z.strictObject({
   aggregates: z.strictObject({
     functions: z.array(z.enum(AGGREGATE_FUNCTIONS)).min(1),
     groupBy: z.boolean().default(false),
+    /** D311: grouping by time window (seconds to weeks) on a timestamp field, verified by conformance. */
+    windows: z.boolean().default(false),
   }).optional(),
 });
 

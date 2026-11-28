@@ -14,6 +14,8 @@ export const QUERY_EVENTS = [
   'prompt_vocabulary_marked',
   // The object view (spec 34): the object, the reader and how many properties were withheld, never a value.
   'object_view_opened',
+  // D311: a time series read: the object, the property, the read's kind and who reduced it, never a point.
+  'series_read',
   // Spec 57.11: a type the reader's markings left out of a question's vocabulary, by reference and the count of
   // markings lacking, never the question. One per type per compile: the evidence the compiler rule is enforced.
   'type_dropped_from_plan',

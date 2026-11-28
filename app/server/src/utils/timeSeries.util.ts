@@ -17,6 +17,9 @@ export interface Point { t: number; v: number }
 export const WINDOW_UNITS = ['second', 'minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'] as const;
 export type WindowUnit = (typeof WINDOW_UNITS)[number];
 export interface Window { every: number; unit: WindowUnit }
+/** Units of a fixed width: what a source can bucket time by. Months, quarters and years are rolled up from days. */
+export const FIXED_UNITS = ['second', 'minute', 'hour', 'day', 'week'] as const;
+export type FixedUnit = (typeof FIXED_UNITS)[number];
 
 export const WINDOW_FUNCTIONS = ['avg', 'min', 'max', 'sum', 'count', 'first', 'last', 'twa'] as const;
 export type WindowFunction = (typeof WINDOW_FUNCTIONS)[number];
@@ -26,18 +29,22 @@ export interface Bucket { start: number; end: number; avg: number | null; min: n
 /** At most this many windows from one read: a wider read with a finer window is refused, never cut. */
 export const MAX_WINDOWS = 1_000_000;
 
-const FIXED_MS: Partial<Record<WindowUnit, number>> = { second: 1_000, minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000 };
+const FIXED_MS: Record<FixedUnit, number> = { second: 1_000, minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000 };
+/** Weeks start on Monday 1970-01-05, four days after the epoch; every other fixed width at the epoch. */
+export const WEEK_ORIGIN_MS = 4 * 86_400_000;
+
+export const isFixed = (unit: WindowUnit): unit is FixedUnit => unit in FIXED_MS;
+/** A fixed window's width and origin in milliseconds. */
+export const fixedWindow = (every: number, unit: FixedUnit): { width: number; origin: number } =>
+  ({ width: FIXED_MS[unit] * every, origin: unit === 'week' ? WEEK_ORIGIN_MS : 0 });
 
 export class SeriesError extends Error {}
 
 /** Where the window holding t starts, and where the next starts. Weeks start on Monday (the epoch was a Thursday). */
 export function windowOf(t: number, w: Window): [number, number] {
   if (!Number.isInteger(w.every) || w.every < 1) throw new SeriesError('a window is a whole number of units, at least one');
-  const fixed = FIXED_MS[w.unit];
-  if (fixed !== undefined) {
-    const width = fixed * w.every;
-    // Weeks from Monday 1970-01-05; other widths from the epoch.
-    const origin = w.unit === 'week' ? 4 * 86_400_000 : 0;
+  if (isFixed(w.unit)) {
+    const { width, origin } = fixedWindow(w.every, w.unit);
     const start = Math.floor((t - origin) / width) * width + origin;
     return [start, start + width];
   }
@@ -46,6 +53,26 @@ export function windowOf(t: number, w: Window): [number, number] {
   const index = d.getUTCFullYear() * 12 + d.getUTCMonth();
   const first = Math.floor(index / months) * months;
   return [Date.UTC(Math.floor(first / 12), first % 12, 1), Date.UTC(Math.floor((first + months) / 12), (first + months) % 12, 1)];
+}
+
+const OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
+/**
+ * A time as epoch milliseconds: a number (already milliseconds), a Date, or ISO 8601 text. Text
+ * without an offset is UTC, as a database's timestamp without a zone is read everywhere in Silo;
+ * a date alone is its midnight UTC. Anything else is undefined, never guessed.
+ */
+export function instantOf(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (value instanceof Date) { const t = value.getTime(); return Number.isFinite(t) ? t : undefined; }
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (DATE_ONLY.test(text)) return Date.parse(`${text}T00:00:00Z`);
+  if (!DATE_TIME.test(text)) return undefined;
+  const t = Date.parse(OFFSET.test(text) ? text.replace(' ', 'T') : `${text.replace(' ', 'T')}Z`);
+  return Number.isFinite(t) ? t : undefined;
 }
 
 /** Points sorted by time, gaps dropped (a value that is not a finite number). */

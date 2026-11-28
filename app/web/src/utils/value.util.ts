@@ -6,7 +6,7 @@ const numbers = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 6 });
 const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
 const moments = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
-export type DataType = 'array' | 'boolean' | 'date' | 'decimal' | 'duration' | 'enum' | 'geopoint' | 'geoshape' | 'integer' | 'money' | 'string' | 'struct' | 'timestamp';
+export type DataType = 'array' | 'boolean' | 'date' | 'decimal' | 'duration' | 'enum' | 'geopoint' | 'geoshape' | 'integer' | 'money' | 'string' | 'struct' | 'timeseries' | 'timestamp';
 export type ValueState = 'declared' | 'agreed' | 'only' | 'disputed' | 'empty' | 'unchecked';
 
 export function formatValue(dataType: DataType | undefined, value: unknown): string {

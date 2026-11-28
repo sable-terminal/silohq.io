@@ -14,7 +14,7 @@ const columns = {
   apiName: column.text(),
   displayName: column.text(),
   description: column.text().nullable(),
-  dataType: z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'struct', 'array']),
+  dataType: z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'duration', 'money', 'enum', 'geopoint', 'geoshape', 'struct', 'array', 'timeseries']),
   typeParams: column.json({ type: 'object' }),
   nullable: column.bool(),
   isMatchKey: column.bool(),

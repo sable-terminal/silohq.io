@@ -18,8 +18,8 @@
 import type {
   FunctionDefinition, InterfaceDefinition, LinkTypeDefinition, ObjectTypeDefinition, SharedPropertyDefinition,
 } from '../../contracts/ontology/element.contract.ts';
-import type {
-  FunctionView, InterfaceView, LinkTypeView, ObjectTypeView, SharedPropertyView, VersionView,
+import {
+  timeSeriesParams, type FunctionView, type InterfaceView, type LinkTypeView, type ObjectTypeView, type SharedPropertyView, type TimeSeriesParams, type VersionView,
 } from '../../contracts/ontology/manifest.contract.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -67,6 +67,25 @@ export interface Authoring {
   now: string;
   /** Mapping confidence: 1 for what a person writes, the derivation's own for accepted proposals. */
   confidence?: (property: string, connectionId: string) => number;
+}
+
+/**
+ * D311: a time series names where its points are, and they must be there: a source object with
+ * a field naming the series (text or a number), a timestamp and a numeric value.
+ */
+async function seriesParams(sources: SourceSchemas, property: string, raw: Record<string, unknown>): Promise<ObjectTypeDefinition['properties'][number]['typeParams']> {
+  const parsed = timeSeriesParams.safeParse(raw);
+  if (!parsed.success) {
+    throw refuse('ontology.series_params', `${property} names where its points are: points (connectionId, sourceObject, seriesField, timeField, valueField) and an optional unit`, { property });
+  }
+  const { points } = parsed.data;
+  const field = (name: string) => sources.field(points.connectionId, points.sourceObject, name);
+  const [series, time, value] = [await field(points.seriesField), await field(points.timeField), await field(points.valueField)];
+  if (series.type !== 'string' && series.type !== 'integer') throw refuse('ontology.series_field_type', `${property}'s series field is text or a whole number`, { property });
+  if (time.type !== 'date-time') throw refuse('ontology.series_time_type', `${property}'s time field is a timestamp`, { property });
+  if (value.type !== 'number' && value.type !== 'integer') throw refuse('ontology.series_value_type', `${property}'s value field is a number`, { property });
+  const params: TimeSeriesParams = parsed.data;
+  return { points: { ...params.points }, ...(params.unit === undefined ? {} : { unit: params.unit }) };
 }
 
 export async function resolveObjectType(def: Omit<ObjectTypeDefinition, 'expectedHeadVersionId'>, name: string, a: Authoring): Promise<ObjectTypeEntry> {
@@ -132,9 +151,10 @@ export async function resolveObjectType(def: Omit<ObjectTypeDefinition, 'expecte
         confirmedBy: kept?.confirmedBy ?? a.confirmer, confirmedAt: kept?.confirmedAt ?? a.now,
       });
     }
+    const typeParams = p.dataType === 'timeseries' ? await seriesParams(a.sources, p.apiName, p.typeParams) : p.typeParams;
     properties.push({
       identityId: previous?.identityId ?? uuidv7(), apiName: p.apiName, displayName: p.displayName, description: p.description ?? null,
-      dataType: p.dataType, typeParams: p.typeParams, nullable: p.nullable, isMatchKey: def.matchKeys.some((k) => k.property === p.apiName),
+      dataType: p.dataType, typeParams, nullable: p.nullable, isMatchKey: def.matchKeys.some((k) => k.property === p.apiName),
       sharedPropertyId, computedFunctionVersionId: p.computedFunctionVersionId ?? null, status: 'active', mappings,
     });
   }

@@ -32,6 +32,7 @@ import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { formatValue, type DataType } from '../../utils/value.util.ts';
 import { statementOf } from './findings.view.tsx';
+import { SeriesSection, seriesProperties } from './series.view.tsx';
 import styles from './object.view.module.css';
 
 type Read = Output<'readObjectView'>;
@@ -295,7 +296,7 @@ function Favourite({ view }: { view: View }) {
 
 // ----------------------------------------------------------------------------- the page
 
-const SECTIONS = [['properties', 'Properties'], ['links', 'Links'], ['actions', 'Actions'], ['timeline', 'Timeline'], ['findings', 'Findings'], ['scenarios', 'Scenarios'], ['media', 'Media']] as const;
+const SECTIONS = [['properties', 'Properties'], ['series', 'Series'], ['links', 'Links'], ['actions', 'Actions'], ['timeline', 'Timeline'], ['findings', 'Findings'], ['scenarios', 'Scenarios'], ['media', 'Media']] as const;
 
 function ObjectBody({ view }: { view: View }) {
   const { lookup } = useVocabulary();
@@ -328,7 +329,7 @@ function ObjectBody({ view }: { view: View }) {
         </Banner>
       ) : null}
       <nav className={styles.sectionNav} aria-label="On this page">
-        {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+        {SECTIONS.filter(([id]) => id !== 'series' || seriesProperties(view).length > 0).map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
       </nav>
       <section id="properties" className={styles.block} aria-labelledby="properties-title">
         <h2 id="properties-title" className={styles.blockTitle}>Properties</h2>
@@ -340,6 +341,7 @@ function ObjectBody({ view }: { view: View }) {
         </div>
         {view.withheld.length > 0 ? <p className={styles.muted}>Not visible to you: {view.withheld.map((w) => w.displayName).join(', ')}.</p> : null}
       </section>
+      <SeriesSection view={view} />
       <section id="links" className={styles.block} aria-labelledby="links-title">
         <h2 id="links-title" className={styles.blockTitle}>Links</h2>
         {view.links.length === 0 ? <p className={styles.muted}>No links you may see.</p> : (

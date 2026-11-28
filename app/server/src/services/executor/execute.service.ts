@@ -106,9 +106,8 @@ export class Refused extends Error {
 const IN_CHUNK = 1_000;
 
 /** What a source read failure means for the plan (spec 27.12). */
-function refusalOfRead(error: unknown, step: SourceStep): Refusal | undefined {
+export function refusalOfRead(error: unknown, connectionId: string): Refusal | undefined {
   if (!isAppError(error)) return undefined;
-  const connectionId = step.source.connectionId;
   const element = { kind: 'connection' as const, id: connectionId };
   if (error.code === 'connect.rows_per_source_step') {
     const limit = Number(error.details['limit'] ?? 0);
@@ -317,7 +316,7 @@ export class Run {
           body: { connectionId: step.source.connectionId, reason: 'query', step: { object: step.source.sourceObject, filters: part.filters, aggregate: part.aggregate } },
         }, { ...callOptions(this.call), signal: this.signal, timeoutMs: this.program.bounds.wallTimeMs });
       } catch (error) {
-        const refusal = refusalOfRead(error, step);
+        const refusal = refusalOfRead(error, step.source.connectionId);
         if (refusal !== undefined) throw new Refused(refusal);
         throw error;
       }
@@ -397,7 +396,7 @@ export class Run {
       if (error instanceof Refused) throw error;
       const drift = driftOf(error);
       if (drift !== undefined) reportDrift(this.deps, this.call, step.source.connectionId, drift);
-      const refusal = refusalOfRead(error, step);
+      const refusal = refusalOfRead(error, step.source.connectionId);
       if (refusal !== undefined) throw new Refused(refusal);
       throw error;
     }
@@ -655,7 +654,7 @@ export class Run {
           },
         }, { ...callOptions(this.call), signal: this.signal, timeoutMs: this.program.bounds.wallTimeMs });
       } catch (error) {
-        const refusal = refusalOfRead(error, step);
+        const refusal = refusalOfRead(error, step.source.connectionId);
         if (refusal !== undefined) throw new Refused(refusal);
         throw error;
       }

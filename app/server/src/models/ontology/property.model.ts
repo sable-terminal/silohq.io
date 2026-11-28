@@ -29,7 +29,8 @@ export interface Property {
     | 'geopoint'
     | 'geoshape'
     | 'struct'
-    | 'array';
+    | 'array'
+    | 'timeseries';
   typeParams: JsonValue;
   nullable: boolean;
   isMatchKey: boolean;
@@ -62,7 +63,8 @@ export interface NewProperty {
     | 'geopoint'
     | 'geoshape'
     | 'struct'
-    | 'array';
+    | 'array'
+    | 'timeseries';
   typeParams?: JsonValue;
   nullable: boolean;
   isMatchKey?: boolean;

@@ -4,6 +4,7 @@
 
 import { z } from 'zod';
 import { isSpatialOp, spatialOperand, takesList } from '../../utils/spatialFilter.util.ts';
+import { FIXED_UNITS } from '../../utils/timeSeries.util.ts';
 import { AGGREGATE_FUNCTIONS, FILTER_OPS } from './manifest.contract.ts';
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
@@ -33,8 +34,23 @@ export type StepFilter = z.infer<typeof stepFilter>;
 export const stepSort = z.strictObject({ field: name, direction: z.enum(['asc', 'desc']).default('asc') });
 export type StepSort = z.infer<typeof stepSort>;
 
+/**
+ * D311: records grouped by the time window their timestamp falls in, as well as by groupBy. Each
+ * window starts on a multiple of its width from the Unix epoch in UTC (weeks on Mondays), so a
+ * window is the same whoever computes it, the source or Silo; its start, in epoch milliseconds,
+ * is the group's value under `as`. A timestamp without an offset is UTC.
+ */
+export const stepWindow = z.strictObject({
+  field: name,
+  every: z.int().min(1).max(100_000),
+  unit: z.enum(FIXED_UNITS),
+  as: name,
+});
+export type StepWindow = z.infer<typeof stepWindow>;
+
 export const stepAggregate = z.strictObject({
   groupBy: z.array(name).max(10).default([]),
+  window: stepWindow.optional(),
   measures: z.array(z.strictObject({
     fn: z.enum(AGGREGATE_FUNCTIONS),
     /** Absent only for count, which counts rows. */
@@ -45,6 +61,8 @@ export const stepAggregate = z.strictObject({
   a.measures.forEach((m, i) => {
     if (m.fn !== 'count' && m.field === undefined) ctx.addIssue({ code: 'custom', path: ['measures', i, 'field'], message: `${m.fn} needs a field` });
   });
+  const names = [...a.groupBy, ...a.measures.map((m) => m.as), ...(a.window === undefined ? [] : [a.window.as])];
+  if (new Set(names).size !== names.length) ctx.addIssue({ code: 'custom', path: ['measures'], message: 'each group and measure has its own name' });
 });
 export type StepAggregate = z.infer<typeof stepAggregate>;
 

@@ -8,6 +8,7 @@ import * as cp from '../compile/compile.contract.ts';
 import * as cal from '../compile/calendar.contract.ts';
 import * as ex from '../executor/result.contract.ts';
 import * as ov from '../executor/objectView.contract.ts';
+import * as se from '../executor/series.contract.ts';
 import * as at from '../executor/actionTargets.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
@@ -58,6 +59,13 @@ export const readObjectView = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** One object's time series (D311): its points, by window or as a chart, read where they live under the reader's access. */
+export const readSeries = definePublicRoute({
+  name: 'readSeries', reads: true, method: 'POST', path: '/objects/series', session: 'complete', permission: view,
+  body: se.readSeries.body, response: se.readSeries.response, forwards: se.readSeries,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 /** A selection's targets for an Action (spec 29.6): what a proposal from the canvas would write, for one who may propose. */
 export const resolveActionTargets = definePublicRoute({
   name: 'resolveActionTargets', reads: true, method: 'POST', path: '/objects/action-targets', session: 'complete', permission: { permission: 'mutation.propose' },
@@ -76,5 +84,5 @@ export const setOrganisationCalendarRoute = definePublicRoute({
   call: (i) => ({ body: i.body }), reply: (o) => o,
 });
 
-export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readResult, readResultPage, readObjectView, resolveActionTargets,
+export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readResult, readResultPage, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute];

@@ -8,7 +8,8 @@ import { manifestSchema, type Manifest } from '../../src/contracts/connect/manif
 import { planStep, type PlanStepInput } from '../../src/contracts/connect/step.contract.ts';
 import { selectStatement } from '../../src/services/connect-runtime/protocols/sql/query.protocol.ts';
 import { applyResidual } from '../../src/services/connect-runtime/engine.service.ts';
-import { objectOf, restPatches, splitPushdown } from '../../src/services/pushdown-compiler/compile.service.ts';
+import { objectOf, restPatches, splitPushdown, withoutFailing } from '../../src/services/pushdown-compiler/compile.service.ts';
+import { runSuite } from '../../src/services/conformance/suite.service.ts';
 
 const sqlManifest = (dialect: string): Manifest => manifestSchema.parse({
   schemaVersion: '1', identity: { name: 'Orders', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: true },
@@ -206,5 +207,104 @@ describe('where things are, in each dialect and in Silo (D310)', () => {
     assert.deepEqual(residual({ field: 'site', op: 'in_bbox', value: [-0.2, 51.55, 0, 51.7] }), [2]);
     assert.throws(() => planStep.parse({ object: 'pumps', filters: [{ field: 'site', op: 'within_distance', value: [0, 0] }] }), /longitude, latitude, metres/);
     assert.throws(() => planStep.parse({ object: 'pumps', filters: [{ field: 'site', op: 'within', value: '{"type":"Point","coordinates":[0,0]}' }] }), /polygon/);
+  });
+});
+
+describe('time windows: by the source where it declares them, else in Silo, the same windows either way (D311)', () => {
+  const readings = (dialect: string, windows = true): Manifest => manifestSchema.parse({
+    schemaVersion: '1', identity: { name: 'Historian', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: true },
+    protocol: { kind: 'sql', dialect }, auth: { strategy: 'none' },
+    objects: [{
+      name: 'readings', identifier: ['tag', 'at'],
+      fields: [{ name: 'tag', type: 'string' }, { name: 'at', type: 'date-time', column: 'Sample Time' }, { name: 'value', type: 'number' }],
+      source: { kind: 'sql', schema: 'hist', table: 'readings' },
+      pushdown: { filters: [{ field: 'tag', ops: ['eq'] }, { field: 'at', ops: ['gte', 'lt'] }], aggregates: { functions: ['count', 'avg', 'max'], groupBy: true, windows } },
+    }],
+  });
+  const windowed = (extra: object = {}) => ({
+    object: 'readings', filters: [{ field: 'tag', op: 'eq', value: 'P1' }, { field: 'at', op: 'gte', value: '2026-11-26T00:00:00.000Z' }],
+    aggregate: { groupBy: [], window: { field: 'at', every: 15, unit: 'minute', as: 'w' }, measures: [{ fn: 'avg', field: 'value', as: 'v' }, { fn: 'count', as: 'n' }] },
+    sort: [{ field: 'w', direction: 'asc' }], ...extra,
+  }) as PlanStepInput;
+
+  test('native only where the manifest declares windows; a window groups by a timestamp, and its name is its own', () => {
+    assert.notEqual(split(readings('postgres'), windowed()).native.aggregate, null);
+    assert.deepEqual(split(readings('postgres'), windowed()).native.sort, [{ field: 'w', direction: 'asc' }], 'sorted by the window as the source groups');
+    const residual = split(readings('postgres', false), windowed());
+    assert.deepEqual([residual.native.aggregate, residual.residual.aggregate?.window?.as], [null, 'w']);
+    assert.throws(() => split(readings('postgres'), windowed({ aggregate: { window: { field: 'tag', every: 1, unit: 'hour', as: 'w' }, measures: [{ fn: 'count', as: 'n' }] } })),
+      (e: { code?: string }) => e.code === 'step.window_field');
+    assert.equal(planStep.safeParse(windowed({ aggregate: { window: { field: 'at', every: 1, unit: 'hour', as: 'n' }, measures: [{ fn: 'count', as: 'n' }] } })).success, false);
+    assert.equal(planStep.safeParse(windowed({ aggregate: { window: { field: 'at', every: 1, unit: 'month', as: 'w' }, measures: [{ fn: 'count', as: 'n' }] } })).success, false,
+      'months are rolled up from days by Silo: a source buckets fixed widths');
+  });
+
+  test('a window failing conformance is computed in Silo from then on', () => {
+    const m = withoutFailing(readings('postgres'), [{ object: 'readings', field: 'at', op: 'window' }]);
+    assert.equal(objectOf(m, 'readings').pushdown.aggregates!.windows, false);
+    assert.equal(split(m, windowed()).native.aggregate, null);
+  });
+
+  test('each engine\'s own seconds since the epoch, the window computed once in a derived table and grouped by its alias', () => {
+    const statement = (dialect: string) => {
+      const m = readings(dialect);
+      return selectStatement(dialect as never, objectOf(m, 'readings'), split(m, windowed()).native, [], 1001);
+    };
+    const pg = statement('postgres');
+    assert.equal(pg.text, 'select "w0" as "w", avg("m0") as "v", count(*) as "n" from (select (floor((extract(epoch from "Sample Time") - $1) / $2) * $3 + $4) * 1000 as "w0", '
+      + '"value" as "m0" from "hist"."readings" where "tag" = $5 and "Sample Time" >= $6) "w" group by "w0" order by "w" asc limit $7');
+    assert.deepEqual(pg.values, [0, 900, 900, 0, 'P1', '2026-11-26T00:00:00.000Z', 1001]);
+    const expected: Record<string, RegExp> = {
+      sqlserver: /datediff_big\(second, cast\('1970-01-01' as datetime2\), \[Sample Time\]\) - @p1\) \/ cast\(@p2 as float\)\).* group by \[w0\] order by \[w\] asc offset 0 rows fetch next @p\d+ rows only$/,
+      oracle: /\(\(cast\("Sample Time" as date\) - date '1970-01-01'\) \* 86400\).*\) "w" group by "w0" order by "w" asc fetch first :\d+ rows only$/,
+      mysql: /timestampdiff\(second, '1970-01-01 00:00:00', `Sample Time`\).* group by `w0` order by `w` asc limit \?$/,
+      snowflake: /date_part\(epoch_second, "Sample Time"\)/,
+      bigquery: /unix_seconds\(`Sample Time`\)/,
+      databricks: /unix_timestamp\(`Sample Time`\)/,
+    };
+    for (const [dialect, pattern] of Object.entries(expected)) assert.match(statement(dialect).text, pattern, dialect);
+    const weeks = readings('postgres');
+    const weekly = selectStatement('postgres', objectOf(weeks, 'readings'),
+      split(weeks, windowed({ aggregate: { groupBy: ['tag'], window: { field: 'at', every: 1, unit: 'week', as: 'w' }, measures: [{ fn: 'max', field: 'value', as: 'top' }] } })).native, [], 10);
+    assert.match(weekly.text, /, "tag" as "g0", "value" as "m0" from .* group by "w0", "g0"/);
+    assert.deepEqual(weekly.values.slice(0, 4), [345_600, 604_800, 604_800, 345_600], 'weeks from Monday 5 January 1970');
+  });
+
+  test('in Silo: the same windows, times with or without an offset read as instants, a time that does not read its own group', () => {
+    const rows = [
+      { tag: 'P1', at: '2026-11-26T00:14:59Z', value: 1 }, { tag: 'P1', at: '2026-11-26T01:10:00+01:00', value: 3 },
+      { tag: 'P1', at: '2026-11-26 00:15:00', value: 5 }, { tag: 'P2', at: '2026-11-26T00:20:00.000Z', value: 7 }, { tag: 'P1', at: 'soon', value: 9 },
+    ];
+    const out = applyResidual(rows, { filters: [], sort: [{ field: 'w', direction: 'asc' }], limit: null,
+      aggregate: { groupBy: ['tag'], window: { field: 'at', every: 15, unit: 'minute', as: 'w' }, measures: [{ fn: 'sum', field: 'value', as: 's' }] } });
+    const quarter = Date.UTC(2026, 10, 26, 0, 15);
+    assert.deepEqual(out, [
+      { tag: 'P1', w: quarter - 15 * 60_000, s: 4 }, { tag: 'P1', w: quarter, s: 5 }, { tag: 'P2', w: quarter, s: 7 }, { tag: 'P1', w: null, s: 9 },
+    ]);
+    const since = applyResidual(rows.slice(0, 4), { filters: [{ field: 'at', op: 'gt', value: '2026-11-26T00:10:00.000Z' }], sort: [{ field: 'at', direction: 'asc' }], limit: null, aggregate: null });
+    assert.deepEqual(since.map((r) => r['value']), [1, 5, 7], '01:10 at +01:00 is 00:10 UTC, not after it; 00:15 without an offset is UTC, after it, and in order');
+  });
+
+  test('conformance checks a declared window against the rows it reads: an honest source passes, one bucketing by its own clock fails', async () => {
+    const m = readings('postgres');
+    const data = Array.from({ length: 40 }, (_, i) => ({ tag: 'P1', at: new Date(Date.UTC(2026, 10, 25, 20) + i * 15 * 60_000).toISOString(), value: i }));
+    const honest = async (s: PlanStepInput) => {
+      const p = planStep.parse(s);
+      return { rows: applyResidual([...data], { filters: p.filters, sort: p.sort, limit: p.limit ?? null, aggregate: p.aggregate ?? null }), stats: { pages: 1, sourceRows: data.length, typeMismatches: 0, retries: 0 } };
+    };
+    const local = async (s: PlanStepInput) => {
+      const out = await honest(s);
+      // Days on a clock five hours behind UTC.
+      if (planStep.parse(s).aggregate?.window !== undefined) {
+        const shifted = data.map((r) => ({ ...r, at: new Date(Date.parse(r.at) - 5 * 3_600_000).toISOString() }));
+        const p = planStep.parse(s);
+        return { ...out, rows: applyResidual(shifted, { filters: [], sort: [], limit: null, aggregate: p.aggregate! }) };
+      }
+      return out;
+    };
+    const outcome = async (read: typeof honest) => (await runSuite(m, ['read', 'filter_pushdown'], read as never, new AbortController().signal))
+      .find((t) => t.id === 'filter_pushdown.aggregate.readings.window')?.outcome;
+    assert.equal(await outcome(honest), 'passed');
+    assert.equal(await outcome(local), 'failed');
   });
 });

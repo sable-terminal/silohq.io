@@ -23,7 +23,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Browse every kind of object your systems hold and open any one of them.',
         does: ['Browse types by interface', 'Narrow a type with facets and ranges', 'Open an object: each system\'s values, disagreements, links, Actions, timeline and findings', 'Propose an Action on an object'],
         keywords: ['objects', 'records', 'browse', 'object view', 'actions'],
-        routes: ['readVocabulary', 'runStructuredPlan', 'readObjectView', 'resolveActionTargets', 'proposeMutation', 'listObjectFindings'],
+        routes: ['readVocabulary', 'runStructuredPlan', 'readObjectView', 'readSeries', 'resolveActionTargets', 'proposeMutation', 'listObjectFindings'],
       },
       {
         id: 'search', label: 'Search', href: '/explorer/search/', icon: 'search',

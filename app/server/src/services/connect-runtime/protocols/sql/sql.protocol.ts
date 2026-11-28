@@ -6,7 +6,7 @@
 // own store instead of through an agent; a cloud warehouse's (Snowflake, Databricks, BigQuery),
 // from the cell over its statement API (statementApi.protocol.ts).
 
-import type { ErrorMeaning } from '../../../../contracts/connect/manifest.contract.ts';
+import type { ErrorMeaning, FieldType } from '../../../../contracts/connect/manifest.contract.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
 import { SourceSqlError } from '../../agent.service.ts';
 import { checkDeadline, classify, coerce, rowsBound, SourceError, withRetries, type ErrorInput, type ProtocolEngine, type Row } from '../../engine.service.ts';
@@ -66,11 +66,13 @@ export const sqlEngine: ProtocolEngine = {
     if (native.limit === null && rows.length > ctx.maxRows) throw rowsBound(ctx);
 
     const types = new Map(object.fields.map((f) => [f.name, f.type]));
+    const window = native.aggregate?.window;
     const columns = native.aggregate === null ? fields.map((f) => f.name)
-      : [...native.aggregate.groupBy, ...native.aggregate.measures.map((m) => m.as)];
-    // count is an integer, sum and avg numbers, min and max the type of their field.
-    const measures = new Map((native.aggregate?.measures ?? []).map((m) => [m.as,
+      : [...(window === undefined ? [] : [window.as]), ...native.aggregate.groupBy, ...native.aggregate.measures.map((m) => m.as)];
+    // count is an integer, sum and avg numbers, min and max the type of their field; a window's start (D311) a number of milliseconds.
+    const measures = new Map<string, FieldType | 'json'>((native.aggregate?.measures ?? []).map((m) => [m.as,
       m.fn === 'count' ? 'integer' as const : m.fn === 'sum' || m.fn === 'avg' ? 'number' as const : types.get(m.field!) ?? 'json']));
+    if (window !== undefined) measures.set(window.as, 'number');
     return rows.map((source): Row => {
       const row: Row = {};
       for (const name of columns) {

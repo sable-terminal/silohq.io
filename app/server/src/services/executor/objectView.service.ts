@@ -235,7 +235,7 @@ async function actionsOf(deps: ExecutorDeps, call: Call, typeId: string, object:
 }
 
 /** One program's read of the root: the run, the object and the systems that did not answer; or why there is none. */
-async function rootOf(deps: ExecutorDeps, call: Call, program: Program, ref: ObjectReference)
+export async function rootOf(deps: ExecutorDeps, call: Call, program: Program, ref: ObjectReference)
   : Promise<{ outcome: 'found'; run: Run; object: MergedObject; failed: Failed[] } | { outcome: 'not_found' } | { outcome: 'refused'; refusal: Refusal }> {
   const run = new Run(deps, call, program, call.signal);
   try {

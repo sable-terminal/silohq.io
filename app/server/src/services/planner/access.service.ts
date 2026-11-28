@@ -15,12 +15,15 @@
 // - a link type when policy shows it, both ends are in the vocabulary, and at least one
 //   route runs through a connection the reader holds, on fields not denied; only those
 //   routes are offered. Routes through a junction object are not run yet and are omitted.
+// - a time-series property (D311) when, as well, the reader holds the connection its points are
+//   read from and none of the points' fields is denied: its points are shown with the property.
 // Property ids sent to policy are property identity ids, stable across type versions.
 
 import { resolveAccess, type FieldEffect } from '../../contracts/policy/decision.contract.ts';
 import type { z } from 'zod';
-import type {
-  contributingObjectView, linkRouteView, LinkTypeView, ObjectTypeView, OntologyManifest, PropertyView,
+import {
+  timeSeriesParams, type contributingObjectView, type linkRouteView, type LinkTypeView, type ObjectTypeView, type OntologyManifest, type PropertyView,
+  type TimeSeriesParams,
 } from '../../contracts/ontology/manifest.contract.ts';
 import type { Refusal } from '../../contracts/planner/plan.contract.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
@@ -78,6 +81,13 @@ export interface ReaderAccess {
   fingerprint: string;
 }
 
+/** D311: where a time-series property's points are; undefined for any other property (or parameters that do not read). */
+export function pointsOf(p: PropertyView): TimeSeriesParams['points'] | undefined {
+  if (p.dataType !== 'timeseries') return undefined;
+  const parsed = timeSeriesParams.safeParse(p.typeParams);
+  return parsed.success ? parsed.data.points : undefined;
+}
+
 const RANK: Record<FieldEffect, number> = { allow: 0, mask: 1, redact: 2, deny: 3 };
 const strictest = (effects: readonly FieldEffect[]): FieldEffect =>
   effects.reduce<FieldEffect>((a, b) => (RANK[b] > RANK[a] ? b : a), 'allow');
@@ -98,7 +108,15 @@ export async function readerAccess(deps: PlannerDeps, call: PlanCall, manifest: 
       connections.add(c.connectionId);
       addField(c.connectionId, c.identifierFieldPath);
     }
-    for (const p of t.properties) for (const m of p.mappings) addField(m.connectionId, m.fieldPath);
+    for (const p of t.properties) {
+      for (const m of p.mappings) addField(m.connectionId, m.fieldPath);
+      // D311: a time series' points are read where they live, under the same access.
+      const points = pointsOf(p);
+      if (points !== undefined) {
+        connections.add(points.connectionId);
+        for (const f of [points.seriesField, points.timeField, points.valueField]) addField(points.connectionId, f);
+      }
+    }
   }
   for (const l of manifest.linkTypes) {
     for (const r of l.routes) {
@@ -171,7 +189,11 @@ export async function readerAccess(deps: PlannerDeps, call: PlanCall, manifest: 
     const withheld: PropertyView[] = [];
     for (const p of t.properties) {
       if (p.status === 'retired' || p.computedFunctionVersionId !== null || p.mappings.length === 0) continue;
-      const effect = strictest([propertyEffect.get(p.identityId) ?? 'deny', ...p.mappings.map((m) => fieldOf(m.connectionId, m.fieldPath))]);
+      const points = pointsOf(p);
+      const effect = strictest([propertyEffect.get(p.identityId) ?? 'deny', ...p.mappings.map((m) => fieldOf(m.connectionId, m.fieldPath)),
+        // D311: a time series is the reader's only where its points are: the connection held, its fields not denied.
+        ...(points === undefined ? [] : !held(points.connectionId) ? ['deny' as const]
+          : [points.seriesField, points.timeField, points.valueField].map((f) => fieldOf(points.connectionId, f)))]);
       if (effect !== 'deny') properties.set(p.identityId, { property: p, effect });
       // Denied by a field policy, its markings (its own and its fields') held: named, not shown.
       else if (propertyVisible.get(p.identityId) === true) withheld.push(p);

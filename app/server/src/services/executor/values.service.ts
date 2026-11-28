@@ -64,6 +64,8 @@ export function typed(raw: unknown, type: DataType, mapping: Mapping): Json | nu
     }
     case 'string':
     case 'enum':
+    // D311: a time series' value is the name of its series.
+    case 'timeseries':
       return typeof raw === 'object' ? null : String(raw);
     default:
       return raw as Json;

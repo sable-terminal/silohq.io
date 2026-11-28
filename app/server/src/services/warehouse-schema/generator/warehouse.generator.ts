@@ -36,10 +36,11 @@ export const PARAMETER_TYPE: Record<ColumnType, WarehouseParameterType> = {
   'JSON': 'JSON', 'ARRAY<STRING>': ['STRING'],
 };
 
-/** An ontology data type's column type. Composite values are kept as JSON. */
+/** An ontology data type's column type. Composite values are kept as JSON; a time series (D311) as its series' name. */
 export const COLUMN_TYPE: Record<DataType, ColumnType> = {
   string: 'STRING', integer: 'INT64', decimal: 'NUMERIC', boolean: 'BOOL', date: 'DATE', timestamp: 'TIMESTAMP',
   duration: 'STRING', money: 'JSON', enum: 'STRING', geopoint: 'JSON', geoshape: 'JSON', struct: 'JSON', array: 'JSON',
+  timeseries: 'STRING',
 };
 
 export interface Column {

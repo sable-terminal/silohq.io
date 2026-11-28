@@ -4,6 +4,7 @@
 
 import { resolveActionTargets } from '../../contracts/executor/actionTargets.contract.ts';
 import { readObjectView } from '../../contracts/executor/objectView.contract.ts';
+import { readSeries } from '../../contracts/executor/series.contract.ts';
 import { readResult, readResultPage, runObjectSet, runPlan } from '../../contracts/executor/result.contract.ts';
 import { runController } from '../../controllers/executor/run.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -22,6 +23,6 @@ export const service = defineService({
       // Capture's queue lives in redis-data too (spec 67.2).
       capture: { databases: deps.databases, redis: deps.redis.data, logger: deps.logger },
     });
-    return { routes: [route(runPlan, c.runPlan), route(runObjectSet, c.runObjectSet), route(readResultPage, c.readResultPage), route(readResult, c.readResult), route(readObjectView, c.readObjectView), route(resolveActionTargets, c.resolveActionTargets)] };
+    return { routes: [route(runPlan, c.runPlan), route(runObjectSet, c.runObjectSet), route(readResultPage, c.readResultPage), route(readResult, c.readResult), route(readObjectView, c.readObjectView), route(readSeries, c.readSeries), route(resolveActionTargets, c.resolveActionTargets)] };
   },
 });

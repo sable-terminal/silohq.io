@@ -549,6 +549,7 @@ export const ROUTES = {
   readResolutionRun: { method: 'GET', path: '/api/v1/resolution/runs/:runId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readResult: { method: 'GET', path: '/api/v1/results/:queryId', keyed: false, session: 'complete', access: 'own', writes: false },
   readResultPage: { method: 'GET', path: '/api/v1/results/:queryId/pages/:page', keyed: false, session: 'complete', access: 'own', writes: false },
+  readSeries: { method: 'POST', path: '/api/v1/objects/series', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readSharingPolicy: { method: 'GET', path: '/api/v1/workspace/sharing-policy', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationBranch: { method: 'GET', path: '/api/v1/simulation/branches/:branchId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationRun: { method: 'GET', path: '/api/v1/simulation/runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1319,6 +1320,7 @@ export interface Routes {
   readResolutionRun: typeof m23.readResolutionRun;
   readResult: typeof m21.readResult;
   readResultPage: typeof m21.readResultPage;
+  readSeries: typeof m21.readSeries;
   readSharingPolicy: typeof m37.readSharingPolicy;
   readSimulationBranch: typeof m30.readSimulationBranch;
   readSimulationRun: typeof m30.readSimulationRun;

@@ -8,7 +8,7 @@
 // - A limit is native only when nothing residual could change which rows it keeps: no
 //   residual filter, a native or absent sort, a native or absent aggregate.
 // - An aggregate is native only on the SQL engine, when the manifest declares every function
-//   and grouping, and every filter is native.
+//   and grouping (a time window too, D311), and every filter is native.
 // For REST, the native part becomes request patches, each from the manifest's CEL
 // expression for that field and operator; the SQL engine compiles its native part itself.
 
@@ -34,7 +34,8 @@ export function withoutFailing(manifest: Manifest, failing: readonly FailingOper
       const sort = o.pushdown.sort.filter((s) => !fails(o.name, s.field, 'sort'));
       const functions = o.pushdown.aggregates?.functions.filter((fn) => !failing.some((f) => f.object === o.name && f.op === fn)) ?? [];
       const { aggregates: _aggregates, ...rest } = o.pushdown;
-      return { ...o, pushdown: { ...rest, filters, sort, ...(o.pushdown.aggregates && functions.length > 0 ? { aggregates: { ...o.pushdown.aggregates, functions } } : {}) } };
+      const windows = o.pushdown.aggregates?.windows === true && !failing.some((f) => f.object === o.name && f.op === 'window');
+      return { ...o, pushdown: { ...rest, filters, sort, ...(o.pushdown.aggregates && functions.length > 0 ? { aggregates: { ...o.pushdown.aggregates, functions, windows } } : {}) } };
     }),
   };
 }
@@ -47,7 +48,7 @@ export function objectOf(manifest: Manifest, name: string): ManifestObject {
 
 function checkFields(object: ManifestObject, step: PlanStep): void {
   const fields = new Set(object.fields.map((f) => f.name));
-  const aliases = new Set(step.aggregate?.measures.map((m) => m.as) ?? []);
+  const aliases = new Set([...step.aggregate?.measures.map((m) => m.as) ?? [], ...(step.aggregate?.window === undefined ? [] : [step.aggregate.window.as])]);
   const unknown = (field: string) => new AppError('validation', 'the step names a field the object does not have', {
     code: 'step.field_unknown', details: { field },
   });
@@ -55,6 +56,14 @@ function checkFields(object: ManifestObject, step: PlanStep): void {
   for (const f of step.filters) if (!fields.has(f.field)) throw unknown(f.field);
   for (const g of step.aggregate?.groupBy ?? []) if (!fields.has(g)) throw unknown(g);
   for (const m of step.aggregate?.measures ?? []) if (m.field !== undefined && !fields.has(m.field)) throw unknown(m.field);
+  const window = step.aggregate?.window;
+  if (window !== undefined) {
+    const field = object.fields.find((f) => f.name === window.field);
+    if (field === undefined) throw unknown(window.field);
+    if (field.type !== 'date-time' && field.type !== 'date') {
+      throw new AppError('validation', 'a time window groups by a date or timestamp field', { code: 'step.window_field', details: { field: window.field } });
+    }
+  }
   for (const s of step.sort) if (!fields.has(s.field) && !aliases.has(s.field)) throw unknown(s.field);
 }
 
@@ -72,7 +81,8 @@ export function splitPushdown(manifest: Manifest, object: ManifestObject, step: 
   const aggregateNative = aggregate !== null && manifest.protocol.kind === 'sql' && declared.aggregates !== undefined
     && residualFilters.length === 0
     && aggregate.measures.every((m) => declared.aggregates!.functions.includes(m.fn))
-    && (aggregate.groupBy.length === 0 || declared.aggregates.groupBy);
+    && (aggregate.groupBy.length === 0 || declared.aggregates.groupBy)
+    && (aggregate.window === undefined || declared.aggregates.windows);
 
   const sortable = new Set(declared.sort.map((s) => s.field));
   const sortNative = step.sort.length > 0 && (aggregate === null
