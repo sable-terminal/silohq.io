@@ -51,9 +51,10 @@ import { defineService, type ServiceDefinition } from '../../infra/service.infra
 import { createBigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { NO_AGENT_TUNNEL, tunnelChannel, type AgentChannel } from '../../services/connect-runtime/agent.service.ts';
 import { createSiloStore, NO_SILO_STORE, type SiloStoreChannel } from '../../services/connect-runtime/siloStore.service.ts';
+import { createSeriesStore, NO_SERIES_STORE, type SeriesStoreChannel } from '../../services/connect-runtime/seriesStore.service.ts';
 
 export function createConnectRuntimeService(options: {
-  agent?: AgentChannel; siloStore?: SiloStoreChannel;
+  agent?: AgentChannel; siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel;
   /** Told the agent endpoint's port once it listens (tests bind port 0). */
   onAgentEndpoint?: (port: number) => void;
   /** The tunnels, for tests to give work through; and a shorter heartbeat for them. */
@@ -175,8 +176,11 @@ export function createConnectRuntimeService(options: {
       const bigQuery = options.siloStore === undefined && deps.config.bigQuery !== undefined
         ? createBigQueryAdapter({ projectId: deps.config.bigQuery.projectId, location: deps.config.bigQuery.location }) : undefined;
       const siloStore = options.siloStore ?? (bigQuery === undefined ? NO_SILO_STORE : createSiloStore(bigQuery, deps.config.bigQuery!.projectId));
+      // A series Silo's files (D311): the siloes bucket, on every build that has object storage, sovereign too.
+      const seriesStore = options.seriesStore
+        ?? (deps.config.objectStorage?.siloesBucket === undefined ? NO_SERIES_STORE : createSeriesStore(await createObjectStore(deps.config.objectStorage)));
       const runtime = {
-        databases: deps.databases, services: deps.services, agent: options.agent ?? (tunnels ? tunnelChannel(tunnels) : NO_AGENT_TUNNEL), siloStore,
+        databases: deps.databases, services: deps.services, agent: options.agent ?? (tunnels ? tunnelChannel(tunnels) : NO_AGENT_TUNNEL), siloStore, seriesStore,
         bounds: deps.config.executorBounds, grantKey: connect.executionGrantPublicKey,
       };
       const read = readController(runtime);

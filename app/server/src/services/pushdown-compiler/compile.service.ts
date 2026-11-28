@@ -78,7 +78,7 @@ export function splitPushdown(manifest: Manifest, object: ManifestObject, step: 
   }
 
   const aggregate = step.aggregate ?? null;
-  const aggregateNative = aggregate !== null && manifest.protocol.kind === 'sql' && declared.aggregates !== undefined
+  const aggregateNative = aggregate !== null && (manifest.protocol.kind === 'sql' || manifest.protocol.kind === 'series') && declared.aggregates !== undefined
     && residualFilters.length === 0
     && aggregate.measures.every((m) => declared.aggregates!.functions.includes(m.fn))
     && (aggregate.groupBy.length === 0 || declared.aggregates.groupBy)

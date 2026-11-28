@@ -144,9 +144,11 @@ After the data items (D310 to D318):
    read from GeoJSON, WKT and WKB; coordinates converted between WGS84, Web Mercator, British
    National Grid, UTM and MGRS; GeoJSON, KML/KMZ, GPX, Shapefile and GeoPackage files imported;
    positions over time drawn as tracks.
-9. **D311 Time series** (in progress: the time-series property, windows, charts, SQL and REST
-   historians (PI Web API by manifest), OPC UA history through the agent and Crons are built;
-   the series Silo is not yet). A time-series property whose points come from a historian (OPC UA
+9. **D311 Time series** (done: the time-series property, windows, charts, SQL and REST
+   historians (PI Web API by manifest, tested against its shape rather than a live server),
+   OPC UA history through the agent, the series Silo with hourly and daily roll-ups, and Crons;
+   OPC UA processed (aggregate) history and REST historians' summary endpoints are not used:
+   Silo reduces raw values itself). A time-series property whose points come from a historian (OPC UA
    history, PI Web API and similar over REST, a SQL table) or a series Silo (Parquet by series
    and time, with roll-ups), queried by window (average, minimum, maximum, last, count),
    downsampled for charts so a billion points draw as a line, and watched by Crons.

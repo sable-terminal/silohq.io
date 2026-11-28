@@ -3,6 +3,8 @@
 
 import * as c from '../../contracts/siloes/import.contract.ts';
 import { importController } from '../../controllers/siloes-import/import.controller.ts';
+import { seriesController } from '../../controllers/siloes-import/series.controller.ts';
+import * as se from '../../contracts/siloes/series.contract.ts';
 import { cellLocation } from '../../infra/bigquery.infra.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
@@ -30,6 +32,7 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
         maxFileBytes: config.importMaxFileBytes, loadRows: deps.config.bigqueryJobs.importMaxRows, now: options.now ?? Date.now,
       };
       const h = importController(shared);
+      const series = seriesController(shared);
       return {
         routes: [
           route(c.createImportSilo, h.createImportSilo), route(c.acknowledgeCarveout, h.acknowledgeCarveout), route(c.publishDefinition, h.publishDefinition),
@@ -38,6 +41,9 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
           route(c.confirmExtraction, h.confirmExtraction), route(c.storeFilesUpload, h.storeFilesUpload), route(c.readFilesUpload, h.readFilesUpload), route(c.getFilesUpload, h.getFilesUpload),
           route(c.beginFilesUpload, h.beginFilesUpload), route(c.completeFilesUpload, h.completeFilesUpload), route(c.signFilesUploadRead, h.signFilesUploadRead),
           route(c.checkFilesSilo, h.checkFilesSilo), route(c.openMediaUpload, h.openMediaUpload),
+          // D311: series Siloes.
+          route(se.createSeriesSilo, series.createSeriesSilo), route(se.appendSeriesPoints, series.appendSeriesPoints),
+          route(se.readSeriesSiloTotals, series.readSeriesSiloTotals),
         ],
         workers: options.schedule === false ? [] : importWorkers(shared, {
           processSeconds: config.importProcessSeconds, meteringSeconds: deps.config.bigqueryJobs.meteringIntervalSeconds,

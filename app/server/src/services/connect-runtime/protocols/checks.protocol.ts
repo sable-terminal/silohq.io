@@ -40,6 +40,8 @@ const STRATEGIES: Readonly<Record<Manifest['protocol']['kind'], readonly AuthStr
   file_share: ['none'],
   // MLLP carries no login (D308): the hospital's network, TLS and the agent's owner's targets and senders decide.
   hl7v2: ['none'],
+  // A series Silo is Silo's own store, read with the cell's credentials (D311).
+  series: ['none'],
   // The broker's login, sealed by the credential service to the agent for one piece of work.
   mqtt: ['none', 'username_password'],
   // The server's user login, sealed to the agent for one piece of work; anonymous otherwise.

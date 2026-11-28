@@ -9,7 +9,7 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
-  kind: z.enum(['capture', 'import', 'object_index', 'warehouse']),
+  kind: z.enum(['capture', 'import', 'object_index', 'warehouse', 'series']),
   name: column.text({ nonBlank: true }),
   purpose: column.text({ nonBlank: true }),
   retentionDays: column.int4({ gt: 0 }),

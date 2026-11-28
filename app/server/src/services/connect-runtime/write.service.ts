@@ -108,6 +108,7 @@ function contextFor(deps: RuntimeDeps, caller: Caller, connection: Connection, m
     },
     agent: withLogin(deps.agent, { reason: reason, request: caller.request, correlationId: caller.correlationId }),
     siloStore: deps.siloStore,
+    seriesStore: deps.seriesStore,
     stats: { pages: 0, sourceRows: 0, typeMismatches: 0, retries: 0 },
   };
 }

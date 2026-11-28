@@ -33,7 +33,7 @@ import styles from './siloes.view.module.css';
 
 type Scope = Purge['scope'];
 const SCOPES_FOR: Record<Silo['kind'], Scope[]> = {
-  capture: ['silo', 'concept', 'entity'], import: ['silo', 'file', 'object', 'entity'], object_index: ['silo', 'index'], warehouse: ['silo'],
+  capture: ['silo', 'concept', 'entity'], import: ['silo', 'file', 'object', 'entity'], object_index: ['silo', 'index'], warehouse: ['silo'], series: ['silo'],
 };
 
 /** What a purge stops: the impact a preview or a purge states. */

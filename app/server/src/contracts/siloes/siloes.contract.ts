@@ -26,7 +26,7 @@ const properties = z.array(apiName).min(1).max(100).refine((p) => new Set(p).siz
 const retentionDays = z.int().min(1).max(36_500);
 const siloParams = z.strictObject({ siloId: z.uuid() });
 
-export const SILO_KINDS = ['capture', 'import', 'object_index', 'warehouse'] as const;
+export const SILO_KINDS = ['capture', 'import', 'object_index', 'warehouse', 'series'] as const;
 export const PURGE_SCOPES = ['entity', 'file', 'object', 'index', 'concept', 'silo'] as const;
 export type PurgeScope = (typeof PURGE_SCOPES)[number];
 

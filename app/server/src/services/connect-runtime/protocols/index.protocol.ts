@@ -12,6 +12,7 @@ import { mqttEngine } from './mqtt/mqtt.protocol.ts';
 import { opcUaEngine } from './opcua/opcua.protocol.ts';
 import { soapEngine } from './soap/soap.protocol.ts';
 import { sqlEngine } from './sql/sql.protocol.ts';
+import { seriesEngine } from './series/series.protocol.ts';
 
 export const ENGINES: Readonly<Record<Manifest['protocol']['kind'], ProtocolEngine>> = {
   rest: restEngine,
@@ -27,6 +28,8 @@ export const ENGINES: Readonly<Record<Manifest['protocol']['kind'], ProtocolEngi
   mqtt: mqttEngine,
   // OPC UA (20.3): the agent's plugin browses and reads.
   opc_ua: opcUaEngine,
+  // A series Silo (D311): Silo's own files of points, with roll-ups, read in the cell.
+  series: seriesEngine,
   // HL7 v2 (D308): records arrive only in a feed's messages, received by the agent; read live, or through Capture.
   hl7v2: {
     read: async () => {

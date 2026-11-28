@@ -148,6 +148,9 @@ function kindDisclosure(silo: Silo, nominations: { objectTypeId: string; propert
       return `Silo will create a data warehouse for you in Google BigQuery, in a project used only by your organisation, in ${silo.location}, and `
         + `keep the current state and change history of ${held(nominations, manifest)} in it, updated from your systems, for ${window}. It is `
         + 'encrypted with a key used only for your organisation. You can take it with you or delete it at any time.';
+    case 'series':
+      return `Silo will keep copies of the series you send it (a time and a value for each point), as files in object storage, ${silo.location}, `
+        + `for ${window}, with hourly and daily summaries of them so long ranges read quickly. No model reads them. You can delete them at any time.`;
   }
 }
 

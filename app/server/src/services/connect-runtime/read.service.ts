@@ -28,6 +28,7 @@ import { markUntrusted } from './industrialProbe.service.ts';
 import { objectOf, splitPushdown, withoutFailing } from '../pushdown-compiler/compile.service.ts';
 import { withLogin, type AgentChannel } from './agent.service.ts';
 import type { SiloStoreChannel } from './siloStore.service.ts';
+import type { SeriesStoreChannel } from './seriesStore.service.ts';
 import { applyResidual, filesFor, SourceError, type ReadContext, type ReadStats, type Row } from './engine.service.ts';
 import { ENGINES } from './protocols/index.protocol.ts';
 
@@ -36,6 +37,8 @@ export interface RuntimeDeps {
   services: ServiceClient;
   agent: AgentChannel;
   siloStore: SiloStoreChannel;
+  /** A series Silo's files (D311). */
+  seriesStore: SeriesStoreChannel;
   bounds: Pick<ExecutorBounds, 'maxRowsPerSourceStep' | 'wallTimeMs'>;
   /** The key execution grants are checked against before a write leaves the cell (spec 10.4). */
   grantKey?: KeyObject | undefined;
@@ -152,6 +155,7 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
     },
     agent: withLogin(deps.agent, { reason: input.reason, request: caller.request, correlationId: caller.correlationId }),
     siloStore: deps.siloStore,
+    seriesStore: deps.seriesStore,
     stats: { pages: 0, sourceRows: 0, typeMismatches: 0, retries: 0 },
   };
 

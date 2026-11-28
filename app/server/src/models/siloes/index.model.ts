@@ -7,6 +7,7 @@ export * from './indexDefinition.model.ts';
 export * from './indexRefresh.model.ts';
 export * from './purgeReceipt.model.ts';
 export * from './purgeRequest.model.ts';
+export * from './seriesHolding.model.ts';
 export * from './silo.model.ts';
 export * from './siloBaseline.model.ts';
 export * from './siloDefinition.model.ts';

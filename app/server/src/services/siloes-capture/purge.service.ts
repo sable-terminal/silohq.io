@@ -29,9 +29,10 @@ import { inTransaction, type Queryable, type RequestContext } from '../../infra/
 import type { PurgeReceipt, PurgeRequest, Silo } from '../../models/siloes/index.model.ts';
 import { approvalChainRepo, approvalPolicyRepo, approvalStepRepo } from '../../repos/action/index.repo.ts';
 import {
-  indexDefinitionRepo, purgeReceiptRepo, purgeRequestRepo, siloExtractionRepo, siloFileRepo, siloObjectTypeRepo, siloRepo, siloSourceRepo,
-  transitionRepo, warehouseProjectRepo,
+  indexDefinitionRepo, purgeReceiptRepo, purgeRequestRepo, seriesHoldingRepo, siloExtractionRepo, siloFileRepo, siloObjectTypeRepo, siloRepo,
+  siloSourceRepo, transitionRepo, warehouseProjectRepo,
 } from '../../repos/siloes/index.repo.ts';
+import { folderOf, seriesPrefix } from '../../utils/seriesStore.util.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -67,7 +68,7 @@ function checkScope(silo: Silo, t: Target): void {
   const refuse = (message: string) => { throw new AppError('validation', message, { code: 'siloes.purge_scope' }); };
   const kinds: Record<PurgeScope, Silo['kind'][]> = {
     entity: ['capture'], file: ['import'], object: ['import'], index: ['object_index'], concept: ['capture', 'import', 'object_index', 'warehouse'],
-    silo: ['capture', 'import', 'object_index', 'warehouse'],
+    silo: ['capture', 'import', 'object_index', 'warehouse', 'series'],
   };
   if (!kinds[t.scope].includes(silo.kind)) refuse(`a ${t.scope} purge does not apply to a ${silo.kind} Silo`);
   if ((t.scope === 'entity' || t.scope === 'concept') && t.objectTypeId === undefined) refuse(`a ${t.scope} purge names the object type`);
@@ -477,6 +478,27 @@ async function wipe(deps: PurgeDeps, ctx: Context, silo: Silo, t: Target, add: (
       const type = t.scope === 'silo' ? undefined : t.objectTypeId;
       const out = await deps.services.call(purgeObjectIndex, { params: { siloId: silo.id }, body: type === undefined ? {} : { objectTypeId: type } }, call);
       add('index', { entries: out.entries, definitions: out.definitions, datasets: out.dropped ? 1 : 0 });
+      return;
+    }
+    case 'series': {
+      // D311: every file under the Silo's prefix, every version of it; then what it held, counted.
+      if (deps.store === undefined) throw new AppError('configuration', 'purging series needs object storage', { code: 'config.siloes_storage' });
+      const prefix = folderOf(silo.storeRef ?? seriesPrefix(organisationId, silo.id)) as ObjectKey;
+      let files = 0;
+      for (;;) {
+        const keys = await deps.store.list('siloes', prefix, 1_000);
+        if (keys.length === 0) break;
+        for (const key of keys) await deps.store.purge('siloes', key);
+        files += keys.length;
+      }
+      const series = await inTransaction(pool, ctx.request, async (db) => {
+        const removed = await seriesHoldingRepo.removeForSilo(db, silo.id);
+        await recordEvent(db, ctx.request, ctx.correlationId, {
+          event: 'silo_series_purged', resource: { type: 'silo', id: silo.id }, detail: { series: removed, files }, service: 'siloes-capture',
+        });
+        return removed;
+      });
+      add('gcs', { files, series });
       return;
     }
     case 'warehouse': {

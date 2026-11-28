@@ -59,6 +59,7 @@ export const ROUTES = {
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
   answerUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/answer', keyed: false, session: 'complete', access: 'service', writes: true },
+  appendSeriesPoints: { method: 'POST', path: '/api/v1/series-siloes/:siloId/points', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   applyMarking: { method: 'POST', path: '/api/v1/governance/resource-markings', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   applyMediaLinkRule: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/link-rule/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   approveAgentPoolUpdate: { method: 'PUT', path: '/api/v1/connect/agent-pools/:poolId/approved-version', keyed: false, session: 'complete', access: { permission: 'agent.manage' }, writes: true },
@@ -170,6 +171,7 @@ export const ROUTES = {
   createScimGroupMapping: { method: 'POST', path: '/api/v1/scim-group-mappings', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   createScope: { method: 'POST', path: '/api/v1/admin/scopes', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   createScopeType: { method: 'POST', path: '/api/v1/admin/scope-types', keyed: false, session: 'complete', access: { permission: 'scope_type.manage' }, writes: true },
+  createSeriesSilo: { method: 'POST', path: '/api/v1/series-siloes', keyed: true, session: 'complete', access: { permission: 'silo.create' }, writes: true },
   createServicePrincipal: { method: 'POST', path: '/api/v1/governance/service-principals', keyed: false, session: 'complete', access: { permission: 'service_principal.manage' }, writes: true },
   createSiloSource: { method: 'POST', path: '/api/v1/import-siloes/:siloId/sources', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   createSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches', keyed: false, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
@@ -550,6 +552,7 @@ export const ROUTES = {
   readResult: { method: 'GET', path: '/api/v1/results/:queryId', keyed: false, session: 'complete', access: 'own', writes: false },
   readResultPage: { method: 'GET', path: '/api/v1/results/:queryId/pages/:page', keyed: false, session: 'complete', access: 'own', writes: false },
   readSeries: { method: 'POST', path: '/api/v1/objects/series', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  readSeriesSiloTotals: { method: 'GET', path: '/api/v1/series-siloes/:siloId/totals', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: false },
   readSharingPolicy: { method: 'GET', path: '/api/v1/workspace/sharing-policy', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationBranch: { method: 'GET', path: '/api/v1/simulation/branches/:branchId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationRun: { method: 'GET', path: '/api/v1/simulation/runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -830,6 +833,7 @@ export interface Routes {
   addScopeMember: typeof m3.addScopeMember;
   allocateSeatPool: typeof m26.allocateSeatPool;
   answerUseCaseQuestion: typeof m12.answerUseCaseQuestion;
+  appendSeriesPoints: typeof m29.appendSeriesPoints;
   applyMarking: typeof m3.applyMarking;
   applyMediaLinkRule: typeof m13.applyMediaLinkRule;
   approveAgentPoolUpdate: typeof m10.approveAgentPoolUpdate;
@@ -941,6 +945,7 @@ export interface Routes {
   createScimGroupMapping: typeof m31.mapProvisionedGroup;
   createScope: typeof m3.createScope;
   createScopeType: typeof m3.createScopeType;
+  createSeriesSilo: typeof m29.createSeriesSilo;
   createServicePrincipal: typeof m3.createServicePrincipal;
   createSiloSource: typeof m29.createSiloSource;
   createSimulationBranch: typeof m30.createSimulationBranch;
@@ -1321,6 +1326,7 @@ export interface Routes {
   readResult: typeof m21.readResult;
   readResultPage: typeof m21.readResultPage;
   readSeries: typeof m21.readSeries;
+  readSeriesSiloTotals: typeof m29.readSeriesSiloTotals;
   readSharingPolicy: typeof m37.readSharingPolicy;
   readSimulationBranch: typeof m30.readSimulationBranch;
   readSimulationRun: typeof m30.readSimulationRun;

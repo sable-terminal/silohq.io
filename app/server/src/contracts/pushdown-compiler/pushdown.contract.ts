@@ -25,6 +25,8 @@ export const explainPushdown = defineContract({
       z.object({ protocol: z.literal('soap'), operation: z.string(), parameters: z.array(z.string()) }),
       /** The entity set and the query the engine writes ($filter, $orderby, $top), values as typed OData literals. */
       z.object({ protocol: z.literal('odata'), entitySet: z.string(), query: z.record(z.string(), z.string()) }),
+      /** D311: an engine that applies its native part itself (OPC UA history, a series Silo): the filters it takes and whether it reduces. */
+      z.object({ protocol: z.literal('engine'), engine: z.string(), filters: z.array(z.string()), aggregate: z.boolean() }),
     ]),
   }),
   maxBodyBytes: 64 * 1024,

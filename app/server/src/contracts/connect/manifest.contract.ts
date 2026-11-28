@@ -30,7 +30,7 @@ import { JWT_ALGORITHMS } from '../../utils/jwt.util.ts';
 export const MANIFEST_SCHEMA_VERSION = '1';
 
 /** Protocols with an engine. Each has its own module under services/connect-runtime/protocols. */
-export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery', 'hl7v2'] as const;
+export const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sftp', 'file_share', 'email', 'mqtt', 'opc_ua', 'bigquery', 'hl7v2', 'series'] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
 /** How a secret reaches a request (spec 15.1). Named canonicalisations are expressions here. */
@@ -206,10 +206,15 @@ export const HL7_VERSIONS = ['2.3', '2.3.1', '2.4', '2.5', '2.5.1', '2.6', '2.7'
  * acknowledged. version is MSH-12 of what Silo writes.
  */
 const hl7v2Protocol = z.strictObject({ kind: z.literal('hl7v2'), version: z.enum(HL7_VERSIONS).default('2.5.1') });
+/**
+ * A series Silo's store (D311): Silo's own files of points by series and time, with roll-ups,
+ * read by the cell. Only Silo writes such a manifest, for a series Silo it holds.
+ */
+const seriesProtocol = z.strictObject({ kind: z.literal('series') });
 /** Protocols with an engine in this release. The others are refused at save until theirs exists. */
 const protocol = z.discriminatedUnion('kind', [
   restProtocol, sqlProtocol, graphqlProtocol, soapProtocol, odataProtocol, emailProtocol, sftpProtocol, fileShareProtocol, mqttProtocol, opcUaProtocol,
-  hl7v2Protocol,
+  hl7v2Protocol, seriesProtocol,
 ]);
 
 /** The connection parameter pinning an SFTP server: its host key's SHA-256, as OpenSSH prints it ("SHA256:" and base64). */
@@ -554,6 +559,14 @@ export const opcUaHistorySource = z.strictObject({
 export type OpcUaHistorySource = z.infer<typeof opcUaHistorySource>;
 export const OPC_UA_HISTORY_PATHS = ['$node', '$time', '$value'] as const;
 
+/**
+ * A series Silo's points (D311): each record a point of one series, its name (the field at
+ * $series), its time ($time) and its value ($value). A read names its series (eq, or in at most
+ * 1,000) and bounds its time; windows and summaries come from the roll-ups where whole.
+ */
+export const seriesSource = z.strictObject({ kind: z.literal('series') });
+export const SERIES_PATHS = ['$series', '$time', '$value'] as const;
+
 const pushdown = z.strictObject({
   filters: z.array(z.strictObject({
     field: name,
@@ -743,7 +756,7 @@ const object = z.strictObject({
    */
   uniqueKeys: z.array(z.array(name).min(1).max(16)).max(50).optional(),
   fields: z.array(field).min(1).max(2_000),
-  source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource, opcUaHistorySource,
+  source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource, opcUaHistorySource, seriesSource,
     hl7v2Source]),
   pushdown: pushdown.default({ filters: [], sort: [] }),
   writes: writes.optional(),
@@ -1012,6 +1025,19 @@ export const manifestSchema = z.strictObject({
       });
     });
   }
+  // A series Silo (D311): Silo's own store, read in the cell; each object a series' points.
+  if (m.protocol.kind === 'series') {
+    if (m.transport.store === undefined || m.transport.viaAgent || m.transport.baseUrl !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['transport'], message: 'a series store is a Silo\'s own, read in the cell' });
+    }
+    m.objects.forEach((o, i) => {
+      const byPath = new Map(o.fields.map((f) => [f.path ?? f.name, f]));
+      if (o.fields.length !== 3 || !SERIES_PATHS.every((p) => byPath.has(p))) {
+        ctx.addIssue({ code: 'custom', path: ['objects', i, 'fields'], message: 'a series object has three fields: $series, $time and $value' });
+      }
+      if (o.writes !== undefined) ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes'], message: 'a series Silo is written by Silo, never through a connection' });
+    });
+  }
   // Industrial (spec 20.1): the agent's plugin, its broker the connection's endpoint; a write publishes a command (47.1).
   if (m.protocol.kind === 'mqtt') {
     if (!m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'MQTT runs in the Silo Agent' });
@@ -1146,8 +1172,8 @@ export const manifestSchema = z.strictObject({
     if (patched && o.pushdown.limit !== undefined && o.pushdown.limit.patch === undefined) {
       ctx.addIssue({ code: 'custom', path: at('pushdown', 'limit', 'patch'), message: `a ${m.protocol.kind} limit says how it changes the request` });
     }
-    if (m.protocol.kind !== 'sql' && o.pushdown.aggregates !== undefined) {
-      ctx.addIssue({ code: 'custom', path: at('pushdown', 'aggregates'), message: 'only the SQL engine pushes aggregates down' });
+    if (m.protocol.kind !== 'sql' && m.protocol.kind !== 'series' && o.pushdown.aggregates !== undefined) {
+      ctx.addIssue({ code: 'custom', path: at('pushdown', 'aggregates'), message: 'only the SQL and series engines push aggregates down' });
     }
     o.relationships.forEach((r, j) => declared(['relationships', j, 'field'], r.field));
     const customs = new Set<string>();
@@ -1244,7 +1270,8 @@ export const manifestSchema = z.strictObject({
     ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: 'a SQL connection reached from the cell names its origin; a customer\'s database is reached through the Silo Agent' });
   }
   if (m.transport.store !== undefined) {
-    if (m.protocol.kind !== 'sql') ctx.addIssue({ code: 'custom', path: ['protocol'], message: 'a Silo store is read with SQL' });
+    // An Import Silo's rows are read with SQL; a series Silo's files with the series engine (D311).
+    if (m.protocol.kind !== 'sql' && m.protocol.kind !== 'series') ctx.addIssue({ code: 'custom', path: ['protocol'], message: 'a Silo store is read with SQL, or a series Silo\'s by the series engine' });
     if (m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'a Silo store is read in the cell, never through an agent' });
     if (m.auth.strategy !== 'none') ctx.addIssue({ code: 'custom', path: ['auth', 'strategy'], message: 'a Silo store is read with the cell\'s own credentials' });
     if (m.objects.some((o) => o.writes !== undefined)) ctx.addIssue({ code: 'custom', path: ['objects'], message: 'a Silo holds a copy: nothing is written to it' });

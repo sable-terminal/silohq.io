@@ -518,6 +518,13 @@ export const AREAS: readonly Area[] = [
           'listSiloDefinitions', 'listPrebuiltDefinitions', 'listSiloExtractions', 'getSiloExtraction', 'confirmSiloExtraction', 'acknowledgeCarveout'],
       },
       {
+        id: 'series', label: 'Series', href: '/siloes/series/', icon: 'chart',
+        purpose: 'Copies of series by time, with hourly and daily summaries.',
+        does: ['Make a series Silo', 'Send points', 'Read it from a time-series property'],
+        keywords: ['time series', 'historian', 'tags', 'sensor', 'telemetry'],
+        routes: ['createSeriesSilo', 'appendSeriesPoints', 'readSeriesSiloTotals'],
+      },
+      {
         id: 'index', label: 'Object Index', href: '/siloes/index/', icon: 'search',
         purpose: 'A searchable copy of chosen fields.',
         does: ['Add types and properties', 'Rebuild a type'],

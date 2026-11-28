@@ -4,6 +4,7 @@
 // permission is the first gate.
 
 import * as im from '../siloes/import.contract.ts';
+import * as se from '../siloes/series.contract.ts';
 import * as l from '../siloes/captureLedger.contract.ts';
 import * as s from '../siloes/siloes.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -90,6 +91,23 @@ export const listPurges = definePublicRoute({
 export const createImportSilo = definePublicRoute({
     name: 'createImportSilo', method: 'POST', path: '/import-siloes', session: 'complete', permission: perm('silo.create'),
     body: im.createImportSilo.body, response: im.createImportSilo.response, status: 201, forwards: im.createImportSilo, call: (i) => ({ body: i.body }), reply: (o) => o,
+  });
+
+/** D311: a series Silo, its points appended, and what it holds in counts. */
+export const createSeriesSilo = definePublicRoute({
+    name: 'createSeriesSilo', method: 'POST', path: '/series-siloes', session: 'complete', permission: perm('silo.create'),
+    body: se.createSeriesSilo.body, response: se.createSeriesSilo.response, status: 201, forwards: se.createSeriesSilo, call: (i) => ({ body: i.body }), reply: (o) => o,
+  });
+
+export const appendSeriesPoints = definePublicRoute({
+    name: 'appendSeriesPoints', method: 'POST', path: '/series-siloes/:siloId/points', session: 'complete', permission: perm('silo.import'),
+    params: se.appendSeriesPoints.params, body: se.appendSeriesPoints.body, response: se.appendSeriesPoints.response, forwards: se.appendSeriesPoints,
+    maxBodyBytes: 16 * 1024 * 1024, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
+export const readSeriesSiloTotals = definePublicRoute({
+    name: 'readSeriesSiloTotals', method: 'GET', path: '/series-siloes/:siloId/totals', session: 'complete', permission: perm('silo.import'),
+    params: se.readSeriesSiloTotals.params, response: se.readSeriesSiloTotals.response, forwards: se.readSeriesSiloTotals, call: (i) => ({ params: i.params }), reply: (o) => o,
   });
 
 export const acknowledgeCarveout = definePublicRoute({
@@ -209,6 +227,9 @@ const routes = [
   getPurge,
   listPurges,
   createImportSilo,
+  createSeriesSilo,
+  appendSeriesPoints,
+  readSeriesSiloTotals,
   acknowledgeCarveout,
   draftSiloDefinition,
   publishSiloDefinition,

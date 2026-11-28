@@ -17263,7 +17263,8 @@ insert into platform.partition_plan (parent, granularity, create_ahead) values
 create table siloes.siloes (
   id                           uuid primary key,
   organisation_id              uuid not null references iam.organisations (id),
-  kind                         text not null check (kind in ('capture', 'import', 'object_index', 'warehouse')),
+  -- series (D311): copies of series as Parquet by series and time in the object store, with roll-ups.
+  kind                         text not null check (kind in ('capture', 'import', 'object_index', 'warehouse', 'series')),
   name                         text not null check (length(btrim(name)) > 0),
   purpose                      text not null check (length(btrim(purpose)) > 0),
   retention_days               integer not null check (retention_days > 0),
@@ -17304,11 +17305,11 @@ create table siloes.siloes (
   check (status <> 'disabled' or disabled_at is not null)
 );
 comment on table siloes.siloes is
-  'One opt-in Silo of one of four kinds, created for a stated purpose with a retention window.';
+  'One opt-in Silo of one of five kinds, created for a stated purpose with a retention window.';
 comment on column siloes.siloes.location is
   'Residency location of the backing store, set at creation from the cell''s permitted locations.';
 comment on column siloes.siloes.store_ref is
-  'Backing store name: the BigQuery dataset id, or pg-capture for Capture. Named in purge receipts.';
+  'Backing store name: the BigQuery dataset id, pg-capture for Capture, or a series Silo''s object-store prefix. Named in purge receipts.';
 comment on column siloes.siloes.source_connection_id is
   'The connect.connections row through which an Import Silo, Object Index or Warehouse is queried.';
 comment on column siloes.siloes.service_principal_id is
@@ -18010,6 +18011,34 @@ create trigger index_definitions_frozen before update on siloes.index_definition
                                                          'object_type_id', 'added_by', 'added_at');
 
 grant select, insert, update on siloes.index_definitions to silo_app;
+
+-- -----------------------------------------------------------------------------
+-- siloes.series_holdings (D311)
+-- -----------------------------------------------------------------------------
+create table siloes.series_holdings (
+  organisation_id uuid not null references iam.organisations (id),
+  silo_id         uuid not null,
+  silo_kind       text not null default 'series' check (silo_kind = 'series'),
+  series_key      text not null check (series_key ~ '^[0-9a-f]{64}$'),
+  points          bigint not null default 0 check (points >= 0),
+  bytes           bigint not null default 0 check (bytes >= 0),
+  first_at        timestamptz,
+  last_at         timestamptz,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  primary key (organisation_id, silo_id, series_key),
+  constraint series_holdings_silo_fkey
+    foreign key (organisation_id, silo_id, silo_kind) references siloes.siloes (organisation_id, id, kind),
+  check ((first_at is null) = (last_at is null)),
+  check (first_at is null or first_at <= last_at)
+);
+comment on table siloes.series_holdings is
+  'One series a series Silo holds: its key (the SHA-256 of the Silo and its name, never the name), how many points and bytes its '
+  'raw files hold, and its first and last point. A row is locked while its files are written, so appends to a series take turns.';
+select platform.add_updated_at_trigger('siloes.series_holdings');
+select platform.enable_tenant_rls('siloes.series_holdings');
+
+grant select, insert, update, delete on siloes.series_holdings to silo_app;
 grant select on siloes.index_definitions to silo_report;
 
 -- ===========================================================================

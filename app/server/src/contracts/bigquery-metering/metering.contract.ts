@@ -14,7 +14,7 @@ import { defineContract } from '../endpoint.contract.ts';
 export const measurementView = z.object({
   measurementId: z.uuid(),
   siloId: z.uuid(),
-  kind: z.enum(['capture', 'import', 'object_index', 'warehouse']),
+  kind: z.enum(['capture', 'import', 'object_index', 'warehouse', 'series']),
   store: z.enum(['postgres', 'gcs', 'bigquery', 'index']),
   windowStart: z.string(),
   measuredAt: z.string(),

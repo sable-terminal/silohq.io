@@ -118,22 +118,24 @@ function NewSilo({ onClose }: { onClose: () => void }) {
   const capture = useMutation('createCaptureSilo', { invalidates: ['listSiloes', 'getSiloesWeb'] });
   const imports = useMutation('createImportSilo', { invalidates: ['listSiloes', 'getSiloesWeb'] });
   const index = useMutation('createObjectIndex', { invalidates: ['listSiloes', 'getSiloesWeb'] });
-  const [kind, setKind] = useState<'capture' | 'import' | 'object_index'>('capture');
+  const series = useMutation('createSeriesSilo', { invalidates: ['listSiloes', 'getSiloesWeb'] });
+  const [kind, setKind] = useState<'capture' | 'import' | 'object_index' | 'series'>('capture');
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [retention, setRetention] = useState('365');
-  const pending = capture.pending || imports.pending || index.pending;
-  const error = capture.error ?? imports.error ?? index.error;
+  const pending = capture.pending || imports.pending || index.pending || series.pending;
+  const error = capture.error ?? imports.error ?? index.error ?? series.error;
   return (
     <Dialog open onClose={onClose} title="New Silo" size="md" busy={pending} description="It keeps only what you choose, where your organisation's cell is, for as long as you say, and can be wiped.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const body = { name: name.trim(), purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(36_500, Number(retention) || 365)) };
-        const r = kind === 'capture' ? await capture.run({ body }) : kind === 'import' ? await imports.run({ body }) : await index.run({ body });
+        const r = kind === 'capture' ? await capture.run({ body }) : kind === 'import' ? await imports.run({ body })
+          : kind === 'series' ? await series.run({ body }) : await index.run({ body });
         if (r.ok) router.push(hrefWith(KIND[kind].href, { silo: r.data.id }) as never);
       }}>
         <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}
-          options={(['capture', 'import', 'object_index'] as const).map((k) => ({ value: k, label: `${KIND[k].label}: ${KIND[k].what}` }))}
+          options={(['capture', 'import', 'object_index', 'series'] as const).map((k) => ({ value: k, label: `${KIND[k].label}: ${KIND[k].what}` }))}
           hint="The Warehouse is made on its own page, with what it copies." />
         <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
         <TextArea label="What it is for" required rows={2} maxLength={2000} value={purpose} onChange={(e) => setPurpose(e.target.value)} hint="Shown with it everywhere, so everyone knows why it keeps what it keeps." />

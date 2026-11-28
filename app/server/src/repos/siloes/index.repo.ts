@@ -7,6 +7,7 @@ export * from './indexDefinition.repo.ts';
 export * from './indexRefresh.repo.ts';
 export * from './purgeReceipt.repo.ts';
 export * from './purgeRequest.repo.ts';
+export * from './seriesHolding.repo.ts';
 export * from './silo.repo.ts';
 export * from './siloBaseline.repo.ts';
 export * from './siloDefinition.repo.ts';

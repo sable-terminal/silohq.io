@@ -163,6 +163,7 @@ export async function observeObject(deps: RuntimeDeps, caller: Caller, input: { 
     },
     agent: withLogin(deps.agent, { reason: 'probe', request: caller.request, correlationId: caller.correlationId }),
     siloStore: deps.siloStore,
+    seriesStore: deps.seriesStore,
     stats: { pages: 0, sourceRows: 0, typeMismatches: 0, retries: 0 },
   };
   // The first page or pages up to the sample: no filter, no sort, the limit as the source declares it.

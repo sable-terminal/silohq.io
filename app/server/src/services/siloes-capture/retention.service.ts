@@ -7,15 +7,18 @@
 //   Object Index  entries not refreshed within the window
 //   Warehouse     history observed before the cutoff, and columns whose property left the
 //                 nomination before it (69.14)
+//   Series        whole days of points before the cutoff's day, and their roll-up rows (D311)
 // Every deletion is audited as retention_swept with its counts.
 
 import { sweepObjectIndex } from '../../contracts/index-builder/index.contract.ts';
 import { sweepWarehouse } from '../../contracts/warehouse/retention.contract.ts';
 import { dropExpiredImportRows } from '../../contracts/import-loader/load.contract.ts';
 import type { SILO_KINDS } from '../../contracts/siloes/siloes.contract.ts';
-import type { ObjectKey } from '../../infra/objectStorage.infra.ts';
+import type { ObjectKey, ObjectStore } from '../../infra/objectStorage.infra.ts';
+import type { Silo } from '../../models/siloes/index.model.ts';
+import { DAY_MS, dayStart, decodePoints, decodeRollUp, encodeRollUp, folderOf, seriesPrefix } from '../../utils/seriesStore.util.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { siloExtractionRepo, siloFileRepo, siloRepo, transitionRepo } from '../../repos/siloes/index.repo.ts';
+import { seriesHoldingRepo, siloExtractionRepo, siloFileRepo, siloRepo, transitionRepo } from '../../repos/siloes/index.repo.ts';
 import { recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import type { Context } from './deps.service.ts';
 import type { PurgeDeps } from './purge.service.ts';
@@ -75,6 +78,11 @@ export async function sweepSilo(deps: PurgeDeps, organisationId: string, siloId:
       counts = { history: out.historyRows, columns: out.columnsDropped };
       break;
     }
+    case 'series': {
+      if (deps.store === undefined) break;
+      counts = await sweepSeriesSilo({ ...deps, store: deps.store }, silo);
+      break;
+    }
   }
   if (Object.values(counts).some((n) => n > 0)) {
     await inTransaction(pool, ctx.request, (db) => recordEvent(db, ctx.request, correlationId, {
@@ -102,4 +110,64 @@ export async function sweepAll(deps: PurgeDeps, correlationId: string): Promise<
   let swept = 0;
   for (const organisationId of new Set(siloes.map((s) => s.organisationId))) swept += (await sweepOrganisation(deps, organisationId, correlationId)).length;
   return swept;
+}
+
+const getOr = async (deps: { store: ObjectStore }, key: string): Promise<Buffer | undefined> => {
+  try {
+    return await deps.store.get('siloes', key as ObjectKey);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'storage.not_found') return undefined;
+    throw error;
+  }
+};
+
+/**
+ * The retention sweep (70.1) of one series Silo: each series' days before the window go, with
+ * their roll-up rows; a roll-up file left empty goes too. The holdings are kept in step.
+ */
+export async function sweepSeriesSilo(deps: PurgeDeps & { store: ObjectStore }, silo: Silo): Promise<{ files: number; series: number }> {
+  const pool = deps.databases.pool('control');
+  const scope = { organisationId: silo.organisationId };
+  const keep = dayStart(deps.now() - silo.retentionDays * DAY_MS);
+  const prefix = silo.storeRef ?? seriesPrefix(silo.organisationId, silo.id);
+  let files = 0;
+  const holdings = await inTransaction(pool, scope, (db) => seriesHoldingRepo.listForSilo(db, silo.id), { readOnly: true });
+  for (const h of holdings) {
+    if (h.firstAt === null || Date.parse(h.firstAt) >= keep) continue;
+    await inTransaction(pool, scope, async (db) => {
+      const [holding] = await seriesHoldingRepo.lockForWrite(db, silo.organisationId, silo.id, [h.seriesKey]);
+      let pointsGone = 0;
+      let bytesGone = 0;
+      const raws = (await deps.store.list('siloes', folderOf(`${prefix}${h.seriesKey}/raw`) as ObjectKey, 100_000)).sort();
+      // A raw file is named by its day: .../raw/<yyyy-mm-dd>.parquet.
+      const dayOfKey = (key: string) => Date.parse(`${key.slice(-18, -8)}T00:00:00Z`);
+      for (const key of raws.filter((k) => dayOfKey(k) < keep)) {
+        const bytes = await getOr(deps, key);
+        if (bytes !== undefined) { pointsGone += (await decodePoints(bytes)).length; bytesGone += bytes.length; }
+        await deps.store.purge('siloes', key);
+        files += 1;
+      }
+      for (const dir of ['1h', '1d']) {
+        for (const key of await deps.store.list('siloes', folderOf(`${prefix}${h.seriesKey}/${dir}`) as ObjectKey, 100_000)) {
+          const bytes = await getOr(deps, key);
+          const rows = bytes === undefined ? [] : await decodeRollUp(bytes);
+          const kept = rows.filter((r) => r.t >= keep);
+          if (kept.length === rows.length) continue;
+          if (kept.length === 0) await deps.store.purge('siloes', key);
+          else await deps.store.put('siloes', key, encodeRollUp(kept), 'application/vnd.apache.parquet');
+          files += 1;
+        }
+      }
+      // The first point now held: the earliest day kept.
+      const firstKept = raws.find((k) => dayOfKey(k) >= keep);
+      const firstBytes = firstKept === undefined ? undefined : await getOr(deps, firstKept);
+      const firstPoint = firstBytes === undefined ? undefined : (await decodePoints(firstBytes))[0];
+      const left = (a: string, b: number) => { const x = BigInt(a) - BigInt(b); return String(x < 0n ? 0n : x); };
+      await seriesHoldingRepo.update(db, { organisationId: silo.organisationId, siloId: silo.id, seriesKey: h.seriesKey }, {
+        points: left(holding!.points, pointsGone), bytes: left(holding!.bytes, bytesGone),
+        firstAt: firstPoint === undefined ? null : new Date(firstPoint.t).toISOString(), lastAt: firstPoint === undefined ? null : holding!.lastAt,
+      });
+    });
+  }
+  return { files, series: holdings.filter((h) => h.firstAt !== null && Date.parse(h.firstAt) < keep).length };
 }

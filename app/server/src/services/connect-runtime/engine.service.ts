@@ -13,6 +13,7 @@ import { compileExpression } from '../expression-evaluator/evaluator.service.ts'
 import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
 import type { AgentChannel } from './agent.service.ts';
 import type { SiloStoreChannel } from './siloStore.service.ts';
+import type { SeriesStoreChannel } from './seriesStore.service.ts';
 import { spatialMatch, spatialOperand } from '../../utils/spatialFilter.util.ts';
 import { fixedWindow, instantOf } from '../../utils/timeSeries.util.ts';
 
@@ -56,6 +57,8 @@ export interface ReadContext {
   agent: AgentChannel;
   /** Silo's own store (66.5), for a manifest whose transport names it. */
   siloStore: SiloStoreChannel;
+  /** A series Silo's files (D311), for a series manifest. */
+  seriesStore: SeriesStoreChannel;
   stats: ReadStats;
 }
 

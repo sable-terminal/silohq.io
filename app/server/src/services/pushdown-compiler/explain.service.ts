@@ -30,7 +30,8 @@ export type NativeForm =
   | { protocol: 'sql'; dialect: string; statement: string; parameters: number }
   | { protocol: 'graphql'; query: string; variables: string[] }
   | { protocol: 'soap'; operation: string; parameters: string[] }
-  | { protocol: 'odata'; entitySet: string; query: Record<string, string> };
+  | { protocol: 'odata'; entitySet: string; query: Record<string, string> }
+  | { protocol: 'engine'; engine: string; filters: string[]; aggregate: boolean };
 
 export async function explainPushdown(deps: ExplainDeps, ctx: Pick<HandlerContext, 'request' | 'correlationId'>, input: { connectionId: string; step: PlanStep })
   : Promise<{ split: PushdownSplit; native: NativeForm }> {
@@ -68,6 +69,14 @@ export async function explainPushdown(deps: ExplainDeps, ctx: Pick<HandlerContex
   }
   if (manifest.protocol.kind === 'rest') {
     return { split, native: { protocol: 'rest', patches: await restPatches(object, split.native, params, new Date()) } };
+  }
+  // OPC UA history and a series Silo (D311): the engine applies the native part itself.
+  if (manifest.protocol.kind === 'opc_ua' || manifest.protocol.kind === 'series') {
+    return {
+      split, native: {
+        protocol: 'engine', engine: manifest.protocol.kind, filters: split.native.filters.map((f) => `${f.field} ${f.op}`), aggregate: split.native.aggregate !== null,
+      },
+    };
   }
   if (manifest.protocol.kind !== 'sql') throw new AppError('integrity', 'no native form for this protocol', { code: 'manifest.protocol_unknown' });
   const dialect = manifest.protocol.dialect;

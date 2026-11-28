@@ -13,6 +13,7 @@ export const KIND: Record<SiloKind, { label: string; what: string; href: string 
   import: { label: 'Import', what: 'holds uploaded files and what was read from them', href: '/siloes/import/' },
   object_index: { label: 'Object Index', what: 'keeps a searchable copy of chosen properties', href: '/siloes/index/' },
   warehouse: { label: 'Warehouse', what: 'keeps a BigQuery copy for analysis', href: '/siloes/warehouse/' },
+  series: { label: 'Series', what: 'keeps copies of series by time, with hourly and daily summaries', href: '/siloes/series/' },
 };
 
 export const STATUS: Record<Silo['status'], { label: string; tone: Tone }> = {

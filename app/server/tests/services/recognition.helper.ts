@@ -5,6 +5,7 @@
 // notes and events in crm.
 
 import type { SiloStoreChannel } from '../../src/services/connect-runtime/siloStore.service.ts';
+import type { SeriesStoreChannel } from '../../src/services/connect-runtime/seriesStore.service.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -84,7 +85,7 @@ export interface RecognitionCell {
 }
 
 export async function startRecognitionCell(services: { definition: ServiceDefinition; name: ServiceName; env?: Record<string, string> }[],
-  options: { siloStore?: SiloStoreChannel; executorEnv?: Record<string, string> } = {}): Promise<RecognitionCell> {
+  options: { siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel; executorEnv?: Record<string, string> } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://x');
@@ -131,7 +132,9 @@ export async function startRecognitionCell(services: { definition: ServiceDefini
   const cell = await createConnectCell();
   const bounds = { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
   await cell.start(ontologyService, 'ontology', 'test_app');
-  await cell.start(createConnectRuntimeService(options.siloStore === undefined ? {} : { siloStore: options.siloStore }), 'connect-runtime', 'test_app', bounds);
+  await cell.start(createConnectRuntimeService({
+    ...(options.siloStore === undefined ? {} : { siloStore: options.siloStore }), ...(options.seriesStore === undefined ? {} : { seriesStore: options.seriesStore }),
+  }), 'connect-runtime', 'test_app', bounds);
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
   await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: routesFile });
   await cell.start(createMeteringService(), 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl });

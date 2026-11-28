@@ -3,11 +3,11 @@
 
 import type { TableSpec } from '../table.model.ts';
 
-/** One opt-in Silo of one of four kinds, created for a stated purpose with a retention window. */
+/** One opt-in Silo of one of five kinds, created for a stated purpose with a retention window. */
 export interface Silo {
   id: string;
   organisationId: string;
-  kind: 'capture' | 'import' | 'object_index' | 'warehouse';
+  kind: 'capture' | 'import' | 'object_index' | 'warehouse' | 'series';
   name: string;
   purpose: string;
   retentionDays: number;
@@ -15,8 +15,8 @@ export interface Silo {
   location: string;
   status: 'provisioning' | 'active' | 'purging' | 'disabled';
   /**
-   * Backing store name: the BigQuery dataset id, or pg-capture for Capture. Named in purge
-   * receipts.
+   * Backing store name: the BigQuery dataset id, pg-capture for Capture, or a series Silo's
+   * object-store prefix. Named in purge receipts.
    */
   storeRef: string | null;
   /** The connect.connections row through which an Import Silo, Object Index or Warehouse is queried. */
@@ -46,7 +46,7 @@ export interface Silo {
 export interface NewSilo {
   id: string;
   organisationId: string;
-  kind: 'capture' | 'import' | 'object_index' | 'warehouse';
+  kind: 'capture' | 'import' | 'object_index' | 'warehouse' | 'series';
   name: string;
   purpose: string;
   retentionDays: number;
