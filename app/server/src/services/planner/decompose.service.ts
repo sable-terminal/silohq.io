@@ -48,6 +48,7 @@ import {
 import { callOptions, type PlanCall, type PlannerDeps } from './deps.service.ts';
 import { manifestOf } from './manifests.service.ts';
 import { resolvePeriod, startOfDay, type Calendar, endOfDate } from './period.service.ts';
+import { isSpatialOp, spatialOperand } from '../../utils/spatialFilter.util.ts';
 
 export type Scalar = string | number | boolean;
 export type FilterValue = Scalar | Scalar[] | undefined;
@@ -432,11 +433,15 @@ const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}
 const NUMERIC: readonly DataType[] = ['integer', 'decimal'];
 const COMPARABLE: readonly DataType[] = ['integer', 'decimal', 'date', 'timestamp', 'string'];
 const FILTERABLE: readonly DataType[] = ['string', 'enum', 'integer', 'decimal', 'boolean', 'date', 'timestamp'];
+/** Points and shapes are filtered by where they are (D310), and by nothing else but presence. */
+const GEO: readonly DataType[] = ['geopoint', 'geoshape'];
 
 /** Is the operator exact when the engine applies it to a bounded read of this type (spec 27.3)? */
 export function exactLocally(op: FilterOp, type: DataType): boolean {
   if (op === 'is_null' || op === 'is_not_null') return true;
   if (op === 'contains' || op === 'starts_with') return false;
+  // Silo computes where things are as the sources do (on the ellipsoid, WGS84): exact.
+  if (isSpatialOp(op)) return GEO.includes(type);
   if (op === 'eq' || op === 'ne' || op === 'in') return ['string', 'enum', 'integer', 'decimal', 'boolean', 'date', 'timestamp'].includes(type);
   return ['integer', 'decimal', 'date', 'timestamp'].includes(type);
 }
@@ -464,6 +469,13 @@ function typedValue(p: PropertyAccess, op: FilterOp, value: unknown, calendar: C
     }
   };
   if (op === 'is_null' || op === 'is_not_null') return undefined;
+  if (isSpatialOp(op)) {
+    if (!GEO.includes(type)) return refuse('plan.filter_operator', `${p.property.apiName} is a ${type}, not a point or a shape: where it is cannot be asked`, { element: propertyElement(p) });
+    const checked = spatialOperand(op, value);
+    if (typeof checked === 'string') return refuse('plan.filter_value_type', `${p.property.apiName}: ${checked}`, { element: propertyElement(p) });
+    return value as FilterValue;
+  }
+  if (GEO.includes(type)) return refuse('plan.filter_operator', `${p.property.apiName} is a ${type}: it is filtered by where it is (within a distance, inside, intersecting, in a box)`, { element: propertyElement(p) });
   if (op === 'in') {
     if (!Array.isArray(value)) return refuse('plan.filter_value_type', `in on ${p.property.apiName} takes a list`, { element: propertyElement(p) });
     const out: Scalar[] = [];
@@ -574,7 +586,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     for (const f of node.filters) {
       const p = propertyOf(i, f.property, 'computed');
       if (isRefusal(p)) return p;
-      if (!FILTERABLE.includes(p.property.dataType)) {
+      if (!FILTERABLE.includes(p.property.dataType) && !(GEO.includes(p.property.dataType) && (isSpatialOp(f.op) || f.op === 'is_null' || f.op === 'is_not_null'))) {
         return refuse('plan.filter_type_unsupported', `${p.property.apiName} is a ${p.property.dataType}, which is not filtered yet`, { element: propertyElement(p) });
       }
       if (p.property.mappings.some((m) => m.valueMap !== null) && !['eq', 'ne', 'in', 'is_null', 'is_not_null'].includes(f.op)) {

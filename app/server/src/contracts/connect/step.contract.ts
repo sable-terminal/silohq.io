@@ -3,6 +3,7 @@
 // the part the engine computes after, bounded (residual). Field names are the manifest's.
 
 import { z } from 'zod';
+import { isSpatialOp, spatialOperand, takesList } from '../../utils/spatialFilter.util.ts';
 import { AGGREGATE_FUNCTIONS, FILTER_OPS } from './manifest.contract.ts';
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
@@ -11,16 +12,22 @@ const scalar = z.union([z.string().max(4_096), z.number(), z.boolean()]);
 export const stepFilter = z.strictObject({
   field: name,
   op: z.enum(FILTER_OPS),
-  /** A scalar; a non-empty list for in; absent for is_null and is_not_null. */
-  value: z.union([scalar, z.array(scalar).min(1).max(1_000)]).optional(),
+  /** A scalar; a non-empty list for in; absent for is_null and is_not_null; a spatial operator's operand (D310: a shape's GeoJSON text may be long). */
+  value: z.union([scalar, z.array(scalar).min(1).max(1_000), z.string().max(200_000)]).optional(),
 }).superRefine((f, ctx) => {
   const list = Array.isArray(f.value);
   if ((f.op === 'is_null' || f.op === 'is_not_null') !== (f.value === undefined)) {
     ctx.addIssue({ code: 'custom', path: ['value'], message: 'a null check has no value; every other operator has one' });
+  } else if (isSpatialOp(f.op)) {
+    const checked = spatialOperand(f.op, f.value);
+    if (typeof checked === 'string') ctx.addIssue({ code: 'custom', path: ['value'], message: checked });
   } else if ((f.op === 'in') !== list && f.value !== undefined) {
     ctx.addIssue({ code: 'custom', path: ['value'], message: 'in takes a list; every other operator a scalar' });
+  } else if (typeof f.value === 'string' && f.value.length > 4_096) {
+    ctx.addIssue({ code: 'custom', path: ['value'], message: 'a value is at most 4,096 characters' });
   }
 });
+export { takesList };
 export type StepFilter = z.infer<typeof stepFilter>;
 
 export const stepSort = z.strictObject({ field: name, direction: z.enum(['asc', 'desc']).default('asc') });

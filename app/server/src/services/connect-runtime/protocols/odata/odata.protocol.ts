@@ -21,6 +21,8 @@ import {
   coerce, getPath, rowsBound, withRetries, type ProtocolEngine, type ReadContext, type Row,
 } from '../../engine.service.ts';
 import { expandPath, sendOnce, type Request } from '../rest/rest.protocol.ts';
+import { orientRings, toWkt } from '../../../../utils/geometry.util.ts';
+import { boxPolygon, spatialOperand, type SpatialOp } from '../../../../utils/spatialFilter.util.ts';
 
 export type OdataVersion = '4.0' | '2.0';
 
@@ -93,10 +95,27 @@ export function filterOf(version: OdataVersion, object: ManifestObject, source: 
       }
       case 'contains': return version === '2.0' ? `substringof(${literal(version, 'Edm.String', f.value)},${property})` : `contains(${property},${literal(version, 'Edm.String', f.value)})`;
       case 'starts_with': return `startswith(${property},${literal(version, 'Edm.String', f.value)})`;
+      case 'within_distance': case 'within': case 'intersects': case 'in_bbox': return spatialTerm(version, property, f);
       default: return `${property} ${OPS[f.op]} ${literal(version, type, f.value)}`;
     }
   });
   return terms.join(' and ');
+}
+
+/**
+ * OData 4's geo functions (D310): geo.distance in metres and geo.intersects, on geography literals
+ * in WGS84; in a box is intersecting it. OData has no "within", and 2.0 no geo functions: those
+ * are computed in Silo and never declared native.
+ */
+function spatialTerm(version: OdataVersion, property: string, f: { op: string; value?: unknown }): string {
+  const operand = spatialOperand(f.op as SpatialOp, f.value);
+  if (typeof operand === 'string') throw new AppError('validation', operand, { code: 'step.filter_value' });
+  if (version === '2.0' || operand.op === 'within') {
+    throw new AppError('validation', 'this OData service has no function for this spatial filter: it is computed in Silo', { code: 'connect.spatial_not_native' });
+  }
+  if (operand.op === 'within_distance') return `geo.distance(${property},geography'SRID=4326;POINT(${operand.point[0]} ${operand.point[1]})') le ${operand.metres}`;
+  const shape = operand.op === 'in_bbox' ? boxPolygon(operand.box) : orientRings(operand.geometry);
+  return `geo.intersects(${property},geography'SRID=4326;${toWkt(shape).replaceAll("'", "''")}')`;
 }
 
 /** The key predicate addressing one entity: (value) for a single key, (a=x,b=y) for a composite one. */

@@ -418,3 +418,40 @@ export function inBBox(g: Geometry, box: BBox): boolean {
   const [w, s, e, n] = box;
   return intersects(g, { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] });
 }
+
+const finite = (v: unknown): number | undefined => (typeof v === 'bigint' ? Number(v) : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+/**
+ * A geometry from whatever holds one: GeoJSON (an object or its text), WKT or WKB (text or bytes),
+ * an object with lat and lon (or latitude and longitude, or lng), or a [lon, lat] pair. Anything
+ * else is a GeometryError: never a guess at where something is.
+ */
+export function toGeometry(value: unknown): Geometry {
+  const v = value instanceof Map ? Object.fromEntries(value) : value;
+  if (Array.isArray(v) && v.length === 2 && finite(v[0]) !== undefined && finite(v[1]) !== undefined) return lonLat(finite(v[0])!, finite(v[1])!);
+  if (v !== null && typeof v === 'object' && !(v instanceof Uint8Array)) {
+    const o = v as Record<string, unknown>;
+    const lat = finite(o['lat'] ?? o['latitude']);
+    const lon = finite(o['lon'] ?? o['lng'] ?? o['longitude']);
+    if (lat !== undefined && lon !== undefined && o['type'] === undefined) return lonLat(lon, lat);
+    return fromGeoJson(JSON.parse(JSON.stringify(o, (_k, x) => (typeof x === 'bigint' ? Number(x) : x instanceof Map ? Object.fromEntries(x) : x))));
+  }
+  return readGeometry(v);
+}
+
+function lonLat(lon: number, lat: number): Geometry {
+  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) throw new GeometryError('out_of_range', 'a point outside longitude -180 to 180 and latitude -90 to 90');
+  return { type: 'Point', coordinates: [lon, lat] };
+}
+
+/** Each polygon ring turned so the outer one runs anticlockwise and holes clockwise (RFC 7946; geography types read rings by it). */
+export function orientRings(g: Geometry): Geometry {
+  const area = (ring: Position[]) => ring.reduce((sum, p, i) => { const q = ring[(i + 1) % ring.length]!; return sum + (p[0] * q[1] - q[0] * p[1]); }, 0) / 2;
+  const turn = (rings: Position[][]) => rings.map((ring, i) => ((i === 0) === (area(ring) < 0) ? [...ring].reverse() : ring));
+  switch (g.type) {
+    case 'Polygon': return { type: 'Polygon', coordinates: turn(g.coordinates) };
+    case 'MultiPolygon': return { type: 'MultiPolygon', coordinates: g.coordinates.map(turn) };
+    case 'GeometryCollection': return { type: 'GeometryCollection', geometries: g.geometries.map(orientRings) };
+    default: return g;
+  }
+}

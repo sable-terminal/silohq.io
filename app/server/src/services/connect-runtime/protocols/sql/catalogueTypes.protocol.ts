@@ -4,7 +4,10 @@
 
 import type { Dialect } from '../../../../utils/sqlBuilder.util.ts';
 
-export type CatalogueFieldType = 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'date-time' | 'json';
+export type CatalogueFieldType = 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'date-time' | 'json' | 'geometry';
+
+/** A spatial column in any dialect here (D310): PostGIS geometry and geography, SQL Server's, Oracle's SDO_GEOMETRY, MySQL's, Snowflake's and BigQuery's. */
+const SPATIAL = /^(geometry|geography|sdo_geometry|mdsys\.sdo_geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection|geomcollection)\b/;
 
 /**
  * The dialect's own reading of a catalogue type, or undefined to read it by name: Oracle's
@@ -13,6 +16,7 @@ export type CatalogueFieldType = 'string' | 'integer' | 'number' | 'boolean' | '
  */
 export function dialectFieldType(sourceType: string, dialect: Dialect): CatalogueFieldType | undefined {
   const t = sourceType.toLowerCase();
+  if (SPATIAL.test(t) && dialect !== 'databricks') return 'geometry';
   switch (dialect) {
     case 'oracle':
       if (/^number\(\d+(,0)?\)$/.test(t)) return 'integer';

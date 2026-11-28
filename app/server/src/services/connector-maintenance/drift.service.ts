@@ -60,6 +60,8 @@ export function fit(type: FieldType, seen: ObservedField): 'ok' | 'widen' | 'inc
   const strings = k.string;
   switch (type) {
     case 'json':
+    // A spatial column (D310) is read as GeoJSON or WKT in its dialect: text or an object.
+    case 'geometry':
       return 'ok';
     case 'string':
       return k.object + k.array === 0 ? 'ok' : 'incompatible';

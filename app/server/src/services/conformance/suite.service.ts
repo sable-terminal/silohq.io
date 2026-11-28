@@ -20,6 +20,8 @@ import type { FilterOp, Manifest, ManifestObject } from '../../contracts/connect
 import type { PlanStep, StepFilter } from '../../contracts/connect/step.contract.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { aggregateRows, applyResidual, sortRows, type ReadStats, type Row } from '../connect-runtime/engine.service.ts';
+import { bboxOf, positionsOf, toGeometry } from '../../utils/geometry.util.ts';
+import { boxPolygon, isSpatialOp } from '../../utils/spatialFilter.util.ts';
 
 export interface SuiteRead { rows: Row[]; stats: ReadStats }
 export type Reader = (step: PlanStep, options?: { invalidCredentials?: true }) => Promise<SuiteRead>;
@@ -63,6 +65,20 @@ const scalar = (v: unknown): v is string | number | boolean =>
 function probeValue(op: FilterOp, rows: readonly Row[], field: string): StepFilter['value'] | null | undefined {
   if (op === 'is_null' || op === 'is_not_null') return null;
   const v = rows.map((r) => r[field]).find((x) => x !== null && x !== undefined);
+  // D310: around the first place the read holds, so the source and Silo must agree on at least that one.
+  if (isSpatialOp(op)) {
+    let g;
+    try { g = toGeometry(v); } catch { return undefined; }
+    const [w, s, e, n] = bboxOf(g);
+    const pad = 0.001;
+    const box = [Math.max(-180, w - pad), Math.max(-90, s - pad), Math.min(180, e + pad), Math.min(90, n + pad)] as [number, number, number, number];
+    switch (op) {
+      case 'within_distance': { const [lon, lat] = positionsOf(g)[0]!; return [lon, lat, 1]; }
+      case 'in_bbox': return box;
+      case 'intersects': return JSON.stringify(g);
+      case 'within': return JSON.stringify(boxPolygon(box));
+    }
+  }
   if (!scalar(v)) return undefined;
   if (op === 'in') return [v];
   if (op === 'contains') return typeof v === 'string' && v.length > 0 ? (v.length >= 4 ? v.slice(1, 4) : v) : undefined;

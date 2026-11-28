@@ -12,6 +12,7 @@ import type { z } from 'zod';
 import type { FilterOp } from '../../contracts/connect/manifest.contract.ts';
 import type { DataType, propertyMappingView } from '../../contracts/ontology/manifest.contract.ts';
 import type { FilterValue, Scalar } from '../planner/decompose.service.ts';
+import { spatialMatch, spatialOperand } from '../../utils/spatialFilter.util.ts';
 
 type Mapping = z.infer<typeof propertyMappingView>;
 export type Json = z.core.util.JSONType;
@@ -95,6 +96,10 @@ export function satisfies(value: Json | null, op: FilterOp, operand: FilterValue
     case 'in': return (operand as Scalar[]).some((o) => cmp(o) === 0);
     case 'contains': return typeof value === 'string' && value.includes(String(operand));
     case 'starts_with': return typeof value === 'string' && value.startsWith(String(operand));
+    case 'within_distance': case 'within': case 'intersects': case 'in_bbox': {
+      const checked = spatialOperand(op, operand);
+      return typeof checked !== 'string' && spatialMatch(value, checked);
+    }
   }
 }
 

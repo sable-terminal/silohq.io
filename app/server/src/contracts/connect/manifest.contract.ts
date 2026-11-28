@@ -50,14 +50,17 @@ export const ERROR_MEANINGS = ['auth', 'rate_limit', 'not_found', 'upstream', 'b
 export type ErrorMeaning = (typeof ERROR_MEANINGS)[number];
 
 /** Filter operators a plan step may ask a source to apply (spec 14.5). */
-export const FILTER_OPS = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in', 'contains', 'starts_with', 'is_null', 'is_not_null'] as const;
+export const FILTER_OPS = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in', 'contains', 'starts_with', 'is_null', 'is_not_null',
+  // D310: where things are (utils/spatialFilter.util.ts).
+  'within_distance', 'within', 'intersects', 'in_bbox'] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
 
 export const AGGREGATE_FUNCTIONS = ['count', 'sum', 'min', 'max', 'avg'] as const;
 export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
 
 /** The type lattice fields are inferred on (spec 14.6), plus the detected string formats. */
-export const FIELD_TYPES = ['string', 'integer', 'number', 'boolean', 'date', 'date-time', 'json'] as const;
+/** geometry (D310): a SQL column of a spatial type, read as GeoJSON or WKT in its dialect. */
+export const FIELD_TYPES = ['string', 'integer', 'number', 'boolean', 'date', 'date-time', 'json', 'geometry'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** OData's primitive types an OData object's fields have (spec 14.4): what a filter's literal and a key are written as. */

@@ -62,7 +62,9 @@ export const paramRef = z.strictObject({ param: z.string().regex(/^p[0-9]{1,3}$/
 export type ParamRef = z.infer<typeof paramRef>;
 
 /** The values a plan's placeholders stand for. Record values: never stored with the plan. */
-export const planParameters = z.record(z.string().regex(/^p[0-9]{1,3}$/), z.union([scalar, z.array(scalar).min(1).max(1_000)]));
+export const planParameters = z.record(z.string().regex(/^p[0-9]{1,3}$/), z.union([scalar, z.array(scalar).min(1).max(1_000),
+  /** A spatial filter's shape, as GeoJSON text (D310). */
+  z.string().max(200_000)]));
 export type PlanParameters = z.infer<typeof planParameters>;
 
 export const planFilter = z.strictObject({

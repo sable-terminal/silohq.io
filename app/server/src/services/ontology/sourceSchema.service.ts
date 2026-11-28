@@ -34,6 +34,8 @@ export interface SourceSchema {
 /** The property type a declared source type proposes (spec 21.6). */
 export const PROPOSED_TYPE: Record<FieldType, DataType> = {
   string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean', date: 'date', 'date-time': 'timestamp', json: 'struct',
+  // D310: a spatial column proposes a shape (a person may narrow it to a point).
+  geometry: 'geoshape',
 };
 
 export function createSourceSchemas(db: Queryable) {

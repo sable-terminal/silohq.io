@@ -4,7 +4,7 @@
 // environment, clock or randomness. Additions are Silo releases.
 
 import { createHash, createHmac } from 'node:crypto';
-import { bboxOf, distanceToMetres, inBBox, intersects, positionsOf, readGeometry, within, type Geometry } from '../../utils/geometry.util.ts';
+import { bboxOf, distanceToMetres, inBBox, intersects, positionsOf, toGeometry, within, type Geometry } from '../../utils/geometry.util.ts';
 
 const bytesOf = (value: string | Uint8Array): Buffer => (typeof value === 'string' ? Buffer.from(value, 'utf8') : Buffer.from(value));
 
@@ -81,28 +81,8 @@ export function urlQuery(text: string): Record<string, string> {
 
 const num = (v: unknown): number | undefined => (typeof v === 'bigint' ? Number(v) : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-/**
- * A geometry from what a record or an expression holds: GeoJSON (a map or its text), WKT or WKB
- * text, a map with lat and lon (or latitude and longitude), or a [lon, lat] list. Anything else is
- * an error, so a filter leaves the row out rather than guess where it is.
- */
-export function geoOf(value: unknown): Geometry {
-  const v = value instanceof Map ? Object.fromEntries(value) : value;
-  if (Array.isArray(v) && v.length === 2 && num(v[0]) !== undefined && num(v[1]) !== undefined) return point(num(v[0])!, num(v[1])!);
-  if (v !== null && typeof v === 'object' && !(v instanceof Uint8Array)) {
-    const o = v as Record<string, unknown>;
-    const lat = num(o['lat'] ?? o['latitude']);
-    const lon = num(o['lon'] ?? o['lng'] ?? o['longitude']);
-    if (lat !== undefined && lon !== undefined && o['type'] === undefined) return point(lon, lat);
-    return readGeometry(JSON.parse(JSON.stringify(o, (_k, x) => (typeof x === 'bigint' ? Number(x) : x instanceof Map ? Object.fromEntries(x) : x))));
-  }
-  return readGeometry(v);
-}
-
-function point(lon: number, lat: number): Geometry {
-  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) throw new RangeError('a point outside longitude -180 to 180 and latitude -90 to 90');
-  return { type: 'Point', coordinates: [lon, lat] };
-}
+/** A geometry from what a record or an expression holds (geometry.util toGeometry): never a guess. */
+export const geoOf = (value: unknown): Geometry => toGeometry(value);
 
 /** Metres between two geometries on the WGS84 ellipsoid: 0 where they meet. */
 export function geoDistance(a: unknown, b: unknown): number {

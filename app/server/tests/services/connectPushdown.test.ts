@@ -141,3 +141,70 @@ describe('generated SQL in each dialect', () => {
     assert.equal(s.text, 'select "Region Name" as "region", count(*) as "n", sum("amount") as "total" from "sales"."orders" group by "Region Name" limit $1');
   });
 });
+
+describe('where things are, in each dialect and in Silo (D310)', () => {
+  const geoManifest = (dialect: string): Manifest => manifestSchema.parse({
+    schemaVersion: '1', identity: { name: 'Assets', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: true },
+    protocol: { kind: 'sql', dialect }, auth: { strategy: 'none' },
+    objects: [{
+      name: 'pumps', identifier: ['id'],
+      fields: [{ name: 'id', type: 'integer' }, { name: 'site', type: 'geometry', column: 'geom' }],
+      source: { kind: 'sql', table: 'pumps' },
+      pushdown: { filters: [{ field: 'site', ops: ['within_distance', 'within', 'intersects', 'in_bbox'] }] },
+    }],
+  });
+  const area = JSON.stringify({ type: 'Polygon', coordinates: [[[-0.15, 51.49], [-0.15, 51.51], [-0.11, 51.51], [-0.11, 51.49], [-0.15, 51.49]]] });
+  const sqlOf = (dialect: string, filter: PlanStepInput['filters'][number]) => {
+    const m = geoManifest(dialect);
+    const s = split(m, { object: 'pumps', filters: [filter] });
+    assert.equal(s.native.filters.length, 1, 'declared: native');
+    return selectStatement(dialect as never, objectOf(m, 'pumps'), s.native, objectOf(m, 'pumps').fields, 10);
+  };
+
+  test('each engine\'s own functions on WGS84, every value bound, a geometry column read as GeoJSON or WKT', () => {
+    const near = { field: 'site', op: 'within_distance' as const, value: [-0.1246, 51.5007, 500] };
+    const pg = sqlOf('postgres', near);
+    assert.equal(pg.text, 'select "id" as "id", ST_AsGeoJSON("geom"::geometry) as "site" from "pumps" where ST_DWithin("geom"::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $3) limit $4');
+    assert.deepEqual(pg.values, [-0.1246, 51.5007, 500, 10]);
+    assert.match(sqlOf('sqlserver', near).text, /\[geom\]\.STAsText\(\) as \[site\].* where \[geom\]\.STDistance\(geography::Point\(@p1, @p2, 4326\)\) <= @p3/);
+    assert.deepEqual(sqlOf('sqlserver', near).values.slice(0, 3), [51.5007, -0.1246, 500], 'SQL Server\'s Point takes latitude first');
+    const ora = sqlOf('oracle', near);
+    assert.match(ora.text, /SDO_UTIL\.TO_WKTGEOMETRY\("geom"\) as "site".* where SDO_WITHIN_DISTANCE\("geom", SDO_GEOMETRY\(2001, 4326, SDO_POINT_TYPE\(:1, :2, NULL\), NULL, NULL\), :3\) = 'TRUE'/);
+    assert.equal(ora.values[2], 'distance=500 unit=M');
+    assert.match(sqlOf('mysql', near).text, /ST_AsGeoJSON\(`geom`\) as `site`.* where ST_Distance\(`geom`, ST_GeomFromGeoJSON\(\?\)\) <= \?/);
+    assert.match(sqlOf('snowflake', near).text, /ST_DWITHIN\("geom", ST_MAKEPOINT\(\?, \?\), \?\)|ST_DWITHIN\("geom", ST_MAKEPOINT\(:1, :2\), :3\)/);
+    assert.match(sqlOf('bigquery', near).text, /ST_ASGEOJSON\(`geom`\) as `site`.* where ST_DWITHIN\(`geom`, ST_GEOGPOINT\(@p1, @p2\), @p3\)/);
+    assert.throws(() => sqlOf('databricks', near), { code: 'connect.spatial_not_native' });
+  });
+
+  test('shapes go as GeoJSON, or WKT turned anticlockwise where the engine reads orientation; a box is intersecting it', () => {
+    const inside = { field: 'site', op: 'within' as const, value: area };
+    const pg = sqlOf('postgres', inside);
+    assert.match(pg.text, /ST_Within\("geom"::geometry, ST_SetSRID\(ST_GeomFromGeoJSON\(\$1\), 4326\)\)/);
+    const ss = sqlOf('sqlserver', inside);
+    assert.match(ss.text, /\[geom\]\.STWithin\(geography::STGeomFromText\(@p1, 4326\)\) = 1/);
+    assert.equal(ss.values[0], 'POLYGON ((-0.15 51.49, -0.11 51.49, -0.11 51.51, -0.15 51.51, -0.15 51.49))', 'the clockwise ring given is turned anticlockwise');
+    assert.match(sqlOf('oracle', { field: 'site', op: 'intersects', value: area }).text, /SDO_ANYINTERACT\("geom", SDO_GEOMETRY\(:1, 4326\)\) = 'TRUE'/);
+    const box = sqlOf('postgres', { field: 'site', op: 'in_bbox', value: [-1, 51, 1, 52] });
+    assert.match(box.text, /ST_Intersects\("geom"::geometry, ST_SetSRID\(ST_GeomFromGeoJSON\(\$1\), 4326\)\)/);
+    assert.deepEqual(JSON.parse(String(box.values[0])), { type: 'Polygon', coordinates: [[[-1, 51], [1, 51], [1, 52], [-1, 52], [-1, 51]]] });
+  });
+
+  test('computed in Silo with the same meaning where the source does not: points in every form, shapes, nothing that is not a place', () => {
+    const m = geoManifest('postgres');
+    const rows = [
+      { id: 1, site: '{"type":"Point","coordinates":[-0.1195,51.5033]}' }, { id: 2, site: 'POINT (-0.12 51.6)' }, { id: 3, site: { lat: 51.5007, lon: -0.1246 } },
+      { id: 4, site: null }, { id: 5, site: 'somewhere' },
+    ];
+    const residual = (filter: PlanStepInput['filters'][number]) => {
+      const step = planStep.parse({ object: 'pumps', filters: [filter] });
+      void m;
+      return applyResidual(rows as never, { filters: step.filters, aggregate: null, sort: [], limit: null }).map((r) => r['id']);
+    };
+    assert.deepEqual(residual({ field: 'site', op: 'within_distance', value: [-0.1246, 51.5007, 500] }), [1, 3]);
+    assert.deepEqual(residual({ field: 'site', op: 'within', value: area }), [1, 3]);
+    assert.deepEqual(residual({ field: 'site', op: 'in_bbox', value: [-0.2, 51.55, 0, 51.7] }), [2]);
+    assert.throws(() => planStep.parse({ object: 'pumps', filters: [{ field: 'site', op: 'within_distance', value: [0, 0] }] }), /longitude, latitude, metres/);
+    assert.throws(() => planStep.parse({ object: 'pumps', filters: [{ field: 'site', op: 'within', value: '{"type":"Point","coordinates":[0,0]}' }] }), /polygon/);
+  });
+});

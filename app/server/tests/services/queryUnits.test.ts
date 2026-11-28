@@ -108,6 +108,10 @@ describe('exact local filters (spec 27.3)', () => {
     assert.equal(exactLocally('contains', 'string'), false);
     assert.equal(exactLocally('eq', 'struct'), false);
     assert.equal(exactLocally('is_null', 'geopoint'), true);
+    // D310: where things are, computed in Silo as the sources do.
+    assert.equal(exactLocally('within_distance', 'geopoint'), true);
+    assert.equal(exactLocally('intersects', 'geoshape'), true);
+    assert.equal(exactLocally('within', 'string'), false);
   });
 
   test('comparisons are typed: instants by time, not by text', () => {

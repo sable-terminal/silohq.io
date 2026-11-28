@@ -13,6 +13,7 @@ import { compileExpression } from '../expression-evaluator/evaluator.service.ts'
 import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
 import type { AgentChannel } from './agent.service.ts';
 import type { SiloStoreChannel } from './siloStore.service.ts';
+import { spatialMatch, spatialOperand } from '../../utils/spatialFilter.util.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -285,6 +286,11 @@ function matches(row: Row, filter: StepFilter): boolean {
     case 'in': return v !== null && v !== undefined && (filter.value as unknown[]).some((item) => compare(v, item) === 0);
     case 'contains': return typeof v === 'string' && v.includes(String(filter.value));
     case 'starts_with': return typeof v === 'string' && v.startsWith(String(filter.value));
+    // D310: where things are, with the same meaning a source computes it with.
+    case 'within_distance': case 'within': case 'intersects': case 'in_bbox': {
+      const operand = spatialOperand(filter.op, filter.value);
+      return typeof operand !== 'string' && spatialMatch(v, operand);
+    }
   }
 }
 
