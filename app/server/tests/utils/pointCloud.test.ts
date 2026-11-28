@@ -139,7 +139,7 @@ describe('E57', () => {
 
   test('a page that fails its checksum is refused', async () => {
     const bad = Buffer.from(fixture('plane.e57'));
-    bad[100] ^= 0xff;
+    bad[100] = bad[100]! ^ 0xff;
     await assert.rejects(readPointCloud(bad, 'bad.e57'), refused('corrupt'));
   });
 });
