@@ -74,6 +74,8 @@ export interface FilesCell {
   apiDown: { value: boolean };
   /** With `watch`: the scheduler's watch, refreshed by the test. */
   watcher: Watcher_ | undefined;
+  /** With `siloes`: the Import Siloes' object store (in memory), to read what was written. */
+  siloesStore: ReturnType<typeof createMemoryStore>;
   close(): Promise<void>;
 }
 
@@ -141,8 +143,9 @@ export async function createFilesCell(extra: { files?: Record<string, string>; w
   });
   // Import Siloes, where a pipeline writes (D235) and a media set keeps its items (D237): in memory,
   // before files and workspace, which call them.
+  const siloesStore = createMemoryStore();
   if (extra.siloes) {
-    await cell.start(createSiloesImportService({ store: createMemoryStore(), schedule: false }), 'siloes-import', 'test_app', {
+    await cell.start(createSiloesImportService({ store: siloesStore, schedule: false }), 'siloes-import', 'test_app', {
       OBJECT_STORE: 's3', OBJECT_BUCKET_SILOES: 'silo-test-siloes', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true',
       SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02', HTTP_PORT: String(await freePort()),
     });
@@ -231,6 +234,7 @@ export async function createFilesCell(extra: { files?: Record<string, string>; w
   const prop = (apiName: string) => invoice.properties.find((p) => p.apiName === apiName)!.identityId;
 
   return {
+    siloesStore,
     cell, gateway, root, member, outsider, crm, memberGrantId: grant.id, manifest, bucket, s3, keyed, prop, apiDown, watcher,
     async view(who, body, name) {
       const plan: QueryPlanInput = { schemaVersion: '1', ontologyVersionId: manifest.version.id, ...body };

@@ -18,6 +18,8 @@ export * from './askWebPolicy.repo.ts';
 export * from './dashboardTile.repo.ts';
 export * from './favourite.repo.ts';
 export * from './follow.repo.ts';
+export * from './measurementPlan.repo.ts';
+export * from './measurementRun.repo.ts';
 export * from './mlModel.repo.ts';
 export * from './mlModelVersion.repo.ts';
 export * from './notebook.repo.ts';

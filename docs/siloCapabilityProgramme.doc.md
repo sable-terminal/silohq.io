@@ -178,7 +178,14 @@ After the data items (D310 to D318):
     one clause). A clause library per document kind; a contract split into
     clauses, each aligned to its standard clause and compared word by word; missing, changed and
     added clauses raised as findings and shown to an approver beside the change.
-13. **D315 Point clouds and metrology.** PLY, XYZ/PTS, LAS, LAZ and E57 scans read into a media
+13. **D315 Point clouds and metrology** (done: the five formats read, PLY, LAS, LAZ and E57 kept in media
+    sets; a scan aligned by its part's datums or a best fit; planes, holes, cylinders and spheres
+    fitted and checked for true position, size, form and orientation; mating parts' gaps and shims at
+    each fastener; results written as rows to an Import Silo the customer maps to objects linked to the
+    part; the scan drawn coloured by deviation. Not yet: full ASME Y14.5 feature control frames
+    (material condition, datum shift, surface profile), comparison against a CAD surface, scans over
+    25 MB or past 2,000,000 points a run without thinning; text clouds (XYZ/PTS) are read but not kept
+    in media sets). PLY, XYZ/PTS, LAS, LAZ and E57 scans read into a media
     set; a scan aligned to its part's datums; features fitted (planes, holes, cylinders) and
     compared with their nominal positions and tolerances; mating parts compared feature by feature
     to give the gap at each fastener and the shim each needs before the parts meet. Results are

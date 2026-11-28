@@ -18,6 +18,8 @@ export const WORKSPACE_EVENTS = [
   'process_analysis_exported',
   // Data pipelines (D235, beyond the spec)
   'pipeline_created', 'pipeline_saved', 'pipeline_archived', 'pipeline_run_started', 'pipeline_run_completed', 'pipeline_run_failed',
+  // Measurement plans and runs (D315; counts only, never a measured figure)
+  'measurement_plan_created', 'measurement_plan_saved', 'measurement_plan_archived', 'measurement_run_started', 'measurement_run_completed', 'measurement_run_failed',
   // Pipeline schedules (D241)
   'pipeline_schedule_set', 'pipeline_schedule_removed', 'pipeline_schedule_paused', 'pipeline_schedule_resumed', 'pipeline_run_skipped',
   // AI agents (D236, beyond the spec)

@@ -74,6 +74,7 @@ export const ROUTES = {
   archiveAskThread: { method: 'POST', path: '/api/v1/ask/threads/:threadId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveCanvasView: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveClauseLibrary: { method: 'POST', path: '/api/v1/recognition/clause-libraries/:libraryId/archive', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
+  archiveMeasurementPlan: { method: 'POST', path: '/api/v1/measurement-plans/:planId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveMediaSet: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -159,6 +160,7 @@ export const ROUTES = {
   createInvitation: { method: 'POST', path: '/api/v1/invitations', keyed: true, session: 'complete', access: { permission: 'member.invite' }, writes: true },
   createManifestVersion: { method: 'POST', path: '/api/v1/connect/connectors/:connectorId/versions', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   createMarking: { method: 'POST', path: '/api/v1/governance/markings', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
+  createMeasurementPlan: { method: 'POST', path: '/api/v1/measurement-plans', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   createMediaSet: { method: 'POST', path: '/api/v1/media-sets', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   createMlModel: { method: 'POST', path: '/api/v1/ml-models', keyed: true, session: 'complete', access: { permission: 'model.save' }, writes: true },
   createNotebook: { method: 'POST', path: '/api/v1/notebooks', keyed: true, session: 'complete', access: { permission: 'notebook.save' }, writes: true },
@@ -255,6 +257,7 @@ export const ROUTES = {
   getHandover: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId/handover', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getHealProposal: { method: 'GET', path: '/api/v1/connect/heal-proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: false },
   getInferenceSettings: { method: 'GET', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  getMeasurementPlan: { method: 'GET', path: '/api/v1/measurement-plans/:planId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaItemText: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/text', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaSet: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMlModel: { method: 'GET', path: '/api/v1/ml-models/:mlModelId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -363,6 +366,8 @@ export const ROUTES = {
   listInheritedApps: { method: 'GET', path: '/api/v1/studio/inherited-apps', keyed: false, session: 'complete', access: 'own', writes: false },
   listInheritedViews: { method: 'GET', path: '/api/v1/workspace/inherited-views', keyed: false, session: 'complete', access: 'own', writes: false },
   listMarkings: { method: 'GET', path: '/api/v1/governance/markings', keyed: false, session: 'complete', access: 'service', writes: false },
+  listMeasurementPlans: { method: 'GET', path: '/api/v1/measurement-plans', keyed: false, session: 'complete', access: 'own', writes: false },
+  listMeasurementRuns: { method: 'GET', path: '/api/v1/measurement-plans/:planId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   listMediaItems: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items', keyed: false, session: 'complete', access: 'own', writes: false },
   listMediaSets: { method: 'GET', path: '/api/v1/media-sets', keyed: false, session: 'complete', access: 'own', writes: false },
   listMediaSetShares: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -536,6 +541,7 @@ export const ROUTES = {
   readLatestSimulationRun: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/runs/latest', keyed: false, session: 'complete', access: 'own', writes: false },
   readLineage: { method: 'GET', path: '/api/v1/lineage/upstream', keyed: false, session: 'complete', access: { permission: 'lineage.view' }, writes: false },
   readMapTile: { method: 'GET', path: '/api/v1/map-tiles/:z/:x/:y', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
+  readMeasurementView: { method: 'POST', path: '/api/v1/measurement-plans/:planId/views', keyed: false, session: 'complete', access: 'own', writes: false },
   readMemberAllowance: { method: 'GET', path: '/api/v1/members/:membershipId/allowance', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readMyPermissions: { method: 'GET', path: '/api/v1/session/permissions', keyed: false, session: 'complete', access: 'own', writes: false },
   readNotification: { method: 'GET', path: '/api/v1/notifications/:notificationId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -686,6 +692,7 @@ export const ROUTES = {
   rotateWebhookSecret: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/secret-rotations', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   runAppVariable: { method: 'POST', path: '/api/v1/studio/apps/:appId/variables/:variable/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   runCronNow: { method: 'POST', path: '/api/v1/crons/:cronId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
+  runMeasurement: { method: 'POST', path: '/api/v1/measurement-plans/:planId/runs', keyed: true, session: 'complete', access: 'own', writes: true },
   runMediaSyncNow: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   runNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   runOntologyObjectSet: { method: 'POST', path: '/api/v1/ontology/object-sets/:objectSetId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -701,6 +708,7 @@ export const ROUTES = {
   saveAppDraft: { method: 'PUT', path: '/api/v1/studio/apps/:appId/draft', keyed: false, session: 'complete', access: 'own', writes: true },
   saveCanvasView: { method: 'POST', path: '/api/v1/canvas/views', keyed: true, session: 'complete', access: { permission: 'canvas.save' }, writes: true },
   saveClauseLibrary: { method: 'PUT', path: '/api/v1/recognition/clause-libraries/:libraryId', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
+  saveMeasurementPlan: { method: 'PUT', path: '/api/v1/measurement-plans/:planId', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   saveMediaSet: { method: 'PUT', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: true },
   saveMlModel: { method: 'PUT', path: '/api/v1/ml-models/:mlModelId', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
   saveNotebook: { method: 'PUT', path: '/api/v1/notebooks/:notebookId', keyed: false, session: 'complete', access: { permission: 'notebook.save' }, writes: true },
@@ -863,6 +871,7 @@ export interface Routes {
   archiveAskThread: typeof m4.archiveAskThread;
   archiveCanvasView: typeof m8.archiveCanvasView;
   archiveClauseLibrary: typeof m22.archiveClauseLibrary;
+  archiveMeasurementPlan: typeof m37.archiveMeasurementPlan;
   archiveMediaSet: typeof m13.archiveMediaSet;
   archiveMlModel: typeof m37.archiveMlModel;
   archiveNotebook: typeof m37.archiveNotebook;
@@ -948,6 +957,7 @@ export interface Routes {
   createInvitation: typeof m1.createInvitation;
   createManifestVersion: typeof m9.createManifestVersion;
   createMarking: typeof m3.createMarking;
+  createMeasurementPlan: typeof m37.createMeasurementPlan;
   createMediaSet: typeof m13.createMediaSet;
   createMlModel: typeof m37.createMlModel;
   createNotebook: typeof m37.createNotebook;
@@ -1044,6 +1054,7 @@ export interface Routes {
   getHandover: typeof m12.getHandover;
   getHealProposal: typeof m16.getHealProposal;
   getInferenceSettings: typeof m3.getInferenceSettings;
+  getMeasurementPlan: typeof m37.getMeasurementPlan;
   getMediaItemText: typeof m13.getMediaItemText;
   getMediaSet: typeof m13.getMediaSet;
   getMlModel: typeof m37.getMlModel;
@@ -1152,6 +1163,8 @@ export interface Routes {
   listInheritedApps: typeof m33.listInheritedApps;
   listInheritedViews: typeof m37.listInheritedViews;
   listMarkings: typeof m14.listMarkings;
+  listMeasurementPlans: typeof m37.listMeasurementPlans;
+  listMeasurementRuns: typeof m37.listMeasurementRuns;
   listMediaItems: typeof m13.listMediaItems;
   listMediaSets: typeof m13.listMediaSets;
   listMediaSetShares: typeof m13.listMediaSetShares;
@@ -1325,6 +1338,7 @@ export interface Routes {
   readLatestSimulationRun: typeof m30.readLatestSimulationRun;
   readLineage: typeof m15.readLineage;
   readMapTile: typeof m13.readMapTile;
+  readMeasurementView: typeof m37.readMeasurementView;
   readMemberAllowance: typeof m6.readMemberAllowance;
   readMyPermissions: typeof m0.readMyPermissions;
   readNotification: typeof m17.readNotification;
@@ -1475,6 +1489,7 @@ export interface Routes {
   rotateWebhookSecret: typeof m32.rotateWebhookSecret;
   runAppVariable: typeof m33.runAppVariable;
   runCronNow: typeof m24.runCronNow;
+  runMeasurement: typeof m37.runMeasurement;
   runMediaSyncNow: typeof m13.runMediaSyncNow;
   runNotebook: typeof m37.runNotebook;
   runOntologyObjectSet: typeof m19.runOntologyObjectSet;
@@ -1490,6 +1505,7 @@ export interface Routes {
   saveAppDraft: typeof m33.saveAppDraft;
   saveCanvasView: typeof m8.saveCanvasView;
   saveClauseLibrary: typeof m22.saveClauseLibrary;
+  saveMeasurementPlan: typeof m37.saveMeasurementPlan;
   saveMediaSet: typeof m13.saveMediaSet;
   saveMlModel: typeof m37.saveMlModel;
   saveNotebook: typeof m37.saveNotebook;

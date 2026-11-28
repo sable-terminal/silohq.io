@@ -421,3 +421,11 @@
   padding-top: 18px;
   color: var(--text-muted);
 }
+
+/* D315: a scan coloured by its deviation from nominal. */
+.deviationCanvas { width: 100%; height: 420px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); overflow: hidden; }
+.deviationCanvas canvas { display: block; width: 100%; height: 100%; }
+.deviationLegend { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
+.deviationScale { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(to right, rgb(31, 97, 219), rgb(158, 163, 173), rgb(219, 51, 41)); }
+.ok { color: var(--ok); }
+.bad { color: var(--danger); }

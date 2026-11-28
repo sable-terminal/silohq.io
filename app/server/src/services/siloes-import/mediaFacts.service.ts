@@ -6,7 +6,7 @@
 // page), so a large file is never read whole. A fact that cannot be read is left out, never
 // guessed: the file is still media.
 
-export type MediaKind = 'image' | 'video' | 'audio' | 'document';
+export type MediaKind = 'image' | 'video' | 'audio' | 'document' | 'point_cloud';
 
 export interface MediaFacts {
   kind: MediaKind;
@@ -15,6 +15,8 @@ export interface MediaFacts {
   height?: number;
   durationMs?: number;
   pages?: number;
+  /** D315: a point cloud's points, as its header gives them. */
+  points?: number;
   /** When a photo was taken, as its camera wrote it (EXIF DateTimeOriginal), with no zone: local time. */
   capturedAt?: string;
 }
@@ -46,6 +48,9 @@ export function mediaFacts(head: Buffer, tail: Buffer = Buffer.alloc(0), size = 
       return { kind: 'audio', contentType: 'audio/mpeg', ...mp3(head, size) };
     }
     if (ascii(head, 0, 5) === '%PDF-') return { kind: 'document', contentType: 'application/pdf', ...pdf(head, tail) };
+    // D315: scans, by their bytes (text clouds, XYZ and PTS, have none to tell them by).
+    const cloud = pointCloudFacts(head);
+    if (cloud !== undefined) return cloud;
   } catch {
     // Bytes that end early or lie about their lengths: what the kind is stays known only if checked above.
   }
@@ -341,4 +346,22 @@ function pdf(head: Buffer, tail: Buffer): Partial<MediaFacts> {
     }
   }
   return best > 0 && best < 1_000_000 ? { pages: best } : {};
+}
+
+/** A point cloud's kind, type and points, from its header: PLY's vertex count, LAS and LAZ's point count; E57 keeps its count at the end. */
+function pointCloudFacts(head: Buffer): MediaFacts | undefined {
+  const points = (n: number) => (Number.isSafeInteger(n) && n > 0 ? { points: n } : {});
+  if (ascii(head, 0, 4) === 'ply\n' || ascii(head, 0, 5) === 'ply\r\n') {
+    const header = head.subarray(0, Math.min(head.length, 64 * 1024)).toString('latin1');
+    if (!header.includes('end_header')) return undefined;
+    return { kind: 'point_cloud', contentType: 'application/x-ply', ...points(Number(/^element vertex (\d+)/m.exec(header)?.[1])) };
+  }
+  if (ascii(head, 0, 4) === 'LASF' && head.length >= 227) {
+    const legacy = head.readUInt32LE(107);
+    const wide = head[25]! >= 4 && head.length >= 255 ? Number(head.readBigUInt64LE(247)) : 0;
+    const compressed = (head[104]! & 0x80) !== 0;
+    return { kind: 'point_cloud', contentType: compressed ? 'application/vnd.laszip' : 'application/vnd.las', ...points(wide || legacy) };
+  }
+  if (ascii(head, 0, 8) === 'ASTM-E57') return { kind: 'point_cloud', contentType: 'model/e57' };
+  return undefined;
 }

@@ -17,6 +17,7 @@ import * as wb from '../workspace/workbook.contract.ts';
 import * as rp from '../workspace/report.contract.ts';
 import * as pr from '../workspace/process.contract.ts';
 import * as pl from '../workspace/pipeline.contract.ts';
+import * as mc from '../workspace/metrology.contract.ts';
 import * as ag from '../workspace/aiAgent.contract.ts';
 import * as nbc from '../workspace/notebook.contract.ts';
 import * as mlc from '../workspace/mlModel.contract.ts';
@@ -690,6 +691,48 @@ export const resumePipelineSchedule = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+// D315: measurement plans (written under pipeline.save, read and run by any member) and runs.
+export const createMeasurementPlan = definePublicRoute({
+  name: 'createMeasurementPlan', method: 'POST', path: '/measurement-plans', session: 'complete', permission: { permission: 'pipeline.save' },
+  body: mc.createMeasurementPlan.body, response: mc.createMeasurementPlan.response, status: 201, forwards: mc.createMeasurementPlan,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+export const listMeasurementPlans = definePublicRoute({
+  name: 'listMeasurementPlans', method: 'GET', path: '/measurement-plans', session: 'complete', ownRecords: true,
+  query: mc.listMeasurementPlans.query, response: mc.listMeasurementPlans.response, forwards: mc.listMeasurementPlans,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+export const getMeasurementPlan = definePublicRoute({
+  name: 'getMeasurementPlan', method: 'GET', path: '/measurement-plans/:planId', session: 'complete', ownRecords: true,
+  params: mc.getMeasurementPlan.params, response: mc.getMeasurementPlan.response, forwards: mc.getMeasurementPlan,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const saveMeasurementPlan = definePublicRoute({
+  name: 'saveMeasurementPlan', method: 'PUT', path: '/measurement-plans/:planId', session: 'complete', permission: { permission: 'pipeline.save' },
+  params: mc.saveMeasurementPlan.params, body: mc.saveMeasurementPlan.body, response: mc.saveMeasurementPlan.response, forwards: mc.saveMeasurementPlan,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const archiveMeasurementPlan = definePublicRoute({
+  name: 'archiveMeasurementPlan', method: 'POST', path: '/measurement-plans/:planId/archive', session: 'complete', ownRecords: true,
+  params: mc.archiveMeasurementPlan.params, response: mc.archiveMeasurementPlan.response, forwards: mc.archiveMeasurementPlan,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const runMeasurement = definePublicRoute({
+  name: 'runMeasurement', method: 'POST', path: '/measurement-plans/:planId/runs', session: 'complete', ownRecords: true,
+  params: mc.runMeasurement.params, body: mc.runMeasurement.body, response: mc.runMeasurement.response, status: 201, forwards: mc.runMeasurement,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const listMeasurementRuns = definePublicRoute({
+  name: 'listMeasurementRuns', method: 'GET', path: '/measurement-plans/:planId/runs', session: 'complete', ownRecords: true,
+  params: mc.listMeasurementRuns.params, response: mc.listMeasurementRuns.response, forwards: mc.listMeasurementRuns,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const readMeasurementView = definePublicRoute({
+  name: 'readMeasurementView', reads: true, method: 'POST', path: '/measurement-plans/:planId/views', session: 'complete', ownRecords: true,
+  params: mc.readMeasurementView.params, body: mc.readMeasurementView.body, response: mc.readMeasurementView.response, status: 201, forwards: mc.readMeasurementView,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const WORKSPACE_ROUTES = [
   recordWorkspaceInteraction,
   createWorkspaceAnalysis, createWorkspaceAnalysisFromTurn, createWorkspaceAnalysisFromAppChart, readWorkspaceAnalysis, runWorkspaceAnalysis,
@@ -700,6 +743,7 @@ export const WORKSPACE_ROUTES = [
   exportProcess,
   createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
+  createMeasurementPlan, listMeasurementPlans, getMeasurementPlan, saveMeasurementPlan, archiveMeasurementPlan, runMeasurement, listMeasurementRuns, readMeasurementView,
   createAiAgent, listAiAgents, getAiAgent, saveAiAgent, copyAiAgent, archiveAiAgent, shareAiAgent, revokeAiAgentShare, listAiAgentShares,
   createNotebook, listNotebooks, getNotebook, saveNotebook, askNotebookQuestion, runNotebook, copyNotebook, archiveNotebook, shareNotebook,
   revokeNotebookShare, listNotebookShares, exportNotebook,

@@ -19,6 +19,8 @@ import * as wb from '../../contracts/workspace/workbook.contract.ts';
 import * as rp from '../../contracts/workspace/report.contract.ts';
 import * as pr from '../../contracts/workspace/process.contract.ts';
 import * as pl from '../../contracts/workspace/pipeline.contract.ts';
+import * as mc from '../../contracts/workspace/metrology.contract.ts';
+import { metrologyController } from '../../controllers/workspace/metrology.controller.ts';
 import * as ag from '../../contracts/workspace/aiAgent.contract.ts';
 import * as nbc from '../../contracts/workspace/notebook.contract.ts';
 import * as anc from '../../contracts/workspace/analysis.contract.ts';
@@ -50,6 +52,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
         engine: options.engine ?? createContractEngine(deps.services),
       };
       const c = workspaceController(workspace);
+      const metrology = metrologyController(workspace);
       const workers = options.sweep === false ? []
         : [pipelineDueWorker(workspace, { tickMs: options.sweepTickMs ?? 15_000, batch: 20, concurrency: 2, now: options.now ?? Date.now })];
       return {
@@ -67,6 +70,11 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(pr.readProcessAnalysis, c.readProcessAnalysis), route(pr.copyProcess, c.copyProcess), route(pr.archiveProcess, c.archiveProcess),
           route(pr.shareProcess, c.shareProcess), route(pr.revokeProcessShare, c.revokeProcessShare), route(pr.listProcessShares, c.listProcessShares),
           route(pr.exportProcess, c.exportProcess),
+          // D315: measurement plans and runs.
+          route(mc.createMeasurementPlan, metrology.createMeasurementPlan), route(mc.listMeasurementPlans, metrology.listMeasurementPlans),
+          route(mc.getMeasurementPlan, metrology.getMeasurementPlan), route(mc.saveMeasurementPlan, metrology.saveMeasurementPlan),
+          route(mc.archiveMeasurementPlan, metrology.archiveMeasurementPlan), route(mc.runMeasurement, metrology.runMeasurement),
+          route(mc.listMeasurementRuns, metrology.listMeasurementRuns), route(mc.readMeasurementView, metrology.readMeasurementView),
           route(pl.createPipeline, c.createPipeline), route(pl.listPipelines, c.listPipelines), route(pl.getPipeline, c.getPipeline), route(pl.savePipeline, c.savePipeline),
           route(pl.previewPipeline, c.previewPipeline), route(pl.previewPipelineDocument, c.previewPipelineDocument), route(pl.stagePipelinePlan, c.stagePipelinePlan), route(pl.runPipeline, c.runPipeline), route(pl.listPipelineRuns, c.listPipelineRuns), route(pl.getPipelineRun, c.getPipelineRun),
           route(pl.archivePipeline, c.archivePipeline),

@@ -12,13 +12,14 @@ export interface MediaItem {
   organisationId: string;
   mediaSetId: string;
   fileId: string;
-  kind: 'image' | 'video' | 'audio' | 'document';
+  kind: 'image' | 'video' | 'audio' | 'document' | 'point_cloud';
   contentType: string;
   sizeBytes: string;
   width: number | null;
   height: number | null;
   durationMs: string | null;
   pages: number | null;
+  points: string | null;
   /**
    * When a photo was taken, as its camera wrote it (EXIF): local time with no zone, so text
    * (YYYY-MM-DDTHH:MM:SS), never a timestamp: it names no instant.
@@ -36,13 +37,14 @@ export interface NewMediaItem {
   organisationId: string;
   mediaSetId: string;
   fileId: string;
-  kind: 'image' | 'video' | 'audio' | 'document';
+  kind: 'image' | 'video' | 'audio' | 'document' | 'point_cloud';
   contentType: string;
   sizeBytes: string;
   width?: number | null;
   height?: number | null;
   durationMs?: string | null;
   pages?: number | null;
+  points?: string | null;
   capturedAt?: string | null;
   addedBy: string;
   addedAt?: string;
@@ -51,7 +53,7 @@ export interface NewMediaItem {
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type MediaItemChanges = Partial<Pick<MediaItem, 'removedAt' | 'removedBy'>>;
+export type MediaItemChanges = Partial<Pick<MediaItem, 'points' | 'removedAt' | 'removedBy'>>;
 
 export type MediaItemPrimaryKey = Pick<MediaItem, 'id'>;
 
@@ -70,6 +72,7 @@ export const mediaItemTable: TableSpec<MediaItem> = {
     height: '"height"',
     durationMs: '"duration_ms"',
     pages: '"pages"',
+    points: '"points"',
     capturedAt: '"captured_at"',
     addedBy: '"added_by"',
     addedAt: '"added_at"',
@@ -89,6 +92,7 @@ export const mediaItemTable: TableSpec<MediaItem> = {
     '"height"',
     '"duration_ms" as "durationMs"',
     '"pages"',
+    '"points"',
     '"captured_at" as "capturedAt"',
     '"added_by" as "addedBy"',
     '"added_at" as "addedAt"',

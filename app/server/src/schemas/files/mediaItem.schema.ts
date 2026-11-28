@@ -11,13 +11,14 @@ const columns = {
   organisationId: column.uuid(),
   mediaSetId: column.uuid(),
   fileId: column.uuid(),
-  kind: z.enum(['image', 'video', 'audio', 'document']),
+  kind: z.enum(['image', 'video', 'audio', 'document', 'point_cloud']),
   contentType: column.text({ minChars: 1, maxChars: 100 }),
   sizeBytes: column.int8({ gte: 0 }),
   width: column.int4({ gt: 0 }).nullable(),
   height: column.int4({ gt: 0 }).nullable(),
   durationMs: column.int8({ gt: 0 }).nullable(),
   pages: column.int4({ gt: 0 }).nullable(),
+  points: column.int8({ gt: 0 }).nullable(),
   capturedAt: column.text({ pattern: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/su }).nullable(),
   addedBy: column.uuid(),
   addedAt: column.timestamptz(),
@@ -41,6 +42,7 @@ export const newMediaItemSchema = z.strictObject({
   height: columns.height.exactOptional(),
   durationMs: columns.durationMs.exactOptional(),
   pages: columns.pages.exactOptional(),
+  points: columns.points.exactOptional(),
   capturedAt: columns.capturedAt.exactOptional(),
   addedBy: columns.addedBy,
   addedAt: columns.addedAt.exactOptional(),
@@ -50,6 +52,7 @@ export const newMediaItemSchema = z.strictObject({
 
 /** What a service may change. Unknown properties are refused. */
 export const mediaItemChangesSchema = z.strictObject({
+  points: columns.points.exactOptional(),
   removedAt: columns.removedAt.exactOptional(),
   removedBy: columns.removedBy.exactOptional(),
 }) satisfies z.ZodType<MediaItemChanges>;

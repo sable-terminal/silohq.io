@@ -156,6 +156,7 @@ export function itemViewOf(item: MediaItem, name: string, markings: { id: string
   return {
     id: item.id, mediaSetId: item.mediaSetId, fileId: item.fileId, name, kind: item.kind, contentType: item.contentType, sizeBytes: Number(item.sizeBytes),
     width: item.width, height: item.height, durationMs: item.durationMs === null ? null : Number(item.durationMs), pages: item.pages, capturedAt: item.capturedAt,
+    points: item.points === null ? null : Number(item.points),
     addedBy: item.addedBy, addedAt: item.addedAt, markings, canOpen, links: links.filter((l) => l.mediaItemId === item.id).map(linkViewOf),
   };
 }
@@ -204,6 +205,7 @@ export async function addStored(deps: FilesDeps, ctx: Context, actor: Actor, set
       item = await mediaItemRepo.insert(db, {
         id: uuidv7(), organisationId: actor.organisationId, mediaSetId: set.id, fileId, kind: m.kind, contentType: m.contentType, sizeBytes: String(stored.sizeBytes),
         width: m.width ?? null, height: m.height ?? null, durationMs: m.durationMs === undefined ? null : String(m.durationMs), pages: m.pages ?? null,
+        points: m.points === undefined ? null : String(m.points),
         capturedAt: m.capturedAt ?? null, addedBy: actor.membershipId,
       });
     } catch (error) {

@@ -18,6 +18,8 @@ export * from './askWebPolicy.schema.ts';
 export * from './dashboardTile.schema.ts';
 export * from './favourite.schema.ts';
 export * from './follow.schema.ts';
+export * from './measurementPlan.schema.ts';
+export * from './measurementRun.schema.ts';
 export * from './mlModel.schema.ts';
 export * from './mlModelVersion.schema.ts';
 export * from './notebook.schema.ts';

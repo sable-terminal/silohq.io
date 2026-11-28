@@ -162,6 +162,13 @@ export const AREAS: readonly Area[] = [
           'setPipelineSchedule', 'removePipelineSchedule', 'resumePipelineSchedule'],
       },
       {
+        id: 'measurements', label: 'Measurements', href: '/studio/measurements/', icon: 'cube',
+        purpose: 'Scans of parts measured against their design.',
+        does: ['Describe a part\'s features, datums and tolerances', 'Measure a scan, see its deviations', 'Mating parts\' gaps and shims'],
+        keywords: ['metrology', 'point cloud', 'scan', 'gd&t', 'tolerance', 'cmm', 'inspection', 'shim', 'lidar', 'las', 'e57'],
+        routes: ['listMeasurementPlans', 'getMeasurementPlan', 'createMeasurementPlan', 'saveMeasurementPlan', 'archiveMeasurementPlan', 'runMeasurement', 'listMeasurementRuns', 'readMeasurementView'],
+      },
+      {
         id: 'agents', label: 'AI agents', href: '/studio/agents/', icon: 'agent',
         purpose: 'Assistants with tools you choose.',
         does: ['Define an agent and its tools', 'Talk to it from Ask', 'Share and copy'],

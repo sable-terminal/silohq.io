@@ -26,7 +26,8 @@ import { defineContract } from '../endpoint.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 const MAX_BASE64 = Math.ceil(MAX_EXPORT_BYTES / 3) * 4;
-export const MEDIA_KINDS = ['image', 'video', 'audio', 'document'] as const;
+/** D315: point_cloud, a scan (PLY, LAS, LAZ, E57) read by its bytes. */
+export const MEDIA_KINDS = ['image', 'video', 'audio', 'document', 'point_cloud'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 const name = z.string().trim().min(1).max(200).refine((n) => !/[\u0000-\u001f/\\]/.test(n), 'a name has no control characters or slashes');
@@ -59,6 +60,8 @@ export const mediaItemView = z.object({
   name: z.string(),
   kind: z.enum(MEDIA_KINDS), contentType: z.string(), sizeBytes: z.int(),
   width: z.int().nullable(), height: z.int().nullable(), durationMs: z.int().nullable(), pages: z.int().nullable(),
+  /** D315: a point cloud's points, where its header gives them. */
+  points: z.int().nullable(),
   /** When a photo was taken, as its camera wrote it: local time, no zone. */
   capturedAt: z.string().nullable(),
   addedBy: z.uuid(), addedAt: z.string(),
@@ -155,7 +158,8 @@ export const completeMediaUpload = defineContract({
 
 /** An item's bytes for the person opening it: in the reply up to the reply bound, else a signed, short-lived link. Recorded as opened. */
 export const openMediaItem = defineContract({
-  service: 'files', name: 'openMediaItem', method: 'POST', path: '/v1/media-sets/:mediaSetId/items/:itemId/opens', callers: CALLERS,
+  // workspace: a measurement run reads a part's scan as the person running it (D315).
+  service: 'files', name: 'openMediaItem', method: 'POST', path: '/v1/media-sets/:mediaSetId/items/:itemId/opens', callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none', params: itemParams,
   body: z.strictObject({ link: z.boolean().default(false) }),
   response: z.union([
@@ -224,8 +228,8 @@ export const unlinkMediaItem = defineContract({
 
 /** The items linked to an object that the caller may see through their sets, newest link first. */
 export const listObjectMedia = defineContract({
-  // recognition: clause comparison's documents (D314), as the runner sees them.
-  service: 'files', name: 'listObjectMedia', method: 'GET', path: '/v1/object-media', callers: ['gateway', 'recognition'],
+  // recognition: clause comparison's documents (D314); workspace: a measurement run's scan (D315); as the caller sees them.
+  service: 'files', name: 'listObjectMedia', method: 'GET', path: '/v1/object-media', callers: ['gateway', 'recognition', 'workspace'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ objectTypeId: z.uuid(), objectId: z.uuid(), limit: z.coerce.number().int().min(1).max(200).default(60) }),
   response: z.object({ items: z.array(mediaItemView.extend({ mediaSetName: z.string() })) }),

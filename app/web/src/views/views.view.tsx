@@ -74,6 +74,7 @@ import { Layouts } from './studio/layouts.view.tsx';
 import { Models } from './studio/models.view.tsx';
 import { Notebooks } from './studio/notebooks.view.tsx';
 import { Pipelines } from './studio/pipelines.view.tsx';
+import { Measurements } from './studio/measurements.view.tsx';
 import { Processes } from './studio/processes.view.tsx';
 import { Reports } from './studio/reports.view.tsx';
 import { Workbooks } from './studio/workbooks.view.tsx';
@@ -133,6 +134,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/studio/notebooks/': Notebooks,
   '/studio/processes/': Processes,
   '/studio/pipelines/': Pipelines,
+  '/studio/measurements/': Measurements,
   '/studio/agents/': AiAgents,
   '/studio/models/': Models,
   '/studio/layouts/': Layouts,

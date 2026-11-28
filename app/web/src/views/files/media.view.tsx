@@ -31,7 +31,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
-import { formatBytes, plural } from '../../utils/format.util.ts';
+import { formatBytes, formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Directory, FILTERS, idFrom, NotFound } from '../studio/kit.view.tsx';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
@@ -45,8 +45,8 @@ type Kind = Item['kind'];
 type MediaShare = Output<'listMediaSetShares'>['shares'][number];
 /** Above this an image is not read for a thumbnail: it is shown when opened. */
 const THUMB_BYTES = 4 * 1024 * 1024;
-const KIND_LABEL: Record<Kind, string> = { image: 'Images', video: 'Video', audio: 'Audio', document: 'PDFs' };
-const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF' };
+const KIND_LABEL: Record<Kind, string> = { image: 'Images', video: 'Video', audio: 'Audio', document: 'PDFs', point_cloud: 'Scans' };
+const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud scan' };
 const KINDS: TabDef<'all' | Kind>[] = [{ id: 'all', label: 'All' }, ...(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ id: k, label: KIND_LABEL[k] }))];
 const ACCESS = [
   { value: 'view' as const, label: 'View it', hint: 'Open its items, as they are cleared to' },
@@ -354,12 +354,13 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
               : item.kind === 'image' ? <img src={url} alt={item.name} className={styles.full} />
                 : item.kind === 'video' ? <video src={url} controls preload="metadata" className={styles.full} aria-label={item.name} />
                   : item.kind === 'audio' ? <audio src={url} controls preload="metadata" aria-label={item.name} />
-                    : <LinkButton href={url} icon="download">Download the PDF</LinkButton>}
+                    : <LinkButton href={url} icon="download">{item.kind === 'point_cloud' ? 'Download the scan' : 'Download the PDF'}</LinkButton>}
         <Properties columns={1} items={[
           ['Kind', `${KIND_ONE[item.kind]} (${item.contentType})`],
           ['Size', formatBytes(item.sizeBytes)],
           item.width !== null ? ['Frame', `${item.width} × ${item.height} pixels`] : null,
           item.durationMs !== null ? ['Length', clock(item.durationMs)] : null,
+          item.points !== null ? ['Points', formatNumber(item.points)] : null,
           item.pages !== null ? ['Pages', String(item.pages)] : null,
           item.capturedAt !== null ? ['Taken', `${item.capturedAt.replace('T', ' ')} (camera time)`] : null,
           ['Added', <span key="a"><Time value={item.addedAt} exact /> by {people.nameOf(item.addedBy)}</span>],

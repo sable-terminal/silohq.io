@@ -10785,6 +10785,75 @@ grant select, insert, update on workspace.pipeline_runs to silo_app;
 grant select on workspace.pipeline_runs to silo_report;
 
 -- ---------------------------------------------------------------------------
+-- workspace.measurement_plans, workspace.measurement_runs (D315)
+-- A part's nominal features (planes, holes, cylinders, spheres: position, direction, size and tolerances), the
+-- datums a scan is aligned by, and the Import Silo source its results are written to as rows (objects the customer
+-- maps and links to the part); or an assembly's two part plans, how each part sits in it, and its fasteners, whose
+-- gaps and shims are written likewise. Geometry of a design, never a measurement: a part's measured figures are
+-- written only to its Silo.
+create table workspace.measurement_plans (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  owner_membership_id uuid not null,
+  name                text not null check (length(btrim(name)) between 1 and 200),
+  kind                text not null check (kind in ('part', 'assembly')),
+  object_type_id      uuid not null,
+  document            jsonb not null check (jsonb_typeof(document) = 'object'),
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  archived_at         timestamptz,
+  lock_version        integer not null default 1 check (lock_version >= 1),
+  unique (organisation_id, id),
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.measurement_plans is
+  'A measurement plan (D315): a part''s nominal features, datums and tolerances, or an assembly''s parts and fasteners, and where results are written. No measured value.';
+create index measurement_plans_owner on workspace.measurement_plans (organisation_id, owner_membership_id);
+create index measurement_plans_type on workspace.measurement_plans (organisation_id, object_type_id) where archived_at is null;
+select platform.add_updated_at_trigger('workspace.measurement_plans');
+select platform.enable_tenant_rls('workspace.measurement_plans');
+create trigger measurement_plans_frozen before update on workspace.measurement_plans
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owner_membership_id', 'kind', 'created_at');
+
+grant select, insert, update on workspace.measurement_plans to silo_app;
+grant select on workspace.measurement_plans to silo_report;
+
+create table workspace.measurement_runs (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  plan_id         uuid not null,
+  plan_version    integer not null check (plan_version >= 1),
+  status          text not null check (status in ('running', 'completed', 'failed')),
+  -- Counts only: features (or fasteners) measured, within tolerance, out of it, and with too few points.
+  measured        integer check (measured >= 0),
+  passed          integer check (passed >= 0),
+  failed_checks   integer check (failed_checks >= 0),
+  not_measured    integer check (not_measured >= 0),
+  silo_file_id    uuid,
+  failure         text check (failure is null or length(failure) <= 2000),
+  started_by      uuid not null,
+  started_at      timestamptz not null default now(),
+  finished_at     timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, plan_id) references workspace.measurement_plans (organisation_id, id),
+  foreign key (organisation_id, started_by) references iam.memberships (organisation_id, id),
+  check ((status = 'running') = (finished_at is null)),
+  check ((status = 'completed') = (silo_file_id is not null)),
+  check ((status = 'failed') = (failure is not null))
+);
+comment on table workspace.measurement_runs is
+  'A measurement run (D315): counts, and the Import Silo file its results were written to, or why it failed. No measured value.';
+comment on column workspace.measurement_runs.silo_file_id is 'The Import Silo file of its results. A reference, no foreign key: the file may be purged with its Silo.';
+create index measurement_runs_plan on workspace.measurement_runs (organisation_id, plan_id, started_at desc);
+create index measurement_runs_started_by on workspace.measurement_runs (organisation_id, started_by);
+select platform.enable_tenant_rls('workspace.measurement_runs');
+create trigger measurement_runs_frozen before update on workspace.measurement_runs
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'plan_id', 'plan_version', 'started_by', 'started_at');
+
+grant select, insert, update on workspace.measurement_runs to silo_app;
+grant select on workspace.measurement_runs to silo_report;
+
+-- ---------------------------------------------------------------------------
 -- workspace.pipeline_schedules
 create table workspace.pipeline_schedules (
   organisation_id      uuid not null references iam.organisations (id),
@@ -17816,13 +17885,15 @@ create table files.media_items (
   organisation_id uuid not null references iam.organisations (id),
   media_set_id    uuid not null,
   file_id         uuid not null,
-  kind            text not null check (kind in ('image', 'video', 'audio', 'document')),
+  kind            text not null check (kind in ('image', 'video', 'audio', 'document', 'point_cloud')),
   content_type    text not null check (length(content_type) between 1 and 100),
   size_bytes      bigint not null check (size_bytes >= 0),
   width           integer check (width > 0),
   height          integer check (height > 0),
   duration_ms     bigint check (duration_ms > 0),
   pages           integer check (pages > 0),
+  -- D315: a point cloud's points, as its header gives them.
+  points          bigint check (points > 0),
   captured_at     text check (captured_at ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'),
   added_by        uuid not null,
   added_at        timestamptz not null default now(),

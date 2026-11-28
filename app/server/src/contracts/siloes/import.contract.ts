@@ -223,8 +223,8 @@ export const uploadFile = defineContract({
 
 /** What an image, video, audio file or PDF's own bytes say (D237: services/siloes-import/mediaFacts.service.ts). */
 export const mediaFactsView = z.object({
-  kind: z.enum(['image', 'video', 'audio', 'document']), contentType: z.string(),
-  width: z.int().optional(), height: z.int().optional(), durationMs: z.int().optional(), pages: z.int().optional(),
+  kind: z.enum(['image', 'video', 'audio', 'document', 'point_cloud']), contentType: z.string(),
+  width: z.int().optional(), height: z.int().optional(), durationMs: z.int().optional(), pages: z.int().optional(), points: z.int().optional(),
   /** When a photo was taken, as its camera wrote it: local time, no zone. */
   capturedAt: z.string().optional(),
 });
