@@ -80,7 +80,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(nbc.listNotebookShares, c.listNotebookShares), route(nbc.exportNotebook, c.exportNotebook),
           route(mlc.createMlModel, c.createMlModel), route(mlc.listMlModels, c.listMlModels), route(mlc.getMlModel, c.getMlModel), route(mlc.saveMlModel, c.saveMlModel),
           route(mlc.trainMlModel, c.trainMlModel), route(mlc.listMlModelVersions, c.listMlModelVersions), route(mlc.getMlModelVersion, c.getMlModelVersion),
-          route(mlc.publishMlModelVersion, c.publishMlModelVersion), route(mlc.predictMlModel, c.predictMlModel), route(mlc.archiveMlModel, c.archiveMlModel),
+          route(mlc.publishMlModelVersion, c.publishMlModelVersion), route(mlc.predictMlModel, c.predictMlModel), route(mlc.predictMlModelForCron, c.predictMlModelForCron), route(mlc.archiveMlModel, c.archiveMlModel),
           route(mlc.shareMlModel, c.shareMlModel), route(mlc.revokeMlModelShare, c.revokeMlModelShare), route(mlc.listMlModelShares, c.listMlModelShares),
           route(saveView, c.saveView), route(listViews, c.listViews), route(openView, c.openView), route(renameView, c.renameView),
           route(archiveView, c.archiveView), route(favouriteView, c.favouriteView), route(unfavouriteView, c.unfavouriteView),

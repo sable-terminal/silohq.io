@@ -54,7 +54,7 @@ function conditionText(c: Condition | null): string {
   if (c.kind === 'composite') return c.operands.map(conditionText).join(c.combinator === 'AND' ? ' and ' : ' or ');
   const op = (c.operator ?? '').replaceAll('_', ' ');
   const v = c.value === null || c.value === undefined ? '' : ` ${typeof c.value === 'object' ? JSON.stringify(c.value) : String(c.value)}`;
-  return c.kind === 'result' ? `When it ${op}${v}` : c.kind === 'finding' ? `When a detector ${op}${v}` : `When the figure is ${op}${v}`;
+  return c.kind === 'result' ? `When it ${op}${v}` : c.kind === 'finding' ? `When a detector ${op}${v}` : c.kind === 'prediction' ? `When a model's prediction is ${op}${v}` : `When the figure is ${op}${v}`;
 }
 
 function scheduleText(s: string | null): string {
@@ -73,6 +73,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const actionsPermit = usePermit('listActionTypes');
   const actionTypes = useQuery('listActionTypes', actionsPermit.allowed === true ? { query: { status: 'confirmed', limit: 500 } } : null);
   const detectors = useQuery('listRecognitionDetectors', {}, { staleMs: 10 * 60_000 });
+  const models = useQuery('listMlModels', { query: { filter: 'mine', limit: 200 } }, { staleMs: 5 * 60_000 });
   const { data: vocabulary } = useVocabulary();
   const create = useMutation('createCron', { invalidates: ['listCrons'] });
   const [name, setName] = useState('');
@@ -82,7 +83,12 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const [custom, setCustom] = useState('');
   const [watched, setWatched] = useState<Set<string>>(new Set());
   const [windowMinutes, setWindowMinutes] = useState('5');
-  const [conditionKind, setConditionKind] = useState<'none' | 'result' | 'value' | 'finding'>('result');
+  const [conditionKind, setConditionKind] = useState<'none' | 'result' | 'value' | 'finding' | 'prediction'>('result');
+  // A prediction condition (D305): a published model over the Cron's object set.
+  const [modelId, setModelId] = useState('');
+  const [predictionOp, setPredictionOp] = useState<'class_predicted' | 'score_above' | 'score_below'>('class_predicted');
+  const [predictedLabel, setPredictedLabel] = useState('');
+  const [minProbability, setMinProbability] = useState('');
   const [resultOp, setResultOp] = useState<'returned_rows' | 'returned_none' | 'count_crossed' | 'differs_from_previous'>('returned_rows');
   const [threshold, setThreshold] = useState('');
   const [direction, setDirection] = useState<'above' | 'below'>('above');
@@ -121,6 +127,12 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       const n = Number(threshold);
       return { kind: 'value', operator: valueOp, figure: figureKind === 'measure' ? { measure: figureName } : { property: figureName },
         ...(valueOp === 'above' || valueOp === 'below' ? { threshold: n } : valueOp === 'changed_by_proportion' ? { proportion: n / 100 } : { hours: n }) };
+    }
+    if (conditionKind === 'prediction') {
+      return predictionOp === 'class_predicted'
+        ? { kind: 'prediction', operator: predictionOp, mlModelId: modelId, label: predictedLabel.trim(),
+          ...(minProbability.trim() === '' ? {} : { minProbability: Math.min(1, Math.max(0, Number(minProbability) / 100)) }) }
+        : { kind: 'prediction', operator: predictionOp, mlModelId: modelId, threshold: Number(threshold) };
     }
     return { kind: 'finding', operator: findingOp, detectorId, objectTypeId: findingType, ...(findingOp === 'score_above' ? { threshold: Number(threshold) } : {}) };
   };
@@ -190,7 +202,8 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
         </Section>
         <Section title="If">
           <SelectField label="Condition" value={conditionKind} onChange={(e) => setConditionKind(e.target.value as typeof conditionKind)} options={[
-            { value: 'result', label: 'Something about the answer' }, { value: 'value', label: 'A figure in the answer' }, { value: 'finding', label: 'A detector found something' }, { value: 'none', label: 'Always' },
+            { value: 'result', label: 'Something about the answer' }, { value: 'value', label: 'A figure in the answer' }, { value: 'finding', label: 'A detector found something' },
+            ...(subjectKind === 'set' ? [{ value: 'prediction', label: 'A model predicts something' }] : []), { value: 'none', label: 'Always' },
           ]} />
           {conditionKind === 'result' ? (
             <div className={styles.split}>
@@ -213,6 +226,22 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
                 { value: 'above', label: 'above' }, { value: 'below', label: 'below' }, { value: 'changed_by_proportion', label: 'changed by a percentage' }, { value: 'unchanged_for', label: 'unchanged for hours' },
               ]} />
               <TextField label={valueOp === 'changed_by_proportion' ? 'Percent' : valueOp === 'unchanged_for' ? 'Hours' : 'Threshold'} type="number" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+            </div>
+          ) : null}
+          {conditionKind === 'prediction' ? (
+            <div className={styles.split}>
+              <SelectField label="Model" value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Choose a published model"
+                options={(models.data?.mlModels ?? []).filter((m) => m.publishedVersionId !== null).map((m) => ({ value: m.id, label: m.name }))}
+                hint="It scores the Cron's object set each run; its actions then act on the objects it flags." />
+              <SelectField label="When it" value={predictionOp} onChange={(e) => setPredictionOp(e.target.value as typeof predictionOp)} options={[
+                { value: 'class_predicted', label: 'predicts a class' }, { value: 'score_above', label: 'scores above' }, { value: 'score_below', label: 'scores below' },
+              ]} />
+              {predictionOp === 'class_predicted' ? (
+                <>
+                  <TextField label="The class" required value={predictedLabel} onChange={(e) => setPredictedLabel(e.target.value)} />
+                  <TextField label="At least this sure (%)" type="number" min={0} max={100} value={minProbability} onChange={(e) => setMinProbability(e.target.value)} />
+                </>
+              ) : <TextField label="Score" type="number" value={threshold} onChange={(e) => setThreshold(e.target.value)} />}
             </div>
           ) : null}
           {conditionKind === 'finding' ? (

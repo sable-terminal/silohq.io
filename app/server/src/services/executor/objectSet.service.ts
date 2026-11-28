@@ -27,6 +27,8 @@ export interface SetRunInput {
   select: readonly string[];
   trigger: string;
   useCache: boolean;
+  /** Each object's source records (a Cron's mutate action); a set walked over links answers without them. */
+  references?: boolean | undefined;
 }
 
 export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal: AbortSignal }, input: SetRunInput): Promise<RunOutcome> {
@@ -57,7 +59,7 @@ export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal
   });
   const hash = createHash('sha256').update(JSON.stringify(Object.keys(bindings).length === 0 ? definition : { definition, bindings })).digest('hex');
   return runPlan(deps, call, {
-    plan, parameters: {}, trigger: input.trigger, useCache: input.useCache,
+    plan, parameters: {}, trigger: input.trigger, useCache: input.useCache, references: input.references === true,
     keep: { hash, properties, test: (subject, objectId) => test(subject, objectId) },
   });
 }

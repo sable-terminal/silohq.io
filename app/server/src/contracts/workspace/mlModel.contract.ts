@@ -134,6 +134,22 @@ export const predictMlModel = defineContract({
   status: 201, timeoutMs: 120_000,
 });
 
+/**
+ * A Cron's prediction condition (D305): the Cron's model, as its owner may use it (their access to
+ * the model and its published version), over the Cron's object set read as the Cron (its
+ * principal: its own grants within its owner's). For the scheduler alone; nothing stored. The
+ * values serve the condition and the objects it narrows the Cron's actions to, and are kept nowhere.
+ */
+export const predictMlModelForCron = defineContract({
+  service: 'workspace', name: 'predictMlModelForCron', method: 'POST', path: '/v1/ml-models/:mlModelId/cron-predictions', callers: ['scheduler'],
+  context: 'organisation', idempotency: 'none', params,
+  body: z.strictObject({ objectSetId: z.uuid(), limit: z.int().min(1).max(5_000).default(5_000) }),
+  response: z.object({
+    versionId: z.uuid(), task: z.enum(['classification', 'regression']), predictions: z.array(mlPrediction), total: z.int(), truncated: z.boolean(),
+  }),
+  status: 201, timeoutMs: 120_000,
+});
+
 export const archiveMlModel = defineContract({
   service: 'workspace', name: 'archiveMlModel', method: 'POST', path: '/v1/ml-models/:mlModelId/archive', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params, response: mlModelView,

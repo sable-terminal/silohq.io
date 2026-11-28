@@ -15,7 +15,7 @@ const columns = {
   organisationId: column.uuid(),
   automationId: column.uuid(),
   parentConditionId: column.uuid().nullable(),
-  kind: z.enum(['result', 'finding', 'value', 'composite']),
+  kind: z.enum(['result', 'finding', 'value', 'composite', 'prediction']),
   detectorId: column.uuid().nullable(),
   objectTypeId: column.uuid().nullable(),
   target: column.json().nullable(),

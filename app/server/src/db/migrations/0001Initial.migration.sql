@@ -12649,7 +12649,8 @@ create table automation.automation_conditions (
   organisation_id     uuid not null references iam.organisations (id),
   automation_id       uuid not null,
   parent_condition_id uuid,
-  kind                text not null check (kind in ('result', 'finding', 'value', 'composite')),
+  -- prediction (D305): a published model's predictions over the Cron's object set; target names the model.
+  kind                text not null check (kind in ('result', 'finding', 'value', 'composite', 'prediction')),
   detector_id         uuid,
   object_type_id      uuid,
   target              jsonb,
@@ -12670,11 +12671,12 @@ create table automation.automation_conditions (
   check ((kind = 'finding') = (object_type_id is not null)),
   check ((kind = 'composite') = (combinator is not null)),
   check (kind <> 'composite' or target is null),
-  check (kind not in ('result', 'value') or target is not null),
+  check (kind not in ('result', 'value', 'prediction') or target is not null),
   check ((kind = 'composite' and operator is null)
          or (kind = 'result' and operator in ('returned_rows', 'returned_none', 'count_crossed', 'differs_from_previous'))
          or (kind = 'finding' and operator in ('raised', 'score_above', 'recurred'))
-         or (kind = 'value' and operator in ('above', 'below', 'changed_by_proportion', 'unchanged_for')))
+         or (kind = 'value' and operator in ('above', 'below', 'changed_by_proportion', 'unchanged_for'))
+         or (kind = 'prediction' and operator in ('class_predicted', 'score_above', 'score_below')))
 );
 comment on table automation.automation_conditions is
   'The condition tree of a Cron. No rows means a schedule that always fires.';

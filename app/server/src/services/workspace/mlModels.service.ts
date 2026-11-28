@@ -24,6 +24,7 @@ import { mlModelRepo, mlModelVersionRepo, viewShareRepo } from '../../repos/work
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
+import { automationRepo } from '../../repos/automation/index.repo.ts';
 import { documentShares, heldOn, revokeDocumentShare, shareDocument, type DocumentKind, type SharedDocument } from './documentShares.service.ts';
 import {
   classificationMetrics, drift, encode, fitClassification, fitEncoder, fitRegression, heldOut, importance, MAX_CLASSES, MAX_TRAINING_ROWS,
@@ -315,8 +316,26 @@ export async function predict(deps: WorkspaceDeps, ctx: Context, id: string, inp
 }
 
 /** The same, with what the read read (a notebook's export carries its markings, D242). */
-export async function predictFor(deps: WorkspaceDeps, ctx: Context, id: string, input: { versionId?: string | undefined; objectSetId?: string | undefined; limit: number }) {
-  const me = member(ctx);
+/**
+ * A Cron's predictions (D305): the model as the Cron's owner may use it, the objects read as the
+ * Cron. The caller is the Cron's own principal, whose automation names the owner; a principal of
+ * no live Cron is refused.
+ */
+export async function predictForCron(deps: WorkspaceDeps, ctx: Context, id: string, input: { objectSetId: string; limit: number }) {
+  const { organisationId, servicePrincipalId } = ctx.request;
+  const refused = () => new AppError('forbidden', 'only a Cron predicts this way, as its own principal', { code: 'workspace.ml_model_cron_only' });
+  if (organisationId === undefined || servicePrincipalId === undefined) throw refused();
+  const automation = await inTransaction(deps.databases.pool('control'), ctx.request,
+    (db) => automationRepo.findByServicePrincipalId(db, { organisationId, servicePrincipalId }), { readOnly: true });
+  if (automation === undefined || automation.deletedAt !== null) throw refused();
+  const { lineage: _l, drift: _d, withheld: _w, objectTypeId: _o, ...out } = await predictFor(deps, ctx, id, { objectSetId: input.objectSetId, limit: input.limit },
+    { organisationId, membershipId: automation.ownerMembershipId, request: ctx.request });
+  return out;
+}
+
+export async function predictFor(deps: WorkspaceDeps, ctx: Context, id: string, input: { versionId?: string | undefined; objectSetId?: string | undefined; limit: number },
+  as?: Member) {
+  const me = as ?? member(ctx);
   const { m } = await readable(deps, me, id);
   const { v, artifact } = await opened(deps, ctx, me, m, input.versionId);
   const objectSetId = input.objectSetId ?? m.objectSetId;

@@ -100,12 +100,30 @@ export const findingCondition = z.strictObject({
   threshold: z.number().finite().optional(),
 }).refine((c) => (c.operator === 'score_above') === (c.threshold !== undefined), 'score_above names a threshold; no other finding condition does');
 
+/**
+ * A prediction condition (D305): a published model's predictions over the Cron's object set (its
+ * subject must be one, of the type the model learnt from). class_predicted holds where any
+ * object is predicted the class named, at the probability given or above; score_above and
+ * score_below where any regression's value is past the threshold. Where it holds, the Cron's
+ * mutate actions act on the objects it flagged, not on all its question returned.
+ */
+export const predictionCondition = z.strictObject({
+  kind: z.literal('prediction'),
+  operator: z.enum(['class_predicted', 'score_above', 'score_below']),
+  mlModelId: z.uuid(),
+  label: z.string().trim().min(1).max(200).optional(),
+  minProbability: z.number().min(0).max(1).optional(),
+  threshold: z.number().finite().optional(),
+}).refine((c) => (c.operator === 'class_predicted') === (c.label !== undefined), 'class_predicted names a label; a score condition does not')
+  .refine((c) => (c.operator !== 'class_predicted') === (c.threshold !== undefined), 'a score condition names a threshold; class_predicted does not')
+  .refine((c) => c.operator === 'class_predicted' || c.minProbability === undefined, 'only class_predicted takes a probability');
+
 export type ConditionInput =
-  | z.infer<typeof resultCondition> | z.infer<typeof valueCondition> | z.infer<typeof findingCondition>
+  | z.infer<typeof resultCondition> | z.infer<typeof valueCondition> | z.infer<typeof findingCondition> | z.infer<typeof predictionCondition>
   | { kind: 'composite'; combinator: 'AND' | 'OR'; operands: ConditionInput[] };
 
 export const conditionInput: z.ZodType<ConditionInput> = z.lazy(() => z.union([
-  resultCondition, valueCondition, findingCondition,
+  resultCondition, valueCondition, findingCondition, predictionCondition,
   z.strictObject({ kind: z.literal('composite'), combinator: z.enum(['AND', 'OR']), operands: z.array(conditionInput).min(2).max(10) }),
 ]));
 
@@ -175,7 +193,7 @@ export const PAUSED_REASONS = ['manual', 'repeated_failure', 'connection_halted'
 
 export interface ConditionView {
   id: string;
-  kind: 'result' | 'value' | 'finding' | 'composite';
+  kind: 'result' | 'value' | 'finding' | 'prediction' | 'composite';
   operator: string | null;
   combinator: 'AND' | 'OR' | null;
   target: unknown;
@@ -185,7 +203,7 @@ export interface ConditionView {
 
 export const conditionView: z.ZodType<ConditionView> = z.lazy(() => z.object({
   id: z.uuid(),
-  kind: z.enum(['result', 'value', 'finding', 'composite']),
+  kind: z.enum(['result', 'value', 'finding', 'prediction', 'composite']),
   operator: z.string().nullable(),
   combinator: z.enum(['AND', 'OR']).nullable(),
   target: z.unknown(),

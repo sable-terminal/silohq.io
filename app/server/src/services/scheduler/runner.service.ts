@@ -42,7 +42,10 @@ import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { evaluate, figureKey, findingNodes, needsHash, type FigureState, type FindingFact, type Outcome, type PreviousState } from './conditions.service.ts';
+import {
+  evaluate, figureKey, findingNodes, flaggedBy, needsHash, predictionNodes, type FigureState, type FindingFact, type Outcome, type PredictionFact, type PreviousState,
+} from './conditions.service.ts';
+import { predictMlModelForCron } from '../../contracts/workspace/mlModel.contract.ts';
 import { listFindings } from '../../contracts/recognition/finding.contract.ts';
 import { cronViewOf } from './crons.service.ts';
 import { cronActor, recordEvent, schedulerActor, type SchedulerDeps } from './deps.service.ts';
@@ -192,7 +195,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
       root = async () => type;
       const watched = (automation.watch as { properties?: string[] } | null)?.properties ?? [];
       const select = [...new Set([...(type?.primaryKeyPropertyIdentityId ? [type.primaryKeyPropertyIdentityId] : []), ...watched])];
-      out = await deps.services.call(runObjectSet, { body: { objectSetId: automation.objectSetId, select, trigger: 'cron_run', useCache: false } }, options);
+      out = await deps.services.call(runObjectSet, { body: { objectSetId: automation.objectSetId, select, trigger: 'cron_run', useCache: false, references: true } }, options);
     } else {
       if (manifestId === '') throw failure('scheduler.view_unavailable');
       const stored = await deps.services.call(getCompiledPlan, { params: { planId: manifestId } }, options);
@@ -225,10 +228,26 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
       findings.set(node.id, undefined);
     }
   }
+  // Prediction conditions (D305): the model's predictions over the Cron's set, as the Cron, held for this run only.
+  const predictions = new Map<string, PredictionFact[] | undefined>();
+  for (const node of predictionNodes(conditions)) {
+    const target = node.target as { mlModelId: string };
+    try {
+      if (automation.objectSetId === null) throw new Error('no set');
+      const out = await deps.services.call(predictMlModelForCron, { params: { mlModelId: target.mlModelId }, body: { objectSetId: automation.objectSetId, limit: 5_000 } }, options);
+      // Every object scored, or none: a condition over part of the set would act on part of what it should.
+      predictions.set(node.id, out.truncated ? undefined : out.predictions.map((p) => ({ objectId: p.objectId, value: p.value, probability: p.probability })));
+    } catch {
+      predictions.set(node.id, undefined);
+    }
+  }
   const evaluation = evaluate(conditions, {
     total: answered?.result.total ?? 0, resultHash, figure: (f) => (answered === undefined ? undefined : figureOf(answered.result, f)),
-    findings: (node) => findings.get(node.id),
+    findings: (node) => findings.get(node.id), predictions: (node) => predictions.get(node.id),
   }, previous, deps.now());
+  // What the predictions flagged: a met condition's mutate actions act on these objects only (D305).
+  const flagged = predictions.size === 0 ? undefined
+    : new Set(predictionNodes(conditions).flatMap((node) => flaggedBy(node, predictions.get(node.id) ?? [])));
   // What a finding-only Cron's notification counts: the findings raised since the last check.
   const since = previous.findingsSince === undefined ? Number.NEGATIVE_INFINITY : Date.parse(previous.findingsSince);
   const freshFindings = [...findings.values()].flatMap((f) => f ?? []).filter((f) => Date.parse(f.raisedAt) > since).length;
@@ -246,7 +265,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
         taken.push({ kind: 'mutate', outcome: 'skipped' });
         continue;
       }
-      const outcome = await act(deps, automation, runId, action, answered?.result, planId, correlationId, root, freshFindings);
+      const outcome = await act(deps, automation, runId, action, answered?.result, planId, correlationId, root, freshFindings, flagged);
       if (outcome.outcome === 'failed') failed = true;
       taken.push(outcome);
     }
@@ -391,7 +410,8 @@ async function sealFigures(deps: SchedulerDeps, automationId: string, figures: R
 // ----------------------------------------------------------------------------- actions
 
 async function act(deps: SchedulerDeps, automation: Automation, runId: string, action: AutomationAction, result: QueryResult | undefined, planId: string,
-  correlationId: string, root: () => Promise<ObjectTypeView | undefined> = async () => undefined, findingCount = 0): Promise<{ kind: string; outcome: string }> {
+  correlationId: string, root: () => Promise<ObjectTypeView | undefined> = async () => undefined, findingCount = 0,
+  flagged?: ReadonlySet<string>): Promise<{ kind: string; outcome: string }> {
   /** Counts only (40.4): the answer's rows, or for a finding-only Cron the findings it was told of. */
   const counted: Record<string, number> = result === undefined ? { findings: findingCount } : { rows: result.total };
   const organisationId = automation.organisationId;
@@ -449,7 +469,7 @@ async function act(deps: SchedulerDeps, automation: Automation, runId: string, a
       return { kind: 'report', outcome: 'failed' };
     }
   }
-  if (action.kind === 'mutate') return mutate(deps, automation, runId, action, result!, root, correlationId, record);
+  if (action.kind === 'mutate') return mutate(deps, automation, runId, action, result!, root, correlationId, record, flagged);
   return { kind: action.kind, outcome: 'skipped' };
 }
 
@@ -461,7 +481,8 @@ async function act(deps: SchedulerDeps, automation: Automation, runId: string, a
  */
 async function mutate(deps: SchedulerDeps, automation: Automation, runId: string, action: AutomationAction, result: QueryResult,
   root: () => Promise<ObjectTypeView | undefined>,
-  correlationId: string, record: (row: { outcome: 'proposed' | 'executed' | 'failed' | 'succeeded'; resultCounts?: Record<string, number>; mutationId?: string | null; error?: string | null }) => Promise<unknown>)
+  correlationId: string, record: (row: { outcome: 'proposed' | 'executed' | 'failed' | 'succeeded'; resultCounts?: Record<string, number>; mutationId?: string | null; error?: string | null }) => Promise<unknown>,
+  flagged?: ReadonlySet<string>)
   : Promise<{ kind: string; outcome: string }> {
   const organisationId = automation.organisationId;
   const options = { request: { organisationId, servicePrincipalId: automation.servicePrincipalId }, correlationId };
@@ -473,7 +494,9 @@ async function mutate(deps: SchedulerDeps, automation: Automation, runId: string
     if (result.kind !== 'objects') return await failed('scheduler.mutate_needs_objects');
     // Every object of the answer, or none: a Cron never acts on part of what its question found.
     if (result.total > result.page.objects.length) return await failed('scheduler.mutate_partial_result');
-    if (result.page.objects.length === 0) {
+    // A prediction condition's flags (D305): only the objects the model flagged are acted on.
+    const acted = flagged === undefined ? result.page.objects : result.page.objects.filter((o) => flagged.has(o.id));
+    if (acted.length === 0) {
       await record({ outcome: 'succeeded', resultCounts: { rows: 0 } });
       return { kind: 'mutate', outcome: 'succeeded' };
     }
@@ -481,14 +504,14 @@ async function mutate(deps: SchedulerDeps, automation: Automation, runId: string
     if (type === undefined) return await failed('scheduler.mutate_type_unknown');
     // Each object's records, as the answer named them (single-source: its one; resolvable: one per
     // system holding it). actions writes those in the systems the Action type may write through.
-    const references = result.page.objects.flatMap((o) => (o.records ?? []).map((r) => ({ connectionId: r.connectionId, reference: r.reference })));
-    if (result.page.objects.some((o) => (o.records ?? []).length === 0)) return await failed('scheduler.mutate_records_unknown');
+    const references = acted.flatMap((o) => (o.records ?? []).map((r) => ({ connectionId: r.connectionId, reference: r.reference })));
+    if (acted.some((o) => (o.records ?? []).length === 0)) return await failed('scheduler.mutate_records_unknown');
     const seen = new Set<string>();
     const objects = references.filter((r) => { const k = `${r.connectionId} ${r.reference}`; if (seen.has(k)) return false; seen.add(k); return true; });
     const out = await deps.services.call(proposeCronMutation, { body: { automationId: automation.id, actionId: action.id, objects } }, options);
     if (out.status === 'refused') return await failed('scheduler.mutate_refused');
     const executed = out.cronMode === 'execute_within_bounds';
-    await record({ outcome: executed ? 'executed' : 'proposed', mutationId: out.mutationId, resultCounts: { rows: result.page.objects.length, records: objects.length } });
+    await record({ outcome: executed ? 'executed' : 'proposed', mutationId: out.mutationId, resultCounts: { rows: acted.length, records: objects.length } });
     await inTransaction(deps.databases.pool('control'), { organisationId }, (db) => recordEvent(db, organisationId, correlationId, {
       event: executed ? 'automation_executed_mutation' : 'automation_proposed_mutation', actor: cronActor(automation.servicePrincipalId),
       resource: { type: 'automation', id: automation.id }, detail: { run_id: runId, mutation_id: out.mutationId, rows: objects.length },

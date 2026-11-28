@@ -56,6 +56,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     getMlModelVersion: { handle: (input, ctx) => ml.version(deps, ctx, input.params.mlModelId, input.params.versionId) } satisfies RouteHandlers<typeof mlc.getMlModelVersion>,
     publishMlModelVersion: { handle: (input, ctx) => ml.publish(deps, ctx, input.params.mlModelId, input.params.versionId) } satisfies RouteHandlers<typeof mlc.publishMlModelVersion>,
     predictMlModel: { handle: async (input, ctx) => { const { task: _t, ...out } = await ml.predict(deps, ctx, input.params.mlModelId, input.body); return out; } } satisfies RouteHandlers<typeof mlc.predictMlModel>,
+    predictMlModelForCron: { handle: (input, ctx) => ml.predictForCron(deps, ctx, input.params.mlModelId, input.body) } satisfies RouteHandlers<typeof mlc.predictMlModelForCron>,
     archiveMlModel: { handle: (input, ctx) => ml.archive(deps, ctx, input.params.mlModelId) } satisfies RouteHandlers<typeof mlc.archiveMlModel>,
     shareMlModel: { handle: (input, ctx) => ml.share(deps, ctx, input.params.mlModelId, input.body) } satisfies RouteHandlers<typeof mlc.shareMlModel>,
     revokeMlModelShare: { handle: (input, ctx) => ml.revoke(deps, ctx, input.params.mlModelId, input.params.shareId) } satisfies RouteHandlers<typeof mlc.revokeMlModelShare>,

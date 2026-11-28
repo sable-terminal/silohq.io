@@ -37,6 +37,31 @@ export interface RunFacts {
   figure(f: Figure): number | undefined;
   /** A finding condition's findings (raised since before the last check, superseded too), or undefined where they could not be read. */
   findings?(condition: ConditionView): readonly FindingFact[] | undefined;
+  /** A prediction condition's predictions over the Cron's set (D305), or undefined where they could not be made. */
+  predictions?(condition: ConditionView): readonly PredictionFact[] | undefined;
+}
+
+/** One object's prediction (D305): a class with its probability, or a regression's value. Held in memory for the run only. */
+export interface PredictionFact { objectId: string; value: number | string; probability: number | null }
+
+/** The objects a prediction condition flags among its predictions (D305). Pure. */
+export function flaggedBy(node: ConditionView, predictions: readonly PredictionFact[]): string[] {
+  const value = (node.value ?? {}) as { label?: string; minProbability?: number; threshold?: number };
+  return predictions.filter((p) => {
+    switch (node.operator) {
+      case 'class_predicted': return String(p.value) === value.label && (value.minProbability === undefined || (p.probability ?? 0) >= value.minProbability);
+      case 'score_above': return typeof p.value === 'number' && p.value > value.threshold!;
+      case 'score_below': return typeof p.value === 'number' && p.value < value.threshold!;
+      default: return false;
+    }
+  }).map((p) => p.objectId);
+}
+
+/** The tree's prediction conditions. */
+export function predictionNodes(node: ConditionView | null): ConditionView[] {
+  if (node === null) return [];
+  if (node.kind === 'prediction') return [node];
+  return node.operands.flatMap(predictionNodes);
 }
 
 export interface FindingFact { objectIds: readonly string[]; score: number; raisedAt: string; supersededAt: string | null }
@@ -122,6 +147,11 @@ function evaluateNode(node: ConditionView, facts: RunFacts, previous: PreviousSt
       }
       default: return 'indeterminate';
     }
+  }
+  if (node.kind === 'prediction') {
+    const predictions = facts.predictions?.(node);
+    if (predictions === undefined) return 'indeterminate';
+    return flaggedBy(node, predictions).length > 0 ? 'met' : 'not_met';
   }
   if (node.kind === 'finding') {
     const found = facts.findings?.(node);

@@ -286,6 +286,8 @@ export const runObjectSet = defineContract({
     /** Property identities to show besides the title. */
     select: z.array(z.uuid()).max(200).default([]),
     trigger: z.enum(RUN_TRIGGERS).default('saved_view_run'),
+    /** Each object's source records, by identifier, as runPlan gives them: a Cron's mutate action over a set needs them (40.5, D305). */
+    references: z.boolean().default(false),
     purposeSessionIds: z.array(z.uuid()).max(16).optional(),
     useCache: z.boolean().default(true),
   }).refine((b) => (b.objectSetId === undefined) !== (b.definition === undefined), { message: 'name a saved set or give a definition, exactly one' })

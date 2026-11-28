@@ -153,8 +153,23 @@ async function insertCondition(db: Queryable, organisationId: string, automation
       ...base, kind: 'finding', combinator: null, operator: condition.operator, detectorId: condition.detectorId, objectTypeId: condition.objectTypeId,
       target: null, value: condition.threshold === undefined ? null : { threshold: condition.threshold },
     });
+    return;
   }
+  if (condition.kind === 'prediction') {
+    await automationConditionRepo.insert(db, {
+      ...base, kind: 'prediction', combinator: null, operator: condition.operator, target: { mlModelId: condition.mlModelId },
+      value: {
+        ...(condition.label === undefined ? {} : { label: condition.label }), ...(condition.minProbability === undefined ? {} : { minProbability: condition.minProbability }),
+        ...(condition.threshold === undefined ? {} : { threshold: condition.threshold }),
+      },
+    });
+    return;
+  }
+  throw new Error('unreachable: every condition kind is stored');
 }
+
+const predictionConditions = (c: ConditionInput): Extract<ConditionInput, { kind: 'prediction' }>[] =>
+  c.kind === 'prediction' ? [c] : c.kind === 'composite' ? c.operands.flatMap(predictionConditions) : [];
 
 /** The connections a compiled plan reads: every contributing object of every node's type. */
 async function planConnections(deps: SchedulerDeps, ctx: Context, planId: string): Promise<{ connectionIds: string[]; root: Root }> {
@@ -292,6 +307,10 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
   }
   if (input.actions.some((a) => a.kind === 'report')) await demand(deps, ctx, { permission: 'file.export' });
   const subject = input.subject === undefined ? findingOnlySubject(input, watch) : await resolveSubject(deps, ctx, me, { ...input, subject: input.subject }, watch);
+  // A prediction condition (D305) scores the Cron's own objects: its subject is an object set.
+  if (input.condition !== undefined && predictionConditions(input.condition).length > 0 && subject.objectSetId === null) {
+    throw new AppError('validation', 'a prediction condition scores the Cron\'s object set: make an object set its subject', { code: 'scheduler.prediction_needs_set' });
+  }
   const connectionIds = subject.connectionIds;
   const mutateChecks = new Map<number, string[]>();
   for (const [i, action] of input.actions.entries()) {

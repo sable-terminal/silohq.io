@@ -184,6 +184,12 @@ Short notes only; each has its decision and design entry.
   the reason. The approval record names the person whose standing approval covered it. A
   physical Action is never carried out by a Cron.
 
+- **40.3 (predictions as Cron triggers; 27 November 2026; D305).** A Cron's condition may be a
+  published model's predictions over its object set: a class predicted at a probability or
+  above, or a score above or below a threshold. The predictions are made as the Cron, held for
+  the run and kept nowhere. Where the condition holds, the Cron's Actions act on the objects the
+  model flagged.
+
 - **33.3 and 33.7 (sidebar categories and a fuller Home; 27 November 2026; D302).** Tommy, with
   screenshots of Foundry's home: "we need category seperation in the sidebar on different parts.
   Home needs to be more detailed".
