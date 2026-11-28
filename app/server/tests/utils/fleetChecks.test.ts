@@ -10,7 +10,9 @@ import { holdOf, inWindow, localTime } from '../../src/services/fleet-control/ch
 import { readSbom, readVex } from '../../src/services/fleet-control/sbom.service.ts';
 import { cvss3BaseScore, ratingOf } from '../../src/utils/cvss.util.ts';
 import { osvPackageOf, parsePurl, purlIdentity } from '../../src/utils/purl.util.ts';
-import { compareApk, compareDpkg, comparePep440, compareSemver, type Comparator } from '../../src/utils/versions.util.ts';
+import {
+  compareApk, compareDpkg, compareGem, compareGeneric, compareMaven, comparePep440, compareRpm, compareSemver, comparatorNamed, parseRange, versionInRange, type Comparator,
+} from '../../src/utils/versions.util.ts';
 import { zipContents, zipEntries } from '../../src/utils/zip.util.ts';
 import { zipOf } from './zipWriter.helper.ts';
 
@@ -53,6 +55,64 @@ describe('version order', () => {
   test('apk', () => {
     ascending(compareApk, ['1.2.3_alpha1', '1.2.3_rc1', '1.2.3', '1.2.3-r1', '1.2.3_p1', '1.2.3a', '1.9', '1.10']);
   });
+  test('rpm (D324): rpmvercmp, "~" before anything, "^" after the end, a release only when both have one', () => {
+    ascending(compareRpm, ['1.0~rc1', '1.0', '1.0^git1', '1.0a', '1.0.1', '1.1', '3.0.7-24.el9', '3.0.7-27.el9', '5.5p1', '5.5p10', '1:0.1']);
+    assert.equal(compareRpm('1.0-1.el9', '1.0'), 0, 'no release on one side: the versions decide');
+    assert.equal(compareRpm('1.01', '1.1'), 0);
+    assert.equal(compareRpm('', '1.0'), undefined);
+  });
+  test('Maven (D324): ComparableVersion', () => {
+    ascending(compareMaven, ['1.0-alpha1', '1.0-beta1', '1.0-milestone1', '1.0-rc1', '1.0-SNAPSHOT', '1.0', '1.0-sp', '1.0-abc', '1.0.1', '1.9', '1.10', '2.0.0-M1', '2.0.0']);
+    for (const [a, b] of [['1', '1.0.0'], ['1.0-rc1', '1.0-cr1'], ['1.0-ga', '1.0'], ['1.0.0.RELEASE', '1.0.0'], ['1.0a1', '1.0-alpha-1']]) assert.equal(compareMaven(a!, b!), 0, `${a} = ${b}`);
+  });
+  test('RubyGems (D324): letters make a prerelease; trailing zeros do not count', () => {
+    ascending(compareGem, ['1.0.a', '1.0.b1', '1.0.0.pre', '1.0', '1.9', '1.10', '7.0.8', '7.0.8.1']);
+    assert.equal(compareGem('1.0', '1'), 0);
+    assert.equal(compareGem('1.0-rc1', '1.0.pre.rc1'), 0);
+  });
+  test('generic (D324): any dotted version with letters', () => {
+    ascending(compareGeneric, ['4.2.1', '4.2.1a', '4.2.1b', '9.9', '10.0']);
+    assert.equal(compareGeneric('FW 1', '1'), undefined);
+  });
+});
+
+describe('version ranges (D324)', () => {
+  const holds = (version: string, range: string, scheme: string) => versionInRange(version, range, scheme);
+  test('bounds by operator or word, alternatives, and an inclusive hyphen range, in any scheme', () => {
+    assert.deepEqual(['2.4.6', '2.4.7'].map((v) => holds(v, '<2.4.7', 'semver')), [true, false]);
+    assert.deepEqual(['2.4.6', '2.4.7', '2.4.8'].map((v) => holds(v, 'up to 2.4.7', 'semver')), [true, true, false]);
+    assert.equal(holds('2.4.6', 'below 2.4.7', 'semver'), true);
+    assert.deepEqual(['1.1.0', '1.5.0', '2.0.0'].map((v) => holds(v, '>=1.2.0, <2.0.0', 'semver')), [false, true, false]);
+    assert.deepEqual(['0.9.0', '1.5.0', '2.0.0'].map((v) => holds(v, '<1.0.0 || >=2.0.0', 'semver')), [true, false, true]);
+    assert.deepEqual(['1.0', '1.5', '2.0', '2.1'].map((v) => holds(v, '1.0 - 2.0', 'pep440')), [true, true, true, false]);
+    assert.deepEqual(['1.0.0', '2.0.0'].map((v) => holds(v, 'not 1.0.0', 'semver')), [false, true]);
+    assert.equal(holds('3.0.11-1~deb12u1', '< 3.0.11-1~deb12u2', 'Debian:12'), true);
+    assert.equal(holds('3.0.7-27.el9', '>= 3.0.7-25.el9 < 3.0.7-28.el9', 'rpm'), true);
+    assert.equal(holds('2.5', '*', 'semver'), true);
+  });
+  test('npm\'s shorthands for semver: ^, ~ and 1.2.x', () => {
+    assert.deepEqual(['1.2.3', '1.9.9', '2.0.0-beta', '2.0.0'].map((v) => holds(v, '^1.2.3', 'semver')), [true, true, false, false]);
+    assert.deepEqual(['0.2.9', '0.3.0'].map((v) => holds(v, '^0.2.3', 'semver')), [true, false]);
+    assert.deepEqual(['0.0.3', '0.0.4'].map((v) => holds(v, '^0.0.3', 'semver')), [true, false]);
+    assert.deepEqual(['1.2.9', '1.3.0'].map((v) => holds(v, '~1.2.3', 'semver')), [true, false]);
+    assert.deepEqual(['1.2.7', '1.3.0'].map((v) => holds(v, '1.2.x', 'semver')), [true, false]);
+    assert.equal(holds('1.2.0', '1.2.0', 'semver'), true, 'a full version is exactly it');
+  });
+  test('Maven and NuGet intervals', () => {
+    assert.deepEqual(['1.0', '1.5', '2.0-SNAPSHOT', '2.0'].map((v) => holds(v, '[1.0,2.0)', 'maven')), [true, true, true, false]);
+    assert.deepEqual(['0.5', '1.1', '1.2'].map((v) => holds(v, '(,1.0],[1.2,)', 'maven')), [true, false, true]);
+    assert.equal(holds('1.5', '[1.5]', 'maven'), true);
+    assert.equal(parseRange('[1.0', 'maven'), undefined);
+  });
+  test('what cannot be read is undefined, never "not in range"', () => {
+    assert.equal(holds('abc', '<1.0', 'semver'), undefined);
+    assert.equal(holds('1.0', '<abc', 'semver'), undefined);
+    assert.equal(holds('1.0', '<1.0', 'cobol'), undefined);
+    assert.equal(holds('1.0', '<<1.0', 'semver'), undefined);
+    assert.equal(comparatorNamed('Red Hat:enterprise_linux:9'), compareRpm);
+    assert.equal(comparatorNamed('MAVEN'), compareMaven);
+    assert.equal(comparatorNamed('Hackage'), undefined);
+  });
 });
 
 describe('package URLs', () => {
@@ -83,6 +143,10 @@ describe('whether an advisory affects a version (OSV evaluation)', () => {
       { package: { ecosystem: 'Maven', name: 'g:a' }, versions: ['1.0'], ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '2.0' }] }] },
       { package: { ecosystem: 'Maven', name: 'g:b' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '2.0' }] }] },
       { package: { ecosystem: 'Debian:12', name: 'openssl' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '3.0.11-1~deb12u2' }] }] },
+      { package: { ecosystem: 'Hackage', name: 'h:a' }, versions: ['1.0'], ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '2.0' }] }] },
+      { package: { ecosystem: 'Hackage', name: 'h:b' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '2.0' }] }] },
+      { package: { ecosystem: 'Red Hat:enterprise_linux:9', name: 'openssl' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '1:3.0.7-28.el9' }] }] },
+      { package: { ecosystem: 'RubyGems', name: 'rails' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '7.0.0' }, { fixed: '7.0.8.1' }] }] },
     ],
   })!;
 
@@ -102,8 +166,15 @@ describe('whether an advisory affects a version (OSV evaluation)', () => {
     assert.equal(affects(advisory, 'npm', 'other', '2.1.1'), 'not_affected');
     assert.equal(affects(advisory, 'npm', 'other', '1.9.0'), 'not_affected');
     assert.equal(affects(advisory, 'Maven', 'g:a', '1.0'), 'affected', 'listed');
-    assert.equal(affects(advisory, 'Maven', 'g:a', '1.5'), 'not_affected', 'the list is the whole of it');
-    assert.equal(affects(advisory, 'Maven', 'g:b', '1.5'), 'unresolved', 'no order for Maven, and no list: never taken as safe');
+    assert.equal(affects(advisory, 'Maven', 'g:a', '1.5'), 'affected', 'Maven is ordered (D324): the range holds it');
+    assert.equal(affects(advisory, 'Maven', 'g:b', '2.0-SNAPSHOT'), 'affected', 'a snapshot comes before its release');
+    assert.equal(affects(advisory, 'Maven', 'g:b', '2.0.0'), 'not_affected');
+    assert.equal(affects(advisory, 'Hackage', 'h:a', '1.5'), 'not_affected', 'no order: the list is the whole of it');
+    assert.equal(affects(advisory, 'Hackage', 'h:b', '1.5'), 'unresolved', 'no order, and no list: never taken as safe');
+    assert.equal(affects(advisory, 'Red Hat:enterprise_linux:9', 'openssl', '1:3.0.7-27.el9'), 'affected');
+    assert.equal(affects(advisory, 'Red Hat:enterprise_linux:9', 'openssl', '1:3.0.7-28.el9'), 'not_affected');
+    assert.equal(affects(advisory, 'RubyGems', 'rails', '7.0.8'), 'affected');
+    assert.equal(affects(advisory, 'RubyGems', 'rails', '7.0.8.1'), 'not_affected');
     assert.equal(affects(advisory, 'Debian:12', 'openssl', '3.0.11-1~deb12u1'), 'affected');
     assert.equal(affects(advisory, 'Debian:12', 'openssl', '3.0.11-1~deb12u2'), 'not_affected');
     assert.equal(affects(advisory, 'npm', 'left-pad', 'not-a-version'), 'unresolved');

@@ -14,6 +14,7 @@
 
 import { Environment, serialize, type ASTNode } from '@marcbachmann/cel-js';
 import { AppError } from '../../utils/errors.util.ts';
+import { comparatorNamed, versionInRange } from '../../utils/versions.util.ts';
 import {
   base64, base64Decode, base64url, canonicalQuery, epochMillis, epochSeconds, hex, hmacSha256, httpDate, parseLinkHeader, rfc3339,
   sha256, urlEncode, urlPath, urlQuery,
@@ -111,12 +112,53 @@ function listExtreme(list: readonly unknown[], pick: 1 | -1): unknown {
   return values.reduce((best, v) => ((key(v) > key(best)) === (pick === 1) && key(v) !== key(best) ? v : best));
 }
 
+/**
+ * Versions compared as versions (D324), under a scheme (semver, pep440, deb, apk, rpm, maven,
+ * rubygems, generic) or an OSV ecosystem name (npm, PyPI, Debian:12, Red Hat, Maven):
+ * version_compare is -1, 0 or 1; version_in matches a range ("< 2.4.7", ">=1.2 <2", "below 2.4.7",
+ * "[1.0,2.0)", "^1.2"); version_max and version_min pick from a list. A version or range that
+ * cannot be read in the scheme is an error, never an answer, so a filter leaves the row out rather
+ * than call it safe.
+ */
+function comparatorOf(scheme: string, fn: string) {
+  const compare = comparatorNamed(scheme);
+  if (compare === undefined) throw new Error(`${fn}(): there is no version scheme ${scheme}`);
+  return compare;
+}
+function versionCompare(a: string, b: string, scheme: string): bigint {
+  const c = comparatorOf(scheme, 'version_compare')(a, b);
+  if (c === undefined) throw new Error(`version_compare(): ${a} or ${b} is not a ${scheme} version`);
+  return BigInt(Math.sign(c));
+}
+function versionIn(version: string, range: string, scheme: string): boolean {
+  comparatorOf(scheme, 'version_in');
+  const holds = versionInRange(version, range, scheme);
+  if (holds === undefined) throw new Error(`version_in(): ${version} or the range ${range} cannot be read as ${scheme}`);
+  return holds;
+}
+function versionExtreme(list: readonly unknown[], scheme: string, pick: 1 | -1): string | null {
+  const fn = pick === 1 ? 'version_max' : 'version_min';
+  const compare = comparatorOf(scheme, fn);
+  let best: string | null = null;
+  for (const v of listValues(list)) {
+    if (typeof v !== 'string') throw new Error(`${fn}(): versions are text`);
+    const c = best === null ? 0 : compare(v, best);
+    if (c === undefined || compare(v, v) === undefined) throw new Error(`${fn}(): ${v} is not a ${scheme} version`);
+    if (best === null || Math.sign(c) === pick) best = v;
+  }
+  return best;
+}
+
 // The library, registered once; each block's environment is a clone with its inputs.
 const base = new Environment({ homogeneousAggregateLiterals: false, limits: LIMITS })
   .registerFunction('sum(list): dyn', listSum)
   .registerFunction('avg(list): dyn', listAvg)
   .registerFunction('min(list): dyn', (list: readonly unknown[]) => listExtreme(list, -1))
   .registerFunction('max(list): dyn', (list: readonly unknown[]) => listExtreme(list, 1))
+  .registerFunction('version_compare(string, string, string): int', versionCompare)
+  .registerFunction('version_in(string, string, string): bool', versionIn)
+  .registerFunction('version_max(list, string): dyn', (list: readonly unknown[], scheme: string) => versionExtreme(list, scheme, 1))
+  .registerFunction('version_min(list, string): dyn', (list: readonly unknown[], scheme: string) => versionExtreme(list, scheme, -1))
   .registerFunction('sha256(string): bytes', sha256)
   .registerFunction('sha256(bytes): bytes', sha256)
   .registerFunction('hmac_sha256(bytes, string): bytes', hmacSha256)

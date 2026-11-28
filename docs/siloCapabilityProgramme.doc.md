@@ -60,9 +60,11 @@ connector items (D326, D327). The building blocks:
     memory, saved with the pipeline it belongs to. What the building blocks cannot express is
     written, by a person or the AI FDE. Not built: named functions with their own versions,
     callable from Action rules and computed values (they wait until the AI FDE needs them).
-22. **D324 Version and range matching.** Versions compared as versions (semantic, Debian, RPM,
-    Maven) and ranges matched ("below 2.4.7"), as functions and filters, so advisories meet
-    deployed software.
+22. **D324 Version and range matching** (done). Versions compared as versions (semantic, PEP
+    440, Debian, Alpine, RPM, Maven, RubyGems, generic) and ranges matched ("below 2.4.7",
+    ">=1.2 <2", "[1.0,2.0)", "^1.2"), as expression functions wherever CEL runs (pipeline steps,
+    object set filters, Action rules, Crons), so advisories meet deployed software; the advisory
+    checks order Maven, RubyGems and RPM ecosystems too.
 23. **D325 The AI FDE as a use-case compiler.** A person describes a use case in their own words;
     the AI FDE breaks it into patterns, checks the connected data can support it and names what
     is missing, and asks the people who know the business what it cannot know ("how is lifetime

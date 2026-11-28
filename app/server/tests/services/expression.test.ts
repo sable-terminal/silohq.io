@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { predicateTest } from '../../src/services/executor/setMembers.service.ts';
 import { compileCel } from '../../src/services/expression-evaluator/cel.service.ts';
 import { compileExpression, checkManifestExpressions } from '../../src/services/expression-evaluator/evaluator.service.ts';
 import { canonicalQuery, hex, hmacSha256, parseLinkHeader } from '../../src/services/expression-evaluator/library.service.ts';
@@ -251,5 +252,34 @@ describe('totals and extremes over a list (D320)', () => {
   test('values of different kinds are not compared, and text is not added', () => {
     assert.throws(() => run('min([1, "a"])', {}));
     assert.throws(() => run('sum(["a"])', {}));
+  });
+});
+
+describe('versions compared as versions (D324)', () => {
+  const bounds = { steps: 10_000, timeMs: 50 };
+  const run = (source: string, activation: Record<string, unknown> = {}) => compileCel(source, { row: 'dyn' }).evaluate(activation, bounds);
+
+  test('compared, ranged and picked under a scheme or an OSV ecosystem', () => {
+    assert.equal(run('version_compare("1.10.0", "1.9.2", "semver")'), 1);
+    assert.equal(run('version_compare("1.0-SNAPSHOT", "1.0", "maven")'), -1);
+    assert.equal(run('version_compare("1:1.0-1", "2.0-1", "Debian:12")'), 1);
+    assert.equal(run('version_in(row.version, "< 2.4.7", "semver")', { row: { version: '2.4.6' } }), true);
+    assert.equal(run('version_in(row.version, "below 2.4.7", "semver")', { row: { version: '2.4.7' } }), false);
+    assert.equal(run('version_in("3.0.7-27.el9", ">= 3.0.7-25.el9, < 3.0.7-28.el9", "Red Hat")'), true);
+    assert.equal(run('version_in("2.17.0", "[2.0,2.17.1)", "Maven")'), true);
+    assert.equal(run('version_max(["2.9.0", "2.10.1", "2.10.0"], "semver")'), '2.10.1');
+    assert.equal(run('version_min(["1.0", "1.0-rc1", null], "maven")'), '1.0-rc1');
+    assert.equal(run('version_max([], "semver")'), null);
+  });
+
+  test('a version, range or scheme that cannot be read is an error, never an answer', () => {
+    for (const source of ['version_compare("one", "1.0", "semver")', 'version_in("1.0", "<<1", "semver")', 'version_in("1.0", "<2.0", "cobol")', 'version_max(["1.0", "x"], "semver")']) {
+      assert.throws(() => run(source), { message: 'the expression failed on this input' }, source);
+    }
+  });
+
+  test('as an object set\'s filter: the deployed versions an advisory reaches, an unreadable one left out', () => {
+    const affected = predicateTest('version_in(object.version, range, "Red Hat")', { range: '< 1:3.0.7-28.el9' });
+    assert.deepEqual(['1:3.0.7-27.el9', '1:3.0.7-28.el9', '1:3.1.0-1.el9', 'not known'].map((version) => affected({ version })), [true, false, false, false]);
   });
 });
