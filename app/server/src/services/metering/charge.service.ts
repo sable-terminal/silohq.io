@@ -240,7 +240,7 @@ export async function chargeOperation(deps: MeteringDeps, ctx: HandlerContext, b
   const organisationId = ctx.request.organisationId!;
   const membershipId = ctx.request.membershipId;
   const pool = poolOf(body.operation);
-  const weight = weightOf(body.operation, deps.settings);
+  const weight = weightOf(body.operation, deps.settings, body.durationMs);
 
   if (body.rephraseOf !== undefined && membershipId !== undefined) {
     const prior = await deps.data.read(chargeWindowKeys, chargeWindowKeys.key(organisationId, { correlationId: body.rephraseOf }));

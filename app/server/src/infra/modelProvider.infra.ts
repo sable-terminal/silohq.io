@@ -12,12 +12,14 @@
 // error message and never kept. An endpoint's error body is dropped unread, because it
 // may echo the prompt.
 
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { request as plainRequest, type IncomingHttpHeaders } from 'node:http';
 import { request as tlsRequest } from 'node:https';
 import { z } from 'zod';
-import type { DocumentMediaType, ModelRoute } from '../config/model.config.ts';
+import type { DocumentMediaType, ModelRoute, TranscriptionMediaType } from '../config/model.config.ts';
 import { AppError, isAppError } from '../utils/errors.util.ts';
+import type { TimedSegment, TimedWord } from '../utils/transcript.util.ts';
 
 export interface ModelUsage {
   inputTokens: number;
@@ -65,11 +67,38 @@ export interface EmbedReply {
   usage: ModelUsage;
 }
 
+export interface TranscribeRequest {
+  /** One piece of a recording (audioChunks.util.ts). Record values: never logged, hashed or kept. */
+  audio: Buffer;
+  mediaType: TranscriptionMediaType;
+  signal: AbortSignal;
+}
+
+export interface TranscribeReply {
+  /** Times from the piece's start. Never logged. */
+  segments: TimedSegment[];
+  /** The language the endpoint heard, where it says. */
+  language: string | undefined;
+  model: string;
+}
+
 export interface ModelProvider {
   readonly route: ModelRoute;
   generate(request: ModelRequest): Promise<ModelReply>;
   embed(request: EmbedRequest): Promise<EmbedReply>;
+  transcribe(request: TranscribeRequest): Promise<TranscribeReply>;
 }
+
+
+/**
+ * The audio codecs each route kind is sent: Speech-to-Text decodes AAC in MP4, Opus in Ogg, FLAC,
+ * 16-bit, mu-law and A-law PCM in WAV, and MP3; a self-hosted server (FFmpeg behind it) decodes
+ * every codec the splitter puts in a piece.
+ */
+export const TRANSCRIPTION_CODECS: Readonly<Record<ModelRoute['provider'], readonly string[]>> = {
+  vertex_ai: ['aac', 'opus', 'flac', 'pcm_s16le', 'pcm_mulaw', 'pcm_alaw', 'mp3'],
+  self_hosted: ['aac', 'alac', 'opus', 'vorbis', 'flac', 'pcm_s16le', 'pcm_s24le', 'pcm_s32le', 'pcm_f32le', 'pcm_u8', 'pcm_mulaw', 'pcm_alaw', 'mp3'],
+};
 
 /** Vectors as the route promises them: one per text, each of its dimensions; anything else is refused, never padded. */
 function checkedVectors(vectors: number[][], route: ModelRoute, count: number): number[][] {
@@ -97,15 +126,20 @@ const modelOf = (reported: string | undefined, route: ModelRoute): string =>
 export function createModelProvider(route: ModelRoute, options: ModelProviderOptions): ModelProvider {
   const auth = authFor(route, options);
   const ca = route.caFile === undefined ? undefined : readFileSync(route.caFile);
-  const http: Http = (url, body, signal) =>
-    postJson(url, body, signal, { ca, auth, timeoutMs: route.timeoutMs, maxResponseBytes: options.maxResponseBytes ?? MAX_RESPONSE_BYTES });
+  const post: PostOptions = { ca, auth, timeoutMs: route.timeoutMs, maxResponseBytes: options.maxResponseBytes ?? MAX_RESPONSE_BYTES };
+  const http: Http = (url, body, signal) => postJson(url, body, signal, post);
+  const form: Form = (url, parts, signal) => postForm(url, parts, signal, post);
   switch (route.provider) {
     case 'vertex_ai':
       return vertexAi(route, http);
     case 'self_hosted':
-      return chatCompletions(route, http);
+      return chatCompletions(route, http, form);
   }
 }
+
+const notTranscription = (route: ModelRoute) => async (): Promise<never> => {
+  throw new AppError('configuration', `model route ${route.name} is not a transcription route`, { code: 'model.not_transcription' });
+};
 
 // ----------------------------------------------------------------------------- Vertex AI
 
@@ -133,6 +167,46 @@ const vertexEmbeddings = z.object({
   })),
 });
 
+// Speech-to-Text v2 recognize: one result per stretch of speech, its words timed when asked.
+const speechReply = z.object({
+  results: z.array(z.object({
+    alternatives: z.array(z.object({
+      transcript: z.string().optional(),
+      words: z.array(z.object({ startOffset: z.string().optional(), endOffset: z.string().optional(), word: z.string().optional() })).optional(),
+    })).optional(),
+    resultEndOffset: z.string().optional(),
+    languageCode: z.string().optional(),
+  })).optional(),
+});
+
+/** A protobuf Duration as JSON ("1.500s") in milliseconds. */
+export function durationMs(text: string | undefined): number | undefined {
+  const m = text === undefined ? null : /^(\d{1,9})(?:\.(\d{1,9}))?s$/.exec(text);
+  return m === null ? undefined : Number(m[1]) * 1000 + Math.round(Number(`0.${m[2] ?? '0'}`) * 1000);
+}
+
+function speechSegments(reply: z.infer<typeof speechReply>): { segments: TimedSegment[]; language: string | undefined } {
+  const segments: TimedSegment[] = [];
+  let previousEnd = 0;
+  let language: string | undefined;
+  for (const result of reply.results ?? []) {
+    const best = result.alternatives?.[0];
+    const end = durationMs(result.resultEndOffset) ?? previousEnd;
+    language ??= result.languageCode;
+    const words: TimedWord[] = (best?.words ?? []).flatMap((w) => {
+      const startMs = durationMs(w.startOffset);
+      const endMs = durationMs(w.endOffset);
+      return w.word === undefined || startMs === undefined ? [] : [{ startMs, endMs: endMs ?? startMs, text: w.word }];
+    });
+    const text = (best?.transcript ?? '').trim();
+    if (text !== '' || words.length > 0) {
+      segments.push({ startMs: words[0]?.startMs ?? previousEnd, endMs: words.at(-1)?.endMs ?? end, text, ...(words.length > 0 ? { words } : {}) });
+    }
+    previousEnd = end;
+  }
+  return { segments, language };
+}
+
 function vertexAi(route: ModelRoute, http: Http): ModelProvider {
   if (route.project === undefined) {
     throw new AppError('configuration', `model route ${route.name}: a Vertex AI route names its project`, { code: 'config.model.project' });
@@ -140,8 +214,22 @@ function vertexAi(route: ModelRoute, http: Http): ModelProvider {
   const base = route.endpoint.replace(/\/+$/, '');
   const url = new URL(`${base}/v1/projects/${route.project}/locations/${route.region}/publishers/google/models/${route.model}:generateContent`);
   const predict = new URL(`${base}/v1/projects/${route.project}/locations/${route.region}/publishers/google/models/${route.model}:predict`);
+  // Speech-to-Text v2 on its regional endpoint (https://<region>-speech.googleapis.com).
+  const recognize = new URL(`${base}/v2/projects/${route.project}/locations/${route.region}/recognizers/${route.recognizer}:recognize`);
   return {
     route,
+    transcribe: route.role !== 'transcription' ? notTranscription(route) : async (request) => {
+      const reply = await http(recognize, {
+        config: {
+          autoDecodingConfig: {}, model: route.model, languageCodes: route.languages,
+          features: { enableWordTimeOffsets: true, enableAutomaticPunctuation: true },
+        },
+        content: request.audio.toString('base64'),
+      }, request.signal);
+      const parsed = speechReply.safeParse(reply.json);
+      if (!parsed.success) throw invalidReply();
+      return { ...speechSegments(parsed.data), model: route.model };
+    },
     async embed(request) {
       const vectors: number[][] = [];
       let tokens = 0;
@@ -216,7 +304,40 @@ const openAiEmbeddings = z.object({
   usage: z.object({ prompt_tokens: z.int().min(0).optional() }).optional(),
 });
 
-function chatCompletions(route: ModelRoute, http: Http): ModelProvider {
+// The OpenAI-compatible transcription answer (verbose_json): segments, and words where asked.
+const verboseTranscription = z.object({
+  language: z.string().optional(),
+  text: z.string().optional(),
+  segments: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() })).optional(),
+  words: z.array(z.object({ start: z.number(), end: z.number(), word: z.string() })).optional(),
+});
+
+const EXTENSIONS: Readonly<Record<TranscriptionMediaType, string>> = {
+  'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/wav': 'wav', 'audio/mpeg': 'mp3',
+};
+
+function whisperSegments(reply: z.infer<typeof verboseTranscription>): TimedSegment[] {
+  const ms = (seconds: number) => Math.max(0, Math.round(seconds * 1000));
+  const words = (reply.words ?? []).map((w) => ({ startMs: ms(w.start), endMs: ms(w.end), text: w.word.trim() })).filter((w) => w.text !== '');
+  const segments: TimedSegment[] = (reply.segments ?? []).map((s) => ({ startMs: ms(s.start), endMs: ms(s.end), text: s.text.trim() }));
+  if (segments.length === 0 && (reply.text ?? '').trim() !== '') segments.push({ startMs: 0, endMs: words.at(-1)?.endMs ?? 0, text: reply.text!.trim() });
+  if (words.length === 0) return segments;
+  // Words are given for the whole piece: each to the segment its middle falls in (the nearest otherwise).
+  const into = segments.map((s) => ({ ...s, words: [] as TimedWord[] }));
+  for (const w of words) {
+    const middle = (w.startMs + w.endMs) / 2;
+    let best = 0;
+    let distance = Number.POSITIVE_INFINITY;
+    into.forEach((s, i) => {
+      const d = middle < s.startMs ? s.startMs - middle : middle > s.endMs ? middle - s.endMs : 0;
+      if (d < distance) { distance = d; best = i; }
+    });
+    into[best]?.words.push(w);
+  }
+  return into.map((s) => (s.words.length === 0 ? { startMs: s.startMs, endMs: s.endMs, text: s.text } : s));
+}
+
+function chatCompletions(route: ModelRoute, http: Http, form: Form): ModelProvider {
   // The chat API carries images as data URLs and plain text as text; it has no PDF part.
   if (route.documentMediaTypes.includes('application/pdf')) {
     throw new AppError('configuration', `model route ${route.name}: a self-hosted route cannot read application/pdf`, {
@@ -225,8 +346,25 @@ function chatCompletions(route: ModelRoute, http: Http): ModelProvider {
   }
   const url = new URL(`${route.endpoint.replace(/\/+$/, '')}/v1/chat/completions`);
   const embeddings = new URL(`${route.endpoint.replace(/\/+$/, '')}/v1/embeddings`);
+  const transcriptions = new URL(`${route.endpoint.replace(/\/+$/, '')}/v1/audio/transcriptions`);
+  // A self-hosted server is told the language where one is named (its primary subtag: en), else it tells.
+  const spoken = route.languages.length === 1 && route.languages[0] !== 'auto' ? route.languages[0]!.split('-')[0]! : undefined;
   return {
     route,
+    transcribe: route.role !== 'transcription' ? notTranscription(route) : async (request) => {
+      const reply = await form(transcriptions, [
+        { name: 'file', filename: `piece.${EXTENSIONS[request.mediaType]}`, contentType: request.mediaType, data: request.audio },
+        { name: 'model', data: route.model },
+        { name: 'response_format', data: 'verbose_json' },
+        { name: 'timestamp_granularities[]', data: 'segment' },
+        { name: 'timestamp_granularities[]', data: 'word' },
+        { name: 'temperature', data: '0' },
+        ...(spoken === undefined ? [] : [{ name: 'language', data: spoken }]),
+      ], request.signal);
+      const parsed = verboseTranscription.safeParse(reply.json);
+      if (!parsed.success) throw invalidReply();
+      return { segments: whisperSegments(parsed.data), language: parsed.data.language, model: route.model };
+    },
     async embed(request) {
       const vectors: number[][] = [];
       let tokens = 0;
@@ -337,6 +475,9 @@ interface JsonReply {
 
 type Http = (url: URL, body: unknown, signal: AbortSignal) => Promise<JsonReply>;
 
+interface FormPart { name: string; data: Buffer | string; filename?: string; contentType?: string }
+type Form = (url: URL, parts: readonly FormPart[], signal: AbortSignal) => Promise<JsonReply>;
+
 const invalidReply = (): AppError =>
   new AppError('upstream', 'the model endpoint answered with a body the gateway cannot read', { code: 'model.provider_reply_invalid' });
 
@@ -366,6 +507,33 @@ async function postJson(url: URL, body: unknown, callerSignal: AbortSignal, opti
     const payload = Buffer.from(JSON.stringify(body), 'utf8');
     const reply = await send(url, 'POST', {
       'content-type': 'application/json', accept: 'application/json', 'content-length': String(payload.length),
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    }, payload, signal, options.ca, options.maxResponseBytes);
+    if (reply.status >= 200 && reply.status < 300) return reply;
+    throw statusError(reply);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// multipart/form-data (RFC 7578), as the OpenAI-compatible transcription API takes a file.
+async function postForm(url: URL, parts: readonly FormPart[], callerSignal: AbortSignal, options: PostOptions): Promise<JsonReply> {
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new TimedOut(options.timeoutMs)), options.timeoutMs);
+  const signal = AbortSignal.any([callerSignal, timeout.signal]);
+  try {
+    const token = await options.auth();
+    const boundary = `----silo${randomBytes(12).toString('hex')}`;
+    const chunks: Buffer[] = [];
+    for (const part of parts) {
+      const disposition = `form-data; name="${part.name}"${part.filename === undefined ? '' : `; filename="${part.filename}"`}`;
+      chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: ${disposition}\r\n${part.contentType === undefined ? '' : `Content-Type: ${part.contentType}\r\n`}\r\n`, 'utf8'));
+      chunks.push(typeof part.data === 'string' ? Buffer.from(part.data, 'utf8') : part.data, Buffer.from('\r\n'));
+    }
+    chunks.push(Buffer.from(`--${boundary}--\r\n`));
+    const payload = Buffer.concat(chunks);
+    const reply = await send(url, 'POST', {
+      'content-type': `multipart/form-data; boundary=${boundary}`, accept: 'application/json', 'content-length': String(payload.length),
       ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
     }, payload, signal, options.ca, options.maxResponseBytes);
     if (reply.status >= 200 && reply.status < 300) return reply;

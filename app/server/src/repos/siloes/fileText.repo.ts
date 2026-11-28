@@ -56,6 +56,14 @@ export const fileTextRepo = {
     return (rows[0] as { n: number }).n;
   },
 
+  /** A Silo's texts that failed for a reason now gone, read again (a recording once its Silo's carve-out is acknowledged). */
+  async requeueFailed(db: Queryable, siloId: string, failure: string): Promise<number> {
+    const { rowCount } = await db.query(
+      `update siloes.file_texts set status = 'pending', failure = null, lease_expires_at = null, attempts = 0
+        where silo_id = $1 and status = 'failed' and failure = $2`, [siloId, failure]);
+    return rowCount ?? 0;
+  },
+
   /** These files' texts and their terms removed (a purge); the text objects are the caller's. */
   async removeForFiles(db: Queryable, siloFileIds: readonly string[]): Promise<number> {
     if (siloFileIds.length === 0) return 0;

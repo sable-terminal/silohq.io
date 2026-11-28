@@ -37,6 +37,8 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
         maxFileBytes: config.importMaxFileBytes, loadRows: deps.config.bigqueryJobs.importMaxRows, now: options.now ?? Date.now,
         // D313: the cell's own OCR, its models from local files (nothing fetched).
         ocr: options.ocr ?? createOcr({ languages: config.ocrLanguages, ...(config.ocrLangPath === undefined ? {} : { langPath: config.ocrLangPath }) }),
+        // D318: the longest recording transcribed.
+        maxRecordingMs: config.transcriptionMaxMinutes * 60_000,
       };
       const h = importController(shared);
       const series = seriesController(shared);

@@ -44,6 +44,7 @@
     "@google-cloud/storage": "^8.4.0",
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@kenjiuno/msgreader": "1.29.0",
+    "@libav.js/variant-webcodecs": "6.11.9",
     "@marcbachmann/cel-js": "8.0.0",
     "@nats-io/jetstream": "^3.4.0",
     "@nats-io/transport-node": "^3.4.0",

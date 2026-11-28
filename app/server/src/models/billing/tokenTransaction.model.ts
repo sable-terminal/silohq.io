@@ -18,6 +18,7 @@ export interface TokenTransaction {
     | 'connector_generation'
     | 'repair_proposal'
     | 'document_extraction'
+    | 'transcription'
     | 'simulation'
     | 'simulation_rerun';
   pool: 'tokens' | 'simulations';
@@ -45,6 +46,7 @@ export interface NewTokenTransaction {
     | 'connector_generation'
     | 'repair_proposal'
     | 'document_extraction'
+    | 'transcription'
     | 'simulation'
     | 'simulation_rerun';
   pool: 'tokens' | 'simulations';

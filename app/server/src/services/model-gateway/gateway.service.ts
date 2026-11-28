@@ -15,6 +15,7 @@
 // outcome, token count and duration.
 
 import { embedTexts } from '../../contracts/model-gateway/embedding.contract.ts';
+import type { transcribeAudio, transcriptionRoute } from '../../contracts/model-gateway/transcription.contract.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { DocumentMediaType, ModelConfig, ModelRole } from '../../config/model.config.ts';
@@ -23,7 +24,7 @@ import type { extractDocument } from '../../contracts/model-gateway/extraction.c
 import type { ParsedInput } from '../../contracts/endpoint.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
-import type { EmbedReply, ModelProvider, ModelReply } from '../../infra/modelProvider.infra.ts';
+import { TRANSCRIPTION_CODECS, type EmbedReply, type ModelProvider, type ModelReply, type TranscribeReply } from '../../infra/modelProvider.infra.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
 import { siloFileRepo, siloRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError, isAppError, refuse } from '../../utils/errors.util.ts';
@@ -48,6 +49,8 @@ export interface ModelGateway {
   call(input: ParsedInput<typeof callModel>['body'], ctx: HandlerContext): Promise<CallResult>;
   extract(input: ParsedInput<typeof extractDocument>['body'], ctx: HandlerContext): Promise<CallResult>;
   embed(input: ParsedInput<typeof embedTexts>['body'], ctx: HandlerContext): Promise<z.input<typeof embedTexts.response>>;
+  transcriptionRoute(): z.input<typeof transcriptionRoute.response>;
+  transcribe(input: ParsedInput<typeof transcribeAudio>['body'], ctx: HandlerContext): Promise<z.input<typeof transcribeAudio.response>>;
 }
 
 // A lease outlives the call's timeout, so a slot is never freed while its call can still run.
@@ -230,8 +233,81 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
     return { vectors: reply.vectors, model: reply.model, route: provider.route.name, usage: reply.usage, latencyMs };
   };
 
+  /**
+   * One piece of a recording (D318): only under the carve-out (62.5), as a document is; within the
+   * route's piece bound; one slot; recorded with its audio's length and the carve-out's audit event
+   * before the segments are returned. The prompt hash covers the piece's type, size and place in
+   * the recording, never its audio.
+   */
+  const transcribe = async (input: ParsedInput<typeof transcribeAudio>['body'], ctx: HandlerContext) => {
+    const log = ctx.logger;
+    const caller = ledgerCaller(ctx.caller);
+    const provider = providerFor('transcription');
+    const { route } = provider;
+    const audio = Buffer.from(input.audio.contentBase64, 'base64');
+    const base: Base = {
+      callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role: 'transcription', requestType: 'transcription',
+      route, model: route.model,
+      promptHash: createHash('sha256').update(`transcription\n${route.languages.join(',')}\n${input.audio.mediaType}\n${audio.length}\n${input.startMs}\n${input.durationMs}`, 'utf8').digest(),
+      engagementId: undefined, taskId: undefined, audioMs: input.durationMs,
+      extraction: { siloId: input.siloId, fileId: input.fileId, mediaType: input.audio.mediaType, byteCount: audio.length },
+    };
+    const refusal = (audio.length > route.maxChunkBytes
+      ? { category: 'length_bound' as const, error: refuse.bound('transcription_piece_bytes', route.maxChunkBytes, { bytes: audio.length }) }
+      : undefined)
+      ?? await carveOutRefusal(deps.databases, ctx.request.organisationId!, input.siloId, input.fileId, 'transcription');
+    if (refusal !== undefined) return refused(base, refusal, log);
+    const slot = await deps.slots.acquire(base.request.organisationId!, base.callId, route.timeoutMs + LEASE_MARGIN_MS);
+    if (!('release' in slot)) {
+      return refused(base, {
+        category: 'concurrency_bound',
+        error: new AppError('capacity', `refused: the ${slot.bound} bound of ${slot.limit} calls in flight is reached; retry shortly`, {
+          code: `bound.${slot.bound}`, details: { bound: slot.bound, limit: slot.limit }, retryAfterSeconds: 1,
+        }),
+      }, log);
+    }
+    const started = performance.now();
+    let reply: TranscribeReply | undefined;
+    let failure: unknown;
+    try {
+      reply = await provider.transcribe({ audio, mediaType: input.audio.mediaType, signal: ctx.signal });
+    } catch (error) {
+      failure = error;
+    }
+    const latencyMs = Math.round(performance.now() - started);
+    await slot.release().catch((error: unknown) => {
+      log.failure('a model call slot could not be released; its lease will expire', error, { event: 'model.slot_release_failed' });
+    });
+    if (reply === undefined) {
+      const error = isAppError(failure) ? failure : new AppError('internal', 'the transcription call failed', { code: 'model.call_failed', cause: failure });
+      await record(base, { outcome: 'error', reasonCode: error.code, latencyMs }).catch((ledgerError: unknown) => {
+        log.failure('a failed transcription call could not be recorded', ledgerError, { event: 'model.ledger_failed', resourceId: base.callId });
+      });
+      throw error;
+    }
+    try {
+      await record({ ...base, model: reply.model }, { outcome: 'ok', latencyMs });
+    } catch (error) {
+      throw new AppError('unavailable', 'the transcription call could not be recorded, so its output is withheld', { code: 'model.ledger_unavailable', cause: error });
+    }
+    log.info('model call', {
+      event: 'model.call', outcome: 'ok', resourceType: 'model_call', resourceId: base.callId, dependency: route.name, durationMs: latencyMs,
+      count: reply.segments.length,
+    });
+    return { callId: base.callId, segments: reply.segments, language: reply.language ?? null, model: reply.model, route: route.name, latencyMs };
+  };
+
   return {
     embed,
+    transcribe,
+    transcriptionRoute() {
+      const route = deps.providers.get('transcription')?.route;
+      if (route === undefined) return { configured: false as const };
+      return {
+        configured: true as const, route: route.name, provider: route.provider, chunkMs: route.chunkSeconds * 1000, overlapMs: Math.round(route.overlapSeconds * 1000),
+        maxChunkBytes: route.maxChunkBytes, codecs: [...TRANSCRIPTION_CODECS[route.provider]], languages: route.languages,
+      };
+    },
     async call(input, ctx) {
       if (!ROLE_CALLERS[input.role].includes(ctx.caller)) {
         throw new AppError('forbidden', `${ctx.caller} may not use the ${input.role} role`, {
@@ -294,7 +370,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
           ? { category: 'length_bound' as const, error: refuse.bound('model_document_bytes', config.maxDocumentBytes, { bytes: data.length }) }
           : undefined)
         ?? tokens.refusal
-        ?? await carveOutRefusal(deps.databases, ctx.request.organisationId!, input.siloId, input.fileId);
+        ?? await carveOutRefusal(deps.databases, ctx.request.organisationId!, input.siloId, input.fileId, 'document extraction');
       if (refusal) return refused(base, refusal, ctx.logger);
       return send(base, provider, prompt, tokens.tokens, ctx, check, { mediaType, data });
     },
@@ -304,8 +380,9 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
 // The carve-out applies to a live import Silo (not being purged or disabled; one still
 // 'provisioning' takes files before the federated engine can plan against it) whose carve-out
 // a holder of silo.enable acknowledged, and to a file imported into it that is not tabular
-// (spec 62.5).
-async function carveOutRefusal(databases: Databases, organisationId: string, siloId: string, fileId: string): Promise<Refusal | undefined> {
+// (spec 62.5). A recording is sent under it as a document is (D318).
+async function carveOutRefusal(databases: Databases, organisationId: string, siloId: string, fileId: string,
+  what: 'document extraction' | 'transcription'): Promise<Refusal | undefined> {
   const reason = await inTransaction(databases.pool('control'), { organisationId }, async (db) => {
     const silo = await siloRepo.findById(db, siloId);
     if (silo === undefined || silo.kind !== 'import' || silo.status === 'purging' || silo.status === 'disabled') return 'not_an_active_import_silo';
@@ -318,7 +395,7 @@ async function carveOutRefusal(databases: Databases, organisationId: string, sil
   if (reason === undefined) return undefined;
   return {
     category: 'extraction_not_enabled',
-    error: new AppError('forbidden', `refused: document extraction is not enabled for this file (${reason}); nothing was sent`, {
+    error: new AppError('forbidden', `refused: ${what} is not enabled for this file (${reason}); nothing was sent`, {
       code: 'model.extraction_not_enabled', details: { reason },
     }),
   };

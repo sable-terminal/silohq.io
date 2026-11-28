@@ -15,7 +15,7 @@ const columns = {
   engagementId: column.uuid().nullable(),
   taskId: column.uuid().nullable(),
   callerService: z.enum(['compile', 'resolution', 'recognition', 'fde-orchestrator', 'siloes-import', 'connect-registry', 'ask', 'connector-builder', 'ontology']),
-  requestType: z.enum(['vocabulary', 'document_extraction', 'embedding']),
+  requestType: z.enum(['vocabulary', 'document_extraction', 'embedding', 'transcription']),
   model: column.text(),
   modelRoute: column.text(),
   inputTokens: column.int4({ gte: 0 }),
@@ -26,6 +26,7 @@ const columns = {
   refusalCategory: z.enum(['redaction_match', 'record_value_field', 'concurrency_bound', 'length_bound', 'extraction_not_enabled']).nullable(),
   latencyMs: column.int4({ gte: 0 }).nullable(),
   providerCost: column.numeric({ precision: 14, scale: 8, gte: 0 }).nullable(),
+  audioMs: column.int4({ gte: 0 }).nullable(),
 };
 
 /** A row as the database returns it. */
@@ -51,4 +52,5 @@ export const newModelCallSchema = z.strictObject({
   refusalCategory: columns.refusalCategory.exactOptional(),
   latencyMs: columns.latencyMs.exactOptional(),
   providerCost: columns.providerCost.exactOptional(),
+  audioMs: columns.audioMs.exactOptional(),
 }) satisfies z.ZodType<NewModelCall>;

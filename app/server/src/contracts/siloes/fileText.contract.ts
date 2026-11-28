@@ -24,13 +24,21 @@ const passage = z.object({
 });
 export type PassageView = z.infer<typeof passage>;
 
-/** The formats documentText.util.ts reads (named here so a client never loads the reader). */
-const FORMATS = ['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image'] as const satisfies readonly DocFormat[];
+/** The formats documentText.util.ts reads (named here so a client never loads the reader), and recordings (D318). */
+const FORMATS = [...(['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image'] as const satisfies readonly DocFormat[]), 'audio', 'video'] as const;
 
 const how = {
   format: z.enum(FORMATS),
-  method: z.enum(['native', 'ocr', 'mixed']),
+  /** transcription: a recording's sound, transcribed (D318). */
+  method: z.enum(['native', 'ocr', 'mixed', 'transcription']),
 };
+
+/** A page of text; a transcript's pages are timed, with the segments they hold (D318). */
+export const textPage = z.object({
+  n: z.int().min(1), label: z.string(), text: z.string(), ocr: z.boolean(),
+  startMs: z.int().min(0).optional(), endMs: z.int().min(0).optional(),
+  segments: z.array(z.object({ startMs: z.int().min(0), endMs: z.int().min(0), text: z.string() })).optional(),
+});
 
 /** Files whose text holds the terms of a query, under the key their terms were hashed with now: identifiers, best and newest first. */
 export const matchFileTexts = defineContract({
@@ -86,8 +94,11 @@ export const readFileText = defineContract({
     /** The text was cut at its bound (2,000,000 characters or 2,000 pages). */
     truncated: z.boolean(),
     pageCount: z.int().min(0),
-    pages: recordValue(z.array(z.object({ n: z.int().min(1), label: z.string(), text: z.string(), ocr: z.boolean() }))),
+    pages: recordValue(z.array(textPage)),
     /** The page to read from next; null at the end. */
     next: z.int().min(1).nullable(),
+    /** D318: a recording's length, and the language its transcript was heard in. */
+    durationMs: z.int().min(1).nullable(),
+    language: z.string().nullable(),
   }),
 });

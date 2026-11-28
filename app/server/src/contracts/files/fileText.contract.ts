@@ -24,8 +24,11 @@ export const fileTextHit = z.object({
   mediaSetId: z.uuid().nullable(),
   mediaItemId: z.uuid().nullable(),
   format: z.string(),
-  /** native: the document's own text; ocr or mixed: some read from images, so a word may be misread. */
-  method: z.enum(['native', 'ocr', 'mixed']),
+  /**
+   * native: the document's own text; ocr or mixed: some read from images, so a word may be misread;
+   * transcription: a recording's sound, transcribed, so a word may be misheard (D318).
+   */
+  method: z.enum(['native', 'ocr', 'mixed', 'transcription']),
   passages: recordValue(z.array(passage)),
 });
 export type FileTextHit = z.infer<typeof fileTextHit>;

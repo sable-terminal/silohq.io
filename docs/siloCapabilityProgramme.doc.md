@@ -200,8 +200,16 @@ After the data items (D310 to D318):
     Import Siloes with definitions drafted from their own types; the map data type. Not yet: Iceberg
     tables with row-level deletes, Iceberg read live from a catalog or bucket, ORC). Avro container files, Iceberg tables read through their
     metadata into Parquet, and a map data type.
-16. **D318 Audio and video transcription**, through the model gateway on commercial cells and a
-    local speech model on sovereign and air-gapped cells.
+16. **D318 Audio and video transcription** (done: an audio or video file stored in an import Silo is
+    transcribed once the Silo's carve-out is acknowledged, its sound cut into overlapping pieces
+    without decoding (MP4, MOV, M4A, WebM, Matroska, Ogg, FLAC, WAV, MP3) and sent through the model
+    gateway: Speech-to-Text v2 on Vertex AI in commercial cells, a speech server inside the cell
+    behind the OpenAI-compatible API (faster-whisper, whisper.cpp, vLLM) on sovereign and air-gapped
+    cells; each word kept once, the transcript searched, cited by Ask and read beside the player, a
+    line playing from where it was said; a token per started ten minutes to whoever stored it. Not
+    yet: speaker labels, translation, Speech-to-Text's batch API for long audio, AIFF, AVI, MPEG-TS,
+    ASF and AMR, a language per recording; recordings over the import's 32 MB file bound), through
+    the model gateway on commercial cells and a local speech model on sovereign and air-gapped cells.
 
 ## Tommy's decisions (27 November 2026)
 

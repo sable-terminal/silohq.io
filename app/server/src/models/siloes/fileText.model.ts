@@ -4,9 +4,9 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * A Silo file's text (D313): where it is kept (text_key, beside the file), how it was read and its
- * size; never the text. pending until the import worker reads it; reindex when the organisation's
- * HMAC key has rotated since its terms were hashed.
+ * A Silo file's text (D313): where it is kept (text_key, beside the file), how it was read (a
+ * recording's by transcription, D318) and its size; never the text. pending until the import worker
+ * reads it; reindex when the organisation's HMAC key has rotated since its terms were hashed.
  */
 export interface FileText {
   organisationId: string;
@@ -16,8 +16,21 @@ export interface FileText {
   attempts: number;
   leaseExpiresAt: string | null;
   textKey: string | null;
-  format: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'eml' | 'msg' | 'html' | 'rtf' | 'txt' | 'image' | null;
-  method: 'native' | 'ocr' | 'mixed' | null;
+  format:
+    | 'pdf'
+    | 'docx'
+    | 'pptx'
+    | 'xlsx'
+    | 'eml'
+    | 'msg'
+    | 'html'
+    | 'rtf'
+    | 'txt'
+    | 'image'
+    | 'audio'
+    | 'video'
+    | null;
+  method: 'native' | 'ocr' | 'mixed' | 'transcription' | null;
   pages: number | null;
   chars: number | null;
   truncated: boolean | null;
@@ -32,6 +45,13 @@ export interface FileText {
   /** Why it could not be read (a code such as format, encrypted, unreadable), never a value. */
   failure: string | null;
   extractedAt: string | null;
+  /**
+   * D318: the membership whose upload queued the text; a recording's transcript is charged to it.
+   * Null for a file no person stored (synced, attached by a service).
+   */
+  requestedBy: string | null;
+  durationMs: string | null;
+  language: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -45,8 +65,21 @@ export interface NewFileText {
   attempts?: number;
   leaseExpiresAt?: string | null;
   textKey?: string | null;
-  format?: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'eml' | 'msg' | 'html' | 'rtf' | 'txt' | 'image' | null;
-  method?: 'native' | 'ocr' | 'mixed' | null;
+  format?:
+    | 'pdf'
+    | 'docx'
+    | 'pptx'
+    | 'xlsx'
+    | 'eml'
+    | 'msg'
+    | 'html'
+    | 'rtf'
+    | 'txt'
+    | 'image'
+    | 'audio'
+    | 'video'
+    | null;
+  method?: 'native' | 'ocr' | 'mixed' | 'transcription' | null;
   pages?: number | null;
   chars?: number | null;
   truncated?: boolean | null;
@@ -56,6 +89,9 @@ export interface NewFileText {
   keyVersionId?: string | null;
   failure?: string | null;
   extractedAt?: string | null;
+  requestedBy?: string | null;
+  durationMs?: string | null;
+  language?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -76,7 +112,10 @@ export type FileTextChanges = Partial<Pick<FileText,
   | 'termsTruncated'
   | 'keyVersionId'
   | 'failure'
-  | 'extractedAt'>>;
+  | 'extractedAt'
+  | 'requestedBy'
+  | 'durationMs'
+  | 'language'>>;
 
 export type FileTextPrimaryKey = Pick<FileText, 'organisationId' | 'siloFileId'>;
 
@@ -102,6 +141,9 @@ export const fileTextTable: TableSpec<FileText> = {
     keyVersionId: '"key_version_id"',
     failure: '"failure"',
     extractedAt: '"extracted_at"',
+    requestedBy: '"requested_by"',
+    durationMs: '"duration_ms"',
+    language: '"language"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -125,6 +167,9 @@ export const fileTextTable: TableSpec<FileText> = {
     '"key_version_id" as "keyVersionId"',
     '"failure"',
     '"extracted_at" as "extractedAt"',
+    '"requested_by" as "requestedBy"',
+    '"duration_ms" as "durationMs"',
+    '"language"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

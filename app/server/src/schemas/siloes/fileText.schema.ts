@@ -14,8 +14,8 @@ const columns = {
   attempts: column.int4({ gte: 0, lte: 10 }),
   leaseExpiresAt: column.timestamptz().nullable(),
   textKey: column.text({ minChars: 1, maxChars: 1024 }).nullable(),
-  format: z.enum(['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image']).nullable(),
-  method: z.enum(['native', 'ocr', 'mixed']).nullable(),
+  format: z.enum(['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'audio', 'video']).nullable(),
+  method: z.enum(['native', 'ocr', 'mixed', 'transcription']).nullable(),
   pages: column.int4({ gte: 0 }).nullable(),
   chars: column.int4({ gte: 0 }).nullable(),
   truncated: column.bool().nullable(),
@@ -25,6 +25,9 @@ const columns = {
   keyVersionId: column.uuid().nullable(),
   failure: column.text({ pattern: /^[a-z_.]{1,80}$/su }).nullable(),
   extractedAt: column.timestamptz().nullable(),
+  requestedBy: column.uuid().nullable(),
+  durationMs: column.int8({ gt: 0 }).nullable(),
+  language: column.text({ pattern: /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/su }).nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -52,6 +55,9 @@ export const newFileTextSchema = z.strictObject({
   keyVersionId: columns.keyVersionId.exactOptional(),
   failure: columns.failure.exactOptional(),
   extractedAt: columns.extractedAt.exactOptional(),
+  requestedBy: columns.requestedBy.exactOptional(),
+  durationMs: columns.durationMs.exactOptional(),
+  language: columns.language.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewFileText>;
@@ -73,4 +79,7 @@ export const fileTextChangesSchema = z.strictObject({
   keyVersionId: columns.keyVersionId.exactOptional(),
   failure: columns.failure.exactOptional(),
   extractedAt: columns.extractedAt.exactOptional(),
+  requestedBy: columns.requestedBy.exactOptional(),
+  durationMs: columns.durationMs.exactOptional(),
+  language: columns.language.exactOptional(),
 }) satisfies z.ZodType<FileTextChanges>;

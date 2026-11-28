@@ -47,6 +47,8 @@ describe('the consumption rules (spec 73.1, 73.4, 73.7)', () => {
       (['compile', 'advanced_compile', 'repair_proposal', 'connector_generation', 'document_extraction', 'simulation', 'simulation_rerun'] as const)
         .map((op) => weightOf(op, settings)),
       ['1', '3', '2', '6', '6', '1', '0.5']);
+    // D318: a transcription weighs a token per started ten minutes of the recording.
+    assert.deepEqual([1, 600_000, 600_001, 3_600_000, 3_600_001].map((ms) => weightOf('transcription', settings, ms)), ['1', '1', '2', '6', '7']);
   });
 
   test('grant, then allowance within the day, then purchased; the first that covers the whole weight pays', () => {

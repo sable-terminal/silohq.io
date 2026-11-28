@@ -22,7 +22,7 @@ export interface ModelCall {
     | 'ask'
     | 'connector-builder'
     | 'ontology';
-  requestType: 'vocabulary' | 'document_extraction' | 'embedding';
+  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription';
   model: string;
   modelRoute: string;
   inputTokens: number;
@@ -40,9 +40,11 @@ export interface ModelCall {
   latencyMs: number | null;
   /**
    * Pounds the provider charges for the call at its route's prices (input, and output with
-   * thinking, per million tokens); null where the route names no price.
+   * thinking, per million tokens; a transcription per minute of audio); null where the route names
+   * no price.
    */
   providerCost: string | null;
+  audioMs: number | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -63,7 +65,7 @@ export interface NewModelCall {
     | 'ask'
     | 'connector-builder'
     | 'ontology';
-  requestType: 'vocabulary' | 'document_extraction' | 'embedding';
+  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription';
   model: string;
   modelRoute: string;
   inputTokens: number;
@@ -80,6 +82,7 @@ export interface NewModelCall {
     | null;
   latencyMs?: number | null;
   providerCost?: string | null;
+  audioMs?: number | null;
 }
 
 export type ModelCallPrimaryKey = Pick<ModelCall, 'id' | 'occurredAt'>;
@@ -107,6 +110,7 @@ export const modelCallTable: TableSpec<ModelCall> = {
     refusalCategory: '"refusal_category"',
     latencyMs: '"latency_ms"',
     providerCost: '"provider_cost"',
+    audioMs: '"audio_ms"',
   },
   json: [],
   select: [
@@ -129,5 +133,6 @@ export const modelCallTable: TableSpec<ModelCall> = {
     '"refusal_category" as "refusalCategory"',
     '"latency_ms" as "latencyMs"',
     '"provider_cost" as "providerCost"',
+    '"audio_ms" as "audioMs"',
   ].join(', '),
 };

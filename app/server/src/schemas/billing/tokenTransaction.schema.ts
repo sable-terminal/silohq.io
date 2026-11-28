@@ -10,7 +10,7 @@ const columns = {
   id: column.int8(),
   organisationId: column.uuid(),
   membershipId: column.uuid().nullable(),
-  operation: z.enum(['compile', 'advanced_compile', 'connector_generation', 'repair_proposal', 'document_extraction', 'simulation', 'simulation_rerun']),
+  operation: z.enum(['compile', 'advanced_compile', 'connector_generation', 'repair_proposal', 'document_extraction', 'transcription', 'simulation', 'simulation_rerun']),
   pool: z.enum(['tokens', 'simulations']),
   weight: column.numeric({ precision: 12, scale: 4, gt: 0 }),
   source: z.enum(['grant', 'allowance', 'purchase', 'contract']),

@@ -10,9 +10,12 @@ import { z } from 'zod';
 import { parseSection, read, zPositiveInt, type Env } from './env.config.ts';
 
 // The callers of model-gateway (spec 7.5) and the request types (spec 62.3, 62.5).
-export const MODEL_ROLES = ['compile', 'compile_advanced', 'resolution', 'recognition', 'fde', 'connector_generation', 'document_extraction', 'embedding'] as const;
+export const MODEL_ROLES = ['compile', 'compile_advanced', 'resolution', 'recognition', 'fde', 'connector_generation', 'document_extraction', 'embedding', 'transcription'] as const;
 
 export const DOCUMENT_MEDIA_TYPES = ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] as const;
+
+/** D318: what a piece of a recording is sent as (utils/audioChunks.util.ts). */
+export const TRANSCRIPTION_MEDIA_TYPES = ['audio/mp4', 'audio/ogg', 'audio/flac', 'audio/wav', 'audio/mpeg'] as const;
 
 // How the gateway authenticates to the endpoint. workload_identity: an access token from
 // the cell's metadata server (Vertex AI on GKE). bearer_file: a token read from a mounted
@@ -22,6 +25,10 @@ const routeAuth = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('workload_identity') }),
   z.object({ kind: z.literal('bearer_file'), file: z.string().min(1) }),
 ]);
+
+const money = z.string().regex(/^\d{1,6}(\.\d{1,6})?$/);
+/** BCP-47, as Speech-to-Text takes it (en-GB); auto lets the model tell. */
+const language = z.string().regex(/^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2})$/);
 
 const route = z.object({
   role: z.enum(MODEL_ROLES),
@@ -48,15 +55,45 @@ const route = z.object({
   /** embedding: texts in one request to the endpoint (some models take one at a time). */
   embedBatch: zPositiveInt(250).default(1),
   /**
-   * What the provider charges on this route, in pounds per million tokens: input, and output
-   * (thinking is charged as output). Recorded per call (platform.model_calls.provider_cost) for
-   * the margin calculator and the engagement cost report; without it a call is unpriced.
+   * transcription (D318): the length of each piece of a recording sent, and how much pieces
+   * overlap so a word cut at an edge is whole in the next. Default: 55 s on Vertex AI (its
+   * synchronous recognize takes up to a minute), ten minutes on a self-hosted server.
    */
-  pricing: z.object({
-    inputPerMillion: z.string().regex(/^\d{1,6}(\.\d{1,6})?$/),
-    outputPerMillion: z.string().regex(/^\d{1,6}(\.\d{1,6})?$/),
-  }).optional(),
-}).transform((r) => ({ ...r, name: r.name ?? r.role }));
+  chunkSeconds: z.int().min(2).max(3600).optional(),
+  overlapSeconds: z.number().min(0).max(30).default(2),
+  /** transcription: the largest piece in bytes (Speech-to-Text takes 10 MB; OpenAI-compatible servers 25 MB by default). */
+  maxChunkBytes: zPositiveInt(64 * 1024 * 1024).optional(),
+  /** transcription: the languages spoken (Speech-to-Text's languageCodes; a self-hosted server is told the first, unless auto). */
+  languages: z.array(language).min(1).max(3).default(['en-GB']),
+  /** transcription on Vertex AI: the recognizer (_ for the request's own settings). */
+  recognizer: z.string().regex(/^(_|[a-z][a-z0-9-]{3,62})$/).default('_'),
+  /**
+   * What the provider charges on this route: in pounds per million tokens, input and output
+   * (thinking is charged as output); for transcription, in pounds per minute of audio. Recorded
+   * per call (platform.model_calls.provider_cost) for the margin calculator and the engagement
+   * cost report; without it a call is unpriced.
+   */
+  pricing: z.union([
+    z.strictObject({ inputPerMillion: money, outputPerMillion: money }),
+    z.strictObject({ perAudioMinute: money }),
+  ]).optional(),
+}).superRefine((r, ctx) => {
+  const audio = r.pricing !== undefined && 'perAudioMinute' in r.pricing;
+  if (r.pricing !== undefined && audio !== (r.role === 'transcription')) {
+    ctx.addIssue({ code: 'custom', path: ['pricing'], message: r.role === 'transcription' ? 'a transcription route is priced per audio minute' : 'only a transcription route is priced per audio minute' });
+  }
+  if (r.role === 'transcription' && r.provider === 'vertex_ai' && (r.chunkSeconds ?? 55) > 59) {
+    ctx.addIssue({ code: 'custom', path: ['chunkSeconds'], message: 'Speech-to-Text recognizes at most a minute in one request' });
+  }
+  if (r.overlapSeconds * 2 >= (r.chunkSeconds ?? (r.provider === 'vertex_ai' ? 55 : 600))) {
+    ctx.addIssue({ code: 'custom', path: ['overlapSeconds'], message: 'pieces overlap by less than half their length' });
+  }
+}).transform((r) => ({
+  ...r,
+  name: r.name ?? r.role,
+  chunkSeconds: r.chunkSeconds ?? (r.provider === 'vertex_ai' ? 55 : 600),
+  maxChunkBytes: r.maxChunkBytes ?? (r.provider === 'vertex_ai' ? 10 * 1024 * 1024 : 25 * 1024 * 1024),
+}));
 
 const schema = z.object({
   routes: z.array(route).min(1).superRefine((routes, ctx) => {
@@ -77,6 +114,7 @@ const schema = z.object({
 
 export type ModelRole = (typeof MODEL_ROLES)[number];
 export type DocumentMediaType = (typeof DOCUMENT_MEDIA_TYPES)[number];
+export type TranscriptionMediaType = (typeof TRANSCRIPTION_MEDIA_TYPES)[number];
 export type ModelRoute = z.output<typeof route>;
 export type ModelConfig = z.output<typeof schema>;
 

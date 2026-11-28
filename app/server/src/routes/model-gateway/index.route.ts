@@ -10,6 +10,7 @@ import type { ModelRole } from '../../config/model.config.ts';
 import { AUDIT_EVENT_CATALOGUE } from '../../contracts/audit/auditEvent.contract.ts';
 import { callModel } from '../../contracts/model-gateway/call.contract.ts';
 import { extractDocument } from '../../contracts/model-gateway/extraction.contract.ts';
+import { transcribeAudio, transcriptionRoute } from '../../contracts/model-gateway/transcription.contract.ts';
 import { callController } from '../../controllers/model-gateway/call.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createModelProvider, type ModelProvider } from '../../infra/modelProvider.infra.ts';
@@ -53,6 +54,11 @@ export const service = defineService({
     });
     const gateway = createModelGateway({ databases: deps.databases, slots, providers, config, logger: deps.logger });
     const handlers = callController(gateway);
-    return { routes: [route(callModel, handlers.callModel), route(extractDocument, handlers.extractDocument), route(embedTexts, handlers.embedTexts)] };
+    return {
+      routes: [
+        route(callModel, handlers.callModel), route(extractDocument, handlers.extractDocument), route(embedTexts, handlers.embedTexts),
+        route(transcriptionRoute, handlers.transcriptionRoute), route(transcribeAudio, handlers.transcribeAudio),
+      ],
+    };
   },
 });

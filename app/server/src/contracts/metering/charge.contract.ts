@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
 export const OPERATIONS = [
-  'compile', 'advanced_compile', 'connector_generation', 'repair_proposal', 'document_extraction', 'simulation',
+  'compile', 'advanced_compile', 'connector_generation', 'repair_proposal', 'document_extraction', 'transcription', 'simulation',
   'simulation_rerun',
 ] as const;
 export type Operation = (typeof OPERATIONS)[number];
@@ -40,12 +40,14 @@ const chargeBody = z.strictObject({
   engagementId: z.uuid().optional(),
   // What the charge bought, as the ledger requires per operation.
   siloFileId: z.uuid().optional(),
+  /** Transcription only (D318): the recording's length, which its weight is counted from (a measure, never a weight). */
+  durationMs: z.int().min(1).max(7 * 24 * 3_600_000).optional(),
   simulationRunId: z.uuid().optional(),
   healProposalId: z.uuid().optional(),
   connectorManifestId: z.uuid().optional(),
 }).superRefine((body, ctx) => {
   const needs: Partial<Record<Operation, keyof typeof body>> = {
-    document_extraction: 'siloFileId', simulation: 'simulationRunId', simulation_rerun: 'simulationRunId',
+    document_extraction: 'siloFileId', transcription: 'siloFileId', simulation: 'simulationRunId', simulation_rerun: 'simulationRunId',
     repair_proposal: 'healProposalId', connector_generation: 'connectorManifestId',
   };
   const references = ['siloFileId', 'simulationRunId', 'healProposalId', 'connectorManifestId'] as const;
@@ -53,6 +55,9 @@ const chargeBody = z.strictObject({
   for (const field of references) {
     if (field === required && body[field] === undefined) ctx.addIssue({ code: 'custom', path: [field], message: `${body.operation} names the ${field} it paid for` });
     if (field !== required && body[field] !== undefined) ctx.addIssue({ code: 'custom', path: [field], message: `${body.operation} does not take ${field}` });
+  }
+  if ((body.durationMs !== undefined) !== (body.operation === 'transcription')) {
+    ctx.addIssue({ code: 'custom', path: ['durationMs'], message: body.operation === 'transcription' ? 'a transcription names the recording\'s length' : `${body.operation} does not take durationMs` });
   }
   if (body.rephraseOf !== undefined && body.operation !== 'compile' && body.operation !== 'advanced_compile') {
     ctx.addIssue({ code: 'custom', path: ['rephraseOf'], message: 'only a compile is a rephrase' });

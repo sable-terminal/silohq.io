@@ -7,7 +7,12 @@ import type { MeteringSettings } from './deps.service.ts';
 /** Spec 73.1, the only definition. A compile is advanced by compile's own rule; metering charges what it is told. */
 export const TOKEN_WEIGHTS = {
   compile: 1, advanced_compile: 3, repair_proposal: 2, connector_generation: 6, document_extraction: 6,
+  // D318: per started ten minutes of the recording (the weight is counted from its length, never sent).
+  transcription: 1,
 } as const satisfies Partial<Record<Operation, number>>;
+
+/** D318: a transcription is weighed per started ten minutes of audio. */
+export const TRANSCRIPTION_BLOCK_MS = 10 * 60_000;
 
 /** Spec 73.4: 200 tokens on first activation of a membership, outside the allowance. */
 export const ONBOARDING_GRANT = 200;
@@ -20,9 +25,10 @@ export function poolOf(operation: Operation): Pool {
 }
 
 /** The weight of an operation, as the ledger's numeric text: whole tokens, or simulations to four places. */
-export function weightOf(operation: Operation, settings: MeteringSettings): string {
+export function weightOf(operation: Operation, settings: MeteringSettings, durationMs?: number): string {
   if (operation === 'simulation') return '1';
   if (operation === 'simulation_rerun') return settings.simulationRerunWeight;
+  if (operation === 'transcription') return String(TOKEN_WEIGHTS.transcription * Math.max(1, Math.ceil((durationMs ?? 1) / TRANSCRIPTION_BLOCK_MS)));
   return String(TOKEN_WEIGHTS[operation]);
 }
 

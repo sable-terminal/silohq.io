@@ -9,10 +9,11 @@
 // refusals (value patterns, record value fields, length, concurrency, the carve-out) are
 // recorded and never sent; output that does not match its schema is refused, not
 // repaired; timeouts and endpoint failures name themselves; prompts, documents and outputs
-// never reach the logs.
+// never reach the logs. Transcription (D318): a piece of a recording sent to Speech-to-Text v2
+// and to an OpenAI-compatible speech server, under the carve-out, priced per audio minute.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -24,6 +25,7 @@ import { loadConfig, type Config } from '../../src/config/index.config.ts';
 import type { ServiceName } from '../../src/config/service.config.ts';
 import { callModel, outputSpec, parseOutput } from '../../src/contracts/model-gateway/call.contract.ts';
 import { extractDocument } from '../../src/contracts/model-gateway/extraction.contract.ts';
+import { transcribeAudio, transcriptionRoute } from '../../src/contracts/model-gateway/transcription.contract.ts';
 import { modelCellSlotKeys } from '../../src/infra/keyspaces.infra.ts';
 import { createLogger } from '../../src/infra/logger.infra.ts';
 import { withTransaction } from '../../src/infra/postgres.infra.ts';
@@ -45,6 +47,7 @@ interface Received {
   path: string;
   headers: IncomingHttpHeaders;
   body: any;
+  raw: Buffer;
 }
 
 interface Reply {
@@ -68,8 +71,10 @@ async function fakeEndpoint(reply: Fake['reply']): Promise<Fake> {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      const text = Buffer.concat(chunks).toString('utf8');
-      const request = { path: req.url ?? '', headers: req.headers, body: text ? JSON.parse(text) : undefined };
+      const raw = Buffer.concat(chunks);
+      const text = raw.toString('utf8');
+      const json = (req.headers['content-type'] ?? 'application/json').startsWith('application/json');
+      const request = { path: req.url ?? '', headers: req.headers, body: json && text ? JSON.parse(text) : undefined, raw };
       fake.received.push(request);
       void Promise.resolve(fake.reply(request)).then(async (r) => {
         if (r.delayMs) await new Promise((resolve) => setTimeout(resolve, r.delayMs));
@@ -242,6 +247,8 @@ before(async () => {
       auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 1024 },
     { role: 'fde', provider: 'self_hosted', endpoint: selfHosted.url, model: 'open-weights-test', region: 'uk-lon-1', zeroRetention: true,
       timeoutMs: 300 },
+    // D318: Speech-to-Text v2 on the Vertex AI route's endpoint, priced per audio minute.
+    { ...vertexRoute, role: 'transcription', model: 'chirp_2', languages: ['en-GB'], pricing: { perAudioMinute: '0.012' } },
   ]);
   config = gatewayConfig(routes);
 
@@ -610,6 +617,36 @@ describe('concurrency bounds (spec 7.8)', () => {
   });
 });
 
+/** An import Silo (carve-out not yet acknowledged) holding a file of each content class given. */
+async function importSilo(classes: string[]): Promise<{ silo: string; files: string[] }> {
+  const silo = uuidv7();
+  const files = classes.map(() => uuidv7());
+  const [connector, manifest, scopeType, scope, connection, source] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+  await inTx(app, { orgId: org }, async () => {
+    await app.query(`insert into connect.connectors (id, organisation_id, kind, slug, name, provider, trust_tier, source_route,
+      author_organisation_id, created_by_membership_id) values ($1, $2, 'private', $4, 'Imports', 'files', 'private', 'ai', $2, $3)`,
+    [connector, org, member, `imports-${connector.slice(-8)}`]);
+    await app.query(`insert into connect.connector_manifests (id, organisation_id, connector_id, version, document, document_hash,
+      schema_version, source_route, created_by_membership_id) values ($1, $2, $3, '1.0.0', '{}', $4, '1', 'ai', $5)`,
+    [manifest, org, connector, Buffer.alloc(32), member]);
+    await app.query('insert into iam.scope_types (id, organisation_id, name) values ($1, $2, $3)', [scopeType, org, `Department ${scopeType.slice(-8)}`]);
+    await app.query(`insert into iam.scopes (id, organisation_id, scope_type_id, name, path, depth, created_by)
+      values ($1, $2, $3, $6, $5, 1, $4)`, [scope, org, scopeType, member, `x${scope.slice(-8)}`, `Finance ${scope.slice(-8)}`]);
+    await app.query(`insert into connect.connections (id, organisation_id, connector_id, manifest_id, name, provider, trust_tier,
+      owning_scope_id, owning_membership_id, created_by) values ($1, $2, $3, $4, $7, 'files', 'private', $5, $6, $6)`,
+    [connection, org, connector, manifest, scope, member, `Invoices ${connection.slice(-8)}`]);
+    await app.query(`insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, source_connection_id, created_by)
+      values ($1, $2, 'import', $5, 'Supplier invoices', 365, 'europe-west2', $3, $4)`, [silo, org, connection, member, `Invoices ${silo.slice(-8)}`]);
+    await app.query(`insert into siloes.silo_sources (id, organisation_id, silo_id, kind, location, created_by)
+      values ($1, $2, $3, 'upload', 'uploads', $4)`, [source, org, silo, member]);
+    for (const [i, contentClass] of classes.entries()) {
+      await app.query(`insert into siloes.silo_files (id, organisation_id, silo_id, source_id, object_store_key, filename, size_bytes,
+        content_type, content_class) values ($1, $2, $3, $4, $5, 'invoice', 80, 'text/plain', $6)`, [files[i], org, silo, source, `k/${files[i]}`, contentClass]);
+    }
+  });
+  return { silo, files };
+}
+
 describe('document extraction, the carve-out (spec 62.5)', () => {
   let silo: string;
   let prose: string;
@@ -626,32 +663,8 @@ describe('document extraction, the carve-out (spec 62.5)', () => {
     }, { ...asMember(), correlationId });
 
   before(async () => {
-    silo = uuidv7();
-    prose = uuidv7();
-    tabular = uuidv7();
-    const [connector, manifest, scopeType, scope, connection, source] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
-    await inTx(app, { orgId: org }, async () => {
-      await app.query(`insert into connect.connectors (id, organisation_id, kind, slug, name, provider, trust_tier, source_route,
-        author_organisation_id, created_by_membership_id) values ($1, $2, 'private', 'imports', 'Imports', 'files', 'private', 'ai', $2, $3)`,
-      [connector, org, member]);
-      await app.query(`insert into connect.connector_manifests (id, organisation_id, connector_id, version, document, document_hash,
-        schema_version, source_route, created_by_membership_id) values ($1, $2, $3, '1.0.0', '{}', $4, '1', 'ai', $5)`,
-      [manifest, org, connector, Buffer.alloc(32), member]);
-      await app.query('insert into iam.scope_types (id, organisation_id, name) values ($1, $2, $3)', [scopeType, org, 'Department']);
-      await app.query(`insert into iam.scopes (id, organisation_id, scope_type_id, name, path, depth, created_by)
-        values ($1, $2, $3, 'Finance', 'x', 1, $4)`, [scope, org, scopeType, member]);
-      await app.query(`insert into connect.connections (id, organisation_id, connector_id, manifest_id, name, provider, trust_tier,
-        owning_scope_id, owning_membership_id, created_by) values ($1, $2, $3, $4, 'Invoices', 'files', 'private', $5, $6, $6)`,
-      [connection, org, connector, manifest, scope, member]);
-      await app.query(`insert into siloes.siloes (id, organisation_id, kind, name, purpose, retention_days, location, source_connection_id, created_by)
-        values ($1, $2, 'import', 'Invoices', 'Supplier invoices', 365, 'europe-west2', $3, $4)`, [silo, org, connection, member]);
-      await app.query(`insert into siloes.silo_sources (id, organisation_id, silo_id, kind, location, created_by)
-        values ($1, $2, $3, 'upload', 'uploads', $4)`, [source, org, silo, member]);
-      for (const [id, contentClass] of [[prose, 'prose'], [tabular, 'tabular']]) {
-        await app.query(`insert into siloes.silo_files (id, organisation_id, silo_id, source_id, object_store_key, filename, size_bytes,
-          content_type, content_class) values ($1, $2, $3, $4, $5, 'invoice', 80, 'text/plain', $6)`, [id, org, silo, source, `k/${id}`, contentClass]);
-      }
-    });
+    const made = await importSilo(['prose', 'tabular']);
+    [silo, prose, tabular] = [made.silo, made.files[0]!, made.files[1]!];
   });
 
   test('is refused until a holder of silo.enable acknowledges the carve-out, and nothing is sent', async () => {
@@ -726,6 +739,155 @@ describe('document extraction, the carve-out (spec 62.5)', () => {
   });
 });
 
+describe('transcription (D318)', () => {
+  let silo: string;
+  let recording: string;
+  let tabular: string;
+  let whisper: Fake;
+  let local: RunningProcess;
+  let localClient: ServiceClient;
+  const piece = readFileSync(new URL('../fixtures/recordings/speech.m4a', import.meta.url));
+  const RECOGNIZE = '/v2/projects/silo-test-1/locations/europe-west2/recognizers/_:recognize';
+  const speechReply: Reply = {
+    json: {
+      results: [
+        { alternatives: [{ transcript: 'The north pump failed its pressure test', words: [
+          { startOffset: '0.100s', endOffset: '0.300s', word: 'The' }, { startOffset: '0.300s', endOffset: '0.700s', word: 'north' },
+          { startOffset: '0.700s', endOffset: '1s', word: 'pump' }, { startOffset: '1s', endOffset: '1.400s', word: 'failed' },
+          { startOffset: '1.400s', endOffset: '1.600s', word: 'its' }, { startOffset: '1.600s', endOffset: '2.100s', word: 'pressure' },
+          { startOffset: '2.100s', endOffset: '2.500s', word: 'test' },
+        ] }], resultEndOffset: '2.600s', languageCode: 'en-gb' },
+        { alternatives: [{ transcript: ' on Tuesday.' }], resultEndOffset: '3.400s', languageCode: 'en-gb' },
+      ],
+      metadata: { totalBilledDuration: '4s' },
+    },
+  };
+  const send = (on: ServiceClient, fileId: string, correlationId = uuidv7(), audio = piece, durationMs = 4000) => on.call(transcribeAudio, {
+    body: { siloId: silo, fileId, startMs: 3000, durationMs, audio: { mediaType: 'audio/mp4', contentBase64: audio.toString('base64') } },
+  }, { ...asMember(), correlationId });
+
+  before(async () => {
+    const made = await importSilo(['structured', 'tabular']);
+    [silo, recording, tabular] = [made.silo, made.files[0]!, made.files[1]!];
+    // An OpenAI-compatible speech server inside the cell (faster-whisper behind speaches, whisper.cpp, vLLM): its own gateway.
+    whisper = await fakeEndpoint(() => ({
+      json: {
+        task: 'transcribe', language: 'english', duration: 4.03, text: ' The north pump failed its pressure test.',
+        segments: [{ id: 0, start: 0.08, end: 2.6, text: ' The north pump failed' }, { id: 1, start: 2.6, end: 3.9, text: ' its pressure test.' }],
+        words: [['The', 0.08, 0.3], ['north', 0.3, 0.7], ['pump', 0.7, 1.1], ['failed', 1.1, 2.5], ['its', 2.7, 2.9], ['pressure', 2.9, 3.4], ['test.', 3.4, 3.8]]
+          .map(([word, start, end]) => ({ word: ` ${word as string}`, start, end })),
+      },
+    }));
+    const tokenFile = path.join(dir, 'speech-token');
+    writeFileSync(tokenFile, 'speech-token\n');
+    const routes = routesFile(dir, [{
+      role: 'transcription', provider: 'self_hosted', endpoint: whisper.url, model: 'whisper-large-v3', region: 'uk-lon-1', zeroRetention: true,
+      auth: { kind: 'bearer_file', file: tokenFile }, maxChunkBytes: 60_000,
+    }]);
+    local = await runProcess([modelGateway], gatewayConfig(routes), { logger: createLogger({ service: 'model-gateway', cell: CELL_ID, release: 'test', level: 'debug', write: (line) => logLines.push(line) }) });
+    localClient = createServiceClient({ caller: 'siloes-import', timeoutMs: 20_000, http: { ...config.http, serviceUrls: { 'model-gateway': `http://127.0.0.1:${local.port}` } } });
+  });
+
+  after(async () => {
+    localClient?.close();
+    await local?.stop('test');
+    await whisper?.close();
+  });
+
+  test('each route says how it takes a recording: pieces of 55 s on Speech-to-Text, ten minutes on a server in the cell', async () => {
+    const vertexInfo = await client('siloes-import').call(transcriptionRoute, {}, asMember());
+    assert.deepEqual(vertexInfo, {
+      configured: true, route: 'transcription', provider: 'vertex_ai', chunkMs: 55_000, overlapMs: 2000, maxChunkBytes: 10 * 1024 * 1024,
+      codecs: ['aac', 'opus', 'flac', 'pcm_s16le', 'pcm_mulaw', 'pcm_alaw', 'mp3'], languages: ['en-GB'],
+    });
+    const localInfo = await localClient.call(transcriptionRoute, {}, asMember());
+    assert.ok(localInfo.configured && localInfo.chunkMs === 600_000 && localInfo.codecs.includes('vorbis') && localInfo.maxChunkBytes === 60_000);
+  });
+
+  test('is refused until the Silo\'s carve-out is acknowledged, and nothing is sent; never for a tabular file or another service', async () => {
+    const correlationId = uuidv7();
+    const sentBefore = vertex.received.length;
+    const error = await refusal(send(client('siloes-import'), recording, correlationId));
+    assert.equal(error.code, 'model.extraction_not_enabled');
+    assert.match(error.message, /transcription is not enabled/);
+    assert.equal(vertex.received.length, sentBefore);
+    const [row] = await ledger(correlationId);
+    assert.deepEqual([row!.requestType, row!.refusalCategory, row!.audioMs, row!.providerCost], ['transcription', 'extraction_not_enabled', 4000, '0.00000000']);
+    await inTx(app, { orgId: org }, () => app.query(
+      'update siloes.siloes set carveout_acknowledged_by = $2, carveout_acknowledged_at = now() where id = $1', [silo, member]));
+    assert.equal((await refusal(send(client('siloes-import'), tabular))).details['reason'], 'tabular_file');
+    assert.equal((await refusal(client('compile').call(transcriptionRoute, {}, asMember()))).category, 'forbidden');
+  });
+
+  test('Speech-to-Text v2: the piece as it is, timed words back; recorded with its minutes and price, the carve-out audited, no words kept', async () => {
+    vertex.reply = (r) => (r.path === RECOGNIZE ? speechReply : vertexReply(plan));
+    const correlationId = uuidv7();
+    let result;
+    try {
+      result = await send(client('siloes-import'), recording, correlationId);
+    } finally {
+      vertex.reply = () => vertexReply(plan);
+    }
+    const sent = vertex.received.at(-1)!;
+    assert.equal(sent.path, RECOGNIZE);
+    assert.equal(sent.headers.authorization, 'Bearer ya29.workload-token');
+    assert.deepEqual(sent.body.config, {
+      autoDecodingConfig: {}, model: 'chirp_2', languageCodes: ['en-GB'], features: { enableWordTimeOffsets: true, enableAutomaticPunctuation: true },
+    });
+    assert.ok(Buffer.from(sent.body.content, 'base64').equals(piece), 'the piece as it was cut');
+    assert.deepEqual(result.segments.map((s) => [s.startMs, s.endMs, s.text]), [[100, 2500, 'The north pump failed its pressure test'], [2600, 3400, 'on Tuesday.']]);
+    assert.deepEqual(result.segments[0]!.words!.slice(0, 2), [{ startMs: 100, endMs: 300, text: 'The' }, { startMs: 300, endMs: 700, text: 'north' }]);
+    assert.equal(result.language, 'en-gb');
+
+    const [row] = await ledger(correlationId);
+    // Four seconds at £0.012 a minute.
+    assert.deepEqual([row!.requestType, row!.outcome, row!.audioMs, row!.providerCost, row!.inputTokens], ['transcription', 'ok', 4000, '0.00080000', 0]);
+    const messages = await outbox(correlationId);
+    assert.deepEqual(messages.map((m) => m.payload.event ?? m.event), ['model_call_made', 'extraction_carveout_used'], 'no tokens, so no usage message');
+    assert.equal(messages[0]!.payload.detail.audio_ms, 4000);
+    assert.deepEqual(messages[1]!.payload.detail, { call_id: row!.callId, silo_id: silo, media_type: 'audio/mp4', byte_count: piece.length });
+    for (const m of messages) assert.ok(!JSON.stringify(m.payload).includes('pressure'));
+    assert.ok(!JSON.stringify(row).includes('pressure'));
+  });
+
+  test('a speech server in the cell: the piece as a file with its bearer token, segments with their words back; a piece over its bound refused', async () => {
+    const result = await send(localClient, recording);
+    const sent = whisper.received.at(-1)!;
+    assert.equal(sent.path, '/v1/audio/transcriptions');
+    assert.equal(sent.headers.authorization, 'Bearer speech-token');
+    const boundary = /boundary=(.+)$/.exec(String(sent.headers['content-type']))![1]!;
+    const parts = sent.raw.toString('latin1').split(`--${boundary}`).slice(1, -1);
+    const field = (name: string) => parts.filter((p) => p.includes(`name="${name}"`)).map((p) => p.split('\r\n\r\n')[1]!.replace(/\r\n$/, ''));
+    assert.deepEqual([field('model'), field('response_format'), field('timestamp_granularities[]'), field('language'), field('temperature')],
+      [['whisper-large-v3'], ['verbose_json'], ['segment', 'word'], ['en'], ['0']]);
+    const file = parts.find((p) => p.includes('name="file"'))!;
+    assert.match(file, /filename="piece\.m4a"\r\nContent-Type: audio\/mp4/);
+    assert.ok(Buffer.from(file.split('\r\n\r\n').slice(1).join('\r\n\r\n').replace(/\r\n$/, ''), 'latin1').equals(piece), 'the piece unchanged');
+    assert.deepEqual(result.segments.map((s) => [s.startMs, s.endMs, s.text, s.words?.map((w) => w.text).join(' ')]), [
+      [80, 2600, 'The north pump failed', 'The north pump failed'], [2600, 3900, 'its pressure test.', 'its pressure test.'],
+    ]);
+    const correlationId = uuidv7();
+    const big = await refusal(send(localClient, recording, correlationId, Buffer.concat([piece, piece])));
+    assert.equal(big.code, 'bound.transcription_piece_bytes');
+    assert.equal((await ledger(correlationId))[0]!.refusalCategory, 'length_bound');
+  });
+
+  test('a route is checked as it is read: Speech-to-Text takes a minute at most, and only transcription is priced by the minute', () => {
+    const problems = (route: Record<string, unknown>) => {
+      try {
+        gatewayConfig(routesFile(dir, [route]));
+        return '';
+      } catch (error) {
+        return String(error);
+      }
+    };
+    assert.match(problems({ ...vertexRoute, role: 'transcription', chunkSeconds: 60 }), /at most a minute/);
+    assert.match(problems({ ...vertexRoute, role: 'compile', pricing: { perAudioMinute: '0.01' } }), /only a transcription route/);
+    assert.match(problems({ ...vertexRoute, role: 'transcription', pricing: { inputPerMillion: '1', outputPerMillion: '1' } }), /priced per audio minute/);
+    assert.equal(problems({ ...vertexRoute, role: 'transcription', chunkSeconds: 30, overlapSeconds: 3 }), '');
+  });
+});
+
 describe('start-up (spec 7.8)', () => {
   test('refuses a route that could outlive its request, and a Vertex AI route without its project', async () => {
     const slow = gatewayConfig(routesFile(dir, [{ ...vertexRoute, role: 'compile', timeoutMs: 30_000 }]));
@@ -741,7 +903,7 @@ describe('start-up (spec 7.8)', () => {
 describe('logging (spec 62.7)', () => {
   test('prompts, documents and outputs never reach the logs; the call, route, outcome and counts do', () => {
     const text = logLines.join('\n');
-    for (const secret of ['Which customers', 'Translate the question', 'jo@acme', 'Acme Ltd', 'Invoice.total', 'ya29', 'self-hosted-token']) {
+    for (const secret of ['Which customers', 'Translate the question', 'jo@acme', 'Acme Ltd', 'Invoice.total', 'ya29', 'self-hosted-token', 'pressure', 'speech-token']) {
       assert.ok(!text.includes(secret), secret);
     }
     const calls = logLines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l['event'] === 'model.call');

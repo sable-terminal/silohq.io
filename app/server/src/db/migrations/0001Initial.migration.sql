@@ -3127,7 +3127,7 @@ create table platform.model_calls (
   caller_service   text not null check (caller_service in ('compile', 'resolution', 'recognition',
                                                            'fde-orchestrator', 'siloes-import',
                                                            'connect-registry', 'ask', 'connector-builder', 'ontology')),
-  request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding')),
+  request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription')),
   model            text not null,
   model_route      text not null,
   input_tokens     integer not null check (input_tokens >= 0),
@@ -3139,14 +3139,17 @@ create table platform.model_calls (
                                                     'length_bound', 'extraction_not_enabled')),
   latency_ms       integer check (latency_ms is null or latency_ms >= 0),
   provider_cost    numeric(14,8) check (provider_cost is null or provider_cost >= 0),
+  -- D318: a transcription call's audio, in milliseconds (what a per-minute price is charged on).
+  audio_ms         integer check (audio_ms >= 0),
   primary key (id, occurred_at),
   unique (organisation_id, call_id, occurred_at),
-  check ((outcome = 'refused') = (refusal_category is not null))
+  check ((outcome = 'refused') = (refusal_category is not null)),
+  check ((request_type = 'transcription') = (audio_ms is not null))
 ) partition by range (occurred_at);
 comment on column platform.model_calls.engagement_id is
   'AI FDE engagement, for reconciling provider cost per task. No foreign key: ledger.';
 comment on column platform.model_calls.provider_cost is
-  'Pounds the provider charges for the call at its route''s prices (input, and output with thinking, per million tokens); null where the route names no price.';
+  'Pounds the provider charges for the call at its route''s prices (input, and output with thinking, per million tokens; a transcription per minute of audio); null where the route names no price.';
 create index model_calls_by_correlation on platform.model_calls (organisation_id, correlation_id);
 create index model_calls_list on platform.model_calls (organisation_id, occurred_at desc);
 create index model_calls_by_engagement on platform.model_calls (organisation_id, engagement_id, occurred_at)
@@ -18297,8 +18300,8 @@ create table siloes.file_texts (
   attempts         integer not null default 0 check (attempts between 0 and 10),
   lease_expires_at timestamptz,
   text_key         text check (length(text_key) between 1 and 1024),
-  format           text check (format in ('pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image')),
-  method           text check (method in ('native', 'ocr', 'mixed')),
+  format           text check (format in ('pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'audio', 'video')),
+  method           text check (method in ('native', 'ocr', 'mixed', 'transcription')),
   pages            integer check (pages >= 0),
   chars            integer check (chars >= 0),
   truncated        boolean,
@@ -18308,11 +18311,18 @@ create table siloes.file_texts (
   key_version_id   uuid,
   failure          text check (failure ~ '^[a-z_.]{1,80}$'),
   extracted_at     timestamptz,
+  -- D318: a recording's transcript: who stored it (whose balance it is charged to), its length and the language heard.
+  requested_by     uuid,
+  duration_ms      bigint check (duration_ms > 0),
+  language         text check (language ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$'),
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
   primary key (organisation_id, silo_file_id),
   constraint file_texts_file_fkey
     foreign key (organisation_id, silo_id, silo_file_id) references siloes.silo_files (organisation_id, silo_id, id),
+  constraint file_texts_requested_by_fkey
+    foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  check (method is distinct from 'transcription' or status not in ('done', 'reindex') or duration_ms is not null),
   check (status not in ('done', 'reindex') or (text_key is not null and format is not null and method is not null and pages is not null
                                                and chars is not null and truncated is not null and terms is not null
                                                and terms_truncated is not null and extracted_at is not null
@@ -18320,11 +18330,14 @@ create table siloes.file_texts (
   check ((status = 'failed') = (failure is not null))
 );
 comment on table siloes.file_texts is
-  'A Silo file''s text (D313): where it is kept (text_key, beside the file), how it was read and its size; never the text. '
+  'A Silo file''s text (D313): where it is kept (text_key, beside the file), how it was read (a recording''s by transcription, D318) and its size; never the text. '
   'pending until the import worker reads it; reindex when the organisation''s HMAC key has rotated since its terms were hashed.';
 comment on column siloes.file_texts.failure is 'Why it could not be read (a code such as format, encrypted, unreadable), never a value.';
+comment on column siloes.file_texts.requested_by is
+  'D318: the membership whose upload queued the text; a recording''s transcript is charged to it. Null for a file no person stored (synced, attached by a service).';
 comment on column siloes.file_texts.key_version_id is 'The HMAC key version its terms were hashed under (iam.organisation_keys); null for a text with no terms.';
 create index file_texts_by_silo on siloes.file_texts (organisation_id, silo_id, silo_file_id);
+create index file_texts_requested_by on siloes.file_texts (organisation_id, requested_by) where requested_by is not null;
 create index file_texts_due on siloes.file_texts (lease_expires_at nulls first) where status in ('pending', 'reindex');
 select platform.add_updated_at_trigger('siloes.file_texts');
 select platform.enable_tenant_rls('siloes.file_texts');
@@ -19733,7 +19746,7 @@ create table billing.token_transactions (
   membership_id         uuid,
   operation             text not null
                           check (operation in ('compile', 'advanced_compile', 'connector_generation', 'repair_proposal',
-                                               'document_extraction', 'simulation', 'simulation_rerun')),
+                                               'document_extraction', 'transcription', 'simulation', 'simulation_rerun')),
   pool                  text not null check (pool in ('tokens', 'simulations')),
   weight                numeric(12,4) not null check (weight > 0),
   source                text not null check (source in ('grant', 'allowance', 'purchase', 'contract')),
@@ -19756,7 +19769,7 @@ create table billing.token_transactions (
   constraint token_transactions_paid_for_arc
     check (num_nonnulls(silo_file_id, simulation_run_id, heal_proposal_id, connector_manifest_id) <= 1),
   constraint token_transactions_extraction_file
-    check ((operation = 'document_extraction') = (silo_file_id is not null)),
+    check ((operation in ('document_extraction', 'transcription')) = (silo_file_id is not null)),
   constraint token_transactions_simulation_run
     check ((operation in ('simulation', 'simulation_rerun')) = (simulation_run_id is not null)),
   constraint token_transactions_heal_proposal

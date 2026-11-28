@@ -37,7 +37,7 @@ import { Directory, FILTERS, idFrom, NotFound } from '../studio/kit.view.tsx';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import { MediaSyncs, VirtualGallery } from './mediaSyncs.view.tsx';
 import styles from './files.view.module.css';
-import { FileTextDialog } from './fileText.view.tsx';
+import { FileTextDialog, TranscriptPanel } from './fileText.view.tsx';
 import { RasterMap } from './rasterMap.view.tsx';
 
 type MediaSet = Output<'getMediaSet'>;
@@ -329,6 +329,14 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
   const [problem, setProblem] = useState<unknown>();
   const [removing, setRemoving] = useState(false);
   const [reading, setReading] = useState(false);
+  const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
+  // D318: a line of the transcript plays from where it was said.
+  const seek = (ms: number) => {
+    const p = player.current;
+    if (p === null) return;
+    p.currentTime = ms / 1000;
+    void p.play().catch(() => undefined);
+  };
   useEffect(() => {
     if (!item.canOpen) return;
     let revoke: (() => void) | undefined;
@@ -353,8 +361,8 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
           : problem !== undefined ? <ErrorMessage error={problem} />
             : url === undefined ? <Loading label="Opening it" block={false} />
               : item.kind === 'image' ? <img src={url} alt={item.name} className={styles.full} />
-                : item.kind === 'video' ? <video src={url} controls preload="metadata" className={styles.full} aria-label={item.name} />
-                  : item.kind === 'audio' ? <audio src={url} controls preload="metadata" aria-label={item.name} />
+                : item.kind === 'video' ? <video ref={player} src={url} controls preload="metadata" className={styles.full} aria-label={item.name} />
+                  : item.kind === 'audio' ? <audio ref={player} src={url} controls preload="metadata" aria-label={item.name} />
                     : item.kind === 'raster' ? <><RasterMap mediaSetId={item.mediaSetId} itemId={item.id} name={item.name} /><LinkButton href={url} icon="download">Download the raster</LinkButton></>
                     : <LinkButton href={url} icon="download">{item.kind === 'point_cloud' ? 'Download the scan' : 'Download the PDF'}</LinkButton>}
         <Properties columns={1} items={[
@@ -368,6 +376,11 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
           ['Added', <span key="a"><Time value={item.addedAt} exact /> by {people.nameOf(item.addedBy)}</span>],
           item.markings.length > 0 ? ['Markings', <span key="m" className={styles.row}>{item.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)}</span>] : null,
         ]} />
+        {(item.kind === 'video' || item.kind === 'audio') && item.canOpen ? (
+          <Section title="Transcript">
+            <TranscriptPanel source={{ mediaSetId: item.mediaSetId, itemId: item.id }} onSeek={seek} />
+          </Section>
+        ) : null}
         <Section title="Linked to">
           {item.links.length === 0 ? <p className={styles.muted}>No object yet. Link it on an object&apos;s page, or by the set&apos;s rule.</p> : (
             <ul className={styles.plainList} aria-label="Linked to">{item.links.map((l) => (

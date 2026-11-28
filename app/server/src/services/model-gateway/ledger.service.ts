@@ -51,8 +51,10 @@ export interface CallRecord {
   latencyMs?: number | undefined;
   engagementId?: string | undefined;
   taskId?: string | undefined;
-  /** document_extraction: the file and how much of it was sent. */
+  /** document_extraction and transcription: the file and how much of it was sent. */
   extraction?: { siloId: string; fileId: string; mediaType: string; byteCount: number } | undefined;
+  /** transcription (D318): the audio sent, in milliseconds. */
+  audioMs?: number | undefined;
 }
 
 // Who the call was for: the person, the service principal (AI FDE work), or the service.
@@ -70,12 +72,16 @@ const nanos = (pounds: string): bigint => {
   return BigInt(whole!) * 100_000_000n + BigInt(fraction.padEnd(8, '0').slice(0, 8));
 };
 
-/** What the tokens cost at the route's prices, in pounds to eight decimals; null where it names none (pure). */
-export function costOf(pricing: ModelRoute['pricing'], usage: ModelUsage): string | null {
+/**
+ * What the call costs at the route's prices, in pounds to eight decimals: its tokens, or its
+ * minutes of audio for a transcription route; null where the route names no price (pure).
+ */
+export function costOf(pricing: ModelRoute['pricing'], usage: ModelUsage, audioMs = 0): string | null {
   if (pricing === undefined) return null;
-  const total = nanos(pricing.inputPerMillion) * BigInt(usage.inputTokens)
-    + nanos(pricing.outputPerMillion) * BigInt(usage.outputTokens + usage.thinkingTokens);
-  const value = (total + 500_000n) / 1_000_000n;
+  // Both in hundred-millionths of a pound times a million (tokens) or times 60,000 ms (audio).
+  const value = 'perAudioMinute' in pricing
+    ? (nanos(pricing.perAudioMinute) * BigInt(Math.max(0, Math.round(audioMs))) + 30_000n) / 60_000n
+    : (nanos(pricing.inputPerMillion) * BigInt(usage.inputTokens) + nanos(pricing.outputPerMillion) * BigInt(usage.outputTokens + usage.thinkingTokens) + 500_000n) / 1_000_000n;
   return `${value / 100_000_000n}.${(value % 100_000_000n).toString().padStart(8, '0')}`;
 }
 
@@ -101,7 +107,8 @@ export async function recordCall(databases: Databases, record: CallRecord): Prom
       refusalCategory: record.refusalCategory ?? null,
       latencyMs: record.latencyMs ?? null,
       // A refused call reached no model and costs nothing; an unpriced route is unmeasured.
-      providerCost: record.outcome === 'refused' ? (record.route.pricing === undefined ? null : '0.00000000') : costOf(record.route.pricing, usage),
+      providerCost: record.outcome === 'refused' ? (record.route.pricing === undefined ? null : '0.00000000') : costOf(record.route.pricing, usage, record.audioMs),
+      audioMs: record.audioMs ?? null,
     });
 
     const sent = record.outcome !== 'refused';
@@ -131,7 +138,7 @@ export async function recordCall(databases: Databases, record: CallRecord): Prom
     }
     await audit('model_call_made', call, {
       ...about, outcome: record.outcome, model: record.model, input_tokens: usage.inputTokens, output_tokens: usage.outputTokens,
-      thinking_tokens: usage.thinkingTokens, latency_ms: record.latencyMs ?? null,
+      thinking_tokens: usage.thinkingTokens, latency_ms: record.latencyMs ?? null, ...(record.audioMs === undefined ? {} : { audio_ms: record.audioMs }),
     });
     if (record.extraction) {
       await audit('extraction_carveout_used', { type: 'silo_file', id: record.extraction.fileId }, {

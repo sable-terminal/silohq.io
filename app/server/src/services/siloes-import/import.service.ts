@@ -30,7 +30,7 @@ import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { Silo, SiloDefinition, SiloExtraction, SiloFile, SiloSource } from '../../models/siloes/index.model.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import {
-  extractionConfirmationRepo, siloDefinitionRepo, siloExtractionRepo, siloFileRepo, siloRepo, siloSourceRepo,
+  extractionConfirmationRepo, fileTextRepo, siloDefinitionRepo, siloExtractionRepo, siloFileRepo, siloRepo, siloSourceRepo,
 } from '../../repos/siloes/index.repo.ts';
 import { pipelineScheduleRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -72,7 +72,8 @@ export const NOT_PERMITTED = 'import.not_permitted';
 
 export const CARVEOUT_DISCLOSURE = 'The text of documents you import into this Silo (PDFs, text and images, read with a definition that has '
   + 'labelled or prose fields) is sent to a language model to read it, through a zero-retention endpoint, and is never logged. Tabular files '
-  + '(CSV and TSV) are never sent to a model. Asset models and site plans are never sent to a model.';
+  + '(CSV and TSV) are never sent to a model. Asset models and site plans are never sent to a model. The sound of recordings you store here '
+  + '(audio files, and the audio track of videos) is sent to a speech model to transcribe it, in the same way.';
 
 /** imp_<org12>_<silo12> (design: naming rules). */
 export const importDatasetOf = (organisationId: string, siloId: string): string => `imp_${idTail(organisationId, 12)}_${idTail(siloId, 12)}`;
@@ -131,6 +132,8 @@ export async function acknowledgeCarveout(deps: ImportDeps, ctx: Context, siloId
     }
     const at = new Date(deps.now()).toISOString();
     await siloRepo.update(db, siloId, { carveoutAcknowledgedBy: who, carveoutAcknowledgedAt: at });
+    // D318: recordings stored before it was acknowledged are transcribed now.
+    await fileTextRepo.requeueFailed(db, siloId, 'transcription.not_enabled');
     // Read first by a reviewer: who accepted that document contents go to a model, and when.
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'extraction_carveout_acknowledged', resource: { type: 'silo', id: siloId }, detail: { endpoint_class: 'zero_retention' }, service: 'siloes-import',
@@ -294,7 +297,7 @@ export async function storeFile(deps: ImportDeps, ctx: Context, source: SiloSour
       sizeBytes: String(input.bytes.length), contentType, contentClass,
     });
     // D313: a document's text is read once it is stored, by the worker; never while the upload waits.
-    if (readsText(file, input.bytes, source.definitionId === null)) await queueFileText(db, file);
+    if (readsText(file, input.bytes, source.definitionId === null)) await queueFileText(db, file, ctx.request.membershipId);
     // D316: a raster is drawn into map tiles once stored, likewise.
     if (tilesRaster(input.bytes)) await queueFileRaster(db, file);
     await recordEvent(db, ctx.request, ctx.correlationId, {

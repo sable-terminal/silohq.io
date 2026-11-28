@@ -1,5 +1,6 @@
 // Files' text (D313). A document stored in a Silo (uploaded, synced or attached through Files, or
-// imported as a document) has its text read once it is stored, never while the upload waits: the
+// imported as a document) has its text read once it is stored, never while the upload waits (a
+// recording's text is its transcript, D318: transcription.service.ts): the
 // import worker claims texts across organisations (siloes.claim_file_texts, leased) and reads each
 // with documentText.util.ts, OCR by the cell's own engine (infra/ocr.infra.ts) for scans and
 // images. The text is kept as JSON beside the file (fileTextKey: the Silo's prefix, so the file's
@@ -27,8 +28,9 @@ import { passagesOf, questionTerms, queryTerms, termsOf } from '../../utils/docu
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { fileTextKey, loadSilo, open, person, requireSiloes, type Context } from '../siloes-capture/deps.service.ts';
 import { clearedForSilo, type ImportDeps } from './import.service.ts';
+import { isRecording, storedRecording, transcribeFile } from './transcription.service.ts';
 
-export type TextDeps = ImportDeps & { ocr?: OcrEngine | undefined };
+export type TextDeps = ImportDeps & { ocr?: OcrEngine | undefined; maxRecordingMs: number };
 
 /** Distinct terms one file's index keeps. */
 export const MAX_TERMS = 50_000;
@@ -37,30 +39,36 @@ const PASS = 5;
 /** Tries before a text that fails for want of something other than its own bytes is given up on. */
 const TRIES = 3;
 
+/** A page of kept text; a transcript's pages are timed (D318). */
+type KeptPage = DocumentText['pages'][number] & { startMs?: number; endMs?: number; segments?: { startMs: number; endMs: number; text: string }[] };
+
 /** The text as kept beside its file. */
 interface KeptText {
   v: 1;
-  format: DocFormat;
-  method: DocumentText['method'];
+  format: DocFormat | 'audio' | 'video';
+  method: DocumentText['method'] | 'transcription';
   ocrConfidence: number | null;
   truncated: boolean;
-  pages: DocumentText['pages'];
+  pages: KeptPage[];
+  /** D318: a recording's length and the language heard. */
+  durationMs?: number | undefined;
+  language?: string | null | undefined;
 }
 
 /**
  * Whether a file just stored has its text read: a document Silo reads text from, kept as it came
- * (uploaded, synced or attached) or read as a document by a definition; never a spreadsheet whose
- * rows an import loads, a model or a plan.
+ * (uploaded, synced or attached) or read as a document by a definition, or a recording whose sound
+ * is transcribed (D318); never a spreadsheet whose rows an import loads, a model or a plan.
  */
 export function readsText(file: Pick<SiloFile, 'contentClass' | 'filename'>, bytes: Buffer, stored: boolean): boolean {
   if (file.contentClass === 'asset_model' || file.contentClass === 'site_plan') return false;
   if (!stored && file.contentClass === 'tabular') return false;
-  return sniffDocument(bytes, file.filename) !== undefined;
+  return sniffDocument(bytes, file.filename) !== undefined || isRecording(bytes);
 }
 
 /** Queued in the transaction that records the file: the worker reads it once the file is there. */
-export async function queueFileText(db: Queryable, file: Pick<SiloFile, 'organisationId' | 'siloId' | 'id'>): Promise<void> {
-  await fileTextRepo.insert(db, { organisationId: file.organisationId, siloId: file.siloId, siloFileId: file.id });
+export async function queueFileText(db: Queryable, file: Pick<SiloFile, 'organisationId' | 'siloId' | 'id'>, requestedBy?: string | undefined): Promise<void> {
+  await fileTextRepo.insert(db, { organisationId: file.organisationId, siloId: file.siloId, siloFileId: file.id, requestedBy: requestedBy ?? null });
 }
 
 /** Terms hashed under the organisation's key now, 16 bytes each, all under one key version. */
@@ -108,6 +116,24 @@ export async function readOneText(deps: TextDeps, organisationId: string, siloFi
   let kept: KeptText;
   if (text.status === 'reindex') {
     kept = JSON.parse((await deps.store.get('siloes', key)).toString('utf8')) as KeptText;
+  } else if (await storedRecording(deps, file)) {
+    // D318: a recording's text is its transcript.
+    let transcript: Awaited<ReturnType<typeof transcribeFile>>;
+    try {
+      transcript = await transcribeFile(deps, file, text, correlationId);
+    } catch (error) {
+      if (text.attempts >= TRIES) {
+        deps.logger.failure('a recording could not be transcribed after its tries', error, { event: 'import.text_given_up', organisationId });
+        return void await fail('transcription.error');
+      }
+      throw error;
+    }
+    if ('failure' in transcript) return void await fail(transcript.failure);
+    kept = {
+      v: 1, format: transcript.format, method: 'transcription', ocrConfidence: null, truncated: transcript.truncated, pages: transcript.pages,
+      durationMs: transcript.durationMs, language: transcript.language,
+    };
+    await deps.store.put('siloes', key, Buffer.from(JSON.stringify(kept)), 'application/json');
   } else {
     let doc: DocumentText;
     try {
@@ -135,7 +161,8 @@ export async function readOneText(deps: TextDeps, organisationId: string, siloFi
     await fileTextRepo.update(db, { organisationId, siloFileId }, {
       status: 'done', textKey: key, format: kept.format, method: kept.method, pages: kept.pages.length, chars: whole.length, truncated: kept.truncated,
       ocrConfidence: kept.ocrConfidence, terms: terms.length, termsTruncated: truncated, keyVersionId: hashed?.keyVersionId ?? null, failure: null,
-      extractedAt: new Date(deps.now()).toISOString(), leaseExpiresAt: null,
+      extractedAt: new Date(deps.now()).toISOString(), leaseExpiresAt: null, durationMs: kept.durationMs === undefined ? null : String(kept.durationMs),
+      language: kept.language ?? null,
     });
     return true;
   });
@@ -186,7 +213,7 @@ export async function readFileTextPassages(deps: TextDeps, ctx: Context, input: 
       .filter((t) => t.status === 'done' && files.get(t.siloFileId)?.status !== 'purged' && files.has(t.siloFileId));
   }, { readOnly: true });
   const readable = await readableSilos(deps, ctx, rows.map((r) => r.siloId));
-  const out: { siloFileId: string; format: DocFormat; method: KeptText['method']; passages: PassageView[] }[] = [];
+  const out: { siloFileId: string; format: KeptText['format']; method: KeptText['method']; passages: PassageView[] }[] = [];
   for (const id of input.siloFileIds) {
     const row = rows.find((r) => r.siloFileId === id);
     if (row === undefined || !readable.has(row.siloId)) continue;
@@ -208,7 +235,7 @@ export async function readFileText(deps: TextDeps, ctx: Context, siloFileId: str
   }, { readOnly: true });
   if (found === undefined) throw new AppError('not_found', 'no such file in a Silo', { code: 'import.file_not_found' });
   await clearedForSilo(deps, ctx, found.file.siloId);
-  const empty = { failure: null, format: null, method: null, ocrConfidence: null, truncated: false, pageCount: 0, pages: [], next: null };
+  const empty = { failure: null, format: null, method: null, ocrConfidence: null, truncated: false, pageCount: 0, pages: [], next: null, durationMs: null, language: null };
   const t = found.text;
   if (t === undefined) return { status: 'none' as const, ...empty };
   if (t.status === 'failed') return { status: 'failed' as const, ...empty, failure: t.failure };
@@ -229,5 +256,6 @@ export async function readFileText(deps: TextDeps, ctx: Context, siloFileId: str
   return {
     status: 'done' as const, failure: null, format: kept.format, method: kept.method, ocrConfidence: kept.ocrConfidence, truncated,
     pageCount: kept.pages.length, pages, next: last !== undefined && last < kept.pages.length ? last + 1 : null,
+    durationMs: kept.durationMs ?? null, language: kept.language ?? null,
   };
 }

@@ -85,7 +85,7 @@ export interface RecognitionCell {
 }
 
 export async function startRecognitionCell(services: { definition: ServiceDefinition; name: ServiceName; env?: Record<string, string> }[],
-  options: { siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel; executorEnv?: Record<string, string> } = {}): Promise<RecognitionCell> {
+  options: { siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel; executorEnv?: Record<string, string>; extraRoutes?: Record<string, unknown>[] } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://x');
@@ -124,10 +124,10 @@ export async function startRecognitionCell(services: { definition: ServiceDefini
   const tokenFile = path.join(dir, 'token');
   writeFileSync(tokenFile, 'model-token\n');
   const routesFile = path.join(dir, 'routes.json');
-  writeFileSync(routesFile, JSON.stringify(['recognition', 'document_extraction', 'fde'].map((role) => ({
+  writeFileSync(routesFile, JSON.stringify([...['recognition', 'document_extraction', 'fde'].map((role) => ({
     role, provider: 'self_hosted', endpoint: `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`, model: 'open-weights-test',
     region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096,
-  }))));
+  })), ...(options.extraRoutes ?? [])]));
 
   const cell = await createConnectCell();
   const bounds = { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };

@@ -292,6 +292,7 @@ function Buy({ onClose, onBought }: { onClose: () => void; onBought: (text: stri
 type Entry = Output<'listTokenLedger'>['transactions'][number];
 const OPERATION: Record<Entry['operation'], string> = {
   compile: 'Ask', advanced_compile: 'Ask, advanced', connector_generation: 'Making a connector', document_extraction: 'Reading a document',
+  transcription: 'Transcribing a recording',
   repair_proposal: 'Proposing a repair', simulation: 'A simulation', simulation_rerun: 'A simulation run again',
 };
 

@@ -188,8 +188,8 @@ export const turnView = z.object({
     status: z.enum(['ok', 'unavailable']),
     results: z.array(z.object({
       fileId: z.uuid(), name: z.string(), mediaSetId: z.uuid().nullable(), mediaItemId: z.uuid().nullable(),
-      method: z.enum(['native', 'ocr', 'mixed']),
-      /** The pages, slides or sheets the passages were on. */
+      method: z.enum(['native', 'ocr', 'mixed', 'transcription']),
+      /** The pages, slides or sheets the passages were on (a recording's: the minutes, by when they start). */
       where: z.array(z.string()),
       passages: recordValue(z.array(z.object({
         n: z.int().min(1), label: z.string(), text: z.string(), marks: z.array(z.tuple([z.int().min(0), z.int().min(0)])),

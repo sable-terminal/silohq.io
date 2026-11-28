@@ -26,7 +26,7 @@ import { plural } from '../../utils/format.util.ts';
 import { OPERATION_LABEL } from '../explorer/chain.view.ts';
 import { StartAnalysis } from '../explorer/start.view.tsx';
 import { PlanWords } from './plan.view.tsx';
-import { Marked } from '../files/fileText.view.tsx';
+import { HowRead, Marked } from '../files/fileText.view.tsx';
 import styles from './ask.view.module.css';
 
 type Thread = Output<'readAskThread'>;
@@ -183,7 +183,7 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
                 <li key={`${r.fileId}:${r.mediaItemId ?? ''}`}>
                   <Link href={(r.mediaSetId !== null ? hrefWith('/files/media/', { mediaSet: r.mediaSetId }) : hrefWith('/files/all/', { file: r.fileId })) as never}>{r.name}</Link>
                   {r.where.length > 0 ? <span className={styles.muted}> {r.where.join(', ')}</span> : null}
-                  {r.method !== 'native' ? <> <Badge tone="warn">Read by OCR</Badge></> : null}
+                  {r.method !== 'native' ? <> <HowRead method={r.method} /></> : null}
                   {r.passages.map((p, i) => <p key={i} className={styles.passage}><span className={styles.muted}>{p.label}:</span> <Marked text={p.text} marks={p.marks} /></p>)}
                 </li>
               ))}

@@ -42,6 +42,14 @@
 .textBody { margin: 0; padding: 12px; background: var(--surface-sunken); border-radius: var(--radius); font-family: var(--font-mono); font-size: var(--text-sm);
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 
+/* D318: a recording's transcript, each line timed. */
+.transcript { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }
+.transcriptLine { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: baseline; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.transcriptTime { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); background: none; border: 0; padding: 0; text-align: left; font-variant-numeric: tabular-nums; }
+button.transcriptTime { cursor: pointer; color: var(--accent); }
+button.transcriptTime:hover { text-decoration: underline; }
+button.transcriptTime:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+
 /* D316: a raster on the map, and an elevation profile. */
 .rasterMap { width: 100%; height: 420px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); overflow: hidden; }
 .profile { margin: 0; display: flex; flex-direction: column; gap: 4px; }
