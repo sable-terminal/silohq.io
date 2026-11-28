@@ -13,7 +13,9 @@ export interface MediaSet {
   ownerMembershipId: string;
   name: string;
   description: string;
-  siloId: string;
+  siloId: string | null;
+  sourceConnectionId: string | null;
+  sourceObject: string | null;
   linkObjectTypeId: string | null;
   linkPropertyId: string | null;
   linkPattern: string | null;
@@ -30,7 +32,9 @@ export interface NewMediaSet {
   ownerMembershipId: string;
   name: string;
   description?: string;
-  siloId: string;
+  siloId?: string | null;
+  sourceConnectionId?: string | null;
+  sourceObject?: string | null;
   linkObjectTypeId?: string | null;
   linkPropertyId?: string | null;
   linkPattern?: string | null;
@@ -62,6 +66,8 @@ export const mediaSetTable: TableSpec<MediaSet> = {
     name: '"name"',
     description: '"description"',
     siloId: '"silo_id"',
+    sourceConnectionId: '"source_connection_id"',
+    sourceObject: '"source_object"',
     linkObjectTypeId: '"link_object_type_id"',
     linkPropertyId: '"link_property_id"',
     linkPattern: '"link_pattern"',
@@ -78,6 +84,8 @@ export const mediaSetTable: TableSpec<MediaSet> = {
     '"name"',
     '"description"',
     '"silo_id" as "siloId"',
+    '"source_connection_id" as "sourceConnectionId"',
+    '"source_object" as "sourceObject"',
     '"link_object_type_id" as "linkObjectTypeId"',
     '"link_property_id" as "linkPropertyId"',
     '"link_pattern" as "linkPattern"',

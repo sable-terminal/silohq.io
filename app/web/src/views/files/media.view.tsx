@@ -35,7 +35,7 @@ import { formatBytes, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Directory, FILTERS, idFrom, NotFound } from '../studio/kit.view.tsx';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
-import { MediaSyncs } from './mediaSyncs.view.tsx';
+import { MediaSyncs, VirtualGallery } from './mediaSyncs.view.tsx';
 import styles from './files.view.module.css';
 
 type MediaSet = Output<'getMediaSet'>;
@@ -111,24 +111,41 @@ function NewMediaSet({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [siloId, setSiloId] = useState('');
+  // D312: or virtual, a source's files shown where they sit.
+  const [where, setWhere] = useState<'silo' | 'source'>('silo');
+  const [connectionId, setConnectionId] = useState('');
+  const [object, setObject] = useState('');
+  const connections = useQuery('listConnections', where === 'source' ? { query: { limit: 500 } } : null, { staleMs: 5 * 60_000 });
   const imports = (siloes.data?.siloes ?? []).filter((s) => s.kind === 'import' && (s.status === 'active' || s.status === 'provisioning'));
+  const ready = where === 'silo' ? siloId !== '' : connectionId !== '' && object.trim() !== '';
   return (
     <Dialog open onClose={onClose} title="New media set" size="md" busy={create.pending}>
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
-        const r = await create.run({ body: { name: name.trim(), description: description.trim(), siloId } });
+        const r = await create.run({ body: { name: name.trim(), description: description.trim(),
+          ...(where === 'silo' ? { siloId } : { source: { connectionId, object: object.trim() } }) } });
         if (r.ok) router.push(mediaSetHref(r.data.id) as never);
       }}>
         <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
         <TextField label="Description (optional)" maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
-        {siloes.data !== undefined && imports.length === 0 ? <p className={styles.muted}>A media set is kept in an Import Silo. An administrator makes one under Siloes.</p> : (
+        <SelectField label="Its items" value={where} onChange={(e) => setWhere(e.target.value as typeof where)} options={[
+          { value: 'silo', label: 'Kept in an Import Silo' }, { value: 'source', label: 'Shown where they sit (a bucket or drive, never copied)' },
+        ]} />
+        {where === 'source' ? (
+          <>
+            <SelectField label="From" required value={connectionId} placeholder="Choose a connection" onChange={(e) => setConnectionId(e.target.value)}
+              options={(connections.data?.connections ?? []).filter((c) => c.status === 'active').map((c) => ({ value: c.id, label: c.name }))} />
+            <TextField label="Listing" required value={object} onChange={(e) => setObject(e.target.value)} spellCheck={false}
+              hint="The connection's object that lists files, as its manifest names it. Each person sees it only where they hold the connection." />
+          </>
+        ) : siloes.data !== undefined && imports.length === 0 ? <p className={styles.muted}>A media set is kept in an Import Silo. An administrator makes one under Siloes.</p> : (
           <SelectField label="Kept in" required value={siloId} placeholder={siloes.data === undefined ? 'Listing…' : 'Choose an Import Silo'} onChange={(e) => setSiloId(e.target.value)}
             options={imports.map((s) => ({ value: s.id, label: s.name }))} />
         )}
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || siloId === ''}>Make the set</Button>
+          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || !ready}>Make the set</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -161,7 +178,7 @@ function MediaSetPage({ mediaSetId }: { mediaSetId: string }) {
   }
   const owner = set.access === 'owner';
   const live = set.archivedAt === null;
-  const adds = set.access !== 'view' && live;
+  const adds = set.access !== 'view' && live && set.source === null;
   return (
     <Page title={set.name} documentTitle={set.name} width="full" description={set.description || undefined}
       crumbs={[{ label: 'Files', href: '/files/all/' }, { label: 'Media sets', href: '/files/media/' }]}
@@ -183,9 +200,9 @@ function MediaSetPage({ mediaSetId }: { mediaSetId: string }) {
         {!live ? <Banner tone="info" title="Archived">It takes no new item.</Banner> : null}
         <p className={styles.muted}>Each item is kept in its Import Silo, with its markings and retention, and opened under your own access.</p>
         {set.linkRule !== null ? <p className={styles.muted}>Items are linked to objects by the rule <span className={styles.mono}>{set.linkRule.pattern}</span>.</p> : null}
-        <MediaSyncs mediaSetId={mediaSetId} adds={adds} onRan={() => items.refetch()} />
-        <Tabs label="Which kind" tabs={KINDS} current={kind} onChange={setKind} />
-        <TabPanel id={kind}>
+        {set.source !== null ? <VirtualGallery mediaSetId={mediaSetId} /> : <MediaSyncs mediaSetId={mediaSetId} adds={adds} onRan={() => items.refetch()} />}
+        {set.source !== null ? null : <Tabs label="Which kind" tabs={KINDS} current={kind} onChange={setKind} />}
+        {set.source !== null ? null : <TabPanel id={kind}>
           <PagesView pages={items} what="Items" isEmpty={(all) => all.flatMap((p) => p.items).length === 0}
             empty={<EmptyState icon="image" title="Nothing here yet" action={adds ? <Button icon="upload" onClick={() => setDialog('add')}>Add items</Button> : undefined}>{adds ? 'Add photos, recordings or PDFs.' : 'Its owner and those it is shared with to add to put items here.'}</EmptyState>}>
             {(all) => (
@@ -202,7 +219,7 @@ function MediaSetPage({ mediaSetId }: { mediaSetId: string }) {
               </ul>
             )}
           </PagesView>
-        </TabPanel>
+        </TabPanel>}
       </div>
       {chosen !== undefined ? (
         <Viewer key={chosen.id} item={chosen} mayRemove={owner} mayLink={adds} onClose={() => setChosen(undefined)}

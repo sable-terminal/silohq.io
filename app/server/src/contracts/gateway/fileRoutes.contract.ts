@@ -256,6 +256,18 @@ export const runMediaSyncNow = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** D312: a virtual media set's listing and one of its files, under the caller's own access to the source. */
+export const listVirtualMediaItems = definePublicRoute({
+  name: 'listVirtualMediaItems', method: 'GET', path: '/media-sets/:mediaSetId/listing', session: 'complete', ownRecords: true,
+  params: md.listVirtualMediaItems.params, query: md.listVirtualMediaItems.query, response: md.listVirtualMediaItems.response, forwards: md.listVirtualMediaItems,
+  call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
+});
+export const openVirtualMediaItem = definePublicRoute({
+  name: 'openVirtualMediaItem', method: 'POST', path: '/media-sets/:mediaSetId/listing/opens', session: 'complete', ownRecords: true,
+  params: md.openVirtualMediaItem.params, body: md.openVirtualMediaItem.body, response: md.openVirtualMediaItem.response, status: 201,
+  forwards: md.openVirtualMediaItem, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const FILE_ROUTES = [
   setOrganisationLogo, readOrganisationLogo,
   mapTilesSource, readMapTile,
@@ -263,6 +275,6 @@ export const FILE_ROUTES = [
   listFolders, updateFolder,
   createMediaSet, listMediaSets, getMediaSet, saveMediaSet, archiveMediaSet, listMediaItems, addMediaItem, beginMediaUpload, completeMediaUpload,
   openMediaItem, removeMediaItem, shareMediaSet, revokeMediaSetShare, listMediaSetShares,
-  setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow,
+  setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, listVirtualMediaItems, openVirtualMediaItem,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
 ];

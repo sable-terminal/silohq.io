@@ -110,3 +110,49 @@ export function MediaSyncs({ mediaSetId, adds, onRan }: { mediaSetId: string; ad
     </Section>
   );
 }
+
+/** D312: a virtual set's files, listed from its source now under the viewer's own access, a page at a time; one opened from the source. */
+export function VirtualGallery({ mediaSetId }: { mediaSetId: string }) {
+  const [offset, setOffset] = useState(0);
+  const listing = useQuery('listVirtualMediaItems', { params: { mediaSetId }, query: { offset, limit: 60 } }, { keepPrevious: true });
+  const open = useMutation('openVirtualMediaItem');
+  const [shown, setShown] = useState<{ name: string; url: string; kind: string | null } | undefined>();
+  const view = async (ref: string, name: string, kind: string | null) => {
+    const r = await open.run({ params: { mediaSetId }, body: { ref } });
+    if (!r.ok) return;
+    const bytes = Uint8Array.from(atob(r.data.content), (c) => c.charCodeAt(0));
+    if (shown !== undefined) URL.revokeObjectURL(shown.url);
+    setShown({ name, kind, url: URL.createObjectURL(new Blob([bytes], { type: r.data.contentType })) });
+  };
+  return (
+    <Section title="Its files, where they sit" description="Read from the source now, under your own access to it; nothing is copied into Silo.">
+      {listing.status === 'error' ? <ErrorMessage error={listing.error} onRetry={listing.refetch} /> : listing.data === undefined ? null : (
+        <>
+          <p className={styles.muted}>{plural(listing.data.total, 'file')}</p>
+          <ul className={styles.plainList}>
+            {listing.data.items.map((f) => (
+              <li key={f.ref} className={styles.rowBetween}>
+                <span>{f.name} <span className={styles.muted}>{(f.sizeBytes / 1024).toFixed(0)} KB</span></span>
+                <Button size="sm" pending={open.pending} disabled={f.sizeBytes > 25 * 1024 * 1024} onClick={() => void view(f.ref, f.name, f.kind)}>
+                  {f.sizeBytes > 25 * 1024 * 1024 ? 'Too large to open here' : 'Open'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <span className={styles.row}>
+            <Button size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 60))}>Previous</Button>
+            <Button size="sm" disabled={listing.data.next === null} onClick={() => setOffset(listing.data!.next ?? offset)}>Next</Button>
+          </span>
+        </>
+      )}
+      {open.error !== undefined ? <ErrorMessage error={open.error} /> : null}
+      {shown !== undefined ? (
+        <Dialog open onClose={() => { URL.revokeObjectURL(shown.url); setShown(undefined); }} title={shown.name} size="lg">
+          {shown.kind === 'image' ? <img src={shown.url} alt={shown.name} className={styles.virtualImage} />
+            : shown.kind === 'video' ? <video src={shown.url} controls className={styles.virtualImage} />
+              : <a href={shown.url} download={shown.name}>Save {shown.name}</a>}
+        </Dialog>
+      ) : null}
+    </Section>
+  );
+}

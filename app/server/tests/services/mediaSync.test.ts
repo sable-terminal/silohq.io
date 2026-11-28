@@ -8,16 +8,18 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import ssh2, { type Connection, type ParsedKey, type Server } from 'ssh2';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
-import { addMediaItem, createMediaSet, listMediaItems, listObjectMedia } from '../../src/contracts/files/media.contract.ts';
+import { addMediaItem, createMediaSet, listMediaItems, listObjectMedia, listVirtualMediaItems, openVirtualMediaItem } from '../../src/contracts/files/media.contract.ts';
 import { listMediaSyncs, removeMediaSync, runMediaSyncNow, setMediaSync } from '../../src/contracts/files/mediaSync.contract.ts';
 import { createImportSilo } from '../../src/contracts/siloes/import.contract.ts';
 import { hostKeyFingerprint } from '../../src/services/credential/sftp.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { doc } from './connect.helper.ts';
+import { compileExpression } from '../../src/services/expression-evaluator/evaluator.service.ts';
+import { S3_SIGV4 } from '../fixtures/s3SigV4.fixture.ts';
 import { jpeg, png } from './media.helper.ts';
 import { createFilesCell, type FilesCell } from './scheduler.helper.ts';
 
@@ -120,6 +122,7 @@ after(async () => {
   await f?.close();
   server?.close();
   drive?.close();
+  s3?.close();
 });
 
 describe('a folder kept in step with a media set (D312)', () => {
@@ -271,8 +274,109 @@ describe('a cloud drive\'s folder, by its API, described in its manifest (D312)'
     assert.equal((await items()).find((i) => i.name === 'valve-1.jpg')!.width, 1024);
   });
 
+  test('a virtual set shows the listing where it sits: listed and opened from the source, nothing copied, nothing added', async () => {
+    const virtual = await f.gateway.call(createMediaSet, { body: { name: 'Drive photos', source: { connectionId: driveConnection, object: 'photos' } } }, f.keyed(f.root));
+    assert.deepEqual([virtual.siloId, virtual.source], [null, { connectionId: driveConnection, object: 'photos' }]);
+    const listed = await f.gateway.call(listVirtualMediaItems, { params: { mediaSetId: virtual.id }, query: {} }, f.cell.as(f.root));
+    assert.deepEqual(listed.items.map((i) => [i.ref, i.name, i.kind]), [['f1', 'valve-1.jpg', 'image'], ['f2', 'valve-2.png', 'image']]);
+    assert.deepEqual([listed.total, listed.next], [2, null]);
+    const opened = await f.gateway.call(openVirtualMediaItem, { params: { mediaSetId: virtual.id }, body: { ref: 'f2' } }, f.cell.as(f.root));
+    assert.deepEqual([opened.contentType, Buffer.from(opened.content, 'base64').equals(DRIVE.get('f2')!.bytes)], ['image/png', true]);
+    await assert.rejects(f.gateway.call(addMediaItem, { params: { mediaSetId: virtual.id }, body: { name: 'x.png', contentBase64: png(4, 4).toString('base64') } }, f.keyed(f.root)),
+      { code: 'files.media_set_virtual' });
+    await assert.rejects(f.gateway.call(createMediaSet, { body: { name: 'No listing', source: { connectionId: driveConnection, object: 'nothing' } } }, f.keyed(f.root)));
+  });
+
   test('a sync names a folder or a listing, not both, and only an object that lists files', async () => {
     await assert.rejects(f.gateway.call(setMediaSync, { params: { mediaSetId }, body: { connectionId: driveConnection, object: 'photos', folder: 'x', schedule: '0 * * * *' } as never }, f.keyed(f.root)),
       { code: 'contract.request_invalid' });
+  });
+});
+
+/** An S3 bucket, path style: it checks every request's AWS Signature Version 4 as S3 does, lists by ListObjectsV2 and serves an object by its key. */
+let s3: HttpServer | undefined;
+const BUCKET = new Map<string, Buffer>([['valves/v1.jpg', jpeg({ width: 300, height: 200 })], ['valves/v2.png', png(12, 12)]]);
+const ACCESS = { id: 'AKIAEXAMPLEEXAMPLE', secret: 'example/secret/access/key+value', region: 'eu-west-2' };
+const refused: string[] = [];
+
+function verifySigV4(method: string, rawPath: string, query: URLSearchParams, headers: Record<string, string | string[] | undefined>): boolean {
+  const auth = String(headers['authorization'] ?? '');
+  const match = /^AWS4-HMAC-SHA256 Credential=([^/]+)\/(\d{8})\/([^/]+)\/s3\/aws4_request, SignedHeaders=([^,]+), Signature=([0-9a-f]{64})$/.exec(auth);
+  if (match === null || match[1] !== ACCESS.id || match[3] !== ACCESS.region) return false;
+  const amz = String(headers['x-amz-date']);
+  const encode = (v: string) => encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const canonicalQuery = [...query].map(([k, v]) => [encode(k), encode(v)]).sort(([a], [b]) => (a! < b! ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join('&');
+  const signed = match[4]!.split(';');
+  const canonical = [method, rawPath, canonicalQuery, ...signed.map((h) => `${h}:${String(headers[h]).trim()}`), '', match[4], String(headers['x-amz-content-sha256'])].join('\n');
+  const scope = `${match[2]}/${ACCESS.region}/s3/aws4_request`;
+  const toSign = ['AWS4-HMAC-SHA256', amz, scope, createHash('sha256').update(canonical).digest('hex')].join('\n');
+  const hm = (k: Buffer | string, v: string) => createHmac('sha256', k).update(v).digest();
+  const key = hm(hm(hm(hm(`AWS4${ACCESS.secret}`, match[2]!), ACCESS.region), 's3'), 'aws4_request');
+  return createHmac('sha256', key).update(toSign).digest('hex') === match[5];
+}
+
+describe('an S3 bucket by AWS Signature Version 4, written in its manifest (D312)', () => {
+  let s3Connection = '';
+  test('the manifest\'s signing expression gives the signature AWS publishes for its list-bucket example', async () => {
+    const out = await compileExpression('auth.sign', 'cel', S3_SIGV4).evaluate({
+      request: { method: 'GET', path: '/', query: { 'max-keys': '2', prefix: 'J' }, headers: {}, body_sha256: createHash('sha256').update('').digest('hex') },
+      public: { access_key_id: 'AKIAIOSFODNN7EXAMPLE', region: 'us-east-1', host: 'examplebucket.s3.amazonaws.com' },
+      secret: { secret_access_key: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' },
+    }, new Date('2013-05-24T00:00:00Z')) as { headers: Record<string, string> };
+    assert.match(out.headers['authorization']!, /Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7$/);
+  });
+
+  test('a bucket\'s objects sync into a media set: listed and fetched with every request signed, nothing refused', async () => {
+    s3 = createHttpServer((req, res) => {
+      const url = new URL(req.url!, 'http://x');
+      const rawPath = req.url!.split('?')[0]!;
+      if (!verifySigV4(req.method!, rawPath, url.searchParams, req.headers)) { refused.push(rawPath); res.writeHead(403).end('<Error><Code>SignatureDoesNotMatch</Code></Error>'); return; }
+      if (rawPath === '/site-photos' && url.searchParams.get('list-type') === '2') {
+        const prefix = url.searchParams.get('prefix') ?? '';
+        const contents = [...BUCKET].filter(([k]) => k.startsWith(prefix)).map(([k, b]) =>
+          `<Contents><Key>${k}</Key><LastModified>2026-11-26T09:00:00.000Z</LastModified><ETag>&quot;${createHash('md5').update(b).digest('hex')}&quot;</ETag><Size>${b.length}</Size></Contents>`).join('');
+        res.writeHead(200, { 'content-type': 'application/xml' }).end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>site-photos</Name>${contents}</ListBucketResult>`);
+        return;
+      }
+      const key = decodeURIComponent(rawPath.replace(/^\/site-photos\//, ''));
+      const body = BUCKET.get(key);
+      if (body === undefined) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(body);
+    });
+    await new Promise<void>((resolve) => s3!.listen(0, '127.0.0.1', resolve));
+    const host = `127.0.0.1:${(s3.address() as { port: number }).port}`;
+    const connector = await f.gateway.call(createConnector, { body: { slug: `s3-${uuidv7().slice(-12)}`, name: 'Site bucket', provider: 'Example', sourceRoute: 'visual' } }, f.keyed(f.root));
+    await f.gateway.call(createManifestVersion, {
+      params: { connectorId: connector.id },
+      body: { document: doc({
+        schemaVersion: '1', identity: { name: 'Site bucket', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl: `http://${host}` }, protocol: { kind: 'rest' },
+        auth: {
+          strategy: 'expression', sign: { cel: S3_SIGV4 },
+          fields: [{ name: 'access_key_id', kind: 'public', label: 'Access key' }, { name: 'region', kind: 'public', label: 'Region' },
+            { name: 'host', kind: 'public', label: 'Host' }, { name: 'secret_access_key', kind: 'secret', label: 'Secret access key' }],
+        },
+        objects: [{
+          name: 'valves', identifier: ['key'],
+          fields: [{ name: 'key', type: 'string', nullable: false, path: 'Key' }, { name: 'size', type: 'integer', path: 'Size' },
+            { name: 'modified', type: 'string', path: 'LastModified' }, { name: 'etag', type: 'string', path: 'ETag' }],
+          source: { kind: 'rest', request: { method: 'GET', path: '/site-photos', query: { 'list-type': '2', prefix: 'valves/' } }, records: { jsonata: 'ListBucketResult.Contents' }, format: 'xml' },
+          files: { name: 'key', size: 'size', modifiedAt: 'modified', checksum: 'etag', content: { method: 'GET', path: '/site-photos/{identifier}' } },
+        }],
+      }) },
+    }, f.keyed(f.root));
+    let connection = await f.gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Site bucket', owningScopeId: f.cell.scopes['engineering']! } }, f.keyed(f.root));
+    await f.gateway.call(setConnectionSecrets, {
+      params: { connectionId: connection.id }, body: { values: { access_key_id: ACCESS.id, region: ACCESS.region, host, secret_access_key: ACCESS.secret } },
+    }, f.cell.as(f.root));
+    for (const move of ['probe', 'confirm', 'activate'] as const) {
+      if (move === 'confirm') await f.cell.passConformance(connection.id);
+      connection = await f.gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, f.cell.as(f.root));
+    }
+    s3Connection = connection.id;
+    const sync = await f.gateway.call(setMediaSync, { params: { mediaSetId }, body: { connectionId: s3Connection, object: 'valves', schedule: '0 * * * *' } }, f.keyed(f.root));
+    const out = await f.gateway.call(runMediaSyncNow, { params: { mediaSetId, syncId: sync.id } }, f.cell.as(f.root));
+    assert.deepEqual([out.listed, out.added, out.failure], [2, 2, null], JSON.stringify(out));
+    assert.deepEqual(refused, [], 'every request signed as S3 checks it');
+    assert.ok((await items()).some((i) => i.name === 'valves/v1.jpg' && i.width === 300));
   });
 });

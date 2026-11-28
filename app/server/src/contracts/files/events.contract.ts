@@ -15,6 +15,6 @@ export const FILE_EVENTS = [
   // Media linked to objects (D238).
   'media_link_rule_set', 'media_links_applied', 'media_item_linked', 'media_item_unlinked',
   // D312: folders kept in step with media sets (counts only, never a file name).
-  'media_sync_set', 'media_sync_removed', 'media_sync_ran',
+  'media_sync_set', 'media_sync_removed', 'media_sync_ran', 'media_virtual_item_opened',
 ] as const;
 export type FileEventName = (typeof FILE_EVENTS)[number];

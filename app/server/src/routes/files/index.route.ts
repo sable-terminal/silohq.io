@@ -66,6 +66,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           // Folders kept in step with media sets (D312).
           route(ms.setMediaSync, syncs.setMediaSync), route(ms.listMediaSyncs, syncs.listMediaSyncs), route(ms.removeMediaSync, syncs.removeMediaSync),
           route(ms.runMediaSyncNow, syncs.runMediaSyncNow),
+          route(m.listVirtualMediaItems, syncs.listVirtualMediaItems), route(m.openVirtualMediaItem, syncs.openVirtualMediaItem),
         ],
         workers: [retentionWorker(files), ...(options.mediaSyncs === false ? [] : [mediaSyncWorker(files)])],
       };

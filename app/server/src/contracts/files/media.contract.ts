@@ -43,7 +43,11 @@ export const mediaLinkView = z.object({
 });
 
 export const mediaSetSummary = z.object({
-  id: z.uuid(), name: z.string(), description: z.string(), siloId: z.uuid(), ownerMembershipId: z.uuid(), access, itemCount: z.int(),
+  id: z.uuid(), name: z.string(), description: z.string(),
+  /** The Import Silo its items are kept in; null for a virtual set (D312), whose items are its source's listing, never copied. */
+  siloId: z.uuid().nullable(),
+  source: z.object({ connectionId: z.uuid(), object: z.string() }).nullable(),
+  ownerMembershipId: z.uuid(), access, itemCount: z.int(),
   linkRule: linkRule.nullable(),
   createdAt: z.string(), updatedAt: z.string(), archivedAt: z.string().nullable(), lockVersion: z.int(),
 });
@@ -80,7 +84,11 @@ const itemParams = z.strictObject({ mediaSetId: z.uuid(), itemId: z.uuid() });
 export const createMediaSet = defineContract({
   service: 'files', name: 'createMediaSet', method: 'POST', path: '/v1/media-sets', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed',
-  body: z.strictObject({ name, description: z.string().trim().max(2_000).default(''), siloId: z.uuid() }),
+  body: z.strictObject({
+    name, description: z.string().trim().max(2_000).default(''), siloId: z.uuid().optional(),
+    /** D312: a virtual set: a connection's object that lists files (a large bucket), read where it sits. */
+    source: z.strictObject({ connectionId: z.uuid(), object: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/) }).optional(),
+  }).refine((b) => (b.siloId === undefined) !== (b.source === undefined), 'a media set keeps its items in a Silo, or shows a source\'s listing: one of them'),
   response: mediaSetSummary, status: 201,
 });
 
@@ -220,4 +228,25 @@ export const listObjectMedia = defineContract({
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ objectTypeId: z.uuid(), objectId: z.uuid(), limit: z.coerce.number().int().min(1).max(200).default(60) }),
   response: z.object({ items: z.array(mediaItemView.extend({ mediaSetName: z.string() })) }),
+});
+
+/** D312: a virtual set's files, read from its source now under the caller's own access to it, a page at a time, in the source's order. */
+export const virtualMediaItem = z.object({
+  /** Its identifier in the source: what opening it names. */
+  ref: z.string(), name: z.string(), sizeBytes: z.int(), modifiedAt: z.string(), kind: z.enum(MEDIA_KINDS).nullable(), contentType: z.string().nullable(),
+});
+export const listVirtualMediaItems = defineContract({
+  service: 'files', name: 'listVirtualMediaItems', method: 'GET', path: '/v1/media-sets/:mediaSetId/listing', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params,
+  query: z.strictObject({ offset: z.coerce.number().int().min(0).max(1_000_000).default(0), limit: z.coerce.number().int().min(1).max(200).default(60) }),
+  response: z.object({ items: z.array(virtualMediaItem), total: z.int(), next: z.int().nullable() }),
+});
+
+/** One of a virtual set's files, fetched from its source now (at most 25 MB in one reply). Recorded as opened. */
+export const openVirtualMediaItem = defineContract({
+  service: 'files', name: 'openVirtualMediaItem', method: 'POST', path: '/v1/media-sets/:mediaSetId/listing/opens', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params,
+  body: z.strictObject({ ref: z.string().min(1).max(1_024) }),
+  response: z.object({ kind: z.literal('content'), contentType: z.string(), content: recordValue(z.base64()) }),
+  status: 201, maxBodyBytes: 4096,
 });

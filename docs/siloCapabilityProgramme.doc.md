@@ -152,9 +152,12 @@ After the data items (D310 to D318):
    history, PI Web API and similar over REST, a SQL table) or a series Silo (Parquet by series
    and time, with roll-ups), queried by window (average, minimum, maximum, last, count),
    downsampled for charts so a billion points draw as a line, and watched by Crons.
-10. **D312 Files from where they live** (in progress: folders on SFTP servers and file shares,
-    and cloud drives and buckets declared in their manifests, sync into media sets; feeds are
-    fetched conditionally; an upload on a record's page links at once). Feeds and files are fetched with conditional requests
+10. **D312 Files from where they live** (done: folders on SFTP servers and file shares, and cloud
+    drives and buckets declared in their manifests (S3 by a SigV4 expression), sync into media
+    sets; virtual media sets read a listing where it sits; feeds are fetched conditionally; an
+    upload on a record's page links at once. Not yet: Microsoft Graph's file content, served by
+    redirect, which Silo's egress never follows; drives and S3 are tested against fakes, not the
+    live services). Feeds and files are fetched with conditional requests
     (ETag, Last-Modified) and a content hash, so what has not changed is not read again. The agent syncs folders on shared drives and servers
     (new and changed files only, by size, time and hash, on a schedule) into media sets; cloud
     drives and buckets (SharePoint and OneDrive through Microsoft Graph, Google Drive, S3, Azure

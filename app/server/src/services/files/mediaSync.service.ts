@@ -26,6 +26,7 @@ import { patternMatcher } from '../connect-runtime/protocols/sftp/sftp.protocol.
 import { checkSchedule, nextOccurrence, validTimeZone } from '../scheduler/schedule.service.ts';
 import { actorOf, memberOf, recordEvent, type Actor, type Context, type FilesDeps } from './deps.service.ts';
 import { addStored, mayAdd, reachable } from './media.service.ts';
+import { holds, listFolder, listObject, type Listed } from './virtualMedia.service.ts';
 
 /** At most every 15 minutes. */
 const MIN_INTERVAL_MINUTES = 15;
@@ -39,48 +40,6 @@ const viewOf = (s: MediaSetSync): MediaSyncView => ({
 });
 
 const notFound = () => new AppError('not_found', 'no such sync', { code: 'files.media_sync_not_found' });
-
-/** Whoever the request acts for holds the connection now. */
-async function holds(deps: FilesDeps, ctx: Context, connectionId: string): Promise<boolean> {
-  const answer = await deps.services.call(resolveAccess, { body: { connections: [connectionId] } }, { request: ctx.request, correlationId: ctx.correlationId });
-  return answer.decision === 'allow' && (answer.connections.find((c) => c.id === connectionId)?.access ?? 'none') !== 'none';
-}
-
-/** A file as a sync sees it: its key in its source (a name in a folder, an identifier in a listing), what it is called, its size, time and the provider's checksum. */
-interface Listed { key: string; name: string; size: number; modifiedAt: string; checksum: string | null }
-
-const listFolder = async (deps: FilesDeps, ctx: Context, connectionId: string, folder: string): Promise<Listed[]> => {
-  const out = await deps.services.call(readConnectionFiles, { body: { connectionId, operation: { kind: 'list', directory: folder } } },
-    { request: ctx.request, correlationId: ctx.correlationId });
-  if (out.kind !== 'list') throw new AppError('integrity', 'a listing came back as something else', { code: 'files.media_sync_listing' });
-  return out.entries.map((e) => ({ key: e.name, name: e.name, size: e.size, modifiedAt: e.modifiedAt, checksum: null }));
-};
-
-/** D312: a REST object that lists files, read as any object is; its manifest's files block names the fields. */
-const listObject = async (deps: FilesDeps, ctx: Context, connectionId: string, object: string): Promise<Listed[]> => {
-  const out = await deps.services.call(readObject, { body: { connectionId, reason: 'query', step: { object } } }, { request: ctx.request, correlationId: ctx.correlationId });
-  const files = await filesBlockOf(deps, ctx, connectionId, object);
-  const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
-  return out.rows.flatMap((r) => {
-    const key = text(r[files.identifier]);
-    const name = text(r[files.name]);
-    const size = Number(r[files.size]);
-    if (key === '' || name === '' || !Number.isFinite(size) || size < 0) return [];
-    return [{ key, name: name.slice(0, 255), size, modifiedAt: text(r[files.modifiedAt]).slice(0, 40) || '-', checksum: files.checksum === undefined || text(r[files.checksum]) === '' ? null : text(r[files.checksum]).slice(0, 200) }];
-  });
-};
-
-/** The object's files block and identifier field, from the manifest the connection runs. */
-async function filesBlockOf(deps: FilesDeps, ctx: Context, connectionId: string, object: string) {
-  const manifest = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    const connection = await connectionRepo.findById(db, connectionId);
-    const row = connection === undefined ? undefined : await connectorManifestRepo.findById(db, connection.manifestId);
-    return row === undefined ? undefined : manifestSchema.parse(row.document);
-  }, { readOnly: true });
-  const found = manifest?.objects.find((o) => o.name === object);
-  if (found?.files === undefined) throw new AppError('validation', 'that object does not list files', { code: 'files.object_not_files' });
-  return { ...found.files, identifier: found.identifier[0]! };
-}
 
 const listSource = (deps: FilesDeps, ctx: Context, sync: Pick<MediaSetSync, 'connectionId' | 'folder' | 'sourceObject'>): Promise<Listed[]> =>
   (sync.folder !== null ? listFolder(deps, ctx, sync.connectionId, sync.folder) : listObject(deps, ctx, sync.connectionId, sync.sourceObject!));

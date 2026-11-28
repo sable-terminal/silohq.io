@@ -30,6 +30,7 @@ import { derivedKey } from '../visual-builder/versions.service.ts';
 import { demand, memberOf, recordEvent, satisfiesAll, type Actor, type Context, type FilesDeps } from './deps.service.ts';
 import { catalogue } from './uploads.service.ts';
 import { linkByRule, linkMediaItem } from './mediaLinks.service.ts';
+import { readListing } from './virtualMedia.service.ts';
 
 export type Held = 'owner' | 'view' | 'contribute';
 type Keyed = Context & { idempotencyKey?: string | undefined };
@@ -47,7 +48,9 @@ export async function heldOn(db: Queryable, set: MediaSet, actor: Actor): Promis
 async function summaryOf(db: Queryable, set: MediaSet, held: Held): Promise<MediaSetSummary> {
   const counts = await mediaItemRepo.countLive(db, [set.id]);
   return {
-    id: set.id, name: set.name, description: set.description, siloId: set.siloId, ownerMembershipId: set.ownerMembershipId, access: held,
+    id: set.id, name: set.name, description: set.description, siloId: set.siloId,
+    source: set.sourceConnectionId === null || set.sourceObject === null ? null : { connectionId: set.sourceConnectionId, object: set.sourceObject },
+    ownerMembershipId: set.ownerMembershipId, access: held,
     itemCount: counts.get(set.id) ?? 0, linkRule: ruleOf(set), createdAt: set.createdAt, updatedAt: set.updatedAt, archivedAt: set.archivedAt, lockVersion: set.lockVersion,
   };
 }
@@ -67,16 +70,27 @@ export async function reachable(deps: FilesDeps, actor: Actor, id: string): Prom
   return found;
 }
 
-export async function createMediaSet(deps: FilesDeps, ctx: Context, input: { name: string; description: string; siloId: string }): Promise<MediaSetSummary> {
+export async function createMediaSet(deps: FilesDeps, ctx: Context, input: {
+  name: string; description: string; siloId?: string | undefined; source?: { connectionId: string; object: string } | undefined;
+}): Promise<MediaSetSummary> {
   const actor = await memberOf(deps, ctx);
   await demand(deps, ctx, 'file.upload');
-  // The Silo's own checks, now: an open Import Silo the person may put data into and is cleared for.
-  await deps.services.call(checkFilesSilo, { params: { siloId: input.siloId } }, call(actor, ctx));
+  if (input.source !== undefined) {
+    // D312: a virtual set over a listing the person reads now; its items stay where they sit.
+    await readListing(deps, ctx, input.source.connectionId, input.source.object, 1);
+  } else {
+    // The Silo's own checks, now: an open Import Silo the person may put data into and is cleared for.
+    await deps.services.call(checkFilesSilo, { params: { siloId: input.siloId! } }, call(actor, ctx));
+  }
   return inTransaction(deps.databases.pool('control'), actor.request, async (db) => {
     const set = await mediaSetRepo.insert(db, {
-      id: uuidv7(), organisationId: actor.organisationId, ownerMembershipId: actor.membershipId, name: input.name, description: input.description, siloId: input.siloId,
+      id: uuidv7(), organisationId: actor.organisationId, ownerMembershipId: actor.membershipId, name: input.name, description: input.description,
+      siloId: input.siloId ?? null, sourceConnectionId: input.source?.connectionId ?? null, sourceObject: input.source?.object ?? null,
     });
-    await recordEvent(db, actor, ctx.correlationId, { event: 'media_set_created', resource: { type: 'media_set', id: set.id }, detail: { silo_id: input.siloId } });
+    await recordEvent(db, actor, ctx.correlationId, {
+      event: 'media_set_created', resource: { type: 'media_set', id: set.id },
+      detail: input.source === undefined ? { silo_id: input.siloId! } : { connection_id: input.source.connectionId, virtual: true },
+    });
     return summaryOf(db, set, 'owner');
   });
 }
@@ -168,15 +182,17 @@ export async function listMediaItems(deps: FilesDeps, ctx: Context, id: string, 
   };
 }
 
-export async function mayAdd(deps: FilesDeps, ctx: Context, actor: Actor, id: string): Promise<MediaSet> {
+export async function mayAdd(deps: FilesDeps, ctx: Context, actor: Actor, id: string): Promise<MediaSet & { siloId: string }> {
   const { set, held } = await reachable(deps, actor, id);
+  // D312: a virtual set's items are its source's listing; nothing is added to it here.
+  if (set.siloId === null) throw new AppError('conflict', 'a virtual media set shows its source\'s files: add them there', { code: 'files.media_set_virtual' });
   if (held === 'view') throw new AppError('forbidden', 'this media set is shared with you to view, not to add to', { code: 'files.media_set_view_only' });
   if (set.archivedAt !== null) throw new AppError('conflict', 'an archived media set takes no new item', { code: 'files.media_set_archived' });
   await demand(deps, ctx, 'file.upload');
-  return set;
+  return { ...set, siloId: set.siloId };
 }
 
-export async function addStored(deps: FilesDeps, ctx: Context, actor: Actor, set: MediaSet, name: string, stored: StoredUploadView): Promise<MediaItemView> {
+export async function addStored(deps: FilesDeps, ctx: Context, actor: Actor, set: MediaSet & { siloId: string }, name: string, stored: StoredUploadView): Promise<MediaItemView> {
   // siloes-import refuses what is not media before storing it; this is its answer's guarantee.
   if (stored.media === null) throw new AppError('internal', 'a media upload came back without its facts', { code: 'files.media_facts_missing' });
   const fileId = uuidv7();

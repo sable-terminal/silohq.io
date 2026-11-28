@@ -487,7 +487,7 @@ export const AREAS: readonly Area[] = [
         does: ['Add, upload and link items', 'Set and apply link rules', 'Share a media set'],
         keywords: ['images', 'photos', 'video', 'audio', 'unstructured'],
         routes: ['listMediaSets', 'getMediaSet', 'createMediaSet', 'saveMediaSet', 'archiveMediaSet', 'listMediaItems', 'addMediaItem', 'removeMediaItem', 'openMediaItem',
-          'beginMediaUpload', 'completeMediaUpload', 'linkMediaItem', 'unlinkMediaItem', 'setMediaLinkRule', 'applyMediaLinkRule', 'shareMediaSet', 'listMediaSetShares', 'setMediaSync', 'listMediaSyncs', 'removeMediaSync', 'runMediaSyncNow',
+          'beginMediaUpload', 'completeMediaUpload', 'linkMediaItem', 'unlinkMediaItem', 'setMediaLinkRule', 'applyMediaLinkRule', 'shareMediaSet', 'listMediaSetShares', 'setMediaSync', 'listMediaSyncs', 'removeMediaSync', 'runMediaSyncNow', 'listVirtualMediaItems', 'openVirtualMediaItem',
           'revokeMediaSetShare', 'listObjectMedia'],
       },
     ],

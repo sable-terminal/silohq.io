@@ -444,6 +444,7 @@ export const ROUTES = {
   listTerminologySkins: { method: 'GET', path: '/api/v1/workspace/terminology-skins', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listTokenLedger: { method: 'GET', path: '/api/v1/token-ledger', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   listUseCases: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId/use-cases', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
+  listVirtualMediaItems: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/listing', keyed: false, session: 'complete', access: 'own', writes: false },
   listWarehouseSqlGrants: { method: 'GET', path: '/api/v1/warehouses/:warehouseId/sql-grants', keyed: false, session: 'complete', access: { permission: 'warehouse.sql_access' }, writes: false },
   listWebhookDeliveries: { method: 'GET', path: '/api/v1/actions/mutations/:mutationId/webhook-deliveries', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   listWorkbooks: { method: 'GET', path: '/api/v1/workbooks', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -468,6 +469,7 @@ export const ROUTES = {
   openOntologyRollback: { method: 'POST', path: '/api/v1/ontology/rollbacks', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   openRecognitionLens: { method: 'GET', path: '/api/v1/recognition/lenses/:lensId', keyed: false, session: 'complete', access: 'service', writes: false },
   openSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/openings', keyed: true, session: 'complete', access: { permission: 'simulation.run' }, writes: true },
+  openVirtualMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/listing/opens', keyed: false, session: 'complete', access: 'own', writes: true },
   openWorkspaceView: { method: 'GET', path: '/api/v1/workspace/views/:viewId', keyed: false, session: 'complete', access: 'own', writes: false },
   pauseCron: { method: 'POST', path: '/api/v1/crons/:cronId/pause', keyed: false, session: 'complete', access: 'own', writes: true },
   pauseEngagement: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/pause', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
@@ -1222,6 +1224,7 @@ export interface Routes {
   listTerminologySkins: typeof m37.listTerminologySkins;
   listTokenLedger: typeof m6.listTokenLedger;
   listUseCases: typeof m12.listUseCases;
+  listVirtualMediaItems: typeof m13.listVirtualMediaItems;
   listWarehouseSqlGrants: typeof m36.listWarehouseSqlGrantsRoute;
   listWebhookDeliveries: typeof m2.listWebhookDeliveries;
   listWorkbooks: typeof m37.listWorkbooks;
@@ -1246,6 +1249,7 @@ export interface Routes {
   openOntologyRollback: typeof m19.openOntologyRollback;
   openRecognitionLens: typeof m22.openRecognitionLens;
   openSimulationBranch: typeof m30.openSimulationBranch;
+  openVirtualMediaItem: typeof m13.openVirtualMediaItem;
   openWorkspaceView: typeof m37.openWorkspaceView;
   pauseCron: typeof m24.pauseCron;
   pauseEngagement: typeof m12.pauseEngagement;

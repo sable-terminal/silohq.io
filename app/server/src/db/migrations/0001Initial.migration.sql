@@ -17720,7 +17720,11 @@ create table files.media_sets (
   owner_membership_id uuid not null,
   name                text not null check (length(btrim(name)) between 1 and 200),
   description         text not null default '' check (length(description) <= 2000),
-  silo_id             uuid not null,
+  -- The Import Silo holding its items; or none for a virtual set (D312), whose items are a connection's listing of files,
+  -- read where they sit and never copied.
+  silo_id             uuid,
+  source_connection_id uuid,
+  source_object       text check (source_object ~ '^[a-z][a-z0-9_]{0,62}$'),
   -- Its link rule (D238): an item's filename read through the pattern gives a key, matched against
   -- the property of objects of the type, as whoever adds or applies it may read them.
   link_object_type_id uuid,
@@ -17733,7 +17737,9 @@ create table files.media_sets (
   unique (organisation_id, id),
   foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, silo_id) references siloes.siloes (organisation_id, id),
-  check (num_nulls(link_object_type_id, link_property_id, link_pattern) in (0, 3))
+  check (num_nulls(link_object_type_id, link_property_id, link_pattern) in (0, 3)),
+  check ((silo_id is null) = (source_connection_id is not null)),
+  check ((source_connection_id is null) = (source_object is null))
 );
 comment on table files.media_sets is
   'A media set (D237): images, video, audio and PDFs kept in one Import Silo, each a Files upload there. Shared as a file is; grants no marking.';
@@ -17742,7 +17748,7 @@ create index media_sets_silo on files.media_sets (organisation_id, silo_id);
 select platform.add_updated_at_trigger('files.media_sets');
 select platform.enable_tenant_rls('files.media_sets');
 create trigger media_sets_frozen before update on files.media_sets
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owner_membership_id', 'silo_id', 'created_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owner_membership_id', 'silo_id', 'source_connection_id', 'source_object', 'created_at');
 
 grant select, insert, update on files.media_sets to silo_app;
 grant select on files.media_sets to silo_report;
