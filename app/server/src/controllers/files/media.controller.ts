@@ -26,7 +26,7 @@ export function mediaController(deps: FilesDeps): { [K in Name]: RouteHandlers<(
     },
     beginMediaUpload: { handle: ({ params, body }, ctx) => media.beginMediaUpload(deps, ctx, params.mediaSetId, body.sizeBytes) },
     completeMediaUpload: {
-      handle: ({ params, body }, ctx) => media.completeMediaUpload(deps, ctx, params.mediaSetId, params.uploadId, body.name),
+      handle: ({ params, body }, ctx) => media.completeMediaUpload(deps, ctx, params.mediaSetId, params.uploadId, body.name, body.linkTo),
       resultRef: (out) => `${out.mediaSetId}.${out.id}`, replay: (ref, ctx) => media.mediaItem(deps, ctx, ref!),
     },
     openMediaItem: { handle: ({ params, body }, ctx) => media.openMediaItem(deps, ctx, params.mediaSetId, params.itemId, body.link) },

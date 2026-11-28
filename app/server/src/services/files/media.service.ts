@@ -29,7 +29,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { derivedKey } from '../visual-builder/versions.service.ts';
 import { demand, memberOf, recordEvent, satisfiesAll, type Actor, type Context, type FilesDeps } from './deps.service.ts';
 import { catalogue } from './uploads.service.ts';
-import { linkByRule } from './mediaLinks.service.ts';
+import { linkByRule, linkMediaItem } from './mediaLinks.service.ts';
 
 export type Held = 'owner' | 'view' | 'contribute';
 type Keyed = Context & { idempotencyKey?: string | undefined };
@@ -168,7 +168,7 @@ export async function listMediaItems(deps: FilesDeps, ctx: Context, id: string, 
   };
 }
 
-async function mayAdd(deps: FilesDeps, ctx: Context, actor: Actor, id: string): Promise<MediaSet> {
+export async function mayAdd(deps: FilesDeps, ctx: Context, actor: Actor, id: string): Promise<MediaSet> {
   const { set, held } = await reachable(deps, actor, id);
   if (held === 'view') throw new AppError('forbidden', 'this media set is shared with you to view, not to add to', { code: 'files.media_set_view_only' });
   if (set.archivedAt !== null) throw new AppError('conflict', 'an archived media set takes no new item', { code: 'files.media_set_archived' });
@@ -176,7 +176,7 @@ async function mayAdd(deps: FilesDeps, ctx: Context, actor: Actor, id: string): 
   return set;
 }
 
-async function addStored(deps: FilesDeps, ctx: Context, actor: Actor, set: MediaSet, name: string, stored: StoredUploadView): Promise<MediaItemView> {
+export async function addStored(deps: FilesDeps, ctx: Context, actor: Actor, set: MediaSet, name: string, stored: StoredUploadView): Promise<MediaItemView> {
   // siloes-import refuses what is not media before storing it; this is its answer's guarantee.
   if (stored.media === null) throw new AppError('internal', 'a media upload came back without its facts', { code: 'files.media_facts_missing' });
   const fileId = uuidv7();
@@ -206,7 +206,16 @@ async function addStored(deps: FilesDeps, ctx: Context, actor: Actor, set: Media
   return itemViewOf(added, name, markings.map((l) => ({ id: l.id, name: l.name })), true, links);
 }
 
-export async function addMediaItem(deps: FilesDeps, ctx: Keyed, id: string, input: { name: string; contentBase64: string }): Promise<MediaItemView> {
+type LinkTo = { objectTypeId: string; objectId: string } | undefined;
+
+/** D312: linked to the object whose page it was uploaded on, at once; the item as it now stands. */
+async function linkedTo(deps: FilesDeps, ctx: Context, id: string, item: MediaItemView, linkTo: LinkTo): Promise<MediaItemView> {
+  if (linkTo === undefined) return item;
+  const link = await linkMediaItem(deps, ctx, id, item.id, linkTo);
+  return { ...item, links: [...item.links.filter((l) => l.id !== link.id), link] };
+}
+
+export async function addMediaItem(deps: FilesDeps, ctx: Keyed, id: string, input: { name: string; contentBase64: string; linkTo?: LinkTo }): Promise<MediaItemView> {
   const actor = await memberOf(deps, ctx);
   const set = await mayAdd(deps, ctx, actor, id);
   const size = Buffer.byteLength(input.contentBase64, 'base64');
@@ -216,7 +225,7 @@ export async function addMediaItem(deps: FilesDeps, ctx: Keyed, id: string, inpu
   const stored = await deps.services.call(storeFilesUpload, {
     body: { siloId: set.siloId, filename: input.name, contentBase64: input.contentBase64, media: true },
   }, { ...call(actor, ctx), idempotencyKey: derivedKey(ctx.idempotencyKey ?? uuidv7(), 'silo') });
-  return addStored(deps, ctx, actor, set, input.name, stored);
+  return linkedTo(deps, ctx, id, await addStored(deps, ctx, actor, set, input.name, stored), input.linkTo);
 }
 
 export async function beginMediaUpload(deps: FilesDeps, ctx: Context, id: string, sizeBytes: number) {
@@ -225,13 +234,13 @@ export async function beginMediaUpload(deps: FilesDeps, ctx: Context, id: string
   return deps.services.call(beginFilesUpload, { body: { siloId: set.siloId, sizeBytes } }, call(actor, ctx));
 }
 
-export async function completeMediaUpload(deps: FilesDeps, ctx: Keyed, id: string, uploadId: string, name: string): Promise<MediaItemView> {
+export async function completeMediaUpload(deps: FilesDeps, ctx: Keyed, id: string, uploadId: string, name: string, linkTo?: LinkTo): Promise<MediaItemView> {
   const actor = await memberOf(deps, ctx);
   const set = await mayAdd(deps, ctx, actor, id);
   const stored = await deps.services.call(completeFilesUpload, {
     params: { uploadId }, body: { siloId: set.siloId, filename: name, media: true },
   }, { ...call(actor, ctx), idempotencyKey: derivedKey(ctx.idempotencyKey ?? uploadId, 'silo') });
-  return addStored(deps, ctx, actor, set, name, stored);
+  return linkedTo(deps, ctx, id, await addStored(deps, ctx, actor, set, name, stored), linkTo);
 }
 
 /** The live item of the set, with its upload's entry: gone once the upload is deleted. */

@@ -52,6 +52,8 @@ import { createBigQueryAdapter } from '../../infra/bigquery.infra.ts';
 import { NO_AGENT_TUNNEL, tunnelChannel, type AgentChannel } from '../../services/connect-runtime/agent.service.ts';
 import { createSiloStore, NO_SILO_STORE, type SiloStoreChannel } from '../../services/connect-runtime/siloStore.service.ts';
 import { createSeriesStore, NO_SERIES_STORE, type SeriesStoreChannel } from '../../services/connect-runtime/seriesStore.service.ts';
+import { readConnectionFiles } from '../../contracts/connect-runtime/files.contract.ts';
+import { readConnectionFiles as connectionFiles } from '../../services/connect-runtime/connectionFiles.service.ts';
 
 export function createConnectRuntimeService(options: {
   agent?: AgentChannel; siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel;
@@ -189,6 +191,10 @@ export function createConnectRuntimeService(options: {
       return {
         routes: [
           route(readObject, read), route(writeRecords, writes.write), route(prepareWrites, writes.prepare), route(readRecords, writes.read),
+          // A connection's files (D312), for the files service's media set syncs.
+          route(readConnectionFiles, {
+            handle: ({ body }, ctx) => connectionFiles(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),
+          }),
           // The nodes a physical Action would write, and their values now (47.3, 47.4), asked by actions.
           route(resolvePhysicalTargets, {
             handle: ({ body }, ctx) => resolvePhysical(runtime, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body),

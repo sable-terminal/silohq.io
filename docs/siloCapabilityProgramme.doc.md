@@ -152,7 +152,8 @@ After the data items (D310 to D318):
    history, PI Web API and similar over REST, a SQL table) or a series Silo (Parquet by series
    and time, with roll-ups), queried by window (average, minimum, maximum, last, count),
    downsampled for charts so a billion points draw as a line, and watched by Crons.
-10. **D312 Files from where they live.** Feeds and files are fetched with conditional requests
+10. **D312 Files from where they live** (in progress: folders on SFTP servers and file shares
+    sync into media sets; an upload on a record's page links at once). Feeds and files are fetched with conditional requests
     (ETag, Last-Modified) and a content hash, so what has not changed is not read again. The agent syncs folders on shared drives and servers
     (new and changed files only, by size, time and hash, on a schedule) into media sets; cloud
     drives and buckets (SharePoint and OneDrive through Microsoft Graph, Google Drive, S3, Azure

@@ -14,13 +14,16 @@ import {
 import { fileController } from '../../controllers/files/file.controller.ts';
 import * as m from '../../contracts/files/media.contract.ts';
 import { mediaController } from '../../controllers/files/media.controller.ts';
+import * as ms from '../../contracts/files/mediaSync.contract.ts';
+import { mediaSyncController } from '../../controllers/files/mediaSync.controller.ts';
+import { mediaSyncWorker } from '../../workers/files/mediaSync.worker.ts';
 import { route } from '../../infra/http.infra.ts';
 import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { retentionWorker } from '../../workers/files/retention.worker.ts';
 
-export function createFilesService(options: { store?: ObjectStore; now?: () => number } = {}) {
+export function createFilesService(options: { store?: ObjectStore; now?: () => number; mediaSyncs?: boolean } = {}) {
   return defineService({
     name: 'files',
     // redis-data: idempotency keys of the keyed operations (an export render retried).
@@ -38,6 +41,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
       const c = fileController(files);
       const logo = logoController(files);
       const media = mediaController(files);
+      const syncs = mediaSyncController(files);
       return {
         routes: [
           // After a restore, before traffic (8.2, 12.5; D251).
@@ -59,8 +63,11 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           route(m.revokeMediaSetShare, media.revokeMediaSetShare), route(m.listMediaSetShares, media.listMediaSetShares),
           route(m.setMediaLinkRule, media.setMediaLinkRule), route(m.applyMediaLinkRule, media.applyMediaLinkRule), route(m.linkMediaItem, media.linkMediaItem),
           route(m.unlinkMediaItem, media.unlinkMediaItem), route(m.listObjectMedia, media.listObjectMedia),
+          // Folders kept in step with media sets (D312).
+          route(ms.setMediaSync, syncs.setMediaSync), route(ms.listMediaSyncs, syncs.listMediaSyncs), route(ms.removeMediaSync, syncs.removeMediaSync),
+          route(ms.runMediaSyncNow, syncs.runMediaSyncNow),
         ],
-        workers: [retentionWorker(files)],
+        workers: [retentionWorker(files), ...(options.mediaSyncs === false ? [] : [mediaSyncWorker(files)])],
       };
     },
   });

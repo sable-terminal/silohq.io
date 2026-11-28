@@ -35,6 +35,7 @@ import { formatBytes, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Directory, FILTERS, idFrom, NotFound } from '../studio/kit.view.tsx';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
+import { MediaSyncs } from './mediaSyncs.view.tsx';
 import styles from './files.view.module.css';
 
 type MediaSet = Output<'getMediaSet'>;
@@ -182,6 +183,7 @@ function MediaSetPage({ mediaSetId }: { mediaSetId: string }) {
         {!live ? <Banner tone="info" title="Archived">It takes no new item.</Banner> : null}
         <p className={styles.muted}>Each item is kept in its Import Silo, with its markings and retention, and opened under your own access.</p>
         {set.linkRule !== null ? <p className={styles.muted}>Items are linked to objects by the rule <span className={styles.mono}>{set.linkRule.pattern}</span>.</p> : null}
+        <MediaSyncs mediaSetId={mediaSetId} adds={adds} onRan={() => items.refetch()} />
         <Tabs label="Which kind" tabs={KINDS} current={kind} onChange={setKind} />
         <TabPanel id={kind}>
           <PagesView pages={items} what="Items" isEmpty={(all) => all.flatMap((p) => p.items).length === 0}

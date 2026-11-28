@@ -12,3 +12,5 @@ export * from './mediaItem.repo.ts';
 export * from './mediaLink.repo.ts';
 export * from './mediaSet.repo.ts';
 export * from './mediaSetShare.repo.ts';
+export * from './mediaSetSync.repo.ts';
+export * from './mediaSyncEntry.repo.ts';

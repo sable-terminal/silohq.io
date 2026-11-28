@@ -359,6 +359,7 @@ export const ROUTES = {
   listMediaItems: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items', keyed: false, session: 'complete', access: 'own', writes: false },
   listMediaSets: { method: 'GET', path: '/api/v1/media-sets', keyed: false, session: 'complete', access: 'own', writes: false },
   listMediaSetShares: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
+  listMediaSyncs: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/syncs', keyed: false, session: 'complete', access: 'own', writes: false },
   listMembers: { method: 'GET', path: '/api/v1/admin/members', keyed: false, session: 'complete', access: { permission: 'member.invite' }, writes: false },
   listMfaFactors: { method: 'GET', path: '/api/v1/mfa/factors', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   listMlModels: { method: 'GET', path: '/api/v1/ml-models', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -589,6 +590,7 @@ export const ROUTES = {
   removeFdeEngineer: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/engineer', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   removeIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/remove', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   removeMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
+  removeMediaSync: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMember: { method: 'POST', path: '/api/v1/admin/members/:membershipId/remove', keyed: false, session: 'complete', access: { permission: 'member.suspend' }, writes: true },
   removeMfaFactor: { method: 'POST', path: '/api/v1/mfa/factors/:factorId/removal', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   removeOntologyFieldAlias: { method: 'DELETE', path: '/api/v1/ontology/field-aliases/:aliasId', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -675,6 +677,7 @@ export const ROUTES = {
   rotateWebhookSecret: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/secret-rotations', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   runAppVariable: { method: 'POST', path: '/api/v1/studio/apps/:appId/variables/:variable/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   runCronNow: { method: 'POST', path: '/api/v1/crons/:cronId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
+  runMediaSyncNow: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   runNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   runOntologyObjectSet: { method: 'POST', path: '/api/v1/ontology/object-sets/:objectSetId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   runPipeline: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/runs', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
@@ -723,6 +726,7 @@ export const ROUTES = {
   setGenericEdit: { method: 'PUT', path: '/api/v1/actions/settings/generic-edit', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   setInferenceSettings: { method: 'PATCH', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'org.inference.manage' }, writes: true },
   setMediaLinkRule: { method: 'PUT', path: '/api/v1/media-sets/:mediaSetId/link-rule', keyed: false, session: 'complete', access: 'own', writes: true },
+  setMediaSync: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   setOntologyFieldAlias: { method: 'PUT', path: '/api/v1/ontology/field-aliases', keyed: false, session: 'complete', access: 'service', writes: true },
   setOperatorAccessPolicy: { method: 'PUT', path: '/api/v1/operator-access/policy', keyed: false, session: 'complete', access: { permission: 'org.operator_access.policy' }, writes: true },
   setOrganisationCalendar: { method: 'PUT', path: '/api/v1/organisation/calendar', keyed: false, session: 'complete', access: { permission: 'calendar.manage' }, writes: true },
@@ -1133,6 +1137,7 @@ export interface Routes {
   listMediaItems: typeof m13.listMediaItems;
   listMediaSets: typeof m13.listMediaSets;
   listMediaSetShares: typeof m13.listMediaSetShares;
+  listMediaSyncs: typeof m13.listMediaSyncs;
   listMembers: typeof m3.listMembers;
   listMfaFactors: typeof m0.listMfaFactors;
   listMlModels: typeof m37.listMlModels;
@@ -1363,6 +1368,7 @@ export interface Routes {
   removeFdeEngineer: typeof m12.removeFdeEngineer;
   removeIndexType: typeof m18.removeIndexTypeRoute;
   removeMediaItem: typeof m13.removeMediaItem;
+  removeMediaSync: typeof m13.removeMediaSync;
   removeMember: typeof m3.removeMember;
   removeMfaFactor: typeof m0.removeMfaFactor;
   removeOntologyFieldAlias: typeof m19.removeOntologyFieldAlias;
@@ -1449,6 +1455,7 @@ export interface Routes {
   rotateWebhookSecret: typeof m32.rotateWebhookSecret;
   runAppVariable: typeof m33.runAppVariable;
   runCronNow: typeof m24.runCronNow;
+  runMediaSyncNow: typeof m13.runMediaSyncNow;
   runNotebook: typeof m37.runNotebook;
   runOntologyObjectSet: typeof m19.runOntologyObjectSet;
   runPipeline: typeof m37.runPipeline;
@@ -1497,6 +1504,7 @@ export interface Routes {
   setGenericEdit: typeof m2.setGenericEdit;
   setInferenceSettings: typeof m3.setInferenceSettings;
   setMediaLinkRule: typeof m13.setMediaLinkRule;
+  setMediaSync: typeof m13.setMediaSync;
   setOntologyFieldAlias: typeof m19.setOntologyFieldAlias;
   setOperatorAccessPolicy: typeof m20.setOperatorAccessPolicy;
   setOrganisationCalendar: typeof m21.setOrganisationCalendarRoute;

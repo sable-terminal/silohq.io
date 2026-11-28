@@ -38,6 +38,8 @@ import { authorisationConnectionRepo, automationConnectionRepo } from '../../rep
 import { CRON_MUTATE_PERMISSIONS, CRON_PRINCIPAL_PERMISSIONS } from '../../contracts/scheduler/cron.contract.ts';
 import { PIPELINE_PRINCIPAL_PERMISSIONS } from '../../contracts/workspace/pipeline.contract.ts';
 import { pipelineScheduleRepo } from '../../repos/workspace/index.repo.ts';
+import { mediaSetSyncRepo } from '../../repos/files/index.repo.ts';
+import { MEDIA_SYNC_PRINCIPAL_PERMISSIONS } from '../../contracts/files/mediaSync.contract.ts';
 import { FDE_FORBIDDEN_PERMISSIONS } from '../../contracts/fde-orchestrator/events.contract.ts';
 import { fdeEngagementRepo, fdePrincipalRepo } from '../../repos/fde/index.repo.ts';
 
@@ -344,7 +346,10 @@ export function createPolicy(deps: PolicyDeps): Policy {
       // A scheduled pipeline's principal (D241) is granted read on the connections its inputs read and silo.import, to write
       // its output; its owner bounds both, and its markings are its owner's, as a Cron's are.
       const pipeline = principal.kind === 'automation' ? await pipelineScheduleRepo.grantedToPrincipal(db, principalId) : undefined;
-      const cron = principal.kind === 'automation' && pipeline === undefined ? await automationConnectionRepo.grantedToPrincipal(db, principalId) : undefined;
+      // A media set sync's principal (D312) is granted read on its connection, and file.upload and silo.import to add what it finds; its owner bounds both.
+      const mediaSync = principal.kind === 'automation' && pipeline === undefined ? await mediaSetSyncRepo.grantedToPrincipal(db, principalId) : undefined;
+      const cron = principal.kind === 'automation' && pipeline === undefined && mediaSync === undefined
+        ? await automationConnectionRepo.grantedToPrincipal(db, principalId) : undefined;
       // A Cron with an unrevoked mutate authorisation proposes through the connections it names (spec 40.5); once an execute
       // authorisation expires it still proposes, and actions no longer executes it unattended (40.6).
       const cronWrites = principal.kind === 'automation' ? await authorisationConnectionRepo.writableToPrincipal(db, principalId) : [];
@@ -359,16 +364,17 @@ export function createPolicy(deps: PolicyDeps): Policy {
           ownerOwns: await connectionGrantRepo.ownedBy(db, principal.ownerMembershipId) };
       }
       // The owner's own connections count in the bound: owning one reaches it with write.
-      const candidates = [...new Set([...reached.map((r) => r.connectionId), ...(cron ?? []), ...(pipeline ?? []), ...cronWrites])];
+      const candidates = [...new Set([...reached.map((r) => r.connectionId), ...(cron ?? []), ...(pipeline ?? []), ...(mediaSync ?? []), ...cronWrites])];
       const ownerOwns = candidates.length === 0 ? [] : await connectionGrantRepo.ownedAmong(db, principal.ownerMembershipId, candidates);
-      return { principal, owner, roles, clearances, reached, cron, pipeline, cronWrites, ownerOwns, fde };
+      return { principal, owner, roles, clearances, reached, cron, pipeline, mediaSync, cronWrites, ownerOwns, fde };
     });
     if (loaded === undefined) return { reason: 'principal_inactive' };
-    const { principal, owner, roles, clearances, cron, pipeline, cronWrites, fde } = loaded;
+    const { principal, owner, roles, clearances, cron, pipeline, mediaSync, cronWrites, fde } = loaded;
     const reached = fde !== undefined
       // Read only, never write: the AI FDE writes nothing to a live record (spec 52.1).
       ? [...new Set([...(owner.authority.connections ?? []).map((c) => c.id), ...fde.ownerOwns])].map((connectionId) => ({ connectionId, access: 'read' as const }))
       : pipeline !== undefined ? [...loaded.reached, ...pipeline.map((connectionId) => ({ connectionId, access: 'read' as const }))]
+      : mediaSync !== undefined ? [...loaded.reached, ...mediaSync.map((connectionId) => ({ connectionId, access: 'read' as const }))]
       : cron === undefined ? loaded.reached : [
         ...loaded.reached, ...cron.filter((c) => !cronWrites.includes(c)).map((connectionId) => ({ connectionId, access: 'read' as const })),
         ...cronWrites.map((connectionId) => ({ connectionId, access: 'write' as const })),
@@ -384,6 +390,9 @@ export function createPolicy(deps: PolicyDeps): Policy {
     if (pipeline !== undefined) {
       grants.push({ permissions: [...PIPELINE_PRINCIPAL_PERMISSIONS], scopePath: principal.scopePath, resourceType: null, resourceId: null });
     }
+    if (mediaSync !== undefined) {
+      grants.push({ permissions: [...MEDIA_SYNC_PRINCIPAL_PERMISSIONS], scopePath: principal.scopePath, resourceType: null, resourceId: null });
+    }
     if (fde !== undefined) {
       // effective = role tool permissions ∩ the engaging administrator's (the owner bound,
       // below) ∖ the forbidden set, which the database already keeps off its tool list.
@@ -396,7 +405,8 @@ export function createPolicy(deps: PolicyDeps): Policy {
       obligations: [],
       roleIds: roles.map((r) => r.roleId),
       // A Cron's and the AI FDE's markings are their owner's: no clearance of their own (spec 52.1).
-      clearances: cron === undefined && pipeline === undefined && fde === undefined ? clearances.map((c) => c.markingId) : [...(owner.authority.clearances ?? [])],
+      clearances: cron === undefined && pipeline === undefined && mediaSync === undefined && fde === undefined
+        ? clearances.map((c) => c.markingId) : [...(owner.authority.clearances ?? [])],
     };
     // Connection access is the lesser of the principal's and its owner's.
     const ownerReach = new Map<string, Access>((owner.authority.connections ?? []).map((c) => [c.id, c.access]));

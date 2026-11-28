@@ -7,6 +7,7 @@
 import * as fl from '../files/file.contract.ts';
 import * as lg from '../files/logo.contract.ts';
 import * as md from '../files/media.contract.ts';
+import * as sy from '../files/mediaSync.contract.ts';
 import { mapTilesSource as tiles, readMapTile as tile } from '../files/mapTiles.contract.ts';
 import { renderExport } from '../render/render.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -233,6 +234,28 @@ export const listObjectMedia = definePublicRoute({
   call: (input) => ({ query: input.query }), reply: (output) => output,
 });
 
+/** D312: folders kept in step with media sets; the files service decides who may (the set's owner or contributors, holding the connection). */
+export const setMediaSync = definePublicRoute({
+  name: 'setMediaSync', method: 'POST', path: '/media-sets/:mediaSetId/syncs', session: 'complete', permission: { permission: 'file.upload' },
+  params: sy.setMediaSync.params, body: sy.setMediaSync.body, response: sy.setMediaSync.response, status: 201, forwards: sy.setMediaSync,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const listMediaSyncs = definePublicRoute({
+  name: 'listMediaSyncs', method: 'GET', path: '/media-sets/:mediaSetId/syncs', session: 'complete', ownRecords: true,
+  params: sy.listMediaSyncs.params, response: sy.listMediaSyncs.response, forwards: sy.listMediaSyncs,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const removeMediaSync = definePublicRoute({
+  name: 'removeMediaSync', method: 'POST', path: '/media-sets/:mediaSetId/syncs/:syncId/removal', session: 'complete', ownRecords: true,
+  params: sy.removeMediaSync.params, response: sy.removeMediaSync.response, forwards: sy.removeMediaSync,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const runMediaSyncNow = definePublicRoute({
+  name: 'runMediaSyncNow', method: 'POST', path: '/media-sets/:mediaSetId/syncs/:syncId/runs', session: 'complete', ownRecords: true,
+  params: sy.runMediaSyncNow.params, response: sy.runMediaSyncNow.response, forwards: sy.runMediaSyncNow,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const FILE_ROUTES = [
   setOrganisationLogo, readOrganisationLogo,
   mapTilesSource, readMapTile,
@@ -240,5 +263,6 @@ export const FILE_ROUTES = [
   listFolders, updateFolder,
   createMediaSet, listMediaSets, getMediaSet, saveMediaSet, archiveMediaSet, listMediaItems, addMediaItem, beginMediaUpload, completeMediaUpload,
   openMediaItem, removeMediaItem, shareMediaSet, revokeMediaSetShare, listMediaSetShares,
+  setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
 ];

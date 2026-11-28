@@ -27,6 +27,7 @@ import type { ObjectKey } from '../../infra/objectStorage.infra.ts';
 import type { SiloFile } from '../../models/siloes/index.model.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
+import { servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { siloFileRepo, siloSourceRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -66,10 +67,24 @@ async function storedFacts(deps: ImportDeps, file: SiloFile): Promise<MediaFacts
   return mediaFacts(head, tail, size) ?? null;
 }
 
-/** An Import Silo the person may put Files uploads into now (a media set's, D237). */
+/**
+ * Who stores a Files upload: the person, or (D312) a service principal acting for its owner, as a
+ * media set sync does, with its own grant of silo.import and its owner's markings (policy). The
+ * upload is its owner's.
+ */
+async function uploaderOf(deps: ImportDeps, ctx: Context): Promise<string> {
+  if (ctx.request.membershipId !== undefined) return ctx.request.membershipId;
+  const principalId = ctx.request.servicePrincipalId;
+  const principal = principalId === undefined ? undefined
+    : await inTransaction(deps.databases.pool('control'), ctx.request, (db) => servicePrincipalRepo.findById(db, principalId), { readOnly: true });
+  if (principal === undefined || principal.revokedAt !== null || principal.kind !== 'automation') return person(ctx);
+  return principal.ownerMembershipId;
+}
+
+/** An Import Silo the person may put Files uploads into now (a media set's, D237); or a sync acting for its owner (D312). */
 export async function checkFilesSilo(deps: ImportDeps, ctx: Context, siloId: string): Promise<{ siloId: string; markingIds: string[] }> {
   await requireSiloes(deps, ctx);
-  person(ctx);
+  await uploaderOf(deps, ctx);
   await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
   const markingIds = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     open(await loadSilo(db, siloId, 'import'));
@@ -183,7 +198,7 @@ async function storeFilesBytes(deps: ImportDeps, ctx: Context, input: {
   siloId: string; filename: string; bytes: Buffer; sourceId?: string | undefined; media?: boolean | undefined;
 }): Promise<StoredUpload> {
   await requireSiloes(deps, ctx);
-  const uploader = person(ctx);
+  const uploader = await uploaderOf(deps, ctx);
   await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
   const pool = deps.databases.pool('control');
   let bytes: Buffer = input.bytes;

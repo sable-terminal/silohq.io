@@ -17868,6 +17868,105 @@ create trigger media_links_frozen before update on files.media_links
 grant select, insert, update on files.media_links to silo_app;
 grant select on files.media_links to silo_report;
 
+-- D312: a folder kept in step with a media set. Its runs run as its automation principal (owned by whoever set it up,
+-- bounded by them at every run): read on its connection, file.upload and silo.import to add items (policy).
+create table files.media_set_syncs (
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  media_set_id         uuid not null,
+  connection_id        uuid not null,
+  -- Under the connection's base path: relative segments, never "..".
+  folder               text not null check (folder ~ '^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*$' and folder !~ '(^|/)\.\.(/|$)'),
+  pattern              text not null default '*' check (length(pattern) between 1 and 200),
+  service_principal_id uuid not null,
+  -- Five fields, minute hour day-of-month month day-of-week, in the time zone.
+  schedule             text not null check (length(btrim(schedule)) between 9 and 200),
+  timezone             text not null,
+  status               text not null default 'active' check (status in ('active', 'paused')),
+  paused_reason        text check (paused_reason in ('failures', 'archived')),
+  failures_in_a_row    integer not null default 0 check (failures_in_a_row >= 0),
+  next_run_at          timestamptz,
+  lease_expires_at     timestamptz,
+  last_run_at          timestamptz,
+  -- The last run's counts (listed, added, replaced, unchanged, left) or its failure's code: never a file name.
+  last_outcome         jsonb check (last_outcome is null or jsonb_typeof(last_outcome) = 'object'),
+  created_by           uuid not null,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, service_principal_id),
+  unique (organisation_id, media_set_id, connection_id, folder),
+  foreign key (organisation_id, media_set_id) references files.media_sets (organisation_id, id),
+  foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
+  check ((status = 'paused') = (paused_reason is not null))
+);
+comment on table files.media_set_syncs is
+  'A folder on an SFTP server or a file share kept in step with a media set (D312): new and changed files only, by size, time and hash, on a schedule.';
+create index media_set_syncs_due on files.media_set_syncs (next_run_at) where status = 'active';
+select platform.add_updated_at_trigger('files.media_set_syncs');
+select platform.enable_tenant_rls('files.media_set_syncs');
+create trigger media_set_syncs_frozen before update on files.media_set_syncs
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'media_set_id', 'service_principal_id', 'created_by', 'created_at');
+
+grant select, insert, update, delete on files.media_set_syncs to silo_app;
+
+-- Claims due syncs across organisations for the files worker: identifiers only, each leased for ten minutes.
+create function files.claim_due_media_syncs(batch_size integer, now timestamptz)
+returns table (organisation_id uuid, id uuid)
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+#variable_conflict use_column
+begin
+  if claim_due_media_syncs.batch_size is null or claim_due_media_syncs.batch_size not between 1 and 1000 then
+    raise exception 'batch_size must be between 1 and 1000' using errcode = 'invalid_parameter_value';
+  end if;
+  if claim_due_media_syncs.now is null then
+    raise exception 'now must be given' using errcode = 'invalid_parameter_value';
+  end if;
+  return query
+  with due as (
+    select s.organisation_id, s.id
+    from files.media_set_syncs s
+    where s.status = 'active' and s.next_run_at is not null and s.next_run_at <= claim_due_media_syncs.now
+      and (s.lease_expires_at is null or s.lease_expires_at <= claim_due_media_syncs.now)
+    order by s.next_run_at, s.id
+    limit claim_due_media_syncs.batch_size
+    for update of s skip locked
+  )
+  update files.media_set_syncs s
+     set lease_expires_at = claim_due_media_syncs.now + interval '10 minutes'
+    from due
+   where s.organisation_id = due.organisation_id and s.id = due.id
+  returning s.organisation_id, s.id;
+end
+$$;
+revoke all on function files.claim_due_media_syncs(integer, timestamptz) from public;
+grant execute on function files.claim_due_media_syncs(integer, timestamptz) to silo_app;
+
+-- What a sync last saw of each file: its size, time and hash, and the item it became. A file whose size and time are
+-- unchanged is not read again; one read again whose hash is unchanged adds nothing.
+create table files.media_sync_entries (
+  organisation_id uuid not null references iam.organisations (id),
+  sync_id         uuid not null,
+  name            text not null check (length(name) between 1 and 255),
+  size_bytes      bigint not null check (size_bytes >= 0),
+  modified_at     text not null check (length(modified_at) between 1 and 40),
+  sha256          text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  media_item_id   uuid,
+  seen_at         timestamptz not null default now(),
+  primary key (organisation_id, sync_id, name),
+  foreign key (organisation_id, sync_id) references files.media_set_syncs (organisation_id, id) on delete cascade,
+  foreign key (organisation_id, media_item_id) references files.media_items (organisation_id, id)
+);
+comment on table files.media_sync_entries is 'A file a media set sync has taken (D312): its size, time and hash as last read, and its item.';
+comment on column files.media_sync_entries.modified_at is 'As the server reports it: text, compared as it was given, never parsed into an instant.';
+select platform.enable_tenant_rls('files.media_sync_entries');
+
+grant select, insert, update, delete on files.media_sync_entries to silo_app;
+
 -- ===========================================================================
 -- siloes.silo_extractions
 -- ===========================================================================

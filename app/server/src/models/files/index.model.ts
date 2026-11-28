@@ -12,3 +12,5 @@ export * from './mediaItem.model.ts';
 export * from './mediaLink.model.ts';
 export * from './mediaSet.model.ts';
 export * from './mediaSetShare.model.ts';
+export * from './mediaSetSync.model.ts';
+export * from './mediaSyncEntry.model.ts';

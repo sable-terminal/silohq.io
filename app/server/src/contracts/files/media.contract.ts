@@ -73,6 +73,8 @@ export const mediaSetShareView = z.object({
 const grantee = z.union([z.strictObject({ membershipId: z.uuid() }), z.strictObject({ scopeId: z.uuid() }), z.strictObject({ organisation: z.literal(true) })]);
 
 const params = z.strictObject({ mediaSetId: z.uuid() });
+/** D312: an item uploaded on an object's page is linked to it in the same request, as a person's link (its Silo id known there). */
+const linkTo = z.strictObject({ objectTypeId: z.uuid(), objectId: z.uuid() });
 const itemParams = z.strictObject({ mediaSetId: z.uuid(), itemId: z.uuid() });
 
 export const createMediaSet = defineContract({
@@ -123,7 +125,7 @@ export const listMediaItems = defineContract({
 export const addMediaItem = defineContract({
   service: 'files', name: 'addMediaItem', method: 'POST', path: '/v1/media-sets/:mediaSetId/items', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params,
-  body: z.strictObject({ name, contentBase64: recordValue(z.base64().min(4).max(MAX_BASE64)) }),
+  body: z.strictObject({ name, contentBase64: recordValue(z.base64().min(4).max(MAX_BASE64)), linkTo: linkTo.optional() }),
   response: mediaItemView, status: 201, maxBodyBytes: MAX_BASE64 + 4096,
 });
 
@@ -140,7 +142,7 @@ export const beginMediaUpload = defineContract({
 export const completeMediaUpload = defineContract({
   service: 'files', name: 'completeMediaUpload', method: 'POST', path: '/v1/media-sets/:mediaSetId/uploads/:uploadId/completion', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params: z.strictObject({ mediaSetId: z.uuid(), uploadId: z.uuid() }),
-  body: z.strictObject({ name }), response: mediaItemView, status: 201,
+  body: z.strictObject({ name, linkTo: linkTo.optional() }), response: mediaItemView, status: 201,
 });
 
 /** An item's bytes for the person opening it: in the reply up to the reply bound, else a signed, short-lived link. Recorded as opened. */
