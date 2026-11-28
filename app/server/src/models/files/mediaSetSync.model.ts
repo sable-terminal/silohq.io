@@ -4,15 +4,16 @@
 import type { JsonValue, TableSpec } from '../table.model.ts';
 
 /**
- * A folder on an SFTP server or a file share kept in step with a media set (D312): new and changed
- * files only, by size, time and hash, on a schedule.
+ * A folder on an SFTP server or a file share, or a REST listing of files, kept in step with a media
+ * set (D312): new and changed files only, by size, time and hash, on a schedule.
  */
 export interface MediaSetSync {
   id: string;
   organisationId: string;
   mediaSetId: string;
   connectionId: string;
-  folder: string;
+  folder: string | null;
+  sourceObject: string | null;
   pattern: string;
   servicePrincipalId: string;
   schedule: string;
@@ -35,7 +36,8 @@ export interface NewMediaSetSync {
   organisationId: string;
   mediaSetId: string;
   connectionId: string;
-  folder: string;
+  folder?: string | null;
+  sourceObject?: string | null;
   pattern?: string;
   servicePrincipalId: string;
   schedule: string;
@@ -56,6 +58,7 @@ export interface NewMediaSetSync {
 export type MediaSetSyncChanges = Partial<Pick<MediaSetSync,
   'connectionId'
   | 'folder'
+  | 'sourceObject'
   | 'pattern'
   | 'schedule'
   | 'timezone'
@@ -78,6 +81,7 @@ export const mediaSetSyncTable: TableSpec<MediaSetSync> = {
     mediaSetId: '"media_set_id"',
     connectionId: '"connection_id"',
     folder: '"folder"',
+    sourceObject: '"source_object"',
     pattern: '"pattern"',
     servicePrincipalId: '"service_principal_id"',
     schedule: '"schedule"',
@@ -100,6 +104,7 @@ export const mediaSetSyncTable: TableSpec<MediaSetSync> = {
     '"media_set_id" as "mediaSetId"',
     '"connection_id" as "connectionId"',
     '"folder"',
+    '"source_object" as "sourceObject"',
     '"pattern"',
     '"service_principal_id" as "servicePrincipalId"',
     '"schedule"',

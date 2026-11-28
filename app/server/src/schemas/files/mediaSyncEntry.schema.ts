@@ -17,6 +17,7 @@ const columns = {
   sizeBytes: column.int8({ gte: 0 }),
   modifiedAt: column.text({ minChars: 1, maxChars: 40 }),
   sha256: column.text({ pattern: /^[0-9a-f]{64}$/su }),
+  checksum: column.text({ minChars: 1, maxChars: 200 }).nullable(),
   mediaItemId: column.uuid().nullable(),
   seenAt: column.timestamptz(),
 };
@@ -32,6 +33,7 @@ export const newMediaSyncEntrySchema = z.strictObject({
   sizeBytes: columns.sizeBytes,
   modifiedAt: columns.modifiedAt,
   sha256: columns.sha256,
+  checksum: columns.checksum.exactOptional(),
   mediaItemId: columns.mediaItemId.exactOptional(),
   seenAt: columns.seenAt.exactOptional(),
 }) satisfies z.ZodType<NewMediaSyncEntry>;
@@ -41,6 +43,7 @@ export const mediaSyncEntryChangesSchema = z.strictObject({
   sizeBytes: columns.sizeBytes.exactOptional(),
   modifiedAt: columns.modifiedAt.exactOptional(),
   sha256: columns.sha256.exactOptional(),
+  checksum: columns.checksum.exactOptional(),
   mediaItemId: columns.mediaItemId.exactOptional(),
   seenAt: columns.seenAt.exactOptional(),
 }) satisfies z.ZodType<MediaSyncEntryChanges>;

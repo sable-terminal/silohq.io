@@ -7,11 +7,13 @@ import type { TableSpec } from '../table.model.ts';
 export interface MediaSyncEntry {
   organisationId: string;
   syncId: string;
+  /** Its key in its source: its name in a folder, or its identifier in a listing. */
   name: string;
   sizeBytes: string;
   /** As the server reports it: text, compared as it was given, never parsed into an instant. */
   modifiedAt: string;
   sha256: string;
+  checksum: string | null;
   mediaItemId: string | null;
   seenAt: string;
 }
@@ -24,6 +26,7 @@ export interface NewMediaSyncEntry {
   sizeBytes: string;
   modifiedAt: string;
   sha256: string;
+  checksum?: string | null;
   mediaItemId?: string | null;
   seenAt?: string;
 }
@@ -33,6 +36,7 @@ export type MediaSyncEntryChanges = Partial<Pick<MediaSyncEntry,
   'sizeBytes'
   | 'modifiedAt'
   | 'sha256'
+  | 'checksum'
   | 'mediaItemId'
   | 'seenAt'>>;
 
@@ -48,6 +52,7 @@ export const mediaSyncEntryTable: TableSpec<MediaSyncEntry> = {
     sizeBytes: '"size_bytes"',
     modifiedAt: '"modified_at"',
     sha256: '"sha256"',
+    checksum: '"checksum"',
     mediaItemId: '"media_item_id"',
     seenAt: '"seen_at"',
   },
@@ -59,6 +64,7 @@ export const mediaSyncEntryTable: TableSpec<MediaSyncEntry> = {
     '"size_bytes" as "sizeBytes"',
     '"modified_at" as "modifiedAt"',
     '"sha256"',
+    '"checksum"',
     '"media_item_id" as "mediaItemId"',
     '"seen_at" as "seenAt"',
   ].join(', '),

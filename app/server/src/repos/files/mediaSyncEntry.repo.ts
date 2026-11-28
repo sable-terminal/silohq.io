@@ -39,12 +39,13 @@ export const mediaSyncEntryRepo = {
   },
 
   /** What a sync saw of one file, kept or replaced. */
-  async put(db: Queryable, row: Pick<MediaSyncEntry, 'organisationId' | 'syncId' | 'name' | 'sizeBytes' | 'modifiedAt' | 'sha256' | 'mediaItemId'>): Promise<void> {
+  async put(db: Queryable, row: Pick<MediaSyncEntry, 'organisationId' | 'syncId' | 'name' | 'sizeBytes' | 'modifiedAt' | 'sha256' | 'checksum' | 'mediaItemId'>): Promise<void> {
     await db.query(
-      `insert into files.media_sync_entries (organisation_id, sync_id, name, size_bytes, modified_at, sha256, media_item_id)
-       values ($1, $2, $3, $4, $5, $6, $7)
+      `insert into files.media_sync_entries (organisation_id, sync_id, name, size_bytes, modified_at, sha256, checksum, media_item_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
        on conflict (organisation_id, sync_id, name) do update
-         set size_bytes = excluded.size_bytes, modified_at = excluded.modified_at, sha256 = excluded.sha256, media_item_id = excluded.media_item_id, seen_at = now()`,
-      [row.organisationId, row.syncId, row.name, row.sizeBytes, row.modifiedAt, row.sha256, row.mediaItemId]);
+         set size_bytes = excluded.size_bytes, modified_at = excluded.modified_at, sha256 = excluded.sha256, checksum = excluded.checksum,
+             media_item_id = excluded.media_item_id, seen_at = now()`,
+      [row.organisationId, row.syncId, row.name, row.sizeBytes, row.modifiedAt, row.sha256, row.checksum, row.mediaItemId]);
   },
 };

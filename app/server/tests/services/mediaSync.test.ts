@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import ssh2, { type Connection, type ParsedKey, type Server } from 'ssh2';
+import { createHash } from 'node:crypto';
+import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { addMediaItem, createMediaSet, listMediaItems, listObjectMedia } from '../../src/contracts/files/media.contract.ts';
@@ -117,6 +119,7 @@ before(async () => {
 after(async () => {
   await f?.close();
   server?.close();
+  drive?.close();
 });
 
 describe('a folder kept in step with a media set (D312)', () => {
@@ -188,5 +191,88 @@ describe('an upload on a record\'s page (D312)', () => {
     assert.deepEqual(item.links.map((l) => [l.objectTypeId, l.objectId, l.madeBy]), [[objectTypeId, objectId, 'person']]);
     const shown = await f.gateway.call(listObjectMedia, { query: { objectTypeId, objectId } }, f.cell.as(f.root));
     assert.deepEqual(shown.items.map((i) => i.name), ['meter.png']);
+  });
+});
+
+/** A cloud drive shaped like Google Drive's API: a folder's files with an MD5 each, and one file's bytes by its id. */
+let drive: HttpServer | undefined;
+const DRIVE = new Map<string, { name: string; bytes: Buffer; modified: string }>([
+  ['f1', { name: 'valve-1.jpg', bytes: jpeg({ width: 400, height: 300 }), modified: '2026-11-26T09:00:00.000Z' }],
+  ['f2', { name: 'valve-2.png', bytes: png(20, 20), modified: '2026-11-26T09:00:00.000Z' }],
+]);
+const downloads: string[] = [];
+const md5 = (b: Buffer) => createHash('md5').update(b).digest('base64');
+
+describe('a cloud drive\'s folder, by its API, described in its manifest (D312)', () => {
+  let driveConnection = '';
+  let driveSync = '';
+  before(async () => {
+    drive = createHttpServer((req, res) => {
+      if (req.headers.authorization !== 'Bearer drive-token') { res.writeHead(401).end('{}'); return; }
+      const url = new URL(req.url!, 'http://x');
+      const one = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname);
+      if (one !== null && url.searchParams.get('alt') === 'media') {
+        const file = DRIVE.get(decodeURIComponent(one[1]!));
+        if (file === undefined) { res.writeHead(404).end('{}'); return; }
+        downloads.push(one[1]!);
+        res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(file.bytes);
+        return;
+      }
+      if (url.pathname === '/drive/v3/files') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          files: [...DRIVE].map(([id, file]) => ({ id, name: file.name, size: String(file.bytes.length), modifiedTime: file.modified, md5Checksum: md5(file.bytes) })),
+        }));
+        return;
+      }
+      res.writeHead(404).end('{}');
+    });
+    await new Promise<void>((resolve) => drive!.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(drive.address() as { port: number }).port}`;
+    const connector = await f.gateway.call(createConnector, { body: { slug: `drive-${uuidv7().slice(-12)}`, name: 'Site drive', provider: 'Example', sourceRoute: 'visual' } }, f.keyed(f.root));
+    await f.gateway.call(createManifestVersion, {
+      params: { connectorId: connector.id },
+      body: { document: doc({
+        schemaVersion: '1', identity: { name: 'Site drive', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl: base }, protocol: { kind: 'rest' },
+        auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+        objects: [{
+          name: 'photos', identifier: ['id'],
+          fields: [{ name: 'id', type: 'string', nullable: false }, { name: 'name', type: 'string' }, { name: 'size', type: 'integer' },
+            { name: 'modified', type: 'string', path: 'modifiedTime' }, { name: 'md5', type: 'string', path: 'md5Checksum' }],
+          source: { kind: 'rest', request: { method: 'GET', path: '/drive/v3/files', query: { q: "'site-photos' in parents", fields: 'files(id,name,size,modifiedTime,md5Checksum)' } }, records: { jsonata: 'files' } },
+          files: { name: 'name', size: 'size', modifiedAt: 'modified', checksum: 'md5', content: { method: 'GET', path: '/drive/v3/files/{identifier}', query: { alt: 'media' } } },
+        }],
+      }) },
+    }, f.keyed(f.root));
+    let connection = await f.gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Site drive', owningScopeId: f.cell.scopes['engineering']! } }, f.keyed(f.root));
+    await f.gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'drive-token' } } }, f.cell.as(f.root));
+    for (const move of ['probe', 'confirm', 'activate'] as const) {
+      if (move === 'confirm') await f.cell.passConformance(connection.id);
+      connection = await f.gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, f.cell.as(f.root));
+    }
+    driveConnection = connection.id;
+  });
+
+  test('a listing object with its files block syncs as a folder does: new files added, each fetched by its id', async () => {
+    const sync = await f.gateway.call(setMediaSync, { params: { mediaSetId }, body: { connectionId: driveConnection, object: 'photos', pattern: 'valve-*', schedule: '0 * * * *' } }, f.keyed(f.root));
+    driveSync = sync.id;
+    assert.deepEqual([sync.folder, sync.object], [null, 'photos']);
+    const out = await f.gateway.call(runMediaSyncNow, { params: { mediaSetId, syncId: driveSync } }, f.cell.as(f.root));
+    assert.deepEqual(out, { listed: 2, added: 2, replaced: 0, unchanged: 0, left: 0, tooLarge: 0, refused: 0, failure: null });
+    assert.deepEqual(downloads.sort(), ['f1', 'f2']);
+  });
+
+  test('the provider\'s checksum decides: a new time with the same MD5 downloads nothing; new bytes replace the item', async () => {
+    DRIVE.set('f2', { ...DRIVE.get('f2')!, modified: '2026-11-27T09:00:00.000Z' });
+    DRIVE.set('f1', { name: 'valve-1.jpg', bytes: jpeg({ width: 1024, height: 768 }), modified: '2026-11-27T09:00:00.000Z' });
+    downloads.length = 0;
+    const out = await f.gateway.call(runMediaSyncNow, { params: { mediaSetId, syncId: driveSync } }, f.cell.as(f.root));
+    assert.deepEqual(out, { listed: 2, added: 0, replaced: 1, unchanged: 1, left: 0, tooLarge: 0, refused: 0, failure: null });
+    assert.deepEqual(downloads, ['f1'], 'only the file whose checksum changed');
+    assert.equal((await items()).find((i) => i.name === 'valve-1.jpg')!.width, 1024);
+  });
+
+  test('a sync names a folder or a listing, not both, and only an object that lists files', async () => {
+    await assert.rejects(f.gateway.call(setMediaSync, { params: { mediaSetId }, body: { connectionId: driveConnection, object: 'photos', folder: 'x', schedule: '0 * * * *' } as never }, f.keyed(f.root)),
+      { code: 'contract.request_invalid' });
   });
 });

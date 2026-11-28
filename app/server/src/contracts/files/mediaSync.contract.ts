@@ -1,5 +1,7 @@
-// Media set syncs (D312): a folder on an SFTP server or a file share kept in step with a media
-// set, on a schedule. Each run lists the folder (the files matching its pattern, by name), and
+// Media set syncs (D312): a folder on an SFTP server or a file share, or a REST object that lists
+// files (a cloud drive's folder or a bucket, declared in its manifest's files block), kept in step
+// with a media set, on a schedule. A listing's own checksum, where it gives one, decides whether a
+// file changed without downloading it. Each run lists the folder (the files matching its pattern, by name), and
 // for each file new since the last run, or whose size or time changed, reads it and hashes it: a
 // new file becomes an item; a changed one whose hash changed replaces its item (the old item is
 // removed from the set, its upload left in Files); one whose hash did not change adds nothing. A
@@ -34,7 +36,10 @@ const outcome = z.object({
 export type MediaSyncOutcome = z.infer<typeof outcome>;
 
 export const mediaSyncView = z.object({
-  id: z.uuid(), mediaSetId: z.uuid(), connectionId: z.uuid(), folder: z.string(), pattern: z.string(), schedule: z.string(), timezone: z.string(),
+  id: z.uuid(), mediaSetId: z.uuid(), connectionId: z.uuid(),
+  /** A folder (SFTP, a file share), or the connection's REST object that lists files (a cloud drive, a bucket): one or the other. */
+  folder: z.string().nullable(), object: z.string().nullable(),
+  pattern: z.string(), schedule: z.string(), timezone: z.string(),
   status: z.enum(['active', 'paused']), pausedReason: z.enum(['failures', 'archived']).nullable(),
   nextRunAt: z.string().nullable(), lastRunAt: z.string().nullable(), lastOutcome: outcome.nullable(),
   createdBy: z.uuid(), createdAt: z.string(),
@@ -46,12 +51,15 @@ export const setMediaSync = defineContract({
   context: 'organisation', idempotency: 'keyed',
   params,
   body: z.strictObject({
-    connectionId: z.uuid(), folder,
+    connectionId: z.uuid(),
+    /** A folder on an SFTP server or a file share; or object, a REST object of the connection that lists files. */
+    folder: folder.optional(),
+    object: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).optional(),
     /** Names to take: * for anything, ? for one character (photo-*.jpg); every file by default. */
     pattern: z.string().trim().min(1).max(200).regex(/^[^/\\]+$/, 'a pattern names files, not folders').default('*'),
     /** Five fields, minute hour day-of-month month day-of-week, in the organisation's time zone; at most every 15 minutes. */
     schedule: z.string().trim().min(9).max(200),
-  }),
+  }).refine((b) => (b.folder === undefined) !== (b.object === undefined), 'a sync reads a folder or a listing object: one of them'),
   response: mediaSyncView, status: 201,
 });
 

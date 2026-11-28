@@ -17875,8 +17875,10 @@ create table files.media_set_syncs (
   organisation_id      uuid not null references iam.organisations (id),
   media_set_id         uuid not null,
   connection_id        uuid not null,
-  -- Under the connection's base path: relative segments, never "..".
-  folder               text not null check (folder ~ '^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*$' and folder !~ '(^|/)\.\.(/|$)'),
+  -- A folder under an SFTP or file share connection's base path (relative segments, never ".."), or a REST object of the
+  -- connection that lists files (a cloud drive's folder, a bucket's objects): one or the other.
+  folder               text check (folder ~ '^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*$' and folder !~ '(^|/)\.\.(/|$)'),
+  source_object        text check (source_object ~ '^[a-z][a-z0-9_]{0,62}$'),
   pattern              text not null default '*' check (length(pattern) between 1 and 200),
   service_principal_id uuid not null,
   -- Five fields, minute hour day-of-month month day-of-week, in the time zone.
@@ -17895,14 +17897,15 @@ create table files.media_set_syncs (
   updated_at           timestamptz not null default now(),
   unique (organisation_id, id),
   unique (organisation_id, service_principal_id),
-  unique (organisation_id, media_set_id, connection_id, folder),
+  unique nulls not distinct (organisation_id, media_set_id, connection_id, folder, source_object),
   foreign key (organisation_id, media_set_id) references files.media_sets (organisation_id, id),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
-  check ((status = 'paused') = (paused_reason is not null))
+  check ((status = 'paused') = (paused_reason is not null)),
+  check ((folder is null) <> (source_object is null))
 );
 comment on table files.media_set_syncs is
-  'A folder on an SFTP server or a file share kept in step with a media set (D312): new and changed files only, by size, time and hash, on a schedule.';
+  'A folder on an SFTP server or a file share, or a REST listing of files, kept in step with a media set (D312): new and changed files only, by size, time and hash, on a schedule.';
 create index media_set_syncs_due on files.media_set_syncs (next_run_at) where status = 'active';
 select platform.add_updated_at_trigger('files.media_set_syncs');
 select platform.enable_tenant_rls('files.media_set_syncs');
@@ -17955,6 +17958,8 @@ create table files.media_sync_entries (
   size_bytes      bigint not null check (size_bytes >= 0),
   modified_at     text not null check (length(modified_at) between 1 and 40),
   sha256          text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  -- The provider's own checksum where a listing gives one (an MD5, a SHA-256, a quickXorHash): unchanged, nothing is downloaded.
+  checksum        text check (length(checksum) between 1 and 200),
   media_item_id   uuid,
   seen_at         timestamptz not null default now(),
   primary key (organisation_id, sync_id, name),
@@ -17962,6 +17967,7 @@ create table files.media_sync_entries (
   foreign key (organisation_id, media_item_id) references files.media_items (organisation_id, id)
 );
 comment on table files.media_sync_entries is 'A file a media set sync has taken (D312): its size, time and hash as last read, and its item.';
+comment on column files.media_sync_entries.name is 'Its key in its source: its name in a folder, or its identifier in a listing.';
 comment on column files.media_sync_entries.modified_at is 'As the server reports it: text, compared as it was given, never parsed into an instant.';
 select platform.enable_tenant_rls('files.media_sync_entries');
 

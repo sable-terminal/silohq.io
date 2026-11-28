@@ -760,6 +760,16 @@ const object = z.strictObject({
     hl7v2Source]),
   pushdown: pushdown.default({ filters: [], sort: [] }),
   writes: writes.optional(),
+  /**
+   * D312, REST: the object's records are files (a cloud drive's folder, a bucket's objects): the
+   * fields giving a file's name, size, time and the provider's checksum, and the request fetching
+   * one file's bytes ({identifier} its identifier, one encoded segment). A media set sync reads it
+   * as it reads a folder.
+   */
+  files: z.strictObject({
+    name, size: name, modifiedAt: name, checksum: name.optional(),
+    content: requestTemplate.refine((r) => r.method === 'GET' && r.body === undefined, 'a file is fetched with a GET'),
+  }).optional(),
   relationships: z.array(z.strictObject({
     field: name,
     targetObject: name,
@@ -1171,6 +1181,11 @@ export const manifestSchema = z.strictObject({
     });
     if (patched && o.pushdown.limit !== undefined && o.pushdown.limit.patch === undefined) {
       ctx.addIssue({ code: 'custom', path: at('pushdown', 'limit', 'patch'), message: `a ${m.protocol.kind} limit says how it changes the request` });
+    }
+    if (o.files !== undefined) {
+      if (m.protocol.kind !== 'rest') ctx.addIssue({ code: 'custom', path: at('files'), message: 'a REST object lists files' });
+      for (const [key, value] of Object.entries(o.files)) if (key !== 'content' && typeof value === 'string') declared(['files', key], value);
+      if (o.identifier.length !== 1) ctx.addIssue({ code: 'custom', path: at('identifier'), message: 'a file is fetched by one identifier' });
     }
     if (m.protocol.kind !== 'sql' && m.protocol.kind !== 'series' && o.pushdown.aggregates !== undefined) {
       ctx.addIssue({ code: 'custom', path: at('pushdown', 'aggregates'), message: 'only the SQL and series engines push aggregates down' });

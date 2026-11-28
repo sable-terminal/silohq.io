@@ -12,6 +12,9 @@ import {
   MEDIA_SYNC_FILES_PER_RUN, MEDIA_SYNC_MAX_FILE_BYTES, type MediaSyncOutcome, type MediaSyncView,
 } from '../../contracts/files/mediaSync.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
+import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
+import { manifestSchema } from '../../contracts/connect/manifest.contract.ts';
+import { connectionRepo, connectorManifestRepo } from '../../repos/connect/index.repo.ts';
 import { storeFilesUpload } from '../../contracts/siloes/import.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { MediaSetSync } from '../../models/files/index.model.ts';
@@ -30,7 +33,7 @@ const MIN_INTERVAL_MINUTES = 15;
 const PAUSE_AFTER_FAILURES = 3;
 
 const viewOf = (s: MediaSetSync): MediaSyncView => ({
-  id: s.id, mediaSetId: s.mediaSetId, connectionId: s.connectionId, folder: s.folder, pattern: s.pattern, schedule: s.schedule, timezone: s.timezone,
+  id: s.id, mediaSetId: s.mediaSetId, connectionId: s.connectionId, folder: s.folder, object: s.sourceObject, pattern: s.pattern, schedule: s.schedule, timezone: s.timezone,
   status: s.status, pausedReason: s.pausedReason, nextRunAt: s.nextRunAt, lastRunAt: s.lastRunAt, lastOutcome: s.lastOutcome as MediaSyncOutcome | null,
   createdBy: s.createdBy, createdAt: s.createdAt,
 });
@@ -43,22 +46,54 @@ async function holds(deps: FilesDeps, ctx: Context, connectionId: string): Promi
   return answer.decision === 'allow' && (answer.connections.find((c) => c.id === connectionId)?.access ?? 'none') !== 'none';
 }
 
-const listFolder = async (deps: FilesDeps, ctx: Context, connectionId: string, folder: string) => {
+/** A file as a sync sees it: its key in its source (a name in a folder, an identifier in a listing), what it is called, its size, time and the provider's checksum. */
+interface Listed { key: string; name: string; size: number; modifiedAt: string; checksum: string | null }
+
+const listFolder = async (deps: FilesDeps, ctx: Context, connectionId: string, folder: string): Promise<Listed[]> => {
   const out = await deps.services.call(readConnectionFiles, { body: { connectionId, operation: { kind: 'list', directory: folder } } },
     { request: ctx.request, correlationId: ctx.correlationId });
   if (out.kind !== 'list') throw new AppError('integrity', 'a listing came back as something else', { code: 'files.media_sync_listing' });
-  return out.entries;
+  return out.entries.map((e) => ({ key: e.name, name: e.name, size: e.size, modifiedAt: e.modifiedAt, checksum: null }));
 };
 
+/** D312: a REST object that lists files, read as any object is; its manifest's files block names the fields. */
+const listObject = async (deps: FilesDeps, ctx: Context, connectionId: string, object: string): Promise<Listed[]> => {
+  const out = await deps.services.call(readObject, { body: { connectionId, reason: 'query', step: { object } } }, { request: ctx.request, correlationId: ctx.correlationId });
+  const files = await filesBlockOf(deps, ctx, connectionId, object);
+  const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+  return out.rows.flatMap((r) => {
+    const key = text(r[files.identifier]);
+    const name = text(r[files.name]);
+    const size = Number(r[files.size]);
+    if (key === '' || name === '' || !Number.isFinite(size) || size < 0) return [];
+    return [{ key, name: name.slice(0, 255), size, modifiedAt: text(r[files.modifiedAt]).slice(0, 40) || '-', checksum: files.checksum === undefined || text(r[files.checksum]) === '' ? null : text(r[files.checksum]).slice(0, 200) }];
+  });
+};
+
+/** The object's files block and identifier field, from the manifest the connection runs. */
+async function filesBlockOf(deps: FilesDeps, ctx: Context, connectionId: string, object: string) {
+  const manifest = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const connection = await connectionRepo.findById(db, connectionId);
+    const row = connection === undefined ? undefined : await connectorManifestRepo.findById(db, connection.manifestId);
+    return row === undefined ? undefined : manifestSchema.parse(row.document);
+  }, { readOnly: true });
+  const found = manifest?.objects.find((o) => o.name === object);
+  if (found?.files === undefined) throw new AppError('validation', 'that object does not list files', { code: 'files.object_not_files' });
+  return { ...found.files, identifier: found.identifier[0]! };
+}
+
+const listSource = (deps: FilesDeps, ctx: Context, sync: Pick<MediaSetSync, 'connectionId' | 'folder' | 'sourceObject'>): Promise<Listed[]> =>
+  (sync.folder !== null ? listFolder(deps, ctx, sync.connectionId, sync.folder) : listObject(deps, ctx, sync.connectionId, sync.sourceObject!));
+
 export async function setMediaSync(deps: FilesDeps, ctx: Context, mediaSetId: string,
-  input: { connectionId: string; folder: string; pattern: string; schedule: string }): Promise<MediaSyncView> {
+  input: { connectionId: string; folder?: string | undefined; object?: string | undefined; pattern: string; schedule: string }): Promise<MediaSyncView> {
   const actor = await memberOf(deps, ctx);
   await mayAdd(deps, ctx, actor, mediaSetId);
   if (!await holds(deps, ctx, input.connectionId)) {
     throw new AppError('forbidden', 'you do not hold that connection, so a sync could not read it', { code: 'files.media_sync_connection' });
   }
-  // The folder reads now, as the person setting it: refused here rather than at its first run.
-  await listFolder(deps, ctx, input.connectionId, input.folder);
+  // The folder or listing reads now, as the person setting it: refused here rather than at its first run.
+  await listSource(deps, ctx, { connectionId: input.connectionId, folder: input.folder ?? null, sourceObject: input.object ?? null });
   const now = deps.now();
   return inTransaction(deps.databases.pool('control'), actor.request, async (db) => {
     const timezone = (await organisationRepo.findById(db, actor.organisationId))?.calendarTimeZone ?? 'UTC';
@@ -72,7 +107,8 @@ export async function setMediaSync(deps: FilesDeps, ctx: Context, mediaSetId: st
     let row: MediaSetSync;
     try {
       row = await mediaSetSyncRepo.insert(db, {
-        id: uuidv7(), organisationId: actor.organisationId, mediaSetId, connectionId: input.connectionId, folder: input.folder, pattern: input.pattern,
+        id: uuidv7(), organisationId: actor.organisationId, mediaSetId, connectionId: input.connectionId, folder: input.folder ?? null, sourceObject: input.object ?? null,
+        pattern: input.pattern,
         servicePrincipalId: principalId, schedule: input.schedule, timezone, status: 'active', nextRunAt: new Date(nextOccurrence(schedule, now, timezone)!).toISOString(),
         createdBy: actor.membershipId,
       });
@@ -166,11 +202,14 @@ async function syncOnce(deps: FilesDeps, ctx: Context, sync: MediaSetSync): Prom
   const set = await mayAdd(deps, ctx, actor, sync.mediaSetId);
   const pool = deps.databases.pool('control');
   const matches = patternMatcher(sync.pattern);
-  const listed = (await listFolder(deps, ctx, sync.connectionId, sync.folder)).filter((e) => matches(e.name)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const listed = (await listSource(deps, ctx, sync)).filter((e) => matches(e.name)).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const held = new Map((await inTransaction(pool, actor.request, (db) => mediaSyncEntryRepo.listForSync(db, sync.id), { readOnly: true })).map((e) => [e.name, e]));
+  // The provider's checksum decides where both sides have one; else the size and time.
   const changed = listed.filter((e) => {
-    const was = held.get(e.name);
-    return was === undefined || Number(was.sizeBytes) !== e.size || was.modifiedAt !== e.modifiedAt;
+    const was = held.get(e.key);
+    if (was === undefined) return true;
+    if (e.checksum !== null && was.checksum !== null) return e.checksum !== was.checksum;
+    return Number(was.sizeBytes) !== e.size || was.modifiedAt !== e.modifiedAt;
   });
   const out: MediaSyncOutcome = { listed: listed.length, added: 0, replaced: 0, unchanged: listed.length - changed.length, left: 0, tooLarge: 0, refused: 0, failure: null };
   let taken = 0;
@@ -179,13 +218,18 @@ async function syncOnce(deps: FilesDeps, ctx: Context, sync: MediaSetSync): Prom
     if (taken >= MEDIA_SYNC_FILES_PER_RUN) { out.left += 1; continue; }
     taken += 1;
     const read = await deps.services.call(readConnectionFiles, {
-      body: { connectionId: sync.connectionId, operation: { kind: 'read', directory: sync.folder, name: entry.name, maxBytes: MEDIA_SYNC_MAX_FILE_BYTES } },
+      body: {
+        connectionId: sync.connectionId,
+        operation: sync.folder !== null ? { kind: 'read', directory: sync.folder, name: entry.key, maxBytes: MEDIA_SYNC_MAX_FILE_BYTES }
+          : { kind: 'content', object: sync.sourceObject!, identifier: entry.key, maxBytes: MEDIA_SYNC_MAX_FILE_BYTES },
+      },
     }, { request: ctx.request, correlationId: ctx.correlationId });
     if (read.kind !== 'read') throw new AppError('integrity', 'a file came back as something else', { code: 'files.media_sync_read' });
     const sha256 = createHash('sha256').update(Buffer.from(read.contentBase64, 'base64')).digest('hex');
-    const was = held.get(entry.name);
+    const was = held.get(entry.key);
     const note = (mediaItemId: string | null) => inTransaction(pool, actor.request, (db) => mediaSyncEntryRepo.put(db, {
-      organisationId: actor.organisationId, syncId: sync.id, name: entry.name, sizeBytes: String(entry.size), modifiedAt: entry.modifiedAt, sha256, mediaItemId,
+      organisationId: actor.organisationId, syncId: sync.id, name: entry.key, sizeBytes: String(entry.size), modifiedAt: entry.modifiedAt, sha256,
+      checksum: entry.checksum, mediaItemId,
     }));
     // Touched, not changed: the new size and time only.
     if (was !== undefined && was.sha256 === sha256) {

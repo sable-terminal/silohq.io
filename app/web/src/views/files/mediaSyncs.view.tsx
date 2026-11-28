@@ -1,7 +1,9 @@
 'use client';
 
-// A media set's folder syncs (D312): a folder on an SFTP server or a file share kept in step with
-// the set on a schedule, new and changed files only (by size, time and hash). Each sync says what
+// A media set's folder syncs (D312): a folder on an SFTP server or a file share, or a cloud drive
+// or bucket listed by its API (an object of the connection whose manifest says it lists files),
+// kept in step with the set on a schedule, new and changed files only (by the provider's checksum,
+// or size, time and hash). Each sync says what
 // its last run did, in counts; it can be run now, or removed (its items stay).
 
 import { useState } from 'react';
@@ -38,6 +40,7 @@ function NewSync({ mediaSetId, onClose }: { mediaSetId: string; onClose: () => v
   const connections = useQuery('listConnections', { query: { limit: 500 } }, { staleMs: 5 * 60_000 });
   const set = useMutation('setMediaSync', { invalidates: ['listMediaSyncs'] });
   const [connectionId, setConnectionId] = useState('');
+  const [reads, setReads] = useState<'folder' | 'object'>('folder');
   const [folder, setFolder] = useState('');
   const [pattern, setPattern] = useState('*');
   const [schedule, setSchedule] = useState(SCHEDULES[0]!.value);
@@ -46,12 +49,17 @@ function NewSync({ mediaSetId, onClose }: { mediaSetId: string; onClose: () => v
       description="New and changed files in the folder are added on the schedule, as you; a file changed at its source replaces its item.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
-        const r = await set.run({ params: { mediaSetId }, body: { connectionId, folder: folder.trim(), pattern: pattern.trim() || '*', schedule } });
+        const where = reads === 'folder' ? { folder: folder.trim() } : { object: folder.trim() };
+        const r = await set.run({ params: { mediaSetId }, body: { connectionId, ...where, pattern: pattern.trim() || '*', schedule } });
         if (r.ok) onClose();
       }}>
-        <SelectField label="From" value={connectionId} placeholder="Choose an SFTP or file share connection" onChange={(e) => setConnectionId(e.target.value)}
+        <SelectField label="From" value={connectionId} placeholder="Choose a connection" onChange={(e) => setConnectionId(e.target.value)}
           options={(connections.data?.connections ?? []).filter((c) => c.status === 'active').map((c) => ({ value: c.id, label: c.name }))} />
-        <TextField label="Folder" required value={folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false} hint="Under the connection's own folder, such as photos/site-a." />
+        <SelectField label="It reads" value={reads} onChange={(e) => setReads(e.target.value as typeof reads)} options={[
+          { value: 'folder', label: 'A folder (an SFTP server or a file share)' }, { value: 'object', label: 'A listing (a cloud drive or a bucket, by its API)' },
+        ]} />
+        <TextField label={reads === 'folder' ? 'Folder' : 'Listing'} required value={folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false}
+          hint={reads === 'folder' ? 'Under the connection\'s own folder, such as photos/site-a.' : 'The connection\'s object that lists files, as its manifest names it.'} />
         <TextField label="Files" value={pattern} onChange={(e) => setPattern(e.target.value)} spellCheck={false} hint="* for anything, such as *.jpg." />
         <SelectField label="How often" value={schedule} onChange={(e) => setSchedule(e.target.value)} options={SCHEDULES} />
         {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
@@ -79,7 +87,7 @@ export function MediaSyncs({ mediaSetId, adds, onRan }: { mediaSetId: string; ad
           {list.map((s) => (
             <li key={s.id} className={styles.rowBetween}>
               <span className={styles.stackTight}>
-                <span><span className={styles.mono}>{s.folder}/{s.pattern}</span> {s.status === 'paused' ? <Badge tone="warn">Paused after failures</Badge> : null}</span>
+                <span><span className={styles.mono}>{s.folder ?? s.object}/{s.pattern}</span> {s.status === 'paused' ? <Badge tone="warn">Paused after failures</Badge> : null}</span>
                 <span className={styles.muted}>{outcomeText(s.lastOutcome)}{s.lastRunAt !== null ? <>, <Time value={s.lastRunAt} /></> : null}</span>
               </span>
               {adds ? (

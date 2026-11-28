@@ -19,7 +19,9 @@ export const readObject = defineContract({
     // actions: the blast radius walk, identifiers of the records that reference a target (spec 43.7).
     'actions',
     // ontology: identifiers and candidate key values, bounded, for inferred links (D75), only where the organisation turned it on.
-    'ontology'],
+    'ontology',
+    // files: a REST object that lists files (a cloud drive, a bucket), read by a media set sync (D312).
+    'files'],
   // A read changes nothing at the source.
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({
