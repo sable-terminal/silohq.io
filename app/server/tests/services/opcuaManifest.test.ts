@@ -148,4 +148,25 @@ describe('the OPC UA manifest (spec 20.3)', () => {
     assert.ok(issues(mqtt({ custom: [{ name: 'run', mqtt: { topic: 'a/b', payload: 'text', schema: [{ name: 'x', type: 'string' }] } }] }))
       .includes('a text payload has no keys'));
   });
+
+  test('history (D311): a value\'s node, time and value; the read takes its nodes and range; never written, never on another protocol', () => {
+    const history = (object: Record<string, unknown> = {}) => {
+      const document = base();
+      document.objects.push({
+        name: 'temperatures', identifier: ['node', 'at'],
+        fields: [{ name: 'node', type: 'string', path: '$node' }, { name: 'at', type: 'date-time', path: '$time' }, { name: 'celsius', type: 'number', path: '$value' }],
+        source: { kind: 'opc_ua_history' }, pushdown: { filters: [{ field: 'node', ops: ['eq', 'in'] }, { field: 'at', ops: ['gte', 'lt'] }] }, ...object,
+      });
+      return document;
+    };
+    assert.deepEqual(issues(history()), []);
+    assert.equal((manifestSchema.parse(history()).objects[1]!.source as { maxValues: number }).maxValues, 100_000);
+    assert.match(issues(history({ fields: [{ name: 'node', type: 'string', path: '$node' }, { name: 'celsius', type: 'number', path: '$value' }] })).join(), /three fields/);
+    assert.match(issues(history({ pushdown: { filters: [{ field: 'celsius', ops: ['gt'] }] } })).join(), /nodes \(eq, in\) and its range/);
+    assert.match(issues(history({ pushdown: { sort: [{ field: 'at' }] } })).join(), /sorted after the source/);
+    const rest = history();
+    rest['protocol'] = { kind: 'rest' };
+    rest['transport'] = { viaAgent: false, baseUrl: 'https://plant.example' };
+    assert.ok(issues(rest).some((m) => /must be a rest source/.test(m)));
+  });
 });

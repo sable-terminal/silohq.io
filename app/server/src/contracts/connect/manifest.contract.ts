@@ -538,6 +538,22 @@ export const opcUaSource = z.strictObject({
 });
 export type OpcUaSource = z.infer<typeof opcUaSource>;
 
+/**
+ * OPC UA history (D311): the raw values a server's historian keeps for variable nodes, read by
+ * the agent with HistoryRead. Each record is one value: its node's address (the field at $node:
+ * the series), its source time ($time) and its value ($value, null where its quality is not
+ * good). A read names its nodes (the node field equal to one, or in a list of at most 100) and
+ * bounds its time (from: gte or gt; to: lt or lte; without a start, the day before its end;
+ * without an end, now), which the engine sends; a read naming no node is refused, since a
+ * server's whole history is never read. More than maxValues is refused, never cut.
+ */
+export const opcUaHistorySource = z.strictObject({
+  kind: z.literal('opc_ua_history'),
+  maxValues: z.int().min(1).max(1_000_000).default(100_000),
+});
+export type OpcUaHistorySource = z.infer<typeof opcUaHistorySource>;
+export const OPC_UA_HISTORY_PATHS = ['$node', '$time', '$value'] as const;
+
 const pushdown = z.strictObject({
   filters: z.array(z.strictObject({
     field: name,
@@ -727,7 +743,7 @@ const object = z.strictObject({
    */
   uniqueKeys: z.array(z.array(name).min(1).max(16)).max(50).optional(),
   fields: z.array(field).min(1).max(2_000),
-  source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource,
+  source: z.discriminatedUnion('kind', [restSource, sqlSource, graphqlSource, soapSource, odataSource, emailSource, sftpSource, fileShareSource, mqttSource, opcUaSource, opcUaHistorySource,
     hl7v2Source]),
   pushdown: pushdown.default({ filters: [], sort: [] }),
   writes: writes.optional(),
@@ -965,6 +981,25 @@ export const manifestSchema = z.strictObject({
           ctx.addIssue({ code: 'custom', path: ['objects', i, 'identifier'], message: 'a written OPC UA object is identified by its instances\' browse names ($browseName)' });
         }
       }
+      // History (D311): a value's node, time and value; the read names its nodes and range, which the engine sends.
+      if (o.source.kind === 'opc_ua_history') {
+        const byPath = new Map(o.fields.map((f) => [f.path ?? f.name, f]));
+        if (o.fields.length !== 3 || !OPC_UA_HISTORY_PATHS.every((p) => byPath.has(p))) {
+          ctx.addIssue({ code: 'custom', path: ['objects', i, 'fields'], message: 'an OPC UA history object has three fields: $node, $time and $value' });
+        } else {
+          if (byPath.get('$node')!.type !== 'string') ctx.addIssue({ code: 'custom', path: ['objects', i, 'fields'], message: 'a history value\'s node is text, its address' });
+          if (byPath.get('$time')!.type !== 'date-time') ctx.addIssue({ code: 'custom', path: ['objects', i, 'fields'], message: 'a history value\'s time is a date-time' });
+          const allowed: Record<string, readonly string[]> = { [byPath.get('$node')!.name]: ['eq', 'in'], [byPath.get('$time')!.name]: ['gte', 'gt', 'lt', 'lte'] };
+          o.pushdown.filters.forEach((f, j) => {
+            if (f.ops.some((op) => !(allowed[f.field] ?? []).includes(op))) {
+              ctx.addIssue({ code: 'custom', path: ['objects', i, 'pushdown', 'filters', j], message: 'a history read takes its nodes (eq, in) and its range (gte, gt, lt, lte)' });
+            }
+          });
+        }
+        if (o.pushdown.sort.length > 0) ctx.addIssue({ code: 'custom', path: ['objects', i, 'pushdown', 'sort'], message: 'history is sorted after the source' });
+        if (o.writes !== undefined) ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes'], message: 'history is read, never written' });
+        return;
+      }
       if (o.pushdown.filters.length > 0 || o.pushdown.sort.length > 0) {
         ctx.addIssue({ code: 'custom', path: ['objects', i, 'pushdown'], message: 'nodes are read whole: filters and sorts are applied after the source' });
       }
@@ -1055,7 +1090,8 @@ export const manifestSchema = z.strictObject({
     if (o.source.kind === 'mqtt' && o.source.payload === 'sparkplug_b' && !o.source.topic.startsWith('spBv1.0/')) {
       ctx.addIssue({ code: 'custom', path: at('source', 'topic'), message: 'a Sparkplug B object reads a spBv1.0/... topic' });
     }
-    if (o.source.kind !== m.protocol.kind) {
+    // An OPC UA server's history (D311) is read over the same protocol as its nodes.
+    if (o.source.kind !== m.protocol.kind && !(o.source.kind === 'opc_ua_history' && m.protocol.kind === 'opc_ua')) {
       ctx.addIssue({ code: 'custom', path: at('source', 'kind'), message: `the source must be a ${m.protocol.kind} source` });
     }
     const fields = new Set(o.fields.map((f) => f.name));

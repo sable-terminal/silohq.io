@@ -287,12 +287,22 @@ export interface AgentOpcUaRead extends AgentOpcUaServer {
   maxInstances: number;
 }
 
+/** OPC UA history (D311): raw values of variable nodes from start (included) to end (excluded), at most maxValues across them. */
+export interface AgentOpcUaHistory extends AgentOpcUaServer {
+  nodes: string[];
+  start: string;
+  end: string;
+  maxValues: number;
+}
+
 export interface AgentChannel {
   query(input: AgentQuery): Promise<AgentRows>;
   /** MQTT reads; absent on a channel without the plugin. */
   mqtt?(input: AgentMqttSnapshot): Promise<{ messages: AgentMqttMessage[]; truncated: boolean }>;
   /** OPC UA reads; absent on a channel without the plugin. */
   opcua?(input: AgentOpcUaRead): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }>;
+  /** OPC UA history (D311): each value a row of its node, source time and value (null where its quality is not good). */
+  opcuaHistory?(input: AgentOpcUaHistory): Promise<{ rows: { node: string; t: string; v: unknown }[]; truncated: boolean }>;
   /** OPC UA: connect and report the server's namespaces and certificate (the endpoint's verification). */
   opcuaProbe?(input: AgentOpcUaServer): Promise<AgentOpcUaProbe>;
   /** OPC UA setpoint writes, on their grant, checked by the agent against its signed allow-list (47.4). */
@@ -324,6 +334,7 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
   const write = channel.transaction?.bind(channel);
   const mqtt = channel.mqtt?.bind(channel);
   const opcua = channel.opcua?.bind(channel);
+  const opcuaHistory = channel.opcuaHistory?.bind(channel);
   const opcuaProbe = channel.opcuaProbe?.bind(channel);
   const opcuaWrite = channel.opcuaWrite?.bind(channel);
   const opcuaCall = channel.opcuaCall?.bind(channel);
@@ -334,6 +345,7 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
   return {
     query: (input) => read({ ...input, login }),
     ...(opcua === undefined ? {} : { opcua: (input: AgentOpcUaRead) => opcua({ ...input, login }) }),
+    ...(opcuaHistory === undefined ? {} : { opcuaHistory: (input: AgentOpcUaHistory) => opcuaHistory({ ...input, login }) }),
     ...(opcuaProbe === undefined ? {} : { opcuaProbe: (input: AgentOpcUaServer) => opcuaProbe({ ...input, login }) }),
     ...(opcuaWrite === undefined ? {} : { opcuaWrite: (input: Parameters<NonNullable<AgentChannel['opcuaWrite']>>[0]) => opcuaWrite({ ...input, login }) }),
     ...(opcuaCall === undefined ? {} : { opcuaCall: (input: Parameters<NonNullable<AgentChannel['opcuaCall']>>[0]) => opcuaCall({ ...input, login }) }),
@@ -535,6 +547,27 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
           if (frame.category === 'source_refused') {
             throw industrialRefusal(frame)
               ?? new AppError('not_found', 'the server refused the read: the root node or its namespace is not as the manifest says', { code: 'source.not_found' });
+          }
+          throw refusal(frame);
+        }
+      }
+      return { rows, truncated };
+    },
+    async opcuaHistory(input) {
+      const rows: { node: string; t: string; v: unknown }[] = [];
+      let truncated = false;
+      const server = opcuaServer(input);
+      for await (const frame of tunnels.dispatch({
+        organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'opcua.history', timeoutMs: input.timeoutMs, signal: input.signal,
+        ...server,
+        payload: { ...server.payload, nodes: input.nodes, start: input.start, end: input.end, maxValues: input.maxValues },
+      })) {
+        if (frame.type === 'rows') rows.push(...frame.rows as { node: string; t: string; v: unknown }[]);
+        if (frame.type === 'done') truncated = frame.truncated;
+        if (frame.type === 'error') {
+          if (frame.category === 'source_refused') {
+            throw industrialRefusal(frame)
+              ?? new AppError('not_found', 'the server refused the history read: a node or its namespace is not as asked, or it keeps no history', { code: 'source.not_found' });
           }
           throw refusal(frame);
         }

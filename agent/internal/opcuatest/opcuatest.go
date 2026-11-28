@@ -58,6 +58,9 @@ type Plant struct {
 	ns       *server.NodeNameSpace
 	running  map[string]bool
 	modes    map[string]string
+
+	historyReads    int
+	historyReleased int
 }
 
 // Mode is the mode a pump's motor was last ramped in.
@@ -344,6 +347,8 @@ func serve(ctx context.Context, plant *Plant) (*Plant, error) {
 	// Registered before Start, so the server's own write handler (which takes anything) is not.
 	srv.RegisterHandler(id.WriteRequest_Encoding_DefaultBinary, plant.write)
 	srv.RegisterHandler(id.CallRequest_Encoding_DefaultBinary, plant.call)
+	// History (D311): gopcua's server answers HistoryRead unsupported; the plant keeps one.
+	srv.RegisterHandler(id.HistoryReadRequest_Encoding_DefaultBinary, plant.historyRead)
 	if err := srv.Start(ctx); err != nil {
 		return nil, fmt.Errorf("the test plant did not start: %w", err)
 	}
@@ -496,4 +501,101 @@ func refuse(conn net.Conn, code ua.StatusCode) {
 	binary.LittleEndian.PutUint32(msg[12:], uint32(len(reason)))
 	copy(msg[16:], reason)
 	conn.Write(msg)
+}
+
+// HistoryStart is when the plant's history begins: each pump's temperature, a value a minute
+// for HistoryValues minutes, Pump1's 60 + i%10 and Pump2's 70 + i%10, Pump1's sixth value bad.
+var HistoryStart = time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
+
+// HistoryValues is how many values each temperature's history holds.
+const HistoryValues = 600
+
+// HistoryPage is the most values the plant sends at once, whatever is asked: reads page by
+// continuation point.
+const HistoryPage = 250
+
+func (p *Plant) history(node string) []*ua.DataValue {
+	base := map[string]float64{"Pump1.Temperature": 60, "Pump2.Temperature": 70}
+	b, ok := base[node]
+	if !ok {
+		return nil
+	}
+	out := make([]*ua.DataValue, HistoryValues)
+	for i := range out {
+		dv := server.DataValueFromValue(b + float64(i%10))
+		at := HistoryStart.Add(time.Duration(i) * time.Minute)
+		dv.SourceTimestamp, dv.ServerTimestamp = at, at
+		dv.EncodingMask |= ua.DataValueSourceTimestamp | ua.DataValueServerTimestamp
+		if node == "Pump1.Temperature" && i == 5 {
+			dv.Status = ua.StatusBadSensorFailure
+			dv.EncodingMask |= ua.DataValueStatusCode
+		}
+		out[i] = dv
+	}
+	return out
+}
+
+// HistoryReads counts the HistoryRead requests the plant answered; Released those that released continuation points.
+func (p *Plant) HistoryReads() (reads, released int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.historyReads, p.historyReleased
+}
+
+// historyRead answers ReadRawModified for raw values in [StartTime, EndTime), a continuation
+// point being the offset of the next value.
+func (p *Plant) historyRead(_ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {
+	req, ok := r.(*ua.HistoryReadRequest)
+	if !ok {
+		return nil, ua.StatusBadRequestTypeInvalid
+	}
+	p.mu.Lock()
+	p.historyReads++
+	if req.ReleaseContinuationPoints {
+		p.historyReleased++
+	}
+	p.mu.Unlock()
+	header := &ua.ResponseHeader{Timestamp: time.Now(), RequestHandle: req.RequestHeader.RequestHandle, ServiceResult: ua.StatusOK,
+		ServiceDiagnostics: &ua.DiagnosticInfo{}, StringTable: []string{}, AdditionalHeader: ua.NewExtensionObject(nil)}
+	details, isRaw := req.HistoryReadDetails.Value.(*ua.ReadRawModifiedDetails)
+	if !isRaw || details.IsReadModified {
+		header.ServiceResult = ua.StatusBadHistoryOperationUnsupported
+		return &ua.HistoryReadResponse{ResponseHeader: header}, nil
+	}
+	results := make([]*ua.HistoryReadResult, len(req.NodesToRead))
+	for i, n := range req.NodesToRead {
+		if req.ReleaseContinuationPoints {
+			results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusOK}
+			continue
+		}
+		values := p.history(n.NodeID.StringID())
+		if values == nil || n.NodeID.Namespace() != p.ns.ID() {
+			results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusBadNodeIDUnknown}
+			continue
+		}
+		var in []*ua.DataValue
+		for _, v := range values {
+			if !v.SourceTimestamp.Before(details.StartTime) && v.SourceTimestamp.Before(details.EndTime) {
+				in = append(in, v)
+			}
+		}
+		offset := 0
+		if len(n.ContinuationPoint) == 4 {
+			offset = int(binary.BigEndian.Uint32(n.ContinuationPoint))
+		}
+		page := HistoryPage
+		if details.NumValuesPerNode > 0 && int(details.NumValuesPerNode) < page {
+			page = int(details.NumValuesPerNode)
+		}
+		end := min(offset+page, len(in))
+		result := &ua.HistoryReadResult{StatusCode: ua.StatusOK, HistoryData: &ua.ExtensionObject{
+			TypeID: ua.NewFourByteExpandedNodeID(0, id.HistoryData_Encoding_DefaultBinary), EncodingMask: ua.ExtensionObjectBinary,
+			Value: &ua.HistoryData{DataValues: in[min(offset, end):end]},
+		}}
+		if end < len(in) {
+			result.ContinuationPoint = binary.BigEndian.AppendUint32(nil, uint32(end))
+		}
+		results[i] = result
+	}
+	return &ua.HistoryReadResponse{ResponseHeader: header, Results: results, DiagnosticInfos: []*ua.DiagnosticInfo{}}, nil
 }

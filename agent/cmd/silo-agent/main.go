@@ -303,6 +303,8 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 		// OPC UA reads (spec 20.3): the instances under a root node and their values at the manifest's browse paths.
 		"opcua.read":  servers.Read,
 		"opcua.probe": servers.Probe,
+		// OPC UA history (D311): the raw values a server keeps for variable nodes over a range.
+		"opcua.history": servers.History,
 		// OPC UA setpoint writes (spec 47.1): physical Actions, checked against the signed allow-list here.
 		"opcua.write": servers.Write,
 		// Commands (spec 47.1): OPC UA method calls and MQTT command publishes, verified by acknowledgement.

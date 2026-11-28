@@ -261,6 +261,17 @@ type OPCUAServer struct {
 	Credential     *SealedLogin `json:"credential"`
 }
 
+// OPCUAHistory is the payload of opcua.history work (D311): the raw values the server's historian
+// keeps for each variable node, from Start (included) to End (excluded), RFC 3339, at most
+// MaxValues across the nodes. Nodes are named by namespace URI, never by index.
+type OPCUAHistory struct {
+	OPCUAServer
+	Nodes     []string `json:"nodes"`
+	Start     string   `json:"start"`
+	End       string   `json:"end"`
+	MaxValues int      `json:"maxValues"`
+}
+
 // OPCUAProbe is the payload of opcua.probe work: connect as a read would and report the
 // server's namespaces, so the owner knows the server trusts the application certificate.
 type OPCUAProbe struct {

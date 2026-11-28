@@ -139,6 +139,12 @@ export async function runSuite(manifest: Manifest, classes: readonly RunnableCla
     const name = object.name;
     const at = (cls: string, what: string, ...rest: string[]) => [cls, what, name, ...rest].join('.');
 
+    // OPC UA history (D311) is read by node and range, never whole: the endpoint's verification and its nodes' reads stand for it.
+    if (object.source.kind === 'opc_ua_history') {
+      if (on.has('read')) await test(at('read', 'list'), 'read', name, null, async () => na('read_by_node'));
+      continue;
+    }
+
     // The sample: the read class's list, and its rows for the tests that need one.
     let sample: SuiteRead | undefined;
     let sampleError: string | undefined;

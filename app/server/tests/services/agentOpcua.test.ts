@@ -116,6 +116,12 @@ const manifest = (maxInstances = 100, stream = false, writes = false) => doc({
         custom: [{ name: 'start', opcua: { method: 'Motor/Start' }, compensatedBy: 'stop' }, { name: 'stop', opcua: { method: 'Motor/Stop' }, compensatedBy: 'start' }],
       },
     } : {}),
+  }, {
+    // History (D311): the raw values the plant keeps for each temperature, read by node and range.
+    name: 'temperatures', identifier: ['node', 'at'],
+    fields: [{ name: 'node', type: 'string', path: '$node' }, { name: 'at', type: 'date-time', path: '$time' }, { name: 'celsius', type: 'number', path: '$value' }],
+    source: { kind: 'opc_ua_history', maxValues: 1_000 },
+    pushdown: { filters: [{ field: 'node', ops: ['eq', 'in'] }, { field: 'at', ops: ['gte', 'gt', 'lt', 'lte'] }] },
   }],
   ...(stream ? { changeStream: { objects: [{ object: 'pumps', sources: [{ kind: 'opcua', samplingMs: 50, deadband: { type: 'absolute', value: 1 } }] }] } } : {}),
 });
@@ -283,6 +289,27 @@ describe('OPC UA (spec 20.3, 20.7)', { skip: !hasGo && 'needs Go to build the ag
       { id: 'Pump1', node: `nsu=${PLANT};s=Pump1`, celsius: 61.5, mode: 'auto', rpm: 1450 },
       { id: 'Pump2', node: `nsu=${PLANT};s=Pump2`, celsius: 71.5, mode: 'manual', rpm: 0 },
     ], logs.slice(-5).join(''));
+  });
+
+  test('history (D311): a node\'s raw values over a range, read by the agent with HistoryRead in the server\'s pages; a bad value a gap; no node, no read', async () => {
+    const id = await connection();
+    await endpoint(id, { plugin: 'opcua', endpointUrl: plantUrl, securityPolicy: 'None', insecureException: true });
+    await activate(id);
+    const pump = (n: number) => `nsu=${PLANT};s=Pump${n}.Temperature`;
+    const minute = (m: number) => new Date(Date.UTC(2026, 10, 26, 0, m)).toISOString();
+    const history = (filters: object[]) => cell.client('executor').call(readObject, { body: { connectionId: id, reason: 'query', step: { object: 'temperatures', filters } as never } }, cell.as(root));
+    const ten = await history([{ field: 'node', op: 'eq', value: pump(1) }, { field: 'at', op: 'gte', value: minute(0) }, { field: 'at', op: 'lt', value: minute(10) }]);
+    assert.deepEqual(ten.rows.map((r) => r['celsius']), [60, 61, 62, 63, 64, null, 66, 67, 68, 69], logs.slice(-5).join(''));
+    assert.deepEqual([ten.rows[0]!['node'], ten.rows[0]!['at']], [pump(1), minute(0)]);
+    assert.equal(ten.pushdown.native.filters.length, 3, 'nodes and range sent to the server');
+    const both = await history([{ field: 'node', op: 'in', value: [pump(1), pump(2)] }, { field: 'at', op: 'gt', value: minute(0) }, { field: 'at', op: 'lte', value: minute(2) }]);
+    assert.deepEqual(both.rows.map((r) => [r['node'], r['at'], r['celsius']]), [[pump(1), minute(1), 61], [pump(1), minute(2), 62], [pump(2), minute(1), 71], [pump(2), minute(2), 72]],
+      'after the start, through the end it includes');
+    const paged = await history([{ field: 'node', op: 'eq', value: pump(2) }, { field: 'at', op: 'gte', value: minute(0) }, { field: 'at', op: 'lt', value: minute(600) }]);
+    assert.equal(paged.rows.length, 600, 'the plant sends 250 at a time: read on by continuation point');
+    await assert.rejects(history([{ field: 'node', op: 'in', value: [pump(1), pump(2)] }, { field: 'at', op: 'gte', value: minute(0) }, { field: 'at', op: 'lt', value: minute(600) }]),
+      { code: 'opcua.too_many_values' });
+    await assert.rejects(history([{ field: 'at', op: 'gte', value: minute(0) }]), { code: 'opcua.history_needs_node' });
   });
 
   test('more instances than the source declares are refused, never truncated', async () => {

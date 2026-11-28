@@ -145,8 +145,8 @@ After the data items (D310 to D318):
    National Grid, UTM and MGRS; GeoJSON, KML/KMZ, GPX, Shapefile and GeoPackage files imported;
    positions over time drawn as tracks.
 9. **D311 Time series** (in progress: the time-series property, windows, charts, SQL and REST
-   historians (PI Web API by manifest) and Crons are built; OPC UA history and the series Silo
-   are not yet). A time-series property whose points come from a historian (OPC UA
+   historians (PI Web API by manifest), OPC UA history through the agent and Crons are built;
+   the series Silo is not yet). A time-series property whose points come from a historian (OPC UA
    history, PI Web API and similar over REST, a SQL table) or a series Silo (Parquet by series
    and time, with roll-ups), queried by window (average, minimum, maximum, last, count),
    downsampled for charts so a billion points draw as a line, and watched by Crons.

@@ -701,3 +701,91 @@ func TestOPCUACall(t *testing.T) {
 		t.Errorf("Pump1's start is not listed: %s", got)
 	}
 }
+
+func opcuaHistory(t *testing.T, o *OPCUA, read protocol.OPCUAHistory) ([]map[string]any, protocol.Done, []any) {
+	t.Helper()
+	payload, _ := json.Marshal(read)
+	var frames []any
+	ctx := protocol.WithWorkID(context.Background(), "0190f4a8-0000-7000-8000-000000000044")
+	if err := o.History(ctx, payload, func(frame any) error { frames = append(frames, frame); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	var done protocol.Done
+	for _, f := range frames {
+		switch v := f.(type) {
+		case protocol.Rows:
+			rows = append(rows, v.Rows...)
+		case protocol.Done:
+			done = v
+		}
+	}
+	return rows, done, frames
+}
+
+func TestOPCUAHistory(t *testing.T) {
+	port := freeTCPPort(t)
+	plant, err := opcuatest.Start(context.Background(), port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plant.Close()
+	allowed, _ := login.ParseTargets([]string{"127.0.0.0/8"})
+	o := NewOPCUA(nil, allowed)
+	server := protocol.OPCUAServer{ConnectionID: "0190f4a8-0000-7000-8000-000000000001", EndpointURL: fmt.Sprintf("opc.tcp://127.0.0.1:%d", port), SecurityPolicy: "None"}
+	pump1 := "nsu=" + opcuatest.NamespaceURI + ";s=Pump1.Temperature"
+	pump2 := "nsu=" + opcuatest.NamespaceURI + ";s=Pump2.Temperature"
+	at := func(minute int) string {
+		return opcuatest.HistoryStart.Add(time.Duration(minute) * time.Minute).Format(time.RFC3339)
+	}
+
+	// Start included, end excluded; several pages of the server's, by continuation point; a bad value a gap.
+	rows, done, first := opcuaHistory(t, o, protocol.OPCUAHistory{OPCUAServer: server, Nodes: []string{pump1, pump2}, Start: at(0), End: at(400), MaxValues: 10_000})
+	if len(first) > 0 {
+		if e, isError := first[0].(protocol.Error); isError {
+			t.Fatalf("refused: %#v", e)
+		}
+	}
+	if len(rows) != 800 || done.RowCount != 800 || done.Truncated {
+		t.Fatalf("want 800 values over two nodes, got %d (%#v)", len(rows), done)
+	}
+	if rows[0]["node"] != pump1 || rows[0]["t"] != "2026-11-26T00:00:00Z" || rows[0]["v"] != 60.0 {
+		t.Errorf("first value: %#v", rows[0])
+	}
+	if rows[5]["v"] != nil {
+		t.Errorf("a bad value is a gap: %#v", rows[5])
+	}
+	if rows[399]["t"] != at(399) || rows[400]["node"] != pump2 || rows[400]["v"] != 70.0 {
+		t.Errorf("the boundary: %#v %#v", rows[399], rows[400])
+	}
+	if reads, _ := plant.HistoryReads(); reads < 4 {
+		t.Errorf("want the plant's pages read by continuation point, got %d reads", reads)
+	}
+
+	// More values than asked: truncated, and the continuation point released.
+	cut, cutDone, _ := opcuaHistory(t, o, protocol.OPCUAHistory{OPCUAServer: server, Nodes: []string{pump1}, Start: at(0), End: at(600), MaxValues: 300})
+	if len(cut) != 300 || !cutDone.Truncated {
+		t.Errorf("want 300 then truncated, got %d (%#v)", len(cut), cutDone)
+	}
+	if _, released := plant.HistoryReads(); released != 1 {
+		t.Errorf("want the continuation point released once, got %d", released)
+	}
+
+	// A node the server does not have, a range that ends before it starts, too many nodes: refused.
+	_, _, unknown := opcuaHistory(t, o, protocol.OPCUAHistory{OPCUAServer: server, Nodes: []string{"nsu=urn:elsewhere;s=X"}, Start: at(0), End: at(1)})
+	if unknown[0].(protocol.Error).Category != protocol.SourceRefused {
+		t.Errorf("an unknown namespace: %#v", unknown)
+	}
+	_, _, backwards := opcuaHistory(t, o, protocol.OPCUAHistory{OPCUAServer: server, Nodes: []string{pump1}, Start: at(5), End: at(1)})
+	if backwards[0].(protocol.Error).Category != protocol.Integrity {
+		t.Errorf("a range backwards: %#v", backwards)
+	}
+	many := make([]string, 101)
+	for i := range many {
+		many[i] = pump1
+	}
+	_, _, tooMany := opcuaHistory(t, o, protocol.OPCUAHistory{OPCUAServer: server, Nodes: many, Start: at(0), End: at(1)})
+	if tooMany[0].(protocol.Error).Category != protocol.Integrity {
+		t.Errorf("too many nodes: %#v", tooMany)
+	}
+}
