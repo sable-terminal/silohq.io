@@ -383,7 +383,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
           if (!live) return;
           const positions = out.positions.map(([x, y]) => (x === null || y === null ? null : [x, y] as [number, number]));
           setPlaced({ kind, ids, edgeIds: pairs, output: {
-            positions, clusters: positions.map(() => null), guides: [], backEdges: [], parents: positions.map(() => -1), regions: [], marks: [], expected: [],
+            positions, clusters: positions.map(() => null), guides: [], backEdges: [], parents: positions.map(() => -1), regions: [], marks: [], expected: [], tracks: [],
             notPlaced: positions.flatMap((p, i) => (p === null ? [{ index: i, reason: 'the server could not place it' }] : [])),
           } });
           setServerLayout(undefined);
@@ -728,7 +728,7 @@ function LayoutSettings({ type, manifest, config, onClose, onSaved }: {
         <SelectField label="Label" value={label} onChange={(e) => setLabel(e.target.value)} options={props} />
         <SelectField label="Stage (schematic columns)" value={stage} onChange={(e) => setStage(e.target.value)} placeholder="None" options={props} />
         <SelectField label="Time (timeline)" value={time} onChange={(e) => setTime(e.target.value)} placeholder="None" options={of(['date', 'timestamp'])} />
-        <SelectField label="Lane (timeline rows)" value={lane} onChange={(e) => setLane(e.target.value)} placeholder="None" options={props} />
+        <SelectField label="Lane (timeline rows; on a map, a track)" value={lane} onChange={(e) => setLane(e.target.value)} placeholder="None" options={props} />
         <SelectField label="Location (map)" value={geo} onChange={(e) => setGeo(e.target.value)} placeholder="None" options={of(['geopoint', 'string', 'struct'])} />
         {geo !== '' ? <TextField label="Coordinate system (optional)" value={crs} onChange={(e) => setCrs(e.target.value)} placeholder="EPSG:4326, or EPSG:27700 for British grid references" /> : null}
         <SelectField label="Contained in (hierarchy)" value={containment} onChange={(e) => setContainment(e.target.value)} placeholder={links.length === 0 ? 'No link of this type to itself' : 'None'} options={links} />

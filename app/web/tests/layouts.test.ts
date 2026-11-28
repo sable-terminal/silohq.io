@@ -135,3 +135,26 @@ describe('moving about the canvas (spec 29.6, 29.9)', () => {
     assert.deepEqual(enclosed([[0, 0], [12, 0], [0, 12]], shown), ['in'], 'a triangle leaves the corner out');
   });
 });
+
+describe('tracks on a map (D310)', () => {
+  test('a moving thing\'s positions, sharing a lane, joined in time order; a lone position or one without a time is no track', () => {
+    const out = layout({ kind: 'spatial_map', edges: [], nodes: [
+      { id: 'b', lane: 'van 7', time: 2_000, position: [-0.1195, 51.5033] },
+      { id: 'a', lane: 'van 7', time: 1_000, position: [-0.1246, 51.5007] },
+      { id: 'c', lane: 'van 7', time: 3_000, position: { lat: 51.51, lon: -0.11 } },
+      { id: 'd', lane: 'van 9', time: 1_000, position: [-0.2, 51.5] },
+      { id: 'e', lane: 'van 9', position: [-0.21, 51.5] },
+    ] });
+    assert.equal(out.tracks.length, 1);
+    assert.deepEqual([out.tracks[0]!.key, out.tracks[0]!.nodes, out.tracks[0]!.times], ['van 7', [1, 0, 2], [1_000, 2_000, 3_000]]);
+    assert.deepEqual(out.tracks[0]!.points[0], mercator({ lon: -0.1246, lat: 51.5007 }));
+  });
+
+  test('a line a file brought: its member placed at its end, its line drawn', () => {
+    const line = JSON.stringify({ type: 'LineString', coordinates: [[-0.1246, 51.5007], [-0.1195, 51.5033]] });
+    const out = layout({ kind: 'spatial_map', edges: [], nodes: [{ id: 'track', position: line }] });
+    assert.deepEqual(out.positions[0], mercator({ lon: -0.1195, lat: 51.5033 }));
+    assert.equal(out.tracks[0]!.points.length, 2);
+    assert.deepEqual(out.notPlaced, []);
+  });
+});

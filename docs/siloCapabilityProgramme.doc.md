@@ -136,7 +136,9 @@ After the data items (D310 to D318):
 7. **D309 Push to tablets without an app** (done). Silo's web client installs as an app (a web app
    manifest and a service worker) and receives Web Push (VAPID, encrypted per RFC 8291), so a
    technician's tablet gets the notification with its link.
-8. **D310 Geospatial.** Spatial filters (within a distance of a point, inside an area, inside a
+8. **D310 Geospatial** (done; Databricks spatial filters are computed in Silo, not pushed down,
+   until its spatial functions are confirmed; tracks are drawn whole, not yet stepped with the time
+   control). Spatial filters (within a distance of a point, inside an area, inside a
    bounding box, intersecting a shape) in plans, pushed down to PostGIS, SQL Server, Oracle,
    MySQL, Snowflake, BigQuery and Databricks, evaluated in Silo where a source cannot; geometry
    read from GeoJSON, WKT and WKB; coordinates converted between WGS84, Web Mercator, British

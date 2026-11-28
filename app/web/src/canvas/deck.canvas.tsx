@@ -286,6 +286,13 @@ export function DeckCanvas(given: DeckProps) {
         getFillColor: (r: { depth: number }) => [...surface, 60 + 30 * r.depth], getLineColor: [...line, 160],
       }));
     }
+    // Tracks on a map (D310): a moving thing's positions in time order, or a line a file brought, under the members.
+    if (props.kind === 'spatial_map' && props.placed.output.tracks.length > 0) {
+      layers.push(new m.layers.PathLayer({
+        id: 'tracks', data: props.placed.output.tracks, getPath: (t: { points: [number, number][] }) => t.points,
+        getColor: [...info, 170], getWidth: 2, widthUnits: 'pixels', capRounded: true, jointRounded: true,
+      }));
+    }
     layers.push(
       new m.layers.LineLayer({
         id: 'edges', data: edges.filter(([a, b]) => !back.has(`${a}>${b}`)), getSourcePosition: (e: [string, string]) => positions.get(e[0])!, getTargetPosition: (e: [string, string]) => positions.get(e[1])!,

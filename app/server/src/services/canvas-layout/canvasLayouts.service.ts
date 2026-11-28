@@ -10,7 +10,9 @@
 // 29.8): layered graphs Sugiyama-style with the edges closing a cycle named and drawn
 // distinctly, the hierarchy with each member's container, and every node's cluster for the
 // lowest zoom. Added here: stages as columns, nested regions to three levels, the present on a
-// timeline, positions on a map (WGS 84 or British National Grid) and on a plan.
+// timeline, positions on a map (WGS 84 or British National Grid) and on a plan; and (D310) tracks
+// on a map: members sharing a lane with a time are a moving thing's positions, joined in time
+// order, and a member whose position is a line is placed at its end with its line drawn.
 
 import { layout as engine } from './layoutEngine.service.ts';
 
@@ -62,6 +64,8 @@ export interface LayoutOutput {
   marks: { x0: number; y0: number; x1: number; y1: number; text: string }[];
   /** Timeline: members whose time is still to come, labelled expected. */
   expected: number[];
+  /** Map (D310): tracks, each its points in layout units in order, their times where known, and the members drawn on it. */
+  tracks: { key: string; points: [number, number][]; times: (number | null)[]; nodes: number[] }[];
 }
 
 /** The engine's spacing between neighbours, in layout units; the canvas's level of detail is judged by it. */
@@ -70,7 +74,7 @@ export const SPACING = 100;
 export const WORLD = 1_000_000;
 
 const empty = (n: number): LayoutOutput => ({
-  positions: new Array(n).fill(null), clusters: new Array(n).fill(null), notPlaced: [], guides: [], backEdges: [], parents: [], regions: [], marks: [], expected: [],
+  positions: new Array(n).fill(null), clusters: new Array(n).fill(null), notPlaced: [], guides: [], backEdges: [], parents: [], regions: [], marks: [], expected: [], tracks: [],
 });
 
 export function layout(input: LayoutInput): LayoutOutput {
@@ -147,10 +151,38 @@ function spatial({ nodes, crs }: LayoutInput): LayoutOutput {
   nodes.forEach((n, i) => {
     if (crsCode !== 'EPSG:4326' && crsCode !== 'EPSG:27700') { out.notPlaced.push({ index: i, reason: `its coordinates are in ${crsCode}, which the canvas does not convert` }); return; }
     const p = crsCode === 'EPSG:27700' ? readGridReference(n.position) : readPoint(n.position);
+    const line = p === undefined && crsCode === 'EPSG:4326' ? readLine(n.position) : undefined;
+    if (line !== undefined) {
+      // A line (a track a file brought): its member at the end, its line drawn.
+      out.positions[i] = mercator(line.at(-1)!);
+      out.tracks.push({ key: n.id, points: line.map(mercator), times: line.map(() => null), nodes: [i] });
+      return;
+    }
     if (p === undefined || Math.abs(p.lat) > 85) { out.notPlaced.push({ index: i, reason: 'it has no position Silo can read' }); return; }
     out.positions[i] = mercator(p);
   });
+  // Positions of one moving thing: members sharing a lane, each with a time, joined in time order.
+  const byLane = new Map<string, number[]>();
+  nodes.forEach((n, i) => {
+    if (out.positions[i] === null || typeof n.lane !== 'string' || n.lane === '' || typeof n.time !== 'number' || !Number.isFinite(n.time)) return;
+    byLane.set(n.lane, [...(byLane.get(n.lane) ?? []), i]);
+  });
+  for (const [key, members] of [...byLane.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (members.length < 2) continue;
+    const ordered = [...members].sort((a, b) => (nodes[a]!.time as number) - (nodes[b]!.time as number) || a - b);
+    out.tracks.push({ key, points: ordered.map((i) => out.positions[i]!), times: ordered.map((i) => nodes[i]!.time as number), nodes: ordered });
+  }
   return out;
+}
+
+/** A GeoJSON LineString (an object or its text) as WGS 84 points, or undefined; a line of fewer than two readable points is none. */
+export function readLine(value: unknown): { lon: number; lat: number }[] | undefined {
+  let v = value;
+  if (typeof v === 'string' && v.trim().startsWith('{')) { try { v = JSON.parse(v); } catch { return undefined; } }
+  if (typeof v !== 'object' || v === null || (v as { type?: unknown }).type !== 'LineString' || !Array.isArray((v as { coordinates?: unknown }).coordinates)) return undefined;
+  const points = ((v as { coordinates: unknown[] }).coordinates).map(readPoint);
+  if (points.length < 2 || points.some((p) => p === undefined || Math.abs(p.lat) > 85)) return undefined;
+  return points as { lon: number; lat: number }[];
 }
 
 /** Web Mercator in layout units: x east, y south (the canvas's y runs down). */
