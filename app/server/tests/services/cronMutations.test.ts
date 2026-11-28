@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { proposeActionType, publishActionTypeVersion } from '../../src/contracts/actions/actionType.contract.ts';
 import { getMutation, getReceipt, type MutationView } from '../../src/contracts/actions/mutation.contract.ts';
-import { decideApproval } from '../../src/contracts/approvals/approval.contract.ts';
+import { createApprovalPolicy, decideApproval, getChain, supersedeApprovalPolicy } from '../../src/contracts/approvals/approval.contract.ts';
 import { grantConnection } from '../../src/contracts/policy/governance.contract.ts';
 import { createCron, listCronRuns, runCronNow, type CronRunView } from '../../src/contracts/scheduler/cron.contract.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
@@ -190,5 +190,53 @@ describe('Crons that mutate (spec 40.5, 43.11)', () => {
       `select count(*)::int as n from platform.outbox where organisation_id = $1 and payload->>'event' = 'automation_authorised'
          and payload->'resource'->>'id' = $2`, [f.cell.org, lapsing.id]));
     assert.equal(rows[0]!.n, 1);
+  });
+
+  test('a standing approval (D304): its value condition and daily cap bound it, and it covers only what its authoriser could approve alone', async () => {
+    const bounds = { mode: 'execute', properties: ['status'], connectionIds: [f.crm], expiresAt: new Date(Date.now() + DAY).toISOString(), maxRows: 10 };
+    await assert.rejects(mutate('Bad condition', { ...bounds, condition: 'rows >' }), { code: 'scheduler.mutate_condition' });
+    await assert.rejects(mutate('Propose with a cap', { mode: 'propose', maxRowsPerDay: 5 }), { code: 'contract.request_invalid' });
+    const fellBack = async (cronId: string) => {
+      const action = (await ranOnce(cronId)).actions.find((a) => a.kind === 'mutate')!;
+      const m = await settled(action.mutationId!);
+      const { rows } = await inTx(f.cell.app, { orgId: f.cell.org }, () => f.cell.app.query(
+        `select cron_mode, manifest->>'cronFallback' as fallback from action.mutations where id = $1`, [m.id]));
+      return { outcome: action.outcome, status: m.status, cronMode: rows[0]!.cron_mode as string, fallback: rows[0]!.fallback as string | null, chainId: m.chain?.id };
+    };
+
+    // Its condition over the change's values: three invoices are more than it allows.
+    resetInvoices();
+    const tooMany = await mutate('Close at most two', { ...bounds, condition: 'rows <= 2' });
+    const over = await fellBack(tooMany.id);
+    assert.deepEqual([over.outcome, over.status, over.cronMode, over.fallback], ['proposed', 'awaiting_approval', 'propose', 'value_condition']);
+    resetInvoices();
+    const holds = await mutate('Close any open', { ...bounds, condition: 'targets.all(t, t.after.status == "closed")' });
+    const ran = await fellBack(holds.id);
+    assert.equal(ran.outcome, 'executed', 'the condition holds over the values written');
+    const chain = await f.gateway.call(getChain, { params: { chainId: ran.chainId! } }, f.cell.as(f.root));
+    assert.equal(chain.standingApproverMembershipId, f.root.membershipId, 'the approval is recorded as its authoriser\'s');
+    assert.equal(chain.standingFallback, null);
+
+    // Its daily cap: three records today, then three more would pass four.
+    resetInvoices();
+    const capped = await mutate('Four a day', { ...bounds, maxRowsPerDay: 4 });
+    assert.equal((await fellBack(capped.id)).outcome, 'executed');
+    resetInvoices();
+    const second = await fellBack(capped.id);
+    assert.deepEqual([second.outcome, second.fallback, second.cronMode], ['proposed', 'daily_cap', 'propose']);
+
+    // A policy asking for two approvers: one person's standing approval cannot cover it; the change waits.
+    const policy = await f.gateway.call(createApprovalPolicy, { body: { connectionId: f.crm, approvalsRequired: 2 } }, f.cell.as(f.root));
+    try {
+      resetInvoices();
+      const plain = await mutate('Close with two approvers due', bounds);
+      const waits = await fellBack(plain.id);
+      assert.deepEqual([waits.outcome, waits.status, waits.cronMode], ['proposed', 'awaiting_approval', 'propose']);
+      const pending = await f.gateway.call(getChain, { params: { chainId: waits.chainId! } }, f.cell.as(f.root));
+      assert.deepEqual([pending.approvalsRequired, pending.standingFallback, pending.standingApproverMembershipId], [2, 'needs_more_approvers', null]);
+      assert.ok(INVOICES.every((i) => i.id === 'i2' || i.status === 'open'), 'nothing written');
+    } finally {
+      await f.gateway.call(supersedeApprovalPolicy, { params: { policyId: policy.id }, body: { connectionId: f.crm, approvalsRequired: 1 } }, f.cell.as(f.root));
+    }
   });
 });

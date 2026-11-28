@@ -175,6 +175,15 @@ Short notes only; each has its decision and design entry.
   policy changed since the preview applies, so a condition never weakens the approval a write
   needs. The approver is shown the condition that asked for them.
 
+- **40.5, 43.11 and 44 (standing approvals; 27 November 2026; D304).** A Cron's execute
+  authorisation is a standing approval: the person who gives it holds mutation.approve as well
+  as automation.execute, and may bound it by a value condition over each change and by the most
+  records a day, besides its rows, properties, connections and expiry. A change runs unattended
+  only inside every bound and where the approval policies that apply ask for no approver or for
+  one whom the authoriser could be; otherwise it is proposed and waits for people, recorded with
+  the reason. The approval record names the person whose standing approval covered it. A
+  physical Action is never carried out by a Cron.
+
 - **33.3 and 33.7 (sidebar categories and a fuller Home; 27 November 2026; D302).** Tommy, with
   screenshots of Foundry's home: "we need category seperation in the sidebar on different parts.
   Home needs to be more detailed".

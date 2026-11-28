@@ -47,7 +47,10 @@ export function createCronMutations(deps: WriteBackDeps, proposals: ReturnType<t
         actionTypeId: action.actionTypeId!, parameters, objects, resolutionPolicy: 'strict',
         cron: {
           authorisingMembershipId: authorisation.authorisedBy,
-          execute: execute ? { maxRows: authorisation.maxRows!, properties: authorisation.permittedFields ?? [], connectionIds: connections } : null,
+          execute: execute ? {
+            maxRows: authorisation.maxRows!, properties: authorisation.permittedFields ?? [], connectionIds: connections,
+            condition: authorisation.valueCondition, maxRowsPerDay: authorisation.maxRowsPerDay,
+          } : null,
         },
       });
       const row = (await inTransaction(control, ctx.request, (db) => mutationRepo.findById(db, view.id), { readOnly: true }))!;

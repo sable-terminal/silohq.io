@@ -147,7 +147,8 @@ export interface NewMutation {
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type MutationChanges = Partial<Pick<Mutation,
-  'status'
+  'cronMode'
+  | 'status'
   | 'refusedStage'
   | 'refusalReason'
   | 'canaryConfirmedBy'

@@ -45,7 +45,7 @@ import { CEL_TYPE, stillDeclared, WRITING_PROTOCOLS, type ActionTypes } from './
 import { physicalPlan, physicalPreview, recordPhysicalProposed, type PhysicalNode } from './physical.service.ts';
 import { actionTypeVersionRepo, mutationRepo, receiptRepo } from '../../repos/action/index.repo.ts';
 import { walkBlastRadius } from './blastRadius.service.ts';
-import { evaluateValuePolicies } from './valueConditions.service.ts';
+import { conditionHolds, evaluateValuePolicies, type ValueFacts } from './valueConditions.service.ts';
 import { prepareGenericEdit, type GenericEdit } from './genericEdit.service.ts';
 import { recordActionEvent } from './events.service.ts';
 import {
@@ -134,7 +134,11 @@ const fieldOf = (type: ObjectTypeView, property: string, connectionId: string): 
 /** A Cron's proposal (43.11): who authorised it, and, in execute mode, the bounds it must stay within. */
 export interface CronProposal {
   authorisingMembershipId: string;
-  execute: { maxRows: number; properties: string[]; connectionIds: string[] } | null;
+  execute: {
+    maxRows: number; properties: string[]; connectionIds: string[];
+    /** D304: the value condition a change must meet to run unattended, and the most records a day. */
+    condition?: string | null; maxRowsPerDay?: number | null;
+  } | null;
 }
 
 function proposerOf(ctx: Context, cron: CronProposal | undefined): { organisationId: string; membershipId: string | null; principalId: string | null } {
@@ -539,20 +543,22 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         }
         return out;
       };
+      const facts: ValueFacts = {
+        params, rows: targets.length, risk: riskClass,
+        targets: targets.map((t) => {
+          const fresh = t.operation === 'create' || (t.operation === 'upsert' && t.prior === null);
+          const before = fresh ? null : { ...byProperty(t.connectionId, t.prior), ...currentOf.get(t.id) };
+          const after = t.operation === 'delete' || t.operation === 'custom' ? null : { ...(before ?? {}), ...byProperty(t.connectionId, t.newValues) };
+          return { before, after };
+        }),
+      };
       const valuePolicies = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => evaluateValuePolicies(db, {
-        actionTypePolicyId: version.approvalPolicyId, bounds: CEL_BOUNDS,
-        facts: {
-          params, rows: targets.length, risk: riskClass,
-          targets: targets.map((t) => {
-            const fresh = t.operation === 'create' || (t.operation === 'upsert' && t.prior === null);
-            const before = fresh ? null : { ...byProperty(t.connectionId, t.prior), ...currentOf.get(t.id) };
-            const after = t.operation === 'delete' || t.operation === 'custom' ? null : { ...(before ?? {}), ...byProperty(t.connectionId, t.newValues) };
-            return { before, after };
-          }),
-        },
+        actionTypePolicyId: version.approvalPolicyId, bounds: CEL_BOUNDS, facts,
       }), { readOnly: true });
       // A Cron in execute mode runs unattended only inside every bound (see the header).
       let cronMode: 'propose' | 'execute_within_bounds' = 'propose';
+      /** Why an execute authorisation's change was proposed instead (D304), for the record: never a value. */
+      let cronFallback: 'bounds' | 'value_condition' | 'daily_cap' | undefined;
       const bounds = input.cron?.execute ?? null;
       if (bounds !== null) {
         if (targets.length >= canary.rows) throw new Refusal('plan', 'a Cron never runs a canary unattended: 10,000 rows or more is refused');
@@ -561,13 +567,25 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         const propertyWrites = targets.every((t) => (t.operation === 'update_partial' || t.operation === 'create') && t.properties.length === t.fields.length);
         const within = riskClass === 'data' && !type.isSystem && propertyWrites && targets.length < BULK_ROWS && targets.length <= bounds.maxRows
           && written.every((p) => bounds.properties.includes(p)) && connectionIds.every((c) => bounds.connectionIds.includes(c));
-        if (within) cronMode = 'execute_within_bounds';
+        // A standing approval's own limits (D304): its value condition over the change, and its records a day.
+        if (!within) {
+          cronFallback = 'bounds';
+        } else if (bounds.condition != null && !conditionHolds(bounds.condition, facts, CEL_BOUNDS)) {
+          cronFallback = 'value_condition';
+        } else if (bounds.maxRowsPerDay != null && ctx.request.servicePrincipalId !== undefined
+          && await inTransaction(deps.databases.pool('control'), ctx.request, (db) => mutationRepo.cronRowsExecutedSince(db, ctx.request.servicePrincipalId!,
+            new Date(Date.now() - 86_400_000).toISOString()), { readOnly: true }) + targets.length > bounds.maxRowsPerDay) {
+          cronFallback = 'daily_cap';
+        } else {
+          cronMode = 'execute_within_bounds';
+        }
       }
       await persistMutation(deps, ctx, {
         id, organisationId, actionTypeVersionId: version.id, objectTypeId: objectType.id,
         origin: input.promotion !== undefined ? 'scenario_promotion' : input.cron === undefined ? 'action' : 'cron', promotion: input.promotion,
         proposerMembershipId: membershipId, cron: cronOf(cronMode), resolutionPolicy: input.resolutionPolicy, riskClass,
-        manifest: { ...manifest, connections: connectionIds, operations: [...new Set(targets.map((t) => t.operation))], touchedProperties, valuePolicies },
+        manifest: { ...manifest, connections: connectionIds, operations: [...new Set(targets.map((t) => t.operation))], touchedProperties, valuePolicies,
+          ...(cronFallback === undefined ? {} : { cronFallback }) },
         values, intent: input.intent, preview, targets, excluded, executionSeparated: deps.executionSeparated, blast: blast.rows,
         genericEdit: type.isSystem,
         dryRun: input.dryRun === true, ...(input.dryRunReceiptId === undefined ? {} : { dryRunReceiptId: input.dryRunReceiptId }),

@@ -39,7 +39,7 @@ import {
   policyFloorRepo,
 } from '../../repos/action/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
-import { objectTypeMarkingRepo, roleAssignmentRepo } from '../../repos/iam/index.repo.ts';
+import { membershipRepo, objectTypeMarkingRepo, roleAssignmentRepo } from '../../repos/iam/index.repo.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import {
@@ -62,6 +62,9 @@ interface Snapshot {
   sequential?: boolean;
   /** D303: the value conditions that made a policy apply. */
   value_conditions?: { policy_id: string; condition: string; evaluated: boolean }[];
+  /** D304: the standing approval that approved it, or why one did not. */
+  standing?: { approver: string };
+  standing_fallback?: 'covered' | 'needs_more_approvers' | 'authoriser_inactive' | 'needs_qualification';
 }
 
 /** What the actions service recorded at preview about each live policy's value condition (D303). */
@@ -69,6 +72,28 @@ function valueOutcome(manifest: unknown): ValueConditionOutcome {
   const recorded = (manifest as { valuePolicies?: { evaluated?: unknown; met?: unknown } }).valuePolicies;
   const ids = (v: unknown): Set<string> => new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   return { evaluated: ids(recorded?.evaluated), met: ids(recorded?.met) };
+}
+
+/**
+ * Whether a Cron's standing approval covers what the policies ask (D304): no approver at all,
+ * or one whom the authoriser could be: an active member, any permitted approver or one holding
+ * the role named (mutation.approve was demanded when the authorisation was given). A
+ * qualification only a live session can show (an administrator, clearance for a marking) and
+ * more than one approver are not covered: the change waits for people. Never covered for a
+ * physical Action, which a Cron never executes.
+ */
+async function standingCovers(db: Queryable, authoriser: string, needed: readonly string[], conditions: readonly ChainCondition[])
+  : Promise<{ covers: boolean; reason: 'covered' | 'needs_more_approvers' | 'authoriser_inactive' | 'needs_qualification' }> {
+  if (needed.length === 0) return { covers: true, reason: 'covered' };
+  if (needed.length > 1) return { covers: false, reason: 'needs_more_approvers' };
+  if ((await membershipRepo.findById(db, authoriser))?.status !== 'active') return { covers: false, reason: 'authoriser_inactive' };
+  const c = conditions.find((x) => x.id === needed[0])!;
+  if (c.requiresAdmin || c.qualification === 'scope_admin' || c.qualification === 'marking_holder') return { covers: false, reason: 'needs_qualification' };
+  if (c.qualification === 'role' || c.qualification === 'named_role') {
+    const roles = new Set((await roleAssignmentRepo.liveAssignments(db, authoriser)).map((a) => a.roleId));
+    if (c.qualifyingRoleId === null || !roles.has(c.qualifyingRoleId)) return { covers: false, reason: 'needs_qualification' };
+  }
+  return { covers: true, reason: 'covered' };
 }
 
 async function chainView(db: Queryable, chain: ApprovalChain): Promise<ChainView> {
@@ -82,6 +107,8 @@ async function chainView(db: Queryable, chain: ApprovalChain): Promise<ChainView
     sequential: snapshot.sequential === true, floorOverrodePolicy: chain.floorOverrodePolicy, expiresAt: chain.expiresAt, createdAt: chain.createdAt,
     conditions: readConditions(snapshot.conditions),
     valueConditions: (snapshot.value_conditions ?? []).map((v) => ({ policyId: v.policy_id, condition: v.condition, evaluated: v.evaluated })),
+    standingApproverMembershipId: snapshot.standing?.approver ?? null,
+    standingFallback: snapshot.standing_fallback === undefined || snapshot.standing_fallback === 'covered' ? null : snapshot.standing_fallback,
     steps: steps.map((s) => ({
       id: s.id, sequence: s.sequence, qualifyingRule: s.qualifyingRule, offered: s.offeredAt !== null, approverMembershipId: s.approverMembershipId,
       decision: s.decision, selfApproval: s.selfApproval, decidedAt: s.decidedAt,
@@ -305,8 +332,13 @@ export function createChains(deps: WriteBackDeps) {
       const applied = [...loaded.policies, ...(loaded.typePolicy === undefined ? [] : [loaded.typePolicy])]
         .filter((p, i, all) => p.valueCondition !== null && resolution.policyIds.includes(p.id) && all.findIndex((q) => q.id === p.id) === i)
         .map((p) => ({ policy_id: p.id, condition: p.valueCondition!, evaluated: outcome.evaluated.has(p.id) }));
-      // Execute within bounds: the authorisation is the approval (43.11).
-      const slots = authorised ? [] : allocateSlots(resolution.conditions);
+      // Execute within bounds is a standing approval (43.11 as D304 has it): it approves what its authoriser could approve alone.
+      const needed = allocateSlots(resolution.conditions);
+      const standing = authorised
+        ? await inTransaction(control, ctx.request, (db) => standingCovers(db, mutation.authorisingMembershipId!, needed, resolution.conditions), { readOnly: true })
+        : undefined;
+      const covered = standing?.covers === true;
+      const slots = covered ? [] : needed;
       const chainId = uuidv7();
       const now = new Date();
       const expiresAt = new Date(now.getTime() + resolution.expiryHours * 3_600_000).toISOString();
@@ -315,21 +347,23 @@ export function createChains(deps: WriteBackDeps) {
       if (approvedNow && mutation.origin === 'scenario_promotion') {
         throw new AppError('internal', 'a promotion is never approved at request: it is a proposal', { code: 'approval.promotion_unapproved' });
       }
-      const snapshot = authorised ? {
+      const snapshot = covered ? {
         conditions: [], sequential: false, policies: [], floors: [], riskClass: mutation.riskClass, rowCount: mutation.rowCount,
         expiryHours: resolution.expiryHours, markings: [...loaded.markings].sort(),
         cron: { mode: 'execute_within_bounds', authorisingMembershipId: mutation.authorisingMembershipId },
+        standing: { approver: mutation.authorisingMembershipId, conditions: storedConditions(resolution.conditions) },
       } : {
         conditions: storedConditions(resolution.conditions), sequential: resolution.sequential, policies: resolution.policyIds, floors: resolution.floorIds,
         actionTypePolicyId: loaded.typePolicy?.id ?? null, riskClass: mutation.riskClass, rowCount: mutation.rowCount, expiryHours: resolution.expiryHours,
         markings: [...loaded.markings].sort(),
         ...(resolution.overrides.length > 0 ? { override: resolution.overrides } : {}),
         ...(applied.length > 0 ? { value_conditions: applied } : {}),
+        ...(standing !== undefined ? { standing_fallback: standing.reason } : {}),
       };
       await inTransaction(control, ctx.request, async (db) => {
         await approvalChainRepo.insert(db, {
           id: chainId, organisationId, subjectKind: 'mutation', mutationId, requesterMembershipId: requester, riskClass: mutation.riskClass,
-          policySnapshot: snapshot as never, floorOverrodePolicy: !authorised && resolution.overrides.length > 0, diffHash: mutation.diffHash,
+          policySnapshot: snapshot as never, floorOverrodePolicy: !covered && resolution.overrides.length > 0, diffHash: mutation.diffHash,
           approvalsRequired: slots.length, status: approvedNow ? 'approved' : 'pending', expiresAt, ...(approvedNow ? { closedAt: now.toISOString() } : {}),
         });
         let sequence = 0;
@@ -344,7 +378,8 @@ export function createChains(deps: WriteBackDeps) {
         for (const connectionId of connectionIds) {
           await approvalChainConnectionRepo.insert(db, { id: uuidv7(), organisationId, chainId, connectionId });
         }
-        await mutationRepo.update(db, mutationId, { status: approvedNow ? 'approved' : 'awaiting_approval' });
+        // A standing approval that cannot cover the change leaves it a proposal, in the database too (D304).
+        await mutationRepo.update(db, mutationId, { status: approvedNow ? 'approved' : 'awaiting_approval', ...(authorised && !covered ? { cronMode: 'propose' as const } : {}) });
         const event = { organisationId, correlationId: ctx.correlationId, request: ctx.request, service: 'approvals' as const, resource: { type: 'approval_chain' as const, id: chainId } };
         await recordActionEvent(db, { ...event, event: 'approval_requested', detail: { mutation_id: mutationId, approvals_required: slots.length, risk_class: mutation.riskClass } });
         for (const o of authorised ? [] : resolution.overrides) {

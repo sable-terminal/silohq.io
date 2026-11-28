@@ -18,6 +18,13 @@ export interface AutomationAuthorisation {
    */
   maxRows: number | null;
   permittedFields: string[] | null;
+  /**
+   * D304: execute only where this CEL holds over the change's values; otherwise the write is
+   * proposed.
+   */
+  valueCondition: string | null;
+  /** D304: records written unattended in any 24 hours, at most; past it, writes are proposed. */
+  maxRowsPerDay: number | null;
   authorisedBy: string;
   expiresAt: string | null;
   revokedAt: string | null;
@@ -34,6 +41,8 @@ export interface NewAutomationAuthorisation {
   mode: 'propose' | 'execute';
   maxRows?: number | null;
   permittedFields?: string[] | null;
+  valueCondition?: string | null;
+  maxRowsPerDay?: number | null;
   authorisedBy: string;
   expiresAt?: string | null;
   revokedAt?: string | null;
@@ -60,6 +69,8 @@ export const automationAuthorisationTable: TableSpec<AutomationAuthorisation> = 
     mode: '"mode"',
     maxRows: '"max_rows"',
     permittedFields: '"permitted_fields"',
+    valueCondition: '"value_condition"',
+    maxRowsPerDay: '"max_rows_per_day"',
     authorisedBy: '"authorised_by"',
     expiresAt: '"expires_at"',
     revokedAt: '"revoked_at"',
@@ -75,6 +86,8 @@ export const automationAuthorisationTable: TableSpec<AutomationAuthorisation> = 
     '"mode"',
     '"max_rows" as "maxRows"',
     '"permitted_fields" as "permittedFields"',
+    '"value_condition" as "valueCondition"',
+    '"max_rows_per_day" as "maxRowsPerDay"',
     '"authorised_by" as "authorisedBy"',
     '"expires_at" as "expiresAt"',
     '"revoked_at" as "revokedAt"',

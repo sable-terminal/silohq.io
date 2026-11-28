@@ -26,6 +26,18 @@ export const mutationRepo = {
     return updateRow(db, mutationTable, { id }, changes);
   },
 
+  /**
+   * Records a Cron's principal wrote unattended since a time (D304's daily cap): execute-within-
+   * bounds mutations it proposed that were not refused, rejected or left to expire.
+   */
+  async cronRowsExecutedSince(db: Queryable, principalId: string, since: string): Promise<number> {
+    const { rows } = await db.query(
+      `select coalesce(sum(row_count), 0)::int as rows from action.mutations
+        where proposer_principal_id = $1 and cron_mode = 'execute_within_bounds' and created_at >= $2
+          and status not in ('refused', 'rejected', 'expired')`, [principalId, since]);
+    return (rows[0] as { rows: number }).rows;
+  },
+
   /** Mutation ids, newest first, optionally by status. */
   async list(db: Queryable, status: Mutation['status'] | undefined, limit: number): Promise<string[]> {
     const { rows } = await db.query(

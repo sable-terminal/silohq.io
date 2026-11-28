@@ -18,7 +18,10 @@
 // (mutation.propose; execute also automation.execute), recorded as the authorising member
 // of every mutation it makes. Execute names, at creation and never changed by the Cron, a
 // maximum row count, the properties it may write, the connections it may reach and an
-// expiry; it is never available for a physical Action type.
+// expiry, and may name a value condition and a daily cap (D304); it is never available for a
+// physical Action type. Execute is a standing approval (D304): it is given only by someone who
+// holds mutation.approve, and a change runs unattended only where the approval policies that
+// apply ask for one approver whom the authoriser could be; otherwise it waits for people.
 //
 // A change trigger (40.2, step 5) watches a saved object set (filter or explicit, on a
 // type): it evaluates when a watched property's field changes or an object enters or
@@ -140,12 +143,20 @@ export const actionInput = z.discriminatedUnion('kind', [
     connectionIds: z.array(z.uuid()).min(1).max(20).optional(),
     /** execute: when the authorisation ends. */
     expiresAt: z.iso.datetime({ offset: true }).optional(),
+    /**
+     * execute (D304, a standing approval): a change runs unattended only where this CEL holds over
+     * its values, read as an approval policy's value condition reads them (params, targets, rows,
+     * risk); otherwise it is proposed and waits for people.
+     */
+    condition: z.string().trim().min(1).max(2000).optional(),
+    /** execute (D304): the most records written unattended in any 24 hours; past it, changes are proposed. */
+    maxRowsPerDay: z.int().min(1).max(999_999).optional(),
   }).superRefine((a, ctx) => {
     const bounds = [a.maxRows, a.properties, a.connectionIds, a.expiresAt];
     if (a.mode === 'execute' && bounds.some((b) => b === undefined)) {
       ctx.addIssue({ code: 'custom', message: 'execute names a maximum row count, the properties, the connections and an expiry' });
     }
-    if (a.mode === 'propose' && bounds.some((b) => b !== undefined)) ctx.addIssue({ code: 'custom', message: 'only execute takes bounds' });
+    if (a.mode === 'propose' && [...bounds, a.condition, a.maxRowsPerDay].some((b) => b !== undefined)) ctx.addIssue({ code: 'custom', message: 'only execute takes bounds' });
   }),
 ]);
 export type ActionInput = z.input<typeof actionInput>;

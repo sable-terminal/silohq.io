@@ -40,6 +40,11 @@ const SUBJECT: Record<Chain['subjectKind'], string> = {
 const STATUS: Record<Chain['status'], { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' }> = {
   pending: { label: 'Waiting', tone: 'warn' }, approved: { label: 'Approved', tone: 'ok' }, rejected: { label: 'Rejected', tone: 'danger' }, expired: { label: 'Expired', tone: 'neutral' },
 };
+const STANDING_FALLBACK: Record<NonNullable<Chain['standingFallback']>, string> = {
+  needs_more_approvers: 'the policies ask for more than one approver', authoriser_inactive: 'the person who gave it is no longer an active member',
+  needs_qualification: 'the policies ask for an administrator or clearance only a person can show',
+};
+
 const QUALIFICATION: Record<Chain['conditions'][number]['qualification'], string> = {
   any_permitted: 'anyone permitted', role: 'someone with a role', named_role: 'someone with the named role', scope_admin: 'an admin of the scope', marking_holder: 'someone cleared for its markings',
 };
@@ -158,6 +163,12 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
           <ul className={styles.plainList}>{c.conditions.map((x) => (
             <li key={x.id}>{plural(x.count, 'approval')} from {QUALIFICATION[x.qualification]}{x.requiresAdmin ? ', an admin' : ''}{x.selfApprovalPermitted ? '' : '; never the requester'}</li>
           ))}</ul>
+          {c.standingApproverMembershipId !== null ? (
+            <Banner tone="info">Approved in advance by {people.nameOf(c.standingApproverMembershipId)}'s standing approval for a Cron, within its bounds.</Banner>
+          ) : null}
+          {c.standingFallback !== null ? (
+            <Banner tone="info">A Cron's standing approval could not cover this change: {STANDING_FALLBACK[c.standingFallback]}. It waits for people.</Banner>
+          ) : null}
           {c.valueConditions.length > 0 ? (
             <ul className={styles.plainList} aria-label="Why a policy applies">{c.valueConditions.map((v) => (
               <li key={v.policyId}>

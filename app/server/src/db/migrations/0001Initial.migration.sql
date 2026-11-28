@@ -12766,6 +12766,11 @@ create table automation.automation_authorisations (
   mode             text not null check (mode in ('propose', 'execute')),
   max_rows         integer check (max_rows > 0 and max_rows < 10000),
   permitted_fields text[] check (array_position(permitted_fields, null) is null),
+  -- D304 (a standing approval): CEL over the change's values (as an approval policy's value
+  -- condition reads them); a write executes unattended only where it holds, else it is proposed.
+  value_condition  text check (value_condition is null or length(btrim(value_condition)) between 1 and 2000),
+  -- D304: the most records it writes unattended in a day; past it, writes are proposed.
+  max_rows_per_day integer check (max_rows_per_day is null or max_rows_per_day between 1 and 999999),
   authorised_by    uuid not null,
   expires_at       timestamptz,
   revoked_at       timestamptz,
@@ -12783,6 +12788,7 @@ create table automation.automation_authorisations (
     foreign key (organisation_id, revoked_by) references iam.memberships (organisation_id, id),
   check (mode <> 'execute'
          or (max_rows is not null and cardinality(permitted_fields) > 0 and expires_at is not null)),
+  check (mode = 'execute' or (value_condition is null and max_rows_per_day is null)),
   check (expires_at is null or expires_at > created_at),
   check (revoked_by is null or revoked_at is not null)
 );
@@ -12790,6 +12796,10 @@ comment on table automation.automation_authorisations is
   'Bounds and the named authorising person for a mutate action. Set at creation; only revocation changes it.';
 comment on column automation.automation_authorisations.max_rows is
   'Ten thousand or more is refused. The fall back to propose above one hundred rows is applied at run time.';
+comment on column automation.automation_authorisations.value_condition is
+  'D304: execute only where this CEL holds over the change''s values; otherwise the write is proposed.';
+comment on column automation.automation_authorisations.max_rows_per_day is
+  'D304: records written unattended in any 24 hours, at most; past it, writes are proposed.';
 create index automation_authorisations_live on automation.automation_authorisations (organisation_id, automation_id)
   where revoked_at is null;
 -- Cross-tenant expiry sweep, read only through automation.claim_expired_authorisations.
@@ -15212,8 +15222,8 @@ create trigger mutations_insert_guard before insert on action.mutations
 -- Mutation update. Purge (decision 3): silo_migrate nulls intent, diff and
 -- manifest_values and stamps purged_at. Otherwise identity, manifest, diff, class
 -- and every creation-time column are frozen (rows are previewed or refused when
--- inserted); only status, refusal, canary confirmation and completion change, and a
--- terminal mutation changes not at all. Status moves only as 43.10 allows; approved
+-- inserted); only status, refusal, canary confirmation and completion change (and a Cron's
+-- execute falling back to propose, D304), and a terminal mutation changes not at all. Status moves only as 43.10 allows; approved
 -- needs a satisfied, unexpired chain or an in-bounds Cron, and a revert with
 -- undecided conflicts is not approved. expires_at follows the latest chain.
 create function action.mutations_guard() returns trigger
@@ -15225,8 +15235,15 @@ declare
                                        'refused', 'rejected', 'expired'];
   v_encrypted constant text[] := array['intent', 'diff', 'manifest_values'];
   v_mutable   text[] := array['status', 'refused_stage', 'refusal_reason', 'canary_confirmed_by',
-                              'canary_confirmed_at', 'completed_at', 'updated_at', 'version', 'expires_at'];
+                              'canary_confirmed_at', 'completed_at', 'updated_at', 'version', 'expires_at', 'cron_mode'];
 begin
+  -- D304: a Cron's change its standing approval cannot cover is proposed instead: execute
+  -- within bounds becomes propose, at its request for approval, and never the other way.
+  if new.cron_mode is distinct from old.cron_mode
+     and not (old.cron_mode = 'execute_within_bounds' and new.cron_mode = 'propose' and old.status = 'previewed') then
+    raise exception 'a Cron''s change only falls back from execute to propose, before its approval is requested'
+      using errcode = 'check_violation';
+  end if;
   select c.expires_at into new.expires_at
   from action.approval_chains c
   where c.organisation_id = new.organisation_id and c.mutation_id = new.id
@@ -15301,7 +15318,7 @@ create trigger mutations_guard before update on action.mutations
 
 grant select, insert on action.mutations to silo_app;
 grant update (status, refused_stage, refusal_reason, canary_confirmed_by, canary_confirmed_at, completed_at,
-              updated_at, version)
+              updated_at, version, cron_mode)
   on action.mutations to silo_app;
 grant select (id, organisation_id, manifest, action_type_version_id, generic_edit, object_type_id,
               proposer_membership_id, proposer_principal_id, authorising_membership_id, origin, cron_mode, status,

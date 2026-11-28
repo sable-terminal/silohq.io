@@ -14,7 +14,7 @@ import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextField } from '../../components/field.component.tsx';
+import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -23,6 +23,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useBlocked, useMutation, usePermit, usePermits, useQuery } from '../../data/query.data.ts';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
@@ -97,6 +98,17 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const [format, setFormat] = useState<'csv' | 'xlsx' | 'pdf'>('csv');
   const [escalate, setEscalate] = useState('');
   const [mutateId, setMutateId] = useState('');
+  // A standing approval (D304): the Cron carries the Action out unattended within these bounds.
+  const [execute, setExecute] = useState(false);
+  const [writes, setWrites] = useState<Set<string>>(new Set());
+  const [reaches, setReaches] = useState<Set<string>>(new Set());
+  const [maxRows, setMaxRows] = useState('10');
+  const [maxPerDay, setMaxPerDay] = useState('');
+  const [until, setUntil] = useState(() => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 16));
+  const [valueCondition, setValueCondition] = useState('');
+  const connectionName = useConnectionNames();
+  const mutateType = (actionTypes.data?.actionTypes ?? []).find((a) => a.id === mutateId);
+  const mutateVersion = mutateType?.current ?? null;
   const [failures, setFailures] = useState('3');
   const [subjectKind, subjectId] = subject.split(':') as ['view' | 'set' | '', string | undefined];
   const chosenSet = subjectKind === 'set' ? sets.data?.objectSets.find((s) => s.id === subjectId) : undefined;
@@ -116,7 +128,12 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
     ...(notify ? [{ kind: 'notify' as const, recipients: [...recipients] }] : []),
     ...(report ? [{ kind: 'report' as const, format }] : []),
     ...(escalate !== '' ? [escalate.startsWith('scope:') ? { kind: 'escalate' as const, scopeId: escalate.slice(6) } : { kind: 'escalate' as const, membershipId: escalate }] : []),
-    ...(mutateId !== '' ? [{ kind: 'mutate' as const, actionTypeId: mutateId, mode: 'propose' as const }] : []),
+    ...(mutateId === '' ? [] : !execute ? [{ kind: 'mutate' as const, actionTypeId: mutateId, mode: 'propose' as const }] : [{
+      kind: 'mutate' as const, actionTypeId: mutateId, mode: 'execute' as const, properties: [...writes], connectionIds: [...reaches],
+      maxRows: Math.max(1, Number(maxRows) || 1), expiresAt: new Date(until).toISOString(),
+      ...(valueCondition.trim() === '' ? {} : { condition: valueCondition.trim() }),
+      ...(maxPerDay.trim() === '' ? {} : { maxRowsPerDay: Math.max(1, Number(maxPerDay) || 1) }),
+    }]),
   ];
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -232,14 +249,36 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
             ...people.members.filter((m) => m.status === 'active').map((m) => ({ value: m.membershipId, label: m.displayName })),
             ...people.scopes.map((s) => ({ value: `scope:${s.id}`, label: `Anyone in ${s.name}` })),
           ]} />
-          <SelectField label="Propose an Action on what it returns" value={mutateId} onChange={(e) => setMutateId(e.target.value)} placeholder="None"
-            options={(actionTypes.data?.actionTypes ?? []).map((a) => ({ value: a.id, label: a.displayName }))} hint="Proposed for people to approve. Carrying one out unattended is set up with bounds after the Cron exists." />
+          <SelectField label="Propose an Action on what it returns" value={mutateId} onChange={(e) => { setMutateId(e.target.value); setWrites(new Set()); setReaches(new Set()); setExecute(false); }} placeholder="None"
+            options={(actionTypes.data?.actionTypes ?? []).map((a) => ({ value: a.id, label: a.displayName }))} hint="Proposed for people to approve, unless you give it a standing approval below." />
+          {mutateVersion !== null && mutateVersion.riskClass !== 'physical' ? (
+            <fieldset className={styles.fieldset}>
+              <legend>Standing approval</legend>
+              <Checkbox label="Carry it out without waiting, within these bounds" checked={execute} onChange={() => setExecute(!execute)}
+                hint="You approve, now, every change it makes inside them. Outside them, or where a policy asks for more than one approver or a qualification only a person can show, its changes wait for people." />
+              {execute ? (
+                <>
+                  <div className={styles.checks} role="group" aria-label="Properties it may change">{Object.keys(mutateVersion.properties).map((p) => (
+                    <Checkbox key={p} label={`Changes ${p}`} checked={writes.has(p)} onChange={() => setWrites((w) => { const n = new Set(w); if (n.has(p)) n.delete(p); else n.add(p); return n; })} />
+                  ))}</div>
+                  <div className={styles.checks} role="group" aria-label="Connections it may write to">{mutateVersion.permittedConnections.map((c) => (
+                    <Checkbox key={c} label={`Writes to ${connectionName(c)}`} checked={reaches.has(c)} onChange={() => setReaches((r) => { const n = new Set(r); if (n.has(c)) n.delete(c); else n.add(c); return n; })} />
+                  ))}</div>
+                  <TextField label="Records each run, at most" type="number" min={1} max={99} value={maxRows} onChange={(e) => setMaxRows(e.target.value)} hint="Over 99 is always proposed." />
+                  <TextField label="Records a day, at most (optional)" type="number" min={1} value={maxPerDay} onChange={(e) => setMaxPerDay(e.target.value)} />
+                  <TextField label="Until" type="datetime-local" required value={until} onChange={(e) => setUntil(e.target.value)} />
+                  <TextArea label="Only when its values meet (optional)" className={styles.mono} rows={2} spellCheck={false} value={valueCondition} onChange={(e) => setValueCondition(e.target.value)}
+                    hint="A condition over each change: targets (each record's before and after), params, rows. For example targets.all(t, t.after.amount <= 5000)" />
+                </>
+              ) : null}
+            </fieldset>
+          ) : null}
         </Section>
         <TextField label="Pause after this many failures in a row" type="number" min={0} max={20} value={failures} onChange={(e) => setFailures(e.target.value)} hint="0 to keep going and tell you each time." />
         {create.error !== undefined && fieldError(create.error, 'name') === undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={create.pending}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || subject === '' || actions().length === 0}>Start it</Button>
+          <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || subject === '' || actions().length === 0 || (execute && (writes.size === 0 || reaches.size === 0))}>Start it</Button>
         </FormActions>
       </form>
     </Dialog>

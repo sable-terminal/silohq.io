@@ -88,6 +88,7 @@ export const newMutationSchema = z.strictObject({
 
 /** What a service may change. Unknown properties are refused. */
 export const mutationChangesSchema = z.strictObject({
+  cronMode: columns.cronMode.exactOptional(),
   status: columns.status.exactOptional(),
   refusedStage: columns.refusedStage.exactOptional(),
   refusalReason: columns.refusalReason.exactOptional(),

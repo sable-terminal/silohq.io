@@ -55,6 +55,8 @@ import type { AutomationRun } from '../../models/automation/index.model.ts';
 import type { ViewShare } from '../../models/workspace/viewShare.model.ts';
 import { followRepo, viewShareRepo } from '../../repos/workspace/index.repo.ts';
 import { effectivePolicy, granteeOf, permitted, type EffectivePolicy } from '../workspace/sharing.service.ts';
+import { VALUE_CONDITION_INPUTS } from '../../contracts/approvals/approval.contract.ts';
+import { compileCel } from '../expression-evaluator/cel.service.ts';
 
 type CreateInput = z.output<typeof createCronContract.body>;
 
@@ -389,7 +391,18 @@ async function checkMutate(deps: SchedulerDeps, ctx: Context, action: Extract<Ac
   const refuse = (message: string, code: string) => new AppError('validation', message, { code });
   await demand(deps, ctx, { permission: 'mutation.propose' });
   const execute = action.mode === 'execute';
-  if (execute) await demand(deps, ctx, { permission: 'automation.execute' });
+  if (execute) {
+    // A standing approval (D304) is given by someone who could approve the changes themselves.
+    await demand(deps, ctx, { permission: 'automation.execute' });
+    await demand(deps, ctx, { permission: 'mutation.approve' });
+    if (action.condition !== undefined) {
+      try {
+        compileCel(action.condition, VALUE_CONDITION_INPUTS);
+      } catch (error) {
+        throw refuse(`the condition is not CEL over params, targets, rows and risk: ${error instanceof Error ? error.message : String(error)}`, 'scheduler.mutate_condition');
+      }
+    }
+  }
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const type = await deps.services.call(getActionType, { params: { actionTypeId: action.actionTypeId } }, options);
   const version = type.current;
@@ -444,6 +457,7 @@ async function insertAction(db: Queryable, organisationId: string, automationId:
     await automationAuthorisationRepo.insert(db, {
       id: authorisationId, organisationId, automationId, mode: execute ? 'execute' : 'propose', maxRows: execute ? action.maxRows! : null,
       permittedFields: execute ? action.properties! : null, authorisedBy, expiresAt: execute ? action.expiresAt! : null,
+      valueCondition: execute ? action.condition ?? null : null, maxRowsPerDay: execute ? action.maxRowsPerDay ?? null : null,
     });
     for (const connectionId of connections ?? []) await authorisationConnectionRepo.insert(db, { organisationId, authorisationId, connectionId });
     await automationActionRepo.insert(db, { ...base, kind: 'mutate', configuration: { mode: action.mode ?? 'propose', parameters: Object.keys(action.parameters ?? {}).sort() },

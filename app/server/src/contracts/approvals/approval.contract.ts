@@ -67,6 +67,13 @@ export const chainView = z.object({
    * evaluated at preview (the policy changed since) applied unasked, and says so.
    */
   valueConditions: z.array(z.object({ policyId: z.uuid(), condition: z.string(), evaluated: z.boolean() })),
+  /** D304: approved in advance by this member's standing approval (a Cron's execute authorisation); null otherwise. */
+  standingApproverMembershipId: z.uuid().nullable(),
+  /**
+   * D304: why a Cron's standing approval did not cover this change, which waits for people instead:
+   * more than one approver, an authoriser no longer active, or a qualification only a person can show.
+   */
+  standingFallback: z.enum(['needs_more_approvers', 'authoriser_inactive', 'needs_qualification']).nullable(),
   steps: z.array(z.object({
     id: z.uuid(),
     sequence: z.int().nullable(),

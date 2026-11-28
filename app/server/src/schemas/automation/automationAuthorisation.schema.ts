@@ -17,6 +17,8 @@ const columns = {
   mode: z.enum(['propose', 'execute']),
   maxRows: column.int4({ gt: 0, lt: 10000 }).nullable(),
   permittedFields: column.array(column.text()).nullable(),
+  valueCondition: column.text({ nonBlank: true }).nullable(),
+  maxRowsPerDay: column.int4({ gte: 1, lte: 999999 }).nullable(),
   authorisedBy: column.uuid(),
   expiresAt: column.timestamptz().nullable(),
   revokedAt: column.timestamptz().nullable(),
@@ -36,6 +38,8 @@ export const newAutomationAuthorisationSchema = z.strictObject({
   mode: columns.mode,
   maxRows: columns.maxRows.exactOptional(),
   permittedFields: columns.permittedFields.exactOptional(),
+  valueCondition: columns.valueCondition.exactOptional(),
+  maxRowsPerDay: columns.maxRowsPerDay.exactOptional(),
   authorisedBy: columns.authorisedBy,
   expiresAt: columns.expiresAt.exactOptional(),
   revokedAt: columns.revokedAt.exactOptional(),
@@ -50,3 +54,6 @@ export const automationAuthorisationChangesSchema = z.strictObject({
   revokedBy: columns.revokedBy.exactOptional(),
   expiryRecordedAt: columns.expiryRecordedAt.exactOptional(),
 }) satisfies z.ZodType<AutomationAuthorisationChanges>;
+
+// Checked by the database only (no Zod translation):
+// - value_condition: CHECK (((value_condition IS NULL) OR ((length(btrim(value_condition)) >= 1) AND (length(btrim(value_condition)) <= 2000))))

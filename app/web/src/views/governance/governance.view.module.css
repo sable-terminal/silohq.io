@@ -216,3 +216,8 @@
   flex-direction: column;
   gap: 8px;
 }
+
+/* A group of fields under a legend (a Cron's standing approval, D304), and checkboxes in a grid. */
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 4px 12px; }
+.fieldset { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 0; min-width: 0; }
+.fieldset > legend { padding: 0 4px; font-size: var(--text-sm); font-weight: var(--weight-strong); }
