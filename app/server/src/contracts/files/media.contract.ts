@@ -224,7 +224,8 @@ export const unlinkMediaItem = defineContract({
 
 /** The items linked to an object that the caller may see through their sets, newest link first. */
 export const listObjectMedia = defineContract({
-  service: 'files', name: 'listObjectMedia', method: 'GET', path: '/v1/object-media', callers: CALLERS,
+  // recognition: clause comparison's documents (D314), as the runner sees them.
+  service: 'files', name: 'listObjectMedia', method: 'GET', path: '/v1/object-media', callers: ['gateway', 'recognition'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ objectTypeId: z.uuid(), objectId: z.uuid(), limit: z.coerce.number().int().min(1).max(200).default(60) }),
   response: z.object({ items: z.array(mediaItemView.extend({ mediaSetName: z.string() })) }),

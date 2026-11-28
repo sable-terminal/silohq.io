@@ -18,6 +18,9 @@ import {
 } from '../../contracts/recognition/lens.contract.ts';
 import { recognitionController } from '../../controllers/recognition/recognition.controller.ts';
 import { route } from '../../infra/http.infra.ts';
+import * as cl from '../../contracts/recognition/clauseLibrary.contract.ts';
+import { explainClauseFinding } from '../../contracts/recognition/finding.contract.ts';
+import { clausesController } from '../../controllers/recognition/clauses.controller.ts';
 import { defineService } from '../../infra/service.infra.ts';
 
 export const service = defineService({
@@ -25,6 +28,7 @@ export const service = defineService({
   needs: { postgres: ['control'] },
   create(deps) {
     const c = recognitionController({ databases: deps.databases, services: deps.services, logger: deps.logger });
+    const clauses = clausesController({ databases: deps.databases, services: deps.services, logger: deps.logger });
     return {
       routes: [
         route(listDetectors, c.listDetectors), route(configureDetector, c.configureDetector), route(listConfigurations, c.listConfigurations),
@@ -37,6 +41,10 @@ export const service = defineService({
         route(shareLens, c.shareLens), route(listLensShares, c.listLensShares), route(revokeLensShare, c.revokeLensShare),
         route(openLens, c.openLens), route(listSharedLenses, c.listSharedLenses), route(copyLens, c.copyLens),
         route(recordLensDisposition, c.recordLensDisposition),
+        // D314: clause libraries, and clause findings explained.
+        route(cl.listClauseLibraries, clauses.listClauseLibraries), route(cl.getClauseLibrary, clauses.getClauseLibrary),
+        route(cl.createClauseLibrary, clauses.createClauseLibrary), route(cl.saveClauseLibrary, clauses.saveClauseLibrary),
+        route(cl.archiveClauseLibrary, clauses.archiveClauseLibrary), route(explainClauseFinding, clauses.explainClauseFinding),
       ],
     };
   },

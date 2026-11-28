@@ -1,6 +1,6 @@
 // Detectors and their runs (spec 38.2, 38.4, 38.5, 38.11).
 //
-// Eleven detectors exist (name_screening, D307, the eleventh), Silo-authored and global (recognition.detectors). Each computes a
+// Twelve detectors exist (name_screening, D307, the eleventh; clause_comparison, D314, the twelfth), Silo-authored and global (recognition.detectors). Each computes a
 // fact, never a judgement, and no model takes part (38.4): the same inputs, threshold and
 // detector version give the same findings. A detector declares what it needs; an object
 // type's configuration names the properties (by identity) and time field it examines, and
@@ -59,6 +59,20 @@ export const screeningSettings = z.strictObject({
 });
 export type ScreeningSettings = z.output<typeof screeningSettings>;
 
+/**
+ * D314, clause_comparison: each document linked to an object of the type (through a media set the
+ * runner sees) compared with a clause library; a document that leaves out a required clause,
+ * changes one or adds one is raised.
+ */
+export const clauseSettings = z.strictObject({
+  libraryId: z.uuid(),
+  /** A clause less alike than this to its standard (2 x common words / all words) is changed: 1 raises any word that differs. */
+  changedBelow: z.number().min(0.5).max(1).default(1),
+  /** Raise a clause the library has nothing like. */
+  raiseAdded: z.boolean().default(true),
+});
+export type ClauseSettings = z.output<typeof clauseSettings>;
+
 export const configurationView = z.object({
   id: z.uuid(),
   detector: detectorKey,
@@ -68,6 +82,8 @@ export const configurationView = z.object({
   timeField: z.uuid().nullable(),
   /** D307: name_screening's settings; null for every other detector. */
   screening: screeningSettings.nullable(),
+  /** D314: clause_comparison's settings; null for every other detector. */
+  clauses: clauseSettings.nullable(),
   enabled: z.boolean(),
   version: z.int(),
   updatedAt: z.string(),
@@ -111,6 +127,8 @@ export const configureDetector = defineContract({
     timeField: z.uuid().nullable().default(null),
     /** D307, name_screening only: its list and fields; the properties examined are the subject's fields. */
     screening: screeningSettings.optional(),
+    /** D314, clause_comparison only: its library and tolerance. */
+    clauses: clauseSettings.optional(),
     enabled: z.boolean().default(true),
     /** The configuration's version when read, to refuse a lost update; absent when creating. */
     version: z.int().min(1).optional(),

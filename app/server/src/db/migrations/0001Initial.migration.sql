@@ -11580,7 +11580,9 @@ insert into recognition.detectors (id, key, name, description, execution_mode, r
   ('00000000-0000-4000-8000-0000000000d9', 'drift', 'Drift', 'A property moved steadily away from its own past values.', 'history', true, false, '{"amount": 90, "unit": "days"}', '1.0.0'),
   ('00000000-0000-4000-8000-0000000000da', 'recurrence', 'Recurrence', 'The same state recurs on an object more often than its population.', 'history', true, false, '{"amount": 60, "unit": "transitions"}', '1.0.0'),
   -- D307: a population screened against a list (a sanctions list) by names, date of birth, country and identifiers.
-  ('00000000-0000-4000-8000-0000000000db', 'name_screening', 'Name screening', 'An object''s names, date of birth, country and identifiers match an entry of a list, such as a sanctions list, with a probability that says why.', 'federated', true, false, null, '1.0.0');
+  ('00000000-0000-4000-8000-0000000000db', 'name_screening', 'Name screening', 'An object''s names, date of birth, country and identifiers match an entry of a list, such as a sanctions list, with a probability that says why.', 'federated', true, false, null, '1.0.0'),
+  -- D314: an object's documents (a contract linked to it) compared clause by clause with a clause library.
+  ('00000000-0000-4000-8000-0000000000dc', 'clause_comparison', 'Clause comparison', 'A document linked to an object leaves out, changes or adds clauses against the standard clauses of its kind, word by word.', 'federated', false, false, null, '1.0.0');
 
 -- What a detector examines on an object type (spec 38.2), by property identity.
 create table recognition.detector_configurations (
@@ -11592,6 +11594,7 @@ create table recognition.detector_configurations (
   time_field_identity_id uuid,
   -- D307, name_screening: the list type and which properties of each side are names, dates of
   -- birth, countries and identifiers, and the probability a match is raised at. Identifiers only.
+  -- D314, clause_comparison: the clause library and how alike a clause must be to its standard.
   settings               jsonb check (settings is null or jsonb_typeof(settings) = 'object'),
   enabled                boolean not null default true,
   configured_by          uuid not null,
@@ -11615,6 +11618,57 @@ select platform.enable_tenant_rls('recognition.detector_configurations');
 select platform.add_updated_at_trigger('recognition.detector_configurations');
 grant select, insert, update on recognition.detector_configurations to silo_app;
 grant select on recognition.detector_configurations to silo_report;
+
+-- ===========================================================================
+-- recognition.clause_libraries, recognition.clause_standards (D314)
+-- ===========================================================================
+-- The standard clauses of one kind of document (a supply agreement, an NDA), the organisation's
+-- own wording, which clause comparison aligns a contract's clauses to. Configuration, written by
+-- recognition.configure; a run names the version it compared against.
+create table recognition.clause_libraries (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  name            text not null check (length(btrim(name)) between 1 and 200),
+  document_kind   text not null check (length(btrim(document_kind)) between 1 and 100),
+  description     text not null default '' check (length(description) <= 2000),
+  created_by      uuid not null,
+  lock_version    integer not null default 1 check (lock_version >= 1),
+  archived_at     timestamptz,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint clause_libraries_created_by_fkey
+    foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id)
+);
+comment on table recognition.clause_libraries is
+  'A clause library (D314): the standard clauses of one kind of document, which clause comparison aligns contracts to. lock_version is the version a run compares against.';
+create unique index clause_libraries_name on recognition.clause_libraries (organisation_id, lower(name)) where archived_at is null;
+create index clause_libraries_created_by on recognition.clause_libraries (organisation_id, created_by);
+select platform.enable_tenant_rls('recognition.clause_libraries');
+select platform.add_updated_at_trigger('recognition.clause_libraries');
+create trigger clause_libraries_frozen before update on recognition.clause_libraries
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'created_by', 'created_at');
+grant select, insert, update on recognition.clause_libraries to silo_app;
+grant select on recognition.clause_libraries to silo_report;
+
+create table recognition.clause_standards (
+  organisation_id uuid not null references iam.organisations (id),
+  library_id      uuid not null,
+  key             text not null check (key ~ '^[a-z][a-z0-9_]{0,62}$'),
+  position        integer not null check (position between 0 and 499),
+  title           text not null check (length(btrim(title)) between 1 and 200),
+  body            text not null check (length(body) between 1 and 50000),
+  required        boolean not null default true,
+  primary key (organisation_id, library_id, key),
+  constraint clause_standards_position_key unique (organisation_id, library_id, position),
+  constraint clause_standards_library_fkey
+    foreign key (organisation_id, library_id) references recognition.clause_libraries (organisation_id, id) on delete cascade
+);
+comment on table recognition.clause_standards is
+  'One standard clause of a library (D314), in order: its key (what findings name), title and wording, and whether a contract must have it. Replaced whole with the library.';
+select platform.enable_tenant_rls('recognition.clause_standards');
+grant select, insert, delete on recognition.clause_standards to silo_app;
+grant select on recognition.clause_standards to silo_report;
 
 -- ===========================================================================
 -- recognition.detector_runs: one detector over one object type (38.2, 38.12)

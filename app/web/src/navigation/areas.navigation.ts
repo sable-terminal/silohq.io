@@ -52,7 +52,7 @@ export const AREAS: readonly Area[] = [
         does: ['Rank findings', 'Investigate a finding: what it references and why it was raised', 'See why a screening match was raised: both names part by part',
           'Dismiss it for yourself or the organisation', 'Designate outcomes; see findings that occur together'],
         keywords: ['recognition', 'anomalies', 'insights', 'alerts', 'outcomes', 'sanctions', 'screening', 'kyc', 'watch list'],
-        routes: ['listRecognitionFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
+        routes: ['listRecognitionFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'explainClauseFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
           'designateRecognitionOutcome', 'listRecognitionOutcomes', 'revokeRecognitionOutcome', 'computeRecognitionAssociations', 'listRecognitionAssociations', 'readRecognitionRun'],
       },
       {
@@ -425,6 +425,13 @@ export const AREAS: readonly Area[] = [
         does: ['Configure detectors', 'Run them now'],
         keywords: ['recognition', 'rules', 'anomaly detection'],
         routes: ['listRecognitionDetectors', 'listRecognitionConfigurations', 'configureRecognitionDetector', 'runRecognitionDetectors'],
+      },
+      {
+        id: 'clauses', label: 'Clause libraries', href: '/ontology/clauses/', icon: 'document',
+        purpose: 'The standard clauses each kind of contract is compared with.',
+        does: ['Keep each kind of document\'s standard clauses', 'Compare contracts clause by clause, word by word'],
+        keywords: ['contracts', 'clauses', 'legal', 'templates', 'redline', 'compare'],
+        routes: ['listClauseLibraries', 'getClauseLibrary', 'createClauseLibrary', 'saveClauseLibrary', 'archiveClauseLibrary'],
       },
       {
         id: 'proposals', label: 'Proposals', href: '/ontology/proposals/', icon: 'check',

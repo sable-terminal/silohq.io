@@ -59,7 +59,8 @@ export const getFileText = defineContract({
 
 /** A media item's text by page, for a person who may see its set and holds every marking on it. */
 export const getMediaItemText = defineContract({
-  service: 'files', name: 'getMediaItemText', method: 'GET', path: '/v1/media-sets/:mediaSetId/items/:itemId/text', callers: ['gateway'],
+  // recognition: clause comparison reads a linked document's text as the runner (D314).
+  service: 'files', name: 'getMediaItemText', method: 'GET', path: '/v1/media-sets/:mediaSetId/items/:itemId/text', callers: ['gateway', 'recognition'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ mediaSetId: z.uuid(), itemId: z.uuid() }), query: siloText.query, response: textReply,
 });

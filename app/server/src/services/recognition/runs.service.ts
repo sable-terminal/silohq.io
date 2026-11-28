@@ -29,6 +29,7 @@ import {
 } from './detectors.service.ts';
 import { readPopulation, type PopulationRead } from './population.service.ts';
 import { runScreening } from './screening.service.ts';
+import { runClauses } from './clauses.service.ts';
 import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, type HistoryDetector } from './history.service.ts';
 
 export interface Plan {
@@ -71,8 +72,8 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
   }
   const plans: Plan[] = enabled.map((detector) => planFor(detector, configOf(detector), type, decision.propertyClear));
 
-  // Name screening (D307) reads its own two populations (screening.service.ts).
-  const runnable = plans.filter((p) => p.state === undefined && !isHistory(p.detector.key) && p.detector.key !== 'name_screening');
+  // Name screening (D307) reads its own two populations (screening.service.ts); clause comparison (D314) the objects' documents (clauses.service.ts).
+  const runnable = plans.filter((p) => p.state === undefined && !isHistory(p.detector.key) && p.detector.key !== 'name_screening' && p.detector.key !== 'clause_comparison');
   const population: PopulationRead | undefined = runnable.length === 0 ? undefined
     : await readPopulation(deps, ctx, manifest, type.id, [...new Set(runnable.flatMap((p) => p.examinedIds))]);
 
@@ -85,6 +86,10 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
     }
     if (plan.state === undefined && plan.detector.key === 'name_screening') {
       runs.push(await runScreening(deps, ctx, who, plan, type, configOf(plan.detector)!, manifest, startedAt));
+      continue;
+    }
+    if (plan.state === undefined && plan.detector.key === 'clause_comparison') {
+      runs.push(await runClauses(deps, ctx, who, plan, type, configOf(plan.detector)!, manifest, startedAt));
       continue;
     }
     if (plan.state !== undefined || population === undefined || population.kind !== 'read') {
@@ -111,6 +116,11 @@ function planFor(detector: Detector, config: DetectorConfiguration | undefined, 
   const plan: Plan = {
     detector, examined: visible.map((p) => ({ apiName: p.apiName, dataType: p.dataType })), examinedIds: visible.map((p) => p.identityId),
   };
+  if (detector.key === 'clause_comparison') {
+    // Its settings name its clause library (D314); it examines documents, not properties.
+    if (config?.settings === null || config?.settings === undefined) plan.state = { state: 'not_configured', detail: { missing: 'clause_library' } };
+    return plan;
+  }
   if (detector.key === 'name_screening') {
     // Its settings name what it examines (D307); every subject property must be visible and clear to the runner.
     if (config?.settings === null || config?.settings === undefined) plan.state = { state: 'not_configured', detail: { missing: 'screening' } };

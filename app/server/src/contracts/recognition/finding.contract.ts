@@ -49,6 +49,27 @@ export const computationView = z.object({
     nameScore: z.number(),
     contributions: z.object({ name: z.number().nullable(), dob: z.number().nullable(), country: z.number().nullable(), identifier: z.number().nullable() }),
   }).optional(),
+  /**
+   * D314, clause_comparison: the document compared (its media item and file), the library and the
+   * version compared against, and each clause found missing, changed or added: the standard's key,
+   * the contract clause's number and page, and how alike. Never the contract's words: the words
+   * added and removed are worked out again when asked (explainClauseFinding), under the reader's access.
+   */
+  clauses: z.object({
+    libraryId: z.uuid(),
+    libraryVersion: z.int().min(1),
+    mediaSetId: z.uuid(),
+    mediaItemId: z.uuid(),
+    fileId: z.uuid(),
+    missing: z.int().min(0), changed: z.int().min(0), added: z.int().min(0), matched: z.int().min(0),
+    results: z.array(z.object({
+      key: z.string().nullable(),
+      kind: z.enum(['missing', 'changed', 'added']),
+      similarity: z.number().nullable(),
+      number: z.string().nullable(),
+      page: z.string().nullable(),
+    })),
+  }).optional(),
 });
 
 export const coverageView = z.object({ decided: z.int(), disputed: z.int(), empty: z.int(), unchecked: z.int() });
@@ -173,6 +194,31 @@ export const screeningExplanation = z.object({
 export const explainScreeningFinding = defineContract({
   service: 'recognition', name: 'explainScreeningFinding', method: 'GET', path: '/v1/recognition/findings/:findingId/screening', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: z.strictObject({ findingId: z.uuid() }), response: screeningExplanation,
+});
+
+/** D314: why a clause comparison finding was raised, worked out again from the document now, under the reader's access. Kept nowhere. */
+export const clauseExplanation = z.object({
+  library: z.object({ id: z.uuid(), name: z.string(), documentKind: z.string(), version: z.int(), current: z.boolean() }),
+  document: z.object({ fileId: z.uuid(), mediaSetId: z.uuid(), mediaItemId: z.uuid(), name: z.string() }),
+  /** Each clause as compared now (matched ones too, in the contract's order), with the words. */
+  results: recordValue(z.array(z.object({
+    kind: z.enum(['matched', 'changed', 'missing', 'added']),
+    key: z.string().nullable(),
+    title: z.string().nullable(),
+    standardText: z.string().nullable(),
+    number: z.string().nullable(),
+    heading: z.string().nullable(),
+    page: z.string().nullable(),
+    similarity: z.number().nullable(),
+    diff: z.array(z.object({ op: z.enum(['same', 'added', 'removed']), text: z.string() })).nullable(),
+    /** An added clause's own words. */
+    text: z.string().nullable(),
+  }))),
+});
+
+export const explainClauseFinding = defineContract({
+  service: 'recognition', name: 'explainClauseFinding', method: 'GET', path: '/v1/recognition/findings/:findingId/clauses', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: z.strictObject({ findingId: z.uuid() }), response: clauseExplanation,
 });
 
 export const listObjectFindings = defineContract({

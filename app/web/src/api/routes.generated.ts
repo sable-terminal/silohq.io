@@ -73,6 +73,7 @@ export const ROUTES = {
   archiveApp: { method: 'POST', path: '/api/v1/studio/apps/:appId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveAskThread: { method: 'POST', path: '/api/v1/ask/threads/:threadId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveCanvasView: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
+  archiveClauseLibrary: { method: 'POST', path: '/api/v1/recognition/clause-libraries/:libraryId/archive', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
   archiveMediaSet: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -147,6 +148,7 @@ export const ROUTES = {
   createApprovalPolicy: { method: 'POST', path: '/api/v1/actions/approval-policies', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   createAskThread: { method: 'POST', path: '/api/v1/ask/threads', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   createCaptureSilo: { method: 'POST', path: '/api/v1/siloes/capture', keyed: true, session: 'complete', access: { permission: 'silo.create' }, writes: true },
+  createClauseLibrary: { method: 'POST', path: '/api/v1/recognition/clause-libraries', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
   createConnection: { method: 'POST', path: '/api/v1/connect/connections', keyed: true, session: 'complete', access: { permission: 'connection.create' }, writes: true },
   createConnector: { method: 'POST', path: '/api/v1/connect/connectors', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   createCron: { method: 'POST', path: '/api/v1/crons', keyed: true, session: 'complete', access: { permission: 'automation.create' }, writes: true },
@@ -211,6 +213,7 @@ export const ROUTES = {
   evaluateAppExpressions: { method: 'POST', path: '/api/v1/studio/apps/:appId/expressions', keyed: false, session: 'complete', access: 'own', writes: false },
   evaluateCloneStates: { method: 'POST', path: '/api/v1/clones/states', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   executeMutation: { method: 'POST', path: '/api/v1/actions/mutations/:mutationId/execute', keyed: false, session: 'complete', access: { permission: 'mutation.execute' }, writes: true },
+  explainClauseFinding: { method: 'GET', path: '/api/v1/recognition/findings/:findingId/clauses', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   explainLineageMarkings: { method: 'GET', path: '/api/v1/lineage/review/markings', keyed: false, session: 'complete', access: { permission: 'lineage.read' }, writes: false },
   explainScreeningFinding: { method: 'GET', path: '/api/v1/recognition/findings/:findingId/screening', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   exportAppPackage: { method: 'POST', path: '/api/v1/studio/apps/:appId/packages', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
@@ -235,6 +238,7 @@ export const ROUTES = {
   getAppVersion: { method: 'GET', path: '/api/v1/studio/apps/:appId/versions/:version', keyed: false, session: 'complete', access: 'own', writes: false },
   getBuild: { method: 'GET', path: '/api/v1/connect/builds/:connectionId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getChangePolicy: { method: 'GET', path: '/api/v1/admin/change-policy', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  getClauseLibrary: { method: 'GET', path: '/api/v1/recognition/clause-libraries/:libraryId', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: false },
   getCloneStatesAt: { method: 'POST', path: '/api/v1/clones/time', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   getConformanceRun: { method: 'GET', path: '/api/v1/connect/conformance-runs/:runId', keyed: false, session: 'complete', access: 'service', writes: false },
   getConnection: { method: 'GET', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
@@ -322,6 +326,7 @@ export const ROUTES = {
   listCanvasViewShares: { method: 'GET', path: '/api/v1/canvas/views/:canvasViewId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listCaptureLedger: { method: 'GET', path: '/api/v1/siloes/:siloId/action-ledger', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   listChainHeads: { method: 'GET', path: '/api/v1/audit/chain-heads', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
+  listClauseLibraries: { method: 'GET', path: '/api/v1/recognition/clause-libraries', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: false },
   listClearances: { method: 'GET', path: '/api/v1/governance/clearances', keyed: false, session: 'complete', access: 'service', writes: false },
   listCloneLayouts: { method: 'POST', path: '/api/v1/clones/layouts/query', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listConformanceRuns: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/conformance-runs', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -695,6 +700,7 @@ export const ROUTES = {
   saveAppBranchDraft: { method: 'PUT', path: '/api/v1/studio/apps/:appId/branches/:branchId/draft', keyed: false, session: 'complete', access: 'own', writes: true },
   saveAppDraft: { method: 'PUT', path: '/api/v1/studio/apps/:appId/draft', keyed: false, session: 'complete', access: 'own', writes: true },
   saveCanvasView: { method: 'POST', path: '/api/v1/canvas/views', keyed: true, session: 'complete', access: { permission: 'canvas.save' }, writes: true },
+  saveClauseLibrary: { method: 'PUT', path: '/api/v1/recognition/clause-libraries/:libraryId', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
   saveMediaSet: { method: 'PUT', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: true },
   saveMlModel: { method: 'PUT', path: '/api/v1/ml-models/:mlModelId', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
   saveNotebook: { method: 'PUT', path: '/api/v1/notebooks/:notebookId', keyed: false, session: 'complete', access: { permission: 'notebook.save' }, writes: true },
@@ -856,6 +862,7 @@ export interface Routes {
   archiveApp: typeof m33.archiveApp;
   archiveAskThread: typeof m4.archiveAskThread;
   archiveCanvasView: typeof m8.archiveCanvasView;
+  archiveClauseLibrary: typeof m22.archiveClauseLibrary;
   archiveMediaSet: typeof m13.archiveMediaSet;
   archiveMlModel: typeof m37.archiveMlModel;
   archiveNotebook: typeof m37.archiveNotebook;
@@ -930,6 +937,7 @@ export interface Routes {
   createApprovalPolicy: typeof m2.createApprovalPolicy;
   createAskThread: typeof m4.createAskThread;
   createCaptureSilo: typeof m29.createCaptureSilo;
+  createClauseLibrary: typeof m22.createClauseLibrary;
   createConnection: typeof m9.createConnection;
   createConnector: typeof m9.createConnector;
   createCron: typeof m24.createCron;
@@ -994,6 +1002,7 @@ export interface Routes {
   evaluateAppExpressions: typeof m33.evaluateAppExpressions;
   evaluateCloneStates: typeof m8.evaluateCloneStates;
   executeMutation: typeof m2.executeMutation;
+  explainClauseFinding: typeof m22.explainClauseFinding;
   explainLineageMarkings: typeof m15.explainLineageMarkings;
   explainScreeningFinding: typeof m22.explainScreeningFinding;
   exportAppPackage: typeof m33.exportAppPackage;
@@ -1018,6 +1027,7 @@ export interface Routes {
   getAppVersion: typeof m33.getAppVersion;
   getBuild: typeof m7.getBuild;
   getChangePolicy: typeof m3.getChangePolicy;
+  getClauseLibrary: typeof m22.getClauseLibrary;
   getCloneStatesAt: typeof m8.getCloneStatesAt;
   getConformanceRun: typeof m10.getConformanceRunRoute;
   getConnection: typeof m10.getConnectionRoute;
@@ -1105,6 +1115,7 @@ export interface Routes {
   listCanvasViewShares: typeof m8.listCanvasViewShares;
   listCaptureLedger: typeof m29.listCaptureLedger;
   listChainHeads: typeof m5.listChainHeads;
+  listClauseLibraries: typeof m22.listClauseLibraries;
   listClearances: typeof m14.listClearances;
   listCloneLayouts: typeof m8.listCloneLayouts;
   listConformanceRuns: typeof m10.listConformanceRunsRoute;
@@ -1478,6 +1489,7 @@ export interface Routes {
   saveAppBranchDraft: typeof m33.saveAppBranchDraft;
   saveAppDraft: typeof m33.saveAppDraft;
   saveCanvasView: typeof m8.saveCanvasView;
+  saveClauseLibrary: typeof m22.saveClauseLibrary;
   saveMediaSet: typeof m13.saveMediaSet;
   saveMlModel: typeof m37.saveMlModel;
   saveNotebook: typeof m37.saveNotebook;

@@ -57,3 +57,10 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* D314: a contract against its clause library. */
+.clauses { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.clause { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.clauseText { margin: 0; font-size: var(--text-sm); line-height: 1.6; overflow-wrap: anywhere; }
+.removed { background: var(--danger-soft); color: var(--text); text-decoration: line-through; }
+.added { background: var(--ok-soft); color: var(--text); text-decoration: none; }

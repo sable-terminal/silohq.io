@@ -3,6 +3,8 @@
 
 export * from './association.schema.ts';
 export * from './associationComputation.schema.ts';
+export * from './clauseLibrary.schema.ts';
+export * from './clauseStandard.schema.ts';
 export * from './detector.schema.ts';
 export * from './detectorConfiguration.schema.ts';
 export * from './detectorRun.schema.ts';

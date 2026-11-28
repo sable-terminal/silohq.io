@@ -34,6 +34,7 @@ import { Aliases } from './ontology/aliases.view.tsx';
 import { Branches } from './ontology/branches.view.tsx';
 import { Derive } from './ontology/derive.view.tsx';
 import { Detectors } from './ontology/detectors.view.tsx';
+import { ClauseLibraries } from './ontology/clauses.view.tsx';
 import { Model } from './ontology/model.view.tsx';
 import { Proposals } from './ontology/proposals.view.tsx';
 import { Resolution } from './ontology/resolution.view.tsx';
@@ -99,6 +100,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/ontology/resolution/': Resolution,
   '/ontology/derive/': Derive,
   '/ontology/detectors/': Detectors,
+  '/ontology/clauses/': ClauseLibraries,
   '/ontology/proposals/': Proposals,
   '/ontology/branches/': Branches,
   '/ontology/versions/': Versions,

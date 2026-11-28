@@ -6,6 +6,7 @@
 // and applies the reader's visibility to every finding.
 
 import * as a from '../recognition/association.contract.ts';
+import * as cl from '../recognition/clauseLibrary.contract.ts';
 import * as d from '../recognition/detector.contract.ts';
 import * as f from '../recognition/finding.contract.ts';
 import * as l from '../recognition/lens.contract.ts';
@@ -176,6 +177,39 @@ export const investigateRecognition = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+// D314: clause libraries (recognition.configure), and a clause finding explained (as reading the finding is, then the document under the reader's access).
+const configure = { permission: 'recognition.configure' };
+export const listClauseLibraries = definePublicRoute({
+  name: 'listClauseLibraries', method: 'GET', path: '/recognition/clause-libraries', session: 'complete', permission: configure,
+  query: cl.listClauseLibraries.query, response: cl.listClauseLibraries.response, forwards: cl.listClauseLibraries,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+export const getClauseLibrary = definePublicRoute({
+  name: 'getClauseLibrary', method: 'GET', path: '/recognition/clause-libraries/:libraryId', session: 'complete', permission: configure,
+  params: cl.getClauseLibrary.params, response: cl.getClauseLibrary.response, forwards: cl.getClauseLibrary,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const createClauseLibrary = definePublicRoute({
+  name: 'createClauseLibrary', method: 'POST', path: '/recognition/clause-libraries', session: 'complete', permission: configure,
+  body: cl.createClauseLibrary.body, response: cl.createClauseLibrary.response, status: 201, forwards: cl.createClauseLibrary,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+export const saveClauseLibrary = definePublicRoute({
+  name: 'saveClauseLibrary', method: 'PUT', path: '/recognition/clause-libraries/:libraryId', session: 'complete', permission: configure,
+  params: cl.saveClauseLibrary.params, body: cl.saveClauseLibrary.body, response: cl.saveClauseLibrary.response, forwards: cl.saveClauseLibrary,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const archiveClauseLibrary = definePublicRoute({
+  name: 'archiveClauseLibrary', method: 'POST', path: '/recognition/clause-libraries/:libraryId/archive', session: 'complete', permission: configure,
+  params: cl.archiveClauseLibrary.params, response: cl.archiveClauseLibrary.response, forwards: cl.archiveClauseLibrary,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const explainClauseFinding = definePublicRoute({
+  name: 'explainClauseFinding', method: 'GET', path: '/recognition/findings/:findingId/clauses', session: 'complete', permission: view,
+  params: f.explainClauseFinding.params, response: f.explainClauseFinding.response, forwards: f.explainClauseFinding,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const RECOGNITION_ROUTES = [
   listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, readRecognitionRun,
   listRecognitionFindings, readRecognitionFinding, explainScreeningFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
@@ -183,4 +217,5 @@ export const RECOGNITION_ROUTES = [
   shareRecognitionLens, listRecognitionLensShares, revokeRecognitionLensShare, openRecognitionLens, listSharedRecognitionLenses, copyRecognitionLens,
   designateRecognitionOutcome, revokeRecognitionOutcome, listRecognitionOutcomes, computeRecognitionAssociations, listRecognitionAssociations,
   investigateRecognition,
+  listClauseLibraries, getClauseLibrary, createClauseLibrary, saveClauseLibrary, archiveClauseLibrary, explainClauseFinding,
 ] as const;

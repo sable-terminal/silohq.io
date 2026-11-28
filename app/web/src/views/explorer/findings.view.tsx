@@ -111,6 +111,61 @@ function ScreeningExplanation({ findingId }: { findingId: string }) {
   );
 }
 
+const CLAUSE_KIND: Record<'matched' | 'changed' | 'missing' | 'added', { label: string; tone: Tone }> = {
+  matched: { label: 'As the library', tone: 'ok' }, changed: { label: 'Changed', tone: 'warn' }, missing: { label: 'Missing', tone: 'danger' }, added: { label: 'Added', tone: 'info' },
+};
+
+/**
+ * Why a clause comparison finding was raised (D314): the document read now as the reader may open
+ * it, compared again with its library, each clause with the standard's words removed and the
+ * contract's added. Kept nowhere; a reader who may not open the document is told so.
+ */
+export function ClauseExplanation({ findingId }: { findingId: string }) {
+  const why = useQuery('explainClauseFinding', { params: { findingId } });
+  const [all, setAll] = useState(false);
+  return (
+    <Section title="Clause by clause" description="The document read now, as you may open it, against its clause library; kept nowhere.">
+      <QueryView query={why} what="The comparison">
+        {(x) => {
+          const shown = all ? x.results : x.results.filter((r) => r.kind !== 'matched');
+          return (
+            <div className={styles.stack}>
+              <p className={styles.muted}>
+                {x.document.name} against {x.library.name} ({x.library.documentKind}), version {x.library.version}
+                {x.library.current ? '' : ': the library was saved again since this finding was raised'}.
+              </p>
+              <Checkbox label="Show the clauses that keep to the library too" checked={all} onChange={(e) => setAll(e.target.checked)} />
+              <ol className={styles.clauses}>
+                {shown.map((r, i) => (
+                  <li key={i} className={styles.clause}>
+                    <p className={styles.row}>
+                      <Badge tone={CLAUSE_KIND[r.kind].tone}>{CLAUSE_KIND[r.kind].label}</Badge>
+                      <strong>{r.number !== null ? `${r.number} ` : ''}{r.heading || r.title || 'A clause'}</strong>
+                      {r.title !== null && r.heading !== null && r.heading !== '' && r.heading !== r.title ? <span className={styles.muted}>as the library's {r.title}</span> : null}
+                      {r.page !== null ? <span className={styles.muted}>{r.page}</span> : null}
+                      {r.similarity !== null && r.kind === 'changed' ? <span className={styles.muted}>{formatNumber(r.similarity * 100, 1)}% alike</span> : null}
+                    </p>
+                    {r.kind === 'missing' ? <p className={styles.clauseText}>{r.standardText}</p> : null}
+                    {r.kind === 'added' ? <p className={styles.clauseText}>{r.text}</p> : null}
+                    {r.kind === 'changed' && r.diff === null ? <p className={styles.muted}>Too long to compare word by word.</p> : null}
+                    {r.kind === 'changed' && r.diff !== null ? (
+                      <p className={styles.clauseText}>
+                        {r.diff.map((d, j) => (d.op === 'same' ? <span key={j}>{d.text}</span>
+                          : d.op === 'removed' ? <del key={j} className={styles.removed}>{d.text}</del>
+                            : <ins key={j} className={styles.added}>{d.text}</ins>)).flatMap((node, j, list) => (j < list.length - 1 ? [node, ' '] : [node]))}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          );
+        }}
+      </QueryView>
+    </Section>
+  );
+}
+
 function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () => void }) {
   const workspace = useWorkspace();
   const say = useToast();
@@ -143,6 +198,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               </Panel>
               {f.usefulness !== null ? <p className={styles.muted}>{f.usefulness.statement}</p> : null}
               {f.detector === 'name_screening' ? <ScreeningExplanation findingId={f.id} /> : null}
+              {f.detector === 'clause_comparison' ? <ClauseExplanation findingId={f.id} /> : null}
               <Section title="In your Lens" description={lensId === undefined ? 'Choose a Lens from the Lens chip at the top to keep your own dispositions.' : `Only you see it so in ${workspace.lens!.name}: it still counts for Crons and for everyone else.`}>
                 <div className={styles.row}>
                   {f.lensDisposition !== null ? <Badge tone={DISPOSITION[f.lensDisposition].tone}>{DISPOSITION[f.lensDisposition].label}</Badge> : null}

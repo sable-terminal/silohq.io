@@ -4,7 +4,8 @@
 // drift, stale records and the rest), each configured per type with the properties and time field
 // it reads, switched on or off, and run on demand. Findings go to Explorer's Findings, never as a
 // judgement: each states what was observed. Name screening (D307) is configured with the list it
-// screens against and each side's names, date of birth, countries and identifiers.
+// screens against and each side's names, date of birth, countries and identifiers; clause comparison
+// (D314) with its clause library.
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -25,6 +26,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import type { ObjectType } from './words.view.ts';
+import { ClauseDialog } from './clauses.view.tsx';
 import styles from './ontology.view.module.css';
 
 type Detector = Output<'listRecognitionDetectors'>['detectors'][number];
@@ -179,6 +181,9 @@ function TypeDetectors({ type }: { type: ObjectType }) {
   const prop = (id: string) => type.properties.find((p) => p.identityId === id)?.displayName ?? 'a property';
   const vocabulary = useVocabulary();
   const listName = (id: string) => vocabulary.data?.objectTypes.find((t) => t.id === id)?.pluralName ?? 'a list';
+  // D314: the library's name, read only where clause comparison names one (libraries are recognition.configure's).
+  const libraries = useQuery('listClauseLibraries', configOf('clause_comparison')?.clauses != null ? { query: { archived: 'false' } } : null);
+  const libraryName = (id: string) => libraries.data?.libraries.find((l) => l.id === id)?.name ?? 'a clause library';
   return (
     <div className={styles.stack}>
       <Panel>
@@ -209,6 +214,7 @@ function TypeDetectors({ type }: { type: ObjectType }) {
             { id: 'reads', header: 'Reads', width: 'md', cell: (x) => {
               const c = configOf(x.key);
               if (c?.screening != null) return `Against ${listName(c.screening.listObjectTypeId)}, raised at ${Math.round(c.screening.floor * 100)}%`;
+              if (c?.clauses != null) return `Linked documents, against ${libraryName(c.clauses.libraryId)}`;
               return c === undefined ? <span className={styles.muted}>Not configured</span> : [...c.properties.map(prop), ...(c.timeField !== null ? [`time: ${prop(c.timeField)}`] : [])].join(', ') || 'Every object';
             } },
             { id: 'mode', header: 'From', width: 'sm', cell: (x) => (x.executionMode === 'history' ? 'History' : 'Live') },
@@ -226,7 +232,8 @@ function TypeDetectors({ type }: { type: ObjectType }) {
         )}
       </QueryView>
       {editing !== undefined && editing.key === 'name_screening' ? <ScreeningDialog type={type} detector={editing} configuration={configOf(editing.key)} onClose={() => setEditing(undefined)} /> : null}
-      {editing !== undefined && editing.key !== 'name_screening' ? <ConfigureDialog type={type} detector={editing} configuration={configOf(editing.key)} open onClose={() => setEditing(undefined)} /> : null}
+      {editing !== undefined && editing.key === 'clause_comparison' ? <ClauseDialog typeId={type.id} typePlural={type.pluralName} detector={editing} configuration={configOf(editing.key)} onClose={() => setEditing(undefined)} /> : null}
+      {editing !== undefined && editing.key !== 'name_screening' && editing.key !== 'clause_comparison' ? <ConfigureDialog type={type} detector={editing} configuration={configOf(editing.key)} open onClose={() => setEditing(undefined)} /> : null}
     </div>
   );
 }

@@ -171,7 +171,11 @@ After the data items (D310 to D318):
     stored again). Text out of Word, PowerPoint, Excel, email (EML and MSG), HTML, RTF and
     PDF, OCR for scans and images, run as each file arrives (synced, uploaded or attached), kept
     with the file's markings, searchable, and usable by Ask and by clause comparison.
-12. **D314 Clause comparison.** A clause library per document kind; a contract split into
+12. **D314 Clause comparison** (done: clause libraries kept under Ontology; a twelfth detector compares
+    each contract linked to an object with its library, word by word, and raises missing, changed and
+    added clauses as findings that an approver reads beside the change; clause headings are read as
+    people number them, so a contract laid out without numbers or capitals in its headings is read as
+    one clause). A clause library per document kind; a contract split into
     clauses, each aligned to its standard clause and compared word by word; missing, changed and
     added clauses raised as findings and shown to an approver beside the change.
 13. **D315 Point clouds and metrology.** PLY, XYZ/PTS, LAS, LAZ and E57 scans read into a media

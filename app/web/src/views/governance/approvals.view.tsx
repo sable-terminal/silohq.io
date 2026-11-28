@@ -30,6 +30,8 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { ChangePreview } from './changes.view.tsx';
+import { ClauseExplanation, statementOf } from '../explorer/findings.view.tsx';
+import { findingHref } from '../../navigation/links.navigation.ts';
 import styles from './governance.view.module.css';
 
 type Chain = Output<'getApprovalChain'>;
@@ -66,6 +68,46 @@ function ruleText(rule: string, conditions: Chain['conditions'], connectionName:
 }
 
 /** What is being approved, read as the approver, with the hash a decision quotes. */
+/** Objects whose findings an approver reads beside a change, at most. */
+const FINDINGS_OBJECTS = 10;
+
+/** One object's current findings, as the approver may see them; a clause finding opens to its clauses, word by word (D314). */
+function ObjectFindings({ objectTypeId, objectId }: { objectTypeId: string; objectId: string }) {
+  const found = useQuery('listObjectFindings', { params: { objectTypeId, objectId }, query: {} });
+  const [open, setOpen] = useState<string | undefined>();
+  const current = (found.data?.findings ?? []).filter((f) => f.current);
+  if (current.length === 0) return null;
+  return (
+    <ul className={styles.plainList}>
+      {current.map((f) => (
+        <li key={f.id} className={styles.stack}>
+          <span className={styles.row}>
+            <Badge tone={f.detector === 'clause_comparison' ? 'warn' : 'neutral'}>{humanise(f.detector)}</Badge>
+            <span>{f.detector === 'clause_comparison' && f.computation.clauses !== undefined
+              ? `${plural(f.computation.clauses.missing, 'clause')} missing, ${f.computation.clauses.changed} changed, ${f.computation.clauses.added} added`
+              : statementOf(f)}</span>
+            <Link href={findingHref(f.id) as never}>Open</Link>
+            {f.detector === 'clause_comparison' ? <Button size="sm" variant="ghost" onClick={() => setOpen(open === f.id ? undefined : f.id)}>{open === f.id ? 'Hide the clauses' : 'Show the clauses'}</Button> : null}
+          </span>
+          {open === f.id ? <ClauseExplanation findingId={f.id} /> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** D314: what recognition has found on the records a change writes, beside the change, so an approver weighs it (a contract's missing clause among them). */
+function ChangeFindings({ objectTypeId, objectIds }: { objectTypeId: string; objectIds: string[] }) {
+  if (objectIds.length === 0) return null;
+  const shown = objectIds.slice(0, FINDINGS_OBJECTS);
+  return (
+    <Section title="Findings on what it changes" description="Current findings on the records this change writes, as you may see them.">
+      {shown.map((id) => <ObjectFindings key={id} objectTypeId={objectTypeId} objectId={id} />)}
+      <p className={styles.muted}>{objectIds.length > FINDINGS_OBJECTS ? `The first ${FINDINGS_OBJECTS} of ${formatNumber(objectIds.length)} records. ` : ''}Records with none show nothing.</p>
+    </Section>
+  );
+}
+
 function useSubject(chain: Chain): { hash: string | null | undefined; body: React.ReactNode; error: unknown } {
   const { lookup } = useVocabulary();
   const s = chain.subject;
@@ -80,6 +122,7 @@ function useSubject(chain: Chain): { hash: string | null | undefined; body: Reac
       <div className={styles.stack}>
         <p>{plural(m.rowCount, 'record')} of {lookup?.typeName(m.objectTypeId, true) ?? 'objects'}, {m.riskClass} risk{m.dryRun ? ', a dry run' : ''}. <Link href={hrefWith('/governance/changes/', { change: m.id })}>Open the change</Link></p>
         <ChangePreview mutation={m} />
+        <ChangeFindings objectTypeId={m.objectTypeId} objectIds={[...new Set((m.preview?.rows ?? []).map((r) => r.objectId))]} />
       </div>
     ) };
   }
