@@ -6,5 +6,7 @@ export const ASK_EVENTS = [
   'ask_question_compiled', 'ask_refused', 'ask_clarification_offered', 'ask_clarification_chosen', 'ask_rephrase_uncharged',
   'ask_action_proposed', 'ask_cron_proposed', 'ask_scenario_started', 'ask_web_context_added', 'ask_web_policy_changed',
   'ask_thread_archived',
+  // D313: the asker's own documents cited beside a turn (counts only, never a name or a passage).
+  'ask_document_context_added',
 ] as const;
 export type AskEventName = (typeof ASK_EVENTS)[number];

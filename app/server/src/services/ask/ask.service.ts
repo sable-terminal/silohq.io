@@ -14,6 +14,7 @@
 
 import { effectiveWebPolicy, withinDomains, type EffectiveWebPolicy } from './webPolicy.service.ts';
 import { webQueryOf } from './webQuery.service.ts';
+import { documentContextFor, keptDocuments, type DocumentContext, type DocumentSearch } from './documents.service.ts';
 import type { WebResult, WebSearch } from '../../infra/webSearch.infra.ts';
 import type {
   ClarificationOption, StoredScope, ThreadScope, ThreadView, TurnView,
@@ -51,6 +52,8 @@ export interface AskDeps {
   vault: QuestionVault;
   /** Ask's web context (36.7); absent where the cell has no provider (and always in the sovereign build). */
   webSearch?: WebSearch | undefined;
+  /** Ask's document context (D313): the asker's own files, through Files. */
+  documents?: DocumentSearch | undefined;
 }
 
 export interface OutsideContext {
@@ -208,6 +211,8 @@ async function chainsOf(db: Queryable, turns: readonly AskTurn[]): Promise<Map<s
 function turnViewOf(turn: AskTurn, extra: {
   narrowing?: string | null; incompleteSources?: string[]; draft?: TurnView['draft']; explanation?: TurnView['explanation'];
   chains?: ReadonlyMap<string, string[]>;
+  /** The reply's document context, with its passages (the turn keeps references only). */
+  documents?: DocumentContext | null;
 } = {}): TurnView {
   const operations = turn.outcome === 'answer' && turn.manifestId !== null ? extra.chains?.get(turn.manifestId) : undefined;
   const proposed = turn.proposal as ({ kind?: string } & Record<string, unknown>) | null;
@@ -220,6 +225,7 @@ function turnViewOf(turn: AskTurn, extra: {
     ...(extra.explanation === undefined ? {} : { explanation: extra.explanation }),
     ...(extra.draft === undefined ? {} : { draft: extra.draft }),
     outsideContext: (turn.outsideContext ?? null) as TurnView['outsideContext'],
+    documentContext: extra.documents !== undefined ? extra.documents : (turn.documentContext ?? null) as TurnView['documentContext'],
     id: turn.id, sequence: turn.sequence, outcome: turn.outcome, tool: turn.tool as TurnView['tool'], manifestId: turn.manifestId,
     chain: operations === undefined ? null : { operations: operations as NonNullable<TurnView['chain']>['operations'] },
     refusalReason: turn.refusalReason, narrowing: extra.narrowing ?? null,
@@ -431,6 +437,8 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // Outside context runs only after an answer exists (36.7): never on a refusal or a clarification.
   const answered = compiled.outcome === 'plan' && !(run?.outcome === 'refused' && run.reason in RUN_REFUSALS);
   const outside = answered ? await outsideContextFor(deps, input.question, context.web) : null;
+  // D313: the asker's own documents, beside an answer, or where no figure answers the question.
+  const documents = answered || compiled.outcome === 'refusal' ? await documentContextFor(deps, input.question, caller) : null;
   const sealed = await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
@@ -495,7 +503,9 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       await recordEvent(db, me, ctx.correlationId, 'ask_clarification_offered', resource, { sequence, candidates: compiled.options.length });
     } else if (compiled.outcome === 'refusal') {
       narrowing = compiled.narrowing;
-      turn = await askTurnRepo.insert(db, { ...base, outcome: 'refusal', refusalReason: compiled.reason, tool: answeredWith });
+      turn = await askTurnRepo.insert(db, {
+        ...base, outcome: 'refusal', refusalReason: compiled.reason, tool: answeredWith, documentContext: documents === null ? null : keptDocuments(documents) as never,
+      });
       await recordEvent(db, me, ctx.correlationId, 'ask_refused', resource, { sequence, reason: compiled.reason });
     } else if (run?.outcome === 'refused' && run.reason in RUN_REFUSALS) {
       // Refused at execution (a bound only the data could show): a finished refusal.
@@ -513,6 +523,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       turn = await askTurnRepo.insert(db, {
         ...base, outcome: 'answer', manifestId: compiled.manifestId, resultRef: run?.outcome === 'result' ? run.resultRef : null,
         tool: answeredWith, tokensCharged: compiled.tokensCharged, outsideContext: outside as never,
+        documentContext: documents === null ? null : keptDocuments(documents) as never,
       });
       if (outside !== null) {
         // Every web call is audited with its scope and the query sent (decision 2026-11-14): the question's wording, never a record value.
@@ -538,8 +549,14 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
         sequence, from_sequence: input.clarification!.sequence, element_id: context.chosen.elementId,
       });
     }
+    // Counts only: never a file's name or a passage.
+    const cited = documents !== null && (turn.outcome === 'answer' || turn.outcome === 'refusal');
+    if (cited) await recordEvent(db, me, ctx.correlationId, 'ask_document_context_added', resource, { sequence, status: documents.status, results: documents.results.length });
     const updated = (await askThreadRepo.update(db, thread.id, { lastSequence: sequence, lastActivityAt: now }))!;
-    return { thread: threadViewOf(updated), turn: turnViewOf(turn, { narrowing, incompleteSources: incomplete, draft, chains: await chainsOf(db, [turn]) }) };
+    return {
+      thread: threadViewOf(updated),
+      turn: turnViewOf(turn, { narrowing, incompleteSources: incomplete, draft, chains: await chainsOf(db, [turn]), ...(cited ? { documents } : {}) }),
+    };
   });
 }
 

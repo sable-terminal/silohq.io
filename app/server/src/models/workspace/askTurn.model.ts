@@ -16,6 +16,7 @@ export interface AskTurn {
   question: Buffer | null;
   questionPurgedAt: string | null;
   outsideContext: JsonValue | null;
+  documentContext: JsonValue | null;
   outcome: 'answer' | 'refusal' | 'clarification' | 'proposal';
   manifestId: string | null;
   refusalReason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | null;
@@ -41,6 +42,7 @@ export interface NewAskTurn {
   question?: Buffer | null;
   questionPurgedAt?: string | null;
   outsideContext?: JsonValue | null;
+  documentContext?: JsonValue | null;
   outcome: 'answer' | 'refusal' | 'clarification' | 'proposal';
   manifestId?: string | null;
   refusalReason?: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | null;
@@ -67,6 +69,7 @@ export const askTurnTable: TableSpec<AskTurn> = {
     question: '"question"',
     questionPurgedAt: '"question_purged_at"',
     outsideContext: '"outside_context"',
+    documentContext: '"document_context"',
     outcome: '"outcome"',
     manifestId: '"manifest_id"',
     refusalReason: '"refusal_reason"',
@@ -79,7 +82,7 @@ export const askTurnTable: TableSpec<AskTurn> = {
     tokensCharged: '"tokens_charged"',
     createdAt: '"created_at"',
   },
-  json: ['outsideContext', 'clarificationOptions', 'proposal', 'subject'],
+  json: ['outsideContext', 'documentContext', 'clarificationOptions', 'proposal', 'subject'],
   select: [
     '"id"',
     '"organisation_id" as "organisationId"',
@@ -88,6 +91,7 @@ export const askTurnTable: TableSpec<AskTurn> = {
     '"question"',
     '"question_purged_at" as "questionPurgedAt"',
     '"outside_context" as "outsideContext"',
+    '"document_context" as "documentContext"',
     '"outcome"',
     '"manifest_id" as "manifestId"',
     '"refusal_reason" as "refusalReason"',

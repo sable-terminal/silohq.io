@@ -159,6 +159,22 @@ export const web = {
   },
 };
 
+/** Ask's document search (D313), as Files would answer the asker: a file for a question about a renewal. */
+export const documents = {
+  asked: [] as { question: string; membershipId: string | undefined }[],
+  fail: false,
+  fileId: uuidv7(),
+  async search(question: string, call: { request: { membershipId?: string | undefined } }) {
+    this.asked.push({ question, membershipId: call.request.membershipId });
+    if (this.fail) throw new Error('down');
+    if (!/renewal/i.test(question)) return [];
+    return [{
+      fileId: this.fileId, name: 'supply.docx', contentType: null, markings: [], mediaSetId: null, mediaItemId: null, format: 'docx', method: 'native' as const,
+      passages: [{ n: 1, label: 'Document', text: 'The renewal term is three years.', marks: [[4, 11]] as [number, number][] }],
+    }];
+  },
+};
+
 export async function startWorkspaceCell(options: { edge?: boolean } = {}): Promise<WorkspaceCell> {
   const h = await createHarness();
   const migrate = await h.connect('test_migrate');
@@ -221,7 +237,7 @@ export async function startWorkspaceCell(options: { edge?: boolean } = {}): Prom
   const lineage = await runProcess([createLineageService({ propagation: { intervalMs: 60_000 } })], env('lineage', 'test_app', {
     SERVICE_URL_POLICY: policyUrl,
   }), { logger: quiet });
-  const ask = await runProcess([createAskService({ engine, webSearch: web })], env('ask', 'test_app', {
+  const ask = await runProcess([createAskService({ engine, webSearch: web, documents })], env('ask', 'test_app', {
     SERVICE_URL_POLICY: policyUrl, SERVICE_URL_CREDENTIAL: `http://127.0.0.1:${credential.port}`, SERVICE_URL_LINEAGE: `http://127.0.0.1:${lineage.port}`,
     SERVICE_URL_SIMULATION: `http://127.0.0.1:${simulation.port}`,
   }), { logger: quiet });

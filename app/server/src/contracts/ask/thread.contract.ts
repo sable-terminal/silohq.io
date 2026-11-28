@@ -19,6 +19,7 @@
 
 import { z } from 'zod';
 import { ANALYSIS_OPERATIONS } from '../compile/analysis.contract.ts';
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { graphView } from '../lineage/lineage.contract.ts';
 import { findingView } from '../recognition/finding.contract.ts';
@@ -177,6 +178,23 @@ export const turnView = z.object({
     query: z.string(),
     retrievedAt: z.string(),
     results: z.array(z.object({ title: z.string(), url: z.string(), snippet: z.string() })),
+  }).nullable(),
+  /**
+   * Document context (D313): the asker's own files whose text speaks to the question (at least half
+   * its words), each cited by name and page, below the answer and never mixed into figures. The
+   * passages come once, in the reply; a turn read again names the files and pages only.
+   */
+  documentContext: z.object({
+    status: z.enum(['ok', 'unavailable']),
+    results: z.array(z.object({
+      fileId: z.uuid(), name: z.string(), mediaSetId: z.uuid().nullable(), mediaItemId: z.uuid().nullable(),
+      method: z.enum(['native', 'ocr', 'mixed']),
+      /** The pages, slides or sheets the passages were on. */
+      where: z.array(z.string()),
+      passages: recordValue(z.array(z.object({
+        n: z.int().min(1), label: z.string(), text: z.string(), marks: z.array(z.tuple([z.int().min(0), z.int().min(0)])),
+      }))),
+    })),
   }).nullable(),
   createdAt: z.string(),
 });

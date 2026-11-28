@@ -26,6 +26,7 @@ import { plural } from '../../utils/format.util.ts';
 import { OPERATION_LABEL } from '../explorer/chain.view.ts';
 import { StartAnalysis } from '../explorer/start.view.tsx';
 import { PlanWords } from './plan.view.tsx';
+import { Marked } from '../files/fileText.view.tsx';
 import styles from './ask.view.module.css';
 
 type Thread = Output<'readAskThread'>;
@@ -172,6 +173,23 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
       ) : null}
       {turn.incompleteSources.length > 0 ? (
         <Banner tone="warn">{plural(turn.incompleteSources.length, 'source')} did not answer in time: the answer may be incomplete.</Banner>
+      ) : null}
+      {turn.documentContext !== null ? (
+        <aside className={styles.documents} aria-label="From your documents">
+          <p className={styles.meta}>From your documents: files you may open whose text speaks to the question. Not part of any figure.</p>
+          {turn.documentContext.status === 'unavailable' ? <p className={styles.muted}>Your documents could not be searched just now.</p> : (
+            <ul>
+              {turn.documentContext.results.map((r) => (
+                <li key={`${r.fileId}:${r.mediaItemId ?? ''}`}>
+                  <Link href={(r.mediaSetId !== null ? hrefWith('/files/media/', { mediaSet: r.mediaSetId }) : hrefWith('/files/all/', { file: r.fileId })) as never}>{r.name}</Link>
+                  {r.where.length > 0 ? <span className={styles.muted}> {r.where.join(', ')}</span> : null}
+                  {r.method !== 'native' ? <> <Badge tone="warn">Read by OCR</Badge></> : null}
+                  {r.passages.map((p, i) => <p key={i} className={styles.passage}><span className={styles.muted}>{p.label}:</span> <Marked text={p.text} marks={p.marks} /></p>)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
       ) : null}
       {turn.outsideContext !== null ? (
         <aside className={styles.outside} aria-label="Outside context">

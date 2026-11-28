@@ -13,7 +13,7 @@ import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import type { ToolSubject } from '../../src/contracts/ask/thread.contract.ts';
 import { applyMarking, createMarking } from '../../src/contracts/policy/governance.contract.ts';
 import { writeLineage } from '../../src/services/lineage/writer.service.ts';
-import { startWorkspaceCell, web, type Signed, type WorkspaceCell } from './workspace.helper.ts';
+import { documents, startWorkspaceCell, web, type Signed, type WorkspaceCell } from './workspace.helper.ts';
 import { readAskWebPolicy, setAskWebPolicy } from '../../src/contracts/ask/thread.contract.ts';
 import { webQueryOf } from '../../src/services/ask/webQuery.service.ts';
 import { withinDomains } from '../../src/services/ask/webPolicy.service.ts';
@@ -357,6 +357,40 @@ describe('saving an answer as a view (spec 36.11)', () => {
     assert.equal((await cell.call(openView, { params: { viewId: view.id } }, alice)).view.access, 'owner');
     await assert.rejects(cell.call(saveView, { body: { kind: 'result', name: 'Not mine', manifestId: answered.turn.manifestId! } }, bob, keyed()),
       { code: 'workspace.plan_not_found' });
+  });
+});
+
+describe('document context (D313)', () => {
+  test('the asker\'s own files beside an answer, cited by page, searched as the asker; the turn keeps references, never a passage', async () => {
+    const thread = await newThread(alice);
+    const answered = await ask(alice, thread.id, { question: 'What is the renewal term of the supply contract?' });
+    assert.equal(answered.turn.outcome, 'answer');
+    assert.equal(documents.asked.at(-1)!.membershipId, alice.membershipId, 'searched under the asker\'s own access');
+    const docs = answered.turn.documentContext!;
+    assert.deepEqual([docs.status, docs.results.map((r) => [r.name, r.where])], ['ok', [['supply.docx', ['Document']]]]);
+    assert.match(docs.results[0]!.passages[0]!.text, /renewal term is three years/);
+    const again = (await cell.call(getThread, { params: { threadId: thread.id } }, alice)).turns.at(-1)!;
+    assert.deepEqual(again.documentContext?.results.map((r) => [r.fileId, r.where, r.passages]), [[documents.fileId, ['Document'], []]], 'read again: the file and page, no passage');
+    const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('select document_context from workspace.ask_turns where id = $1', [answered.turn.id]));
+    assert.ok(!JSON.stringify(rows[0].document_context).includes('three years'), 'no passage is stored');
+    const event = (await cell.events('ask_document_context_added')).at(-1)!;
+    assert.deepEqual(Object.keys(event.detail).sort(), ['results', 'sequence', 'status'], 'counts only');
+  });
+
+  test('where no figure answers, the documents still do; nothing found shows nothing; a Files not reached says so', async () => {
+    const thread = await newThread(alice);
+    cell.engine.next = () => ({ outcome: 'refusal', reason: 'unsupported', narrowing: null });
+    const refused = await ask(alice, thread.id, { question: 'Summarise the renewal clause' });
+    assert.deepEqual([refused.turn.outcome, refused.turn.documentContext?.results.length], ['refusal', 1]);
+    cell.engine.next = () => 'plan';
+    assert.equal((await ask(alice, thread.id, { question: 'Revenue by product' })).turn.documentContext, null);
+    documents.fail = true;
+    try {
+      const down = await ask(alice, thread.id, { question: 'Renewal dates by supplier' });
+      assert.deepEqual([down.turn.outcome, down.turn.documentContext], ['answer', { status: 'unavailable', results: [] }], 'the answer stands');
+    } finally {
+      documents.fail = false;
+    }
   });
 });
 

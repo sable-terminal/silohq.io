@@ -1422,7 +1422,7 @@ describe('a change asked for: an intent (spec 42.9)', () => {
 describe('starting a scenario from Ask (spec 36.4, 39.4)', () => {
   test('the failure the question states, compiled and saved as the asker\'s failure scenario on the object named; charged once as a compile', async () => {
     await cell.start(simulationService, 'simulation', 'test_app');
-    await cell.start(createAskService(), 'ask', 'test_app');
+    await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
     askRunning = true;
     const client = cell.client('gateway');
     const thread = await client.call(createThread, { body: {} }, keyed(root));
@@ -1449,7 +1449,7 @@ describe('starting a scenario from Ask (spec 36.4, 39.4)', () => {
 describe('an Ask answer continued as an analysis (spec 37.8)', () => {
   test('its plan made steps, its values carried under the analysis and its period kept as the asker wrote it; another member may not continue it', async () => {
     if (!askRunning) {
-      await cell.start(createAskService(), 'ask', 'test_app');
+      await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
       askRunning = true;
     }
     await cell.start(createWorkspaceService(), 'workspace', 'test_app');
@@ -1494,7 +1494,7 @@ describe('a harder question compiled as a chain of steps (spec 37.8, 26.10)', ()
 
   test('charged once as an advanced compile, run step by step, kept as the turn\'s answer; re-run free; continued in Analysis with its values', async () => {
     if (!askRunning) {
-      await cell.start(createAskService(), 'ask', 'test_app');
+      await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
       askRunning = true;
     }
     const client = cell.client('gateway');

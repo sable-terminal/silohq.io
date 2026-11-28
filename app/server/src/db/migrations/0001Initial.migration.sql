@@ -10451,6 +10451,10 @@ create table workspace.ask_turns (
   -- each result's title, URL and snippet, or that it was unavailable. Web content, never a
   -- record value; never written into a saved result, an export or an Action parameter.
   outside_context       jsonb,
+  -- Document context (D313): the files of the asker's own that speak to the question, as
+  -- references (file, media item, name, the pages the passages were on, how read). Never the
+  -- passages: those travel once, in the reply, read under the asker's access at that moment.
+  document_context      jsonb check (document_context is null or jsonb_typeof(document_context) = 'object'),
   outcome               text not null check (outcome in ('answer', 'refusal', 'clarification', 'proposal')),
   manifest_id           uuid,
   refusal_reason        text check (refusal_reason in ('no_plan', 'bound_exceeded', 'capability_missing',

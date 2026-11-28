@@ -227,6 +227,29 @@
   padding-left: 18px;
 }
 
+/* D313: the asker's own documents, cited below the answer. */
+.documents {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.documents ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.passage {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .composer {
   display: flex;
   flex-direction: column;

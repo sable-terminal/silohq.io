@@ -164,7 +164,11 @@ After the data items (D310 to D318):
     Blob, Google Cloud Storage) sync the same way over their APIs; a virtual media set reads a
     large bucket where it sits without copying it. An upload on a record's page attaches the file
     to that object at once.
-11. **D313 Documents.** Text out of Word, PowerPoint, Excel, email (EML and MSG), HTML, RTF and
+11. **D313 Documents** (done: text read as each file is stored, OCR offline on the cell (English
+    bundled; other languages' models are the cell's to provide), kept beside the file with its
+    Silo's markings, searched by a blind index in Files and cited by Ask under the asker's access;
+    clause comparison reads the same kept text in D314. Files stored before D313 have no text until
+    stored again). Text out of Word, PowerPoint, Excel, email (EML and MSG), HTML, RTF and
     PDF, OCR for scans and images, run as each file arrives (synced, uploaded or attached), kept
     with the file's markings, searchable, and usable by Ask and by clause comparison.
 12. **D314 Clause comparison.** A clause library per document kind; a contract split into
