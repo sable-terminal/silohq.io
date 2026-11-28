@@ -60,3 +60,8 @@ test('the general steps (D319): periods, window results, as-of and traversal col
   ]);
   assert.deepEqual(columnsThrough(['tags'], [{ op: 'unnest', column: 'tags' }], known).at(-1), ['tags'], 'an item replacing its list adds no column');
 });
+
+test('optimise (D322) adds its decision and the plan\'s standing', () => {
+  const steps: Step[] = [{ op: 'optimise', as: 'chosen', key: ['vehicle'], type: 'binary', objective: { sense: 'minimise', coefficient: 'start' }, constraints: [], seconds: 10 }];
+  assert.deepEqual(columnsThrough(['vehicle', 'start'], steps, () => undefined).at(-1), ['vehicle', 'start', 'chosen', 'chosen_plan']);
+});

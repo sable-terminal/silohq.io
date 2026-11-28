@@ -152,6 +152,9 @@ function InputEditor({ input, onChange, onRemove }: { input: Input; onChange: (i
           onChange={(e) => onChange({ ...input, objectSetId: e.target.value, propertyIds: [] })} options={(sets.data?.objectSets ?? []).map((s) => ({ value: s.id, label: s.name }))}
           hint={sets.data !== undefined && sets.data.objectSets.length === 0 ? 'Save an object set in Explorer first.' : undefined} />
         <TextField label="At most" type="number" min={1} max={50_000} value={input.limit} onChange={(e) => onChange({ ...input, limit: Math.max(1, Math.min(50_000, Number(e.target.value) || 1)) })} />
+        <TextField label="Each row's object as" className={styles.mono} value={input.idColumn ?? ''} placeholder="Not included"
+          hint="A column holding each row's object, so a plan's chosen rows can be staged as Actions on them."
+          onChange={(e) => { const v = e.target.value.trim(); onChange(v === '' ? (({ idColumn: _i, ...rest }) => rest)(input) : { ...input, idColumn: v }); }} />
       </div>
       {type !== undefined ? (
         <fieldset className={styles.fieldset}>
@@ -190,7 +193,8 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
     const input = doc.inputs.find((x) => x.id === id);
     if (input === undefined) return undefined;
     const names = input.propertyIds.map((x) => apiNames.get(x));
-    return names.some((x) => x === undefined) ? undefined : names as string[];
+    if (names.some((x) => x === undefined)) return undefined;
+    return input.idColumn === undefined || names.includes(input.idColumn) ? names as string[] : [...names as string[], input.idColumn];
   };
   const doSave = async (name?: string) => {
     const r = await save.run({ params: { pipelineId }, body: { ...(name === undefined ? {} : { name }), document: doc, lockVersion: draft.lockVersion } });
@@ -243,7 +247,10 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
               </div>
             </fieldset>
           ) : tab === 'preview' ? (
-            <PreviewPanel pipelineId={pipelineId} doc={doc} edited={draft.edited} />
+            <div className={styles.stack}>
+              <PreviewPanel pipelineId={pipelineId} doc={doc} edited={draft.edited} />
+              <StagePlanPanel pipelineId={pipelineId} doc={doc} />
+            </div>
           ) : tab === 'schedule' ? (
             <ScheduleEditor pipeline={p} edited={draft.edited} />
           ) : (
@@ -324,6 +331,48 @@ function ResultTable({ columns, rows }: { columns: readonly string[]; rows: read
         <tbody>{rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === null ? '' : String(v)}</td>)}</tr>)}</tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * A plan staged in a scenario branch (D322): the rows where a condition holds (each row's object in
+ * a column its input names), the Action type staged on their objects, each with its row for the
+ * Action's rules to read. Nothing is written: open, compare and promote the branch as any other.
+ */
+function StagePlanPanel({ pipelineId, doc }: { pipelineId: string; doc: Doc }) {
+  const say = useToast();
+  const types = useQuery('listActionTypes', { query: { limit: 500, status: 'confirmed' } }, { staleMs: 60_000 });
+  const stage = useMutation('stagePipelinePlan', { invalidates: ['listSimulationBranches', 'readSimulationBranch'] });
+  const [branchId, setBranchId] = useState('');
+  const [actionTypeId, setActionTypeId] = useState('');
+  const idColumns = doc.inputs.flatMap((i) => (i.idColumn === undefined ? [] : [i.idColumn]));
+  const [objectColumn, setObjectColumn] = useState(idColumns[0] ?? '');
+  const [when, setWhen] = useState('');
+  const chosenType = (types.data?.actionTypes ?? []).find((t) => t.id === actionTypeId);
+  const objectTypeId = chosenType?.current?.objectTypeId;
+  return (
+    <Section title="Stage the plan" description="The chosen rows' objects, with the Action type staged on them in one of your scenario branches. Each record gets the values its row gives the Action's rules. Nothing is written until the branch is promoted and approved.">
+      <form className={styles.stack} aria-label="Stage the plan" onSubmit={(e) => {
+        e.preventDefault();
+        if (objectTypeId === undefined) return;
+        void stage.run({ params: { pipelineId }, body: {
+          document: doc, branchId, actionTypeId, objectTypeId, objectColumn, ...(when.trim() === '' ? {} : { when: when.trim() }), parameters: {},
+        } }).then((r) => r.ok && say(`Staged on ${plural(r.data.objects, 'object')}`));
+      }}>
+        <BranchChooser value={branchId} onChange={setBranchId} />
+        <div className={styles.fields}>
+          <SelectField label="Action type" value={actionTypeId} placeholder="Choose an Action type" onChange={(e) => setActionTypeId(e.target.value)}
+            options={(types.data?.actionTypes ?? []).filter((t) => t.current !== null).map((t) => ({ value: t.id, label: t.displayName }))} />
+          <TextField label="Object column" className={styles.mono} value={objectColumn} onChange={(e) => setObjectColumn(e.target.value.trim())}
+            hint={idColumns.length === 0 ? 'Name a column for each row\'s object on an input first.' : `An input gives ${idColumns.join(', ')}.`} />
+          <TextField label="Rows where" className={styles.mono} value={when} placeholder="Every row" onChange={(e) => setWhen(e.target.value)} hint="CEL over the result's columns, such as chosen == 1." />
+        </div>
+        {stage.error !== undefined ? <ErrorMessage error={stage.error} /> : null}
+        <FormActions>
+          <Button type="submit" variant="primary" pending={stage.pending} blocked={stage.blocked} disabled={branchId === '' || objectTypeId === undefined || objectColumn === ''}>Stage it in the branch</Button>
+        </FormActions>
+      </form>
+    </Section>
   );
 }
 

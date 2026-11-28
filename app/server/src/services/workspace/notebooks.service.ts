@@ -28,6 +28,7 @@ import { demand, member, recordEvent, type Context, type Member, type WorkspaceD
 import { documentShares, heldOn, revokeDocumentShare, shareDocument, type DocumentHeld, type DocumentKind, type SharedDocument } from './documentShares.service.ts';
 import { chartOf, statsOf } from './notebookEngine.service.ts';
 import { get as getModel, predictFor } from './mlModels.service.ts';
+import { solverFor } from '../../utils/solver.util.ts';
 import { runSteps, StepError, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
 import { readRange, typesOf } from './workbooks.service.ts';
 
@@ -280,7 +281,7 @@ async function compute(deps: WorkspaceDeps, ctx: Context, doc: NotebookDocument)
         const reads = [cell.input, ...cell.steps.flatMap(stepInputs)];
         const gone = reads.find((r) => !tables.has(r));
         if (gone !== undefined) { out(null, missing(gone)); continue; }
-        const table = runSteps(tables, cell.input, cell.steps, compile);
+        const table = runSteps(tables, cell.input, cell.steps, compile, await solverFor(cell.steps));
         tables.set(cell.name, table);
         out(shown(table, table.rows.length, 0));
         continue;

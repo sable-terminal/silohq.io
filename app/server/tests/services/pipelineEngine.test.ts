@@ -151,3 +151,45 @@ test('what-if (D321): a branch laid over the inputs, a removed object dropped, a
   assert.deepEqual(runSteps(laid.tables, 'windows', steps, compile).rows, [['2026-11-02', 1], ['2026-11-09', 1], ['2026-11-23', 1], ['2026-11-30', 1]],
     'staggered: never more than one vehicle out in a week');
 });
+
+test('optimise (D322): a staggered maintenance plan, every vehicle once, never more than one out a week, as early as it can be', async () => {
+  const { loadSolver } = await import('../../src/utils/solver.util.ts');
+  const solve = await loadSolver();
+  // Each vehicle's possible starts (weeks 1 to 6) and the weeks a fortnight's maintenance from each covers.
+  const rows: Table['rows'] = [];
+  for (const vehicle of ['V1', 'V2', 'V3']) for (let start = 1; start <= 6; start++) for (const covered of [start, start + 1]) rows.push([vehicle, start, covered]);
+  const options: Table = { columns: ['vehicle', 'start', 'covered'], rows };
+  // CEL stand-in: a column's value, or a number.
+  const numbers: Compile = (expression, columns) => (row) => (columns.includes(expression) ? row[expression] : Number(expression));
+  const out = runSteps(new Map([['options', options]]), 'options', [{
+    op: 'optimise', as: 'chosen', key: ['vehicle', 'start'], type: 'binary', objective: { sense: 'minimise', coefficient: 'start' },
+    constraints: [
+      { name: 'each_once', group: ['vehicle'], op: '=', rhs: '1' },
+      { name: 'one_out_a_week', group: ['covered'], op: '<=', rhs: '1' },
+    ],
+    seconds: 10,
+  }, { op: 'filter', cel: 'chosen' }, { op: 'dedupe', by: ['vehicle', 'start'] }], (expression, columns) => (expression === 'chosen'
+    ? (row) => row['chosen'] === 1 : numbers(expression, columns)), solve);
+  const plan = out.rows.map((r) => [r[0], r[1], r[4]]);
+  assert.equal(plan.length, 3, 'each vehicle once');
+  const starts = plan.map((p) => p[1] as number).sort((a, b) => a - b);
+  assert.deepEqual(starts, [1, 3, 5], 'back to back, never overlapping, as early as can be');
+  assert.ok(plan.every((p) => p[2] === 'optimal'));
+});
+
+test('optimise (D322): a plan no assignment meets says so; coefficients must be numbers', async () => {
+  const { loadSolver } = await import('../../src/utils/solver.util.ts');
+  const solve = await loadSolver();
+  const items: Table = { columns: ['item', 'weight'], rows: [['a', 5], ['b', 6]] };
+  const numbers: Compile = (expression, columns) => (row) => (columns.includes(expression) ? row[expression] : Number(expression));
+  const pick = (rhs: string, coefficient = 'weight') => runSteps(new Map([['items', items]]), 'items', [{
+    op: 'optimise', as: 'take', key: ['item'], type: 'binary', objective: { sense: 'maximise', coefficient: 'weight' },
+    constraints: [{ name: 'capacity', group: [], coefficient, op: '<=', rhs }, { name: 'at_least', group: [], op: '>=', rhs: '1' }], seconds: 5,
+  }], numbers, solve);
+  assert.deepEqual(pick('6').rows.map((r) => r[2]), [0, 1], 'the heavier fits alone');
+  assert.throws(() => pick('4'), (e) => e instanceof StepError && /no plan meets every constraint/.test(e.message));
+  assert.throws(() => pick('6', 'item'), (e) => e instanceof StepError && /not a number/.test(e.message));
+  assert.throws(() => runSteps(new Map([['items', items]]), 'items', [{
+    op: 'optimise', as: 'take', key: [], type: 'binary', objective: { sense: 'maximise', coefficient: 'weight' }, constraints: [], seconds: 5,
+  }], numbers), (e) => e instanceof StepError && /no solver/.test(e.message));
+});

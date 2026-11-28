@@ -20,6 +20,17 @@
 //   A cycle ends its path and is counted; depth and rows are bounded.
 // - unnest: a column holding a list becomes a row per item.
 // - union: another input's rows appended, columns matched by name, missing ones empty.
+// - optimise (D322): a plan chosen by an integer programme over the table, solved by HiGHS. Rows
+//   with equal key columns share one decision variable (binary, integer or continuous, its bounds
+//   CEL over the key's first row); each constraint is one per group of rows (none grouped: one over
+//   all), the sum over the group's variables (each once, its coefficient CEL over its first row there,
+//   default 1) against
+//   a right-hand side (CEL over the group's first row); the objective minimises or maximises the sum
+//   of each key's variable times its coefficient. The variable's value goes into a new column on
+//   every row of its key, and the plan's standing (optimal, or the best found in the time allowed)
+//   into another. A plan no assignment meets, or one with no bound, fails the step and says so.
+
+import type { Solve } from '../../utils/solver.util.ts';
 
 export type Cell = string | number | boolean | null;
 export interface Table { columns: string[]; rows: Cell[][] }
@@ -38,7 +49,20 @@ export type Step =
   | { op: 'as_of_join'; input: string; on: [string, string][]; time: [string, string]; direction: 'backward' | 'forward' }
   | { op: 'traverse'; input: string; node: string; parent: string; child: string; quantity?: string | undefined; direction: 'down' | 'up'; maxDepth: number }
   | { op: 'unnest'; column: string; as?: string | undefined }
-  | { op: 'union'; input: string };
+  | { op: 'union'; input: string }
+  | {
+    op: 'optimise'; as: string; key: string[]; type: 'binary' | 'integer' | 'continuous'; lower?: string | undefined; upper?: string | undefined;
+    objective: { sense: 'minimise' | 'maximise'; coefficient: string };
+    constraints: { name: string; group: string[]; coefficient?: string | undefined; op: '<=' | '>=' | '='; rhs: string }[];
+    seconds: number;
+  };
+
+export type { Solve };
+
+/** An optimisation's bounds: a larger programme is refused, never cut. */
+export const MAX_VARIABLES = 20_000;
+export const MAX_CONSTRAINTS = 20_000;
+export const MAX_TERMS = 500_000;
 
 export type Period = 'day' | 'week' | 'month' | 'quarter' | 'year';
 export type WindowFunction =
@@ -133,7 +157,7 @@ export function periodsBetween(from: number, to: number, period: Period): string
 const asNumber = (v: Cell): number | undefined => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 /** The steps run over the first input, others joined by name; each step's error names the step. */
-export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, steps: readonly Step[], compile: Compile): Table {
+export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, steps: readonly Step[], compile: Compile, solve?: Solve): Table {
   let t: Table = { columns: [...inputs.get(first)!.columns], rows: inputs.get(first)!.rows.map((r) => [...r]) };
   steps.forEach((s, n) => {
     const step = n + 1;
@@ -227,6 +251,10 @@ export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, step
       case 'traverse': t = traverse(t, inputOf(inputs, s.input, step), s, step); break;
       case 'unnest': t = unnest(t, s, step); break;
       case 'union': t = union(t, inputOf(inputs, s.input, step), step); break;
+      case 'optimise':
+        if (solve === undefined) throw new StepError(step, 'no solver is available here');
+        t = optimise(t, s, step, compile, solve);
+        break;
     }
   });
   return t;
@@ -446,4 +474,107 @@ export function toCsv(t: Table): string {
     return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
   };
   return [t.columns.map(quote).join(','), ...t.rows.map((r) => r.map(quote).join(','))].join('\r\n') + '\r\n';
+}
+
+/** A number from a CEL result, or the step fails naming what gave something else. */
+function numberFrom(v: unknown, what: string, step: number): number {
+  const n = typeof v === 'bigint' ? Number(v) : typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  if (!Number.isFinite(n)) throw new StepError(step, `${what} is not a number`);
+  return n;
+}
+
+/** A coefficient as LP text: finite, without exponent notation. */
+const lpNumber = (n: number): string => {
+  const text = Math.abs(n) < 1e-12 ? '0' : Number(n.toPrecision(15)).toString();
+  return text.includes('e') ? n.toFixed(12).replace(/0+$/, '').replace(/\.$/, '') : text;
+};
+
+function optimise(t: Table, s: Extract<Step, { op: 'optimise' }>, step: number, compile: Compile, solve: Solve): Table {
+  for (const c of [s.as, `${s.as}_plan`]) if (t.columns.includes(c)) throw new StepError(step, `there is already a column ${c}`);
+  const keyAt = s.key.map((c) => index(t, c, step));
+  const evaluator = (expression: string, what: string) => {
+    let f: ReturnType<Compile>;
+    try { f = compile(expression, t.columns); } catch (e) { throw new StepError(step, `the ${what} does not compile: ${(e as Error).message}`); }
+    return (row: Cell[], label: string) => {
+      let v: unknown;
+      try { v = f(record(t.columns, row)); } catch (e) { throw new StepError(step, `the ${what} fails on a row: ${(e as Error).message}`); }
+      return numberFrom(v, `the ${what} (${label})`, step);
+    };
+  };
+  // One variable per distinct key (each row its own where no key is named), named by its first row.
+  const variableOf: number[] = [];
+  const firstRow: number[] = [];
+  const byKey = new Map<string, number>();
+  t.rows.forEach((r, n) => {
+    const k = keyAt.length === 0 ? String(n) : keyOf(keyAt.map((i) => r[i] ?? null));
+    let v = byKey.get(k);
+    if (v === undefined) { v = firstRow.length; byKey.set(k, v); firstRow.push(n); }
+    variableOf.push(v);
+  });
+  if (firstRow.length === 0) return { columns: [...t.columns, s.as, `${s.as}_plan`], rows: [] };
+  if (firstRow.length > MAX_VARIABLES) throw new StepError(step, `the programme has more than ${MAX_VARIABLES} variables`);
+  const lower = s.lower === undefined ? undefined : evaluator(s.lower, 'lower bound');
+  const upper = s.upper === undefined ? undefined : evaluator(s.upper, 'upper bound');
+  const objective = evaluator(s.objective.coefficient, 'objective coefficient');
+  const name = (v: number) => `x${v}`;
+  const lines: string[] = [s.objective.sense === 'minimise' ? 'Minimize' : 'Maximize'];
+  const sum = (terms: Map<number, number>) => {
+    const parts = [...terms].filter(([, c]) => c !== 0).map(([v, c]) => `${c < 0 ? '-' : '+'} ${lpNumber(Math.abs(c))} ${name(v)}`);
+    return parts.length === 0 ? `0 ${name(0)}` : parts.join(' ');
+  };
+  const objectiveTerms = new Map(firstRow.map((row, v) => [v, objective(t.rows[row]!, `the key of row ${row + 1}`)]));
+  lines.push(` obj: ${sum(objectiveTerms)}`, 'Subject To');
+  let constraints = 0;
+  let terms = objectiveTerms.size;
+  s.constraints.forEach((c, j) => {
+    const groupAt = c.group.map((g) => index(t, g, step));
+    const coefficient = c.coefficient === undefined ? undefined : evaluator(c.coefficient, `coefficient of ${c.name}`);
+    const rhs = evaluator(c.rhs, `right-hand side of ${c.name}`);
+    const groups = new Map<string, number[]>();
+    t.rows.forEach((r, n) => { const k = keyOf(groupAt.map((i) => r[i] ?? null)); groups.set(k, [...(groups.get(k) ?? []), n]); });
+    let g = 0;
+    for (const rows of groups.values()) {
+      // Each variable once in a group, its coefficient from its first row there.
+      const sums = new Map<number, number>();
+      for (const n of rows) {
+        const v = variableOf[n]!;
+        if (!sums.has(v)) sums.set(v, coefficient === undefined ? 1 : coefficient(t.rows[n]!, `row ${n + 1}`));
+      }
+      const op = c.op === '=' ? '=' : c.op;
+      lines.push(` c${j}_${g}: ${sum(sums)} ${op} ${lpNumber(rhs(t.rows[rows[0]!]!, `the group of row ${rows[0]! + 1}`))}`);
+      g += 1;
+      constraints += 1;
+      terms += sums.size;
+      if (constraints > MAX_CONSTRAINTS) throw new StepError(step, `the programme has more than ${MAX_CONSTRAINTS} constraints`);
+      if (terms > MAX_TERMS) throw new StepError(step, `the programme has more than ${MAX_TERMS} terms`);
+    }
+  });
+  if (constraints === 0) lines.push(` c_none: ${name(0)} >= -1e30`);
+  lines.push('Bounds');
+  firstRow.forEach((row, v) => {
+    const lo = s.type === 'binary' ? 0 : lower === undefined ? 0 : lower(t.rows[row]!, `the key of row ${row + 1}`);
+    const hi = s.type === 'binary' ? 1 : upper === undefined ? undefined : upper(t.rows[row]!, `the key of row ${row + 1}`);
+    if (hi !== undefined && hi < lo) throw new StepError(step, `a variable's upper bound is below its lower (the key of row ${row + 1})`);
+    lines.push(hi === undefined ? ` ${lpNumber(lo)} <= ${name(v)} <= +inf` : ` ${lpNumber(lo)} <= ${name(v)} <= ${lpNumber(hi)}`);
+  });
+  if (s.type !== 'continuous') {
+    lines.push(s.type === 'binary' ? 'Binary' : 'General');
+    for (let v = 0; v < firstRow.length; v += 1000) lines.push(` ${firstRow.slice(v, v + 1000).map((_, i) => name(v + i)).join(' ')}`);
+  }
+  lines.push('End');
+  const out = solve(lines.join('\n'), s.seconds);
+  const plan = out.status === 'Optimal' ? 'optimal'
+    : out.status === 'Time limit reached' && Object.keys(out.values).length > 0 ? 'best_found' : undefined;
+  if (plan === undefined) {
+    const why = out.status === 'Infeasible' ? 'no plan meets every constraint'
+      : out.status === 'Unbounded' || out.status === 'Primal infeasible or unbounded' ? 'the objective has no bound: a constraint or bound is missing'
+        : out.status === 'Time limit reached' ? `no plan was found within ${s.seconds} seconds` : `the solver stopped: ${out.status}`;
+    throw new StepError(step, why);
+  }
+  // Integers as integers: the solver's 0.9999999 is 1.
+  const valueOf = (v: number): number => {
+    const x = out.values[name(v)] ?? 0;
+    return s.type === 'continuous' ? Number(x.toPrecision(12)) : Math.round(x);
+  };
+  return { columns: [...t.columns, s.as, `${s.as}_plan`], rows: t.rows.map((r, n) => [...r, valueOf(variableOf[n]!), plan]) };
 }

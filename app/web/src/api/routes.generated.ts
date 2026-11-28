@@ -747,6 +747,7 @@ export const ROUTES = {
   signInOptions: { method: 'GET', path: '/api/v1/sso/options', keyed: false, session: 'none', access: 'open', writes: false },
   signOut: { method: 'DELETE', path: '/api/v1/session', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   signOutWithProvider: { method: 'POST', path: '/api/v1/session/single-logout', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  stagePipelinePlan: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/staged-plans', keyed: true, session: 'complete', access: 'own', writes: true },
   stageSimulationAction: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/staged-actions', keyed: true, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
   startChangeStreamClass: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/change-stream-class', keyed: true, session: 'complete', access: 'service', writes: true },
   startCheckout: { method: 'POST', path: '/api/v1/billing/checkout', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
@@ -1508,6 +1509,7 @@ export interface Routes {
   signInOptions: typeof m31.signInOptions;
   signOut: typeof m27.signOut;
   signOutWithProvider: typeof m27.signOutWithProvider;
+  stagePipelinePlan: typeof m37.stagePipelinePlan;
   stageSimulationAction: typeof m30.stageSimulationAction;
   startChangeStreamClass: typeof m10.startChangeStreamClassRoute;
   startCheckout: typeof m6.startCheckout;

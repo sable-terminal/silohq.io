@@ -68,7 +68,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(pr.shareProcess, c.shareProcess), route(pr.revokeProcessShare, c.revokeProcessShare), route(pr.listProcessShares, c.listProcessShares),
           route(pr.exportProcess, c.exportProcess),
           route(pl.createPipeline, c.createPipeline), route(pl.listPipelines, c.listPipelines), route(pl.getPipeline, c.getPipeline), route(pl.savePipeline, c.savePipeline),
-          route(pl.previewPipeline, c.previewPipeline), route(pl.runPipeline, c.runPipeline), route(pl.listPipelineRuns, c.listPipelineRuns), route(pl.getPipelineRun, c.getPipelineRun),
+          route(pl.previewPipeline, c.previewPipeline), route(pl.stagePipelinePlan, c.stagePipelinePlan), route(pl.runPipeline, c.runPipeline), route(pl.listPipelineRuns, c.listPipelineRuns), route(pl.getPipelineRun, c.getPipelineRun),
           route(pl.archivePipeline, c.archivePipeline),
           route(pl.setPipelineSchedule, c.setPipelineSchedule), route(pl.removePipelineSchedule, c.removePipelineSchedule), route(pl.resumePipelineSchedule, c.resumePipelineSchedule),
           route(ag.createAiAgent, c.createAiAgent), route(ag.listAiAgents, c.listAiAgents), route(ag.getAiAgent, c.getAiAgent), route(ag.saveAiAgent, c.saveAiAgent),

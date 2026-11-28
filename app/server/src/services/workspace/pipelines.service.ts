@@ -24,7 +24,8 @@ import { checkFilesSilo, uploadFile } from '../../contracts/siloes/import.contra
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
-import { readBranchOverlay } from '../../contracts/simulation/branch.contract.ts';
+import { readBranchOverlay, stageAction } from '../../contracts/simulation/branch.contract.ts';
+import { runObjectSet } from '../../contracts/executor/result.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Pipeline } from '../../models/workspace/pipeline.model.ts';
@@ -38,6 +39,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { checkSchedule, missedBetween, nextOccurrence, parseSchedule, validTimeZone } from '../scheduler/schedule.service.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
+import { solverFor } from '../../utils/solver.util.ts';
 import { runSteps, StepError, toCsv, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
 import { readRange, typesOf } from './workbooks.service.ts';
 
@@ -111,10 +113,11 @@ async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocume
   const tables = new Map<string, Table>();
   doc.inputs.forEach((input, n) => {
     const r = reads[n]!;
-    tables.set(input.id, {
-      columns: input.propertyIds.map((p) => apiName.get(p) ?? p),
-      rows: r.rows.map((row) => row.map((v): Cell => (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : JSON.stringify(v)))),
-    });
+    const columns = input.propertyIds.map((p) => apiName.get(p) ?? p);
+    const rows = r.rows.map((row) => row.map((v): Cell => (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : JSON.stringify(v))));
+    // Each row's object, where the input asks for it (D322).
+    tables.set(input.id, input.idColumn === undefined || columns.includes(input.idColumn) ? { columns, rows }
+      : { columns: [...columns, input.idColumn], rows: rows.map((row, i) => [...row, r.ids[i] ?? null]) });
   });
   return {
     tables,
@@ -217,13 +220,13 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
   const first = doc.inputs[0]!.id;
   try {
     if (overlay === undefined) {
-      const out = runSteps(read.tables, first, doc.steps, compile);
+      const out = runSteps(read.tables, first, doc.steps, compile, await solverFor(doc.steps));
       return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null };
     }
     // The same steps over the inputs now and as the branch would leave them, compared row by row.
-    const baseline = runSteps(read.tables, first, doc.steps, compile);
+    const baseline = runSteps(read.tables, first, doc.steps, compile, await solverFor(doc.steps));
     const laid = overlaid(read.tables, read.ids, overlay.objects as never);
-    const out = runSteps(laid.tables, first, doc.steps, compile);
+    const out = runSteps(laid.tables, first, doc.steps, compile, await solverFor(doc.steps));
     const count = (rows: Cell[][]) => {
       const m = new Map<string, number>();
       for (const r of rows) m.set(JSON.stringify(r), (m.get(JSON.stringify(r)) ?? 0) + 1);
@@ -243,6 +246,55 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
     if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null };
     throw error;
   }
+}
+
+/**
+ * A plan staged in a branch (D322): see stagePipelinePlan. The rows are the caller's, read as them;
+ * the branch must be theirs (simulation decides); the Action type is checked as any staging is.
+ */
+export async function stagePlan(deps: WorkspaceDeps, ctx: Keyed, id: string, input: {
+  document?: PipelineDocument | undefined; branchId: string; actionTypeId: string; objectTypeId: string; objectColumn: string;
+  when?: string | undefined; parameters: Record<string, unknown>;
+}) {
+  const me = member(ctx);
+  const p = await owned(deps, me, id);
+  const doc = input.document ?? documentOf(p);
+  if (input.document !== undefined) await checkDocument(deps, ctx, input.document);
+  const read = await readInputs(deps, ctx, doc);
+  let table: Table;
+  try {
+    table = runSteps(read.tables, doc.inputs[0]!.id, doc.steps, compile, await solverFor(doc.steps));
+  } catch (error) {
+    if (error instanceof StepError) throw refuse(`step ${error.step}: ${error.message}`, 'workspace.pipeline_step_failed');
+    throw error;
+  }
+  const at = table.columns.indexOf(input.objectColumn);
+  if (at < 0) throw refuse(`the result has no column ${input.objectColumn}`, 'workspace.plan_object_column');
+  const when = input.when === undefined ? undefined : compile(input.when, table.columns);
+  const chosen = table.rows.filter((r) => {
+    if (when === undefined) return true;
+    try { return when(Object.fromEntries(table.columns.map((c, i) => [c, r[i] ?? null]))) === true; } catch { return false; }
+  });
+  // One row an object (its first), as the row its Action reads.
+  const rowOf = new Map<string, Record<string, unknown>>();
+  for (const r of chosen) {
+    const objectId = r[at];
+    if (typeof objectId !== 'string' || rowOf.has(objectId)) continue;
+    rowOf.set(objectId, Object.fromEntries(table.columns.flatMap((c, i) => (/^[a-z][a-z0-9_]{0,62}$/.test(c) ? [[c, r[i] ?? null]] : []))));
+  }
+  if (rowOf.size === 0) throw refuse('no row of the plan was chosen: nothing to stage', 'workspace.plan_empty');
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  // Each object's records, as the caller may read them.
+  const found = await deps.services.call(runObjectSet, {
+    body: { definition: { kind: 'explicit', objectTypeId: input.objectTypeId, ids: [...rowOf.keys()] }, references: true, trigger: 'saved_view_run', useCache: false },
+  }, options);
+  if (found.outcome === 'refusal') throw refuse(found.refusal.reason, 'workspace.plan_objects_unreadable');
+  const objects = found.result.page.objects.flatMap((o) => (o.records ?? []).map((r) => ({ connectionId: r.connectionId, reference: r.reference, row: rowOf.get(o.id) as never })));
+  if (objects.length === 0) throw refuse('none of the plan\'s objects has a record you may act on', 'workspace.plan_objects_unreadable');
+  const staged = await deps.services.call(stageAction, {
+    params: { branchId: input.branchId }, body: { actionTypeId: input.actionTypeId, parameters: input.parameters as never, objects },
+  }, { ...options, idempotencyKey: `plan.${ctx.idempotencyKey}` });
+  return { stagedActionId: staged.id, rows: chosen.length, objects: rowOf.size, targets: objects.length };
 }
 
 export async function run(deps: WorkspaceDeps, ctx: Keyed, id: string) {
@@ -283,7 +335,7 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
     if (refused !== undefined) return finish({ status: 'failed', failure: `the input ${refused.id} was not read for you: ${refused.refused}` });
     let table: Table;
     try {
-      table = runSteps(read.tables, doc.inputs[0]!.id, doc.steps, compile);
+      table = runSteps(read.tables, doc.inputs[0]!.id, doc.steps, compile, await solverFor(doc.steps));
     } catch (error) {
       if (error instanceof StepError) return finish({ status: 'failed', failure: `step ${error.step}: ${error.message}` });
       throw error;

@@ -309,7 +309,8 @@ async function chargeCompile(deps: SimulationDeps, ctx: Context, correlationId: 
 
 /** scenario.stage: check an Action as a proposal would be, then keep it in the branch with its bases. */
 export async function stageAction(deps: SimulationDeps, ctx: Context, branchId: string, input: {
-  actionTypeId: string; parameters: Record<string, unknown>; objects: { connectionId: string; reference: string }[]; createOn?: string | undefined;
+  actionTypeId: string; parameters: Record<string, unknown>; objects: { connectionId: string; reference: string; row?: Record<string, unknown> | undefined }[];
+  createOn?: string | undefined;
 }): Promise<StagedActionView> {
   const who = member(ctx);
   await demand(deps, ctx, 'scenario.stage');
@@ -320,13 +321,16 @@ export async function stageAction(deps: SimulationDeps, ctx: Context, branchId: 
       { code: 'simulation.branch_local_object' });
   }
   const checked = await deps.services.call(checkMutation, {
-    body: { actionTypeId: input.actionTypeId, parameters: input.parameters as never, objects: input.objects, createOn: input.createOn, resolutionPolicy: 'strict' },
+    body: { actionTypeId: input.actionTypeId, parameters: input.parameters as never, objects: input.objects as never, createOn: input.createOn, resolutionPolicy: 'strict' },
   }, call(ctx));
   if (checked.outcome === 'refused') throw refusalError(checked);
   const id = uuidv7();
   await chargeCompile(deps, ctx, id);
   const manifest = manifestOf(input, checked);
-  const [values] = await seal(deps, ctx, [{ binding: bindings.values(id), value: { parameters: input.parameters } }]);
+  // Each object's row (D320, D322: what chose it, as an optimised plan's choice) is sealed with the parameters,
+  // so a re-check and the promotion give each record the value it was staged with.
+  const rows = input.objects.filter((o) => o.row !== undefined).map((o) => [o.connectionId, o.reference, o.row]);
+  const [values] = await seal(deps, ctx, [{ binding: bindings.values(id), value: { parameters: input.parameters, ...(rows.length === 0 ? {} : { rows }) } }]);
   const bases = await baseRows(deps, ctx, who, id, checked);
   return inTransaction(control(deps), who.request, async (db) => {
     const staged = await stagedActionRepo.insert(db, {
@@ -350,10 +354,10 @@ export async function restageAction(deps: SimulationDeps, ctx: Context, stagedAc
   mustBeOpen(branch);
   if (staged.promotedActionId !== null) throw new AppError('conflict', 'the staged Action is promoted', { code: 'simulation.staged_promoted' });
   const manifest = staged.manifest as unknown as StagedManifest;
-  const parameters = await parametersOf(deps, ctx, staged);
+  const { parameters, rows } = await valuesOf(deps, ctx, staged);
   const checked = await deps.services.call(checkMutation, {
     body: {
-      actionTypeId: manifest.actionTypeId, parameters: parameters as never, objects: liveObjects(manifest), createOn: manifest.createOn, resolutionPolicy: 'strict',
+      actionTypeId: manifest.actionTypeId, parameters: parameters as never, objects: liveObjects(manifest, rows), createOn: manifest.createOn, resolutionPolicy: 'strict',
     },
   }, call(ctx));
   if (checked.outcome === 'refused') throw refusalError(checked);
@@ -402,15 +406,23 @@ export async function resolveConflicts(deps: SimulationDeps, ctx: Context, stage
 
 // ----------------------------------------------------------------------------- checking
 
-async function parametersOf(deps: SimulationDeps, ctx: Context, staged: StagedAction): Promise<Record<string, unknown>> {
+type Rows = Map<string, Record<string, unknown>>;
+
+/** A staged Action's parameters, and each object's row where it was staged with one, opened. */
+async function valuesOf(deps: SimulationDeps, ctx: Context, staged: StagedAction): Promise<{ parameters: Record<string, unknown>; rows: Rows }> {
   if (staged.manifestValues === null) {
     throw new AppError('conflict', 'the branch\'s retention has ended: its staged values are purged', { code: 'simulation.branch_purged' });
   }
   const [values] = await open(deps, ctx, [{ binding: bindings.values(staged.id), sealed: staged.manifestValues }]);
-  return ((values as { parameters?: Record<string, unknown> } | null)?.parameters) ?? {};
+  const v = values as { parameters?: Record<string, unknown>; rows?: [string, string, Record<string, unknown>][] } | null;
+  return { parameters: v?.parameters ?? {}, rows: new Map((v?.rows ?? []).map(([c, r, row]) => [targetKey(c, r), row])) };
 }
 
-const liveObjects = (m: StagedManifest) => m.targets.filter((t) => t.operation !== 'create').map((t) => ({ connectionId: t.connectionId, reference: t.reference }));
+const withRow = (rows: Rows, o: { connectionId: string; reference: string }) => {
+  const row = rows.get(targetKey(o.connectionId, o.reference));
+  return { connectionId: o.connectionId, reference: o.reference, ...(row === undefined ? {} : { row: row as never }) };
+};
+const liveObjects = (m: StagedManifest, rows: Rows) => m.targets.filter((t) => t.operation !== 'create').map((t) => withRow(rows, t));
 
 /** The staged targets with their bases, opened. */
 async function targetsOf(deps: SimulationDeps, ctx: Context, who: Actor, staged: StagedAction): Promise<{ targets: StagedTarget[]; readAt: string | null }> {
@@ -440,6 +452,7 @@ interface Recheck {
   conflicts: StoredConflict[];
   staleness: Staleness;
   parameters: Record<string, unknown>;
+  rows: Rows;
 }
 
 /**
@@ -449,20 +462,20 @@ interface Recheck {
  */
 async function recheck(deps: SimulationDeps, ctx: Context, who: Actor, staged: StagedAction): Promise<Recheck> {
   const manifest = staged.manifest as unknown as StagedManifest;
-  const parameters = await parametersOf(deps, ctx, staged);
+  const { parameters, rows } = await valuesOf(deps, ctx, staged);
   const { targets, readAt } = await targetsOf(deps, ctx, who, staged);
   const stored = (staged.conflicts ?? []) as unknown as StoredConflict[];
   const out = await deps.services.call(checkMutation, {
-    body: { actionTypeId: manifest.actionTypeId, parameters: parameters as never, objects: liveObjects(manifest), createOn: manifest.createOn, resolutionPolicy: 'partial' },
+    body: { actionTypeId: manifest.actionTypeId, parameters: parameters as never, objects: liveObjects(manifest, rows), createOn: manifest.createOn, resolutionPolicy: 'partial' },
   }, call(ctx));
   if (out.outcome === 'refused') {
-    return { staged, manifest, refusal: { stage: out.stage, reason: out.reason }, targets: [], conflicts: stored, staleness: staged.staleness, parameters };
+    return { staged, manifest, refusal: { stage: out.stage, reason: out.reason }, targets: [], conflicts: stored, staleness: staged.staleness, parameters, rows };
   }
   const notPermitted = out.excluded.filter((e) => e.reason !== 'record_not_found');
   if (notPermitted.length > 0) {
     return {
       staged, manifest, refusal: { stage: 'resolve', reason: `${notPermitted.length} target(s) are on a connection this Action may no longer write` },
-      targets: [], conflicts: stored, staleness: staged.staleness, parameters,
+      targets: [], conflicts: stored, staleness: staged.staleness, parameters, rows,
     };
   }
   const now = new Map(out.targets.map((t) => [targetKey(t.connectionId, t.reference), Object.fromEntries(t.fields.map((f) => [f.field, f.current]))]));
@@ -488,14 +501,14 @@ async function recheck(deps: SimulationDeps, ctx: Context, who: Actor, staged: S
       changedBy: writer?.proposerMembershipId ?? null, changedByKnown: writer !== undefined, resolution: property.resolution,
     };
   });
-  return { staged, manifest, refusal: null, targets: checks, conflicts, staleness: actionStaleness(checks), parameters };
+  return { staged, manifest, refusal: null, targets: checks, conflicts, staleness: actionStaleness(checks), parameters, rows };
 }
 
 /** A promoted staged Action is not checked again: it is the record of what was simulated, against its bases. */
 async function asStaged(deps: SimulationDeps, ctx: Context, who: Actor, staged: StagedAction): Promise<Recheck> {
   const { targets } = await targetsOf(deps, ctx, who, staged);
   const checks = targets.map((t) => checkTarget(t, Object.fromEntries(t.entries.map((e) => [e.field, e.base])), new Map()));
-  return { staged, manifest: staged.manifest as unknown as StagedManifest, refusal: null, targets: checks, conflicts: [], staleness: staged.staleness, parameters: {} };
+  return { staged, manifest: staged.manifest as unknown as StagedManifest, refusal: null, targets: checks, conflicts: [], staleness: staged.staleness, parameters: {}, rows: new Map() };
 }
 
 async function keepStaleness(deps: SimulationDeps, who: Actor, checks: readonly Recheck[]): Promise<void> {
@@ -708,12 +721,12 @@ export async function promoteBranch(deps: SimulationDeps, ctx: Context, branchId
     checks.push(await recheck(deps, ctx, who, s));
   }
   await keepStaleness(deps, who, checks);
-  const promotable: { check: Recheck; objects: { connectionId: string; reference: string }[] }[] = [];
+  const promotable: { check: Recheck; objects: ReturnType<typeof withRow>[] }[] = [];
   for (const c of checks) {
     if (c.refusal !== null) { notPromoted.push({ stagedActionId: c.staged.id, reason: 'refused', statement: `refused at ${c.refusal.stage}: ${c.refusal.reason}`, mutationId: null }); continue; }
     if (c.staleness !== 'clean') { notPromoted.push({ stagedActionId: c.staged.id, reason: c.staleness, statement: STATEMENTS[c.staleness], mutationId: null }); continue; }
     const objects = c.targets.filter((t) => t.operation !== 'create' && t.staleness !== 'orphaned' && t.staleness !== 'already_applied')
-      .map((t) => ({ connectionId: t.connectionId, reference: t.reference }));
+      .map((t) => withRow(c.rows, t));
     promotable.push({ check: c, objects });
   }
   // The bulk guardrails count everything promoted together; promoting together never lowers any approval.

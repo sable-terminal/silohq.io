@@ -40,6 +40,10 @@ import { createWritebackCell, freePort, type WritebackCell } from './writeback.h
 import { listObjectScenarios } from '../../src/contracts/simulation/scenario.contract.ts';
 import { openCanvasView } from '../../src/contracts/canvas-layout/canvasView.contract.ts';
 import { service as canvasLayoutService } from '../../src/routes/canvas-layout/index.route.ts';
+import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
+import { createPipeline, stagePipelinePlan } from '../../src/contracts/workspace/pipeline.contract.ts';
+import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
+import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 
 let wb: WritebackCell;
 let gateway: ServiceClient;
@@ -103,6 +107,7 @@ before(async () => {
       await cell.start(createActionsService(), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
       await cell.start(approvalsService, 'approvals', 'test_app', { HTTP_PORT: String(approvalsPort) });
       await cell.start(simulationService, 'simulation', 'test_app');
+      await cell.start(createWorkspaceService({}), 'workspace', 'test_app');
       await cell.start(canvasLayoutService, 'canvas-layout', 'test_app', { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` });
     },
   });
@@ -341,5 +346,42 @@ describe('close and retention (spec 39.8, 39.11)', () => {
     assert.ok(rows.every((r) => r.purged_at !== null && r.base_value === null && r.manifest_values === null));
     assert.equal((await gateway.call(getBranch, { params: { branchId: drop.id } }, as())).basesPurged, true);
     await assert.rejects(open(drop.id), { code: 'simulation.branch_purged' });
+  });
+});
+
+describe('a plan staged in a branch (D322)', () => {
+  test('an optimised choice over the contacts becomes one staged Action, each contact given its own value from its row; nothing written', async () => {
+    const manifest = await gateway.call(getManifest, { query: {} }, as());
+    const score = manifest.objectTypes.find((t) => t.id === wb.contactTypeId)!.properties.find((p) => p.apiName === 'score')!.identityId;
+    const setId = (await gateway.call(saveObjectSet, {
+      body: { name: 'Contacts to lift', definition: { kind: 'filter', base: { objectTypeId: wb.contactTypeId }, predicate: { cel: 'true', properties: [] } } },
+    }, keyed())).id;
+    const lift = await actionType('lift_from_plan', {
+      ontologyVersionId: wb.ontologyVersionId, objectTypeId: wb.contactTypeId, permittedConnections: [wb.restConnection], properties: ['score'],
+      rules: [{ kind: 'set_property', property: 'score', value: { cel: 'int(row.target)' } }],
+    } as never);
+    // The two lowest scores, chosen by the solver; each to be lifted by ten.
+    const pipeline = await gateway.call(createPipeline, { body: { name: 'Lift the two lowest', document: {
+      schemaVersion: '1', inputs: [{ id: 'contacts', objectSetId: setId, propertyIds: [score], limit: 100, idColumn: 'contact' }],
+      steps: [
+        { op: 'filter', cel: 'score != null' },
+        { op: 'optimise', as: 'pick', key: ['contact'], type: 'binary', objective: { sense: 'minimise', coefficient: 'double(score)' },
+          constraints: [{ name: 'two', group: [], op: '=', rhs: '2' }], seconds: 5 },
+        { op: 'compute', as: 'target', cel: 'score + 10' },
+      ],
+    } as never } }, keyed());
+    const branch = await branchFrom('Lifted', 'Lift the lowest');
+    const crmWrites = wb.crmRequests.filter((r) => r.startsWith('PATCH')).length;
+    const out = await gateway.call(stagePipelinePlan, {
+      params: { pipelineId: pipeline.id }, body: { branchId: branch.id, actionTypeId: lift, objectTypeId: wb.contactTypeId, objectColumn: 'contact', when: 'pick == 1' },
+    }, keyed());
+    assert.deepEqual([out.rows, out.objects, out.targets], [2, 2, 2]);
+    const scores = [...wb.contacts.values()].map((c) => c.properties.score).filter((v): v is number => typeof v === 'number').sort((a, b) => a - b);
+    const overlay = await wb.cell.client('workspace').call(readBranchOverlay, { params: { branchId: branch.id } }, as());
+    assert.deepEqual(overlay.objects.map((o) => o.values['score']).sort(), [scores[0]! + 10, scores[1]! + 10].sort(), 'each its own score, lifted by ten');
+    assert.equal(wb.crmRequests.filter((r) => r.startsWith('PATCH')).length, crmWrites, 'nothing is written until the branch is promoted and approved');
+    await assert.rejects(gateway.call(stagePipelinePlan, {
+      params: { pipelineId: pipeline.id }, body: { branchId: branch.id, actionTypeId: lift, objectTypeId: wb.contactTypeId, objectColumn: 'contact', when: 'pick == 7' },
+    }, keyed()), { code: 'workspace.plan_empty' });
   });
 });

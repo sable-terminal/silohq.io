@@ -192,7 +192,8 @@ export const getBranch = defineContract({
 
 /** scenario.stage: stage an Action. Keyed: staging is metered as a compile, once. */
 export const stageAction = defineContract({
-  service: 'simulation', name: 'stageAction', method: 'POST', path: '/v1/simulation/branches/:branchId/staged-actions', callers: CALLERS,
+  // workspace: a pipeline's optimised plan, staged by the person who previews it (D322).
+  service: 'simulation', name: 'stageAction', method: 'POST', path: '/v1/simulation/branches/:branchId/staged-actions', callers: [...CALLERS, 'workspace'],
   context: 'organisation', idempotency: 'keyed',
   params: branchId,
   body: z.strictObject({

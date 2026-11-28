@@ -103,6 +103,12 @@ export function workspaceController(deps: WorkspaceDeps) {
     getPipeline: { handle: (input, ctx) => pipelines.get(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.getPipeline>,
     savePipeline: { handle: (input, ctx) => pipelines.save(deps, ctx, input.params.pipelineId, input.body) } satisfies RouteHandlers<typeof pl.savePipeline>,
     previewPipeline: { handle: (input, ctx) => pipelines.preview(deps, ctx, input.params.pipelineId, input.body.document, input.body.branchId) } satisfies RouteHandlers<typeof pl.previewPipeline>,
+    stagePipelinePlan: {
+      handle: (input, ctx) => pipelines.stagePlan(deps, ctx, input.params.pipelineId, input.body),
+      // A retry: the staged Action the first request made, and its counts (no values).
+      resultRef: (out) => [out.stagedActionId, out.rows, out.objects, out.targets].join('.'),
+      replay: async (ref) => { const [stagedActionId, rows, objects, targets] = ref!.split('.'); return { stagedActionId: stagedActionId!, rows: Number(rows), objects: Number(objects), targets: Number(targets) }; },
+    } satisfies RouteHandlers<typeof pl.stagePipelinePlan>,
     runPipeline: {
       handle: (input, ctx) => pipelines.run(deps, ctx, input.params.pipelineId), resultRef: (out) => `${out.pipelineId}.${out.id}`,
       // A retry: the run the first request started, as it stands now.

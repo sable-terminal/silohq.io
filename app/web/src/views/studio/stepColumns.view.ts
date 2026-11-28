@@ -42,6 +42,7 @@ export function columnsAfter(step: Step, columns: Columns, inputColumns: (input:
       if (columns === undefined || other === undefined) return undefined;
       return [...columns, ...other.filter((c) => !columns.includes(c))];
     }
+    case 'optimise': return columns === undefined ? undefined : [...columns, step.as, `${step.as}_plan`];
   }
 }
 

@@ -471,6 +471,11 @@ export const previewPipeline = definePublicRoute({
   params: pl.previewPipeline.params, body: pl.previewPipeline.body, response: pl.previewPipeline.response, forwards: pl.previewPipeline,
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
+export const stagePipelinePlan = definePublicRoute({
+  name: 'stagePipelinePlan', method: 'POST', path: '/pipelines/:pipelineId/staged-plans', session: 'complete', ownRecords: true,
+  params: pl.stagePipelinePlan.params, body: pl.stagePipelinePlan.body, response: pl.stagePipelinePlan.response, status: 201, forwards: pl.stagePipelinePlan,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 export const runPipeline = definePublicRoute({
   name: 'runPipeline', method: 'POST', path: '/pipelines/:pipelineId/runs', session: 'complete', permission: { permission: 'pipeline.save' },
   params: pl.runPipeline.params, response: pl.runPipeline.response, status: 201, forwards: pl.runPipeline,
@@ -693,7 +698,7 @@ export const WORKSPACE_ROUTES = [
   createReport, listReports, getReport, saveReport, readReportBlocks, copyReport, archiveReport, shareReport, revokeReportShare, listReportShares, exportReport,
   createProcess, listProcesses, getProcess, saveProcess, readProcessAnalysis, copyProcess, archiveProcess, shareProcess, revokeProcessShare, listProcessShares,
   exportProcess,
-  createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, runPipeline, listPipelineRuns, getPipelineRun, archivePipeline,
+  createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
   createAiAgent, listAiAgents, getAiAgent, saveAiAgent, copyAiAgent, archiveAiAgent, shareAiAgent, revokeAiAgentShare, listAiAgentShares,
   createNotebook, listNotebooks, getNotebook, saveNotebook, askNotebookQuestion, runNotebook, copyNotebook, archiveNotebook, shareNotebook,

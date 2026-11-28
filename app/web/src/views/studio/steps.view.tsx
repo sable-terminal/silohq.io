@@ -21,7 +21,7 @@ export type Step = Output<'getPipeline'>['document']['steps'][number];
 export const STEP_LABEL: Record<Step['op'], string> = {
   filter: 'Keep rows where', compute: 'Add a column', select: 'Choose columns', join: 'Join', aggregate: 'Group and measure', dedupe: 'Remove duplicates', sort: 'Sort', limit: 'Keep the first',
   series: 'Spread over periods', window: 'Rank and running totals', as_of_join: 'Join as of a time', traverse: 'Follow links to every level', unnest: 'One row per item',
-  union: 'Add rows from',
+  union: 'Add rows from', optimise: 'Choose a plan (optimise)',
 };
 
 export function blankStep(op: Step['op']): Step {
@@ -40,6 +40,7 @@ export function blankStep(op: Step['op']): Step {
     case 'traverse': return { op, input: '', node: '', parent: '', child: '', direction: 'down', maxDepth: 20 };
     case 'unnest': return { op, column: '' };
     case 'union': return { op, input: '' };
+    case 'optimise': return { op, as: 'chosen', key: [], type: 'binary', objective: { sense: 'minimise', coefficient: '1' }, constraints: [], seconds: 10 };
   }
 }
 
@@ -320,7 +321,52 @@ export function StepEditor({ step, inputs, columns, inputColumns, onChange }: {
     case 'union':
       return <SelectField label="Rows of" value={step.input} placeholder="Choose an input" onChange={(e) => onChange({ ...step, input: e.target.value })}
         options={inputs.map((i) => ({ value: i, label: i }))} hint="Columns are matched by name; one the other lacks is left empty." />;
+    case 'optimise':
+      return <OptimiseEditor step={step} columns={columns} onChange={onChange} />;
   }
+}
+
+type Optimise = Extract<Step, { op: 'optimise' }>;
+type Constraint = Optimise['constraints'][number];
+
+/** A plan chosen by the solver (D322): what is decided, what it must meet, and what it is best at. */
+function OptimiseEditor({ step, columns, onChange }: { step: Optimise; columns: Columns; onChange: (s: Step) => void }) {
+  return (
+    <div className={styles.stackTight}>
+      <p className={styles.muted}>The solver gives each decision a value, so every constraint holds and the objective is as good as it can be. {overColumns(columns, 'score * 2')}</p>
+      <div className={styles.fields}>
+        <TextField label="Decision column" className={styles.mono} value={step.as} hint="Each row's decision; another column says whether the plan is optimal." onChange={(e) => onChange({ ...step, as: e.target.value.trim() })} />
+        <SelectField label="Each decision is" value={step.type} onChange={(e) => {
+          const type = e.target.value as Optimise['type'];
+          onChange(type === 'binary' ? (({ lower: _l, upper: _u, ...rest }) => ({ ...rest, type }))(step) : { ...step, type });
+        }} options={[{ value: 'binary', label: 'Yes or no' }, { value: 'integer', label: 'A whole number' }, { value: 'continuous', label: 'Any number' }]} />
+        {step.type !== 'binary' ? (
+          <>
+            <TextField label="At least" className={styles.mono} value={step.lower ?? ''} placeholder="0" onChange={(e) => { const v = e.target.value.trim(); onChange(v === '' ? (({ lower: _l, ...rest }) => rest)(step) : { ...step, lower: v }); }} />
+            <TextField label="At most" className={styles.mono} value={step.upper ?? ''} placeholder="No limit" onChange={(e) => { const v = e.target.value.trim(); onChange(v === '' ? (({ upper: _u, ...rest }) => rest)(step) : { ...step, upper: v }); }} />
+          </>
+        ) : null}
+        <TextField label="Seconds allowed" type="number" min={1} max={60} value={step.seconds} onChange={(e) => onChange({ ...step, seconds: Math.min(60, Math.max(1, Number(e.target.value) || 10)) })} />
+      </div>
+      <ColumnChecks legend="One decision for each" chosen={step.key} columns={columns} onChange={(key) => onChange({ ...step, key })} hint="Rows alike in these share a decision; none ticked: each row its own." />
+      <div className={styles.fields}>
+        <SelectField label="Objective" value={step.objective.sense} onChange={(e) => onChange({ ...step, objective: { ...step.objective, sense: e.target.value as 'minimise' | 'maximise' } })}
+          options={[{ value: 'minimise', label: 'As low as can be' }, { value: 'maximise', label: 'As high as can be' }]} />
+        <TextField label="Of the total of each decision times" className={styles.mono} value={step.objective.coefficient} onChange={(e) => onChange({ ...step, objective: { ...step.objective, coefficient: e.target.value } })} />
+      </div>
+      <Rows legend="It must meet" rows={step.constraints} least={0} add="Add a constraint" onChange={(constraints) => onChange({ ...step, constraints })}
+        blank={(): Constraint => ({ name: `rule_${step.constraints.length + 1}`, group: [], op: '<=', rhs: '1' })}
+        render={(c, set, i) => (
+          <>
+            <TextField label={`Constraint ${i + 1}`} className={styles.mono} value={c.name} onChange={(e) => set({ ...c, name: e.target.value.trim() })} />
+            <ParsedField label={`For each (${i + 1})`} hint="Columns, separated by commas; none: over all rows." value={c.group} format={(v) => v.join(', ')} parse={list} onChange={(group) => set({ ...c, group })} />
+            <TextField label={`Each decision times (${i + 1})`} className={styles.mono} value={c.coefficient ?? ''} placeholder="1" onChange={(e) => { const v = e.target.value.trim(); set(v === '' ? (({ coefficient: _c, ...rest }) => rest)(c) : { ...c, coefficient: v }); }} />
+            <SelectField label={`Total (${i + 1})`} value={c.op} onChange={(e) => set({ ...c, op: e.target.value as Constraint['op'] })} options={[{ value: '<=', label: 'at most' }, { value: '>=', label: 'at least' }, { value: '=', label: 'exactly' }]} />
+            <TextField label={`Of (${i + 1})`} className={styles.mono} value={c.rhs} onChange={(e) => set({ ...c, rhs: e.target.value })} />
+          </>
+        )} />
+    </div>
+  );
 }
 
 /** A list of steps: each with its editor, moved and removed; and a step added at the end. */

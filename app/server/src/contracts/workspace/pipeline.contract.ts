@@ -28,6 +28,8 @@ export const pipelineInput = z.strictObject({
   objectSetId: z.uuid(),
   propertyIds: z.array(z.uuid()).min(1).max(50),
   limit: z.int().min(1).max(50_000).default(10_000),
+  /** D322: a column holding each row's object (its Silo id), so a plan's chosen rows can be staged as Actions on their objects. */
+  idColumn: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).optional(),
 });
 
 const ref = z.string().min(1).max(100);
@@ -67,6 +69,22 @@ export const pipelineStep = z.discriminatedUnion('op', [
   }),
   z.strictObject({ op: z.literal('unnest'), column: ref, as: column.optional() }),
   z.strictObject({ op: z.literal('union'), input: slug }),
+  /**
+   * A plan chosen by an integer programme over the table (D322): rows with equal key columns share
+   * a variable; each constraint is one per group; the variable's value and the plan's standing
+   * come back as columns. CEL for bounds, coefficients and right-hand sides.
+   */
+  z.strictObject({
+    op: z.literal('optimise'), as: column, key: z.array(ref).max(10).default([]), type: z.enum(['binary', 'integer', 'continuous']),
+    lower: z.string().min(1).max(500).optional(), upper: z.string().min(1).max(500).optional(),
+    objective: z.strictObject({ sense: z.enum(['minimise', 'maximise']), coefficient: z.string().min(1).max(500) }),
+    constraints: z.array(z.strictObject({
+      name: z.string().regex(/^[a-z][a-z0-9_]{0,40}$/), group: z.array(ref).max(10).default([]), coefficient: z.string().min(1).max(500).optional(),
+      op: z.enum(['<=', '>=', '=']), rhs: z.string().min(1).max(500),
+    })).max(50),
+    seconds: z.int().min(1).max(60).default(10),
+  }).refine((s) => s.type !== 'binary' || (s.lower === undefined && s.upper === undefined), 'a yes-or-no variable has its own bounds')
+    .refine((s) => new Set(s.constraints.map((c) => c.name)).size === s.constraints.length, 'each constraint has its own name'),
 ]);
 
 /** The other inputs a step reads, besides the table it is given: a join's, an as-of join's, a traversal's links, a union's rows. */
@@ -164,6 +182,26 @@ export const previewPipeline = defineContract({
 });
 
 /** A run by the owner: inputs read as them, the steps run, the CSV written into the output Silo source. */
+/**
+ * A plan staged (D322): the steps run as a preview does, the rows where `when` holds (CEL over the
+ * row; every row where none is given) taken, their objects (the Silo ids in objectColumn, of
+ * objectTypeId) found, and the Action type staged in one of the caller's scenario branches over
+ * them, each object carrying its row so the Action's rules give each its own value (D320). Nothing
+ * is written: the branch is opened, compared and promoted into approval as any branch is.
+ */
+export const stagePipelinePlan = defineContract({
+  service: 'workspace', name: 'stagePipelinePlan', method: 'POST', path: '/v1/pipelines/:pipelineId/staged-plans', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed', params,
+  body: z.strictObject({
+    document: pipelineDocument.optional(),
+    branchId: z.uuid(), actionTypeId: z.uuid(), objectTypeId: z.uuid(), objectColumn: ref,
+    when: cel.optional(),
+    parameters: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.json()).default({}),
+  }),
+  response: z.object({ stagedActionId: z.uuid(), rows: z.int(), objects: z.int(), targets: z.int() }),
+  status: 201,
+});
+
 export const runPipeline = defineContract({
   service: 'workspace', name: 'runPipeline', method: 'POST', path: '/v1/pipelines/:pipelineId/runs', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params, response: pipelineRunView, status: 201,

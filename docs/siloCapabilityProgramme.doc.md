@@ -50,7 +50,7 @@ connector items (D326, D327). The building blocks:
     pipeline over its hypothetical state, stepped over a horizon (week by week), with thresholds
     flagged, and the dependency walk's buffers and edge kinds taken from each object's own data
     (its stock cover, whether it is single-sourced).
-20. **D322 Optimisation.** Decision variables, constraints and an objective declared over the
+20. **D322 Optimisation** (done). Decision variables, constraints and an objective declared over the
     ontology and solved by an embedded solver; the plan it finds is staged Actions in a branch,
     approved as any change is. Scheduling, allocation, staggering and quantities, for any
     industry.
