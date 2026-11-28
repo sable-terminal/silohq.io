@@ -1,8 +1,11 @@
 // The detector registry and each object type's configuration (spec 38.2, 38.11).
 // recognition.configure names the properties (by identity, so a rename keeps them) and the
-// time field a detector examines on a type, or disables it there.
+// time field a detector examines on a type, or disables it there. Name screening (D307) takes
+// its settings instead: the list type, which properties of each side are names, dates of birth,
+// countries and identifiers, and the floor; the properties it examines are the subject's.
 
-import type { ConfigurationView, DetectorView } from '../../contracts/recognition/detector.contract.ts';
+import { screeningSettings, type ConfigurationView, type DetectorView, type ScreeningFields, type ScreeningSettings } from '../../contracts/recognition/detector.contract.ts';
+import type { ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Detector } from '../../models/recognition/detector.model.ts';
 import {
@@ -20,9 +23,23 @@ export const detectorView = (d: Detector): DetectorView => ({
 });
 
 const configurationView = (c: DetectorConfiguration, key: string): ConfigurationView => ({
-  id: c.id, detector: key, objectTypeId: c.objectTypeId, properties: c.propertyIdentityIds, timeField: c.timeFieldIdentityId, enabled: c.enabled,
-  version: c.version, updatedAt: c.updatedAt,
+  id: c.id, detector: key, objectTypeId: c.objectTypeId, properties: c.propertyIdentityIds, timeField: c.timeFieldIdentityId,
+  screening: c.settings === null ? null : screeningSettings.parse(c.settings), enabled: c.enabled, version: c.version, updatedAt: c.updatedAt,
 });
+
+/** Every property a screening side names. */
+export const screeningProperties = (f: ScreeningFields): string[] =>
+  [...new Set([...f.names, ...(f.given === undefined ? [] : [f.given]), ...(f.family === undefined ? [] : [f.family]),
+    ...(f.dateOfBirth === undefined ? [] : [f.dateOfBirth]), ...f.countries, ...f.identifiers])];
+
+/** A screening side's properties are its type's, active. */
+function checkSide(type: ObjectTypeView, f: ScreeningFields, side: string): void {
+  for (const id of screeningProperties(f)) {
+    if (!type.properties.some((p) => p.identityId === id && p.status === 'active')) {
+      throw new AppError('validation', `the ${side} names a property its object type does not have`, { code: 'recognition.screening_property_unknown', details: { property: id } });
+    }
+  }
+}
 
 export async function listDetectors(deps: RecognitionDeps, ctx: Context): Promise<DetectorView[]> {
   const who = actor(ctx);
@@ -50,10 +67,32 @@ export async function listConfigurations(deps: RecognitionDeps, ctx: Context, ob
 }
 
 export async function configureDetector(deps: RecognitionDeps, ctx: Context, objectTypeId: string, detectorKey: string,
-  input: { properties: string[]; timeField: string | null; enabled: boolean; version?: number | undefined }): Promise<ConfigurationView> {
+  input: { properties: string[]; timeField: string | null; enabled: boolean; version?: number | undefined; screening?: ScreeningSettings | undefined }): Promise<ConfigurationView> {
   const who = member(ctx);
   const type = await visibleType(deps, ctx, objectTypeId);
   await demand(deps, ctx, 'recognition.configure', { type: 'object_type', id: type.id });
+  // Name screening (D307): its settings say what it examines, on both sides. Switching it on or
+  // off sends none: it keeps those it has.
+  if (detectorKey === 'name_screening' && input.screening === undefined && input.version !== undefined) {
+    const kept = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
+      const detector = await detectorRepo.findByKey(db, detectorKey);
+      return detector === undefined ? undefined : detectorConfigurationRepo.find(db, detector.id, type.id);
+    }, { readOnly: true });
+    if (kept?.settings != null) input = { ...input, screening: screeningSettings.parse(kept.settings) };
+  }
+  if ((detectorKey === 'name_screening') !== (input.screening !== undefined)) {
+    throw new AppError('validation', detectorKey === 'name_screening' ? 'name screening names its list and fields' : 'only name screening takes screening settings', {
+      code: 'recognition.screening_settings',
+    });
+  }
+  if (input.screening !== undefined) {
+    if (input.screening.listObjectTypeId === type.id) {
+      throw new AppError('validation', 'a type is screened against another type: its list', { code: 'recognition.screening_same_type' });
+    }
+    checkSide(type, input.screening.subject, 'subject');
+    checkSide(await visibleType(deps, ctx, input.screening.listObjectTypeId), input.screening.list, 'list');
+    input = { ...input, properties: screeningProperties(input.screening.subject), timeField: null };
+  }
   for (const id of input.properties) {
     if (!type.properties.some((p) => p.identityId === id && p.status === 'active')) {
       throw new AppError('validation', 'the object type has no such property', { code: 'recognition.property_unknown', details: { property: id } });
@@ -74,7 +113,7 @@ export async function configureDetector(deps: RecognitionDeps, ctx: Context, obj
     if (existing === undefined) {
       saved = await detectorConfigurationRepo.insert(db, {
         id: uuidv7(), organisationId: who.organisationId, detectorId: detector.id, objectTypeId: type.id, propertyIdentityIds: properties,
-        timeFieldIdentityId: input.timeField, enabled: input.enabled, configuredBy: who.membershipId,
+        timeFieldIdentityId: input.timeField, enabled: input.enabled, configuredBy: who.membershipId, settings: (input.screening ?? null) as never,
       });
     } else {
       if (input.version === undefined) {
@@ -82,6 +121,7 @@ export async function configureDetector(deps: RecognitionDeps, ctx: Context, obj
       }
       saved = await detectorConfigurationRepo.updateAtVersion(db, existing.id, input.version, {
         propertyIdentityIds: properties, timeFieldIdentityId: input.timeField, enabled: input.enabled, configuredBy: who.membershipId,
+        settings: (input.screening ?? null) as never,
       });
       if (saved === undefined) throw new AppError('conflict', 'the configuration changed since you read it', { code: 'recognition.configuration_stale' });
     }

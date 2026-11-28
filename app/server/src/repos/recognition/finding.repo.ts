@@ -77,6 +77,34 @@ export const findingRepo = {
    * Organisation dispositions on a detector's findings for a type (and a property, when the
    * threshold is per property) recorded after a moment: the evidence for tuning (spec 38.5).
    */
+  /**
+   * Name screening's decided findings on a type (D307): each one's grades and whether the
+   * organisation confirmed or dismissed it, newest first, for the model to learn from. Grades
+   * only: the computation holds no value.
+   */
+  async screeningDecisions(db: Queryable, detectorId: string, objectTypeId: string, limit: number)
+    : Promise<{ levels: Record<string, string>; confirmed: boolean }[]> {
+    const { rows } = await db.query(
+      `select computation -> 'screening' -> 'levels' as levels, org_disposition = 'confirmed' as confirmed
+         from recognition.findings
+        where detector_id = $1 and object_type_id = $2 and org_disposition in ('confirmed', 'dismissed')
+          and computation -> 'screening' -> 'levels' is not null
+        order by org_disposition_at desc limit $3`, [detectorId, objectTypeId, limit]);
+    return rows as { levels: Record<string, string>; confirmed: boolean }[];
+  },
+
+  /** Name screening's dismissed pairs on a type (D307): the subject, the list entry and the grades it was dismissed at. Identifiers and grades. */
+  async screeningDismissed(db: Queryable, detectorId: string, objectTypeId: string): Promise<{ subject: string; listObjectId: string; levels: string }[]> {
+    const { rows } = await db.query(
+      `select o.object_key as subject, f.computation -> 'screening' ->> 'listObjectId' as "listObjectId",
+              (f.computation -> 'screening' -> 'levels')::text as levels
+         from recognition.findings f
+         join recognition.finding_objects o on o.organisation_id = f.organisation_id and o.finding_id = f.id
+        where f.detector_id = $1 and f.object_type_id = $2 and f.org_disposition = 'dismissed' and f.computation -> 'screening' is not null`,
+      [detectorId, objectTypeId]);
+    return rows as { subject: string; listObjectId: string; levels: string }[];
+  },
+
   async dispositionsSince(db: Queryable, detectorId: string, objectTypeId: string, property: string | null, since: string)
     : Promise<{ confirmed: number; dismissed: number; deferred: number }> {
     const { rows } = await db.query(

@@ -49,9 +49,10 @@ export const AREAS: readonly Area[] = [
       {
         id: 'findings', label: 'Findings', href: '/explorer/findings/', icon: 'sparkle',
         purpose: 'What Recognition noticed in your data, ranked by what matters.',
-        does: ['Rank findings', 'Investigate a finding: what it references and why it was raised', 'Dismiss it for yourself or the organisation', 'Designate outcomes; see findings that occur together'],
-        keywords: ['recognition', 'anomalies', 'insights', 'alerts', 'outcomes'],
-        routes: ['listRecognitionFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
+        does: ['Rank findings', 'Investigate a finding: what it references and why it was raised', 'See why a screening match was raised: both names part by part',
+          'Dismiss it for yourself or the organisation', 'Designate outcomes; see findings that occur together'],
+        keywords: ['recognition', 'anomalies', 'insights', 'alerts', 'outcomes', 'sanctions', 'screening', 'kyc', 'watch list'],
+        routes: ['listRecognitionFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
           'designateRecognitionOutcome', 'listRecognitionOutcomes', 'revokeRecognitionOutcome', 'computeRecognitionAssociations', 'listRecognitionAssociations', 'readRecognitionRun'],
       },
       {

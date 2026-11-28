@@ -55,6 +55,13 @@ export const readRecognitionFinding = definePublicRoute({
   call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
 });
 
+/** Why a name screening finding was raised (D307), from both objects' values as the reader may see them now. */
+export const explainScreeningFinding = definePublicRoute({
+  name: 'explainScreeningFinding', method: 'GET', path: '/recognition/findings/:findingId/screening', session: 'complete', permission: view,
+  params: f.explainScreeningFinding.params, response: f.explainScreeningFinding.response, forwards: f.explainScreeningFinding,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const listObjectFindings = definePublicRoute({
   name: 'listObjectFindings', method: 'GET', path: '/recognition/object-types/:objectTypeId/objects/:objectId/findings', session: 'complete',
   permission: view, params: f.listObjectFindings.params, query: f.listObjectFindings.query, response: f.listObjectFindings.response,
@@ -171,7 +178,7 @@ export const investigateRecognition = definePublicRoute({
 
 export const RECOGNITION_ROUTES = [
   listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, readRecognitionRun,
-  listRecognitionFindings, readRecognitionFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
+  listRecognitionFindings, readRecognitionFinding, explainScreeningFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
   createRecognitionLens, listRecognitionLenses, updateRecognitionLens, recordRecognitionLensDisposition,
   shareRecognitionLens, listRecognitionLensShares, revokeRecognitionLensShare, openRecognitionLens, listSharedRecognitionLenses, copyRecognitionLens,
   designateRecognitionOutcome, revokeRecognitionOutcome, listRecognitionOutcomes, computeRecognitionAssociations, listRecognitionAssociations,

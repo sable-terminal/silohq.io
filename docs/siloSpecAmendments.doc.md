@@ -190,6 +190,18 @@ Short notes only; each has its decision and design entry.
   the run and kept nowhere. Where the condition holds, the Cron's Actions act on the objects the
   model flagged.
 
+- **38.2 (name screening; 27 November 2026; D307).** An eleventh detector: name screening, which
+  screens a type's objects (customers, owners, suppliers) against a list type (a sanctions or
+  watch list) by names, dates of birth, countries and identifiers, and raises a match at the
+  organisation's floor or above with its probability. Names are transliterated, parsed into
+  typed parts and compared part by part (exact, equivalent by a curated variant dictionary,
+  phonetic, spelling, initial), aligned so order does not matter; each field is graded and the
+  probability comes from a Fellegi-Sunter model refined by the run's own pairs and the
+  organisation's decisions. A finding records grades and figures, never a name; why it matched is
+  worked out from both records when an analyst opens it. A dismissed match is not raised again
+  while nothing about it changes. Unlike the other detectors, a model takes part, a statistical one
+  and no language model; its result is a probability, stated with its evidence.
+
 - **33.3 and 33.7 (sidebar categories and a fuller Home; 27 November 2026; D302).** Tommy, with
   screenshots of Foundry's home: "we need category seperation in the sidebar on different parts.
   Home needs to be more detailed".

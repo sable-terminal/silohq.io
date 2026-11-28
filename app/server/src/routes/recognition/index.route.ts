@@ -11,7 +11,7 @@ import {
   configureDetector, getRun, listConfigurations, listDetectors, runDetectors,
 } from '../../contracts/recognition/detector.contract.ts';
 import {
-  dispositionFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, rankFindings,
+  dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, rankFindings,
 } from '../../contracts/recognition/finding.contract.ts';
 import {
   copyLens, createLens, listLenses, listLensShares, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens, updateLens,
@@ -29,7 +29,7 @@ export const service = defineService({
       routes: [
         route(listDetectors, c.listDetectors), route(configureDetector, c.configureDetector), route(listConfigurations, c.listConfigurations),
         route(runDetectors, c.runDetectors), route(getRun, c.getRun),
-        route(listFindings, c.listFindings), route(listFindingsRaisedSince, c.listFindingsRaisedSince), route(getFinding, c.getFinding), route(listObjectFindings, c.listObjectFindings),
+        route(listFindings, c.listFindings), route(listFindingsRaisedSince, c.listFindingsRaisedSince), route(getFinding, c.getFinding), route(explainScreeningFinding, c.explainScreeningFinding), route(listObjectFindings, c.listObjectFindings),
         route(dispositionFinding, c.dispositionFinding), route(rankFindings, c.rankFindings),
         route(designateOutcome, c.designateOutcome), route(revokeOutcome, c.revokeOutcome), route(listOutcomes, c.listOutcomes),
         route(computeAssociations, c.computeAssociations), route(listAssociations, c.listAssociations), route(investigate, c.investigate),

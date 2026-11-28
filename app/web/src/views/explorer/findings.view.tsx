@@ -7,7 +7,9 @@
 // finding.disposition does so for the organisation, which tunes the detector's threshold. Beside
 // the list: the outcomes the organisation designated, the associations between findings and
 // outcomes, an AI ranking that cites why, and an investigation of a type's anomalies, clusters,
-// contradictions or gaps (stated in fixed language, never an accusation).
+// contradictions or gaps (stated in fixed language, never an accusation). A name screening finding
+// (D307) shows why it matched: both parties side by side, the names part by part, and how much
+// each field moved the odds.
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -57,6 +59,58 @@ const coverageOf = (f: Pick<Finding, 'coverage'>) => {
   return parts.join(', ');
 };
 
+const GRADE: Record<string, string> = {
+  exact: 'Exact', strong: 'Strong', medium: 'Medium', weak: 'Weak', none: 'No match', transposed: 'Day and month swapped', year_month: 'Year and month',
+  year: 'Year only', near: 'Near (a day or a year apart)', disagree: 'Disagree', missing: 'Not known', agree: 'Agree',
+};
+const HOW: Record<string, string> = { exact: 'the same', equivalent: 'the same name (a variant)', phonetic: 'sounds alike', spelling: 'spelt alike', initial: 'an initial' };
+
+/** How much a field moved the odds: the likelihood ratio its grade carries, in words. */
+function evidence(c: number | null): string {
+  if (c === null) return 'No evidence';
+  const ratio = Math.exp(c);
+  return ratio >= 1 ? `${formatNumber(ratio, ratio < 10 ? 1 : 0)} times likelier a match` : `${formatNumber(1 / ratio, 1 / ratio < 10 ? 1 : 0)} times less likely`;
+}
+
+/**
+ * Why a name screening finding was raised (D307): both parties as the reader may see them now,
+ * the names part by part, each field's grade and how much it moved the odds. Read when opened.
+ */
+function ScreeningExplanation({ findingId }: { findingId: string }) {
+  const why = useQuery('explainScreeningFinding', { params: { findingId } });
+  return (
+    <Section title="Why it matched" description="Worked out now from both records, as you may see them; kept nowhere.">
+      <QueryView query={why} what="The explanation">
+        {(x) => (
+          <div className={styles.stack}>
+            <p className={styles.statement}>{formatNumber(x.probability * 100, 1)}% likely to be the listed party.</p>
+            <DataTable label="Fields compared" dense rows={(['name', 'dob', 'country', 'identifier'] as const).map((k) => ({ k }))} rowKey={(r) => r.k} columns={[
+              { id: 'f', header: 'Field', primary: true, cell: (r) => ({ name: 'Name', dob: 'Date of birth', country: 'Country', identifier: 'Identifier' })[r.k] },
+              { id: 's', header: 'This record', cell: (r) => (r.k === 'name' ? x.names.subject : r.k === 'dob' ? (x.subject.dateOfBirth === null ? '—' : String(x.subject.dateOfBirth))
+                : (r.k === 'country' ? x.subject.countries : x.subject.identifiers).join(', ') || '—') },
+              { id: 'l', header: 'The list', cell: (r) => (r.k === 'name' ? x.names.listEntry : r.k === 'dob' ? (x.listEntry.dateOfBirth === null ? '—' : String(x.listEntry.dateOfBirth))
+                : (r.k === 'country' ? x.listEntry.countries : x.listEntry.identifiers).join(', ') || '—') },
+              { id: 'g', header: 'Grade', width: 'md', cell: (r) => GRADE[x.levels[r.k]] ?? x.levels[r.k] },
+              { id: 'e', header: 'Evidence', width: 'md', cell: (r) => evidence(x.contributions[r.k]) },
+            ]} />
+            <DataTable label="The names, part by part" dense rows={[
+              ...x.names.matches.map((m, i) => ({ key: `m${i}`, subject: m.subject, list: m.listEntry, how: HOW[m.how] ?? m.how })),
+              ...x.names.unmatchedSubject.map((t, i) => ({ key: `s${i}`, subject: t, list: '—', how: 'only in this record' })),
+              ...x.names.unmatchedListEntry.map((t, i) => ({ key: `l${i}`, subject: '—', list: t, how: 'only in the list' })),
+            ]} rowKey={(r) => r.key} columns={[
+              { id: 's', header: 'This record', primary: true, cell: (r) => r.subject },
+              { id: 'l', header: 'The list', cell: (r) => r.list },
+              { id: 'h', header: 'How', width: 'md', cell: (r) => r.how },
+            ]} />
+            {x.listEntry.names.length > 1 ? <p className={styles.muted}>The list holds it as {x.listEntry.names.join('; ')}.</p> : null}
+            <p className={styles.row}><Link href={objectHref({ objectTypeId: x.listEntry.objectTypeId, objectId: x.listEntry.objectId }) as never}>Open the list entry</Link></p>
+          </div>
+        )}
+      </QueryView>
+    </Section>
+  );
+}
+
 function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () => void }) {
   const workspace = useWorkspace();
   const say = useToast();
@@ -88,6 +142,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
                 ]} />
               </Panel>
               {f.usefulness !== null ? <p className={styles.muted}>{f.usefulness.statement}</p> : null}
+              {f.detector === 'name_screening' ? <ScreeningExplanation findingId={f.id} /> : null}
               <Section title="In your Lens" description={lensId === undefined ? 'Choose a Lens from the Lens chip at the top to keep your own dispositions.' : `Only you see it so in ${workspace.lens!.name}: it still counts for Crons and for everyone else.`}>
                 <div className={styles.row}>
                   {f.lensDisposition !== null ? <Badge tone={DISPOSITION[f.lensDisposition].tone}>{DISPOSITION[f.lensDisposition].label}</Badge> : null}

@@ -58,6 +58,8 @@ export const ORDERS = [
 export const DELIVERIES = [{ id: 'd1', order_id: 'o1' }, { id: 'd2', order_id: 'o1' }, { id: 'd3', order_id: 'o3' }];
 export const NOTES = [{ id: 'n1', order_id: 'o1' }];
 export const EVENTS = Array.from({ length: 80 }, (_, i) => ({ id: `e${i + 1}`, kind: 'tick' }));
+/** More resources a test adds to the fake API before the cell starts (a list to screen against, D307), by path. */
+export const EXTRA_ROWS: Record<string, unknown[]> = {};
 
 export interface RecognitionCell {
   cell: ConnectCell;
@@ -91,6 +93,7 @@ export async function startRecognitionCell(services: { definition: ServiceDefini
     if (failing.has(url.pathname)) { res.statusCode = 503; res.end('{}'); return; }
     const rows: Record<string, unknown[]> = {
       '/v1/suppliers': SUPPLIERS, '/v1/vendors': VENDORS, '/v1/orders': ORDERS, '/v1/deliveries': DELIVERIES, '/v1/notes': NOTES, '/v1/events': EVENTS,
+      ...EXTRA_ROWS,
     };
     // The orders resource takes ids (comma-separated), as its manifest declares: a read by key.
     const ids = url.searchParams.get('ids')?.split(',');

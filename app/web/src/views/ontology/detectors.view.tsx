@@ -3,7 +3,8 @@
 // Detectors (spec 38): what recognition looks for in a type's objects (outliers, gaps, duplicates,
 // drift, stale records and the rest), each configured per type with the properties and time field
 // it reads, switched on or off, and run on demand. Findings go to Explorer's Findings, never as a
-// judgement: each states what was observed.
+// judgement: each states what was observed. Name screening (D307) is configured with the list it
+// screens against and each side's names, date of birth, countries and identifiers.
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -11,7 +12,7 @@ import type { Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, FormActions, SelectField, Switch } from '../../components/field.component.tsx';
+import { Checkbox, FormActions, SelectField, Switch, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
@@ -19,6 +20,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
+import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
@@ -33,6 +35,94 @@ const RUN_STATE: Record<RunResult['state'], { label: string; tone: 'ok' | 'warn'
   ran: { label: 'Ran', tone: 'ok' }, accumulating_baseline: { label: 'Building its baseline', tone: 'info' }, bounded: { label: 'Too large to read', tone: 'warn' },
   history_unavailable: { label: 'No history kept', tone: 'warn' }, not_configured: { label: 'Not configured', tone: 'neutral' }, source_unreachable: { label: 'A system did not answer', tone: 'danger' },
 };
+
+type Screening = NonNullable<Configuration['screening']>;
+type Side = Screening['subject'];
+type VocabularyType = NonNullable<ReturnType<typeof useVocabulary>['data']>['objectTypes'][number];
+
+const KINDS: { value: Side['kind']; label: string }[] = [
+  { value: 'unknown', label: 'People or organisations' }, { value: 'person', label: 'People' }, { value: 'organisation', label: 'Organisations' },
+];
+
+/** One side of a screening: which of a type's properties are its names, date of birth, countries and identifiers. */
+function SideFields({ legend, type, side, onChange }: { legend: string; type: VocabularyType; side: Side; onChange: (next: Side) => void }) {
+  const text = type.properties.filter((p) => p.dataType === 'string' || p.dataType === 'array');
+  const dates = type.properties.filter((p) => p.dataType === 'date' || p.dataType === 'timestamp' || p.dataType === 'string');
+  const toggle = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const options = (props: readonly VocabularyType['properties'][number][]) => props.map((p) => ({ value: p.identityId, label: p.displayName }));
+  return (
+    <fieldset className={styles.choices}>
+      <legend>{legend}</legend>
+      <SelectField label="Whose names" value={side.kind} onChange={(e) => onChange({ ...side, kind: e.target.value as Side['kind'] })} options={KINDS} />
+      <p className={styles.muted}>Names: each property a whole name, or several names (aliases) separated by semicolons.</p>
+      <div className={styles.choices}>{text.map((p) => (
+        <Checkbox key={p.identityId} label={p.displayName} checked={side.names.includes(p.identityId)} onChange={() => onChange({ ...side, names: toggle(side.names, p.identityId) })} />
+      ))}</div>
+      <SelectField label="Or a family name apart" value={side.family ?? ''} placeholder="None" options={options(text)}
+        onChange={(e) => onChange({ ...side, family: e.target.value === '' ? undefined : e.target.value, ...(e.target.value === '' ? { given: undefined } : {}) } as Side)} />
+      {side.family !== undefined ? (
+        <SelectField label="And its given names" value={side.given ?? ''} placeholder="None" options={options(text)}
+          onChange={(e) => onChange({ ...side, given: e.target.value === '' ? undefined : e.target.value } as Side)} />
+      ) : null}
+      <SelectField label="Date of birth (or of incorporation)" value={side.dateOfBirth ?? ''} placeholder="None" options={options(dates)}
+        onChange={(e) => onChange({ ...side, dateOfBirth: e.target.value === '' ? undefined : e.target.value } as Side)} />
+      <p className={styles.muted}>Countries or nationalities, and identifiers such as passport or registration numbers:</p>
+      <div className={styles.choices}>{text.map((p) => (
+        <span key={p.identityId} className={styles.stackTight}>
+          <Checkbox label={`${p.displayName}: a country`} checked={side.countries.includes(p.identityId)} onChange={() => onChange({ ...side, countries: toggle(side.countries, p.identityId) })} />
+          <Checkbox label={`${p.displayName}: an identifier`} checked={side.identifiers.includes(p.identityId)} onChange={() => onChange({ ...side, identifiers: toggle(side.identifiers, p.identityId) })} />
+        </span>
+      ))}</div>
+    </fieldset>
+  );
+}
+
+const EMPTY_SIDE: Side = { kind: 'unknown', names: [], countries: [], identifiers: [] };
+
+/**
+ * Name screening (D307): this type's objects screened against a list type (a sanctions list) by
+ * names, date of birth, countries and identifiers; a match at the floor's probability or more is
+ * raised as a finding, with why.
+ */
+function ScreeningDialog({ type, detector, configuration, onClose }: { type: ObjectType; detector: Detector; configuration: Configuration | undefined; onClose: () => void }) {
+  const say = useToast();
+  const vocabulary = useVocabulary();
+  const configure = useMutation('configureRecognitionDetector', { invalidates: ['listRecognitionConfigurations'] });
+  const saved = configuration?.screening ?? undefined;
+  const [listId, setListId] = useState(saved?.listObjectTypeId ?? '');
+  const [subject, setSubject] = useState<Side>(saved?.subject ?? EMPTY_SIDE);
+  const [list, setList] = useState<Side>(saved?.list ?? EMPTY_SIDE);
+  const [floor, setFloor] = useState(String(Math.round((saved?.floor ?? 0.5) * 100)));
+  const types = vocabulary.data?.objectTypes ?? [];
+  const self = types.find((t) => t.id === type.id);
+  const listType = types.find((t) => t.id === listId);
+  const named = (s: Side) => s.names.length > 0 || s.family !== undefined;
+  return (
+    <Dialog open onClose={onClose} title={`${detector.name} on ${type.pluralName}`} size="lg" busy={configure.pending} description={detector.description}>
+      <form className={styles.form} onSubmit={async (event) => {
+        event.preventDefault();
+        const r = await configure.run({ params: { objectTypeId: type.id, detector: detector.key }, body: {
+          screening: { listObjectTypeId: listId, subject, list, floor: Math.min(0.99, Math.max(0.01, Number(floor) / 100)) },
+          enabled: true, ...(configuration !== undefined ? { version: configuration.version } : {}),
+        } });
+        if (r.ok) {
+          say(`${detector.name} configured and on`);
+          onClose();
+        }
+      }}>
+        <SelectField label="Screen against" required value={listId} placeholder="Choose the list's type" onChange={(e) => { setListId(e.target.value); setList(EMPTY_SIDE); }}
+          options={types.filter((t) => t.id !== type.id).map((t) => ({ value: t.id, label: t.pluralName }))} hint="The type a sanctions or watch list is held as." />
+        {self !== undefined ? <SideFields legend={`${type.pluralName}: what to screen`} type={self} side={subject} onChange={setSubject} /> : null}
+        {listType !== undefined ? <SideFields legend={`${listType.pluralName}: what it holds`} type={listType} side={list} onChange={setList} /> : null}
+        <TextField label="Raise a match at this probability or more (%)" type="number" min={1} max={99} value={floor} onChange={(e) => setFloor(e.target.value)}
+          hint="Lower catches more and asks more review. Decisions on matches (confirmed or dismissed) teach it; a dismissed match is not raised again while nothing about it changes." />
+        {configure.error !== undefined ? <ErrorMessage error={configure.error} /> : null}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={configure.pending} blocked={configure.blocked}
+          disabled={listId === '' || !named(subject) || !named(list)}>Save and switch on</Button></FormActions>
+      </form>
+    </Dialog>
+  );
+}
 
 function ConfigureDialog({ type, detector, configuration, open, onClose }: { type: ObjectType; detector: Detector; configuration: Configuration | undefined; open: boolean; onClose: () => void }) {
   const say = useToast();
@@ -87,6 +177,8 @@ function TypeDetectors({ type }: { type: ObjectType }) {
   const [editing, setEditing] = useState<Detector | undefined>(undefined);
   const configOf = (key: string) => configurations.data?.configurations.find((c) => c.detector === key);
   const prop = (id: string) => type.properties.find((p) => p.identityId === id)?.displayName ?? 'a property';
+  const vocabulary = useVocabulary();
+  const listName = (id: string) => vocabulary.data?.objectTypes.find((t) => t.id === id)?.pluralName ?? 'a list';
   return (
     <div className={styles.stack}>
       <Panel>
@@ -116,6 +208,7 @@ function TypeDetectors({ type }: { type: ObjectType }) {
             { id: 'name', header: 'Detector', primary: true, cell: (x) => <span className={styles.stackTight}>{x.name}<span className={styles.muted}>{x.description}</span></span> },
             { id: 'reads', header: 'Reads', width: 'md', cell: (x) => {
               const c = configOf(x.key);
+              if (c?.screening != null) return `Against ${listName(c.screening.listObjectTypeId)}, raised at ${Math.round(c.screening.floor * 100)}%`;
               return c === undefined ? <span className={styles.muted}>Not configured</span> : [...c.properties.map(prop), ...(c.timeField !== null ? [`time: ${prop(c.timeField)}`] : [])].join(', ') || 'Every object';
             } },
             { id: 'mode', header: 'From', width: 'sm', cell: (x) => (x.executionMode === 'history' ? 'History' : 'Live') },
@@ -132,7 +225,8 @@ function TypeDetectors({ type }: { type: ObjectType }) {
           ]} />
         )}
       </QueryView>
-      {editing !== undefined ? <ConfigureDialog type={type} detector={editing} configuration={configOf(editing.key)} open onClose={() => setEditing(undefined)} /> : null}
+      {editing !== undefined && editing.key === 'name_screening' ? <ScreeningDialog type={type} detector={editing} configuration={configOf(editing.key)} onClose={() => setEditing(undefined)} /> : null}
+      {editing !== undefined && editing.key !== 'name_screening' ? <ConfigureDialog type={type} detector={editing} configuration={configOf(editing.key)} open onClose={() => setEditing(undefined)} /> : null}
     </div>
   );
 }

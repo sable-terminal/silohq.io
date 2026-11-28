@@ -205,6 +205,7 @@ export const ROUTES = {
   evaluateCloneStates: { method: 'POST', path: '/api/v1/clones/states', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   executeMutation: { method: 'POST', path: '/api/v1/actions/mutations/:mutationId/execute', keyed: false, session: 'complete', access: { permission: 'mutation.execute' }, writes: true },
   explainLineageMarkings: { method: 'GET', path: '/api/v1/lineage/review/markings', keyed: false, session: 'complete', access: { permission: 'lineage.read' }, writes: false },
+  explainScreeningFinding: { method: 'GET', path: '/api/v1/recognition/findings/:findingId/screening', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   exportAppPackage: { method: 'POST', path: '/api/v1/studio/apps/:appId/packages', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportCanvasView: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportLineageGraph: { method: 'POST', path: '/api/v1/lineage/review/exports', keyed: true, session: 'complete', access: { permission: 'lineage.read' }, writes: true },
@@ -964,6 +965,7 @@ export interface Routes {
   evaluateCloneStates: typeof m8.evaluateCloneStates;
   executeMutation: typeof m2.executeMutation;
   explainLineageMarkings: typeof m15.explainLineageMarkings;
+  explainScreeningFinding: typeof m22.explainScreeningFinding;
   exportAppPackage: typeof m33.exportAppPackage;
   exportCanvasView: typeof m8.exportCanvasView;
   exportLineageGraph: typeof m15.exportLineageGraph;

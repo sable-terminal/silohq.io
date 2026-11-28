@@ -28,9 +28,10 @@ import {
   DETECTOR_VERSION, deriveThreshold, isFederated, PER_PROPERTY, runDetector, type ExaminedProperty, type FederatedDetector, type RawFinding,
 } from './detectors.service.ts';
 import { readPopulation, type PopulationRead } from './population.service.ts';
+import { runScreening } from './screening.service.ts';
 import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, type HistoryDetector } from './history.service.ts';
 
-interface Plan {
+export interface Plan {
   detector: Detector;
   examined: ExaminedProperty[];
   examinedIds: string[];
@@ -70,7 +71,8 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
   }
   const plans: Plan[] = enabled.map((detector) => planFor(detector, configOf(detector), type, decision.propertyClear));
 
-  const runnable = plans.filter((p) => p.state === undefined && !isHistory(p.detector.key));
+  // Name screening (D307) reads its own two populations (screening.service.ts).
+  const runnable = plans.filter((p) => p.state === undefined && !isHistory(p.detector.key) && p.detector.key !== 'name_screening');
   const population: PopulationRead | undefined = runnable.length === 0 ? undefined
     : await readPopulation(deps, ctx, manifest, type.id, [...new Set(runnable.flatMap((p) => p.examinedIds))]);
 
@@ -79,6 +81,10 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
     const startedAt = new Date().toISOString();
     if (plan.state === undefined && isHistory(plan.detector.key)) {
       runs.push(await runHistory(deps, who, ctx.correlationId, plan, type, startedAt));
+      continue;
+    }
+    if (plan.state === undefined && plan.detector.key === 'name_screening') {
+      runs.push(await runScreening(deps, ctx, who, plan, type, configOf(plan.detector)!, manifest, startedAt));
       continue;
     }
     if (plan.state !== undefined || population === undefined || population.kind !== 'read') {
@@ -105,6 +111,14 @@ function planFor(detector: Detector, config: DetectorConfiguration | undefined, 
   const plan: Plan = {
     detector, examined: visible.map((p) => ({ apiName: p.apiName, dataType: p.dataType })), examinedIds: visible.map((p) => p.identityId),
   };
+  if (detector.key === 'name_screening') {
+    // Its settings name what it examines (D307); every subject property must be visible and clear to the runner.
+    if (config?.settings === null || config?.settings === undefined) plan.state = { state: 'not_configured', detail: { missing: 'screening' } };
+    else if (visible.length < properties.length || properties.length < named.length) {
+      plan.state = { state: 'not_configured', detail: { missing: 'property', notVisible: named.length - visible.length } };
+    }
+    return plan;
+  }
   if (detector.requiresTimeField && (config?.timeFieldIdentityId ?? null) === null) {
     plan.state = { state: 'not_configured', detail: { missing: 'time_field' } };
   } else if (detector.requiresProperty && plan.examined.length === 0) {
@@ -128,7 +142,7 @@ const runRow = (who: Actor, plan: Plan, type: ObjectTypeView, startedAt: string,
   runByMembershipId: who.membershipId ?? null, startedAt, completedAt: new Date().toISOString(),
 });
 
-async function recordStateRun(deps: RecognitionDeps, who: Actor, correlationId: string, plan: Plan, type: ObjectTypeView,
+export async function recordStateRun(deps: RecognitionDeps, who: Actor, correlationId: string, plan: Plan, type: ObjectTypeView,
   state: { state: Exclude<RunState, 'ran'>; detail: Record<string, string | number> }, startedAt: string,
   baseline?: { have: number; need: number; unit: string }): Promise<RunView> {
   const row = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
@@ -196,17 +210,18 @@ async function runHistory(deps: RecognitionDeps, who: Actor, correlationId: stri
 }
 
 /** What one run raised, and how its run is told: shared by the federated and the history detectors. */
-interface Raising {
+export interface Raising {
   population: number;
   raise: (thresholdOf: (property: string | null) => number) => RawFinding[];
   coverage: (properties: readonly string[]) => { decided: number; disputed: number; empty: number; unchecked: number };
   perProperty: boolean;
   derive: () => number;
-  /** Lineage inputs besides the type and connections: the Silo a history detector read. */
-  inputs: { node: { kind: 'silo'; refId: string; version: string }; relation: 'read_via' }[];
+  /** Lineage inputs besides the type and connections: the Silo a history detector read, the list name screening read (D307). */
+  inputs: ({ node: { kind: 'silo'; refId: string; version: string }; relation: 'read_via' }
+    | { node: { kind: 'object_type_version' | 'connection'; refId: string; version: string }; relation: 'derives' | 'read_via' })[];
 }
 
-async function persistFindingsRun(deps: RecognitionDeps, who: Actor, correlationId: string, plan: Plan, type: ObjectTypeView, startedAt: string,
+export async function persistFindingsRun(deps: RecognitionDeps, who: Actor, correlationId: string, plan: Plan, type: ObjectTypeView, startedAt: string,
   raising: Raising): Promise<RunView> {
   const key = plan.detector.key;
   const control = deps.databases.pool('control');
@@ -231,7 +246,8 @@ async function persistFindingsRun(deps: RecognitionDeps, who: Actor, correlation
           objectRefs: { objectIds: f.objectIds }, properties: f.properties,
           computation: {
             statistic: f.statistic, value: f.value, threshold: f.threshold, comparison: 'ge', population: raising.population, sampleSize: f.sampleSize,
-          },
+            ...(f.extra ?? {}),
+          } as never,
           coverage: raising.coverage(f.properties), raisedAt,
         });
         await findingObjectRepo.insertMany(db, who.organisationId, f.objectIds.map((objectKey) => ({ findingId: id, objectTypeId: type.id, objectKey })));
@@ -311,14 +327,14 @@ async function thresholdsFor(db: Queryable, organisationId: string, plan: Plan, 
 }
 
 /** The contributing systems behind the properties a finding names; every one when it names none. */
-function connectionsOf(type: ObjectTypeView, properties: readonly string[]) {
+export function connectionsOf(type: ObjectTypeView, properties: readonly string[]) {
   const named = type.properties.filter((p) => properties.includes(p.apiName));
   const ids = new Set(properties.length === 0 ? type.contributingObjects.map((c) => c.connectionId) : named.flatMap((p) => p.mappings.map((m) => m.connectionId)));
   const seen = new Set<string>();
   return type.contributingObjects.filter((c) => ids.has(c.connectionId) && !seen.has(c.connectionId) && seen.add(c.connectionId));
 }
 
-function coverageOf(population: Extract<PopulationRead, { kind: 'read' }>, properties: readonly string[]) {
+export function coverageOf(population: Extract<PopulationRead, { kind: 'read' }>, properties: readonly string[]) {
   const n = population.objects.length;
   if (properties.length === 0) return { decided: n, disputed: 0, empty: 0, unchecked: 0 };
   const disputed = properties.reduce((s, p) => s + (population.coverage.disputed[p] ?? 0), 0);

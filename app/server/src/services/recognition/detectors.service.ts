@@ -46,6 +46,8 @@ export interface RawFinding {
   thresholdProperty: string | null;
   sampleSize: number;
   score: number;
+  /** More of the computation, by detector (name screening's list entry and grades, D307): identifiers and figures only. */
+  extra?: Record<string, unknown>;
 }
 
 export interface DetectorOutcome {

@@ -42,7 +42,7 @@ recorded in `siloDatabaseDesign.doc.md` and, where it changes the specification,
    entities) and fixed-width bodies as well as JSON, gzipped or from a zip, with ceilings on
    size. Sanctions lists (OFSI, UN, OFAC, EU) and other published feeds connect directly.
    Skipping an unchanged feed moved to D312, where a stored copy exists to compare against.
-5. **D307 Name screening.** Not one fuzzy algorithm: the layered method screening engines use,
+5. **D307 Name screening** (done). Not one fuzzy algorithm: the layered method screening engines use,
    inside Silo's existing probabilistic matcher. Names are normalised (Unicode, accents, case,
    punctuation, honorifics) and transliterated (Cyrillic, Greek, Arabic, Hebrew and others to
    Latin by recognised schemes), parsed into typed parts (given, family, particle, initial), and

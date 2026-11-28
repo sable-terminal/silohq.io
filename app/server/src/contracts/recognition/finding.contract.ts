@@ -17,6 +17,7 @@
 // listed as unranked.
 
 import { z } from 'zod';
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
 export const DISPOSITIONS = ['confirmed', 'dismissed', 'deferred'] as const;
@@ -31,6 +32,23 @@ export const computationView = z.object({
   comparison: z.enum(['ge', 'le']),
   population: z.int(),
   sampleSize: z.int(),
+  /**
+   * D307, name_screening: the list entry the object matched (its type and Silo object id), each
+   * field's grade, the best name pair's score, and each field's log-likelihood contribution to
+   * the probability. Grades and figures, never a name or a date.
+   */
+  screening: z.object({
+    listObjectTypeId: z.uuid(),
+    listObjectId: z.uuid(),
+    levels: z.object({
+      name: z.enum(['exact', 'strong', 'medium', 'weak', 'none']),
+      dob: z.enum(['exact', 'transposed', 'year_month', 'year', 'near', 'disagree', 'missing']),
+      country: z.enum(['agree', 'disagree', 'missing']),
+      identifier: z.enum(['agree', 'disagree', 'missing']),
+    }),
+    nameScore: z.number(),
+    contributions: z.object({ name: z.number().nullable(), dob: z.number().nullable(), country: z.number().nullable(), identifier: z.number().nullable() }),
+  }).optional(),
 });
 
 export const coverageView = z.object({ decided: z.int(), disputed: z.int(), empty: z.int(), unchecked: z.int() });
@@ -129,6 +147,34 @@ export const getFinding = defineContract({
 });
 
 /** The findings panel of an object view or a clone (38.10). */
+/**
+ * Why a name screening finding was raised (D307): both objects' names, dates of birth, countries
+ * and identifiers as the reader may see them now, the best name pair part by part, and each
+ * field's grade and contribution. Worked out when asked and kept nowhere.
+ */
+const screeningSide = z.object({
+  objectTypeId: z.uuid(), objectId: z.uuid(),
+  names: recordValue(z.array(z.string())), dateOfBirth: recordValue(z.json()), countries: recordValue(z.array(z.string())), identifiers: recordValue(z.array(z.string())),
+});
+export const screeningExplanation = z.object({
+  findingId: z.uuid(),
+  probability: z.number(),
+  levels: computationView.shape.screening.unwrap().shape.levels,
+  contributions: computationView.shape.screening.unwrap().shape.contributions,
+  subject: screeningSide,
+  listEntry: screeningSide,
+  names: z.object({
+    subject: recordValue(z.string()), listEntry: recordValue(z.string()), score: z.number(),
+    matches: z.array(z.object({ subject: recordValue(z.string()), listEntry: recordValue(z.string()), how: z.enum(['exact', 'equivalent', 'phonetic', 'spelling', 'initial']) })),
+    unmatchedSubject: recordValue(z.array(z.string())), unmatchedListEntry: recordValue(z.array(z.string())),
+  }),
+});
+
+export const explainScreeningFinding = defineContract({
+  service: 'recognition', name: 'explainScreeningFinding', method: 'GET', path: '/v1/recognition/findings/:findingId/screening', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: z.strictObject({ findingId: z.uuid() }), response: screeningExplanation,
+});
+
 export const listObjectFindings = defineContract({
   service: 'recognition', name: 'listObjectFindings', method: 'GET', path: '/v1/recognition/object-types/:objectTypeId/objects/:objectId/findings',
   callers: CALLERS, context: 'organisation', idempotency: 'none',

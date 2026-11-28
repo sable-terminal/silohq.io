@@ -1,6 +1,6 @@
 // Detectors and their runs (spec 38.2, 38.4, 38.5, 38.11).
 //
-// Ten detectors exist, Silo-authored and global (recognition.detectors). Each computes a
+// Eleven detectors exist (name_screening, D307, the eleventh), Silo-authored and global (recognition.detectors). Each computes a
 // fact, never a judgement, and no model takes part (38.4): the same inputs, threshold and
 // detector version give the same findings. A detector declares what it needs; an object
 // type's configuration names the properties (by identity) and time field it examines, and
@@ -31,6 +31,34 @@ export const detectorView = z.object({
 });
 export type DetectorView = z.infer<typeof detectorView>;
 
+/** D307: which properties of one side of a screening are its names, date of birth, countries and identifiers. */
+export const screeningFields = z.strictObject({
+  /** Whose names: a person's, an organisation's, or either (a legal form makes it an organisation's). */
+  kind: z.enum(['person', 'organisation', 'unknown']).default('unknown'),
+  /** Properties holding a whole name, or a list of names (aliases): each is a name. */
+  names: z.array(z.uuid()).max(10).default([]),
+  /** Or the given and family names apart. */
+  given: z.uuid().optional(),
+  family: z.uuid().optional(),
+  dateOfBirth: z.uuid().optional(),
+  countries: z.array(z.uuid()).max(5).default([]),
+  identifiers: z.array(z.uuid()).max(5).default([]),
+}).refine((f) => f.names.length > 0 || f.family !== undefined, 'a side names its names: whole, or a family name')
+  .refine((f) => f.given === undefined || f.family !== undefined, 'a given name goes with a family name');
+export type ScreeningFields = z.output<typeof screeningFields>;
+
+/**
+ * D307, name_screening: the object type configured (customers, owners) is screened against a
+ * list type (a sanctions list); a match at the floor's probability or more is raised.
+ */
+export const screeningSettings = z.strictObject({
+  listObjectTypeId: z.uuid(),
+  subject: screeningFields,
+  list: screeningFields,
+  floor: z.number().min(0.01).max(0.99).default(0.5),
+});
+export type ScreeningSettings = z.output<typeof screeningSettings>;
+
 export const configurationView = z.object({
   id: z.uuid(),
   detector: detectorKey,
@@ -38,6 +66,8 @@ export const configurationView = z.object({
   /** Property identity ids the detector examines. */
   properties: z.array(z.uuid()),
   timeField: z.uuid().nullable(),
+  /** D307: name_screening's settings; null for every other detector. */
+  screening: screeningSettings.nullable(),
   enabled: z.boolean(),
   version: z.int(),
   updatedAt: z.string(),
@@ -79,6 +109,8 @@ export const configureDetector = defineContract({
   body: z.strictObject({
     properties: z.array(z.uuid()).max(50).default([]),
     timeField: z.uuid().nullable().default(null),
+    /** D307, name_screening only: its list and fields; the properties examined are the subject's fields. */
+    screening: screeningSettings.optional(),
     enabled: z.boolean().default(true),
     /** The configuration's version when read, to refuse a lost update; absent when creating. */
     version: z.int().min(1).optional(),

@@ -7,11 +7,12 @@ import type {
   configureDetector, getRun, listConfigurations, listDetectors, runDetectors,
 } from '../../contracts/recognition/detector.contract.ts';
 import type {
-  dispositionFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, rankFindings,
+  dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, rankFindings,
 } from '../../contracts/recognition/finding.contract.ts';
 import type {
   copyLens, createLens, listLenses, listLensShares, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens, updateLens,
 } from '../../contracts/recognition/lens.contract.ts';
+import { explainScreening } from '../../services/recognition/screening.service.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as associations from '../../services/recognition/associations.service.ts';
 import * as configuration from '../../services/recognition/configuration.service.ts';
@@ -31,6 +32,7 @@ export function recognitionController(deps: RecognitionDeps): {
   listFindings: RouteHandlers<typeof listFindings>;
   listFindingsRaisedSince: RouteHandlers<typeof listFindingsRaisedSince>;
   getFinding: RouteHandlers<typeof getFinding>;
+  explainScreeningFinding: RouteHandlers<typeof explainScreeningFinding>;
   listObjectFindings: RouteHandlers<typeof listObjectFindings>;
   dispositionFinding: RouteHandlers<typeof dispositionFinding>;
   rankFindings: RouteHandlers<typeof rankFindings>;
@@ -70,6 +72,7 @@ export function recognitionController(deps: RecognitionDeps): {
       }),
     },
     getFinding: { handle: (input, ctx) => findings.getFinding(deps, ctx, input.params.findingId, input.query.lensId) },
+    explainScreeningFinding: { handle: (input, ctx) => explainScreening(deps, ctx, input.params.findingId) },
     listObjectFindings: {
       handle: (input, ctx) => findings.listObjectFindings(deps, ctx, input.params.objectTypeId, input.params.objectId, input.query.lensId),
     },

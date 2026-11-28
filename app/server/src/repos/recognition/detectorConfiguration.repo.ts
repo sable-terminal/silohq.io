@@ -28,21 +28,23 @@ export const detectorConfigurationRepo = {
   async insert(db: Queryable, row: Omit<DetectorConfiguration, 'version' | 'createdAt' | 'updatedAt'>): Promise<DetectorConfiguration> {
     const { rows } = await db.query(
       `insert into recognition.detector_configurations
-         (id, organisation_id, detector_id, object_type_id, property_identity_ids, time_field_identity_id, enabled, configured_by)
-       values ($1, $2, $3, $4, $5::uuid[], $6, $7, $8) returning ${SELECT}`,
-      [row.id, row.organisationId, row.detectorId, row.objectTypeId, row.propertyIdentityIds, row.timeFieldIdentityId, row.enabled, row.configuredBy]);
+         (id, organisation_id, detector_id, object_type_id, property_identity_ids, time_field_identity_id, enabled, configured_by, settings)
+       values ($1, $2, $3, $4, $5::uuid[], $6, $7, $8, $9::jsonb) returning ${SELECT}`,
+      [row.id, row.organisationId, row.detectorId, row.objectTypeId, row.propertyIdentityIds, row.timeFieldIdentityId, row.enabled, row.configuredBy,
+        row.settings === null || row.settings === undefined ? null : JSON.stringify(row.settings)]);
     return rows[0] as DetectorConfiguration;
   },
 
   /** Optimistic: undefined when the version moved. */
   async updateAtVersion(db: Queryable, id: string, version: number,
-    changes: Pick<DetectorConfiguration, 'propertyIdentityIds' | 'timeFieldIdentityId' | 'enabled' | 'configuredBy'>)
+    changes: Pick<DetectorConfiguration, 'propertyIdentityIds' | 'timeFieldIdentityId' | 'enabled' | 'configuredBy' | 'settings'>)
     : Promise<DetectorConfiguration | undefined> {
     const { rows } = await db.query(
       `update recognition.detector_configurations
-          set property_identity_ids = $3::uuid[], time_field_identity_id = $4, enabled = $5, configured_by = $6, version = version + 1
+          set property_identity_ids = $3::uuid[], time_field_identity_id = $4, enabled = $5, configured_by = $6, settings = $7::jsonb, version = version + 1
         where id = $1 and version = $2 returning ${SELECT}`,
-      [id, version, changes.propertyIdentityIds, changes.timeFieldIdentityId, changes.enabled, changes.configuredBy]);
+      [id, version, changes.propertyIdentityIds, changes.timeFieldIdentityId, changes.enabled, changes.configuredBy,
+        changes.settings === null ? null : JSON.stringify(changes.settings)]);
     return rows[0] as DetectorConfiguration | undefined;
   },
 };

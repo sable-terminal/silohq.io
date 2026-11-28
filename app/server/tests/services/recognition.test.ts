@@ -50,7 +50,7 @@ describe('the registry and configuration (spec 38.2, 38.11)', () => {
   test('the detectors are listed with what each declares it needs', async () => {
     const { detectors } = await r.gateway.call(listDetectors, {}, r.cell.as(r.viewer));
     assert.deepEqual(detectors.map((d) => d.key).sort(),
-      ['disagreement', 'drift', 'duplicate_value', 'missing_value', 'outlier', 'recurrence', 'timeliness', 'timing_deviation', 'uniqueness',
+      ['disagreement', 'drift', 'duplicate_value', 'missing_value', 'name_screening', 'outlier', 'recurrence', 'timeliness', 'timing_deviation', 'uniqueness',
         'unmatched_record']);
     const timing = detectors.find((d) => d.key === 'timing_deviation')!;
     assert.equal(timing.executionMode, 'history');
@@ -81,7 +81,9 @@ describe('a run (spec 38.2 to 38.4)', () => {
     const out = await run(r.type('supplier').id);
     runs = out.runs;
     assert.deepEqual(out.disabled, []);
-    assert.equal(runs.length, 10);
+    assert.equal(runs.length, 11);
+    // Name screening (D307) needs its list and fields first (tests/services/screeningRuns.test.ts).
+    assert.deepEqual([byDetector(runs, 'name_screening').state, byDetector(runs, 'name_screening').stateDetail], ['not_configured', { missing: 'screening' }]);
     // The two named by decision 2026-11-14 need configuring first: uniqueness its properties, timeliness its time field.
     assert.deepEqual([byDetector(runs, 'uniqueness').state, byDetector(runs, 'uniqueness').stateDetail], ['not_configured', { missing: 'property', notVisible: 0 }]);
     assert.deepEqual([byDetector(runs, 'timeliness').state, byDetector(runs, 'timeliness').stateDetail], ['not_configured', { missing: 'time_field' }]);

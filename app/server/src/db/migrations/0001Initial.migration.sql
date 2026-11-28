@@ -11555,7 +11555,9 @@ insert into recognition.detectors (id, key, name, description, execution_mode, r
   -- The history detectors time what Capture observed: each transition carries its own time, so none needs a time field (D58).
   ('00000000-0000-4000-8000-0000000000d8', 'timing_deviation', 'Timing deviation', 'An object took longer than usual between two recorded states.', 'history', true, false, '{"amount": 30, "unit": "days"}', '1.0.0'),
   ('00000000-0000-4000-8000-0000000000d9', 'drift', 'Drift', 'A property moved steadily away from its own past values.', 'history', true, false, '{"amount": 90, "unit": "days"}', '1.0.0'),
-  ('00000000-0000-4000-8000-0000000000da', 'recurrence', 'Recurrence', 'The same state recurs on an object more often than its population.', 'history', true, false, '{"amount": 60, "unit": "transitions"}', '1.0.0');
+  ('00000000-0000-4000-8000-0000000000da', 'recurrence', 'Recurrence', 'The same state recurs on an object more often than its population.', 'history', true, false, '{"amount": 60, "unit": "transitions"}', '1.0.0'),
+  -- D307: a population screened against a list (a sanctions list) by names, date of birth, country and identifiers.
+  ('00000000-0000-4000-8000-0000000000db', 'name_screening', 'Name screening', 'An object''s names, date of birth, country and identifiers match an entry of a list, such as a sanctions list, with a probability that says why.', 'federated', true, false, null, '1.0.0');
 
 -- What a detector examines on an object type (spec 38.2), by property identity.
 create table recognition.detector_configurations (
@@ -11565,6 +11567,9 @@ create table recognition.detector_configurations (
   object_type_id         uuid not null,
   property_identity_ids  uuid[] not null default '{}',
   time_field_identity_id uuid,
+  -- D307, name_screening: the list type and which properties of each side are names, dates of
+  -- birth, countries and identifiers, and the probability a match is raised at. Identifiers only.
+  settings               jsonb check (settings is null or jsonb_typeof(settings) = 'object'),
   enabled                boolean not null default true,
   configured_by          uuid not null,
   version                integer not null default 1,
