@@ -18,7 +18,7 @@ export function readController(deps: RuntimeDeps): RouteHandlers<typeof readObje
         throw new AppError('forbidden', 'only a conformance probe reads through a version not yet applied', { code: 'read.sandbox_manifest_refused' });
       }
       const out = await read(deps, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, body);
-      return { rows: out.rows as never, pushdown: out.pushdown, stats: out.stats, siloId: out.siloId };
+      return { rows: out.rows as never, pushdown: out.pushdown, stats: out.stats, siloId: out.siloId, fetched: out.fetched };
     },
   };
 }

@@ -29,7 +29,7 @@ import { objectOf, splitPushdown, withoutFailing } from '../pushdown-compiler/co
 import { withLogin, type AgentChannel } from './agent.service.ts';
 import type { SiloStoreChannel } from './siloStore.service.ts';
 import type { SeriesStoreChannel } from './seriesStore.service.ts';
-import { applyResidual, filesFor, SourceError, type ReadContext, type ReadStats, type Row } from './engine.service.ts';
+import { applyResidual, filesFor, SourceError, type FeedValidators, type ReadContext, type ReadStats, type Row } from './engine.service.ts';
 import { ENGINES } from './protocols/index.protocol.ts';
 
 export interface RuntimeDeps {
@@ -56,6 +56,8 @@ export interface ReadInput {
   manifestId?: string | undefined;
   /** Field profiles only (spec 22.3): values as the source sent them, not coerced to their declared types. */
   rawValues?: true | undefined;
+  /** D312: a published file's validators from the last read. */
+  conditional?: FeedValidators | undefined;
 }
 
 export interface ReadOutput {
@@ -68,6 +70,8 @@ export interface ReadOutput {
   connectorVersion: string;
   /** The Import Silo whose store holds the records (66.5); null for a customer system. */
   siloId: string | null;
+  /** D312: a published file's validators as this read found them; null for anything else. */
+  fetched: NonNullable<ReadContext['fetched']> | null;
 }
 
 export interface Caller {
@@ -157,6 +161,7 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
     siloStore: deps.siloStore,
     seriesStore: deps.seriesStore,
     stats: { pages: 0, sourceRows: 0, typeMismatches: 0, retries: 0 },
+    ...(input.conditional === undefined ? {} : { conditional: input.conditional }),
   };
 
   const needed = neededFields(object.fields, input.step, split);
@@ -180,7 +185,7 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
   }
   return {
     rows, pushdown: split, stats: ctx.stats, fields: object.fields, connectorVersion: manifest.identity.version,
-    siloId: manifest.transport.store?.siloId ?? null,
+    siloId: manifest.transport.store?.siloId ?? null, fetched: ctx.fetched ?? null,
   };
 }
 

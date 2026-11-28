@@ -47,6 +47,14 @@ export const readObject = defineContract({
      * is applied (spec 17.3: propose, sandbox test, apply).
      */
     manifestId: z.uuid().optional(),
+    /**
+     * D312: a published file's validators from the last read (its ETag, Last-Modified and content
+     * hash). A file the server says has not changed (304), or whose bytes hash the same, is not
+     * parsed: no rows, and fetched.unchanged.
+     */
+    conditional: z.strictObject({
+      etag: z.string().min(1).max(256).optional(), lastModified: z.string().min(1).max(64).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    }).optional(),
   }),
   response: z.object({
     /** Record values, keyed by field name. */
@@ -54,6 +62,8 @@ export const readObject = defineContract({
     pushdown: pushdownSplit,
     /** The Import Silo whose store holds these records (66.5), where the connection is a Silo's; null for a customer system. */
     siloId: z.uuid().nullable().default(null),
+    /** D312: for a published file, its validators as this read found them, and whether it was unchanged; null for anything else. */
+    fetched: z.object({ etag: z.string().nullable(), lastModified: z.string().nullable(), sha256: z.string(), unchanged: z.boolean() }).nullable().default(null),
     stats: z.object({
       pages: z.number().int(),
       sourceRows: z.number().int(),

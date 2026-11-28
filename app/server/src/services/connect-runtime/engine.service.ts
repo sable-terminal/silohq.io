@@ -59,8 +59,17 @@ export interface ReadContext {
   siloStore: SiloStoreChannel;
   /** A series Silo's files (D311), for a series manifest. */
   seriesStore: SeriesStoreChannel;
+  /**
+   * D312: a published file's validators from the last read (its ETag, Last-Modified and content
+   * hash), so a feed that has not changed is not read again; and, set by the engine, what this
+   * read found.
+   */
+  conditional?: FeedValidators | undefined;
+  fetched?: { etag: string | null; lastModified: string | null; sha256: string; unchanged: boolean } | undefined;
   stats: ReadStats;
 }
+
+export interface FeedValidators { etag?: string | undefined; lastModified?: string | undefined; sha256?: string | undefined }
 
 export interface ProtocolEngine {
   /** Rows keyed by field name, the native part of the step applied at the source. */

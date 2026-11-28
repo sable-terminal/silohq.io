@@ -11,6 +11,7 @@
 // manifest's page bound. Rows past the step's bound are refused, never truncated. A token
 // that expired is refreshed once, under the OAuth engine's lock, and the request retried.
 
+import { createHash } from 'node:crypto';
 import type { PreparedRequest } from '../../../../contracts/credential/connectionCredential.contract.ts';
 import type { ErrorMeaning, ManifestField, ManifestObject, RequestPatch, RestSource } from '../../../../contracts/connect/manifest.contract.ts';
 import type { PushdownSplit } from '../../../../contracts/connect/step.contract.ts';
@@ -85,7 +86,7 @@ function initial(source: RestSource, params: Record<string, string>): Request {
   };
 }
 
-export async function sendOnce(ctx: ReadContext, request: Request, options: { file?: true } = {})
+export async function sendOnce(ctx: ReadContext, request: Request, options: { file?: true; conditional?: true } = {})
   : Promise<{ status: number; headers: Record<string, string>; body: unknown; bytes?: Buffer }> {
   const prepared: PreparedRequest = {
     method: request.method, path: request.path, query: request.query, headers: request.headers,
@@ -121,6 +122,8 @@ export async function sendOnce(ctx: ReadContext, request: Request, options: { fi
         }
       }
     }
+    // D312: a conditional read of a file the server says has not changed.
+    if (options.conditional === true && response.status === 304) return { status: 304, headers: response.headers, body: null, bytes: Buffer.alloc(0) };
     const error = await classify(ctx.manifest, { status: response.status, headers: response.headers, body, sqlstate: '' }, httpStandard, ctx.now);
     if (error === undefined) return { status: response.status, headers: response.headers, body, ...(bytes === undefined ? {} : { bytes }) };
     // A provider that rejects an expired token (not yet past its recorded expiry): refresh once.
@@ -160,9 +163,25 @@ export const restEngine: ProtocolEngine = {
     const rows: Row[] = [];
 
     const file = isFeed(source);
+    // D312: a published file read before is asked for only if it changed (If-None-Match, If-Modified-Since).
+    const conditional = file ? ctx.conditional : undefined;
+    if (conditional !== undefined) {
+      request = { ...request, headers: { ...request.headers,
+        ...(conditional.etag === undefined ? {} : { 'if-none-match': conditional.etag }),
+        ...(conditional.lastModified === undefined ? {} : { 'if-modified-since': conditional.lastModified }) } };
+    }
     for (let page = 1; ; page++) {
-      const response = await withRetries(ctx, () => sendOnce(ctx, request, file ? { file: true } : {}));
+      const response = await withRetries(ctx, () => sendOnce(ctx, request, file ? { file: true, ...(page === 1 && conditional !== undefined ? { conditional: true as const } : {}) } : {}));
       ctx.stats.pages += 1;
+      if (file && page === 1) {
+        // Not modified, or the same bytes again from a server that keeps no validator: nothing changed, nothing parsed.
+        const sha256 = response.status === 304 ? conditional?.sha256 ?? '' : createHash('sha256').update(response.bytes ?? Buffer.alloc(0)).digest('hex');
+        const unchanged = response.status === 304 || (conditional?.sha256 !== undefined && conditional.sha256 === sha256);
+        ctx.fetched = {
+          etag: response.headers['etag'] ?? conditional?.etag ?? null, lastModified: response.headers['last-modified'] ?? conditional?.lastModified ?? null, sha256, unchanged,
+        };
+        if (unchanged) return [];
+      }
       // A published file (D306): decoded into rows or a tree for the records expression.
       if (file) response.body = await decodeFeed(source, response.bytes ?? Buffer.alloc(0));
       const found = await records.evaluate({ input: response.body, headers: response.headers, params: ctx.params }, ctx.now);

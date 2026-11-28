@@ -799,7 +799,11 @@ export const changeWatermarkKeys = defineKeyspace({
   instance: 'state',
   kind: 'value',
   values: false,
-  schema: z.object({ watermark: z.string().max(512).nullable(), polledAt: hashField.timestamp() }),
+  schema: z.object({
+    watermark: z.string().max(512).nullable(), polledAt: hashField.timestamp(),
+    /** D312: a published file's validators as the last poll found them, so an unchanged feed is not read again. */
+    feed: z.object({ etag: z.string().max(256).nullable(), lastModified: z.string().max(64).nullable(), sha256: z.string().regex(/^([0-9a-f]{64})?$/) }).optional(),
+  }),
   ttlSeconds: { max: LIMITS.statePlane.absoluteTtl, default: LIMITS.statePlane.absoluteTtl },
   maxBytes: 1 * KB,
 });

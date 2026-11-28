@@ -16,6 +16,10 @@
 // connection's request budget with queries; a lock keeps two replicas from polling the same
 // object at once.
 //
+// A published file (D312) is polled conditionally: its ETag or Last-Modified sent back, and its
+// content hash compared, so a feed that has not changed is neither downloaded again (where the
+// server keeps a validator) nor parsed.
+//
 // An object that is not subscribable (it has not passed the change-stream class) and that an
 // admin lets be polled is polled at the admin's interval, never the manifest's shorter one
 // (decision 2026-11-15).
@@ -167,16 +171,24 @@ async function pollObject(deps: ChangeStreamDeps, health: StreamHealthStore, sou
     if (stored !== undefined && now.getTime() - Date.parse(stored.polledAt) < poll.intervalSeconds * 1000) return 'not_due';
     const request = { organisationId };
     const field = poll.watermarkField;
-    const read = (step: PlanStepInput) =>
-      deps.services.call(readObject, { body: { connectionId: connection.id, reason: 'change_stream', step } },
+    // D312: a published file is asked for only if it changed since the last poll (its ETag, Last-Modified or hash).
+    const conditional = stored?.feed === undefined ? undefined : {
+      ...(stored.feed.etag === null ? {} : { etag: stored.feed.etag }), ...(stored.feed.lastModified === null ? {} : { lastModified: stored.feed.lastModified }),
+      ...(stored.feed.sha256 === '' ? {} : { sha256: stored.feed.sha256 }),
+    };
+    const read = (step: PlanStepInput, ask = conditional) =>
+      deps.services.call(readObject, { body: { connectionId: connection.id, reason: 'change_stream', step, ...(ask === undefined ? {} : { conditional: ask }) } },
         { request, correlationId: uuidv7(), timeoutMs: 60_000 });
+    const feedOf = (fetched: Awaited<ReturnType<typeof read>>['fetched']) => (fetched === null ? undefined
+      : { etag: fetched.etag === null ? null : fetched.etag.slice(0, 256), lastModified: fetched.lastModified === null ? null : fetched.lastModified.slice(0, 64), sha256: fetched.sha256 });
     try {
       if (stored === undefined || stored.watermark === null) {
         // Where the watermark stands now; the snapshot holds current state.
-        const latest = await read({ object: objectName, fields: [field], sort: [{ field, direction: 'desc' }], limit: 1 });
+        const latest = await read({ object: objectName, fields: [field], sort: [{ field, direction: 'desc' }], limit: 1 }, undefined);
         const value = latest.rows[0]?.[field];
+        const feed = feedOf(latest.fetched);
         await deps.state.put(changeWatermarkKeys, watermarkKey, {
-          watermark: value === undefined || value === null ? null : String(value), polledAt: now.toISOString(),
+          watermark: value === undefined || value === null ? null : String(value), polledAt: now.toISOString(), ...(feed === undefined ? {} : { feed }),
         });
         await health.report(organisationId, connection.id, healthy);
         return 'polled';
@@ -184,13 +196,21 @@ async function pollObject(deps: ChangeStreamDeps, health: StreamHealthStore, sou
       const page = await read({
         object: objectName, filters: [{ field, op: 'gt', value: stored.watermark }], sort: [{ field, direction: 'asc' }], limit: POLL_PAGE,
       });
+      if (page.fetched?.unchanged === true) {
+        // The file is as it was: nothing past the watermark, nothing parsed.
+        await deps.state.put(changeWatermarkKeys, watermarkKey, { watermark: stored.watermark, polledAt: now.toISOString(), feed: feedOf(page.fetched)! });
+        await health.report(organisationId, connection.id, healthy);
+        return 'polled';
+      }
+      const feed = feedOf(page.fetched);
       const paged = draftsFromPage(streamed, poll, page.rows, stored.watermark);
       const watermark = paged.watermark ?? stored.watermark;
       const drafts = paged.drafts;
       const outcome = drafts.length === 0 ? { objects: new Set<string>() } : await publishChanges(deps, sources, 'poll', drafts, now);
       // A full page: poll again next round rather than after the interval.
       const polledAt = page.rows.length >= POLL_PAGE ? new Date(now.getTime() - poll.intervalSeconds * 1000).toISOString() : now.toISOString();
-      await deps.state.put(changeWatermarkKeys, watermarkKey, { watermark, polledAt });
+      // A full page leaves rows past the new watermark: the next poll reads the file again, changed or not.
+      await deps.state.put(changeWatermarkKeys, watermarkKey, { watermark, polledAt, ...(feed === undefined || page.rows.length >= POLL_PAGE ? {} : { feed }) });
       await health.report(organisationId, connection.id, { ...healthy, deltas: outcome.objects.size > 0 });
       return 'polled';
     } catch (error) {

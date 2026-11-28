@@ -67,6 +67,9 @@ const BODIES: Record<string, Buffer> = {
 
 let server: Server;
 let base = '';
+/** What the server was asked, with the validators sent (D312). */
+const asked: { url: string; ifNoneMatch: string | string[] | undefined; ifModifiedSince: string | undefined }[] = [];
+let csvVersion = 1;
 let cell: ConnectCell;
 let gateway: ServiceClient;
 let root: Signed;
@@ -75,6 +78,18 @@ before(async () => {
   server = createServer((req, res) => {
     const body = BODIES[req.url ?? ''];
     if (body === undefined) { res.writeHead(404).end(); return; }
+    asked.push({ url: req.url ?? '', ifNoneMatch: req.headers['if-none-match'], ifModifiedSince: req.headers['if-modified-since'] });
+    // D312: the CSV list keeps an ETag (its version), the XML list a Last-Modified, the rest nothing.
+    if (req.url === '/ofsi.csv') {
+      if (req.headers['if-none-match'] === `"v${csvVersion}"`) { res.writeHead(304).end(); return; }
+      res.writeHead(200, { 'content-type': 'text/csv', etag: `"v${csvVersion}"` }).end(body);
+      return;
+    }
+    if (req.url === '/un.xml') {
+      if (req.headers['if-modified-since'] === 'Thu, 26 Nov 2026 09:00:00 GMT') { res.writeHead(304).end(); return; }
+      res.writeHead(200, { 'content-type': 'application/xml', 'last-modified': 'Thu, 26 Nov 2026 09:00:00 GMT' }).end(body);
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(body);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -172,5 +187,40 @@ describe('files over HTTPS (D306)', () => {
   test('an XML document type is refused before parsing: no entity is expanded', async () => {
     const id = await connection();
     await assert.rejects(read(id, 'evil'), (e: { code?: string; details?: Record<string, unknown> }) => JSON.stringify(e).includes('feed_xml_doctype'));
+  });
+});
+
+describe('a published file read only if it changed (D312)', () => {
+  const readIf = (connectionId: string, object: string, conditional: object) =>
+    cell.client('change-stream').call(readObject, { body: { connectionId, reason: 'probe', step: { object } as never, conditional: conditional as never } }, cell.as(root));
+
+  test('an ETag sent back: not modified, nothing downloaded or parsed; a new version read whole', async () => {
+    const id = await connection();
+    const first = await read(id, 'designations');
+    assert.deepEqual([first.fetched?.etag, first.fetched?.unchanged, first.rows.length], ['"v1"', false, 2]);
+    const again = await readIf(id, 'designations', { etag: first.fetched!.etag!, sha256: first.fetched!.sha256 });
+    assert.deepEqual([again.rows, again.fetched?.unchanged, asked.at(-1)!.ifNoneMatch], [[], true, '"v1"']);
+    csvVersion = 2;
+    const changed = await readIf(id, 'designations', { etag: '"v1"', sha256: first.fetched!.sha256 });
+    assert.deepEqual([changed.fetched?.etag, changed.fetched?.unchanged, changed.rows.length], ['"v2"', true, 0], 'a new version whose bytes are the same is unchanged too');
+  });
+
+  test('a Last-Modified sent back; a server with no validator is read, and the same bytes are not parsed', async () => {
+    const id = await connection();
+    const xml = await read(id, 'individuals');
+    assert.equal(xml.fetched?.lastModified, 'Thu, 26 Nov 2026 09:00:00 GMT');
+    const notModified = await readIf(id, 'individuals', { lastModified: xml.fetched!.lastModified! });
+    assert.deepEqual([notModified.fetched?.unchanged, asked.at(-1)!.ifModifiedSince], [true, 'Thu, 26 Nov 2026 09:00:00 GMT']);
+    const fixed = await read(id, 'companies');
+    assert.deepEqual([fixed.fetched?.etag, fixed.fetched?.lastModified, fixed.fetched?.sha256.length], [null, null, 64]);
+    const same = await readIf(id, 'companies', { sha256: fixed.fetched!.sha256 });
+    assert.deepEqual([same.rows, same.fetched?.unchanged], [[], true]);
+    const other = await readIf(id, 'companies', { sha256: '0'.repeat(64) });
+    assert.deepEqual([other.rows.length, other.fetched?.unchanged], [2, false]);
+  });
+
+  test('a feed read with nothing to compare finds its validators, changed', async () => {
+    const id = await connection();
+    assert.equal((await read(id, 'events')).fetched?.unchanged, false, 'a gzipped feed is a file');
   });
 });
