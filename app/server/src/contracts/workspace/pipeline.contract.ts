@@ -30,6 +30,15 @@ export const pipelineInput = z.strictObject({
   limit: z.int().min(1).max(50_000).default(10_000),
 });
 
+const ref = z.string().min(1).max(100);
+export const PERIODS = ['day', 'week', 'month', 'quarter', 'year'] as const;
+const windowFunction = z.discriminatedUnion('fn', [
+  z.strictObject({ as: column, fn: z.enum(['row_number', 'rank', 'dense_rank', 'running_count']) }),
+  z.strictObject({ as: column, fn: z.enum(['lag', 'lead']), column: ref, offset: z.int().min(1).max(1_000).default(1) }),
+  z.strictObject({ as: column, fn: z.enum(['running_sum', 'first', 'last']), column: ref }),
+  z.strictObject({ as: column, fn: z.enum(['moving_sum', 'moving_avg']), column: ref, rows: z.int().min(1).max(1_000) }),
+]);
+
 export const pipelineStep = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('filter'), cel }),
   z.strictObject({ op: z.literal('compute'), as: column, cel }),
@@ -42,7 +51,27 @@ export const pipelineStep = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('dedupe'), by: z.array(z.string().min(1).max(100)).max(20) }),
   z.strictObject({ op: z.literal('sort'), by: z.array(z.strictObject({ column: z.string().min(1).max(100), direction: z.enum(['asc', 'desc']) })).min(1).max(5) }),
   z.strictObject({ op: z.literal('limit'), rows: z.int().min(1).max(200_000) }),
+  // The general steps (D319; services/workspace/pipelineEngine.service.ts says what each does).
+  /** Each row once per period its range touches; from and to name columns, or are CEL (a horizon: a date literal, or today's). */
+  z.strictObject({ op: z.literal('series'), from: z.string().min(1).max(500), to: z.string().min(1).max(500), period: z.enum(PERIODS), as: column }),
+  z.strictObject({
+    op: z.literal('window'), partition: z.array(ref).max(10), order: z.array(z.strictObject({ column: ref, direction: z.enum(['asc', 'desc']) })).max(5),
+    functions: z.array(windowFunction).min(1).max(20),
+  }),
+  z.strictObject({
+    op: z.literal('as_of_join'), input: slug, on: z.array(z.tuple([ref, ref])).max(5), time: z.tuple([ref, ref]), direction: z.enum(['backward', 'forward']),
+  }),
+  z.strictObject({
+    op: z.literal('traverse'), input: slug, node: ref, parent: ref, child: ref, quantity: ref.optional(), direction: z.enum(['down', 'up']),
+    maxDepth: z.int().min(1).max(50).default(20),
+  }),
+  z.strictObject({ op: z.literal('unnest'), column: ref, as: column.optional() }),
+  z.strictObject({ op: z.literal('union'), input: slug }),
 ]);
+
+/** The other inputs a step reads, besides the table it is given: a join's, an as-of join's, a traversal's links, a union's rows. */
+export const stepInputs = (step: z.infer<typeof pipelineStep>): string[] =>
+  step.op === 'join' || step.op === 'as_of_join' || step.op === 'traverse' || step.op === 'union' ? [step.input] : [];
 
 export const pipelineOutput = z.strictObject({
   siloId: z.uuid(), sourceId: z.uuid(), filename: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,115}\.csv$/),

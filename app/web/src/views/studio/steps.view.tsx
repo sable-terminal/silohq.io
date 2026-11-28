@@ -2,7 +2,9 @@
 
 // The steps a pipeline (D235) and a notebook's transform cell (D239) apply to a table in order:
 // keep rows where a condition holds, add a computed column, choose and rename columns, join
-// another input, group and measure, remove duplicates, sort and keep the first rows. Each step
+// another input, group and measure, remove duplicates, sort and keep the first rows; and the
+// general steps (D319): spread a range over its periods, rank and running totals, join as of a
+// time, follow links to every level, one row per item of a list, and add another input's rows. Each step
 // knows the columns it is given (stepColumns.view.ts), so a column is chosen from them; where they
 // are not known yet it is typed. Conditions and expressions are CEL over the columns; the cell
 // checks them, not the browser. Under each step, the columns it makes.
@@ -18,6 +20,8 @@ export type Step = Output<'getPipeline'>['document']['steps'][number];
 
 export const STEP_LABEL: Record<Step['op'], string> = {
   filter: 'Keep rows where', compute: 'Add a column', select: 'Choose columns', join: 'Join', aggregate: 'Group and measure', dedupe: 'Remove duplicates', sort: 'Sort', limit: 'Keep the first',
+  series: 'Spread over periods', window: 'Rank and running totals', as_of_join: 'Join as of a time', traverse: 'Follow links to every level', unnest: 'One row per item',
+  union: 'Add rows from',
 };
 
 export function blankStep(op: Step['op']): Step {
@@ -30,6 +34,12 @@ export function blankStep(op: Step['op']): Step {
     case 'dedupe': return { op, by: [] };
     case 'sort': return { op, by: [{ column: '', direction: 'asc' }] };
     case 'limit': return { op, rows: 100 };
+    case 'series': return { op, from: '', to: '', period: 'week', as: 'period' };
+    case 'window': return { op, partition: [], order: [{ column: '', direction: 'asc' }], functions: [{ as: 'row_number', fn: 'row_number' }] };
+    case 'as_of_join': return { op, input: '', on: [['', '']], time: ['', ''], direction: 'backward' };
+    case 'traverse': return { op, input: '', node: '', parent: '', child: '', direction: 'down', maxDepth: 20 };
+    case 'unnest': return { op, column: '' };
+    case 'union': return { op, input: '' };
   }
 }
 
@@ -115,6 +125,28 @@ function remeasured(was: Measure, next: Pick<Measure, 'fn' | 'column'>): Measure
   const named = was.as !== measureName(was) && !/^measure_\d+$/.test(was.as);
   return { as: named ? was.as : measureName(next), fn: next.fn, ...(next.column === undefined ? {} : { column: next.column }) };
 }
+
+type WindowFunction = Extract<Step, { op: 'window' }>['functions'][number];
+const WINDOW_FNS: { value: WindowFunction['fn']; label: string }[] = [
+  { value: 'row_number', label: 'Row number' }, { value: 'rank', label: 'Rank' }, { value: 'dense_rank', label: 'Rank without gaps' },
+  { value: 'running_count', label: 'Running count' }, { value: 'running_sum', label: 'Running total' }, { value: 'lag', label: 'Value rows before' },
+  { value: 'lead', label: 'Value rows after' }, { value: 'moving_sum', label: 'Moving total' }, { value: 'moving_avg', label: 'Moving average' },
+  { value: 'first', label: 'First in the group' }, { value: 'last', label: 'Last in the group' },
+];
+/** A window function changed to another: the fields the new one needs, kept from the old where they carry over. */
+function rewindowed(was: WindowFunction, fn: WindowFunction['fn']): WindowFunction {
+  const column = 'column' in was ? was.column : '';
+  switch (fn) {
+    case 'row_number': case 'rank': case 'dense_rank': case 'running_count': return { as: was.as, fn };
+    case 'lag': case 'lead': return { as: was.as, fn, column, offset: 'offset' in was ? was.offset : 1 };
+    case 'moving_sum': case 'moving_avg': return { as: was.as, fn, column, rows: 'rows' in was ? was.rows : 3 };
+    case 'running_sum': case 'first': case 'last': return { as: was.as, fn, column };
+  }
+}
+const PERIOD_OPTIONS = [
+  { value: 'day', label: 'Days' }, { value: 'week', label: 'Weeks (from Monday)' }, { value: 'month', label: 'Months' },
+  { value: 'quarter', label: 'Quarters' }, { value: 'year', label: 'Years' },
+];
 
 const overColumns = (columns: Columns, example: string) => (columns === undefined || columns.length === 0
   ? `CEL over the columns, such as ${example}.`
@@ -202,6 +234,92 @@ export function StepEditor({ step, inputs, columns, inputColumns, onChange }: {
       );
     case 'limit':
       return <TextField label="Rows" type="number" min={1} value={step.rows} onChange={(e) => onChange({ ...step, rows: Math.max(1, Number(e.target.value) || 1) })} />;
+    case 'series':
+      return (
+        <div className={styles.fields}>
+          <TextField label="From" className={styles.mono} value={step.from} hint="A date column, or CEL such as date('2027-01-01')." onChange={(e) => onChange({ ...step, from: e.target.value.trim() })} />
+          <TextField label="To" className={styles.mono} value={step.to} hint="A date column, or CEL. Both ends are included." onChange={(e) => onChange({ ...step, to: e.target.value.trim() })} />
+          <SelectField label="Periods" value={step.period} options={PERIOD_OPTIONS} onChange={(e) => onChange({ ...step, period: e.target.value as typeof step.period })} />
+          <TextField label="Period column" className={styles.mono} value={step.as} hint="Each period's first day." onChange={(e) => onChange({ ...step, as: e.target.value.trim() })} />
+        </div>
+      );
+    case 'window':
+      return (
+        <div className={styles.stackTight}>
+          <ColumnChecks legend="Within each" chosen={step.partition} columns={columns} onChange={(partition) => onChange({ ...step, partition })} hint="None ticked treats all rows as one group." />
+          <Rows legend="In the order of" rows={step.order} least={0} add="Add a column to order by" blank={() => ({ column: '', direction: 'asc' as const })} onChange={(order) => onChange({ ...step, order })}
+            render={(o, set, i) => (
+              <>
+                <ColumnField label={`Order ${i + 1} by`} value={o.column} columns={columns} onChange={(column) => set({ ...o, column })} />
+                <SelectField label={`Order ${i + 1}`} value={o.direction} onChange={(e) => set({ ...o, direction: e.target.value as 'asc' | 'desc' })}
+                  options={[{ value: 'asc', label: 'Lowest first' }, { value: 'desc', label: 'Highest first' }]} />
+              </>
+            )} />
+          <Rows legend="Results" rows={step.functions} add="Add a result" onChange={(functions) => onChange({ ...step, functions })}
+            blank={(): WindowFunction => ({ as: `result_${step.functions.length + 1}`, fn: 'row_number' })}
+            render={(f, set, i) => (
+              <>
+                <TextField label={`Result ${i + 1} name`} className={styles.mono} value={f.as} onChange={(e) => set({ ...f, as: e.target.value.trim() })} />
+                <SelectField label={`Result ${i + 1}`} value={f.fn} options={WINDOW_FNS} onChange={(e) => set(rewindowed(f, e.target.value as WindowFunction['fn']))} />
+                {'column' in f ? <ColumnField label={`Result ${i + 1} of`} value={f.column} columns={columns} onChange={(column) => set({ ...f, column })} /> : null}
+                {'offset' in f ? <TextField label="Rows away" type="number" min={1} value={f.offset} onChange={(e) => set({ ...f, offset: Math.max(1, Number(e.target.value) || 1) })} /> : null}
+                {'rows' in f ? <TextField label="Over rows" type="number" min={1} value={f.rows} onChange={(e) => set({ ...f, rows: Math.max(1, Number(e.target.value) || 1) })} /> : null}
+              </>
+            )} />
+        </div>
+      );
+    case 'as_of_join': {
+      const theirs = step.input === '' ? undefined : inputColumns(step.input);
+      return (
+        <div className={styles.stackTight}>
+          <div className={styles.fields}>
+            <SelectField label="With" value={step.input} placeholder="Choose an input" onChange={(e) => onChange({ ...step, input: e.target.value })}
+              options={inputs.map((i) => ({ value: i, label: i }))} hint={inputs.length === 0 ? 'Add another input to join it.' : undefined} />
+            <SelectField label="Its row" value={step.direction} onChange={(e) => onChange({ ...step, direction: e.target.value as 'backward' | 'forward' })}
+              options={[{ value: 'backward', label: 'Latest at or before' }, { value: 'forward', label: 'Earliest at or after' }]} />
+            <ColumnField label="This time" value={step.time[0]} columns={columns} onChange={(x) => onChange({ ...step, time: [x, step.time[1]] })} />
+            <ColumnField label="Its time" value={step.time[1]} columns={theirs} onChange={(x) => onChange({ ...step, time: [step.time[0], x] })} />
+          </div>
+          <Rows legend="Where" rows={step.on} least={0} add="Add a pair of columns" blank={() => ['', ''] as [string, string]} onChange={(on) => onChange({ ...step, on })}
+            render={([a, b], set, i) => (
+              <>
+                <ColumnField label={`This column ${i + 1}`} value={a} columns={columns} onChange={(x) => set([x, b])} />
+                <span className={styles.equals} aria-hidden="true">=</span>
+                <ColumnField label={`Its column ${i + 1}`} value={b} columns={theirs} onChange={(x) => set([a, x])} />
+              </>
+            )} />
+        </div>
+      );
+    }
+    case 'traverse': {
+      const theirs = step.input === '' ? undefined : inputColumns(step.input);
+      return (
+        <div className={styles.fields}>
+          <ColumnField label="From each" value={step.node} columns={columns} onChange={(node) => onChange({ ...step, node })} />
+          <SelectField label="Links in" value={step.input} placeholder="Choose an input" onChange={(e) => onChange({ ...step, input: e.target.value })}
+            options={inputs.map((i) => ({ value: i, label: i }))} hint={inputs.length === 0 ? 'Add the input that holds the links (parent, child).' : undefined} />
+          <ColumnField label="Parent" value={step.parent} columns={theirs} onChange={(parent) => onChange({ ...step, parent })} />
+          <ColumnField label="Child" value={step.child} columns={theirs} onChange={(child) => onChange({ ...step, child })} />
+          <ColumnField label="Quantity (optional)" value={step.quantity ?? ''} columns={theirs} placeholder="None" onChange={(q) => onChange(q === '' ? (({ quantity: _q, ...rest }) => rest)(step) : { ...step, quantity: q })} />
+          <SelectField label="Direction" value={step.direction} onChange={(e) => onChange({ ...step, direction: e.target.value as 'down' | 'up' })}
+            options={[{ value: 'down', label: 'Down: what it is made of' }, { value: 'up', label: 'Up: where it is used' }]} />
+          <TextField label="Levels" type="number" min={1} max={50} value={step.maxDepth} onChange={(e) => onChange({ ...step, maxDepth: Math.min(50, Math.max(1, Number(e.target.value) || 1)) })} />
+        </div>
+      );
+    }
+    case 'unnest':
+      return (
+        <div className={styles.fields}>
+          <ColumnField label="List column" value={step.column} columns={columns} onChange={(column) => onChange({ ...step, column })} />
+          <TextField label="Item column" className={styles.mono} value={step.as ?? ''} placeholder="Replaces the list" onChange={(e) => {
+            const as = e.target.value.trim();
+            onChange(as === '' ? { op: 'unnest', column: step.column } : { ...step, as });
+          }} />
+        </div>
+      );
+    case 'union':
+      return <SelectField label="Rows of" value={step.input} placeholder="Choose an input" onChange={(e) => onChange({ ...step, input: e.target.value })}
+        options={inputs.map((i) => ({ value: i, label: i }))} hint="Columns are matched by name; one the other lacks is left empty." />;
   }
 }
 

@@ -37,7 +37,7 @@ The order is now: D308 and D309, then the building blocks (D319 to D324), then t
 use-case compiler (D325), then the remaining data items (D310 to D318) and the copies and
 connector items (D326, D327). The building blocks:
 
-17. **D319 Richer pipelines.** Steps any analysis needs: a date range expanded into a series (a
+17. **D319 Richer pipelines** (done). Steps any analysis needs: a date range expanded into a series (a
     window into its weeks), running totals and window calculations (rank, lag, moving average),
     joins as of a time, and recursive traversal (a bill of materials exploded to every level).
     A pipeline's output is an object type built from the customer's data, as Foundry's

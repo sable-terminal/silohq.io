@@ -14,6 +14,7 @@ import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import type { ShareGrantee } from '../../contracts/workspace/sharing.contract.ts';
 import { notebookDocument, type CellOutput, type NotebookCell, type NotebookDocument, type NotebookView } from '../../contracts/workspace/notebook.contract.ts';
+import { stepInputs } from '../../contracts/workspace/pipeline.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Notebook } from '../../models/workspace/notebook.model.ts';
@@ -276,7 +277,7 @@ async function compute(deps: WorkspaceDeps, ctx: Context, doc: NotebookDocument)
         continue;
       }
       if (cell.kind === 'transform') {
-        const reads = [cell.input, ...cell.steps.flatMap((s) => (s.op === 'join' ? [s.input] : []))];
+        const reads = [cell.input, ...cell.steps.flatMap(stepInputs)];
         const gone = reads.find((r) => !tables.has(r));
         if (gone !== undefined) { out(null, missing(gone)); continue; }
         const table = runSteps(tables, cell.input, cell.steps, compile);

@@ -4,6 +4,22 @@
 // join another input on equal keys (inner or left); aggregate by columns (count, count distinct, sum,
 // average, minimum, maximum); dedupe on columns; sort; limit. CEL is compiled by the caller (the
 // expression evaluator, server-side), so this module stays pure: no I/O, nothing but the steps.
+//
+// The general steps any analysis needs (D319; never one scenario's):
+// - series: each row repeated once for every period (day, week from Monday, month, quarter,
+//   year) its range [from, to] touches, the period's start in a new column: a maintenance window
+//   becomes its weeks; with no range columns, from and to are CEL, so a horizon is a calendar.
+// - window: over partitions in an order, row numbers and ranks, the value a number of rows
+//   before or after (lag, lead), running sums and counts, and moving sums and averages over the
+//   rows before and including this one; first and last in the partition.
+// - as_of_join: each row joined to the other input's latest row at or before its time (or the
+//   earliest at or after it), on equal keys: a reading as it stood when a job ran.
+// - traverse: from each row's node, the edges of another input walked down (parent to child) or
+//   up (child to parent) to every level, a row per node reached with its depth, its root and the
+//   product of the quantities on its path: a bill of materials exploded, or where a part is used.
+//   A cycle ends its path and is counted; depth and rows are bounded.
+// - unnest: a column holding a list becomes a row per item.
+// - union: another input's rows appended, columns matched by name, missing ones empty.
 
 export type Cell = string | number | boolean | null;
 export interface Table { columns: string[]; rows: Cell[][] }
@@ -16,7 +32,20 @@ export type Step =
   | { op: 'aggregate'; by: string[]; measures: { as: string; fn: 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max'; column?: string | undefined }[] }
   | { op: 'dedupe'; by: string[] }
   | { op: 'sort'; by: { column: string; direction: 'asc' | 'desc' }[] }
-  | { op: 'limit'; rows: number };
+  | { op: 'limit'; rows: number }
+  | { op: 'series'; from: string; to: string; period: Period; as: string }
+  | { op: 'window'; partition: string[]; order: { column: string; direction: 'asc' | 'desc' }[]; functions: WindowFunction[] }
+  | { op: 'as_of_join'; input: string; on: [string, string][]; time: [string, string]; direction: 'backward' | 'forward' }
+  | { op: 'traverse'; input: string; node: string; parent: string; child: string; quantity?: string | undefined; direction: 'down' | 'up'; maxDepth: number }
+  | { op: 'unnest'; column: string; as?: string | undefined }
+  | { op: 'union'; input: string };
+
+export type Period = 'day' | 'week' | 'month' | 'quarter' | 'year';
+export type WindowFunction =
+  | { as: string; fn: 'row_number' | 'rank' | 'dense_rank' | 'running_count' }
+  | { as: string; fn: 'lag' | 'lead'; column: string; offset: number }
+  | { as: string; fn: 'running_sum' | 'first' | 'last'; column: string }
+  | { as: string; fn: 'moving_sum' | 'moving_avg'; column: string; rows: number };
 
 /** A CEL expression compiled over the table's columns: a row's columns by name in, a value out. */
 export type Compile = (expression: string, columns: readonly string[]) => (row: Readonly<Record<string, Cell>>) => unknown;
@@ -27,6 +56,10 @@ export class StepError extends Error {
 }
 
 const MAX_ROWS = 200_000;
+/** A series makes at most this many periods from one row's range. */
+export const MAX_PERIODS = 5_000;
+/** A traversal walks at most this deep. */
+export const MAX_DEPTH = 50;
 const record = (columns: readonly string[], row: readonly Cell[]): Record<string, Cell> => Object.fromEntries(columns.map((c, i) => [c, row[i] ?? null]));
 const cell = (v: unknown): Cell => (v === null || v === undefined ? null : typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v
   : typeof v === 'bigint' ? Number(v) : JSON.stringify(v));
@@ -44,6 +77,60 @@ function index(t: Table, column: string, step: number): number {
   if (i < 0) throw new StepError(step, `there is no column ${column} at this step`);
   return i;
 }
+
+// ----------------------------------------------------------------------------- dates
+
+const DAY = 86_400_000;
+
+/** A cell as a UTC calendar day (milliseconds at its midnight): a date, or a timestamp's day; undefined where it is not one. */
+function dayOf(v: Cell): number | undefined {
+  if (typeof v !== 'string') return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+  if (m === null) return undefined;
+  const t = v.length > 10 ? Date.parse(v) : Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(t)) return undefined;
+  const d = new Date(t);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/** The start of the period holding a day. Weeks start on Monday (ISO 8601). */
+export function periodStart(day: number, period: Period): number {
+  const d = new Date(day);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  switch (period) {
+    case 'day': return day;
+    case 'week': return day - ((d.getUTCDay() + 6) % 7) * DAY;
+    case 'month': return Date.UTC(y, m, 1);
+    case 'quarter': return Date.UTC(y, m - (m % 3), 1);
+    case 'year': return Date.UTC(y, 0, 1);
+  }
+}
+
+function nextPeriod(start: number, period: Period): number {
+  const d = new Date(start);
+  switch (period) {
+    case 'day': return start + DAY;
+    case 'week': return start + 7 * DAY;
+    case 'month': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    case 'quarter': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 3, 1);
+    case 'year': return Date.UTC(d.getUTCFullYear() + 1, 0, 1);
+  }
+}
+
+const isoDay = (t: number): string => new Date(t).toISOString().slice(0, 10);
+
+/** The starts of every period [from, to] touches, both ends included. */
+export function periodsBetween(from: number, to: number, period: Period): string[] | 'too_many' {
+  const out: string[] = [];
+  for (let p = periodStart(from, period); p <= to; p = nextPeriod(p, period)) {
+    out.push(isoDay(p));
+    if (out.length > MAX_PERIODS) return 'too_many';
+  }
+  return out;
+}
+
+const asNumber = (v: Cell): number | undefined => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 /** The steps run over the first input, others joined by name; each step's error names the step. */
 export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, steps: readonly Step[], compile: Compile): Table {
@@ -134,9 +221,220 @@ export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, step
       case 'limit':
         t = { columns: t.columns, rows: t.rows.slice(0, s.rows) };
         break;
+      case 'series': t = series(t, s, step, compile); break;
+      case 'window': t = windowed(t, s, step); break;
+      case 'as_of_join': t = asOfJoin(t, inputOf(inputs, s.input, step), s, step); break;
+      case 'traverse': t = traverse(t, inputOf(inputs, s.input, step), s, step); break;
+      case 'unnest': t = unnest(t, s, step); break;
+      case 'union': t = union(t, inputOf(inputs, s.input, step), step); break;
     }
   });
   return t;
+}
+
+function inputOf(inputs: ReadonlyMap<string, Table>, name: string, step: number): Table {
+  const other = inputs.get(name);
+  if (other === undefined) throw new StepError(step, `there is no input ${name}`);
+  return other;
+}
+
+const bounded = (rows: Cell[][], step: number, what: string): Cell[][] => {
+  if (rows.length > MAX_ROWS) throw new StepError(step, `${what} makes more than ${MAX_ROWS} rows`);
+  return rows;
+};
+
+/** A range's bound: a column of that name, or else a CEL expression over the row (a date literal, or today's). */
+function bound(t: Table, expression: string, step: number, compile: Compile): (row: Cell[]) => Cell {
+  const i = t.columns.indexOf(expression);
+  if (i >= 0) return (r) => r[i] ?? null;
+  let f: ReturnType<Compile>;
+  try { f = compile(expression, t.columns); } catch (e) { throw new StepError(step, `${expression} is not a column, and does not compile: ${(e as Error).message}`); }
+  return (r) => { try { return cell(f(record(t.columns, r))); } catch { return null; } };
+}
+
+function series(t: Table, s: Extract<Step, { op: 'series' }>, step: number, compile: Compile): Table {
+  if (t.columns.includes(s.as)) throw new StepError(step, `there is already a column ${s.as}`);
+  const from = bound(t, s.from, step, compile);
+  const to = bound(t, s.to, step, compile);
+  const rows: Cell[][] = [];
+  for (const r of t.rows) {
+    const a = dayOf(from(r));
+    const b = dayOf(to(r)) ?? a;
+    // A row without a start, or one ending before it starts, has no periods: it is dropped, as a filter drops it.
+    if (a === undefined || b === undefined || b < a) continue;
+    const periods = periodsBetween(a, b, s.period);
+    if (periods === 'too_many') throw new StepError(step, `a range spans more than ${MAX_PERIODS} ${s.period}s`);
+    for (const p of periods) rows.push([...r, p]);
+    bounded(rows, step, 'the series');
+  }
+  return { columns: [...t.columns, s.as], rows };
+}
+
+function windowed(t: Table, s: Extract<Step, { op: 'window' }>, step: number): Table {
+  for (const f of s.functions) if (t.columns.includes(f.as)) throw new StepError(step, `there is already a column ${f.as}`);
+  if (new Set(s.functions.map((f) => f.as)).size !== s.functions.length) throw new StepError(step, 'two results would have the same name');
+  const part = s.partition.map((c) => index(t, c, step));
+  const order = s.order.map((o) => ({ i: index(t, o.column, step), sign: o.direction === 'desc' ? -1 : 1 }));
+  const columnOf = (f: WindowFunction) => ('column' in f ? index(t, f.column, step) : -1);
+  const at = s.functions.map(columnOf);
+  const groups = new Map<string, number[]>();
+  t.rows.forEach((r, n) => {
+    const k = keyOf(part.map((i) => r[i] ?? null));
+    groups.set(k, [...(groups.get(k) ?? []), n]);
+  });
+  const results: Cell[][] = t.rows.map(() => s.functions.map(() => null));
+  const sameOrder = (a: Cell[], b: Cell[]) => order.every(({ i }) => compare(a[i] ?? null, b[i] ?? null) === 0);
+  for (const members of groups.values()) {
+    // A stable sort: rows equal in the order keep the order they came in.
+    const sorted = [...members].sort((x, y) => {
+      for (const { i, sign } of order) { const c = compare(t.rows[x]![i] ?? null, t.rows[y]![i] ?? null); if (c !== 0) return c * sign; }
+      return x - y;
+    });
+    s.functions.forEach((f, j) => {
+      const col = at[j]!;
+      const value = (k: number): Cell => t.rows[sorted[k]!]![col] ?? null;
+      let rank = 0;
+      let dense = 0;
+      let running = 0;
+      let counted = 0;
+      sorted.forEach((row, k) => {
+        const tied = k > 0 && sameOrder(t.rows[sorted[k - 1]!]!, t.rows[row]!);
+        if (!tied) { rank = k + 1; dense += 1; }
+        let out: Cell = null;
+        switch (f.fn) {
+          case 'row_number': out = k + 1; break;
+          case 'rank': out = rank; break;
+          case 'dense_rank': out = dense; break;
+          case 'running_count': counted += 1; out = counted; break;
+          case 'lag': out = k - f.offset >= 0 ? value(k - f.offset) : null; break;
+          case 'lead': out = k + f.offset < sorted.length ? value(k + f.offset) : null; break;
+          case 'running_sum': running += asNumber(value(k)) ?? 0; out = running; break;
+          case 'first': out = value(0); break;
+          case 'last': out = value(sorted.length - 1); break;
+          case 'moving_sum': case 'moving_avg': {
+            const frame = Array.from({ length: Math.min(f.rows, k + 1) }, (_, d) => asNumber(value(k - d))).filter((v): v is number => v !== undefined);
+            const sum = frame.reduce((a, b) => a + b, 0);
+            out = f.fn === 'moving_sum' ? sum : frame.length === 0 ? null : sum / frame.length;
+            break;
+          }
+        }
+        results[row]![j] = out;
+      });
+    });
+  }
+  return { columns: [...t.columns, ...s.functions.map((f) => f.as)], rows: t.rows.map((r, n) => [...r, ...results[n]!]) };
+}
+
+/** A time cell as a comparable number: an instant's milliseconds, or a number as it is. */
+const timeOf = (v: Cell): number | undefined => {
+  if (typeof v === 'number') return v;
+  if (typeof v !== 'string') return undefined;
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v);
+  return Number.isNaN(t) ? undefined : t;
+};
+
+function asOfJoin(t: Table, other: Table, s: Extract<Step, { op: 'as_of_join' }>, step: number): Table {
+  const left = s.on.map(([l]) => index(t, l, step));
+  const right = s.on.map(([, r]) => { const i = other.columns.indexOf(r); if (i < 0) throw new StepError(step, `${s.input} has no column ${r}`); return i; });
+  const lt = index(t, s.time[0], step);
+  const rt = other.columns.indexOf(s.time[1]);
+  if (rt < 0) throw new StepError(step, `${s.input} has no column ${s.time[1]}`);
+  const kept = other.columns.map((c, i) => ({ c: `${s.input}_${c}`, i })).filter((x) => !right.includes(x.i));
+  // Each key's rows by time, ascending, so the nearest is found by binary search.
+  const byKey = new Map<string, { at: number; row: Cell[] }[]>();
+  for (const r of other.rows) {
+    const at = timeOf(r[rt] ?? null);
+    if (at === undefined) continue;
+    const k = keyOf(right.map((i) => r[i] ?? null));
+    byKey.set(k, [...(byKey.get(k) ?? []), { at, row: r }]);
+  }
+  for (const list of byKey.values()) list.sort((a, b) => a.at - b.at);
+  const rows = t.rows.map((r) => {
+    const at = timeOf(r[lt] ?? null);
+    const list = byKey.get(keyOf(left.map((i) => r[i] ?? null))) ?? [];
+    let found: Cell[] | undefined;
+    if (at !== undefined && list.length > 0) {
+      let lo = 0;
+      let hi = list.length;
+      // The first entry after at (backward) or at or after at (forward).
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (s.direction === 'backward' ? list[mid]!.at <= at : list[mid]!.at < at) lo = mid + 1; else hi = mid;
+      }
+      found = s.direction === 'backward' ? list[lo - 1]?.row : list[lo]?.row;
+    }
+    return [...r, ...kept.map((x) => (found === undefined ? null : found[x.i] ?? null))];
+  });
+  return { columns: [...t.columns, ...kept.map((x) => x.c)], rows };
+}
+
+function traverse(t: Table, edges: Table, s: Extract<Step, { op: 'traverse' }>, step: number): Table {
+  for (const c of ['root', 'node', 'depth', 'quantity']) if (t.columns.includes(`${s.input}_${c}`)) throw new StepError(step, `there is already a column ${s.input}_${c}`);
+  if (s.maxDepth < 1 || s.maxDepth > MAX_DEPTH) throw new StepError(step, `a traversal is 1 to ${MAX_DEPTH} levels deep`);
+  const start = index(t, s.node, step);
+  const col = (name: string) => { const i = edges.columns.indexOf(name); if (i < 0) throw new StepError(step, `${s.input} has no column ${name}`); return i; };
+  const parent = col(s.parent);
+  const child = col(s.child);
+  const quantity = s.quantity === undefined ? -1 : col(s.quantity);
+  const [fromCol, toCol] = s.direction === 'down' ? [parent, child] : [child, parent];
+  const next = new Map<string, { to: Cell; q: number }[]>();
+  for (const e of edges.rows) {
+    const k = keyOf([e[fromCol] ?? null]);
+    next.set(k, [...(next.get(k) ?? []), { to: e[toCol] ?? null, q: quantity < 0 ? 1 : asNumber(e[quantity] ?? null) ?? 0 }]);
+  }
+  const rows: Cell[][] = [];
+  for (const r of t.rows) {
+    const root = r[start] ?? null;
+    // Depth first, keeping the path so a cycle is seen and ended.
+    const walk = (node: Cell, depth: number, q: number, path: Set<string>) => {
+      if (depth >= s.maxDepth) return;
+      for (const e of next.get(keyOf([node])) ?? []) {
+        const k = keyOf([e.to]);
+        if (path.has(k)) continue;
+        const total = q * e.q;
+        rows.push([...r, root, e.to, depth + 1, total]);
+        bounded(rows, step, 'the traversal');
+        path.add(k);
+        walk(e.to, depth + 1, total, path);
+        path.delete(k);
+      }
+    };
+    walk(root, 0, 1, new Set([keyOf([root])]));
+  }
+  return { columns: [...t.columns, `${s.input}_root`, `${s.input}_node`, `${s.input}_depth`, `${s.input}_quantity`], rows };
+}
+
+function unnest(t: Table, s: Extract<Step, { op: 'unnest' }>, step: number): Table {
+  const i = index(t, s.column, step);
+  const name = s.as ?? s.column;
+  if (s.as !== undefined && s.as !== s.column && t.columns.includes(s.as)) throw new StepError(step, `there is already a column ${s.as}`);
+  const rows: Cell[][] = [];
+  for (const r of t.rows) {
+    const v = r[i] ?? null;
+    let items: unknown[] | undefined;
+    if (typeof v === 'string' && v.startsWith('[')) {
+      try { const parsed = JSON.parse(v) as unknown; if (Array.isArray(parsed)) items = parsed; } catch { items = undefined; }
+    }
+    // A cell that is not a list is one item; an empty list is no rows.
+    for (const item of items ?? [v]) {
+      const out = [...r];
+      if (s.as === undefined || s.as === s.column) out[i] = cell(item); else out.push(cell(item));
+      rows.push(out);
+    }
+    bounded(rows, step, 'the unnest');
+  }
+  return { columns: s.as === undefined || s.as === s.column ? t.columns : [...t.columns, name], rows };
+}
+
+function union(t: Table, other: Table, step: number): Table {
+  const columns = [...t.columns, ...other.columns.filter((c) => !t.columns.includes(c))];
+  const from = (table: Table) => columns.map((c) => table.columns.indexOf(c));
+  const mine = from(t);
+  const theirs = from(other);
+  return {
+    columns,
+    rows: bounded([...t.rows.map((r) => mine.map((i) => (i < 0 ? null : r[i] ?? null))), ...other.rows.map((r) => theirs.map((i) => (i < 0 ? null : r[i] ?? null)))], step, 'the union'),
+  };
 }
 
 /** A table as CSV (RFC 4180), a cell that would start a formula in a spreadsheet given a leading quote mark. */

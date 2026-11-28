@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { fileView } from '../files/file.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
-import { pipelineStep } from './pipeline.contract.ts';
+import { pipelineStep, stepInputs } from './pipeline.contract.ts';
 import { shareGrantee } from './sharing.contract.ts';
 
 const CALLERS = ['gateway'] as const;
@@ -73,7 +73,7 @@ export const notebookDocument = z.strictObject({
   d.cells.forEach((c, i) => {
     if (ids.has(c.id)) ctx.addIssue({ code: 'custom', path: ['cells', i, 'id'], message: 'each cell has its own id' });
     ids.add(c.id);
-    const reads = c.kind === 'transform' ? [c.input, ...c.steps.flatMap((s) => (s.op === 'join' ? [s.input] : []))] : c.kind === 'stats' || c.kind === 'chart' ? [c.source] : [];
+    const reads = c.kind === 'transform' ? [c.input, ...c.steps.flatMap(stepInputs)] : c.kind === 'stats' || c.kind === 'chart' ? [c.source] : [];
     for (const name of reads) if (!tables.has(name)) ctx.addIssue({ code: 'custom', path: ['cells', i], message: `${name} is not a table made by an earlier cell` });
     if ('name' in c) {
       if (tables.has(c.name)) ctx.addIssue({ code: 'custom', path: ['cells', i, 'name'], message: `two cells make ${c.name}` });

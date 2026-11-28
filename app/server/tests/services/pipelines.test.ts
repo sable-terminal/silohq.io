@@ -54,6 +54,21 @@ describe('data pipelines (D235)', () => {
     assert.deepEqual(broken.failedStep, { step: 1, message: 'there is no column nope at this step' });
   });
 
+  test('the general steps through a real preview (D319): a horizon as CEL spread into weeks, ranked; a step naming no input refused', async () => {
+    const preview = await f.gateway.call(previewPipeline, { params: { pipelineId }, body: { document: { ...doc(), steps: [
+      { op: 'filter', cel: 'total > 100' },
+      { op: 'series', from: "'2026-11-04'", to: "'2026-11-17'", period: 'week', as: 'week' },
+      { op: 'window', partition: ['week'], order: [{ column: 'total', direction: 'desc' }], functions: [{ as: 'place', fn: 'rank' }] },
+      { op: 'select', columns: [{ from: 'week' }, { from: 'invoice_id' }, { from: 'place' }] },
+      { op: 'sort', by: [{ column: 'week', direction: 'asc' }, { column: 'place', direction: 'asc' }] },
+    ] } } }, f.cell.as(f.root));
+    assert.equal(preview.failedStep, null, JSON.stringify(preview.failedStep));
+    assert.deepEqual(preview.rows, [['2026-11-02', 'i3', 1], ['2026-11-02', 'i1', 2], ['2026-11-09', 'i3', 1], ['2026-11-09', 'i1', 2], ['2026-11-16', 'i3', 1], ['2026-11-16', 'i1', 2]]);
+    await assert.rejects(f.gateway.call(createPipeline, { body: { name: 'Exploded', document: { ...doc(), steps: [
+      { op: 'traverse', input: 'bom', node: 'invoice_id', parent: 'p', child: 'c', direction: 'down', maxDepth: 5 },
+    ] } } }, f.keyed(f.root)), { code: 'workspace.pipeline_input_unknown' });
+  });
+
   test('run into an Import Silo source as CSV, recorded with its rows and file', async () => {
     const run = await f.gateway.call(runPipeline, { params: { pipelineId } }, f.keyed(f.root));
     assert.deepEqual([run.status, run.rows, run.failure], ['completed', 2, null]);

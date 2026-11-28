@@ -23,7 +23,7 @@ import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import { checkFilesSilo, uploadFile } from '../../contracts/siloes/import.contract.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
-import { pipelineDocument, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
+import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Pipeline } from '../../models/workspace/pipeline.model.ts';
@@ -90,7 +90,9 @@ async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDoc
     if (input.propertyIds.some((p) => !known.has(p))) throw refuse(`the input ${input.id} names a property its set's type does not have`, 'workspace.pipeline_property_unknown');
   }
   const names = new Set(doc.inputs.map((i) => i.id));
-  for (const s of doc.steps) if (s.op === 'join' && !names.has(s.input)) throw refuse(`a join names ${s.input}, which is not an input`, 'workspace.pipeline_input_unknown');
+  for (const s of doc.steps) {
+    for (const input of stepInputs(s)) if (!names.has(input)) throw refuse(`a step names ${input}, which is not an input`, 'workspace.pipeline_input_unknown');
+  }
 }
 
 interface Read { tables: Map<string, Table>; inputs: { id: string; rows: number; truncated: boolean; withheld: number; refused: string | null }[]; lineage: { node: NodeRef; relation: Relation }[] }

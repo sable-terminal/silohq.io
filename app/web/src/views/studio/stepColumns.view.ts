@@ -3,7 +3,10 @@
 // typed: a filter, removing duplicates, sorting and keeping the first rows leave the columns as
 // they are; adding a column puts it last; choosing columns makes them exactly those, renamed; a
 // join adds the other input's columns, each prefixed with the input's name, but not the ones it
-// joined on; grouping makes the groups' columns and then the measures. Where what comes in is not
+// joined on; grouping makes the groups' columns and then the measures. The general steps (D319):
+// a series adds its period column, a window its results, an as-of join as a join does, a traversal
+// the input's root, node, depth and quantity, an unnest its item column (or none, replacing the
+// list), a union the other input's columns this table lacks. Where what comes in is not
 // known yet (a question not yet asked, a table not yet run) nothing is guessed: undefined, and the
 // editor lets the name be typed.
 
@@ -24,6 +27,21 @@ export function columnsAfter(step: Step, columns: Columns, inputColumns: (input:
       return [...columns, ...other.filter((c) => !joined.has(c)).map((c) => `${step.input}_${c}`)];
     }
     case 'aggregate': return [...step.by, ...step.measures.map((m) => m.as)];
+    case 'series': return columns === undefined ? undefined : [...columns, step.as];
+    case 'window': return columns === undefined ? undefined : [...columns, ...step.functions.map((f) => f.as)];
+    case 'as_of_join': {
+      const other = inputColumns(step.input);
+      if (columns === undefined || other === undefined) return undefined;
+      const joined = new Set(step.on.map(([, r]) => r));
+      return [...columns, ...other.filter((c) => !joined.has(c)).map((c) => `${step.input}_${c}`)];
+    }
+    case 'traverse': return columns === undefined ? undefined : [...columns, ...['root', 'node', 'depth', 'quantity'].map((c) => `${step.input}_${c}`)];
+    case 'unnest': return columns === undefined ? undefined : step.as === undefined || step.as === step.column ? columns : [...columns, step.as];
+    case 'union': {
+      const other = inputColumns(step.input);
+      if (columns === undefined || other === undefined) return undefined;
+      return [...columns, ...other.filter((c) => !columns.includes(c))];
+    }
   }
 }
 

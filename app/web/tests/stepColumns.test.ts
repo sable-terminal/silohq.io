@@ -42,3 +42,21 @@ test('what is not known is not guessed, until a step makes its columns itself', 
   assert.deepEqual(columnsThrough(undefined, steps, of), [undefined, undefined, undefined, ['count']]);
   assert.deepEqual(columnsThrough(['a'], steps, of).slice(1, 3), [['a'], undefined], 'joined with an input whose columns are not known');
 });
+
+test('the general steps (D319): periods, window results, as-of and traversal columns, items and unions', () => {
+  const inputs: Record<string, string[]> = { readings: ['machine', 'at', 'temp'], bom: ['parent', 'child', 'qty'], more: ['vehicle', 'depot'] };
+  const known = (name: string) => inputs[name];
+  const steps: Step[] = [
+    { op: 'series', from: 'starts', to: 'ends', period: 'week', as: 'week' },
+    { op: 'window', partition: ['vehicle'], order: [{ column: 'week', direction: 'asc' }], functions: [{ as: 'n', fn: 'row_number' }] },
+    { op: 'as_of_join', input: 'readings', on: [['vehicle', 'machine']], time: ['week', 'at'], direction: 'backward' },
+    { op: 'traverse', input: 'bom', node: 'vehicle', parent: 'parent', child: 'child', direction: 'down', maxDepth: 5 },
+    { op: 'unnest', column: 'tags', as: 'tag' },
+    { op: 'union', input: 'more' },
+  ];
+  const at = columnsThrough(['vehicle', 'starts', 'ends', 'tags'], steps, known);
+  assert.deepEqual(at.at(-1), [
+    'vehicle', 'starts', 'ends', 'tags', 'week', 'n', 'readings_at', 'readings_temp', 'bom_root', 'bom_node', 'bom_depth', 'bom_quantity', 'tag', 'depot',
+  ]);
+  assert.deepEqual(columnsThrough(['tags'], [{ op: 'unnest', column: 'tags' }], known).at(-1), ['tags'], 'an item replacing its list adds no column');
+});
