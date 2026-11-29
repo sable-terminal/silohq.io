@@ -34,6 +34,7 @@ export * from './recentItem.repo.ts';
 export * from './report.repo.ts';
 export * from './savedView.repo.ts';
 export * from './scopeSharingPolicy.repo.ts';
+export * from './shortcut.repo.ts';
 export * from './terminologySkin.repo.ts';
 export * from './viewShare.repo.ts';
 export * from './viewTransferFlag.repo.ts';

@@ -10266,6 +10266,35 @@ grant select, insert, update, delete on workspace.favourites to silo_app;
 grant select on workspace.favourites to silo_report;
 
 -- ---------------------------------------------------------------------------
+-- workspace.shortcuts: a person's own shortcuts to places in Silo, down the right of every
+-- page (D345): a name they chose and the address it opens, in their order. A preference
+-- nothing references; removing one is a delete. The address is a path within the web
+-- client, never another site, and never carries a search's words (the page drops them).
+create table workspace.shortcuts (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  label           text not null check (char_length(label) between 1 and 80),
+  href            text not null check (char_length(href) between 1 and 500 and href ~ '^/([^/].*)?$'),
+  position        integer not null,
+  created_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.shortcuts is
+  'A person''s shortcuts to places in Silo, shown down the right of every page (D345).';
+comment on column workspace.shortcuts.label is 'The name the person gave it.';
+comment on column workspace.shortcuts.href is 'A path within the web client (and its query, less any search words). Never another site.';
+comment on column workspace.shortcuts.position is 'Order down the rail; inserts stamp max plus one in the transaction.';
+create index shortcuts_rail on workspace.shortcuts (organisation_id, membership_id, position);
+select platform.enable_tenant_rls('workspace.shortcuts');
+create trigger shortcuts_frozen before update on workspace.shortcuts
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'href');
+
+grant select, insert, update, delete on workspace.shortcuts to silo_app;
+grant select on workspace.shortcuts to silo_report;
+
+-- ---------------------------------------------------------------------------
 -- workspace.follows: what a person follows (spec 33.7; decision 2026-11-17): a Cron, or a
 -- saved view of an object set, that someone else owns and they could see when they chose to
 -- follow it. What a person owns they follow without a row. Home briefs on runs of followed

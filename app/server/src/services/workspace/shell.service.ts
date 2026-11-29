@@ -3,12 +3,13 @@
 
 import { listHeldPermissions } from '../../contracts/policy/decision.contract.ts';
 import { getSiloesSetting } from '../../contracts/siloes/siloes.contract.ts';
-import { RAIL_ENTRY, RAIL_ITEMS, type RailItem } from '../../contracts/workspace/shell.contract.ts';
+import { RAIL_ENTRY, RAIL_ITEMS, SHORTCUT_LIMIT, type RailItem } from '../../contracts/workspace/shell.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Favourite } from '../../models/workspace/favourite.model.ts';
+import type { Shortcut } from '../../models/workspace/shortcut.model.ts';
 import type { TerminologySkin } from '../../models/workspace/terminologySkin.model.ts';
 import type { WorkspacePreference } from '../../models/workspace/workspacePreference.model.ts';
-import { favouriteRepo, terminologySkinRepo, workspacePreferenceRepo } from '../../repos/workspace/index.repo.ts';
+import { favouriteRepo, shortcutRepo, terminologySkinRepo, workspacePreferenceRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError, fromDatabaseError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { demand, member, recordEvent, type Context, type WorkspaceDeps } from './deps.service.ts';
@@ -199,5 +200,61 @@ export async function supersedeSkin(deps: WorkspaceDeps, ctx: Context, skinId: s
     const updated = (await terminologySkinRepo.update(db, row.id, { supersededAt: new Date().toISOString() }))!;
     await recordEvent(db, me, ctx.correlationId, { event: 'terminology_skin_superseded', resource: { type: 'terminology_skin', id: row.id } });
     return skinOf(updated);
+  });
+}
+
+// ----------------------------------------------------------------------------- shortcuts (D345)
+
+export interface ShortcutView { id: string; label: string; href: string; position: number; createdAt: string }
+
+const shortcutOf = (row: Shortcut): ShortcutView => ({ id: row.id, label: row.label, href: row.href, position: row.position, createdAt: row.createdAt });
+
+/** A person's own shortcuts, in their order down the rail. */
+export async function shortcuts(deps: WorkspaceDeps, ctx: Context): Promise<ShortcutView[]> {
+  const me = member(ctx);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) =>
+    (await shortcutRepo.listForMember(db, me.membershipId)).map(shortcutOf), { readOnly: true });
+}
+
+/** A shortcut to a place in Silo, at the end of the person's rail; a path only (the contract holds it to one). */
+export async function addShortcut(deps: WorkspaceDeps, ctx: Context, input: { label: string; href: string }): Promise<ShortcutView> {
+  const me = member(ctx);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    if (await shortcutRepo.countForMember(db, me.membershipId) >= SHORTCUT_LIMIT) {
+      throw new AppError('conflict', `at most ${SHORTCUT_LIMIT} shortcuts: remove one first`, { code: 'workspace.shortcut_limit' });
+    }
+    return shortcutOf(await shortcutRepo.insert(db, {
+      id: uuidv7(), organisationId: me.organisationId, membershipId: me.membershipId, label: input.label, href: input.href,
+      position: await shortcutRepo.nextPosition(db, me.membershipId),
+    }));
+  });
+}
+
+/** A new name, and or a new place in the order: the rest close up around it, numbered from one. */
+export async function updateShortcut(deps: WorkspaceDeps, ctx: Context, shortcutId: string, input: { label?: string | undefined; position?: number | undefined })
+  : Promise<ShortcutView> {
+  const me = member(ctx);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const all = await shortcutRepo.listForMember(db, me.membershipId);
+    const row = all.find((s) => s.id === shortcutId);
+    if (row === undefined) throw new AppError('not_found', 'no such shortcut', { code: 'workspace.shortcut_unknown' });
+    let label = row.label;
+    if (input.label !== undefined) label = (await shortcutRepo.update(db, row.id, { label: input.label }))!.label;
+    if (input.position !== undefined) {
+      const order = all.filter((s) => s.id !== row.id);
+      order.splice(Math.min(order.length, input.position - 1), 0, row);
+      for (const [i, s] of order.entries()) if (s.position !== i + 1) await shortcutRepo.update(db, s.id, { position: i + 1 });
+    }
+    const now = await shortcutRepo.findById(db, row.id);
+    return shortcutOf({ ...now!, label });
+  });
+}
+
+export async function removeShortcut(deps: WorkspaceDeps, ctx: Context, shortcutId: string): Promise<{ removed: boolean }> {
+  const me = member(ctx);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const row = await shortcutRepo.findById(db, shortcutId);
+    if (!row || row.membershipId !== me.membershipId) return { removed: false };
+    return { removed: await shortcutRepo.remove(db, row.id) };
   });
 }

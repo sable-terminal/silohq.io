@@ -185,6 +185,42 @@ export const removeFavourite = defineContract({
   response: z.object({ removed: z.boolean() }),
 });
 
+// ----------------------------------------------------------------------------- shortcuts
+
+/**
+ * A person's own shortcuts down the right of every page (D345): a name and a path within the web
+ * client, in their order. A path only, never another site, and never a search's words.
+ */
+export const SHORTCUT_LIMIT = 50;
+export const shortcutHref = z.string().trim().min(1).max(500).regex(/^\/([^/].*)?$/, 'a path within Silo, starting with one /');
+export const shortcutView = z.object({ id: z.uuid(), label: z.string(), href: z.string(), position: z.number().int(), createdAt: z.string() });
+
+export const listShortcuts = defineContract({
+  service: 'workspace', name: 'listShortcuts', method: 'GET', path: '/v1/workspace/shortcuts', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', response: z.object({ shortcuts: z.array(shortcutView) }),
+});
+
+export const addShortcut = defineContract({
+  service: 'workspace', name: 'addShortcut', method: 'POST', path: '/v1/workspace/shortcuts', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ label: z.string().trim().min(1).max(80), href: shortcutHref }),
+  response: shortcutView, status: 201,
+});
+
+export const updateShortcut = defineContract({
+  service: 'workspace', name: 'updateShortcut', method: 'PATCH', path: '/v1/workspace/shortcuts/:shortcutId', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: z.strictObject({ shortcutId: z.uuid() }),
+  /** A new name, and or a new place in the order (moved before the one now at that position). */
+  body: z.strictObject({ label: z.string().trim().min(1).max(80).optional(), position: z.number().int().min(1).max(SHORTCUT_LIMIT).optional() }),
+  response: shortcutView,
+});
+
+export const removeShortcut = defineContract({
+  service: 'workspace', name: 'removeShortcut', method: 'DELETE', path: '/v1/workspace/shortcuts/:shortcutId', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: z.strictObject({ shortcutId: z.uuid() }),
+  response: z.object({ removed: z.boolean() }),
+});
+
 // ----------------------------------------------------------------------------- skins
 
 export const skinTarget = z.discriminatedUnion('kind', [

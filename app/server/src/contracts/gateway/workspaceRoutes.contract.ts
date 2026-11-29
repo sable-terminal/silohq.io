@@ -254,6 +254,30 @@ export const removeFavourite = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+export const listShortcuts = definePublicRoute({
+  name: 'listShortcuts', method: 'GET', path: '/workspace/shortcuts', session: 'complete', ownRecords: true,
+  response: sl.listShortcuts.response, forwards: sl.listShortcuts,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const addShortcut = definePublicRoute({
+  name: 'addShortcut', method: 'POST', path: '/workspace/shortcuts', session: 'complete', ownRecords: true,
+  body: sl.addShortcut.body, response: sl.addShortcut.response, status: 201, forwards: sl.addShortcut,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const updateShortcut = definePublicRoute({
+  name: 'updateShortcut', method: 'PATCH', path: '/workspace/shortcuts/:shortcutId', session: 'complete', ownRecords: true,
+  params: sl.updateShortcut.params, body: sl.updateShortcut.body, response: sl.updateShortcut.response, forwards: sl.updateShortcut,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+export const removeShortcut = definePublicRoute({
+  name: 'removeShortcut', method: 'DELETE', path: '/workspace/shortcuts/:shortcutId', session: 'complete', ownRecords: true,
+  params: sl.removeShortcut.params, response: sl.removeShortcut.response, forwards: sl.removeShortcut,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const listTerminologySkins = definePublicRoute({
   name: 'listTerminologySkins', method: 'GET', path: '/workspace/terminology-skins', session: 'complete',
   permission: { permission: 'ontology.view' },
@@ -754,5 +778,5 @@ export const WORKSPACE_ROUTES = [
   unfavouriteWorkspaceView, runWorkspaceView, copyWorkspaceView, readDashboard, moveDashboardTile, shareWorkspaceView,
   revokeWorkspaceViewShare, listWorkspaceViewShares, readSharingPolicy, setOrganisationSharingPolicy, setScopeSharingPolicy,
   listInheritedViews, reviewInheritedView, readPreferences, updatePreferences, markHomeSeen, listFavourites, addFavourite,
-  removeFavourite, listTerminologySkins, setTerminologySkin, supersedeTerminologySkin,
+  removeFavourite, listShortcuts, addShortcut, updateShortcut, removeShortcut, listTerminologySkins, setTerminologySkin, supersedeTerminologySkin,
 ];

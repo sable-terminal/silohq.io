@@ -1,7 +1,7 @@
 'use client';
 
-// The workspace frame: the sidebar, the header, the organisation's banners, the page, the Ask
-// panel and the status line (spec 33.2's five regions), with the keyboard shortcuts, toasts, and
+// The workspace frame: the sidebar, the header, the organisation's banners, the page, Ask
+// (floating, or docked beside the page; D345), the person's shortcuts down the right, and the status line (spec 33.2's five regions), with the keyboard shortcuts, toasts, and
 // the search palette. Each region fails on its own: a fault in the page leaves the frame working.
 
 import { usePathname } from 'next/navigation';
@@ -12,12 +12,13 @@ import { ToastProvider } from '../components/toast.component.tsx';
 import { useClientStatus } from '../data/query.data.ts';
 import { useWebPushSync } from '../hooks/webPush.hook.ts';
 import { placeOf, trailOf } from '../navigation/places.navigation.ts';
-import { AskPanel } from './ask.shell.tsx';
+import { AskLauncher } from './ask.shell.tsx';
 import { Banners } from './banners.shell.tsx';
 import { useWorkspace, WorkspaceProvider } from './context.shell.tsx';
 import { Header } from './header.shell.tsx';
 import { rememberPlace, SearchPalette } from './search.shell.tsx';
 import { typing } from './shortcuts.shell.ts';
+import { ShortcutRail } from './shortcutRail.shell.tsx';
 import { Sidebar } from './sidebar.shell.tsx';
 import { StatusLine } from './status.shell.tsx';
 import styles from './workspace.shell.module.css';
@@ -98,12 +99,18 @@ function Frame({ children }: { children: ReactNode }) {
           <main id="main" className={styles.main} tabIndex={-1}>
             <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
           </main>
-          <Boundary what="The Ask panel">
-            <AskPanel />
+          <Boundary what="Ask">
+            <AskLauncher docked />
+          </Boundary>
+          <Boundary what="Your shortcuts">
+            <ShortcutRail />
           </Boundary>
         </div>
         <StatusLine />
       </div>
+      <Boundary what="Ask">
+        <AskLauncher docked={false} />
+      </Boundary>
       <SearchPalette />
     </div>
   );

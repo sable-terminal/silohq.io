@@ -1,38 +1,131 @@
-.strip {
-  display: flex;
-  flex-direction: column;
+/* Ask from anywhere (ask.shell.tsx, D345): the floating button, the island it opens as (dragged
+   by its head), or the panel it docks as down the right. */
+
+.fab {
+  position: fixed;
+  z-index: var(--z-popover);
+  right: calc(var(--shortcut-rail, 52px) + 20px);
+  bottom: 44px;
+  display: inline-flex;
   align-items: center;
-  width: var(--ask-collapsed);
-  padding: 8px 0;
-  border-left: 1px solid var(--border);
-  background: var(--surface);
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 8px 24px rgb(16 16 24 / 22%), 0 2px 6px rgb(16 16 24 / 14%);
+  cursor: pointer;
+  transition: transform var(--transition), box-shadow var(--transition);
 }
 
-.panel {
+.fab:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 12px 28px rgb(16 16 24 / 26%), 0 2px 6px rgb(16 16 24 / 14%);
+}
+
+.fab:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.island {
+  position: fixed;
+  z-index: var(--z-popover);
+  top: var(--island-top, auto);
+  left: var(--island-left, auto);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  width: min(420px, calc(100vw - 16px));
+  height: min(620px, calc(100vh - 16px));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  box-shadow: 0 24px 64px rgb(16 16 24 / 22%), 0 4px 12px rgb(16 16 24 / 10%);
+  overflow: hidden;
+  resize: both;
+}
+
+.dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
   width: var(--ask-width);
   min-width: 0;
-  padding: 10px 14px;
   border-left: 1px solid var(--border);
   background: var(--surface);
-  overflow: auto;
 }
 
 .head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.head[data-drag] {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.head[data-drag]:active {
+  cursor: grabbing;
 }
 
 .title {
-  font-size: var(--text-md);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--weight-strong);
+}
+
+.title svg {
+  color: var(--accent);
 }
 
 .headActions {
-  display: flex;
+  display: inline-flex;
   gap: 2px;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+.bodyStart {
+  justify-content: flex-end;
+}
+
+.hello {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-top: auto;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.helloTitle {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+  text-align: center;
 }
 
 .scope {
@@ -40,30 +133,32 @@
   font-size: var(--text-sm);
 }
 
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .note {
   color: var(--text-muted);
   font-size: var(--text-xs);
+  text-align: center;
 }
 
 @media (max-width: 1100px) {
-  .panel {
+  .dock {
     position: fixed;
+    z-index: var(--z-popover);
     top: var(--header-height);
     right: 0;
     bottom: 0;
-    z-index: var(--z-popover);
     box-shadow: var(--shadow);
   }
 }
 
-@media (max-width: 900px) {
-  .strip {
-    display: none;
+@media (max-width: 640px) {
+  .island {
+    inset: 8px !important;
+    width: auto;
+    height: auto;
+    resize: none;
+  }
+
+  .fab {
+    right: 16px;
   }
 }

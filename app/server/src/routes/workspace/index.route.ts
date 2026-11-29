@@ -6,7 +6,7 @@
 import { recordWorkspaceInteraction } from '../../contracts/workspace/interaction.contract.ts';
 import {
   addFavourite, followResource, getPreferences, listFollows, readBriefing, readRail, unfollowResource, listFavourites, listTerminologySkins, markHomeSeen, removeFavourite, setTerminologySkin,
-  supersedeTerminologySkin, updatePreferences,
+  supersedeTerminologySkin, updatePreferences, listShortcuts, addShortcut, updateShortcut, removeShortcut,
 } from '../../contracts/workspace/shell.contract.ts';
 import {
   getSharingPolicy, listShares, revokeShare, setOrganisationSharingPolicy, setScopeSharingPolicy, shareView,
@@ -101,6 +101,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(getPreferences, c.getPreferences), route(readRail, c.readRail), route(readBriefing, c.readBriefing),
           route(followResource, c.followResource), route(unfollowResource, c.unfollowResource), route(listFollows, c.listFollows), route(updatePreferences, c.updatePreferences), route(markHomeSeen, c.markHomeSeen),
           route(listFavourites, c.listFavourites), route(addFavourite, c.addFavourite), route(removeFavourite, c.removeFavourite),
+          route(listShortcuts, c.listShortcuts), route(addShortcut, c.addShortcut), route(updateShortcut, c.updateShortcut), route(removeShortcut, c.removeShortcut),
           route(listTerminologySkins, c.listTerminologySkins), route(setTerminologySkin, c.setTerminologySkin),
           route(supersedeTerminologySkin, c.supersedeTerminologySkin),
         ],

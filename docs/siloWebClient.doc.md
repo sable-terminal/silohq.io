@@ -733,3 +733,19 @@ Each stage ends with the web suite and, where the server changed, the server sui
   for 6s · 5 steps", opened to each (this session only, as the question is). A first question,
   from Ask's start or the panel, makes the thread and is asked in its view, so its work shows
   there; the box clears as soon as a question is sent and takes it back if it could not be.
+- **Shortcuts down the right; Ask from anywhere (D345, 29 November 2026).** Tommy: "the other right
+  sidebar should be for created shortcuts. have the chat icon as a floating icon that can be
+  opened from any point. it should open threads as a floating island which can be moved or as a
+  right sidebar view changeable by the user".
+  - **Shortcuts** (`shell/shortcutRail.shell.tsx`): the right of every page is the person's own
+    shortcuts, kept with their account (`workspace.shortcuts`; `listShortcuts`, `addShortcut`,
+    `updateShortcut`, `removeShortcut`; at most 50; a path within Silo only, never another site,
+    and the page drops a search's words before keeping it). Narrow, each is its area's icon with
+    its initial and its name on hover; opened, each is a line to open, rename, move up or down,
+    or remove. The plus keeps the page open now under a name the person gives it (its title to
+    start with); "Kept" says when it already is.
+  - **Ask** (`shell/ask.shell.tsx`): a button floats at the bottom right of every page but Ask's
+    own; it opens Ask as an island, dragged by its head and resizable, or docked as a panel
+    beside the page; the head switches between them, and the conversation carries over. How it
+    opens and where the island was left are kept in this browser; open or closed is kept with the
+    person; Ctrl J opens and closes it.

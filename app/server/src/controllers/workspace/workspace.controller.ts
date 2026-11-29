@@ -4,7 +4,7 @@ import type { recordWorkspaceInteraction } from '../../contracts/workspace/inter
 import * as interactions from '../../services/workspace/interaction.service.ts';
 
 import type {
-  addFavourite, followResource, getPreferences, listFollows, readBriefing, readRail, unfollowResource, listFavourites, listTerminologySkins, markHomeSeen, removeFavourite, setTerminologySkin,
+  addFavourite, addShortcut, followResource, getPreferences, listFollows, listShortcuts, readBriefing, readRail, removeShortcut, unfollowResource, listFavourites, listTerminologySkins, markHomeSeen, removeFavourite, setTerminologySkin, updateShortcut,
   supersedeTerminologySkin, updatePreferences,
 } from '../../contracts/workspace/shell.contract.ts';
 import type {
@@ -250,6 +250,10 @@ export function workspaceController(deps: WorkspaceDeps) {
     removeFavourite: {
       handle: (input, ctx) => shell.removeFavourite(deps, ctx, input.params.favouriteId),
     } satisfies RouteHandlers<typeof removeFavourite>,
+    listShortcuts: { handle: async (_input, ctx) => ({ shortcuts: await shell.shortcuts(deps, ctx) }) } satisfies RouteHandlers<typeof listShortcuts>,
+    addShortcut: { handle: (input, ctx) => shell.addShortcut(deps, ctx, input.body) } satisfies RouteHandlers<typeof addShortcut>,
+    updateShortcut: { handle: (input, ctx) => shell.updateShortcut(deps, ctx, input.params.shortcutId, input.body) } satisfies RouteHandlers<typeof updateShortcut>,
+    removeShortcut: { handle: (input, ctx) => shell.removeShortcut(deps, ctx, input.params.shortcutId) } satisfies RouteHandlers<typeof removeShortcut>,
     listTerminologySkins: {
       handle: async (_input, ctx) => ({ skins: await shell.skins(deps, ctx) }),
     } satisfies RouteHandlers<typeof listTerminologySkins>,

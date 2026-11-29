@@ -1,0 +1,206 @@
+/* The person's shortcuts down the right of every page (shortcutRail.shell.tsx, D345): a strip
+   of icons, or opened, a list of names. */
+
+.rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: var(--shortcut-rail, 52px);
+  padding: 8px 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+}
+
+.open {
+  align-items: stretch;
+  width: 248px;
+  padding: 8px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.title {
+  padding-left: 4px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
+.add {
+  width: 36px;
+  height: 36px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+}
+
+.addWide {
+  justify-content: flex-start;
+  border: 1px dashed var(--border-strong);
+}
+
+.icons {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.icon:hover {
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.icon[aria-current="page"] {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+
+.icon:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.initial {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border: 2px solid var(--surface);
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 9px;
+  font-weight: var(--weight-strong);
+  line-height: 1;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius);
+}
+
+.line:hover {
+  background: var(--surface-sunken);
+}
+
+.line[data-current] {
+  background: var(--accent-soft);
+}
+
+.lineLink {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.lineLink svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.lineLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lineTools {
+  display: none;
+  flex: none;
+  padding-right: 2px;
+}
+
+.line:hover .lineTools,
+.line:focus-within .lineTools {
+  display: inline-flex;
+}
+
+.rename {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+}
+
+.empty {
+  padding: 8px 6px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  padding: 14px;
+}
+
+.formTitle {
+  font-weight: var(--weight-strong);
+}
+
+.formHref {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .rail {
+    display: none;
+  }
+}

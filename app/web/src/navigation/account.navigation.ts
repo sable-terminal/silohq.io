@@ -38,6 +38,8 @@ export const FRAME_ROUTES: readonly RouteName[] = [
   'currentSession', 'readOwnProfile', 'readMyPermissions', 'listMyPermittedScopes', 'readRail', 'readPreferences', 'updatePreferences', 'getResidency',
   'readOrganisationLogo', 'signOut', 'signOutWithProvider', 'recordWorkspaceInteraction',
   'listNotifications', 'readNotification', 'markNotificationRead', 'acknowledgeNotification', 'readDirectory',
+  // The person's shortcuts down the right of every page (D345).
+  'listShortcuts', 'addShortcut', 'updateShortcut', 'removeShortcut',
 ];
 
 /** Before sign-in: signing in, its second step, signing up, resetting a password, accepting an invitation. */

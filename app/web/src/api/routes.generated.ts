@@ -57,6 +57,7 @@ export const ROUTES = {
   addIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   addMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
+  addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
   answerUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/answer', keyed: false, session: 'complete', access: 'service', writes: true },
   appendSeriesPoints: { method: 'POST', path: '/api/v1/series-siloes/:siloId/points', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
@@ -439,6 +440,7 @@ export const ROUTES = {
   listSeats: { method: 'GET', path: '/api/v1/seats', keyed: false, session: 'complete', access: 'service', writes: false },
   listServicePrincipals: { method: 'GET', path: '/api/v1/governance/service-principals', keyed: false, session: 'complete', access: { permission: 'service_principal.manage' }, writes: false },
   listSharedRecognitionLenses: { method: 'GET', path: '/api/v1/recognition/shared-lenses', keyed: false, session: 'complete', access: 'service', writes: false },
+  listShortcuts: { method: 'GET', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: false },
   listSiloCharges: { method: 'GET', path: '/api/v1/billing/silo-charges', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   listSiloDefinitions: { method: 'GET', path: '/api/v1/import-siloes/:siloId/definitions', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: false },
   listSiloes: { method: 'GET', path: '/api/v1/siloes', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
@@ -619,6 +621,7 @@ export const ROUTES = {
   removePushDevice: { method: 'DELETE', path: '/api/v1/push-devices/:deviceId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeScimGroupMapping: { method: 'DELETE', path: '/api/v1/scim-group-mappings/:mappingId', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   removeScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships/:scopeMembershipId/remove', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
+  removeShortcut: { method: 'DELETE', path: '/api/v1/workspace/shortcuts/:shortcutId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeSpatialAnchor: { method: 'POST', path: '/api/v1/canvas/spatial-anchors/:anchorId/remove', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   renameAskThread: { method: 'PATCH', path: '/api/v1/ask/threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: true },
   renameConnection: { method: 'PATCH', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -829,6 +832,7 @@ export const ROUTES = {
   updatePreferences: { method: 'PATCH', path: '/api/v1/workspace/preferences', keyed: false, session: 'complete', access: 'own', writes: true },
   updateRecognitionLens: { method: 'PATCH', path: '/api/v1/recognition/lenses/:lensId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateScope: { method: 'PATCH', path: '/api/v1/admin/scopes/:scopeId', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
+  updateShortcut: { method: 'PATCH', path: '/api/v1/workspace/shortcuts/:shortcutId', keyed: false, session: 'complete', access: 'own', writes: true },
   uploadSiloFile: { method: 'POST', path: '/api/v1/import-siloes/:siloId/sources/:sourceId/files', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   uploadToFiles: { method: 'POST', path: '/api/v1/files/uploads', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   validateDraft: { method: 'POST', path: '/api/v1/connect/builder/validations', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
@@ -859,6 +863,7 @@ export interface Routes {
   addIndexType: typeof m18.addIndexTypeRoute;
   addMediaItem: typeof m13.addMediaItem;
   addScopeMember: typeof m3.addScopeMember;
+  addShortcut: typeof m37.addShortcut;
   allocateSeatPool: typeof m26.allocateSeatPool;
   answerUseCaseQuestion: typeof m12.answerUseCaseQuestion;
   appendSeriesPoints: typeof m29.appendSeriesPoints;
@@ -1241,6 +1246,7 @@ export interface Routes {
   listSeats: typeof m26.listSeats;
   listServicePrincipals: typeof m14.listServicePrincipals;
   listSharedRecognitionLenses: typeof m22.listSharedRecognitionLenses;
+  listShortcuts: typeof m37.listShortcuts;
   listSiloCharges: typeof m6.listSiloCharges;
   listSiloDefinitions: typeof m29.listSiloDefinitions;
   listSiloes: typeof m29.listSiloes;
@@ -1421,6 +1427,7 @@ export interface Routes {
   removePushDevice: typeof m17.removePushDevice;
   removeScimGroupMapping: typeof m31.unmapProvisionedGroup;
   removeScopeMember: typeof m3.removeScopeMember;
+  removeShortcut: typeof m37.removeShortcut;
   removeSpatialAnchor: typeof m8.removeSpatialAnchor;
   renameAskThread: typeof m4.renameAskThread;
   renameConnection: typeof m10.renameConnectionRoute;
@@ -1631,6 +1638,7 @@ export interface Routes {
   updatePreferences: typeof m37.updatePreferences;
   updateRecognitionLens: typeof m22.updateRecognitionLens;
   updateScope: typeof m3.updateScope;
+  updateShortcut: typeof m37.updateShortcut;
   uploadSiloFile: typeof m29.uploadSiloFile;
   uploadToFiles: typeof m13.uploadToFiles;
   validateDraft: typeof m7.validateDraft;

@@ -19,6 +19,7 @@ import {
   archiveView, copyView, favouriteView, getDashboard, listViews, moveTile, openView, renameView, runView, saveView, unfavouriteView,
 } from '../../src/contracts/workspace/view.contract.ts';
 import { unavailableEngine } from '../../src/services/workspace/queryEngine.service.ts';
+import { addShortcut, listShortcuts, removeShortcut, SHORTCUT_LIMIT, updateShortcut } from '../../src/contracts/workspace/shell.contract.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { startWorkspaceCell, type Signed, type WorkspaceCell } from './workspace.helper.ts';
 
@@ -429,5 +430,37 @@ describe('the shell (spec 33)', () => {
       { code: 'workspace.not_permitted' });
     await assert.rejects(cell.call(setTerminologySkin, { body: { target: { kind: 'link_type', linkTypeId: uuidv7() }, labelSingular: 'Matter' } }, cell.root),
       { code: 'workspace.skin_target_unknown' });
+  });
+});
+
+describe('shortcuts down the right of every page (D345)', () => {
+  test('a person\'s own, in their order: added at the end, renamed, moved, removed; nobody else\'s', async () => {
+    const first = await cell.call(addShortcut, { body: { label: 'Suppliers', href: '/explorer/types/?type=x' } }, alice);
+    const second = await cell.call(addShortcut, { body: { label: 'Approvals', href: '/governance/approvals/' } }, alice);
+    const third = await cell.call(addShortcut, { body: { label: 'Home', href: '/' } }, alice);
+    assert.deepEqual([first.position, second.position, third.position], [1, 2, 3], 'each at the end');
+
+    const renamed = await cell.call(updateShortcut, { params: { shortcutId: second.id }, body: { label: 'Waiting on me' } }, alice);
+    assert.equal(renamed.label, 'Waiting on me');
+    await cell.call(updateShortcut, { params: { shortcutId: third.id }, body: { position: 1 } }, alice);
+    const listed = (await cell.call(listShortcuts, {}, alice)).shortcuts;
+    assert.deepEqual(listed.map((s) => s.label), ['Home', 'Suppliers', 'Waiting on me'], 'moved to the top, the rest closed up');
+    assert.deepEqual(listed.map((s) => s.position), [1, 2, 3]);
+
+    assert.deepEqual((await cell.call(listShortcuts, {}, bob)).shortcuts, [], 'another person sees none of them');
+    assert.equal((await cell.call(removeShortcut, { params: { shortcutId: first.id } }, bob)).removed, false, 'nor removes one');
+    await assert.rejects(cell.call(updateShortcut, { params: { shortcutId: first.id }, body: { label: 'Mine now' } }, bob),
+      { code: 'workspace.shortcut_unknown' });
+    assert.equal((await cell.call(removeShortcut, { params: { shortcutId: first.id } }, alice)).removed, true);
+    assert.equal((await cell.call(listShortcuts, {}, alice)).shortcuts.length, 2);
+  });
+
+  test('a path within Silo only, never another site; at most fifty', async () => {
+    for (const href of ['https://evil.example/', '//evil.example/x', 'explorer/types/', '']) {
+      await assert.rejects(cell.call(addShortcut, { body: { label: 'Elsewhere', href } }, carol), { category: 'validation' }, href);
+    }
+    for (let i = 0; i < SHORTCUT_LIMIT; i++) await cell.call(addShortcut, { body: { label: `Place ${i}`, href: `/explorer/types/?n=${i}` } }, carol);
+    await assert.rejects(cell.call(addShortcut, { body: { label: 'One too many', href: '/' } }, carol),
+      { code: 'workspace.shortcut_limit' });
   });
 });

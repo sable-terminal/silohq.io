@@ -359,6 +359,38 @@ describe('the web client in a browser', { skip }, () => {
     await page.context().close();
   });
 
+  test('shortcuts down the right, kept with the account; Ask from anywhere, floating or docked (D345)', async () => {
+    await cell.member('sam@acme.example', 'Member');
+    const page = await open();
+    await page.goto(`${origin}/notifications/`);
+    await page.waitForURL(/\/sign-in\//);
+    await signIn(page, 'sam@acme.example');
+    await page.waitForURL(`${origin}/notifications/`);
+    const rail = page.getByRole('navigation', { name: 'Your shortcuts' });
+    await rail.getByRole('button', { name: 'Keep this page as a shortcut' }).click();
+    const keep = page.getByRole('dialog', { name: 'Keep this page as a shortcut' });
+    await keep.getByLabel('Name').fill('My notices');
+    await keep.getByRole('button', { name: 'Keep it' }).click();
+    await rail.getByRole('link', { name: 'My notices' }).waitFor();
+    await rail.getByRole('button', { name: 'Open the shortcuts' }).click();
+    await rail.getByRole('link', { name: 'My notices' }).waitFor();
+    await shot(page, 'shortcuts');
+
+    // Ask: the floating button opens an island; docked, it sits beside the page; floated again, an island.
+    await page.getByRole('button', { name: 'Ask (Ctrl J)' }).click();
+    const ask = page.getByRole('complementary', { name: 'Ask' });
+    await ask.getByLabel('Your question').waitFor();
+    await shot(page, 'ask-island');
+    await ask.getByRole('button', { name: 'Dock to the side' }).click();
+    await page.getByRole('complementary', { name: 'Ask' }).getByRole('button', { name: 'Float as an island' }).waitFor();
+    await page.getByRole('complementary', { name: 'Ask' }).getByRole('button', { name: 'Float as an island' }).click();
+    await page.getByRole('complementary', { name: 'Ask' }).getByRole('button', { name: 'Dock to the side' }).waitFor();
+    await page.getByRole('complementary', { name: 'Ask' }).getByRole('button', { name: /^Close Ask/ }).click();
+    await page.getByRole('button', { name: 'Ask (Ctrl J)' }).waitFor();
+    assert.deepEqual(problems, []);
+    await page.context().close();
+  });
+
   test('what the person may not use is shown disabled, naming the permission it needs', async () => {
     await cell.member('mia@acme.example', 'Member');
     const page = await open();
