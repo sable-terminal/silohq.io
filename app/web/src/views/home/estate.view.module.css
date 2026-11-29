@@ -94,7 +94,7 @@
 .columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 10px 6px 14px;
+  padding: 8px 6px 14px;
 }
 
 .columns[data-count="3"] {
@@ -112,10 +112,10 @@
 .column {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   margin: 0 6px;
-  padding: 8px 14px;
+  padding: 10px 14px;
   border-radius: var(--radius);
 }
 
@@ -125,8 +125,8 @@
 
 .column + .column::before {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: 6px;
+  bottom: 6px;
   left: -7px;
   border-left: 1px solid var(--border);
   content: "";
@@ -147,25 +147,39 @@
   outline-offset: -2px;
 }
 
-.columnTitle {
+.columnHead {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
   color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+}
+
+.tileStart {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.columnTitle {
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
   line-height: 20px;
-}
-
-.go {
-  margin-left: auto;
-  opacity: 0;
-  transition: opacity var(--transition);
-}
-
-.cell:hover .go,
-.cell:focus-visible .go {
-  opacity: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .figureLine {
@@ -177,10 +191,10 @@
 
 .figure {
   font-family: var(--font-mono);
-  font-size: 28px;
+  font-size: 32px;
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-medium);
-  line-height: 34px;
+  line-height: 38px;
 }
 
 .detail {
@@ -195,13 +209,78 @@
 .problem {
   color: var(--danger);
   font-size: var(--text-sm);
-  line-height: 34px;
+  line-height: 38px;
+}
+
+/* Where the column goes, on its foot. */
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.cell:hover .open {
+  text-decoration: underline;
+}
+
+.copy {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 19px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .actions {
   display: flex;
-  align-items: center;
-  min-height: 34px;
+  align-items: flex-end;
+  margin-top: auto;
+}
+
+/* A shorter window: the strip gives the boards below more of its height. */
+@media (max-height: 860px) {
+  .estateHead {
+    padding-top: 12px;
+  }
+
+  .columns {
+    padding: 4px 6px 10px;
+  }
+
+  .column {
+    gap: 6px;
+    padding: 8px 14px;
+  }
+
+  .tile {
+    width: 30px;
+    height: 30px;
+  }
+
+  .figure {
+    font-size: 28px;
+    line-height: 34px;
+  }
+
+  .problem {
+    line-height: 34px;
+  }
+
+  .open {
+    display: none;
+  }
+
+  .copy {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
 }
 
 @media (max-width: 1100px) {

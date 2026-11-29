@@ -507,3 +507,14 @@ Each stage ends with the web suite and, where the server changed, the server sui
   the saved views favourited onto the person's dashboard, with when each last ran; with none, how
   to add one. Tabs count what they hold; the one last chosen is remembered in the browser. The
   briefing's starred apps and dashboard are these tabs rather than cards.
+- **Home filled out (D332, 29 November 2026).** Tommy: "i mean like taller and each of the cards
+  of the page have way to much white space". The organisation strip is taller: each column an
+  icon tile, its title, a 32px figure and, on its foot, where it goes (Open Connect, Open the
+  ontology, Members and invitations). A status card puts its title and line on the left, as one
+  block in the middle of its height, and its figure large on the right. Both follow the window:
+  under 860px high the strip drops its foot line and tightens; a short card trims its padding and
+  figure (one too short for its line keeps title and figure), a tall one grows its type to 46px
+  figures and 16px titles; Quick access tiles grow their icons and type from 96px and again from
+  140px tall. Four titles are shorter so they stay whole beside the figure: Notifications,
+  Connections, Support tickets, Invitations. Checked with no page scroll and nothing cut at 1280
+  by 800, 1366 by 768, 1440 by 900 (light and dark) and 1920 by 1080.

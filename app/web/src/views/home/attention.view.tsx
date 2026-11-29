@@ -43,7 +43,7 @@ export function NotificationsCard() {
   const read = useQuery('listNotifications', { query: { unread: 'true', limit: SHOWN } }, { refreshMs: 120_000, staleMs: 60_000 });
   const items = read.data?.notifications;
   return (
-    <Card id="home-notifications" title="Unread notifications" icon="bell" count={countOf(items, read.data?.nextCursor !== null)}
+    <Card id="home-notifications" title="Notifications" icon="bell" count={countOf(items, read.data?.nextCursor !== null)}
       all={{ href: '/notifications/', label: 'All notifications' }}>
       <Body read={read} items={items} empty="you are up to date">
         {(n) => {
@@ -74,7 +74,7 @@ export function ConnectionsCard() {
   const items = all?.filter((c) => c.status !== 'active').sort((a, b) => Number(b.status === 'halted') - Number(a.status === 'halted'));
   const halted = items?.filter((c) => c.status === 'halted') ?? [];
   return (
-    <Card id="home-connections" title="Connections that need attention" icon="plug" count={countOf(items, false, halted.length > 0 ? 'warn' : 'info')}
+    <Card id="home-connections" title="Connections" icon="plug" count={countOf(items, false, halted.length > 0 ? 'warn' : 'info')}
       all={{ href: '/connect/connections/', label: 'All connections' }}>
       <Body read={read} items={items} empty={all !== undefined && all.length === 0 ? 'no connections yet' : 'every connection is live'}>
         {(c) => (
@@ -98,7 +98,7 @@ export function TicketsCard() {
   const read = useQuery('listSupportTickets', { query: { state: 'open', limit: SHOWN } }, { refreshMs: 120_000, staleMs: 60_000 });
   const items = read.data?.tickets;
   return (
-    <Card id="home-tickets" title="Open support tickets" icon="ticket"
+    <Card id="home-tickets" title="Support tickets" icon="ticket"
       count={countOf(items, read.data?.nextCursor !== null, (read.data?.waitingOnYou ?? 0) > 0 ? 'warn' : 'info')}
       all={{ href: '/support/', label: 'All tickets' }}>
       <Body read={read} items={items} empty="no open tickets">
@@ -121,7 +121,7 @@ export function InvitationsCard() {
   if (allowed !== true) return null;
   const items = read.data?.members.filter((m) => m.status === 'invited');
   return (
-    <Card id="home-invitations" title="Invitations not yet accepted" icon="people" count={countOf(items)}
+    <Card id="home-invitations" title="Invitations" icon="people" count={countOf(items)}
       all={{ href: '/settings/people/', label: 'Members and invitations' }}>
       <Body read={read} items={items} empty="no invitations waiting">
         {(m) => (

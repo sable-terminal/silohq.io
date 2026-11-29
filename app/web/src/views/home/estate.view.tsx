@@ -162,8 +162,12 @@ function EstateColumn({ column: c }: { column: Column }) {
   const starting = c.read.data !== undefined && !c.started;
   if (starting) {
     return (
-      <section className={styles.column} aria-labelledby={id} title={c.start.copy}>
-        <h3 id={id} className={styles.columnTitle}><Icon name={c.icon} size={16} />{c.start.title}</h3>
+      <section className={styles.column} aria-labelledby={id}>
+        <div className={styles.columnHead}>
+          <span className={[styles.tile, styles.tileStart].join(' ')} aria-hidden="true"><Icon name={c.icon} size={18} /></span>
+          <h3 id={id} className={styles.columnTitle}>{c.start.title}</h3>
+        </div>
+        <p className={styles.copy}>{c.start.copy}</p>
         <div className={styles.actions}>
           <LinkButton href={c.start.href} variant="primary" icon="plus">{c.start.action}</LinkButton>
         </div>
@@ -172,14 +176,18 @@ function EstateColumn({ column: c }: { column: Column }) {
   }
   // Started: the whole column opens its home.
   return (
-    <Link href={c.open.href as never} className={[styles.column, styles.cell].join(' ')} aria-labelledby={id} title={c.open.label}>
-      <h3 id={id} className={styles.columnTitle}><Icon name={c.icon} size={16} />{c.label}<Icon name="arrowRight" size={14} className={styles.go} /></h3>
+    <Link href={c.open.href as never} className={[styles.column, styles.cell].join(' ')} aria-labelledby={id}>
+      <div className={styles.columnHead}>
+        <span className={styles.tile} aria-hidden="true"><Icon name={c.icon} size={18} /></span>
+        <h3 id={id} className={styles.columnTitle}>{c.label}</h3>
+      </div>
       {failed ? <p className={styles.problem}>could not be read</p> : (
         <p className={styles.figureLine}>
           <span className={styles.figure}>{c.figure === undefined ? '—' : count(c.figure)}</span>
           <span className={styles.detail}>{c.read.data === undefined ? null : c.detail}</span>
         </p>
       )}
+      <span className={styles.open}>{c.open.label}<Icon name="arrowRight" size={14} /></span>
     </Link>
   );
 }
