@@ -576,5 +576,10 @@ Each stage ends with the web suite and, where the server changed, the server sui
   may not take says who does it instead); then what a type gives once here (browse and filter,
   preview in place, save and analyse, act on it); and a foot saying types they may not see are
   not listed and an administrator can give access. A search that matches no type says so and
-  offers to search every object for the words. Fits 1280 by 720 without scrolling. Tested by
-  serving the explorer test's real vocabulary with its types taken out.
+  offers to search every object for the words. Then Tommy: "theres still loads of whitespace on
+  the page". The page now takes the window's height and no more (as Home): the steps share what
+  the head, the rest and the foot leave, centred in their cells, their icons and type growing
+  with the cells (40 to 76px icons), and with room, a three-line checklist under each (what
+  connections Silo reads, what deriving does, what defining a type takes) so the steps line up
+  at any size. Checked at 1280 by 720, 1280 by 800, 1440 by 900 and 1920 by 1080, light and
+  dark. Tested by serving the explorer test's real vocabulary with its types taken out.

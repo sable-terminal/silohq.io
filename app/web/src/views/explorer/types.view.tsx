@@ -139,28 +139,34 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
 }
 
 /** One step towards the first types: what it is, whether it is done, and what to do. */
-function Step({ number, icon, title, copy, state, done = false, action }: {
-  number: string; icon: IconName; title: string; copy: string; state: ReactNode; done?: boolean; action: ReactNode;
+function Step({ number, icon, title, copy, details, state, done = false, action }: {
+  number: string; icon: IconName; title: string; copy: string; details: readonly string[]; state: ReactNode; done?: boolean; action: ReactNode;
 }) {
   return (
     <li className={styles.step} data-done={done ? '' : undefined}>
       <span className={styles.stepTop}>
-        <span className={styles.stepIcon} aria-hidden="true"><Icon name={icon} size={18} /></span>
+        <span className={styles.stepNumber}>{number}</span>
         <span className={styles.stepState}>{done ? <Icon name="check" size={12} /> : null}{state}</span>
       </span>
-      <h3 className={styles.stepTitle}><span className={styles.stepNumber}>{number}</span>{title}</h3>
-      <p className={styles.stepCopy}>{copy}</p>
-      <div className={styles.stepAction}>{action}</div>
+      <span className={styles.stepBody}>
+        <span className={styles.stepIcon} aria-hidden="true"><Icon name={icon} size={20} /></span>
+        <h3 className={styles.stepTitle}>{title}</h3>
+        <p className={styles.stepCopy}>{copy}</p>
+        <ul className={styles.stepDetails} aria-label={`${title}: what it involves`}>
+          {details.map((d) => <li key={d}><Icon name="check" size={14} />{d}</li>)}
+        </ul>
+        <span className={styles.stepAction}>{action}</span>
+      </span>
     </li>
   );
 }
 
 /** What a type opened here gives, once there is one. */
 const THEN: readonly { icon: IconName; title: string; copy: string }[] = [
-  { icon: 'table', title: 'Browse and filter', copy: 'Every object of a type in one table, filtered by any property, each value counted.' },
-  { icon: 'panelRight', title: 'Preview in place', copy: 'Each object’s values beside the list, with the system every value came from.' },
-  { icon: 'star', title: 'Save and analyse', copy: 'Keep a filtered set to reopen or share, and chart it in Analysis.' },
-  { icon: 'play', title: 'Act on it', copy: 'Propose changes back to the source systems, approved as your rules require.' },
+  { icon: 'table', title: 'Browse and filter', copy: 'Every object in one table, filtered by any property.' },
+  { icon: 'panelRight', title: 'Preview in place', copy: 'Each object’s values, and the system each came from.' },
+  { icon: 'star', title: 'Save and analyse', copy: 'Keep a filtered set to reopen, share or chart.' },
+  { icon: 'play', title: 'Act on it', copy: 'Propose changes back, approved as your rules require.' },
 ];
 
 /** No type the person may see yet: the way to the first ones, each step said as it stands. */
@@ -188,6 +194,7 @@ function Start() {
       <ol className={styles.steps}>
         <Step number="01" icon="plug" title="Connect a system" done={live > 0}
           copy="Connect the databases, files and applications that hold your data. Silo reads them where they are."
+          details={['SQL databases and warehouses', 'Files over SFTP', 'APIs and industrial devices']}
           state={canConnect === false ? 'Done by someone who may add connections'
             : connections.data === undefined ? (connections.status === 'error' ? 'Connections could not be read' : 'Checking…')
               : live > 0 ? `${plural(live, 'connection')} live` : held.length > 0 ? `${plural(held.length, 'connection')}, none live yet` : 'No connection yet'}
@@ -198,11 +205,13 @@ function Start() {
             </LinkButton>} />
         <Step number="02" icon="sparkle" title="Derive the types"
           copy="Silo drafts types, their properties and links from what a connection holds. You confirm each before it is used."
+          details={['Profiles each field', 'Proposes types and links', 'You confirm each']}
           state={proposeNote ?? (connected ? 'Ready to derive' : 'After a connection is set up')}
           action={canPropose === false ? null
             : <LinkButton href="/ontology/derive/" size="sm" variant={connected ? 'primary' : 'secondary'} icon="sparkle">Derive the ontology</LinkButton>} />
         <Step number="03" icon="ontology" title="Or define one yourself"
           copy="Name a type, its properties and the system each one is read from, as a proposal to the ontology."
+          details={['Properties and their kinds', 'Where each is read from', 'Reviewed before it is live']}
           state={proposeNote ?? 'Any time'}
           action={canPropose === false ? null : <LinkButton href="/ontology/model/" size="sm">Open the ontology</LinkButton>} />
       </ol>
@@ -690,7 +699,7 @@ function CataloguePage({ vocabulary, missing }: { vocabulary: ReturnType<typeof 
   const none = vocabulary.data !== undefined && vocabulary.data.objectTypes.length === 0;
   return (
     <Page title="Object types" description="Every kind of object your systems hold. Open a type to browse, filter and preview its objects."
-      crumbs={[{ label: 'Explorer' }]} width="full"
+      crumbs={[{ label: 'Explorer' }]} width="full" fill={none}
       actions={none ? undefined : <LinkButton icon="search" href="/explorer/search/">Search every object</LinkButton>}>
       {missing ? <EmptyState icon="lock" title="That type is not available to you">It may have been retired, or you may not have access to it.</EmptyState> : null}
       <QueryView query={vocabulary} what="What you may see">
