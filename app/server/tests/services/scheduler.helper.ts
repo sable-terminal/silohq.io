@@ -6,7 +6,7 @@
 // notify (a fake mailer), files (on the local S3), render and scheduler (its clock moved by
 // the test). One REST connection serves invoices from INVOICES, which a test may change.
 
-import { service as canvasLayoutService } from '../../src/routes/canvas-layout/index.route.ts';
+import { createCanvasLayoutService, service as canvasLayoutService } from '../../src/routes/canvas-layout/index.route.ts';
 import type { Watcher_ } from '../../src/services/scheduler/watch.service.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
@@ -155,7 +155,13 @@ export async function createFilesCell(extra: { files?: Record<string, string>; w
   // Workspace files a workbook's export (D232): it starts after Files.
   await cell.start(createWorkspaceService(extra.workspace ?? {}), 'workspace', 'test_app');
   // canvas-layout calls the executor and files: it starts after them.
-  if (extra.canvas) await cell.start(canvasLayoutService, 'canvas-layout', 'test_app', { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` });
+  // With Siloes, canvas-layout reads plans from the same store (D355: a drawing plan exported on its drawing).
+  if (extra.canvas) {
+    await cell.start(extra.siloes ? createCanvasLayoutService({ store: siloesStore }) : canvasLayoutService, 'canvas-layout', 'test_app', {
+      REDIS_STATE_URL: `${LOCAL.redisUrl}/2`,
+      ...(extra.siloes ? { OBJECT_STORE: 's3', OBJECT_BUCKET_SILOES: 'silo-test-siloes', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true' } : {}),
+    });
+  }
   // The scheduler calls actions (a Cron that mutates): actions start first.
   if (extra.writes) {
     const [actionsPort, approvalsPort] = [await freePort(), await freePort()];

@@ -9,7 +9,10 @@ export interface SpatialPlan {
   organisationId: string;
   siloId: string;
   siloFileId: string;
-  /** Storage key inside the Silo. */
+  /**
+   * Storage key inside the Silo: the Silo file itself for a PNG or JPEG, the image drawn from it
+   * for a drawing (D355).
+   */
   rasterTilesetRef: string;
   name: string;
   widthPx: number;
@@ -21,6 +24,15 @@ export interface SpatialPlan {
   uploadedBy: string;
   uploadedAt: string;
   purgedAt: string | null;
+  /** What the plan was registered from: an image, or a DXF drawing (D355). */
+  sourceFormat: 'raster' | 'dxf';
+  /** A drawing's entities, as the plan lists them, at this storage key inside the Silo (D355). */
+  drawingRef: string | null;
+  /**
+   * A drawing's summary (D355): version, units, the transform from drawing to plan pixels, layers,
+   * counts, what was not drawn.
+   */
+  drawing: JsonValue | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -38,6 +50,9 @@ export interface NewSpatialPlan {
   uploadedBy: string;
   uploadedAt?: string;
   purgedAt?: string | null;
+  sourceFormat?: 'raster' | 'dxf';
+  drawingRef?: string | null;
+  drawing?: JsonValue | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -69,8 +84,11 @@ export const spatialPlanTable: TableSpec<SpatialPlan> = {
     uploadedBy: '"uploaded_by"',
     uploadedAt: '"uploaded_at"',
     purgedAt: '"purged_at"',
+    sourceFormat: '"source_format"',
+    drawingRef: '"drawing_ref"',
+    drawing: '"drawing"',
   },
-  json: ['controlPoints'],
+  json: ['controlPoints', 'drawing'],
   select: [
     '"id"',
     '"organisation_id" as "organisationId"',
@@ -85,5 +103,8 @@ export const spatialPlanTable: TableSpec<SpatialPlan> = {
     '"uploaded_by" as "uploadedBy"',
     '"uploaded_at" as "uploadedAt"',
     '"purged_at" as "purgedAt"',
+    '"source_format" as "sourceFormat"',
+    '"drawing_ref" as "drawingRef"',
+    '"drawing"',
   ].join(', '),
 };

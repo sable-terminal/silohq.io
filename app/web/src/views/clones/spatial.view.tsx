@@ -1,11 +1,12 @@
 'use client';
 
 // Site plans and models (spec 29.4, 29.5): drawings and 3D models of where things stand, kept in
-// an Import Silo, that canvases lay clones on. A plan is registered from an image file, with
-// control points (pixel to latitude and longitude) where it should line up with a map; a model
-// from a glTF binary, its named parts what clones stand on. Anchors say where: an object at a
-// point of a plan or on a part of a model, or every object a rule matches. A plan or model is
-// purged from the Silo for good.
+// an Import Silo, that canvases lay clones on. A plan is registered from an image file or a DXF
+// drawing (D355), with control points (pixel to latitude and longitude) where it should line up
+// with a map; a model from a glTF binary, its named parts what clones stand on. Anchors say where:
+// an object at a point of a plan or on a part of a model, or every object a rule matches; on a
+// drawing, every object whose property names an insert's tag, a text or a block, where the drawing
+// puts it. A plan or model is purged from the Silo for good.
 
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
@@ -32,6 +33,7 @@ import { Tutorial } from '../tutorial.view.tsx';
 
 type Assets = Output<'listSpatialAssets'>;
 type Anchor = Assets['anchors'][number];
+type Plan = Assets['plans'][number];
 
 /** Files in the organisation's Import Siloes, of the class asked for. */
 function useSiloFiles(contentClass: 'site_plan' | 'asset_model') {
@@ -70,7 +72,7 @@ function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open:
   };
   return (
     <Dialog open={open} onClose={onClose} title={kind === 'plan' ? 'Register a site plan' : 'Register a 3D model'} size="md" busy={plan.pending || model.pending}
-      description={kind === 'plan' ? 'An image of a floor or a site, kept in an Import Silo.' : 'A glTF binary (.glb), checked and kept in an Import Silo; its named parts are what clones stand on.'}>
+      description={kind === 'plan' ? 'An image (PNG or JPEG) or a DXF drawing of a floor or a site, kept in an Import Silo. A drawing is drawn as the plan, and its entities are kept to anchor objects by.' : 'A glTF binary (.glb), checked and kept in an Import Silo; its named parts are what clones stand on.'}>
       <form className={styles.form} onSubmit={submit}>
         {siloFiles.imports.length === 0 ? <p className={styles.muted}>There is no Import Silo yet. <Link href="/siloes/import/?new=1">Make one</Link> and upload the file to it.</p> : (
           <>
@@ -78,7 +80,7 @@ function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open:
             <SelectField label="File" required value={fileId} onChange={(e) => {
               setFileId(e.target.value);
               if (name === '') setName(siloFiles.files.find((f) => f.id === e.target.value)?.filename.replace(/\.[^.]+$/, '') ?? '');
-            }} placeholder={siloFiles.loading ? 'Reading the Silo' : siloFiles.files.length === 0 ? `No ${kind === 'plan' ? 'plan image' : 'model'} in this Silo yet` : 'Choose a file'}
+            }} placeholder={siloFiles.loading ? 'Reading the Silo' : siloFiles.files.length === 0 ? `No ${kind === 'plan' ? 'plan image or drawing' : 'model'} in this Silo yet` : 'Choose a file'}
               options={siloFiles.files.map((f) => ({ value: f.id, label: `${f.filename} (${formatBytes(f.sizeBytes)})` }))} />
           </>
         )}
@@ -151,6 +153,63 @@ function AnchorDialog({ assets, open, onClose }: { assets: Assets; open: boolean
   );
 }
 
+/**
+ * D355: every object whose property names what a drawing labels (an insert's attribute, a text, a
+ * block) anchored where the drawing puts it. Repeating it anchors nothing twice.
+ */
+function DrawingAnchorDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
+  const say = useToast();
+  const { data: vocabulary } = useVocabulary();
+  const anchor = useMutation('anchorSpatialPlanEntities', { invalidates: ['listSpatialAssets'] });
+  const inserts = useQuery('listSpatialPlanEntities', { params: { planId: plan.id }, query: { kind: 'insert' } });
+  const [typeId, setTypeId] = useState('');
+  const [property, setProperty] = useState('');
+  const [from, setFrom] = useState<'attribute' | 'text' | 'block'>('attribute');
+  const [tag, setTag] = useState('');
+  const [layer, setLayer] = useState('');
+  const type = (vocabulary?.objectTypes ?? []).find((t) => t.id === typeId);
+  const tags = [...new Set((inserts.data?.entities ?? []).flatMap((e) => Object.keys(e.attributes)))].sort();
+  const result = anchor.data;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const r = await anchor.run({ params: { planId: plan.id }, body: {
+      objectTypeId: typeId, property, from: from === 'attribute' ? { kind: 'attribute', tag } : { kind: from },
+      ...(from === 'text' ? {} : { kind: 'insert' as const }), ...(layer === '' ? {} : { layer }),
+    } });
+    if (r.ok) say(`${plural(r.data.anchors.length, 'anchor')} set${r.data.existing > 0 ? `, ${r.data.existing} already there` : ''}`);
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Anchor from ${plan.name}`} size="md" busy={anchor.pending}
+      description="Each object whose property equals what the drawing labels stands where the drawing puts that label.">
+      <form className={styles.form} onSubmit={submit}>
+        <SelectField label="Objects of type" required value={typeId} onChange={(e) => { setTypeId(e.target.value); setProperty(''); }} placeholder="Choose a type"
+          options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+        <SelectField label="Whose property" required value={property} onChange={(e) => setProperty(e.target.value)} placeholder={type === undefined ? 'Choose a type first' : 'Choose a property'}
+          options={(type?.properties ?? []).map((p) => ({ value: p.apiName, label: p.displayName }))} />
+        <RadioGroup name="drawing-from" label="Equals" value={from} onChange={setFrom} options={[
+          { value: 'attribute', label: 'An insert\'s attribute' }, { value: 'text', label: 'A text' }, { value: 'block', label: 'An insert\'s block name' },
+        ]} />
+        {from === 'attribute' ? (
+          <SelectField label="Attribute" required value={tag} onChange={(e) => setTag(e.target.value)}
+            placeholder={inserts.status === 'loading' ? 'Reading the drawing' : tags.length === 0 ? 'No insert in the drawing has an attribute' : 'Choose an attribute tag'}
+            options={tags.map((t) => ({ value: t, label: t }))} />
+        ) : null}
+        <SelectField label="On layer (optional)" value={layer} onChange={(e) => setLayer(e.target.value)} placeholder="Any layer"
+          options={[{ value: '', label: 'Any layer' }, ...(plan.drawing?.layers ?? []).filter((l) => l.entities > 0).map((l) => ({ value: l.name, label: `${l.name} (${l.entities})` }))]} />
+        {result !== undefined ? (
+          <div role="status" className={styles.muted}>
+            <p>{plural(result.anchors.length, 'anchor')} set from {plural(result.matched, 'entity', 'entities')}{result.existing > 0 ? `; ${result.existing} already anchored` : ''}.</p>
+            {result.skipped.length > 0 ? <ul>{result.skipped.slice(0, 10).map((x, i) => <li key={i}><span className={styles.mono}>{x.value}</span>: {x.reason}</li>)}</ul> : null}
+          </div>
+        ) : null}
+        {anchor.error !== undefined ? <ErrorMessage error={anchor.error} /> : null}
+        <FormActions><Button onClick={onClose}>{result === undefined ? 'Cancel' : 'Done'}</Button><Button type="submit" variant="primary" pending={anchor.pending} blocked={anchor.blocked}
+          disabled={typeId === '' || property === '' || (from === 'attribute' && tag === '')}>Anchor</Button></FormActions>
+      </form>
+    </Dialog>
+  );
+}
+
 export function Spatial() {
   const say = useToast();
   const people = useDirectory();
@@ -163,6 +222,7 @@ export function Spatial() {
   const purgeModel = useMutation('purgeAssetModel', { invalidates: ['listSpatialAssets'] });
   const planBlocked = useBlocked('registerSpatialPlan');
   const [purging, setPurging] = useState<{ kind: 'plan' | 'model'; id: string; name: string } | undefined>(undefined);
+  const [fromDrawing, setFromDrawing] = useState<Plan | undefined>(undefined);
   usePageContext({ scope: { kind: 'page', page: 'clones' }, scopeLabel: 'Site plans and models' });
   const register = params.get('new') as 'plan' | 'model' | null;
   const anchorName = (a: Anchor, d: Assets) => (a.planId !== null ? d.plans.find((p) => p.id === a.planId)?.name : d.models.find((m) => m.id === a.assetModelId)?.name) ?? '—';
@@ -181,13 +241,24 @@ export function Spatial() {
             <Section title="Site plans">
               <DataTable label="Site plans" rows={d.plans} rowKey={(p) => p.id} columns={[
                 { id: 'name', header: 'Plan', primary: true, cell: (p) => p.name },
+                { id: 'from', header: 'From', width: 'md', cell: (p) => (p.drawing === null ? 'Image' : `DXF, ${plural(p.drawing.entities, 'entity', 'entities')}, ${p.drawing.units.name}`) },
                 { id: 'size', header: 'Size', width: 'md', cell: (p) => `${p.widthPx} × ${p.heightPx} px` },
                 { id: 'geo', header: 'On a map', width: 'sm', cell: (p) => (p.controlPoints === null ? 'No' : `Yes, ${p.controlPoints.length} points`) },
                 { id: 'anchors', header: 'Anchors', width: 'sm', align: 'end', cell: (p) => String(d.anchors.filter((a) => a.planId === p.id).length) },
                 { id: 'by', header: 'Registered', width: 'md', cell: (p) => <span>{people.nameOf(p.uploadedBy)}, <Time value={p.uploadedAt} /></span> },
-                { id: 'act', header: <span className="visually-hidden">Purge</span>, width: 'sm', align: 'end', cell: (p) => (p.purgedAt !== null ? <Badge>Purged</Badge>
-                  : <Button size="sm" variant="ghost" blocked={purgePlan.blocked} onClick={() => setPurging({ kind: 'plan', id: p.id, name: p.name })}>Purge</Button>) },
+                { id: 'act', header: <span className="visually-hidden">Actions</span>, width: 'md', align: 'end', cell: (p) => (p.purgedAt !== null ? <Badge>Purged</Badge> : (
+                  <span className={styles.row}>
+                    {p.drawing !== null ? <Button size="sm" variant="ghost" blocked={permits('anchorSpatialPlanEntities')} onClick={() => setFromDrawing(p)}>Anchor from drawing</Button> : null}
+                    <Button size="sm" variant="ghost" blocked={purgePlan.blocked} onClick={() => setPurging({ kind: 'plan', id: p.id, name: p.name })}>Purge</Button>
+                  </span>
+                )) },
               ]} />
+              {d.plans.some((p) => p.drawing !== null && (Object.keys(p.drawing.notDrawn).length > 0 || p.drawing.missingBlocks.length > 0)) ? (
+                <ul className={styles.muted}>{d.plans.filter((p) => p.drawing !== null).map((p) => {
+                  const left = [...Object.entries(p.drawing!.notDrawn).map(([k, n]) => `${n} ${k.toLowerCase()}`), ...p.drawing!.missingBlocks.map((b) => `inserts of ${b}, which the file does not define`)];
+                  return left.length === 0 ? null : <li key={p.id}>{p.name}: not drawn: {left.join(', ')}.</li>;
+                })}</ul>
+              ) : null}
             </Section>
             <Section title="3D models">
               <DataTable label="3D models" rows={d.models} rowKey={(m) => m.id} columns={[
@@ -217,6 +288,7 @@ export function Spatial() {
           </div>
         )}
       </QueryView>
+      {fromDrawing !== undefined ? <DrawingAnchorDialog plan={fromDrawing} onClose={() => setFromDrawing(undefined)} /> : null}
       {register !== null ? <RegisterDialog kind={register === 'model' ? 'model' : 'plan'} open onClose={() => set({ new: undefined })} /> : null}
       <ConfirmDialog open={purging !== undefined} onClose={() => setPurging(undefined)} title={`Purge ${purging?.name ?? ''}?`} confirmLabel="Purge" tone="danger" typeToConfirm="purge"
         onConfirm={async () => {

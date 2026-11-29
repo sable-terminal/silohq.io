@@ -3,13 +3,15 @@
 // size from its PNG header; a model checked as a self-contained glTF 2.0 binary, its unlisted
 // extensions stripped and named, refused otherwise and recorded); anchors place an object, or
 // every object a predicate matches, at plan pixels or on a model node; purging keeps the row,
-// removes what was served and ends the anchors. Every step in the audit log.
+// removes what was served and ends the anchors. Every step in the audit log. A DXF drawing is a
+// plan too (D355): drawn as its image, its entities listed, objects anchored where it places them.
 
 import { replaySpatialPurges } from '../../src/contracts/platform/purgeLedger.contract.ts';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import {
-  listSpatialAssets, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, purgeSpatialPlan, readAssetModel, readSpatialPlanImage, registerAssetModel,
+  anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, purgeSpatialPlan, readAssetModel, readSpatialPlanImage, registerAssetModel,
   registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
 } from '../../src/contracts/canvas-layout/spatial.contract.ts';
 import { openCanvasView, saveCanvasView } from '../../src/contracts/canvas-layout/canvasView.contract.ts';
@@ -119,6 +121,7 @@ describe('spatial plans, models and anchors (spec 29.4, 29.5; D208)', () => {
   let planId = '';
   let modelId = '';
   let modelViewId = '';
+  let drawingPlanId = '';
 
   test('registered from imported files by a holder of asset.upload; a rejected model is recorded and nothing kept', async () => {
     const planFile = await upload('ground-floor.png', 'site_plan', png(800, 600));
@@ -202,6 +205,62 @@ describe('spatial plans, models and anchors (spec 29.4, 29.5; D208)', () => {
     ]);
     await assert.rejects(wb.gateway.call(placeOnSpatialPlan, { params: { planId: uuidv7() }, body: { objectTypeId: wb.contactTypeId, objects: [] } }, wb.cell.as(wb.root)),
       { code: 'spatial.target_not_found' });
+  });
+
+  test('a DXF drawing is a plan: drawn as its image, its entities listed, objects anchored where it places them, purged with what it served (D355)', async () => {
+    const dxf = readFileSync(new URL('../fixtures/drawings/site.dxf', import.meta.url));
+    // Imported with no class named: a drawing is a site plan.
+    const fileId = (await wb.gateway.call(uploadFile, { params: { siloId, sourceId }, body: { filename: 'site.dxf', contentBase64: dxf.toString('base64') } }, keyed())).id;
+    const plan = await wb.gateway.call(registerSpatialPlan, { body: { siloFileId: fileId, name: 'Pump house drawing' } }, keyed());
+    drawingPlanId = plan.id;
+    assert.equal(plan.source, 'dxf');
+    const d = plan.drawing!;
+    assert.deepEqual([d.version, d.units.name, d.notDrawn, d.paperSpace, d.entities, d.missingBlocks], ['AC1032', 'millimetres', { HATCH: 1 }, 1, 17, []]);
+    assert.deepEqual(d.layers.filter((l) => !l.visible || l.frozen).map((l) => l.name).sort(), ['FROZEN', 'HIDDEN']);
+    assert.equal(plan.widthPx, 4096, 'drawn to the plan\'s longest side');
+    const image = await wb.gateway.call(readSpatialPlanImage, { params: { planId: plan.id } }, wb.cell.as(wb.root));
+    assert.deepEqual([image.contentType, image.widthPx, image.heightPx], ['image/png', plan.widthPx, plan.heightPx]);
+    assert.deepEqual(rasterSize(Buffer.from(image.content, 'base64')), { format: 'png', width: plan.widthPx, height: plan.heightPx });
+
+    const inserts = await wb.gateway.call(listSpatialPlanEntities, { params: { planId: plan.id }, query: { kind: 'insert' } }, wb.cell.as(wb.root));
+    assert.deepEqual(inserts.entities.map((e) => [e.block, e.attributes['TAG'], e.drawingX, e.drawingY]), [['PUMP', 'P-101', 5000, 5000], ['PUMP', 'P-102', 15000, 5000]]);
+    const { scale, minX, maxY, margin } = d.transform;
+    assert.ok(Math.abs(inserts.entities[0]!.x - (margin + (5000 - minX) * scale)) < 1e-9 && Math.abs(inserts.entities[0]!.y - (margin + (maxY - 5000) * scale)) < 1e-9);
+    const room = await wb.gateway.call(listSpatialPlanEntities, { params: { planId: plan.id }, query: { text: 'PLANT ROOM', layer: 'text' } }, wb.cell.as(wb.root));
+    assert.deepEqual(room.entities.map((e) => e.text), ['Plant room 20\u00B0C'], 'text found ignoring case, the layer named as CAD names it');
+    await assert.rejects(wb.gateway.call(listSpatialPlanEntities, { params: { planId } , query: {} }, wb.cell.as(wb.root)), { code: 'spatial_plan.not_a_drawing' });
+
+    // Every pump anchored where the drawing puts it, by its tag; a second time, nothing new.
+    const anchored = await wb.gateway.call(anchorSpatialPlanEntities, {
+      params: { planId: plan.id }, body: { objectTypeId: wb.contactTypeId, property: 'name', from: { kind: 'attribute', tag: 'tag' }, kind: 'insert' },
+    }, wb.cell.as(wb.root));
+    assert.deepEqual([anchored.matched, anchored.existing, anchored.skipped], [2, 0, []]);
+    assert.deepEqual(anchored.anchors.map((a) => [a.matchRule, a.planX, a.planY]), inserts.entities.map((e) => [`name == "${e.attributes['TAG']}"`, e.x, e.y]));
+    const again = await wb.gateway.call(anchorSpatialPlanEntities, {
+      params: { planId: plan.id }, body: { objectTypeId: wb.contactTypeId, property: 'name', from: { kind: 'attribute', tag: 'TAG' } },
+    }, wb.cell.as(wb.root));
+    assert.deepEqual([again.anchors.length, again.existing], [0, 2]);
+    await assert.rejects(wb.gateway.call(anchorSpatialPlanEntities, {
+      params: { planId: plan.id }, body: { objectTypeId: wb.contactTypeId, property: 'no_such', from: { kind: 'text' } },
+    }, wb.cell.as(wb.root)), { code: 'spatial.property_unknown' });
+    assert.deepEqual((await events('spatial_anchors_from_drawing')).map((e) => [e.resource, e.detail['anchors']]), [[plan.id, 2]]);
+
+    // Placing reads those anchors by value.
+    const [p101, p102, other] = [uuidv7(), uuidv7(), uuidv7()];
+    const placed = await wb.gateway.call(placeOnSpatialPlan, {
+      params: { planId: plan.id },
+      body: { objectTypeId: wb.contactTypeId, objects: [{ ref: p101, values: { name: 'P-101' } }, { ref: p102, values: { name: 'P-102' } }, { ref: other, values: { name: 'P-999' } }] },
+    }, wb.cell.as(wb.root));
+    assert.deepEqual(placed.placements.map((p) => [p.ref, p.by, p.x, p.y, p.anchorId]),
+      [[p101, 'predicate', inserts.entities[0]!.x, inserts.entities[0]!.y, anchored.anchors[0]!.id], [p102, 'predicate', inserts.entities[1]!.x, inserts.entities[1]!.y, anchored.anchors[1]!.id]]);
+    assert.deepEqual(placed.notPlaced.map((n) => n.ref), [other]);
+    assert.equal((await events('spatial_plan_uploaded')).find((e) => e.resource === plan.id)?.detail['format'], 'dxf');
+
+    // Purged: its image and its entities go with it.
+    const served = () => [...store.objects.keys()].filter((k) => k.includes(`/site-plans/${plan.id}.`));
+    assert.equal(served().length, 2);
+    await wb.gateway.call(purgeSpatialPlan, { params: { planId: plan.id } }, wb.cell.as(wb.root));
+    assert.deepEqual(served(), []);
   });
 
   test('the 3D view reads a model in parts, and the node each object stands on: its own anchor, then a predicate\'s (29.5; D228)', async () => {
@@ -295,7 +354,7 @@ describe('spatial plans, models and anchors (spec 29.4, 29.5; D208)', () => {
     const reopened = await wb.gateway.call(openCanvasView, { params: { canvasViewId: view.id } }, wb.cell.as(wb.root));
     assert.deepEqual([reopened.view.planId, reopened.statement], [null, 'The site plan was purged, so the map is shown instead.']);
     assert.ok(plan.purgedAt);
-    assert.deepEqual((await events('spatial_plan_purged')).map((e) => e.resource), [planId]);
+    assert.deepEqual((await events('spatial_plan_purged')).map((e) => e.resource), [drawingPlanId, planId]);
     await assert.rejects(wb.gateway.call(readSpatialPlanImage, { params: { planId } }, wb.cell.as(wb.root)), { code: 'spatial.purged' });
     const listed = await wb.gateway.call(listSpatialAssets, { query: {} }, wb.cell.as(wb.root));
     assert.deepEqual([listed.plans.length, listed.models.length, listed.anchors.length], [0, 0, 0]);

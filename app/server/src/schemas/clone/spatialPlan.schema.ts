@@ -24,6 +24,9 @@ const columns = {
   uploadedBy: column.uuid(),
   uploadedAt: column.timestamptz(),
   purgedAt: column.timestamptz().nullable(),
+  sourceFormat: z.enum(['raster', 'dxf']),
+  drawingRef: column.text().nullable(),
+  drawing: column.json({ type: 'object' }).nullable(),
 };
 
 /** A row as the database returns it. */
@@ -44,6 +47,9 @@ export const newSpatialPlanSchema = z.strictObject({
   uploadedBy: columns.uploadedBy,
   uploadedAt: columns.uploadedAt.exactOptional(),
   purgedAt: columns.purgedAt.exactOptional(),
+  sourceFormat: columns.sourceFormat.exactOptional(),
+  drawingRef: columns.drawingRef.exactOptional(),
+  drawing: columns.drawing.exactOptional(),
 }) satisfies z.ZodType<NewSpatialPlan>;
 
 /** What a service may change. Unknown properties are refused. */

@@ -30,7 +30,7 @@ import * as staleness from '../../services/canvas-layout/staleness.service.ts';
 import * as rules from '../../services/canvas-layout/stateRules.service.ts';
 import { clonesAt } from '../../services/canvas-layout/time.service.ts';
 import type {
-  listSpatialAssets, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, readAssetModel, purgeSpatialPlan, readSpatialPlanImage, registerAssetModel, registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
+  anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, readAssetModel, purgeSpatialPlan, readSpatialPlanImage, registerAssetModel, registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
 } from '../../contracts/canvas-layout/spatial.contract.ts';
 import * as spatial from '../../services/canvas-layout/spatial.service.ts';
 import type { recordCanvasInteraction } from '../../contracts/canvas-layout/interaction.contract.ts';
@@ -60,6 +60,8 @@ export function canvasLayoutController(deps: spatial.SpatialDeps) {
     listSpatialAssets: { handle: (_input, ctx) => spatial.listAssets(deps, ctx) } satisfies RouteHandlers<typeof listSpatialAssets>,
     readSpatialPlanImage: { handle: (input, ctx) => spatial.readPlanImage(deps, ctx, input.params.planId) } satisfies RouteHandlers<typeof readSpatialPlanImage>,
     placeOnSpatialPlan: { handle: (input, ctx) => spatial.placeOnPlan(deps, ctx, input.params.planId, input.body) } satisfies RouteHandlers<typeof placeOnSpatialPlan>,
+    listSpatialPlanEntities: { handle: (input, ctx) => spatial.listPlanEntities(deps, ctx, input.params.planId, input.query) } satisfies RouteHandlers<typeof listSpatialPlanEntities>,
+    anchorSpatialPlanEntities: { handle: (input, ctx) => spatial.anchorPlanEntities(deps, ctx, input.params.planId, input.body) } satisfies RouteHandlers<typeof anchorSpatialPlanEntities>,
     readAssetModel: { handle: (input, ctx) => spatial.readModelPart(deps, ctx, input.params.assetModelId, input.query.offset, input.query.level) } satisfies RouteHandlers<typeof readAssetModel>,
     placeOnAssetModel: { handle: (input, ctx) => spatial.placeOnModel(deps, ctx, input.params.assetModelId, input.body) } satisfies RouteHandlers<typeof placeOnAssetModel>,
     recordCanvasInteraction: { handle: (input, ctx) => interactions.recordInteraction(deps, ctx, input.body) } satisfies RouteHandlers<typeof recordCanvasInteraction>,
@@ -96,7 +98,7 @@ export function canvasLayoutController(deps: spatial.SpatialDeps) {
     exportCanvasView: {
       handle: (input, ctx) => (input.body.format === 'png'
         ? renderJobs.beginImageExport(deps, ctx, input.params.canvasViewId, input.body)
-        : exportCanvas(deps, ctx, input.params.canvasViewId, { format: 'pdf', folderId: input.body.folderId })) as never,
+        : exportCanvas(deps, ctx, input.params.canvasViewId, { format: input.body.format, folderId: input.body.folderId })) as never,
       resultRef: (out) => (out.outcome === 'exported' ? `${out.file.id}.${out.placed}.${out.notPlaced}` : out.outcome === 'awaiting_image' ? `job.${out.job.id}` : ''),
       // A keyed retry: the file the first request made, or the image export it began, as its maker sees it now.
       async replay(ref, ctx) {

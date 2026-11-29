@@ -12,6 +12,8 @@
 // without a base map says so. A PNG is the exporter's own browser's drawing (D225), of any layout
 // it draws, 3D included, stamped here. A site plan or 3D model drawn in an export carries its own
 // markings with the file, besides those its inputs carry (D228). A 3D view is not printed to PDF.
+// A DXF (D355) is the same drawing as CAD line work (render/dxf.service.ts): over a plan registered
+// from a drawing, that drawing first, in its own coordinates, with every object placed on it.
 
 import { readResultPage, runObjectSet, type QueryResult, type ResultObject } from '../../contracts/executor/result.contract.ts';
 import { createExport, previewExportMarkings, type FileView } from '../../contracts/files/file.contract.ts';
@@ -23,11 +25,12 @@ import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { exportDocument } from '../render/document.service.ts';
 import { renderCanvasPdf, renderPdf, PDF_CONTENT_TYPE, type DrawnState } from '../render/pdf.service.ts';
+import { DXF_CONTENT_TYPE, renderCanvasDxf } from '../render/dxf.service.ts';
 import { pdfImageOf } from '../render/pdfImage.service.ts';
 import { runPlan } from '../../contracts/executor/result.contract.ts';
 import { layout as canvasLayout, type LayoutKind as CanvasKind } from './canvasLayouts.service.ts';
 import * as cloneLayouts from './cloneLayouts.service.ts';
-import { placeOnPlan, readableModel, readablePlan, readPlanImage, type SpatialDeps } from './spatial.service.ts';
+import { placeOnPlan, planDrawing, readableModel, readablePlan, readPlanImage, type SpatialDeps } from './spatial.service.ts';
 import { open } from './canvasViews.service.ts';
 import { member, recordEvent, type CanvasDeps, type Context } from './deps.service.ts';
 import { compileStateRules, evaluateState, type InputState } from './stateEvaluation.service.ts';
@@ -61,7 +64,7 @@ const age = (from: number, to: number): string => {
 
 export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempotencyKey?: string | undefined }, canvasViewId: string,
   input: {
-    format: 'pdf' | 'png'; folderId?: string | undefined; rendered?: RenderedImage | undefined; stampOnly?: true;
+    format: 'pdf' | 'png' | 'dxf'; folderId?: string | undefined; rendered?: RenderedImage | undefined; stampOnly?: true;
     /** An image's: the plan or model the browser drew besides the set. */
     drawn?: { planId?: string | undefined; assetModelId?: string | undefined } | undefined;
   }): Promise<Outcome | ExportStamp> {
@@ -75,6 +78,9 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
   const drawn = DRAWN[view.layoutKind];
   if (drawn === undefined && view.layoutKind !== 'list' && input.rendered === undefined && input.stampOnly === undefined) {
     return { outcome: 'refused', code: 'canvas.export_layout_unsupported', reason: `a ${view.layoutKind} canvas is not exported yet` };
+  }
+  if (input.format === 'dxf' && drawn === undefined) {
+    return { outcome: 'refused', code: 'canvas.export_layout_unsupported', reason: `a ${view.layoutKind} canvas is not a drawing: export it as a PDF` };
   }
 
   // The set, now, as the exporter: the type's title and the rule's inputs, among what they may see.
@@ -126,7 +132,7 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
   });
   const inputs = lineageInputs(canvasViewId, type.id, result);
   // A site plan or a 3D model drawn in it carries its own markings (D228): the server's PDF draws the view's plan; an image, what the browser drew.
-  const carrier = input.rendered !== undefined || input.stampOnly === true ? input.drawn : drawn === 'spatial_plan' && view.planId !== null ? { planId: view.planId } : undefined;
+  const carrier = input.rendered !== undefined || input.stampOnly === true ? input.drawn : drawn === 'spatial_map' && view.planId !== null ? { planId: view.planId } : undefined;
   let carriedMarkingIds: string[] = [];
   try {
     if (carrier?.planId !== undefined) carriedMarkingIds = (await readablePlan(deps, ctx, carrier.planId)).markingIds;
@@ -164,23 +170,37 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
       name: view.name, markings: markings.map((m) => m.name), plan: { hops: [] } as unknown as QueryPlan,
       result: { ...result, total: shown.length } as QueryResult, rows: shown.map((x) => x.o),
     }));
+  } else if (input.format === 'dxf') {
+    // D355: the drawing as CAD line work; over a drawing plan, on the drawing itself.
+    const drawing = await draw(deps, ctx, { kind: drawn, planId: view.planId, type, manifest, config, by, shown, computedAt: result.computedAt, flags, image: false });
+    placed = drawing.nodes.length;
+    notPlaced = shown.length - drawing.nodes.length;
+    let plan: Parameters<typeof renderCanvasDxf>[0]['plan'];
+    if (drawn === 'spatial_map' && view.planId !== null) {
+      const row = await readablePlan(deps, ctx, view.planId);
+      const own = await planDrawing(deps, ctx, row);
+      plan = own === undefined ? { kind: 'image', width: row.widthPx, height: row.heightPx } : { kind: 'drawing', ...own };
+    }
+    const { background: _background, ...lines } = drawing;
+    bytes = renderCanvasDxf({ name: view.name, markings: markings.map((m) => m.name), computedAt: result.computedAt, sources, notPlaced, flags, ...lines, plan });
   } else {
-    const drawing = await draw(deps, ctx, { kind: drawn, planId: view.planId, type, manifest, config, by, shown, computedAt: result.computedAt, flags });
+    const drawing = await draw(deps, ctx, { kind: drawn, planId: view.planId, type, manifest, config, by, shown, computedAt: result.computedAt, flags, image: true });
     placed = drawing.nodes.length;
     notPlaced = shown.length - drawing.nodes.length;
     bytes = renderCanvasPdf({ name: view.name, markings: markings.map((m) => m.name), computedAt: result.computedAt, sources, notPlaced, flags, ...drawing });
   }
+  const extension = input.rendered !== undefined ? 'png' : input.format === 'dxf' ? 'dxf' : 'pdf';
   const file = await deps.services.call(createExport, {
     body: {
-      name: `${view.name}.${input.rendered === undefined ? 'pdf' : 'png'}`,
-      contentType: (input.rendered === undefined ? PDF_CONTENT_TYPE : 'image/png') as never, content: bytes.toString('base64'),
+      name: `${view.name}.${extension}`,
+      contentType: (extension === 'png' ? 'image/png' : extension === 'dxf' ? DXF_CONTENT_TYPE : PDF_CONTENT_TYPE) as never, content: bytes.toString('base64'),
       source: { kind: 'canvas_view', canvasViewId }, runReference: result.queryId, ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
       inputs, printedMarkingIds: markings.map((m) => m.id), carriedMarkingIds,
       fieldPolicies: result.columns.map((c) => ({ property: c.property, apiName: c.apiName, effect: c.effect })), connectionIds: sourceIds,
     },
   }, { ...options, idempotencyKey: `canvas.${input.rendered?.jobId ?? ctx.idempotencyKey ?? result.queryId}`, timeoutMs: 60_000 });
   await inTransaction(deps.databases.pool('control'), me.request, (db) => recordEvent(db, me, ctx.correlationId, {
-    event: 'canvas_exported', resource: { type: 'canvas_view', id: canvasViewId }, detail: { file_id: file.id, format: input.format, placed, not_placed: notPlaced },
+    event: 'canvas_exported', resource: { type: 'canvas_view', id: canvasViewId }, detail: { file_id: file.id, format: extension, placed, not_placed: notPlaced },
   }));
   return { outcome: 'exported', file, placed, notPlaced };
 }
@@ -209,6 +229,8 @@ async function draw(deps: SpatialDeps, ctx: Context, input: {
   kind: CanvasKind; planId: string | null; type: Manifest['objectTypes'][number]; manifest: Manifest; config: { containmentLinkTypeId: string | null; crs: string | null } | undefined;
   by: { label?: string | undefined; stage?: string | undefined; time?: string | undefined; lane?: string | undefined; geo?: string | undefined };
   shown: { o: ResultObject; state: DrawnState }[]; computedAt: string; flags: string[];
+  /** Whether a site plan's image is read to print under the drawing (a PDF), or not (a DXF draws the plan itself). */
+  image: boolean;
 }) {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const { type, manifest, by, shown } = input;
@@ -243,10 +265,12 @@ async function draw(deps: SpatialDeps, ctx: Context, input: {
     });
     placements = new Map<string, { x: number; y: number } | { reason: string }>([
       ...placedOn.placements.map((p) => [p.ref, { x: p.x, y: p.y }] as const), ...placedOn.notPlaced.map((n) => [n.ref, { reason: n.reason }] as const)]);
-    const img = await readPlanImage(deps, ctx, input.planId!);
-    const image = pdfImageOf(Buffer.from(img.content, 'base64'));
-    if (image === undefined) input.flags.push('the plan could not be printed under the drawing');
-    else background = { image, width: img.widthPx, height: img.heightPx };
+    if (input.image) {
+      const img = await readPlanImage(deps, ctx, input.planId!);
+      const image = pdfImageOf(Buffer.from(img.content, 'base64'));
+      if (image === undefined) input.flags.push('the plan could not be printed under the drawing');
+      else background = { image, width: img.widthPx, height: img.heightPx };
+    }
   }
 
   const toNumber = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v) : Number.NaN);

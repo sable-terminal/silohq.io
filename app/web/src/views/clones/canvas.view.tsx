@@ -807,10 +807,11 @@ function ExportView({ canvasViewId, image }: {
     setOutcome({ text, ok });
     say(text, { tone: ok ? 'ok' : 'info' });
   };
-  async function exportPdf() {
+  /** A PDF, or (D355) a DXF drawing a CAD program opens: drawn on the server, kept in Files. */
+  async function exportDrawn(format: 'pdf' | 'dxf') {
     setBusy(true);
     try {
-      const out = await api.call('exportCanvasView', { params: { canvasViewId }, body: { format: 'pdf' } }, { idempotencyKey: crypto.randomUUID() });
+      const out = await api.call('exportCanvasView', { params: { canvasViewId }, body: { format } }, { idempotencyKey: crypto.randomUUID() });
       if (out.outcome === 'exported') done(`Saved to Files as ${out.file.name}${out.notPlaced > 0 ? ` (${out.notPlaced} not placed, as printed)` : ''}.`, true);
       else done(out.outcome === 'refused' ? `Not exported: ${out.reason}` : 'Not exported.', false);
     } catch (e) {
@@ -855,8 +856,9 @@ function ExportView({ canvasViewId, image }: {
   }
   return (
     <>
-      <Button pending={busy} onClick={() => void exportPdf()}>Export as PDF</Button>
+      <Button pending={busy} onClick={() => void exportDrawn('pdf')}>Export as PDF</Button>
       <Button disabled={busy} onClick={() => void exportPng()}>Export as PNG</Button>
+      <Button disabled={busy} onClick={() => void exportDrawn('dxf')}>Export as DXF</Button>
       {outcome !== undefined ? <span role="status" className={css.muted}>{outcome.text}{outcome.ok ? <> <Link href="/files/all/">Open Files</Link></> : null}</span> : null}
     </>
   );

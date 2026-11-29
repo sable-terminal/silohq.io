@@ -16,8 +16,16 @@
 // The canvas reads a plan's image, and where the objects it holds stand on the plan, only with
 // every marking on the plan; the values it sends to be placed are its own reading, used for
 // that answer and never kept.
+//
+// A DXF drawing registered as a plan (D355) is read and drawn here (dxf.util.ts,
+// drawingRaster.util.ts): the image and the drawing's entities are kept in the same Silo beside
+// its file, and go when the plan is purged. Objects are anchored where the drawing places them by
+// a predicate an anchor already holds (property == "value"), which placing reads by value.
 
-import { MODEL_PART_BYTES, type AssetModelView, type SpatialAnchorView, type SpatialPlanView } from '../../contracts/canvas-layout/spatial.contract.ts';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import {
+  ENTITY_ANCHOR_LIMIT, MODEL_PART_BYTES, PLAN_ENTITY_PAGE, type AssetModelView, type DrawingSummary, type PlanEntityView, type SpatialAnchorView, type SpatialPlanView,
+} from '../../contracts/canvas-layout/spatial.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import { objectKey, type ObjectKey, type ObjectStore } from '../../infra/objectStorage.infra.ts';
@@ -30,6 +38,8 @@ import type { StoredLedgerEntry } from '../../contracts/platform/purgeLedger.con
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { checkGlb, fitGeoreference, rasterSize, readPosition } from '../../utils/spatialAsset.util.ts';
+import { DxfError, flattenDrawing, isDxf, readDxf, type Drawing } from '../../utils/dxf.util.ts';
+import { planTransform, rasteriseDrawing, toPlan, type PlanTransform } from '../../utils/drawingRaster.util.ts';
 import { modelLevels, type ModelLevels } from './meshLevels.service.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { access, demand, mainManifest, member, notFound, recordEvent, type Actor, type CanvasDeps, type Context } from './deps.service.ts';
@@ -43,6 +53,7 @@ export function planView(p: SpatialPlan): SpatialPlanView {
   return {
     id: p.id, siloId: p.siloId, siloFileId: p.siloFileId, name: p.name, widthPx: p.widthPx, heightPx: p.heightPx,
     controlPoints: p.controlPoints as SpatialPlanView['controlPoints'], markingIds: p.markingIds, uploadedBy: p.uploadedBy, uploadedAt: p.uploadedAt, purgedAt: p.purgedAt,
+    source: p.sourceFormat, drawing: p.drawing as DrawingSummary | null,
   };
 }
 
@@ -109,35 +120,99 @@ async function mayUpload(deps: SpatialDeps, ctx: Context, siloMarkings: readonly
   }
 }
 
+/** A drawing's entity as its plan keeps it (D355). */
+interface StoredEntity {
+  index: number; handle: string | null; kind: PlanEntityView['kind']; layer: string; visible: boolean; block: string | null; text: string | null;
+  attributes: Record<string, string>; x: number; y: number; drawingX: number; drawingY: number;
+}
+
+/** A DXF drawing read and drawn as a plan's image, with its entities and summary (D355). */
+function drawPlan(bytes: Buffer): { png: Buffer; transform: PlanTransform; entities: StoredEntity[]; summary: DrawingSummary } {
+  let drawing: Drawing;
+  let flat: ReturnType<typeof flattenDrawing>;
+  try {
+    drawing = readDxf(bytes);
+    flat = flattenDrawing(drawing);
+  } catch (error) {
+    if (error instanceof DxfError) throw refused(`the drawing cannot be read: ${error.message}`, 'spatial_plan.drawing_unreadable');
+    throw error;
+  }
+  if (flat.extent === null) throw refused('the drawing has nothing in model space to draw', 'spatial_plan.drawing_empty');
+  const transform = planTransform(flat.extent);
+  const perLayer = new Map<string, number>();
+  for (const e of drawing.entities) perLayer.set(e.layer, (perLayer.get(e.layer) ?? 0) + 1);
+  const entities = flat.entities.map((e): StoredEntity => {
+    const [x, y] = toPlan(transform, e.at[0], e.at[1]);
+    return { index: e.index, handle: e.handle, kind: e.kind, layer: e.layer, visible: e.visible, block: e.block, text: e.text, attributes: e.attributes, x, y, drawingX: e.at[0], drawingY: e.at[1] };
+  });
+  return {
+    png: rasteriseDrawing(flat, transform), transform, entities,
+    summary: {
+      format: 'dxf', version: drawing.version, units: drawing.units,
+      transform: { scale: transform.scale, minX: transform.minX, maxY: transform.maxY, margin: transform.margin },
+      layers: [...drawing.layers.values()].map((l) => ({ name: l.name, colour: l.colour, visible: l.visible, frozen: l.frozen, entities: perLayer.get(l.name) ?? 0 })),
+      entities: drawing.entities.length, blocks: drawing.blocks.size, notDrawn: drawing.skipped, paperSpace: drawing.paperSpace, missingBlocks: flat.missingBlocks,
+    },
+  };
+}
+
 export async function registerPlan(deps: SpatialDeps, ctx: Context, input: {
   siloFileId: string; name: string; controlPoints?: { x: number; y: number; lat: number; lon: number }[] | undefined; markingIds: string[];
 }): Promise<SpatialPlanView> {
   const who = member(ctx);
   const { file, silo, markings } = await importedFile(deps, ctx, input.siloFileId, 'site_plan');
   await mayUpload(deps, ctx, markings, input.markingIds);
-  const size = rasterSize(await storeOf(deps).get('siloes', file.objectStoreKey as ObjectKey));
-  if (size === undefined) {
+  const store = storeOf(deps);
+  const bytes = await store.get('siloes', file.objectStoreKey as ObjectKey);
+  const id = uuidv7();
+  const raster = rasterSize(bytes);
+  let size: { format: 'png' | 'jpeg' | 'dxf'; width: number; height: number };
+  let served: { image: string; drawingRef: string | null; drawing: DrawingSummary | null; entities: number };
+  if (raster !== undefined) {
+    size = raster;
+    served = { image: file.objectStoreKey, drawingRef: null, drawing: null, entities: 0 };
+  } else if (isDxf(bytes)) {
+    // A drawing (D355): drawn as the plan's image, its entities kept to anchor by, both beside its file in the same Silo.
+    const drawn = drawPlan(bytes);
+    size = { format: 'dxf', width: drawn.transform.width, height: drawn.transform.height };
+    served = {
+      image: objectKey.organisation(who.organisationId, 'silo', silo.id, 'site-plans', `${id}.png`),
+      drawingRef: objectKey.organisation(who.organisationId, 'silo', silo.id, 'site-plans', `${id}.entities`), drawing: drawn.summary, entities: drawn.entities.length,
+    };
+    await store.put('siloes', served.image as ObjectKey, drawn.png, 'image/png');
+    await store.put('siloes', served.drawingRef as ObjectKey, gzipSync(JSON.stringify({ entities: drawn.entities })), 'application/gzip');
+  } else {
     // SVG and PDF are rasterised by the render service and never served as they are (29.4, 41).
-    throw new AppError('conflict', 'only a PNG or JPEG plan is served as it is; an SVG or PDF waits for the render service to rasterise it', {
+    throw new AppError('conflict', 'only a PNG, JPEG or DXF plan is served; an SVG or PDF waits for the render service to rasterise it', {
       code: 'spatial_plan.raster_unavailable', details: { contentType: file.contentType },
     });
   }
-  for (const point of input.controlPoints ?? []) {
-    if (point.x > size.width || point.y > size.height) throw refused('a control point lies outside the plan', 'spatial_plan.control_point_outside');
+  const kept = served.drawingRef === null ? [] : [served.image, served.drawingRef];
+  try {
+    for (const point of input.controlPoints ?? []) {
+      if (point.x > size.width || point.y > size.height) throw refused('a control point lies outside the plan', 'spatial_plan.control_point_outside');
+    }
+    const markingIds = [...new Set([...markings, ...input.markingIds])].sort();
+    const plan = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      const row = await spatialPlanRepo.insert(db, {
+        id, organisationId: who.organisationId, siloId: silo.id, siloFileId: file.id, rasterTilesetRef: served.image, name: input.name,
+        widthPx: size.width, heightPx: size.height, controlPoints: (input.controlPoints ?? null) as never, markingIds, uploadedBy: who.membershipId,
+        sourceFormat: size.format === 'dxf' ? 'dxf' : 'raster', drawingRef: served.drawingRef, drawing: served.drawing as never,
+      });
+      await recordEvent(db, who, ctx.correlationId, {
+        event: 'spatial_plan_uploaded', resource: { type: 'spatial_plan', id: row.id },
+        detail: {
+          silo_id: silo.id, silo_file_id: file.id, format: size.format, width_px: size.width, height_px: size.height, georeferenced: input.controlPoints !== undefined,
+          markings: markingIds.length, ...(served.drawing === null ? {} : { entities: served.entities, not_drawn: Object.values(served.drawing.notDrawn).reduce((a, b) => a + b, 0) }),
+        },
+      });
+      return row;
+    });
+    return planView(plan);
+  } catch (error) {
+    for (const key of kept) await store.purge('siloes', key as ObjectKey).catch(() => undefined);
+    throw error;
   }
-  const markingIds = [...new Set([...markings, ...input.markingIds])].sort();
-  const plan = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    const row = await spatialPlanRepo.insert(db, {
-      id: uuidv7(), organisationId: who.organisationId, siloId: silo.id, siloFileId: file.id, rasterTilesetRef: file.objectStoreKey, name: input.name,
-      widthPx: size.width, heightPx: size.height, controlPoints: (input.controlPoints ?? null) as never, markingIds, uploadedBy: who.membershipId,
-    });
-    await recordEvent(db, who, ctx.correlationId, {
-      event: 'spatial_plan_uploaded', resource: { type: 'spatial_plan', id: row.id },
-      detail: { silo_id: silo.id, silo_file_id: file.id, format: size.format, width_px: size.width, height_px: size.height, georeferenced: input.controlPoints !== undefined, markings: markingIds.length },
-    });
-    return row;
-  });
-  return planView(plan);
 }
 
 export async function registerModel(deps: SpatialDeps, ctx: Context, input: { siloFileId: string; name: string; markingIds: string[] }): Promise<AssetModelView> {
@@ -271,8 +346,9 @@ export async function removeAnchor(deps: SpatialDeps, ctx: Context, anchorId: st
 
 /**
  * Purges a plan or model: its row stays as the record, what was served goes (a model's checked
- * copy; a plan is served from its Silo file, which goes with that file's own purge), and its
- * anchors end. Also reached by the Silo file's purge (purgeSpatialForFiles).
+ * copy; a drawing plan's image and entities; an image plan is served from its Silo file, which goes
+ * with that file's own purge), and its anchors end. Also reached by the Silo file's purge
+ * (purgeSpatialForFiles).
  */
 async function purgeTarget(db: Queryable, who: Actor, correlationId: string, target: { kind: 'plan'; row: SpatialPlan } | { kind: 'model'; row: AssetModel }, reason: string,
   ledger = true): Promise<string[]> {
@@ -292,8 +368,11 @@ async function purgeTarget(db: Queryable, who: Actor, correlationId: string, tar
     await outboxRepo.recordPurge(db, { organisationId: who.organisationId, correlationId, entry: target.kind === 'plan'
       ? { kind: 'spatial', planId: target.row.id } : { kind: 'spatial', assetModelId: target.row.id } });
   }
-  return target.kind === 'model' ? target.row.lodRefs : [];
+  return target.kind === 'model' ? target.row.lodRefs : servedFor(target.row);
 }
+
+/** What a plan serves of its own: a drawing's image and entities (D355); nothing for an image served from its Silo file. */
+const servedFor = (plan: SpatialPlan): string[] => (plan.drawingRef === null ? [] : [plan.rasterTilesetRef, plan.drawingRef]);
 
 /**
  * Replays plan and model purges from the purge ledger after a restore (spec 8.2, 12.5; D251):
@@ -327,12 +406,14 @@ export async function replaySpatial(deps: SpatialDeps, entries: readonly StoredL
 export async function purgePlan(deps: SpatialDeps, ctx: Context, planId: string): Promise<SpatialPlanView> {
   const who = member(ctx);
   await demand(deps, ctx, { permission: 'silo.purge' });
+  let served: string[] = [];
   const row = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const plan = await spatialPlanRepo.findById(db, planId);
     if (plan === undefined) throw notFound('plan', 'spatial.target_not_found');
-    if (plan.purgedAt === null) await purgeTarget(db, who, ctx.correlationId, { kind: 'plan', row: plan }, 'requested');
+    if (plan.purgedAt === null) served = await purgeTarget(db, who, ctx.correlationId, { kind: 'plan', row: plan }, 'requested');
     return (await spatialPlanRepo.findById(db, planId))!;
   });
+  for (const key of served) await storeOf(deps).purge('siloes', key as ObjectKey);
   return planView(row);
 }
 
@@ -359,7 +440,7 @@ export async function purgeSpatialForFiles(db: Queryable, who: Actor, correlatio
   const plans = await spatialPlanRepo.liveForFiles(db, siloFileIds);
   const models = await assetModelRepo.liveForFiles(db, siloFileIds);
   const served: string[] = [];
-  for (const plan of plans) await purgeTarget(db, who, correlationId, { kind: 'plan', row: plan }, 'silo_purge');
+  for (const plan of plans) served.push(...await purgeTarget(db, who, correlationId, { kind: 'plan', row: plan }, 'silo_purge'));
   for (const model of models) served.push(...await purgeTarget(db, who, correlationId, { kind: 'model', row: model }, 'silo_purge'));
   return { plans: plans.length, models: models.length, served };
 }
@@ -433,41 +514,79 @@ export async function readModelPart(deps: SpatialDeps, ctx: Context, assetModelI
 
 const PREDICATE_BOUNDS = { steps: 10_000, timeMs: 10 };
 
-/** The anchor that places an object: its own first, then the first predicate it matches, in the order set. */
+/** A predicate that only compares a property with a string (property == "value"), as anchoring from a drawing writes them (D355). */
+const EQUALITY = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*==\s*("(?:[^"\\]|\\.)*")\s*$/;
+export function equalityRule(rule: string): { property: string; value: string } | undefined {
+  const m = EQUALITY.exec(rule);
+  if (m === null) return undefined;
+  try {
+    const value = JSON.parse(m[2]!) as unknown;
+    return typeof value === 'string' ? { property: m[1]!, value } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** A rule placing every object whose property equals the value: a CEL string literal, as JSON writes one. */
+export const equalityRuleFor = (property: string, value: string): string => `${property} == ${JSON.stringify(value)}`;
+
+/**
+ * The anchor that places an object: its own first, then the first predicate it matches, in the
+ * order set. A predicate that only compares a property with a string is looked up by the value
+ * (a drawing anchors thousands at once); the rest are evaluated, in order, before it.
+ */
 async function anchorMatcher(deps: SpatialDeps, ctx: Context, objectTypeId: string, anchors: readonly SpatialAnchor[])
   : Promise<(object: { ref: string; values: Record<string, unknown> }) => { anchor: SpatialAnchor; by: 'anchor' | 'predicate' } | undefined> {
   const byObject = new Map(anchors.filter((a) => a.objectRef !== null).map((a) => [a.objectRef!, a]));
   const ruled = anchors.filter((a) => a.matchRule !== null);
-  let predicates: { anchor: SpatialAnchor; holds: (values: Record<string, unknown>) => boolean }[] = [];
+  let names: string[] = [];
   if (ruled.length > 0) {
     const manifest = await mainManifest(deps, ctx);
-    const names = manifest.objectTypes.find((t) => t.id === objectTypeId)?.properties.map((p) => p.apiName) ?? [];
-    const types = Object.fromEntries(names.map((n) => [n, 'dyn' as const]));
-    predicates = ruled.flatMap((anchor) => {
-      try {
-        const compiled = compileCel(anchor.matchRule!, types);
-        return [{
-          anchor,
-          holds: (values: Record<string, unknown>) => {
-            try {
-              // A property the reader may not see arrives absent, so a predicate over it places nothing.
-              return compiled.evaluate(Object.fromEntries(names.map((n) => [n, values[n] ?? null])), PREDICATE_BOUNDS) === true;
-            } catch {
-              return false;
-            }
-          },
-        }];
-      } catch {
-        // A rule the type no longer satisfies (a property retired since) places nothing.
-        return [];
-      }
-    });
+    names = manifest.objectTypes.find((t) => t.id === objectTypeId)?.properties.map((p) => p.apiName) ?? [];
   }
+  const known = new Set(names);
+  // property -> value -> the first such anchor, with its place among the predicates.
+  const byValue = new Map<string, Map<string, { anchor: SpatialAnchor; order: number }>>();
+  const general: { anchor: SpatialAnchor; order: number; holds: (values: Record<string, unknown>) => boolean }[] = [];
+  const types = Object.fromEntries(names.map((n) => [n, 'dyn' as const]));
+  ruled.forEach((anchor, order) => {
+    const equal = equalityRule(anchor.matchRule!);
+    if (equal !== undefined) {
+      // A rule over a property the type no longer has places nothing.
+      if (!known.has(equal.property)) return;
+      const values = byValue.get(equal.property) ?? new Map<string, { anchor: SpatialAnchor; order: number }>();
+      if (!values.has(equal.value)) values.set(equal.value, { anchor, order });
+      byValue.set(equal.property, values);
+      return;
+    }
+    try {
+      const compiled = compileCel(anchor.matchRule!, types);
+      general.push({
+        anchor, order,
+        holds: (values: Record<string, unknown>) => {
+          try {
+            // A property the reader may not see arrives absent, so a predicate over it places nothing.
+            return compiled.evaluate(Object.fromEntries(names.map((n) => [n, values[n] ?? null])), PREDICATE_BOUNDS) === true;
+          } catch {
+            return false;
+          }
+        },
+      });
+    } catch {
+      // A rule the type no longer satisfies (a property retired since) places nothing.
+    }
+  });
   return (object) => {
     const own = byObject.get(object.ref);
     if (own !== undefined) return { anchor: own, by: 'anchor' };
-    const matched = predicates.find((p) => p.holds(object.values));
-    return matched === undefined ? undefined : { anchor: matched.anchor, by: 'predicate' };
+    let best: { anchor: SpatialAnchor; order: number } | undefined;
+    for (const [property, values] of byValue) {
+      const value = object.values[property];
+      const hit = typeof value === 'string' ? values.get(value) : undefined;
+      if (hit !== undefined && (best === undefined || hit.order < best.order)) best = hit;
+    }
+    const matched = general.find((p) => (best === undefined || p.order < best.order) && p.holds(object.values));
+    const found = matched ?? best;
+    return found === undefined ? undefined : { anchor: found.anchor, by: 'predicate' };
   };
 }
 
@@ -525,4 +644,114 @@ export async function placeOnPlan(deps: SpatialDeps, ctx: Context, planId: strin
     placements.push({ ref: object.ref, x: at.x, y: at.y, by: 'georeference', anchorId: null });
   }
   return { placements, notPlaced };
+}
+
+// ----------------------------------------------------------------------------- a drawing's entities (D355)
+
+type EntityFilter = { kind?: PlanEntityView['kind'] | undefined; layer?: string | undefined; block?: string | undefined; text?: string | undefined };
+
+async function drawingEntities(deps: SpatialDeps, plan: SpatialPlan): Promise<StoredEntity[]> {
+  if (plan.drawingRef === null) throw refused('the plan was registered from an image, not a drawing', 'spatial_plan.not_a_drawing');
+  const raw = await storeOf(deps).get('siloes', plan.drawingRef as ObjectKey);
+  return (JSON.parse(gunzipSync(raw).toString('utf8')) as { entities: StoredEntity[] }).entities;
+}
+
+/** Whether an entity passes the filter: layer and block names compared as CAD compares them, ignoring case. */
+function kept(e: StoredEntity, f: EntityFilter): boolean {
+  const same = (a: string | null, b: string) => a !== null && a.toLowerCase() === b.toLowerCase();
+  if (f.kind !== undefined && e.kind !== f.kind) return false;
+  if (f.layer !== undefined && !same(e.layer, f.layer)) return false;
+  if (f.block !== undefined && !same(e.block, f.block)) return false;
+  if (f.text !== undefined) {
+    const wanted = f.text.toLowerCase();
+    if (![e.text, ...Object.values(e.attributes)].some((v) => v !== null && v.toLowerCase().includes(wanted))) return false;
+  }
+  return true;
+}
+
+export async function listPlanEntities(deps: SpatialDeps, ctx: Context, planId: string, query: EntityFilter & { page: number }) {
+  const plan = await readablePlan(deps, ctx, planId);
+  const all = (await drawingEntities(deps, plan)).filter((e) => kept(e, query));
+  const pages = Math.max(1, Math.ceil(all.length / PLAN_ENTITY_PAGE));
+  const entities: PlanEntityView[] = all.slice(query.page * PLAN_ENTITY_PAGE, (query.page + 1) * PLAN_ENTITY_PAGE);
+  return { entities, total: all.length, page: query.page, pages };
+}
+
+export async function anchorPlanEntities(deps: SpatialDeps, ctx: Context, planId: string, input: {
+  objectTypeId: string; property: string; from: { kind: 'attribute'; tag: string } | { kind: 'text' } | { kind: 'block' };
+  kind?: PlanEntityView['kind'] | undefined; layer?: string | undefined; block?: string | undefined;
+}) {
+  const who = member(ctx);
+  await demand(deps, ctx, { permission: 'asset.upload' });
+  const plan = await readablePlan(deps, ctx, planId);
+  const seen = await access(deps, ctx, { objectTypes: [input.objectTypeId] });
+  const type = seen.objectTypes.find((t) => t.id === input.objectTypeId);
+  if (seen.decision !== 'allow' || type === undefined || !type.visible) {
+    throw new AppError('forbidden', 'anchoring needs clearance on the anchored type', { code: 'spatial.not_cleared' });
+  }
+  const manifest = await mainManifest(deps, ctx);
+  const objectType = manifest.objectTypes.find((t) => t.id === input.objectTypeId);
+  if (objectType === undefined) throw notFound('object type', 'spatial.object_type_unknown');
+  if (!objectType.properties.some((p) => p.apiName === input.property) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(input.property)) {
+    throw refused('the type has no property of that name', 'spatial.property_unknown', { property: input.property });
+  }
+  compileCel(equalityRuleFor(input.property, ''), Object.fromEntries(objectType.properties.map((p) => [p.apiName, 'dyn' as const])));
+
+  const valueOf = (e: StoredEntity): string | null => {
+    const raw = input.from.kind === 'text' ? e.text : input.from.kind === 'block' ? e.block
+      : Object.entries(e.attributes).find(([tag]) => tag.toLowerCase() === (input.from as { tag: string }).tag.toLowerCase())?.[1] ?? null;
+    const value = raw?.replace(/\s+/g, ' ').trim() ?? '';
+    return value === '' ? null : value;
+  };
+  const entities = (await drawingEntities(deps, plan)).filter((e) => kept(e, input)).flatMap((e) => {
+    const value = valueOf(e);
+    return value === null ? [] : [{ e, value }];
+  });
+  const skipped: { value: string; reason: string }[] = [];
+  const skip = (value: string, reason: string) => { if (skipped.length < 100) skipped.push({ value, reason }); };
+
+  const result = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const live = await liveTarget(db, { planId }) as SpatialPlan;
+    const already = new Set((await spatialAnchorRepo.liveOnPlan(db, live.id, input.objectTypeId)).flatMap((a) => {
+      const equal = a.matchRule === null ? undefined : equalityRule(a.matchRule);
+      return equal !== undefined && equal.property === input.property ? [equal.value] : [];
+    }));
+    const placed = new Set<string>();
+    let existing = 0;
+    const rows: SpatialAnchor[] = [];
+    for (const { e, value } of entities) {
+      if (already.has(value)) { existing += 1; continue; }
+      if (placed.has(value)) { skip(value, 'the drawing names it more than once: anchored at the first'); continue; }
+      if (e.x < 0 || e.y < 0 || e.x > live.widthPx || e.y > live.heightPx) { skip(value, 'it stands outside the plan'); continue; }
+      if (rows.length >= ENTITY_ANCHOR_LIMIT) { skip(value, `past the ${ENTITY_ANCHOR_LIMIT} anchors one request sets`); continue; }
+      placed.add(value);
+      rows.push(await spatialAnchorRepo.insert(db, {
+        id: uuidv7(), organisationId: who.organisationId, planId: live.id, assetModelId: null, objectTypeId: input.objectTypeId, objectRef: null,
+        matchRule: equalityRuleFor(input.property, value), planX: String(e.x), planY: String(e.y), modelNodeName: null, createdBy: who.membershipId,
+      }));
+    }
+    if (rows.length > 0) {
+      await recordEvent(db, who, ctx.correlationId, {
+        event: 'spatial_anchors_from_drawing', resource: { type: 'spatial_plan', id: live.id },
+        detail: { object_type_id: input.objectTypeId, property: input.property, from: input.from.kind, anchors: rows.length, existing, matched: entities.length },
+      });
+    }
+    return { rows, existing };
+  });
+  return { anchors: result.rows.map(anchorView), matched: entities.length, existing: result.existing, skipped };
+}
+
+/**
+ * A drawing plan's drawing as the canvas exports it (D355): read again from its Silo file, with
+ * the transform from its coordinates to the plan's pixels.
+ */
+export async function planDrawing(deps: SpatialDeps, ctx: Context, plan: SpatialPlan): Promise<{ drawing: Drawing; transform: PlanTransform } | undefined> {
+  if (plan.sourceFormat !== 'dxf' || plan.drawing === null) return undefined;
+  const file = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloFileRepo.findById(db, plan.siloFileId), { readOnly: true });
+  if (file === undefined || file.status === 'purged') return undefined;
+  const summary = plan.drawing as DrawingSummary;
+  return {
+    drawing: readDxf(await storeOf(deps).get('siloes', file.objectStoreKey as ObjectKey)),
+    transform: { ...summary.transform, width: plan.widthPx, height: plan.heightPx },
+  };
 }

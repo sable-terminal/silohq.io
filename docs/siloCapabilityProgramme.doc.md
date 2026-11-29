@@ -277,7 +277,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     TSV, fixed-width, JSON, NDJSON, XML, Excel, Parquet, Avro and Iceberg (a zipped table), and PDF.
 35. **D354 Maps written** (done). Layers and object sets with geometry written as GeoJSON, KML, KMZ, GPX,
     Shapefile (zipped), GeoPackage, and rasters as GeoTIFF and NITF.
-36. **D355 DXF.** Drawings read (lines, arcs, circles, polylines, text, blocks, layers) into site
+36. **D355 DXF** (done). Drawings read (lines, arcs, circles, polylines, text, blocks, layers) into site
     plans and their entities, and written from plans and their annotations.
 37. **D356 IFC.** Building models read: elements as objects with their properties, and their
     geometry as a model for the canvas; and written from the canvas's site model.

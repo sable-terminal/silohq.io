@@ -9362,12 +9362,22 @@ create table clone.spatial_plans (
   uploaded_by        uuid not null,
   uploaded_at        timestamptz not null default now(),
   purged_at          timestamptz,
+  source_format      text not null default 'raster' check (source_format in ('raster', 'dxf')),
+  drawing_ref        text,
+  drawing            jsonb check (drawing is null or jsonb_typeof(drawing) = 'object'),
   unique (organisation_id, id),
-  foreign key (organisation_id, uploaded_by) references iam.memberships (organisation_id, id)
+  foreign key (organisation_id, uploaded_by) references iam.memberships (organisation_id, id),
+  check ((source_format = 'raster') = (drawing_ref is null)),
+  check ((drawing_ref is null) = (drawing is null))
 );
 comment on table clone.spatial_plans is
   'An uploaded floor or site plan held in a Silo, rasterised for the canvas. Purge keeps the row.';
-comment on column clone.spatial_plans.raster_tileset_ref is 'Storage key inside the Silo.';
+comment on column clone.spatial_plans.raster_tileset_ref is
+  'Storage key inside the Silo: the Silo file itself for a PNG or JPEG, the image drawn from it for a drawing (D355).';
+comment on column clone.spatial_plans.source_format is 'What the plan was registered from: an image, or a DXF drawing (D355).';
+comment on column clone.spatial_plans.drawing_ref is 'A drawing''s entities, as the plan lists them, at this storage key inside the Silo (D355).';
+comment on column clone.spatial_plans.drawing is
+  'A drawing''s summary (D355): version, units, the transform from drawing to plan pixels, layers, counts, what was not drawn.';
 comment on column clone.spatial_plans.control_points is 'Georeferencing pairs.';
 comment on column clone.spatial_plans.marking_ids is 'At least the Silo''s markings; the service enforces the superset.';
 create index spatial_plans_by_silo on clone.spatial_plans (organisation_id, silo_id) where purged_at is null;
@@ -9379,7 +9389,7 @@ create index spatial_plans_picker on clone.spatial_plans (organisation_id, uploa
 select platform.enable_tenant_rls('clone.spatial_plans');
 create trigger spatial_plans_frozen before update on clone.spatial_plans
   for each row execute function platform.freeze_columns(
-    'id', 'organisation_id', 'silo_id', 'silo_file_id', 'uploaded_by', 'uploaded_at');
+    'id', 'organisation_id', 'silo_id', 'silo_file_id', 'uploaded_by', 'uploaded_at', 'source_format', 'drawing_ref', 'drawing');
 
 grant select, insert, update on clone.spatial_plans to silo_app;
 grant select on clone.spatial_plans to silo_report;

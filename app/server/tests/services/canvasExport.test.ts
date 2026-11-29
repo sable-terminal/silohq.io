@@ -1,13 +1,20 @@
 // Exporting a canvas view (spec 29.10): drawn for its exporter now, a PDF in Files printed with
 // when it was computed, the state age of each source, its markings, its flags and the count
 // not placed; a list layout prints as a table; a layout not drawn yet is refused, naming it.
+// A DXF (D355) is the same drawing as CAD line work; over a plan registered from a drawing, on
+// that drawing, in its coordinates; a plan's own markings travel with either.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { completeImageExport, exportCanvasView, getRenderJob, saveCanvasView } from '../../src/contracts/canvas-layout/canvasView.contract.ts';
 import { downloadFile, type FileView } from '../../src/contracts/files/file.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
+import { registerSpatialPlan } from '../../src/contracts/canvas-layout/spatial.contract.ts';
+import { createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
+import { createImportSilo, createSource, uploadFile } from '../../src/contracts/siloes/import.contract.ts';
+import { flattenDrawing, readDxf } from '../../src/utils/dxf.util.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createFilesCell, invoiceType, type FilesCell } from './scheduler.helper.ts';
 
@@ -28,7 +35,7 @@ async function pages(file: FileView): Promise<string> {
 }
 
 before(async () => {
-  f = await createFilesCell({ canvas: true });
+  f = await createFilesCell({ canvas: true, siloes: true });
   setId = (await f.gateway.call(saveObjectSet, { body: {
     name: 'Invoices', definition: { kind: 'filter', base: { objectTypeId: invoiceType(f.manifest) }, predicate: { cel: 'true', properties: [] } },
   } }, f.keyed(f.member))).id;
@@ -69,6 +76,59 @@ describe('exporting a canvas view (spec 29.10)', () => {
     const modelled = await exportOf(await canvas('Invoices in 3D', 'spatial_3d'));
     assert.deepEqual([modelled.outcome, (modelled as { code: string }).code], ['refused', 'canvas.export_layout_unsupported']);
     void uuidv7;
+  });
+});
+
+describe('a canvas as a DXF drawing (D355)', () => {
+  const download = async (file: FileView) => Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: file.id } }, f.cell.as(f.member))).content, 'base64');
+
+  test('every object its state\'s shape and word, every link a line, what must travel with it at its head and above it', async () => {
+    const out = await f.gateway.call(exportCanvasView, { params: { canvasViewId: await canvas('Invoices as lines', 'graph_layered') }, body: { format: 'dxf' } }, f.keyed(f.member));
+    assert.equal(out.outcome, 'exported', JSON.stringify(out));
+    const { file, placed } = out as { file: FileView; placed: number };
+    assert.deepEqual([file.name, file.contentType, placed], ['Invoices as lines.dxf', 'image/vnd.dxf', 3]);
+    const bytes = await download(file);
+    assert.match(bytes.toString('latin1'), /^999\r\nExported by Silo\r\n999\r\nMarkings: none\r\n/, 'its markings in the head, first');
+    const drawing = readDxf(bytes);
+    const texts = (layer: string) => drawing.entities.filter((e) => e.layer === layer && e.kind === 'text').map((e) => (e as { value: string }).value);
+    assert.equal(texts('SILO_STAMP')[0], 'Markings: none');
+    assert.ok(texts('SILO_STAMP').some((t) => t.startsWith('State age by source: crm')) && texts('SILO_STAMP').some((t) => t === 'Flags: 0 not placed'));
+    assert.deepEqual(texts('SILO_LABELS').sort(), ['i1 (normal)', 'i2 (normal)', 'i3 (normal)']);
+    assert.equal(drawing.entities.filter((e) => e.layer === 'SILO_OBJECTS' && e.kind === 'circle').length, 3, 'a normal object is a circle');
+    const list = await f.gateway.call(exportCanvasView, { params: { canvasViewId: await canvas('Invoices table', 'list') }, body: { format: 'dxf' } }, f.keyed(f.member));
+    assert.deepEqual([list.outcome, (list as { code: string }).code], ['refused', 'canvas.export_layout_unsupported'], 'a list is a table, not a drawing');
+  });
+
+  test('over a drawing plan: the drawing whole, in its own coordinates, and the plan\'s marking on the DXF and the PDF alike', async () => {
+    const marking = await f.gateway.call(createMarking, { body: { name: 'Site', kind: 'classification', rank: 1 } }, f.cell.as(f.root));
+    for (const holder of [f.root, f.member]) {
+      await f.gateway.call(grantClearance, { body: { markingId: marking.id, holder: { kind: 'membership', id: holder.membershipId } } }, f.cell.as(f.root));
+    }
+    await inTx(f.cell.app, { orgId: f.cell.org }, () => f.cell.app.query('update iam.organisations set storage_enabled = true where id = $1', [f.cell.org]));
+    const siloId = (await f.gateway.call(createImportSilo, { body: { name: 'Drawings', purpose: 'Site drawings', retentionDays: 365 } }, f.keyed(f.root))).id;
+    const sourceId = (await f.gateway.call(createSource, { params: { siloId }, body: { kind: 'upload' } }, f.cell.as(f.root))).id;
+    const dxf = readFileSync(new URL('../fixtures/drawings/site.dxf', import.meta.url));
+    const fileId = (await f.gateway.call(uploadFile, { params: { siloId, sourceId }, body: { filename: 'site.dxf', contentBase64: dxf.toString('base64') } }, f.keyed(f.root))).id;
+    const plan = await f.gateway.call(registerSpatialPlan, { body: { siloFileId: fileId, name: 'Pump house', markingIds: [marking.id] } }, f.keyed(f.root));
+    // The member's own set, over the plan: they hold its marking.
+    const viewId = (await f.gateway.call(saveCanvasView, { body: { canvasScope: 'set', objectSetId: setId, name: 'Pump house', layoutKind: 'spatial_map', planId: plan.id } as never }, f.keyed(f.member))).id;
+
+    const asDxf = await f.gateway.call(exportCanvasView, { params: { canvasViewId: viewId }, body: { format: 'dxf' } }, f.keyed(f.member));
+    assert.equal(asDxf.outcome, 'exported', JSON.stringify(asDxf));
+    const dxfFile = (asDxf as { file: FileView }).file;
+    assert.deepEqual(dxfFile.markings.map((m) => m.name), ['Site'], 'the plan\'s marking travels with the file');
+    const written = readDxf(await download(dxfFile));
+    const original = readDxf(dxf);
+    assert.equal(written.units.code, 4, 'in the drawing\'s own units');
+    const inserts = written.entities.filter((e) => e.kind === 'insert' && e.block === 'PUMP') as { at: number[]; attributes: { value: string }[] }[];
+    assert.deepEqual(inserts.map((e) => [e.at[0], e.at[1], e.attributes[0]?.value]), [[5000, 5000, 'P-101'], [15000, 5000, 'P-102']], 'the drawing whole, where it was');
+    const [a, b] = [flattenDrawing(original).extent!, flattenDrawing(written).extent!];
+    assert.ok(b[0] <= a[0] && b[1] <= a[1] && b[2] >= a[2] && b[3] > a[3], 'the drawing within, the stamp above it');
+    assert.ok(written.entities.some((e) => e.layer === 'SILO_STAMP' && e.kind === 'text' && e.value === 'Markings: Site'));
+
+    const asPdf = await f.gateway.call(exportCanvasView, { params: { canvasViewId: viewId }, body: { format: 'pdf' } }, f.keyed(f.member));
+    assert.equal(asPdf.outcome, 'exported', JSON.stringify(asPdf));
+    assert.deepEqual((asPdf as { file: FileView }).file.markings.map((m) => m.name), ['Site'], 'printed over the plan, the PDF carries the plan\'s marking too');
   });
 });
 

@@ -285,6 +285,8 @@ export async function storeFile(deps: ImportDeps, ctx: Context, source: SiloSour
   // A text file read by a fixed-width definition is tabular whatever it looks like (a short file may not show its columns).
   const byPosition = sniffed.contentType === 'text/plain' && doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'position')) === true;
   const contentClass: SiloFile['contentClass'] = input.contentClass
+    // A drawing is a site plan (D355), registered for the canvas.
+    ?? (sniffed.kind === 'drawing' ? 'site_plan' : undefined)
     ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' || sniffed.kind === 'fixed_width' || sniffed.kind === 'geographic' || sniffed.kind === 'columnar'
       || sniffed.kind === 'edi' || byPosition ? 'tabular'
       : doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'prose')) === true ? 'prose' : 'structured');

@@ -3,7 +3,9 @@
 // canvas here by a holder of asset.upload who holds silo.import on its Silo:
 //
 // - A plan: PNG or JPEG, its size read from the file; SVG and PDF wait for the render
-//   service to rasterise them. Georeferenced by three or more control points, or placed by
+//   service to rasterise them. Or a DXF drawing (D355): drawn as the plan's image, its entities
+//   listed (inserts with their attributes, text, points and the rest) so objects can be anchored
+//   where the drawing places them. Georeferenced by three or more control points, or placed by
 //   anchors. Its markings are at least its Silo's.
 // - A model: a self-contained glTF 2.0 binary of at most 200 MB, its unlisted extensions
 //   stripped and named, refused otherwise (asset_model_rejected, and nothing kept).
@@ -25,9 +27,28 @@ const controlPoint = z.strictObject({
   x: z.number().min(0), y: z.number().min(0), lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180),
 });
 
+/** A drawing a plan was registered from (D355): what it is, how it maps to the plan, and what was not drawn. */
+export const drawingSummary = z.object({
+  format: z.literal('dxf'),
+  /** $ACADVER: AC1009 (R12) to AC1032 (2018). */
+  version: z.string(),
+  units: z.object({ code: z.int(), name: z.string(), metres: z.number().nullable() }),
+  /** Plan pixels from drawing coordinates: x = margin + (dx - minX) * scale, y = margin + (maxY - dy) * scale. */
+  transform: z.object({ scale: z.number(), minX: z.number(), maxY: z.number(), margin: z.number() }),
+  layers: z.array(z.object({ name: z.string(), colour: z.int(), visible: z.boolean(), frozen: z.boolean(), entities: z.int() })),
+  /** Model-space entities listed, and block definitions. */
+  entities: z.int(), blocks: z.int(),
+  /** Entity types read and not drawn (a hatch, an image), with how many; entities in paper space; inserts of blocks the file does not define. */
+  notDrawn: z.record(z.string(), z.int()), paperSpace: z.int(), missingBlocks: z.array(z.string()),
+});
+export type DrawingSummary = z.infer<typeof drawingSummary>;
+
 export const spatialPlanView = z.object({
   id, siloId: id, siloFileId: id, name: z.string(), widthPx: z.int(), heightPx: z.int(),
   controlPoints: z.array(controlPoint).nullable(), markingIds: z.array(id), uploadedBy: id, uploadedAt: instant, purgedAt: instant.nullable(),
+  /** An image, or a DXF drawing drawn as one (D355). */
+  source: z.enum(['raster', 'dxf']),
+  drawing: drawingSummary.nullable(),
 });
 export type SpatialPlanView = z.infer<typeof spatialPlanView>;
 
@@ -62,6 +83,8 @@ export const registerSpatialPlan = defineContract({
   }),
   response: spatialPlanView,
   status: 201,
+  // A drawing is read and drawn at registration (D355): a large one takes a while.
+  timeoutMs: 120_000,
 });
 
 export const registerAssetModel = defineContract({
@@ -134,6 +157,75 @@ export const readSpatialPlanImage = defineContract({
   response: z.object({
     contentType: z.enum(['image/png', 'image/jpeg']), widthPx: z.int(), heightPx: z.int(), content: recordValue(z.base64()),
   }),
+});
+
+// ----------------------------------------------------------------------------- a drawing's entities (D355)
+
+export const PLAN_ENTITY_KINDS = ['line', 'point', 'circle', 'arc', 'polyline', 'text', 'mtext', 'insert', 'dimension', 'ellipse', 'spline', 'solid', 'face'] as const;
+export const PLAN_ENTITY_PAGE = 500;
+
+export const planEntityView = z.object({
+  index: z.int(), handle: z.string().nullable(), kind: z.enum(PLAN_ENTITY_KINDS), layer: z.string(),
+  /** Drawn on the plan: false on a layer switched off or frozen. */
+  visible: z.boolean(),
+  block: z.string().nullable(), text: z.string().nullable(), attributes: z.record(z.string(), z.string()),
+  /** Where it stands on the plan, in pixels, and in the drawing's own coordinates. */
+  x: z.number(), y: z.number(), drawingX: z.number(), drawingY: z.number(),
+});
+export type PlanEntityView = z.infer<typeof planEntityView>;
+
+const entityFilter = {
+  kind: z.enum(PLAN_ENTITY_KINDS).optional(), layer: z.string().min(1).max(255).optional(), block: z.string().min(1).max(255).optional(),
+};
+
+/**
+ * A drawing plan's entities (D355), to a reader who holds every marking on the plan: filtered by
+ * kind, layer, block, and text or attribute value containing what is asked (ignoring case), a page
+ * at a time.
+ */
+export const listSpatialPlanEntities = defineContract({
+  service: 'canvas-layout', name: 'listSpatialPlanEntities', method: 'GET', path: '/v1/spatial-plans/:planId/entities', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ planId: id }),
+  query: z.strictObject({ ...entityFilter, text: z.string().min(1).max(200).optional(), page: z.coerce.number().int().min(0).default(0) }),
+  response: z.object({ entities: z.array(planEntityView), total: z.int(), page: z.int(), pages: z.int() }),
+});
+
+export const ENTITY_ANCHOR_LIMIT = 5_000;
+
+/**
+ * Objects anchored where a drawing places them (D355): for each entity the filter keeps, its
+ * value (an attribute's, its text, or its block's name) becomes an anchor at its place on the plan
+ * for every object whose property equals that value (a predicate, `property == "value"`). A value
+ * already anchored on the plan for the type is left as it is (so a repeat anchors nothing twice); a value found twice is anchored at
+ * the first and named. Needs asset.upload and clearance on the type, and every marking on the plan.
+ */
+export const anchorSpatialPlanEntities = defineContract({
+  service: 'canvas-layout', name: 'anchorSpatialPlanEntities', method: 'POST', path: '/v1/spatial-plans/:planId/entity-anchors', callers: CALLERS,
+  // Repeating it anchors nothing twice: a value already anchored is left as it is.
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ planId: id }),
+  body: z.strictObject({
+    objectTypeId: id,
+    /** The property whose value the drawing names: its API name. */
+    property: z.string().min(1).max(200),
+    from: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('attribute'), tag: z.string().trim().min(1).max(255) }),
+      z.strictObject({ kind: z.literal('text') }),
+      z.strictObject({ kind: z.literal('block') }),
+    ]),
+    ...entityFilter,
+  }),
+  response: z.object({
+    anchors: z.array(spatialAnchorView),
+    /** Entities the filter kept with a value. */
+    matched: z.int(),
+    /** Values already anchored on this plan for the type. */
+    existing: z.int(),
+    /** Values not anchored, with why (the first 100). */
+    skipped: z.array(z.object({ value: z.string(), reason: z.string() })),
+  }),
+  status: 201,
 });
 
 export const PLACEMENT_LIMIT = 20_000;

@@ -194,6 +194,21 @@ export const readSpatialPlanImage = definePublicRoute({
     call: (input) => ({ params: input.params }), reply: (output) => output,
   });
 
+// A drawing plan's entities, and objects anchored from them (D355): clone.view to list, asset.upload to anchor
+// (canvas-layout checks the plan's markings and clearance on the type).
+export const listSpatialPlanEntities = definePublicRoute({
+    name: 'listSpatialPlanEntities', method: 'GET', path: '/canvas/spatial-plans/:planId/entities', session: 'complete', permission: cloneView,
+    params: sp.listSpatialPlanEntities.params, query: sp.listSpatialPlanEntities.query, response: sp.listSpatialPlanEntities.response, forwards: sp.listSpatialPlanEntities,
+    call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
+  });
+
+export const anchorSpatialPlanEntities = definePublicRoute({
+    name: 'anchorSpatialPlanEntities', method: 'POST', path: '/canvas/spatial-plans/:planId/entity-anchors', session: 'complete', permission: { permission: 'asset.upload' },
+    params: sp.anchorSpatialPlanEntities.params, body: sp.anchorSpatialPlanEntities.body, response: sp.anchorSpatialPlanEntities.response, status: 201,
+    forwards: sp.anchorSpatialPlanEntities,
+    call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+  });
+
 export const placeOnSpatialPlan = definePublicRoute({
     name: 'placeOnSpatialPlan', method: 'POST', path: '/canvas/spatial-plans/:planId/placements', session: 'complete', permission: cloneView,
     params: sp.placeOnSpatialPlan.params, body: sp.placeOnSpatialPlan.body, response: sp.placeOnSpatialPlan.response, forwards: sp.placeOnSpatialPlan,
@@ -350,6 +365,8 @@ export const CLONE_ROUTES: readonly PublicRoute[] = [
   listSpatialAssets,
   readSpatialPlanImage,
   placeOnSpatialPlan,
+  listSpatialPlanEntities,
+  anchorSpatialPlanEntities,
   readAssetModel,
   placeOnAssetModel,
   recordCanvasInteraction,

@@ -59,6 +59,7 @@ export const ROUTES = {
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
+  anchorSpatialPlanEntities: { method: 'POST', path: '/api/v1/canvas/spatial-plans/:planId/entity-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   answerUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/answer', keyed: false, session: 'complete', access: 'service', writes: true },
   appendSeriesPoints: { method: 'POST', path: '/api/v1/series-siloes/:siloId/points', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   applyMarking: { method: 'POST', path: '/api/v1/governance/resource-markings', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
@@ -455,6 +456,7 @@ export const ROUTES = {
   listSimulationScenarios: { method: 'GET', path: '/api/v1/simulation/scenarios', keyed: false, session: 'complete', access: 'own', writes: false },
   listSimulationScenarioShares: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/shares', keyed: false, session: 'complete', access: 'service', writes: false },
   listSpatialAssets: { method: 'GET', path: '/api/v1/canvas/spatial-assets', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
+  listSpatialPlanEntities: { method: 'GET', path: '/api/v1/canvas/spatial-plans/:planId/entities', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listStalenessThresholds: { method: 'GET', path: '/api/v1/clones/staleness', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listStateRules: { method: 'GET', path: '/api/v1/clones/state-rules', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listSupportTickets: { method: 'GET', path: '/api/v1/support/tickets', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -867,6 +869,7 @@ export interface Routes {
   addScopeMember: typeof m3.addScopeMember;
   addShortcut: typeof m37.addShortcut;
   allocateSeatPool: typeof m26.allocateSeatPool;
+  anchorSpatialPlanEntities: typeof m8.anchorSpatialPlanEntities;
   answerUseCaseQuestion: typeof m12.answerUseCaseQuestion;
   appendSeriesPoints: typeof m29.appendSeriesPoints;
   applyMarking: typeof m3.applyMarking;
@@ -1263,6 +1266,7 @@ export interface Routes {
   listSimulationScenarios: typeof m30.listSimulationScenarios;
   listSimulationScenarioShares: typeof m30.listSimulationScenarioShares;
   listSpatialAssets: typeof m8.listSpatialAssets;
+  listSpatialPlanEntities: typeof m8.listSpatialPlanEntities;
   listStalenessThresholds: typeof m8.listStalenessThresholds;
   listStateRules: typeof m8.listStateRules;
   listSupportTickets: typeof m34.listSupportTickets;
