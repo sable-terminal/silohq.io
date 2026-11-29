@@ -146,6 +146,26 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('with no type the person may see, the catalogue is the way to the first ones, each step as it stands', async () => {
+    // The real answer, its types taken out: as an organisation that has none yet sees it.
+    await page.route('**/api/v1/vocabulary', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json() as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...body, objectTypes: [], linkTypes: [], interfaces: [] } });
+    });
+    await page.goto(`${origin}/explorer/types/`);
+    const start = page.getByRole('region', { name: 'Set up your first object types' });
+    await start.waitFor();
+    assert.equal(await start.getByRole('heading', { level: 3 }).count(), 4, 'three steps and what follows');
+    await start.getByText(/connections? live|none live yet|No connection yet/).waitFor();
+    await start.getByRole('link', { name: 'Derive the ontology' }).waitFor();
+    await start.getByRole('link', { name: 'Open the ontology' }).waitFor();
+    assert.equal(await page.getByRole('searchbox', { name: 'Find a type' }).count(), 0, 'no search over nothing');
+    await shot(page, 'explorer-types-start');
+    await page.unroute('**/api/v1/vocabulary');
+    assert.deepEqual(problems, []);
+  });
+
   test('search across types: grouped by type, every source not searched named with why', async () => {
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Search', exact: true }).click();
     await page.getByRole('searchbox', { name: 'Search objects' }).fill('Acme');

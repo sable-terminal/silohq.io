@@ -14,12 +14,12 @@
 // previewed, ?view=), so any of it can be linked to.
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, TextField } from '../../components/field.component.tsx';
-import { Icon } from '../../components/icon.component.tsx';
+import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { Popover } from '../../components/popover.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -27,7 +27,7 @@ import { RefusalNotice } from '../../components/refusal.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { titleOf, useVocabulary, type ObjectType, type Property, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref, typeHref } from '../../navigation/links.navigation.ts';
@@ -115,6 +115,7 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
     .filter((g) => g.types.length > 0);
   const others = vocabulary.objectTypes.filter((t) => t.interfaces.length === 0 && matches(t)).sort(byName);
   const groups = [...grouped, ...(others.length > 0 ? [{ title: grouped.length > 0 ? 'Other types' : '', types: others }] : [])];
+  if (vocabulary.objectTypes.length === 0) return <Start />;
   return (
     <div className={styles.catalogue}>
       <div className={styles.catalogueBar}>
@@ -128,11 +129,99 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
         </section>
       ))}
       {groups.length === 0 ? (
-        <EmptyState icon="object" title={filter === '' ? 'No object type yet' : 'No type matches'}>
-          {filter === '' ? 'Types appear here once the ontology has them and you may see them.' : 'Try another word, or search every object instead.'}
-        </EmptyState>
+        <div className={styles.noMatch}>
+          <p className={styles.noMatchTitle}>No type matches “{filter}”</p>
+          <p className={styles.muted}>Try another word, or <Link href={hrefWith('/explorer/search/', { q: filter }) as never}>search every object</Link> for it.</p>
+        </div>
       ) : null}
     </div>
+  );
+}
+
+/** One step towards the first types: what it is, whether it is done, and what to do. */
+function Step({ number, icon, title, copy, state, done = false, action }: {
+  number: string; icon: IconName; title: string; copy: string; state: ReactNode; done?: boolean; action: ReactNode;
+}) {
+  return (
+    <li className={styles.step} data-done={done ? '' : undefined}>
+      <span className={styles.stepTop}>
+        <span className={styles.stepIcon} aria-hidden="true"><Icon name={icon} size={18} /></span>
+        <span className={styles.stepState}>{done ? <Icon name="check" size={12} /> : null}{state}</span>
+      </span>
+      <h3 className={styles.stepTitle}><span className={styles.stepNumber}>{number}</span>{title}</h3>
+      <p className={styles.stepCopy}>{copy}</p>
+      <div className={styles.stepAction}>{action}</div>
+    </li>
+  );
+}
+
+/** What a type opened here gives, once there is one. */
+const THEN: readonly { icon: IconName; title: string; copy: string }[] = [
+  { icon: 'table', title: 'Browse and filter', copy: 'Every object of a type in one table, filtered by any property, each value counted.' },
+  { icon: 'panelRight', title: 'Preview in place', copy: 'Each object’s values beside the list, with the system every value came from.' },
+  { icon: 'star', title: 'Save and analyse', copy: 'Keep a filtered set to reopen or share, and chart it in Analysis.' },
+  { icon: 'play', title: 'Act on it', copy: 'Propose changes back to the source systems, approved as your rules require.' },
+];
+
+/** No type the person may see yet: the way to the first ones, each step said as it stands. */
+function Start() {
+  const canConnect = usePermit('createConnection').allowed;
+  const canPropose = usePermit('startOntologyDerivation').allowed;
+  const connections = useQuery('listConnections', canConnect === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
+  const held = connections.data?.connections ?? [];
+  const live = held.filter((c) => c.status === 'active').length;
+  const usable = held.filter((c) => c.status === 'active' || c.status === 'verified').length;
+  const connected = connections.data !== undefined && usable > 0;
+  const proposeNote = canPropose === false ? 'Needs permission to propose ontology changes' : undefined;
+  return (
+    <section className={styles.start} aria-labelledby="types-start">
+      <div className={styles.startHead}>
+        <span className={styles.startIcon} aria-hidden="true"><Icon name="object" size={22} /></span>
+        <div className={styles.startText}>
+          <h2 id="types-start" className={styles.startTitle}>Set up your first object types</h2>
+          <p className={styles.muted}>
+            An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card,
+            counted, ready to browse, filter and act on.
+          </p>
+        </div>
+      </div>
+      <ol className={styles.steps}>
+        <Step number="01" icon="plug" title="Connect a system" done={live > 0}
+          copy="Connect the databases, files and applications that hold your data. Silo reads them where they are."
+          state={canConnect === false ? 'Done by someone who may add connections'
+            : connections.data === undefined ? (connections.status === 'error' ? 'Connections could not be read' : 'Checking…')
+              : live > 0 ? `${plural(live, 'connection')} live` : held.length > 0 ? `${plural(held.length, 'connection')}, none live yet` : 'No connection yet'}
+          action={canConnect === false ? null : live > 0
+            ? <LinkButton href="/connect/connections/" size="sm">Your connections</LinkButton>
+            : <LinkButton href={held.length > 0 ? '/connect/connections/' : '/connect/connections/?new=1'} size="sm" variant="primary" icon={held.length > 0 ? undefined : 'plus'}>
+              {held.length > 0 ? 'Finish setting up' : 'Add a connection'}
+            </LinkButton>} />
+        <Step number="02" icon="sparkle" title="Derive the types"
+          copy="Silo drafts types, their properties and links from what a connection holds. You confirm each before it is used."
+          state={proposeNote ?? (connected ? 'Ready to derive' : 'After a connection is set up')}
+          action={canPropose === false ? null
+            : <LinkButton href="/ontology/derive/" size="sm" variant={connected ? 'primary' : 'secondary'} icon="sparkle">Derive the ontology</LinkButton>} />
+        <Step number="03" icon="ontology" title="Or define one yourself"
+          copy="Name a type, its properties and the system each one is read from, as a proposal to the ontology."
+          state={proposeNote ?? 'Any time'}
+          action={canPropose === false ? null : <LinkButton href="/ontology/model/" size="sm">Open the ontology</LinkButton>} />
+      </ol>
+      <div className={styles.then}>
+        <h3 className={styles.thenTitle}>Once a type is here</h3>
+        <ul className={styles.thenList}>
+          {THEN.map((t) => (
+            <li key={t.title} className={styles.thenItem}>
+              <span className={styles.thenIcon} aria-hidden="true"><Icon name={t.icon} size={16} /></span>
+              <span className={styles.thenText}><span className={styles.thenName}>{t.title}</span><span className={styles.muted}>{t.copy}</span></span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className={styles.startFoot}>
+        <Icon name="lock" size={14} />
+        Types your organisation has already but you may not see are not listed: an administrator can give you access.
+      </p>
+    </section>
   );
 }
 
@@ -598,10 +687,11 @@ export function ObjectTypes() {
 
 function CataloguePage({ vocabulary, missing }: { vocabulary: ReturnType<typeof useVocabulary>; missing: boolean }) {
   usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Object types' });
+  const none = vocabulary.data !== undefined && vocabulary.data.objectTypes.length === 0;
   return (
     <Page title="Object types" description="Every kind of object your systems hold. Open a type to browse, filter and preview its objects."
       crumbs={[{ label: 'Explorer' }]} width="full"
-      actions={<LinkButton icon="search" href="/explorer/search/">Search every object</LinkButton>}>
+      actions={none ? undefined : <LinkButton icon="search" href="/explorer/search/">Search every object</LinkButton>}>
       {missing ? <EmptyState icon="lock" title="That type is not available to you">It may have been retired, or you may not have access to it.</EmptyState> : null}
       <QueryView query={vocabulary} what="What you may see">
         {(v) => <Catalogue vocabulary={v} />}

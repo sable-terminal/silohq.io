@@ -566,3 +566,15 @@ Each stage ends with the web suite and, where the server changed, the server sui
   abandoned when its last watcher left (opening an object from its preview while the preview was
   still reading it); a read abandoned is no longer shared, so the newcomer reads again
   (`data/cache.data.ts`, tested in `tests/data.test.ts`).
+- **Object types before there is one (D336, 29 November 2026).** Tommy, on an organisation with
+  no type yet: "the empyt page looks shockingly bad it needs to fit with the app style and not be
+  just unfinished". With no type the person may see, the catalogue drops its search and its
+  Search every object button (nothing to search) and is one panel in Home's style: what an
+  object type is; three steps in cells divided by hairlines, each with its icon, number, what it
+  does and where it stands ("No connection yet", "2 connections live", "Ready to derive"),
+  and its action (Add a connection, Derive the ontology, Open the ontology; a step the person
+  may not take says who does it instead); then what a type gives once here (browse and filter,
+  preview in place, save and analyse, act on it); and a foot saying types they may not see are
+  not listed and an administrator can give access. A search that matches no type says so and
+  offers to search every object for the words. Fits 1280 by 720 without scrolling. Tested by
+  serving the explorer test's real vocabulary with its types taken out.
