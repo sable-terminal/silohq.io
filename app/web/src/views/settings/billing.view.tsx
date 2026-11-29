@@ -64,7 +64,7 @@ export function Billing() {
       }>
       <QueryView query={read} what="Billing">
         {(b) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {portal.error !== undefined ? <ErrorMessage error={portal.error} /> : null}
             {b.billingStatus === 'past_due' ? <Banner tone="warn" title="Payment is overdue">Update your payment details to keep everything running.</Banner> : null}
             {b.billingStatus === 'suspended' && b.pilot?.status !== 'ended' ? <Banner tone="danger" urgent title="Your organisation is suspended">Its data is safe and can be exported; Actions, Crons and connections are paused until payment is made.</Banner> : null}
@@ -306,7 +306,7 @@ export function Tokens() {
   } }), (p) => (p.next === null ? null : JSON.stringify(p.next)), [member]);
   return (
     <Page title="Tokens and allowances" description="What each person may use this period, what they have used, and every charge, by whom and on what." crumbs={crumbs} width="full">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Toolbar>
           <SelectField label="Person" value={member} placeholder="Everyone" onChange={(e) => set({ member: e.target.value === '' ? undefined : e.target.value })}
             options={people.members.map((m) => ({ value: m.membershipId, label: m.displayName }))} />
@@ -340,7 +340,7 @@ function Allowance({ membershipId }: { membershipId: string }) {
       <QueryView query={read} what="Their allowance">
         {(a) => (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <span className={styles.muted}><Time value={a.period.start} /> to <Time value={a.period.end} /></span>
               <Properties columns={3} items={[
                 ['Tokens', a.tokens === null ? 'No seat this period' : `${count(a.tokens.remaining)} of ${count(a.tokens.granted)} left`],
@@ -397,7 +397,7 @@ function ContractDrawer({ contract, onClose }: { contract: Contract | undefined;
   const c = contract;
   return (
     <Dialog open drawer onClose={onClose} title="Contract" size="lg">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Properties columns={2} items={[
           ['State', <Badge key="s" tone={CONTRACT[c.status].tone}>{CONTRACT[c.status].label}</Badge>],
           ['Term', <span key="t"><Time value={c.termStart} /> to <Time value={c.termEnd} /></span>],
@@ -418,7 +418,7 @@ function ContractDrawer({ contract, onClose }: { contract: Contract | undefined;
           <QueryView query={usage} what="Its use">
             {(u) => (
               <Panel>
-                <div className={styles.stack}>
+                <div className={styles.stack} data-grow-host="">
                   <Properties columns={2} items={[
                     ['Months', `${u.monthsElapsed} of ${u.termMonths}`],
                     ['Tokens used', count(u.tokensUsed)],

@@ -37,7 +37,7 @@ export function ObjectIndex() {
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Object Index' });
   return (
     <Page title="Object Index" description="A searchable copy of the properties you choose, and nothing else, refreshed on a schedule." crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {picker}
         {none ? <EmptyState icon="search" title="No Object Index" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make an Object Index Silo to search chosen properties.</EmptyState> : null}
         {silo !== undefined ? <IndexSilo key={silo.id} silo={silo} /> : null}
@@ -56,7 +56,7 @@ function IndexSilo({ silo }: { silo: Silo }) {
   return (
     <QueryView query={index} what="The index">
       {(ix) => (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <p className={styles.muted}>{ix.purpose} Kept in {ix.location}, dataset <span className={styles.mono}>{ix.dataset}</span>.</p>
           <Section title="Types it holds" actions={<Button size="sm" icon="plus" onClick={() => setDialog({ kind: 'add' })}>Add a type</Button>}>
             {ix.definitions.filter((d) => d.removedAt === null).length === 0 ? <p className={styles.muted}>Nothing yet: add a type and the properties to search by.</p> : (

@@ -107,7 +107,7 @@ function DefinitionForm({ value, onChange }: { value: Definition; onChange: (d: 
   const type = vocabulary?.objectTypes.find((t) => t.id === sets.data?.objectSets.find((s) => s.id === value.objectSetId)?.baseTypeId);
   const labels = (type?.properties ?? []).filter((p) => value.task === 'classification' || NUMERIC.includes(p.dataType));
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <div className={styles.fields}>
         <TextField label="Name" required value={value.name} maxLength={200} onChange={(e) => onChange({ ...value, name: e.target.value })} />
         <SelectField label="It predicts" value={value.task} onChange={(e) => onChange({ ...value, task: e.target.value as Definition['task'], labelPropertyId: '' })}
@@ -172,7 +172,7 @@ function ModelEditor({ mlModelId }: { mlModelId: string }) {
           ]} renderTrigger={(x) => <IconButton {...x} label="More" icon="more" />} />
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {archived ? <Banner tone="info" title="Archived">It predicts no more; its versions stay readable.</Banner> : null}
         {train.error !== undefined ? <ErrorMessage error={train.error} /> : null}
         {publish.error !== undefined ? <ErrorMessage error={publish.error} /> : null}
@@ -249,7 +249,7 @@ function VersionDetail({ mlModelId, versionId, onClose }: { mlModelId: string; v
     <Dialog open onClose={onClose} drawer title={read.data === undefined ? 'What it learnt' : `What version ${read.data.version} learnt`}>
       <QueryView query={read} what="The version">
         {(d) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <p className={styles.muted}>How much each property weighs in its predictions.</p>
             <ChartView chart={{ kind: 'chart', bars: d.importance.map((i) => ({ label: i.feature, value: Math.round(i.weight * 1000) / 10 })), omitted: 0 }} />
             {d.classes !== null && d.confusion !== null ? (
@@ -281,7 +281,7 @@ function Predict({ model }: { model: Model }) {
   const shifted = out?.drift.filter((d) => d.level !== 'stable') ?? [];
   return (
     <Section title="Predict" description="With the published version, over objects you may read. Nothing predicted is kept.">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <form className={styles.rowEnd} aria-label="Predict" onSubmit={(e) => {
           e.preventDefault();
           void predict.run({ params: { mlModelId: model.id }, body: setId === '' ? {} : { objectSetId: setId } });

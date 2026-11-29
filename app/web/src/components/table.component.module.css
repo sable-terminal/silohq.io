@@ -1,7 +1,9 @@
 .scroll {
+  display: flex;
+  flex-direction: column;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-large);
   background: var(--surface-raised);
 }
 
@@ -9,7 +11,7 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
 }
 
 .caption {
@@ -23,39 +25,36 @@
   top: 0;
   z-index: 1;
   padding: 0 12px;
-  height: 34px;
+  height: 32px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-weight: var(--weight-strong);
-  letter-spacing: 0.02em;
   text-align: left;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .table tbody th,
 .table tbody td {
-  padding: 8px 12px;
+  height: 36px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: middle;
   font-weight: normal;
 }
 
-.table tbody tr:last-child th,
-.table tbody tr:last-child td {
-  border-bottom: 0;
-}
+
 
 .dense tbody th,
 .dense tbody td {
-  padding: 4px 10px;
+  height: 30px;
+  padding: 3px 10px;
 }
 
 .table tbody tr:hover {
-  background: var(--surface);
+  background: var(--surface-sunken);
 }
 
 .table tbody tr[aria-selected="true"] {
@@ -71,14 +70,13 @@
 }
 
 .rowLink {
-  color: var(--text);
+  color: var(--accent);
   font-weight: var(--weight-medium);
   text-decoration: none;
 }
 
 .rowLink:hover,
 .rowLink:focus-visible {
-  color: var(--accent);
   text-decoration: underline;
 }
 
@@ -122,4 +120,26 @@
 
 .auto {
   width: auto;
+}
+
+.foot {
+  display: none;
+  align-items: center;
+  min-height: 36px;
+  margin-top: auto;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.none td {
+  height: 64px;
+  color: var(--text-muted);
+  text-align: center !important;
+}
+
+.table tbody tr.none:hover {
+  background: none;
 }

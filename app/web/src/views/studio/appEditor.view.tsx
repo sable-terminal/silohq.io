@@ -221,7 +221,7 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
   const saving = saveMain.pending || saveBranch.pending;
   const saveError = saveMain.error ?? saveBranch.error;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {inReview ? <Banner tone="info" title="In review">A reviewer who is not its author approves it or returns it. It cannot be changed while it waits.</Banner> : null}
       {d.state === 'returned' ? <Banner tone="warn" title="Returned">The reviewer sent it back. Change it and submit it again.</Banner> : null}
       {stale && dirty ? <Banner tone="warn" title="Saved by someone else since you opened it">Saving now would be refused. Copy what you changed, then read it again.</Banner> : null}
@@ -298,7 +298,7 @@ function Versions({ app }: { app: App }) {
   const layout = app.app.kind === 'object_view_layout';
   const error = approve.error ?? ret.error ?? rollback.error;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {error !== undefined ? <ErrorMessage error={error} /> : null}
       <DataTable label="Versions" rows={[...main].reverse()} rowKey={(v) => v.id} columns={[
         { id: 'version', header: 'Version', primary: true, width: 'sm', cell: (v) => <>{v.version}{v.rolledBackFromVersion !== null ? <span className={styles.muted}> (from {v.rolledBackFromVersion})</span> : null}</> },
@@ -378,7 +378,7 @@ function Branches({ appId, published, working, onWork }: {
   return (
     <Section title="Branches" description="Lines of work beside main, each with a draft of its own, optionally built on an ontology branch still in review."
       actions={<Button icon="plus" blocked={published === undefined ? 'A branch is opened from a published version' : openBranch.blocked} onClick={() => setMaking(true)}>New branch</Button>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <p className={styles.row}>Working on <strong>{working === undefined ? 'main' : list.data?.branches.find((b) => b.id === working)?.name ?? 'a branch'}</strong>
           {working !== undefined ? <Button size="sm" variant="ghost" onClick={() => onWork(undefined, true)}>Work on main</Button> : null}</p>
         {merge.error !== undefined ? <ErrorMessage error={merge.error} /> : null}
@@ -488,12 +488,12 @@ function Release({ app }: { app: App }) {
   const rolling = releases.data?.releases.find((r) => r.status === 'rolling_out');
   const last = releases.data?.releases[0];
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Section title="Rollout" description="A version approved in stages reaches each stage's scopes when its stage is released; everyone else keeps the version before.">
         <QueryView query={releases} what="Releases" isEmpty={(d) => d.releases.length === 0} empty={<p className={styles.muted}>No staged release yet: an approval in stages starts one.</p>}>
           {() => rolling !== undefined ? (
             <Panel>
-              <div className={styles.stack}>
+              <div className={styles.stack} data-grow-host="">
                 <p>Version {rolling.toVersion} is rolling out; everyone not yet reached opens version {rolling.fromVersion}.</p>
                 <ol className={styles.plainList}>{rolling.stages.map((s) => (
                   <li key={s.ordinal}>{s.scopeIds.map(nameOf).join(', ')}: {s.releasedAt === null ? <Badge tone="warn">Waiting</Badge> : <>released <Time value={s.releasedAt} /></>}</li>
@@ -516,7 +516,7 @@ function Release({ app }: { app: App }) {
         </QueryView>
       </Section>
       <Section title="Published to scopes" description="Everyone in a scope, and the scopes within it, can open the published version from their directory.">
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <QueryView query={publications} what="Publications" isEmpty={(d) => d.publications.length === 0} empty={<p className={styles.muted}>Not published to any scope.</p>}>
             {(d) => (
               <DataTable label="Publications" rows={d.publications} rowKey={(p) => p.id} columns={[

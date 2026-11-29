@@ -80,7 +80,7 @@ function ObjectFindings({ objectTypeId, objectId }: { objectTypeId: string; obje
   return (
     <ul className={styles.plainList}>
       {current.map((f) => (
-        <li key={f.id} className={styles.stack}>
+        <li key={f.id} className={styles.stack} data-grow-host="">
           <span className={styles.row}>
             <Badge tone={f.detector === 'clause_comparison' ? 'warn' : 'neutral'}>{humanise(f.detector)}</Badge>
             <span>{f.detector === 'clause_comparison' && f.computation.clauses !== undefined
@@ -119,7 +119,7 @@ function useSubject(chain: Chain): { hash: string | null | undefined; body: Reac
   if (s.kind === 'mutation') {
     const m = mutation.data;
     return { hash: m?.diffHash, error: mutation.error, body: m === undefined ? <Loading label="Reading the change" block={false} /> : (
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <p>{plural(m.rowCount, 'record')} of {lookup?.typeName(m.objectTypeId, true) ?? 'objects'}, {m.riskClass} risk{m.dryRun ? ', a dry run' : ''}. <Link href={hrefWith('/governance/changes/', { change: m.id })}>Open the change</Link></p>
         <ChangePreview mutation={m} />
         <ChangeFindings objectTypeId={m.objectTypeId} objectIds={[...new Set((m.preview?.rows ?? []).map((r) => r.objectId))]} />
@@ -193,7 +193,7 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
   return (
     <Dialog open onClose={onClose} drawer title={SUBJECT[c.subjectKind]} busy={decide.pending}
       description={<span className={styles.row}><Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge><span>{c.approvalsReceived} of {c.approvalsRequired} approvals</span></span>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Properties items={[
           ['Asked by', people.nameOf(c.requesterMembershipId)], ['Asked', <Time key="a" value={c.createdAt} />],
           ['Expires', <Time key="e" value={c.expiresAt} exact />], ['Order', c.sequential ? 'One after another' : 'Any order'],

@@ -201,7 +201,7 @@ function ProcessEditor({ processId }: { processId: string }) {
           ]} renderTrigger={(x) => <IconButton {...x} label="More" icon="more" />} />
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {archived ? <Banner tone="info" title="Archived">It can be read and exported, not changed.</Banner> : null}
         {exportIt.error !== undefined ? <ErrorMessage error={exportIt.error} /> : null}
         <QueryView query={analysis} what="The analysis">
@@ -266,7 +266,7 @@ function Setup({ document, pending, error, onClose, onSave }: { document: Doc; p
 
 function AnalysisView({ a }: { a: Analysis }) {
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p role="status">
         {plural(a.cases, 'case')}, {plural(a.events, 'event')}{a.skipped > 0 ? `, ${formatNumber(a.skipped)} skipped (no case, activity or time)` : ''}{a.truncated ? ', over the first events read' : ''}.
         {' '}Case duration: median {duration(a.caseDuration.medianSeconds)}, 90th percentile {duration(a.caseDuration.p90Seconds)}.{a.capturedFrom !== null ? ` History from ${formatDate(a.capturedFrom)}.` : ''}

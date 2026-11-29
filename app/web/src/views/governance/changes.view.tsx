@@ -57,7 +57,7 @@ export function ChangePreview({ mutation: m }: { mutation: Mutation }) {
   const p = m.preview;
   if (p === null) return <p className={styles.muted}>No preview.</p>;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {p.nonAtomic ? <Banner tone="warn">It writes to more than one system: if one fails, the others may already have applied.</Banner> : null}
       <DataTable label="What it writes" rows={p.rows.slice(0, 200)} rowKey={(r) => `${r.objectId}:${r.field ?? ''}:${r.connectionId}`} dense columns={[
         { id: 'record', header: 'Record', primary: true, cell: (r) => <Link href={objectHref({ objectTypeId: m.objectTypeId, objectId: r.objectId }) as never}><span className={styles.mono}>{r.entityReference}</span></Link> },
@@ -119,7 +119,7 @@ function RevertPanel({ revertId }: { revertId: string }) {
     <Section title="Reverting it" description={`${r.scope === 'full' ? 'The whole change' : 'Part of it'}; ${plural(r.alreadyReverted, 'record')} already put back.`}
       actions={<LinkButton href={hrefWith('/governance/changes/', { change: r.newMutationId })} size="sm">The revert's own change</LinkButton>}>
       {r.conflicts.length === 0 ? <p className={styles.muted}>Nothing moved on since: it puts every record back.</p> : (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {open.length > 0 ? <Banner tone="warn" title={plural(open.length, 'record') + ' moved on since'}>Decide each: put back what was there before the change, keep what is there now, or leave the record out.</Banner> : null}
           <DataTable label="Conflicts" rows={r.conflicts} rowKey={(c) => c.id} dense columns={[
             { id: 'rec', header: 'Record', primary: true, cell: (c) => <span className={styles.stackTight}><span className={styles.mono}>{c.entityReference}</span><span className={styles.muted}>{c.field ?? 'the record'}: {CONFLICT[c.kind]}</span></span> },
@@ -160,7 +160,7 @@ function ReceiptView({ receiptId, onClose }: { receiptId: string; onClose: () =>
   return (
     <Dialog open onClose={onClose} drawer title="Receipt" description={r === undefined ? undefined : <>Written <Time value={r.createdAt} exact /></>}>
       {r === undefined ? (read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the receipt" />) : (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {r.purgedAt !== null ? <Banner tone="info" title="Its values were purged"><Time value={r.purgedAt} />. What happened is kept; the values are not.</Banner> : null}
           <Properties columns={1} items={[
             ['Change', <Link key="c" href={hrefWith('/governance/changes/', { change: r.mutationId })}>Open the change</Link>],
@@ -229,7 +229,7 @@ function ChangeView({ mutationId, onClose }: { mutationId: string; onClose: () =
   return (
     <Dialog open onClose={onClose} drawer title={`${ORIGIN[m.origin]}: ${plural(m.rowCount, 'record')} of ${lookup?.typeName(m.objectTypeId, true) ?? 'objects'}`}
       description={<span className={styles.row}><Badge tone={STATUS[m.status].tone}>{STATUS[m.status].label}</Badge><Badge>{m.riskClass}</Badge>{m.dryRun ? <Badge tone="info">Dry run</Badge> : null}</span>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {m.status === 'refused' ? <Banner tone="danger" title="Refused">{m.refusalReason ?? 'It was refused'}{m.refusedStage !== null ? ` at ${m.refusedStage.replaceAll('_', ' ')}` : ''}.</Banner> : null}
         <Properties items={[
           ['Proposed by', m.proposerMembershipId === null ? 'Silo' : people.nameOf(m.proposerMembershipId)], ['Proposed', <Time key="c" value={m.createdAt} />],
@@ -250,7 +250,7 @@ function ChangeView({ mutationId, onClose }: { mutationId: string; onClose: () =
         ) : null}
         {m.status === 'canary' && m.canaryEvidence !== null ? (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <Banner tone="warn" title="A sample was written first">{m.canaryEvidence.statement}</Banner>
               <Properties columns={3} items={[['Sampled', formatNumber(m.canaryEvidence.sampled)], ['Read back differently', formatNumber(m.verification.diverged)], ['Failed', formatNumber(m.verification.failed)]]} />
               <FormActions>

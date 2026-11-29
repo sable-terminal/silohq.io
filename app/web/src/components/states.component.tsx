@@ -10,7 +10,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, isApiError } from '../api/client.api.ts';
-import { Button } from './button.component.tsx';
+import { Button, LinkButton } from './button.component.tsx';
 import { CopyButton } from './copy.component.tsx';
 import { Icon, type IconName } from './icon.component.tsx';
 import { Spinner } from './spinner.component.tsx';
@@ -70,20 +70,23 @@ export function explain(error: unknown): Explained {
   }
 }
 
+/** A part of Silo the organisation has switched off: what it is, and where to switch it on. */
+function SettingState({ said, setting }: { said: Explained; setting: { href: string; label: string } }) {
+  return (
+    <div className={styles.block} role="status" data-grow="empty">
+      <span className={styles.blockIcon} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
+      <h2 className={styles.blockTitle} data-empty-part="title">{said.title}</h2>
+      <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
+      <div className={styles.actions}><LinkButton href={setting.href} icon="settings">{setting.label}</LinkButton></div>
+    </div>
+  );
+}
+
 /** A failure inside a form or beside a control: one line, with the reference. */
 export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (() => void) | undefined }) {
   const said = explain(error);
-  if (said.setting !== undefined) {
-    return (
-      <div className={styles.notice} role="status">
-        <Icon name={said.icon} size={16} className={styles.noticeIcon} />
-        <div className={styles.inlineText}>
-          <span><strong>{said.title}.</strong> {said.detail}</span>
-          <Link href={said.setting.href as never} className={styles.noticeLink}>{said.setting.label}</Link>
-        </div>
-      </div>
-    );
-  }
+  // How the organisation is set (a whole part switched off), not a fault: said as the page's panel.
+  if (said.setting !== undefined) return <SettingState said={said} setting={said.setting} />;
   const ref = error instanceof ApiError ? error.correlationId : undefined;
   const detail = said.title === 'It could not be done' || said.title === 'Refused' || said.title === 'You do not have access' || said.title === 'Changes are paused' ? said.detail : `${said.title}. ${said.detail}`;
   return (
@@ -101,23 +104,14 @@ export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (()
 /** A failure in place of a region's content. */
 export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?: (() => void) | undefined; what?: string | undefined }) {
   const said = explain(error);
-  if (said.setting !== undefined) {
-    return (
-      <div className={styles.block} role="status">
-        <Icon name={said.icon} size={24} className={styles.blockIcon} />
-        <h2 className={styles.blockTitle}>{said.title}</h2>
-        <p className={styles.blockDetail}>{said.detail}</p>
-        <div className={styles.actions}><Link href={said.setting.href as never} className={styles.noticeLink}>{said.setting.label}</Link></div>
-      </div>
-    );
-  }
+  if (said.setting !== undefined) return <SettingState said={said} setting={said.setting} />;
   const ref = error instanceof ApiError ? error.correlationId : undefined;
   const route = error instanceof ApiError ? error.route : undefined;
   return (
-    <div className={styles.block} role="alert">
-      <Icon name={said.icon} size={24} className={styles.blockIcon} />
-      <h2 className={styles.blockTitle}>{what !== undefined && said.retry ? `${what} could not be loaded` : said.title}</h2>
-      <p className={styles.blockDetail}>{said.detail}</p>
+    <div className={styles.block} role="alert" data-grow="empty">
+      <span className={[styles.blockIcon, styles.blockIconDanger].join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
+      <h2 className={styles.blockTitle} data-empty-part="title">{what !== undefined && said.retry ? `${what} could not be loaded` : said.title}</h2>
+      <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
       {ref !== undefined ? <p className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></p> : null}
       <div className={styles.actions}>
         {onRetry !== undefined && said.retry ? <Button onClick={onRetry} icon="refresh">Try again</Button> : null}
@@ -130,10 +124,10 @@ export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?:
 /** Nothing here yet: what this place is for, and how to fill it. */
 export function EmptyState({ icon = 'info', title, children, action }: { icon?: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className={styles.block}>
-      <Icon name={icon} size={24} className={styles.blockIcon} />
-      <h2 className={styles.blockTitle}>{title}</h2>
-      {children !== undefined ? <div className={styles.blockDetail}>{children}</div> : null}
+    <div className={styles.block} data-grow="empty">
+      <span className={styles.blockIcon} aria-hidden="true" data-empty-part="icon"><Icon name={icon} size={22} /></span>
+      <h2 className={styles.blockTitle} data-empty-part="title">{title}</h2>
+      {children !== undefined ? <div className={styles.blockDetail} data-empty-part="detail">{children}</div> : null}
       {action !== undefined ? <div className={styles.actions}>{action}</div> : null}
     </div>
   );

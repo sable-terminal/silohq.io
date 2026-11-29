@@ -53,7 +53,7 @@ export function TicketList({ onOpen, onNew, current }: { onOpen: (ticketId: stri
   const seesAll = pages.pages[0]?.seesAll === true;
   const people = useDirectory();
   return (
-    <div className={styles.list}>
+    <div className={styles.list} data-grow="panel" data-grow-host="">
       <div className={styles.listHead}>
         <Button variant="primary" icon="plus" onClick={onNew}>New ticket</Button>
         <span className={styles.muted}>{seesAll ? 'Your organisation\'s tickets' : 'Your tickets'}</span>

@@ -82,7 +82,7 @@ function ScreeningExplanation({ findingId }: { findingId: string }) {
     <Section title="Why it matched" description="Worked out now from both records, as you may see them; kept nowhere.">
       <QueryView query={why} what="The explanation">
         {(x) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <p className={styles.statement}>{formatNumber(x.probability * 100, 1)}% likely to be the listed party.</p>
             <DataTable label="Fields compared" dense rows={(['name', 'dob', 'country', 'identifier'] as const).map((k) => ({ k }))} rowKey={(r) => r.k} columns={[
               { id: 'f', header: 'Field', primary: true, cell: (r) => ({ name: 'Name', dob: 'Date of birth', country: 'Country', identifier: 'Identifier' })[r.k] },
@@ -129,7 +129,7 @@ export function ClauseExplanation({ findingId }: { findingId: string }) {
         {(x) => {
           const shown = all ? x.results : x.results.filter((r) => r.kind !== 'matched');
           return (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <p className={styles.muted}>
                 {x.document.name} against {x.library.name} ({x.library.documentKind}), version {x.library.version}
                 {x.library.current ? '' : ': the library was saved again since this finding was raised'}.
@@ -181,7 +181,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
         {(f) => {
           const type = lookup?.types.get(f.objectTypeId);
           return (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <p className={styles.statement}>{statementOf(f)}</p>
               {!f.current ? <Banner tone="info">A later run no longer raised it{f.supersededAt !== null ? <>, <Time value={f.supersededAt} /></> : null}.</Banner> : null}
               <Panel>
@@ -278,7 +278,7 @@ function FindingsList() {
   }, [findings.data, ranked]);
 
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Toolbar end={(
         <Button icon="sparkle" blocked={rank.blocked} pending={rank.pending} onClick={() => void rank.run({ body: { ...(type === '' ? {} : { objectTypeId: type }), limit: 50 } }).then((r) => {
           if (r.ok) setRanked(new Map(r.data.ranked.map((x) => [x.findingId, { position: x.position, citation: x.citation }])));
@@ -330,7 +330,7 @@ function Outcomes() {
   const revoke = useMutation('revokeRecognitionOutcome', { invalidates: ['listRecognitionOutcomes'] });
   const chosen = type === '' ? undefined : lookup?.types.get(type);
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p className={styles.muted}>An outcome is what the organisation cares about (a property, or a detector's findings) on a type. Associations say which findings occur with it.</p>
       <Panel>
         <form className={styles.filters} onSubmit={(e) => {
@@ -372,7 +372,7 @@ function Associations() {
   const compute = useMutation('computeRecognitionAssociations', { invalidates: ['listRecognitionAssociations'] });
   const say = useToast();
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Toolbar end={(
         <Button icon="refresh" pending={compute.pending} blocked={compute.blocked} onClick={() => void compute.run({}).then((r) => r.ok && say(`${plural(r.data.associations, 'association')} computed${r.data.skipped.length > 0 ? `, ${r.data.skipped.length} skipped` : ''}`))}>Compute again</Button>
       )}>
@@ -408,7 +408,7 @@ function Investigate({ open, onClose }: { open: boolean; onClose: () => void }) 
   const result = investigate.data;
   return (
     <Dialog open={open} onClose={onClose} title="Investigate a type" description="What stands out about a type, stated in fixed language: it never asserts wrongdoing; a person decides." size="lg" busy={investigate.pending}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <form className={styles.filters} onSubmit={(e) => {
           e.preventDefault();
           if (type !== '') void investigate.run({ body: { question, objectTypeId: type } });

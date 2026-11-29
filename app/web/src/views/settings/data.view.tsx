@@ -36,9 +36,9 @@ export function SiloesSetting() {
     <Page title="Siloes" description="Whether your organisation keeps any data in Silo. Off, Silo reads your systems and keeps nothing of them." crumbs={crumbs} width="narrow">
       <QueryView query={read} what="The Siloes setting">
         {(s) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <Panel>
-              <div className={styles.stack}>
+              <div className={styles.stack} data-grow-host="">
                 <p>{s.disclosure}</p>
                 <Switch label="Siloes" checked={s.enabled} disabled={set.pending} blocked={set.blocked}
                   hint={s.enabled ? 'Turning them off keeps every Silo as it is until it is wiped; nothing new is kept.' : 'Turning them on keeps nothing until someone makes a Silo.'}
@@ -79,7 +79,7 @@ export function InferenceSettings() {
       <QueryView query={read} what="Inference settings">
         {(s) => (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               {INFERENCE.map((i) => (
                 <Switch key={i.key} label={i.label} hint={i.hint} checked={s[i.key]} disabled={set.pending} blocked={set.blocked}
                   onChange={(on) => void set.run({ body: { [i.key]: on } }).then((r) => r.ok && say(`${i.label} ${on ? 'on' : 'off'}`))} />
@@ -104,7 +104,7 @@ export function DiscoverySettings() {
       <QueryView query={read} what="Discovery settings">
         {(s) => (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <Switch label="Agents may discover systems" checked={s.enabled} disabled={set.pending} blocked={set.blocked}
                 hint={s.enabled && s.enabledBy !== null && s.enabledAt !== null ? <>Turned on by {people.nameOf(s.enabledBy)}, <Time value={s.enabledAt} />.</> : s.disabledAt !== null ? <>Turned off <Time value={s.disabledAt} />.</> : 'Off until someone turns it on.'}
                 onChange={(on) => void set.run({ body: { enabled: on } }).then((r) => r.ok && say(on ? 'Discovery on' : 'Discovery off'))} />
@@ -174,7 +174,7 @@ export function OrgExport() {
     <Page title="Organisation export" description="Everything your organisation has in Silo, as open files: the ontology, views, apps, scenarios, Crons, connection manifests, audit, Siloes and receipts. Data under a marking is left out and listed as left out." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="download" pending={request.pending} blocked={request.blocked ?? (running ? 'An export is already being made' : undefined)}
         onClick={() => void request.run({}).then((r) => r.ok && say('Export requested: it is made in the background'))}>Request an export</Button>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
         {failed !== undefined ? <ErrorMessage error={isApiError(failed) ? failed : new Error(failed instanceof Error ? failed.message : 'The file could not be saved')} /> : null}
         {saving !== undefined ? <Banner tone="info" title={`Saving the ${saving.part}`}>{saving.total > 0 ? `${formatBytes(saving.done)} of ${formatBytes(saving.total)}` : 'Starting'}</Banner> : null}
@@ -204,7 +204,7 @@ function ExportDrawer({ exportId, saving, onSave, onClose }: { exportId: string;
     <Dialog open drawer onClose={onClose} title="Export" size="lg">
       <QueryView query={read} what="The export">
         {(e) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <Properties columns={2} items={[
               ['State', <Badge key="s" tone={EXPORT_STATUS[e.status].tone}>{EXPORT_STATUS[e.status].label}</Badge>],
               ['Format', e.formatVersion],
@@ -258,7 +258,7 @@ export function CellMigration() {
   return (
     <Page title="Cell migration" description="Moving your organisation to another cell: for a change of residency, or to a dedicated or sovereign cell under contract. Silo arranges each one with you; it is read-only while it moves, and is checked row for row." crumbs={crumbs} width="full"
       actions={<Button variant="primary" blocked={request.blocked ?? (live !== undefined ? 'A migration is already under way' : undefined)} onClick={() => setAsking(true)}>Request a migration</Button>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {[respond.error, withdraw.error].map((e, i) => (e !== undefined ? <ErrorMessage key={i} error={e} /> : null))}
         {(list.data?.migrations ?? []).filter((m) => m.reason === 'rebalancing' && m.status === 'requested' && m.customerObjectedAt === null && m.approvedByMembershipId === null).map((m) => (
           <Banner key={m.id} tone="warn" title="Silo proposes to move your organisation" action={
@@ -340,7 +340,7 @@ function MigrationDrawer({ migrationId, onClose }: { migrationId: string; onClos
     <Dialog open drawer onClose={onClose} title="Migration" size="lg">
       <QueryView query={read} what="The migration">
         {(m) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <Properties columns={2} items={[
               ['Why', MIGRATION_REASON[m.reason]],
               ['State', humanise(m.status)],

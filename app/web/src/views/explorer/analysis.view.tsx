@@ -233,7 +233,7 @@ export function Analyses() {
           <Button variant="primary" icon="play" pending={busy} blocked={create.blocked ?? runIt.blocked} onClick={() => void run()}>{compiled === undefined ? 'Run' : 'Run again'}</Button>
         </div>
       ) : undefined}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {steps.length === 0 ? (
           <Panel>
             <EmptyState icon="chart" title="Start from a type">Choose which objects to begin with; filter them, follow their links, group them, and see each step as you go.</EmptyState>

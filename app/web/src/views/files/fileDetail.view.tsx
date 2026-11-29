@@ -82,7 +82,7 @@ export function FileDetail({ fileId, onClose }: { fileId: string; onClose: () =>
     <Dialog open onClose={onClose} drawer title={read.data?.name ?? 'File'} description={read.data === undefined ? undefined : <Badge>{read.data.kind === 'export' ? 'An export' : 'An upload'}</Badge>}>
       <QueryView query={read} what="The file">
         {(f) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {!f.canOpen ? <Banner tone="info" title="Not opened for you">You do not hold every marking on it.</Banner> : null}
             {f.markings.length > 0 ? <p className={styles.row}>{f.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)}</p> : null}
             <Properties columns={1} items={[

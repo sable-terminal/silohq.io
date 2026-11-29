@@ -18,9 +18,9 @@ export function SupportPage() {
   return (
     <Page title="Support tickets" description="Ask Silo support for help, and follow the replies. Describe what happened; never paste your data." width="wide"
       crumbs={[{ label: 'Help centre', href: '/help/' }]}>
-      <div className={styles.page}>
+      <div className={styles.page} data-grow="">
         <TicketList current={ticketId} onOpen={(id) => set({ ticket: id, new: undefined }, { push: true })} onNew={() => set({ new: '1', ticket: undefined }, { push: true })} />
-        <div>
+        <div className={styles.detail} data-grow-host="">
           {making ? <NewTicket onRaised={(id) => set({ ticket: id, new: undefined })} onCancel={() => set({ new: undefined })} />
             : ticketId !== undefined ? <TicketView key={ticketId} ticketId={ticketId} />
             : <EmptyState icon="ticket" title="Choose a ticket">Or raise a new one.</EmptyState>}

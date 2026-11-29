@@ -1,9 +1,14 @@
+/* A page is at least the window's height (D338): its last panel (a table, an empty state, a
+   panel marked to grow) stretches to the bottom, so no page ends in blank space; a longer page
+   scrolls as any page does. */
 .page {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   gap: 20px;
+  min-height: 100%;
   margin: 0 auto;
-  padding: 20px 24px 48px;
+  padding: 20px 24px;
 }
 
 .narrow {
@@ -36,7 +41,6 @@
   }
 
   .fill > .body {
-    flex: 1;
     min-height: 0;
   }
 }
@@ -123,6 +127,9 @@
   gap: 8px;
 }
 
+/* The body is the grid's second row: the window's height less the title, or its content's if
+   that is more. Its height is then definite, so what stretches in it can size its own contents
+   to it (the empty state's container queries). */
 .body {
   display: flex;
   flex-direction: column;
@@ -130,22 +137,54 @@
   min-width: 0;
 }
 
+/* A titled part of a page (D338): a card, as the new pages' panels are; its head a bar with the
+   title, what it is for and its actions, its body padded. A table, an empty state or a panel in
+   it loses its own frame (globals.css), so frames never double. As a page's last part it
+   stretches to the bottom. */
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
 }
 
 .sectionHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sectionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .sectionTitle {
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  line-height: 22px;
+}
+
+.sectionDescription {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.sectionBody {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
 }
 
 .toolbar {
@@ -213,13 +252,49 @@
 .panel {
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-large);
   background: var(--surface-raised);
 }
 
 .panelFlush {
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-large);
   background: var(--surface-raised);
   overflow: hidden;
+}
+
+/* Figures (D338): counts in a strip, as Home's organisation panel shows them. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  background: var(--surface-raised);
+}
+
+.figure dt {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.figure dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
 }

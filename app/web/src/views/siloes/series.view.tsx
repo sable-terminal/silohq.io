@@ -43,7 +43,7 @@ function Holds({ silo }: { silo: Silo }) {
   const [text, setText] = useState('');
   const read = pointsFrom(text);
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <QueryView query={totals} what="What it holds">
         {(t) => (
           <Panel>
@@ -89,7 +89,7 @@ export function SeriesSiloes() {
   return (
     <Page title="Series" description="Copies of series, a time and a value for each point, kept with hourly and daily summaries so long ranges read quickly."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]} meta={silo !== undefined ? <Badge>{silo.name}</Badge> : undefined}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {picker}
         {none ? <EmptyState title="No series Silo yet">Make one from the Siloes page: choose Series as its kind.</EmptyState> : silo !== undefined ? <Holds silo={silo} /> : null}
       </div>

@@ -185,7 +185,7 @@ function TypeDetectors({ type }: { type: ObjectType }) {
   const libraries = useQuery('listClauseLibraries', configOf('clause_comparison')?.clauses != null ? { query: { archived: 'false' } } : null);
   const libraryName = (id: string) => libraries.data?.libraries.find((l) => l.id === id)?.name ?? 'a clause library';
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Panel>
         <div className={styles.next}>
           <p className={styles.muted}>Recognition runs on its schedule; run it now to see what it finds today. Findings appear in <Link href={hrefWith('/explorer/findings/', { type: type.id })}>Findings</Link>.</p>

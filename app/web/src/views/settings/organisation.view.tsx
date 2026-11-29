@@ -42,12 +42,12 @@ export function OrganisationProfile() {
   const name = workspace.memberships.find((m) => m.organisationId === workspace.session.organisationId)?.organisationName ?? 'Your organisation';
   return (
     <Page title="Name and logo" description="How your organisation appears in Silo." crumbs={crumbs} width="narrow">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Panel>
           <Properties columns={1} items={[['Name', name], ['Address', workspace.memberships.find((m) => m.current)?.organisationSlug ?? '—']]} />
         </Panel>
         <Section title="Logo" description="Shown in the header for everyone in the organisation. PNG, JPEG, WebP or SVG.">
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {logo.url !== undefined ? <img src={logo.url} alt={`${name} logo`} className={styles.logo} /> : logo.status === 'none' ? <p className={styles.muted}>No logo yet.</p> : null}
             <form className={styles.logoForm} onSubmit={async (e) => {
               e.preventDefault();
@@ -125,7 +125,7 @@ export function Domains() {
   const [removing, setRemoving] = useState<string | undefined>();
   return (
     <Page title="Domains" description="Email domains your organisation owns. A verified domain lets people with its addresses join and sign in with your single sign-on." crumbs={crumbs}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <form className={styles.rowEnd} aria-label="Add a domain" onSubmit={async (e) => {
           e.preventDefault();
           const r = await add.run({ body: { domain: domain.trim().toLowerCase() } });

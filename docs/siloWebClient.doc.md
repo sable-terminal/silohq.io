@@ -602,3 +602,36 @@ Each stage ends with the web suite and, where the server changed, the server sui
   ?types= and ?o= keep it linkable. The test systems declare no filter on their titles, so the
   browser test checks the "could not be searched" answer for real and the matches, narrowing and
   preview through an Object Index answer for a real supplier.
+- **Every page in the same style (D338, 29 November 2026).** Tommy: "fill out the rest of the
+  pages so it all follows the same stylke". Done through the shared parts, so every page follows
+  at once, then page by page where a page had its own layout; checked by a sweep of all 117
+  pages in both test organisations (an empty one and one with data) that measures the blank
+  window left under each page's content. Before: most pages left 300 to 640 pixels blank under
+  a bare line. After: none does, but the sign-in callback, Discovery and the Warehouse where the
+  local cell lacks their services (each now says so in a full panel).
+  - **Pages fill the window.** `Page` is a two-row grid (title, then the body) at least the
+    window's height; the body's height is definite, so what is in it can size itself to it. A
+    page's last part (a table, a panel, a card, an empty state, the start panel) stretches to the
+    bottom; a longer page scrolls as before. The rule is one in `globals.css`: the body, a
+    Section's body, a tab's panel and a view's stack (marked `data-grow-host`) pass the height to
+    their last part (closed dialogs, hidden announcements and empty elements aside), marked
+    `data-grow`.
+  - **Empty states are panels** (`EmptyState`, and `ErrorState`): bordered, an accent icon tile
+    (red for a failure) over the title and what to do; stretched (and not inside a card), their
+    icon and words grow with the window's height. A part of Silo the organisation switched off ("Siloes are off", "Discovery is
+    off") is said the same way, with a button to its settings.
+  - **Sections are cards**: a head bar (title, what it is for, actions) over a padded body; an
+    empty state or error inside is not framed again.
+  - **Tables** (`DataTable`) match the explorer's: smaller type, 36-pixel rows, titles in the
+    accent, larger corners, a "Nothing to show." row when empty, and, stretched to the bottom,
+    a foot with the count.
+  - **The start panel is shared** (`components/intro.component.tsx`, from Object types): Siloes
+    shows it while Siloes are off, the five kinds side by side with what each keeps and is for,
+    and "Turn Siloes on" in its head.
+  - **Figures** (`Figures` in `page.component.tsx`): counts in a strip of cells, as Home's
+    organisation panel; the Estate map uses it.
+  - Page by page: Notifications full width in one panel; Types and links, and Support, as a
+    panel down the left beside the one chosen, both to the bottom; Field aliases says when there
+    is no connection yet; the Estate map's relationships line moved into its toolbar so its
+    table reaches the bottom; Object types' cards share the page's height when there are few,
+    a tall card listing its properties with their kinds.

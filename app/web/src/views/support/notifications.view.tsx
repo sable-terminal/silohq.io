@@ -8,7 +8,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { EmptyState, ErrorState, Loading } from '../../components/states.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
@@ -47,7 +47,7 @@ export function NotificationsPage() {
 
   if (id !== undefined && organisation !== undefined && organisation !== here?.organisationSlug) {
     return (
-      <Page title="Notifications" width="narrow">
+      <Page title="Notifications">
         <EmptyState icon="building" title={other === undefined ? 'This notification is for another organisation' : `This notification is for ${other.organisationName}`}
           action={other === undefined ? <Link href="/notifications/">Your notifications here</Link>
             : <Button variant="primary" onClick={() => void workspace.switchOrganisation(other.organisationId)}>Switch to {other.organisationName}</Button>}>
@@ -58,8 +58,8 @@ export function NotificationsPage() {
   }
   if (id !== undefined) return <Opening id={id} />;
   return (
-    <Page title="Notifications" description="What Silo has told you, newest first. Opening one marks it read." width="narrow"
-      actions={<Link href="/account/devices/">Where notifications go</Link>}>
+    <Page title="Notifications" description="What Silo has told you, newest first. Opening one marks it read."
+      actions={<LinkButton href="/account/devices/" icon="settings">Where notifications go</LinkButton>}>
       <NotificationsPanel page />
     </Page>
   );

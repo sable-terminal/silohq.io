@@ -68,7 +68,7 @@ function ObjectTypeView({ type, manifest }: { type: ObjectType; manifest: Manife
   const links = manifest.linkTypes.filter((l) => l.status !== 'retired' && (l.fromTypeId === type.id || l.toTypeId === type.id));
   const typeName = (id: string) => manifest.objectTypes.find((t) => t.id === id)?.displayName ?? 'another type';
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {type.description !== null ? <p>{type.description}</p> : null}
       <Properties items={[
         ['Held in', type.contributingObjects.length === 0 ? 'No system yet' : <span key="h" className={styles.stackTight}>{type.contributingObjects.map((c) => (
@@ -135,7 +135,7 @@ function LinkTypeView({ link, manifest }: { link: LinkType; manifest: Manifest }
   const connections = useConnections();
   const typeName = (id: string) => manifest.objectTypes.find((t) => t.id === id)?.displayName ?? 'another type';
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p>{typeName(link.fromTypeId)} <strong>{link.forwardName}</strong> {typeName(link.toTypeId)}; read back, {typeName(link.toTypeId)} <strong>{link.reverseName}</strong> {typeName(link.fromTypeId)}. {CARDINALITY[link.cardinality]}.</p>
       <DataTable label="Routes" rows={link.routes} rowKey={(r) => r.id} columns={[
         { id: 'system', header: 'System', primary: true, cell: (r) => <span className={styles.row}>{connections.nameOf(r.connectionId)}{link.defaultRouteId === r.id ? <Badge>Default</Badge> : null}</span> },
@@ -153,7 +153,7 @@ function ElementView({ element, manifest, elements }: { element: Element; manife
   const fn = element.kind === 'function' ? manifest.functions.find((f) => f.id === element.id) : undefined;
   const iface = element.kind === 'interface' ? manifest.interfaces.find((i) => i.id === element.id) : undefined;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {element.status === 'deprecated' ? (
         <Banner tone="warn" title="Deprecated">
           {replacement !== undefined ? `Use ${replacement.name} instead. ` : ''}It may be retired from {element.retireAfter === undefined ? 'a date not yet set' : <Time value={element.retireAfter} />}; everything that uses it is told before then.
@@ -321,10 +321,10 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
           <FieldSuggestions id={suggestions} connectionIds={sources.map((s) => s.connectionId).filter(Boolean)} />
         </Section>
         <Section title="Properties">
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {rows.map((r) => (
               <Panel key={r.key}>
-                <div className={styles.stack}>
+                <div className={styles.stack} data-grow-host="">
                   <div className={styles.split}>
                     <TextField label="Property" required value={r.displayName} onChange={(e) => change(r.key, { displayName: e.target.value, ...(r.previous === undefined ? { apiName: apiNameOf(e.target.value) } : {}) })} />
                     <TextField label="API name" required value={r.apiName} spellCheck={false} onChange={(e) => change(r.key, { apiName: e.target.value })}
@@ -613,7 +613,7 @@ function ChooseBranchDialog({ open, onClose }: { open: boolean; onClose: () => v
   return (
     <Dialog open={open} onClose={onClose} title="Changes are made on a branch" size="md" busy={openBranch.pending}
       description="Main is never edited in place. Make the change on a branch, then propose it for review.">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {working.length > 0 ? (
           <ul className={styles.plainList}>{working.map((b) => <li key={b.id}><Button variant="link" onClick={() => set({ branch: b.id })}>{b.name}</Button>{b.behindMain ? <span className={styles.muted}> (behind main)</span> : null}</li>)}</ul>
         ) : null}
@@ -674,8 +674,8 @@ export function Model() {
           </Banner>
         )
       ) : null}
-      <div className={styles.layout}>
-        <nav aria-label="Elements" className={styles.side}>
+      <div className={styles.layout} data-grow="">
+        <nav aria-label="Elements" className={styles.side} data-grow="panel">
           <SearchInput label="Find an element" value={filter} onChange={setFilter} delayMs={0} />
           {elements.length === 0 ? <p className={styles.muted}>Empty. <Link href="/ontology/derive/">Derive types from a connected system</Link> to begin.</p> : null}
           {(Object.keys(KIND) as ElementKind[]).map((kind) => {
@@ -702,7 +702,7 @@ export function Model() {
             </div>
           ) : null}
         </nav>
-        <div className={styles.main}>
+        <div className={styles.main} data-grow-host="">
           {chosen === undefined ? <EmptyState icon="ontology" title="Choose an element">Every object type, link type, shared property, interface and function in {branchId === undefined ? 'main' : 'the branch'}.</EmptyState> : (
             <Section title={<span className={styles.row}>{chosen.name}<Badge tone={ELEMENT_STATUS[chosen.status].tone}>{ELEMENT_STATUS[chosen.status].label}</Badge></span>}
               description={<>{KIND[chosen.kind].one}, <span className={styles.mono}>{chosen.apiName}</span></>}

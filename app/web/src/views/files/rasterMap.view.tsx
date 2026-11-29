@@ -131,7 +131,7 @@ export function RasterMap({ mediaSetId, itemId, name }: { mediaSetId: string; it
   if (r.status === 'failed') return <p className={styles.muted}>It could not be drawn on the map: {r.failure === 'georeference' ? 'it says nowhere where it lies' : (r.failure ?? 'the reason was not given').replaceAll('_', ' ')}.</p>;
   if (r.status === 'none') return <p className={styles.muted}>Silo does not draw this kind of file on the map.</p>;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <div ref={host} className={styles.rasterMap} role="region" aria-label={`${name} on the map`} />
       {problem !== undefined ? <ErrorMessage error={problem} /> : null}
       <Properties columns={1} items={[
@@ -141,7 +141,7 @@ export function RasterMap({ mediaSetId, itemId, name }: { mediaSetId: string; it
         ['Zooms', `${r.minZoom} to ${r.maxZoom}`],
       ]} />
       {r.elevation === true ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <p className={styles.muted}>Click the map for the height there; each click adds a point to a line for its profile.</p>
           {spot !== undefined ? <p role="status">{spot.elevation === null ? 'No height there.' : `Height ${formatNumber(spot.elevation, 2)} at ${spot.at.lat.toFixed(5)}, ${spot.at.lon.toFixed(5)}`}</p> : null}
           <span className={styles.row}>

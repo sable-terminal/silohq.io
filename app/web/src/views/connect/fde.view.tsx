@@ -222,7 +222,7 @@ function Overview({ engagement }: { engagement: Engagement }) {
   const owner = engagement.ownerMembershipId === workspace.session.membershipId;
   const waiting = engagement.stages.filter((s) => s.status === 'awaiting_confirmation');
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {engagement.status === 'stopped' ? <Banner tone="danger" title="Stopped">{engagement.stopReason ?? 'Every principal was revoked.'} <Time value={engagement.stoppedAt} /></Banner> : null}
       {engagement.openEscalations > 0 ? <Banner tone="warn" title={plural(engagement.openEscalations, 'escalation')} >Open: see Escalations.</Banner> : null}
       <Properties columns={3} items={[
@@ -238,7 +238,7 @@ function Overview({ engagement }: { engagement: Engagement }) {
       ]} />
       <Panel><p className={styles.muted}>{engagement.goals}</p></Panel>
       <Section title="Stages" description="Each stage ends only when the engagement owner confirms its criteria are met.">
-        <ol className={styles.stack}>
+        <ol className={styles.stack} data-grow-host="">
           {engagement.stages.map((s) => (
             <li key={s.id}>
               <Panel>
@@ -349,7 +349,7 @@ function Systems({ engagement }: { engagement: Engagement }) {
   const [adding, setAdding] = useState(false);
   useRefreshWhile((tasks.data?.tasks ?? []).some((t) => t.status === 'running' || t.status === 'queued'), tasks.refetch, 5000);
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Section title="Systems in scope" actions={<Button icon="plus" blocked={blocked} onClick={() => setAdding(true)}>List a system</Button>}>
         <QueryView query={list} what="Systems" isEmpty={(d) => d.systems.length === 0}
           empty={<EmptyState icon="plug" title="No system listed">List the systems it should onboard, with their documentation.</EmptyState>}>
@@ -424,7 +424,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
   return (
     <Dialog open onClose={onClose} drawer title={`${KIND[p.kind]}, stage ${p.stageNumber}`} busy={decide.pending}
       description={<span className={styles.row}><Badge tone={BAND[p.confidenceBand]}>{p.confidenceBand} confidence ({Math.round(Number(p.confidence) * 100)}%)</Badge><span>{PROPOSAL_STATE[p.status]}</span></span>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Properties columns={1} items={[
           ['Needs', p.requiredPermission],
           p.markings.length > 0 ? ['Markings', p.markings.join(', ')] : null,
@@ -664,7 +664,7 @@ function Results({ engagement }: { engagement: Engagement }) {
   const metrics = useQuery('getFdeMetrics', { params: { engagementId: engagement.id } });
   const cost = useQuery('readEngagementCost', { params: { engagementId: engagement.id } });
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Section title="Cost" description="What it was charged against your allowance, and what its model calls cost.">
         <QueryView query={cost} what="Cost">
           {(c) => (
@@ -717,7 +717,7 @@ function Handover({ engagement }: { engagement: Engagement }) {
     <Section title="Hand-over" description="Every artefact with the person who confirmed it, what was deferred and rejected, open escalations, and systems left out.">
       <QueryView query={read} what="The hand-over">
         {(h) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <Properties columns={3} items={[
               ['Made', plural(h.artefacts.length, 'artefact')], ['Deferred', String(h.deferred.length)], ['Rejected', String(h.rejected.length)],
               ['Open escalations', String(h.openEscalations.length)], ['Systems left out', h.excludedSystems.length === 0 ? 'None' : h.excludedSystems.join(', ')],

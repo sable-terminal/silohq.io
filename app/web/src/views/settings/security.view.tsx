@@ -40,7 +40,7 @@ export function Markings() {
   const [tab, setTab] = useTab(MTABS);
   return (
     <Page title="Markings and clearances" description="Marked data is seen only by those cleared for every marking on it." crumbs={crumbs} width="full">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Tabs label="Markings" tabs={MTABS} current={tab} onChange={setTab} />
         <TabPanel id={tab}>{tab === 'markings' ? <MarkingList /> : tab === 'clearances' ? <Clearances /> : <Applied />}</TabPanel>
       </div>
@@ -169,7 +169,7 @@ function Applied() {
   const markingName = (mid: string) => markings.data?.markings.find((m) => m.id === mid)?.name ?? 'a marking';
   return (
     <Section title="Where they apply" description="A marking on a type marks every object of it; on a property, that field; on a connection or a Silo, everything it holds. A marking is removed only by a declassifier.">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <div className={styles.fields}>
           <SelectField label="On" value={type} onChange={(e) => {
             setType(e.target.value as ResourceType);
@@ -223,7 +223,7 @@ export function Declassifiers() {
   return (
     <Page title="Declassifiers" description="Who may remove a marking from data. A grant waits for someone other than its grantor to approve it." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={grant.blocked} onClick={() => setMaking(true)}>New declassifier</Button>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {error !== undefined ? <ErrorMessage error={error} /> : null}
         <QueryView query={list} what="Declassifiers" isEmpty={(d) => d.declassifiers.length === 0} empty={<EmptyState icon="key" title="No declassifiers">No one may remove a marking yet.</EmptyState>}>
           {(d) => (
@@ -422,7 +422,7 @@ function PurposeDrawer({ purpose, onClose }: { purpose: Purpose | undefined; onC
   const error = approve.error ?? status.error ?? revoke.error;
   return (
     <Dialog open onClose={onClose} drawer title={purpose.name} description={<Badge tone={PURPOSE_STATUS[purpose.status].tone}>{PURPOSE_STATUS[purpose.status].label}</Badge>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <p>{purpose.description}</p>
         <p className={styles.muted}>{USE[purpose.use]}; for at most {plural(purpose.maxSessionMinutes, 'minute')}{purpose.requiresJustification ? '; a reason is given' : ''}{purpose.requiresApproval ? '; each declaration approved' : ''}{purpose.lawfulBasis !== null ? `; lawful basis: ${purpose.lawfulBasis}` : ''}.</p>
         {error !== undefined ? <ErrorMessage error={error} /> : null}

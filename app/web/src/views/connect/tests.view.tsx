@@ -69,7 +69,7 @@ function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
   return (
     <Dialog open onClose={onClose} drawer title="Test run" description={r === undefined ? undefined : <>Started <Time value={r.startedAt} /></>}>
       {r === undefined ? (run.status === 'error' ? <ErrorMessage error={run.error} onRetry={run.refetch} /> : <Loading label="Reading the run" />) : (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Properties columns={2} items={[
             ['Outcome', <Badge key="o" tone={result!.tone}>{result!.label}</Badge>],
             ['Why it ran', TRIGGER[r.trigger]],
@@ -182,7 +182,7 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
     }} title="Run the write test" size="lg" busy={write.pending}
       description="Silo writes through the connector in a sandbox, checks what it wrote, then undoes it. The values are yours: give ones the system will accept for a test record.">
       {result !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Banner tone={result.passed ? 'ok' : 'warn'} title={result.passed ? 'Passed' : 'Did not pass'}>
             {result.passed ? 'Writes can now be enabled on this connection.' : 'Look at the tests that failed, correct the values or the connector, and run it again.'}
           </Banner>
@@ -230,7 +230,7 @@ function Writes({ connection, setup }: { connection: Connection; setup: Setup | 
       <QueryView query={status} what="Its write test">
         {(d) => (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <Properties items={[
                 ['Last write test', d.run === null ? 'None on this connector version' : <span key="r" className={styles.row}>
                   <Badge tone={d.run.passed ? 'ok' : 'danger'}>{d.run.passed ? 'Passed' : 'Did not pass'}</Badge>
@@ -256,7 +256,7 @@ function Writes({ connection, setup }: { connection: Connection; setup: Setup | 
 
 export function Tests({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Conformance connection={connection} />
       <Writes connection={connection} setup={setup} />
     </div>

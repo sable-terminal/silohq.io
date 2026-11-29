@@ -280,13 +280,13 @@ function BuildPage({ connectionId }: { connectionId: string }) {
       ) : null}
       {b.proposals.length > 0 ? (
         <Section title="Object types it proposes" description="Accept or correct each. Someone who may verify connectors then confirms the connection.">
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {b.proposals.map((p) => {
               const d = decision(p);
               const put = (change: Partial<typeof d>) => setDecisions({ ...decisions, [p.object]: { ...d, ...change } });
               return (
                 <Panel key={p.object}>
-                  <div className={styles.stack}>
+                  <div className={styles.stack} data-grow-host="">
                     <Checkbox label={<><span className={styles.mono}>{p.object}</span> as an object type</>} checked={d.accept} onChange={() => put({ accept: !d.accept })}
                       hint={`${Math.round(p.confidence * 100)}% sure; ${plural(p.properties.length, 'property', 'properties')}, ${plural(p.links.length, 'link')}`} />
                     {d.accept ? (
@@ -367,7 +367,7 @@ function InferPanel({ connectionId }: { connectionId: string }) {
       <Toolbar end={<Button icon="search" pending={infer.pending} blocked={infer.blocked} onClick={() => void infer.run({ params: { connectionId }, body: {} }, { timeoutMs: 120_000 })}>Work it out</Button>} />
       {infer.error !== undefined ? <ErrorMessage error={infer.error} /> : null}
       {out !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {out.failures.length > 0 ? <Banner tone="warn" title="Some objects could not be read">{out.failures.map((f) => `${f.object}: ${f.meaning ?? f.code}`).join('; ')}</Banner> : null}
           {out.schema.objects.map((o) => (
             <Panel key={o.name}>
@@ -506,7 +506,7 @@ function Editor({ connectorId }: { connectorId: string }) {
           {issues.length > 0 ? <Banner tone="warn" title={plural(issues.length, 'problem')}><Issues issues={issues} /></Banner> : null}
           {error !== undefined ? <ErrorMessage error={error} /> : null}
         </Section>
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Section title="Try it" description="Saves a draft version, moves the sandbox to it and reads one object. The rows are shown to you and kept nowhere.">
             <div className={styles.form}>
               <SelectField label="Sandbox connection" value={sandboxId ?? ''} onChange={(e) => set({ connection: e.target.value })}

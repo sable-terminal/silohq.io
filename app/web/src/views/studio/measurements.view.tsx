@@ -239,7 +239,7 @@ function ScanPicker({ label, typeId, value, onChange }: { label: string; typeId:
 function Results({ run }: { run: Run }) {
   if (run.status === 'failed') return <ErrorMessage error={new Error(run.failure ?? 'The run failed')} />;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p className={styles.muted}>
         {run.alignment !== undefined ? (run.alignment.by === 'datums' ? `Aligned by its datums in ${plural(run.alignment.passes ?? 0, 'pass')}. ` : `Aligned by a best fit, ${formatNumber(run.alignment.residual ?? 0, 4)} off on average. `) : ''}
         {plural(run.measured ?? 0, run.gaps !== undefined ? 'fastener' : 'feature')} measured, {run.passed ?? 0} within tolerance, {run.failedChecks ?? 0} out{run.notMeasured ? `, ${run.notMeasured} with too few points` : ''}. Written to the plan&apos;s Silo.
@@ -280,7 +280,7 @@ function RunDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
   const ready = scans.slice(0, count).every((s) => s.itemId !== undefined);
   return (
     <Dialog open onClose={onClose} title={`Measure with ${plan.name}`} size="lg" busy={run.pending}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {Array.from({ length: count }, (_, k) => (
           <ScanPicker key={k} label={count === 1 ? 'The part' : `Part ${k + 1}`} typeId={typeOf(k)} value={scans[k]!}
             onChange={(v) => setScans((s) => (k === 0 ? [v, s[1]] : [s[0], v]))} />
@@ -338,7 +338,7 @@ export function Measurements() {
       <QueryView query={plans} what="Measurement plans" isEmpty={(d) => d.plans.length === 0}
         empty={<EmptyState icon="cube" title="No measurement plan yet">Describe a part&apos;s features, datums and tolerances; link its scans (point clouds in a media set) to the part; then measure.</EmptyState>}>
         {(d) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <DataTable label="Measurement plans" rows={d.plans} rowKey={(p) => p.id} columns={[
               { id: 'name', header: 'Plan', primary: true, cell: (p) => <span className={styles.stackTight}>{p.name}<span className={styles.muted}>{p.kind === 'part' ? 'A part' : 'An assembly'} of {lookup?.typeName(p.objectTypeId, true) ?? 'a type'}</span></span> },
               { id: 'n', header: 'Measures', width: 'md', cell: (p) => (p.document.kind === 'part' ? plural(p.document.features.length, 'feature') : plural(p.document.fasteners.length, 'fastener')) },

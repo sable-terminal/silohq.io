@@ -44,7 +44,7 @@ export function Derive() {
       <QueryView query={connections} what="Connections" isEmpty={() => usable.length === 0}
         empty={<EmptyState icon="plug" title="No active connection">Connect a system and activate it first; derivation reads its declared schema.</EmptyState>}>
         {() => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <SelectField label="Connection" value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={usable.map((c) => ({ value: c.id, label: c.name }))} />
             <Section title="Field profiles" description="The shape of each field, counts only: how many values, distinct, empty, and whether they fit their type."
               actions={connectionId !== undefined ? <Button icon="refresh" pending={profile.pending} blocked={profile.blocked} onClick={async () => {
@@ -70,7 +70,7 @@ export function Derive() {
               </QueryView>
             </Section>
             <Panel>
-              <div className={styles.stack}>
+              <div className={styles.stack} data-grow-host="">
                 <Checkbox label="Use the field profiles" checked={useProfiles} onChange={() => setUseProfiles(!useProfiles)} hint="Better names, types and identifiers from the fields' shapes." />
                 <Checkbox label="Look for overlap with types that exist" checked={overlap} onChange={() => setOverlap(!overlap)}
                   hint="Compares a bounded sample of identifying values in memory, never stored, to propose that a system holds more of a type you have." />

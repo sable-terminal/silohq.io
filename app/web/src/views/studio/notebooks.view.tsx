@@ -186,7 +186,7 @@ function NotebookEditor({ notebookId }: { notebookId: string }) {
           ]} renderTrigger={(p) => <IconButton {...p} label="More" icon="more" />} />
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {archived ? <Banner tone="info" title="Archived">It can be run and exported, not changed.</Banner> : null}
         {draft.stale ? <Banner tone="warn" title="Saved elsewhere since you opened it">Saving now would be refused. Copy what you changed, then open it again.</Banner> : null}
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}

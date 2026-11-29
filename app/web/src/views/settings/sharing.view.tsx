@@ -49,7 +49,7 @@ export function SharingPolicy() {
       actions={(narrowable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setNarrowing({ scopeId: '', level: 'scope_only' })}>Narrow in a scope</Button> : undefined}>
       <QueryView query={read} what="The sharing policy">
         {(p) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {setOrg.error !== undefined ? <ErrorMessage error={setOrg.error} /> : null}
             <Section title="Your organisation">
               <div className={styles.form}>
@@ -117,7 +117,7 @@ export function AskWeb() {
       actions={(manageable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setEditing('new')}>Set for a scope</Button> : undefined}>
       <QueryView query={read} what="The web context policy">
         {(p) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {!p.available ? <Banner tone="info" title="No web search on this cell">Ask cannot search the web here, whatever is set; the policy applies if a provider is added.</Banner> : null}
             {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
             <Panel>

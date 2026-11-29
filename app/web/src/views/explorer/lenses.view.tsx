@@ -50,7 +50,7 @@ function NameDialog({ open, title, initial, action, pending, error, onClose, onS
   const [name, setName] = useState(initial);
   return (
     <Dialog open={open} onClose={onClose} title={title} size="sm" busy={pending}>
-      <form className={styles.stack} onSubmit={(e) => {
+      <form className={styles.stack} data-grow-host="" onSubmit={(e) => {
         e.preventDefault();
         if (name.trim() !== '') onSave(name.trim());
       }}>
@@ -102,7 +102,7 @@ function LensDetail({ lensId, onClose }: { lensId: string; onClose: () => void }
           const owner = l.access === 'owner';
           const inUse = workspace.lens?.id === l.id;
           return (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <div className={styles.row}>
                 {inUse ? <Badge tone="ok">In use</Badge> : (
                   <Button variant="primary" disabled={l.access === 'view'} onClick={() => {

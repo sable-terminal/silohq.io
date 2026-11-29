@@ -61,7 +61,7 @@ function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void 
     <Dialog open={open} onClose={close} title="Register your own OAuth client" size="md" busy={register.pending}
       description="Use your organisation's own application with the provider, rather than Silo's. Connections made from this connector sign in with it from now on.">
       {done !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Registered">The provider must allow this redirect address for the application, or sign-ins will be refused.</Banner>
           <div className={styles.secret}>
             <span className={styles.secretLabel}>Redirect address</span>

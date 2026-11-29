@@ -61,7 +61,7 @@ export function NotificationsPanel({ page = false }: { page?: boolean } = {}) {
   };
 
   return (
-    <div className={page ? styles.page : styles.panel}>
+    <div className={page ? styles.page : styles.panel} data-grow={page ? 'panel' : undefined}>
       {page ? null : (
         <div className={styles.head}>
           <h2 className={styles.title}>Notifications</h2>
@@ -74,7 +74,7 @@ export function NotificationsPanel({ page = false }: { page?: boolean } = {}) {
       <Tabs label="Notifications" tabs={TABS} current={tab} onChange={setTab} group="notifications-" />
       <TabPanel id={tab} group="notifications-">
         {acknowledge.error !== undefined ? <ErrorMessage error={acknowledge.error} /> : null}
-        <div className={styles.list}>
+        <div className={styles.list} data-grow-host="">
           <PagesView pages={pages} what="Notifications" isEmpty={(p) => p.every((page) => page.notifications.length === 0)}
             empty={<EmptyState icon="bell" title={tab === 'unread' ? 'You are up to date' : 'Nothing yet'}>Silo tells you here when something needs you.</EmptyState>}>
             {(list) => (

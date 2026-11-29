@@ -80,7 +80,7 @@ function LibraryDialog({ library, onClose }: { library: Library | undefined; onC
         <fieldset className={styles.choices}>
           <legend>Its clauses, in order</legend>
           {clauses.map((c, i) => (
-            <div key={i} className={styles.stack}>
+            <div key={i} className={styles.stack} data-grow-host="">
               <div className={styles.row}>
                 <TextField label={`Clause ${i + 1} title`} required value={c.title} onChange={(e) => change(i, { title: e.target.value })} />
                 <span className={styles.mono}>{c.key}</span>
@@ -123,7 +123,7 @@ export function ClauseLibraries() {
     <Page title="Clause libraries" crumbs={[{ label: 'Ontology' }]}
       description="The standard clauses of each kind of document. The clause comparison detector raises a contract that leaves one out, changes one or adds one."
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New clause library</Button>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Switch label="Archived ones" checked={archived} onChange={setArchived} />
         <QueryView query={list} what="Clause libraries" isEmpty={(d) => d.libraries.length === 0}
           empty={<EmptyState icon="document" title={archived ? 'None archived' : 'No clause library yet'}>

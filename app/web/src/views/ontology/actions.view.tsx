@@ -132,7 +132,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
         </div>
         <TextArea label="What it is for" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
         <Section title="What a person gives it">
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {params.map((p, i) => (
               <div key={i} className={styles.split}>
                 <TextField label="Parameter" value={p.name} onChange={(e) => setParams(params.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
@@ -188,7 +188,7 @@ function ActionDetail({ actionId, onClose }: { actionId: string; onClose: () => 
   const c = a.current;
   return (
     <Dialog open onClose={onClose} drawer title={a.displayName} description={<span className={styles.row}><Badge tone={STATUS[a.status].tone}>{STATUS[a.status].label}</Badge><span className={styles.mono}>{a.apiName}</span></span>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {a.isSystem ? <Banner tone="info">A system Action type: Silo maintains it.</Banner> : null}
         <div className={styles.row}>
           {a.status !== 'retired' && !a.isSystem ? <Button variant="primary" onClick={() => set({ publish: '1' })}>{c === null ? 'Write its first version' : 'Publish a new version'}</Button> : null}
@@ -250,7 +250,7 @@ function Settings() {
       <QueryView query={read} what="Write settings">
         {(s) => (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <form className={styles.next} onSubmit={async (event) => {
                 event.preventDefault();
                 const value = (rows ?? String(s.canarySampleRows)).trim();

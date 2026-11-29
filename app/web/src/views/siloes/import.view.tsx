@@ -47,7 +47,7 @@ export function ImportSiloes() {
   return (
     <Page title="Import" description="Files and watched locations read into objects, each by a definition you publish; anything read only near its label or inferred waits for a person."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {picker}
         {none ? <EmptyState icon="upload" title="No Import Silo" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make an Import Silo to read files into objects.</EmptyState> : null}
         {silo !== undefined ? <ImportSilo key={silo.id} silo={silo} /> : null}
@@ -62,7 +62,7 @@ function ImportSilo({ silo }: { silo: Silo }) {
   const waiting = extractions.data?.extractions.length ?? 0;
   const tabs = TABS.map((t) => (t.id === 'confirm' ? { ...t, count: waiting > 0 ? waiting : undefined } : t));
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p className={styles.muted}>{silo.disclosure}</p>
       <Tabs label="Import" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
@@ -216,7 +216,7 @@ function Definitions({ silo }: { silo: Silo }) {
   const [dialog, setDialog] = useState<{ route: 'ai' | 'builder' | 'prebuilt'; document: Document; prebuilt?: string; probe?: Draft['probe'] } | 'draft' | 'prebuilt' | undefined>();
   const [fileId, setFileId] = useState('');
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Section title="Definitions" description="How a file becomes objects: each object, its identifier, and each field with where it is read from."
         actions={
           <div className={styles.row}>
@@ -348,7 +348,7 @@ function ToConfirm({ silo }: { silo: Silo }) {
       <Dialog open={open !== undefined} onClose={() => setOpen(undefined)} title="Check the value" size="md" busy={confirm.pending}>
         <QueryView query={one} what="The value">
           {(x) => (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <Properties columns={1} items={[
                 ['From', `${x.filename}, ${x.location}`],
                 ['Field', `${x.object}.${x.field}`],

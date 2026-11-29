@@ -50,7 +50,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   if (s === undefined) return <Dialog open onClose={onClose} drawer title="Staff access">{read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading it" />}</Dialog>;
   return (
     <Dialog open onClose={onClose} drawer title={`${s.operatorDisplayName}, Silo`} description={<Badge tone={STATUS[s.status].tone}>{STATUS[s.status].label}</Badge>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {s.emergency ? <Banner tone="danger" title="Emergency access">Opened without waiting for your approval; you are told at once and may end it.</Banner> : null}
         <Properties columns={1} items={[
           ['Why', PURPOSE[s.purpose]], ['In their words', s.reason], ['Ticket', s.ticketReference], ['Level', LEVEL[s.accessLevel]],

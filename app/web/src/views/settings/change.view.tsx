@@ -182,7 +182,7 @@ export function ChangePolicy() {
       actions={<Button variant="primary" icon="plus" blocked={freeze.blocked} onClick={() => setFreezing(true)}>Freeze changes</Button>}>
       <QueryView query={read} what="The change policy">
         {(c) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {!c.applies ? <Banner tone="info" title="Releases arrive as Silo ships them">A change policy applies to a dedicated cell; your organisation is on a shared cell.</Banner> : null}
             {error !== undefined ? <ErrorMessage error={error} /> : null}
             <Section title="Change windows" description="Releases reach the cell only inside these windows, in its time zone.">

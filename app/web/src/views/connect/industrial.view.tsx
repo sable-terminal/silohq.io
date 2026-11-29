@@ -122,7 +122,7 @@ function EndpointRow({ connection, endpoint }: { connection: Connection; endpoin
   const outcome = verify.data;
   return (
     <Panel>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <div className={styles.next}>
           <div>
             <h3 className={styles.subheading}><span className={styles.mono}>{endpoint.endpointUrl}</span></h3>
@@ -172,7 +172,7 @@ function Endpoints({ connection }: { connection: Connection }) {
       onClick={() => setAdding(true)}>Add an endpoint</Button>}>
       <QueryView query={list} what="Endpoints" isEmpty={(d) => d.endpoints.length === 0}
         empty={<EmptyState icon="building" title="No endpoint yet">Add the OPC UA server or MQTT broker this connection reads.</EmptyState>}>
-        {(d) => <div className={styles.stack}>{d.endpoints.map((e) => <EndpointRow key={e.id} connection={connection} endpoint={e} />)}</div>}
+        {(d) => <div className={styles.stack} data-grow-host="">{d.endpoints.map((e) => <EndpointRow key={e.id} connection={connection} endpoint={e} />)}</div>}
       </QueryView>
       {adding ? <AddEndpointDialog connection={connection} open onClose={() => setAdding(false)} /> : null}
     </Section>

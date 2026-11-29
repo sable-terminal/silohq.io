@@ -5,13 +5,11 @@
 // then removed from the address, and the person is told what was granted, or why it was not,
 // with the way back to the connection.
 
-import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
-import { Banner } from '../../components/banner.component.tsx';
 import { LinkButton } from '../../components/button.component.tsx';
 import { Page } from '../../components/page.component.tsx';
-import { ErrorState, Loading } from '../../components/states.component.tsx';
+import { EmptyState, ErrorState, Loading } from '../../components/states.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 
@@ -42,16 +40,16 @@ export function OAuthReturn() {
   }, [api]);
 
   return (
-    <Page title="Signing in to the system" width="narrow" crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
+    <Page title="Signing in to the system" crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
       {outcome === undefined ? <Loading label="Finishing the sign-in" /> : outcome.ok ? (
-        <Banner tone="ok" title="Signed in"
+        <EmptyState icon="check" title="Signed in"
           action={<LinkButton href={hrefWith('/connect/connections/', { connection: outcome.data.connectionId, tab: 'setup' })} variant="primary">Back to the connection</LinkButton>}>
           {outcome.data.grantedScopes.length > 0 ? `It allowed: ${outcome.data.grantedScopes.join(', ')}.` : 'The system allowed access.'} Test the connection next.
-        </Banner>
+        </EmptyState>
       ) : 'missing' in outcome ? (
-        <Banner tone="warn" title="Nothing to finish" action={<Link href="/connect/connections/">Connections</Link>}>
+        <EmptyState icon="warning" title="Nothing to finish" action={<LinkButton href="/connect/connections/" icon="plug">Connections</LinkButton>}>
           This address carries no sign-in. Start again from the connection's Settings and credentials.
-        </Banner>
+        </EmptyState>
       ) : (
         <ErrorState error={outcome.error} what="The sign-in" />
       )}

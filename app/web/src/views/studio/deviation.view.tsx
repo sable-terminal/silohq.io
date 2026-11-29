@@ -37,7 +37,7 @@ export function DeviationView({ data, label }: { data: DeviationData; label: str
     return { positions: data.positions, colours };
   }, [data]);
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <PointsCanvas data={points} label={label} />
       <div className={styles.deviationLegend} aria-hidden="true">
         <span>-{formatNumber(data.scale, 3)}</span><span className={styles.deviationScale} /><span>+{formatNumber(data.scale, 3)}</span>

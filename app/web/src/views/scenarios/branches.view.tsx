@@ -66,7 +66,7 @@ function Directory() {
       crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}>
       <QueryView query={mine} what="Scenarios" isEmpty={() => scenarios.length === 0}
         empty={<EmptyState icon="branch" title="No scenarios yet" action={<LinkButton href="/scenarios/list/?new=1" variant="primary">New scenario</LinkButton>}>A branch belongs to a scenario: make one first.</EmptyState>}>
-        {() => <div className={styles.stack}>{scenarios.map((s) => <BranchesOf key={s.id} scenario={s} />)}</div>}
+        {() => <div className={styles.stack} data-grow-host="">{scenarios.map((s) => <BranchesOf key={s.id} scenario={s} />)}</div>}
       </QueryView>
     </Page>
   );
@@ -136,7 +136,7 @@ function BranchPage({ branchId }: { branchId: string }) {
           ]} renderTrigger={(x) => <IconButton {...x} label="More" icon="more" />} />
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Panel>
           <Properties items={[
             ['Staged', `${b.counts.clean} clean, ${b.counts.conflicted} conflicted, ${b.counts.alreadyApplied} already applied, ${b.counts.orphaned} orphaned, ${b.counts.promoted} promoted`],
@@ -152,7 +152,7 @@ function BranchPage({ branchId }: { branchId: string }) {
           {b.stagedActions.length === 0 ? (
             <p className={styles.muted}>Nothing staged yet. Stage an Action on an object: it is simulated here and written nowhere.</p>
           ) : (
-            <div className={styles.stack}>{b.stagedActions.map((s) => (
+            <div className={styles.stack} data-grow-host="">{b.stagedActions.map((s) => (
               <StagedCard key={s.id} staged={s} check={checks.find((c) => c.stagedActionId === s.id)} open={isOpen} onChanged={reopen} />
             ))}</div>
           )}
@@ -167,7 +167,7 @@ function BranchPage({ branchId }: { branchId: string }) {
       {dialog === 'compare' ? <CompareDialog branchId={branchId} siblings={(siblings.data?.branches ?? []).filter((x) => x.id !== branchId)} onClose={() => setDialog(undefined)} /> : null}
       <Dialog open={dialog === 'promoted'} onClose={() => setDialog(undefined)} title="Promoted" size="md">
         {promote.data !== undefined ? (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <p>{plural(promote.data.promoted.length, 'staged Action')} {promote.data.promoted.length === 1 ? 'is' : 'are'} now {promote.data.promoted.length === 1 ? 'a proposal' : 'proposals'}, waiting for approval like any other change.</p>
             {promote.data.notPromoted.length > 0 ? (
               <ul className={styles.plainList}>{promote.data.notPromoted.map((n) => <li key={n.stagedActionId}>{humanise(n.reason)}: {n.statement}</li>)}</ul>
@@ -289,12 +289,12 @@ function CompareDialog({ branchId, siblings, onClose }: { branchId: string; sibl
   const name = (o: { objectTypeId: string; objectId: string }) => <Link href={objectHref(o) as never}>{lookup?.typeName(o.objectTypeId) ?? 'Object'} {o.objectId.slice(0, 8)}</Link>;
   return (
     <Dialog open onClose={onClose} drawer title="Compare the branch">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <SelectField label="Against" value={against} onChange={(e) => setAgainst(e.target.value)}
           options={[{ value: '', label: 'Its scenario, with nothing staged' }, ...siblings.map((s) => ({ value: s.id, label: `The branch ${s.name}` }))]} />
         <QueryView query={compare} what="The comparison">
           {(c) => (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               {!c.comparable ? <Banner tone="info" title="Not like for like">The graph changed between them.</Banner> : null}
               <Properties columns={1} items={[
                 ['Reached only here', c.downstream.onlyHere.length === 0 ? 'Nothing' : <span key="h">{c.downstream.onlyHere.slice(0, 20).map((o, i) => <span key={o.objectId}>{i > 0 ? ', ' : ''}{name(o)}</span>)}</span>],

@@ -85,7 +85,7 @@ function GraphTable({ graph, label }: { graph: Graph; label: string }) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const describe = (n: GraphNode | undefined) => (n === undefined ? 'something you cannot see' : nameOf(n.kind, n.refId));
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {graph.withheld > 0 ? <Banner tone="info">{plural(graph.withheld, 'item')} you may not see {graph.withheld === 1 ? 'is' : 'are'} counted but not shown.</Banner> : null}
       <DataTable label={label} rows={graph.nodes} rowKey={(n) => n.id} rowHref={nodeLink} columns={[
         { id: 'node', header: 'What', primary: true, sortValue: (n) => n.depth, cell: (n) => <span className={styles.stackTight}>{KIND[n.kind]}<span className={styles.mono}>{n.refId}{n.version !== '' ? ` v${n.version}` : ''}</span></span> },

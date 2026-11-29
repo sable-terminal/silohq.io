@@ -137,11 +137,25 @@
   overflow-wrap: anywhere;
 }
 
+/* The tickets as a panel beside the one open, both to the page's bottom (D338). */
 .page {
   display: grid;
   grid-template-columns: minmax(260px, 360px) 1fr;
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
+}
+
+.page > .list {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 @media (max-width: 900px) {

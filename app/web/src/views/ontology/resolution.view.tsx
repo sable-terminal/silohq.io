@@ -61,7 +61,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
   return (
     <Dialog open onClose={onClose} drawer title={KIND[p.kind]} busy={confirm.pending || reject.pending}
       description={<span className={styles.row}><Badge tone={open ? 'info' : p.status === 'confirmed' ? 'ok' : 'neutral'}>{p.status}</Badge><span>{plural(p.affectedCount, 'object')} affected</span></span>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <p>{proposalText(p)}</p>
         <Properties columns={1} items={[
           ['Proposed by', p.proposedByMembershipId !== null ? people.nameOf(p.proposedByMembershipId) : 'Silo, from a run'],
@@ -169,7 +169,7 @@ function Run({ type }: { type: ObjectType }) {
       {runId !== null ? (
         r === undefined ? (run.status === 'error' ? <ErrorMessage error={run.error} /> : <Loading label="Reading the run" block={false} />) : (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <span className={styles.row}><Status tone={r.status === 'completed' ? 'ok' : r.status === 'running' ? 'info' : 'danger'}>{r.status}</Status><span className={styles.muted}>Started <Time value={r.startedAt} /></span></span>
               <Properties columns={3} items={[
                 ['Objects', formatNumber(r.objects)], ['Without a key', formatNumber(r.unkeyed)], ['Merged', formatNumber(r.entries.merged)],

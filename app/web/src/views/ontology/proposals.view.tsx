@@ -171,7 +171,7 @@ function Review({ proposalId }: { proposalId: string }) {
           {undecided.length > 1 ? (
             <Toolbar><Button size="sm" onClick={() => setChoices(Object.fromEntries(undecided.filter((d) => d.confidence >= CONFIDENT).map((d) => [d.id, { action: 'accept' as const }])))}>Accept every confident one</Button></Toolbar>
           ) : null}
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {p.decisions.map((d) => (
               <DecisionRow key={d.id} decision={d} choice={choices[d.id]} editable={live} onChoose={(c) => {
                 const next = { ...choices };

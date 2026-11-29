@@ -10,10 +10,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
-import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import type { IconName } from '../../components/icon.component.tsx';
+import { Intro } from '../../components/intro.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
@@ -31,6 +32,18 @@ import { bytesOf, KIND, STATUS, type Silo, type SiloKind } from './words.view.ts
 import styles from './siloes.view.module.css';
 
 export const siloHref = (siloId: string) => hrefWith('/siloes/overview/', { silo: siloId });
+
+/** The kinds of Silo, in the order they are offered, and the icon each is shown with. */
+const OFF_KINDS: readonly SiloKind[] = ['capture', 'import', 'object_index', 'series', 'warehouse'];
+const KIND_ICON: Record<SiloKind, IconName> = { capture: 'clock', import: 'upload', object_index: 'search', series: 'chart', warehouse: 'table' };
+/** What each kind is for, in its own page's words. */
+const KIND_DETAILS: Record<SiloKind, readonly string[]> = {
+  capture: ['Chosen properties', 'Timelines, detectors', 'Mining and lead times'],
+  import: ['Files and locations', 'Published definitions', 'Unsure reads checked'],
+  object_index: ['Chosen properties', 'Refreshed on schedule', 'Answers search'],
+  series: ['Time and value points', 'Hourly, daily summaries', 'Long ranges, quickly'],
+  warehouse: ['Types you nominate', 'Kept in step', 'Your own tools'],
+};
 
 /** The Silo a page acts on, from ?silo=, chosen among those of its kind; the only one is chosen for the person. */
 export function useSiloChoice(kind?: SiloKind): { silo: Silo | undefined; picker: ReactNode; none: boolean } {
@@ -74,15 +87,16 @@ function AllSiloes() {
   return (
     <Page title="Siloes" description="What Silo keeps for you, where, for how long and why. Every Silo can be wiped."
       actions={enabled ? <Button variant="primary" icon="plus" onClick={() => set({ new: '1' })}>New Silo</Button> : undefined}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
+        {enable.error !== undefined ? <ErrorMessage error={enable.error} /> : null}
         {setting.data !== undefined ? (
           enabled ? <p className={styles.muted}>{setting.data.disclosure}</p> : (
-            <Banner tone="info" title="Siloes are off" action={
-              <Button variant="primary" pending={enable.pending} blocked={enable.blocked} onClick={() => void enable.run({ body: { enabled: true } })}>Turn Siloes on</Button>
-            }>{setting.data.disclosure} They can be turned off again in Settings.</Banner>
+            <Intro id="siloes-off" icon="siloes" title="Siloes are off" lead={setting.data.disclosure} numbered={false}
+              action={<Button variant="primary" pending={enable.pending} blocked={enable.blocked} onClick={() => void enable.run({ body: { enabled: true } })}>Turn Siloes on</Button>}
+              steps={OFF_KINDS.map((k) => ({ icon: KIND_ICON[k], title: KIND[k].label, copy: `${KIND[k].what.charAt(0).toUpperCase()}${KIND[k].what.slice(1)}.`, details: KIND_DETAILS[k] }))}
+              foot={{ icon: 'settings', text: 'Each Silo is made one at a time, for a stated purpose and how long it keeps. Siloes can be turned off again in Settings.' }} />
           )
         ) : setting.error !== undefined ? <ErrorMessage error={setting.error} onRetry={setting.refetch} /> : null}
-        {enable.error !== undefined ? <ErrorMessage error={enable.error} /> : null}
         {enabled ? <QueryView query={web} what="Siloes" isEmpty={(d) => d.siloes.length === 0}
           empty={<EmptyState icon="siloes" title="No Silo yet">A Silo keeps history, uploaded files, a search copy or an analysis copy, for as long as you say.</EmptyState>}>
           {(d) => (
@@ -173,7 +187,7 @@ function SiloPage({ siloId }: { siloId: string }) {
           <Button variant="danger" icon="trash" onClick={() => setPurging(true)}>Purge…</Button>
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <p className={styles.muted}>{s.disclosure}</p>
         <Panel>
           <Properties items={[

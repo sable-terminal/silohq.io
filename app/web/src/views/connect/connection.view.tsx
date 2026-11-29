@@ -121,7 +121,7 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
   const next = NEXT[connection.status];
   const [halting, setHalting] = useState(false);
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       {connection.status === 'halted' ? (
         <Banner tone="warn" title="Halted" urgent>
           {connection.haltedReason ?? 'It serves nothing until it is resumed.'}{connection.haltedAt !== null ? <> Since <Time value={connection.haltedAt} />.</> : null}
@@ -315,7 +315,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
         {tab === 'setup' ? (setup.data === undefined
           ? (setup.status === 'error' ? <ErrorMessage error={setup.error} onRetry={setup.refetch} /> : <Loading label="Reading its connector" />)
           : (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <SettingsForm key={`s${connection.version}`} connection={connection} setup={setup.data} />
               <CredentialsForm connection={connection} setup={setup.data} />
             </div>

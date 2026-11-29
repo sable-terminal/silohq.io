@@ -5,7 +5,7 @@
 // counts only; an alias is set or removed per field.
 
 import { useMemo, useState } from 'react';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Toolbar } from '../../components/page.component.tsx';
@@ -48,11 +48,17 @@ export function Aliases() {
   }, [profiles.data, aliases.data, q]);
   return (
     <Page title="Field aliases" description="Plain names for a system's cryptic fields, used when types are derived and wherever the field is named." crumbs={[{ label: 'Ontology' }]}>
-      <Toolbar>
+      {connections.data !== undefined && live.length === 0 ? (
+        <EmptyState icon="plug" title="No connection yet" action={<LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">Add a connection</LinkButton>}>
+          A field alias gives a plain name to a connected system's field. Connect a system, profile it in Derive, and its fields are listed here.
+        </EmptyState>
+      ) : null}
+      {connections.status === 'error' ? <ErrorMessage error={connections.error} onRetry={connections.refetch} /> : null}
+      {live.length > 0 ? <Toolbar>
         <SelectField label="Connection" hideLabel value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={live.map((c) => ({ value: c.id, label: c.name }))}
           placeholder={live.length === 0 ? 'No connection yet' : undefined} />
         <SearchInput label="Find a field" value={params.get('q') ?? ''} onChange={(v) => set({ q: v })} />
-      </Toolbar>
+      </Toolbar> : null}
       <QueryView query={profiles} what="Fields" isEmpty={() => rows.length === 0}
         empty={<EmptyState icon="edit" title="No fields known yet">Profile the connection in Derive to list its fields.</EmptyState>}>
         {() => (

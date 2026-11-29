@@ -65,7 +65,7 @@ function ProposeDialog({ type, current, open, onClose }: { type: ObjectType; cur
           ))}
         </fieldset>
         <Section title="Conditions" description={names.length > 0 ? `It may read ${names.join(', ')} and now.` : 'Choose the properties it reads first.'}>
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {lines.map((l, i) => (
               <Panel key={i}>
                 <div className={styles.split}>
@@ -104,11 +104,11 @@ function Rules({ type, propose: proposeAtOnce = false }: { type: ObjectType; pro
   const [retiring, setRetiring] = useState<Rule | undefined>(undefined);
   const current = active.data?.rules[0];
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Section title="In force" actions={<Button icon="plus" blocked={blocked} onClick={() => setProposing(true)}>{current === undefined ? 'Propose a rule' : 'Propose a new version'}</Button>}>
         {current === undefined ? <EmptyState icon="success" title="No rule in force">Its clones show unknown until a rule is confirmed.</EmptyState> : (
           <Panel>
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <Properties columns={3} items={[
                 ['Version', String(current.version)], ['Stale after', formatDuration(current.freshnessWindowSeconds * 1000)],
                 ['Confirmed', current.confirmedAt === null ? '—' : <span key="c">{people.nameOf(current.confirmedBy)}, <Time value={current.confirmedAt} /></span>],

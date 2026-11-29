@@ -205,7 +205,7 @@ function MediaSetPage({ mediaSetId }: { mediaSetId: string }) {
           ]} renderTrigger={(x) => <IconButton {...x} label="More" icon="more" />} />
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {!live ? <Banner tone="info" title="Archived">It takes no new item.</Banner> : null}
         <p className={styles.muted}>Each item is kept in its Import Silo, with its markings and retention, and opened under your own access.</p>
         {set.linkRule !== null ? <p className={styles.muted}>Items are linked to objects by the rule <span className={styles.mono}>{set.linkRule.pattern}</span>.</p> : null}
@@ -365,7 +365,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
   }, [item]);
   return (
     <Dialog open onClose={onClose} drawer title={item.name} description={item.mediaSetName !== undefined ? `From ${item.mediaSetName}` : undefined}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {!item.canOpen ? <Banner tone="info" title="Not opened for you">You do not hold every marking on it.</Banner>
           : problem !== undefined ? <ErrorMessage error={problem} />
             : url === undefined ? <Loading label="Opening it" block={false} />

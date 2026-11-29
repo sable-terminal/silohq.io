@@ -35,7 +35,7 @@ function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => voi
   const people = useDirectory();
   return (
     <Dialog open onClose={onClose} drawer title={humanise(event.event)} description={<Time value={event.occurredAt} exact />}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Properties columns={1} items={[
           ['By', event.membershipId !== null ? people.nameOf(event.membershipId) : event.servicePrincipalId !== null ? 'A service principal' : event.operatorId !== null ? 'Silo staff, under an access session' : event.systemService ?? 'Silo'],
           event.subjectMembershipId !== null ? ['About', people.nameOf(event.subjectMembershipId)] : null,
@@ -143,7 +143,7 @@ function Integrity() {
   const heads = useQuery('listChainHeads', { query: { limit: 30 } });
   const seals = useQuery('listPartitionSeals', { query: { limit: 50 } });
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Section title="Verify the chain" description="Each event's hash includes the one before it; any change, gap or event of another organisation breaks it.">
         <Toolbar end={<Button onClick={() => chain.refetch()}>Verify</Button>}>
           <TextField label="From chain position (optional)" value={after} onChange={(e) => setAfter(e.target.value)} spellCheck={false} />

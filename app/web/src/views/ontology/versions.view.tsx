@@ -45,7 +45,7 @@ function VersionDetail({ versionId, sequence, latest, onClose }: { versionId: st
   return (
     <Dialog open onClose={onClose} drawer title={`Version ${sequence}`}>
       {m === undefined ? (read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the version" />) : (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Properties columns={1} items={[
             ['Object types', String(m.objectTypes.filter((t) => t.status !== 'retired').length)],
             ['Link types', String(m.linkTypes.filter((l) => l.status !== 'retired').length)],

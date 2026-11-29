@@ -32,13 +32,13 @@ export function Charges() {
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Silo charges' });
   return (
     <Page title="Charges" description="What each Silo costs: the provider's cost of what it holds, reads and sends, less what your plan includes, plus 10%." crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <div className={styles.rowEnd}>
           <SelectField label="Month" value={period} onChange={(e) => setPeriod(e.target.value)} options={[{ value: '', label: 'The latest' }, ...months()]} />
         </div>
         <QueryView query={charges} what="Charges" isEmpty={(d) => d.lines.length === 0} empty={<EmptyState icon="chart" title="No charges">Nothing was charged for Siloes in this month.</EmptyState>}>
           {(d) => (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <Panel>
                 <Properties columns={3} items={[
                   ['Provider cost', money(d.totals.providerCost)], ['Silo\'s 10%', money(d.totals.uplift)], ['Charged', money(d.totals.amount)],

@@ -20,6 +20,7 @@ import { Button, IconButton, LinkButton } from '../../components/button.componen
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, TextField } from '../../components/field.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { Intro } from '../../components/intro.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { Popover } from '../../components/popover.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -92,6 +93,13 @@ function TypeCard({ type, vocabulary }: { type: ObjectType; vocabulary: Vocabula
         </span>
         <span className={styles.cardDescription}>{type.description ?? `Every ${type.displayName.toLowerCase()} your systems hold.`}</span>
         {properties.length > 0 ? (
+          <span className={styles.cardPropertyList}>
+            {columnsOf(type).slice(0, 8).map((p) => (
+              <span key={p.identityId} className={styles.cardPropertyRow}><span>{p.displayName}</span><span className={styles.cardKind}>{p.dataType}</span></span>
+            ))}
+          </span>
+        ) : null}
+        {properties.length > 0 ? (
           <span className={styles.cardProperties}>
             {properties.map((p) => <span key={p.identityId} className={styles.cardProperty}>{p.displayName}</span>)}
             {type.properties.length > properties.length ? <span className={styles.cardMore}>+{type.properties.length - properties.length}</span> : null}
@@ -117,15 +125,15 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
   const groups = [...grouped, ...(others.length > 0 ? [{ title: grouped.length > 0 ? 'Other types' : '', types: others }] : [])];
   if (vocabulary.objectTypes.length === 0) return <Start />;
   return (
-    <div className={styles.catalogue}>
+    <div className={styles.catalogue} data-grow-host="">
       <div className={styles.catalogueBar}>
         <div className={styles.find}><SearchInput label="Find a type" value={filter} onChange={setFilter} delayMs={0} placeholder="Find a type by name or what it is" /></div>
         <span className={styles.muted}>{plural(vocabulary.objectTypes.length, 'type')} you may see</span>
       </div>
       {groups.map((g) => (
-        <section key={g.title || 'all'} className={styles.group} aria-label={g.title || 'Object types'}>
+        <section key={g.title || 'all'} className={styles.group} aria-label={g.title || 'Object types'} data-grow-host="">
           {g.title !== '' ? <h2 className={styles.groupTitle}>{g.title}</h2> : null}
-          <ul className={styles.cards}>{g.types.map((t) => <TypeCard key={t.id} type={t} vocabulary={vocabulary} />)}</ul>
+          <ul className={styles.cards} data-grow="">{g.types.map((t) => <TypeCard key={t.id} type={t} vocabulary={vocabulary} />)}</ul>
         </section>
       ))}
       {groups.length === 0 ? (
@@ -135,29 +143,6 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
         </div>
       ) : null}
     </div>
-  );
-}
-
-/** One step towards the first types: what it is, whether it is done, and what to do. */
-function Step({ number, icon, title, copy, details, state, done = false, action }: {
-  number: string; icon: IconName; title: string; copy: string; details: readonly string[]; state: ReactNode; done?: boolean; action: ReactNode;
-}) {
-  return (
-    <li className={styles.step} data-done={done ? '' : undefined}>
-      <span className={styles.stepTop}>
-        <span className={styles.stepNumber}>{number}</span>
-        <span className={styles.stepState}>{done ? <Icon name="check" size={12} /> : null}{state}</span>
-      </span>
-      <span className={styles.stepBody}>
-        <span className={styles.stepIcon} aria-hidden="true"><Icon name={icon} size={20} /></span>
-        <h3 className={styles.stepTitle}>{title}</h3>
-        <p className={styles.stepCopy}>{copy}</p>
-        <ul className={styles.stepDetails} aria-label={`${title}: what it involves`}>
-          {details.map((d) => <li key={d}><Icon name="check" size={14} />{d}</li>)}
-        </ul>
-        <span className={styles.stepAction}>{action}</span>
-      </span>
-    </li>
   );
 }
 
@@ -180,56 +165,41 @@ export function Start({ title = 'Set up your first object types', lead }: { titl
   const connected = connections.data !== undefined && usable > 0;
   const proposeNote = canPropose === false ? 'Needs permission to propose ontology changes' : undefined;
   return (
-    <section className={styles.start} aria-labelledby="types-start">
-      <div className={styles.startHead}>
-        <span className={styles.startIcon} aria-hidden="true"><Icon name="object" size={22} /></span>
-        <div className={styles.startText}>
-          <h2 id="types-start" className={styles.startTitle}>{title}</h2>
-          <p className={styles.muted}>
-            {lead ?? 'An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card, counted, ready to browse, filter and act on.'}
-          </p>
-        </div>
-      </div>
-      <ol className={styles.steps}>
-        <Step number="01" icon="plug" title="Connect a system" done={live > 0}
-          copy="Connect the databases, files and applications that hold your data. Silo reads them where they are."
-          details={['SQL databases and warehouses', 'Files over SFTP', 'APIs and industrial devices']}
-          state={canConnect === false ? 'Done by someone who may add connections'
+    <Intro id="types-start" icon="object" title={title}
+      lead={lead ?? 'An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card, counted, ready to browse, filter and act on.'}
+      steps={[
+        {
+          icon: 'plug', title: 'Connect a system', done: live > 0,
+          copy: 'Connect the databases, files and applications that hold your data. Silo reads them where they are.',
+          details: ['SQL databases and warehouses', 'Files over SFTP', 'APIs and industrial devices'],
+          state: canConnect === false ? 'Done by someone who may add connections'
             : connections.data === undefined ? (connections.status === 'error' ? 'Connections could not be read' : 'Checking…')
-              : live > 0 ? `${plural(live, 'connection')} live` : held.length > 0 ? `${plural(held.length, 'connection')}, none live yet` : 'No connection yet'}
-          action={canConnect === false ? null : live > 0
+              : live > 0 ? `${plural(live, 'connection')} live` : held.length > 0 ? `${plural(held.length, 'connection')}, none live yet` : 'No connection yet',
+          action: canConnect === false ? null : live > 0
             ? <LinkButton href="/connect/connections/" size="sm">Your connections</LinkButton>
-            : <LinkButton href={held.length > 0 ? '/connect/connections/' : '/connect/connections/?new=1'} size="sm" variant="primary" icon={held.length > 0 ? undefined : 'plus'}>
-              {held.length > 0 ? 'Finish setting up' : 'Add a connection'}
-            </LinkButton>} />
-        <Step number="02" icon="sparkle" title="Derive the types"
-          copy="Silo drafts types, their properties and links from what a connection holds. You confirm each before it is used."
-          details={['Profiles each field', 'Proposes types and links', 'You confirm each']}
-          state={proposeNote ?? (connected ? 'Ready to derive' : 'After a connection is set up')}
-          action={canPropose === false ? null
-            : <LinkButton href="/ontology/derive/" size="sm" variant={connected ? 'primary' : 'secondary'} icon="sparkle">Derive the ontology</LinkButton>} />
-        <Step number="03" icon="ontology" title="Or define one yourself"
-          copy="Name a type, its properties and the system each one is read from, as a proposal to the ontology."
-          details={['Properties and their kinds', 'Where each is read from', 'Reviewed before it is live']}
-          state={proposeNote ?? 'Any time'}
-          action={canPropose === false ? null : <LinkButton href="/ontology/model/" size="sm">Open the ontology</LinkButton>} />
-      </ol>
-      <div className={styles.then}>
-        <h3 className={styles.thenTitle}>Once a type is here</h3>
-        <ul className={styles.thenList}>
-          {THEN.map((t) => (
-            <li key={t.title} className={styles.thenItem}>
-              <span className={styles.thenIcon} aria-hidden="true"><Icon name={t.icon} size={16} /></span>
-              <span className={styles.thenText}><span className={styles.thenName}>{t.title}</span><span className={styles.muted}>{t.copy}</span></span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <p className={styles.startFoot}>
-        <Icon name="lock" size={14} />
-        Types your organisation has already but you may not see are not listed: an administrator can give you access.
-      </p>
-    </section>
+            : (
+              <LinkButton href={held.length > 0 ? '/connect/connections/' : '/connect/connections/?new=1'} size="sm" variant="primary" icon={held.length > 0 ? undefined : 'plus'}>
+                {held.length > 0 ? 'Finish setting up' : 'Add a connection'}
+              </LinkButton>
+            ),
+        },
+        {
+          icon: 'sparkle', title: 'Derive the types',
+          copy: 'Silo drafts types, their properties and links from what a connection holds. You confirm each before it is used.',
+          details: ['Profiles each field', 'Proposes types and links', 'You confirm each'],
+          state: proposeNote ?? (connected ? 'Ready to derive' : 'After a connection is set up'),
+          action: canPropose === false ? null : <LinkButton href="/ontology/derive/" size="sm" variant={connected ? 'primary' : 'secondary'} icon="sparkle">Derive the ontology</LinkButton>,
+        },
+        {
+          icon: 'ontology', title: 'Or define one yourself',
+          copy: 'Name a type, its properties and the system each one is read from, as a proposal to the ontology.',
+          details: ['Properties and their kinds', 'Where each is read from', 'Reviewed before it is live'],
+          state: proposeNote ?? 'Any time',
+          action: canPropose === false ? null : <LinkButton href="/ontology/model/" size="sm">Open the ontology</LinkButton>,
+        },
+      ]}
+      then={{ title: 'Once a type is here', items: THEN }}
+      foot={{ icon: 'lock', text: 'Types your organisation has already but you may not see are not listed: an administrator can give you access.' }} />
   );
 }
 

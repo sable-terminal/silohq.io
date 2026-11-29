@@ -79,7 +79,7 @@ export function FileTextResults({ q }: { q: string }) {
         {found.data?.terms === 0 ? 'Search for words of two letters or more.' : 'Every word must be in the file. Files whose text is still being read are found once it is.'}
       </EmptyState>}>
       {(d) => (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <p className={styles.muted} role="status">
             {plural(d.results.length, 'file')} holding every word{d.rehashing > 0 ? `; ${plural(d.rehashing, 'file')} being indexed again after a key change, found once they are` : ''}
           </p>
@@ -166,7 +166,7 @@ function TextBody({ t, more, readMore, onSeek }: { t: Text; more: ReturnType<typ
   const pages = [...t.pages, ...more.pages];
   const next = more.pages.length > 0 ? more.next : t.next;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p className={styles.muted}>{about(t)}</p>
       {t.method === 'transcription' ? <TranscriptLines pages={pages} onSeek={onSeek} /> : pages.map((p) => (
         <section key={p.n} className={styles.textPage} aria-label={p.label}>

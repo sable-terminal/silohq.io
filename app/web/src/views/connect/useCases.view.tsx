@@ -195,7 +195,7 @@ export function UseCases({ engagementId, onProposals }: { engagementId: string; 
   useRefreshWhile((list.data?.useCases ?? []).some((u) => WORKING.has(u.status)), list.refetch, 5000);
   const selected = params.get('useCase');
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Section title="Use cases" description="Say what you need in your own words. The AI FDE breaks it into building blocks, asks the people who know what it cannot work out, builds, checks figures with you and proposes each piece."
         actions={<Button variant="primary" icon="plus" blocked={describe.blocked} onClick={() => setDescribing(true)}>Describe a use case</Button>}>
         <QueryView query={list} what="Use cases" isEmpty={(d) => d.useCases.length === 0}

@@ -137,7 +137,7 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
           ]} renderTrigger={(x) => <IconButton {...x} label="More" icon="more" />} />
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {archived ? <Banner tone="info" title="Archived">It is asked no more.</Banner> : null}
         {stale ? <Banner tone="warn" title="Saved elsewhere since you opened it">Saving now would be refused. Copy what you changed, then open it again.</Banner> : null}
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}

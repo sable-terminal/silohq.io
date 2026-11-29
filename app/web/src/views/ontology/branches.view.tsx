@@ -80,7 +80,7 @@ function RebaseDialog({ branch, open, onClose }: { branch: Branch; open: boolean
   return (
     <Dialog open={open} onClose={onClose} title="Rebase onto main" size="md" busy={rebase.pending}
       description="Brings the branch up to main's head. Where the branch and main both changed an element, choose which to keep.">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {conflicts.length > 0 ? (
           <>
             <Banner tone="warn" title={plural(conflicts.length, 'conflict')}>Both the branch and main changed these. Choose for each.</Banner>
@@ -112,7 +112,7 @@ function BranchDetail({ branchId, onClose }: { branchId: string; onClose: () => 
   const highest = changes.data?.highestChangeClass ?? null;
   return (
     <Dialog open onClose={onClose} drawer title={b.name} description={<span className={styles.row}><Badge tone={open ? 'info' : 'neutral'}>{b.status}</Badge>{BRANCH_KIND[b.kind]}</span>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {b.behindMain && open ? <Banner tone="warn" title="Behind main" action={<Button size="sm" onClick={() => setRebasing(true)}>Rebase</Button>}>Main has changed since this branch was opened. Rebase before proposing.</Banner> : null}
         <Properties items={[
           ['Opened by', b.ownerMembershipId === null ? 'Silo' : people.nameOf(b.ownerMembershipId)],

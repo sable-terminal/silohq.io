@@ -102,7 +102,7 @@ function Directory() {
         </QueryView>
       </Section>
       <Section title="What a type opens with" description="As you would see it: the generated layout, or the custom one in force with anything withheld from you counted.">
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <SelectField label="Type" value={typeId} placeholder="Choose a type" onChange={(e) => setTypeId(e.target.value)}
             options={[...(lookup?.types.values() ?? [])].map((t) => ({ value: t.id, label: t.displayName }))} />
           {typeId !== '' ? <TypeLayout objectTypeId={typeId} /> : null}

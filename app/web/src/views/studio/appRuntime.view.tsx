@@ -147,7 +147,7 @@ function OpenApp({ opened, version }: { opened: Opened; version: number | undefi
             ]} renderTrigger={(p) => <IconButton {...p} label="More" icon="more" />} />
           </div>
         }>
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {opened.statement !== null ? <Banner tone="info" title="Part of this app is not shown to you">{opened.statement}{opened.withheld > 0 ? ` (${plural(opened.withheld, 'element')})` : ''}</Banner> : null}
           {definition.pages.length > 1 && current !== undefined ? (
             <Tabs label="Pages" tabs={tabs} current={current.id} onChange={(id) => setPageParam(id === definition.pages[0]?.id ? undefined : id)} />

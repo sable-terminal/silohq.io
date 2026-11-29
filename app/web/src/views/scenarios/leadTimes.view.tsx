@@ -38,7 +38,7 @@ export function LeadTimes() {
       <QueryView query={edges} what="Proposed edges" isEmpty={(d) => d.edges.length === 0}
         empty={<EmptyState icon="clock" title="No proposed edges">Propose edges on the dependency graph first; their lead times are observed here.</EmptyState>}>
         {(d) => (
-          <ul className={styles.stack} aria-label="Proposed edges">
+          <ul className={styles.stack} data-grow-host="" aria-label="Proposed edges">
             {d.edges.map((e) => <li key={e.id} className={styles.card}><Observe edge={e} typeName={typeName} /></li>)}
           </ul>
         )}

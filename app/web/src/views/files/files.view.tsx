@@ -88,7 +88,7 @@ export function AllFiles() {
           <Button variant="primary" icon="upload" onClick={() => setDialog('upload')}>Upload</Button>
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <div className={styles.rowEnd}>
           <SearchInput label="Search inside files" placeholder="Search what files say" value={q} delayMs={400} onChange={(v) => set({ q: v.trim() || undefined })} />
           {q === '' ? <SelectField label="Folder" value={folderId ?? ''} onChange={(e) => set({ folder: e.target.value || undefined })}
@@ -279,7 +279,7 @@ export function SharedFiles() {
   usePageContext({ scope: { kind: 'page', page: 'files' }, scopeLabel: 'Shared files' });
   return (
     <Page title="Shared" description="Files others shared with you. Sharing grants no marking: you open only what you are cleared for." crumbs={[{ label: 'Files', href: '/files/all/' }]}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Section title="Shared with you">
           <QueryView query={list} what="Shared files" isEmpty={(d) => d.files.length === 0} empty={<p className={styles.muted}>Nothing is shared with you yet.</p>}>
             {(d) => <DataTable label="Shared with you" rows={d.files} rowKey={(f) => f.id} rowHref={(f) => hrefWith('/files/shared/', { file: f.id })} columns={columns} />}

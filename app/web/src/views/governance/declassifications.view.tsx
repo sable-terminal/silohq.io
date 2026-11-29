@@ -98,7 +98,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   if (d === undefined) return <Dialog open onClose={onClose} drawer title="Declassification">{read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading it" />}</Dialog>;
   return (
     <Dialog open onClose={onClose} drawer title={`${name(d.markingId)} off a ${RESOURCE[d.resource.type].toLowerCase()}`} description={<Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Properties columns={1} items={[
           ['Requested', <span key="r">{people.nameOf(d.requestedBy)}, <Time value={d.createdAt} /></span>],
           ['Why', d.justification],

@@ -12,7 +12,7 @@ import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { SelectField } from '../../components/field.component.tsx';
-import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
+import { Figures, Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
@@ -55,13 +55,17 @@ function Map() {
   return (
     <QueryView query={estate} what="The estate">
       {(e) => (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {e.statement !== null ? <Banner tone="info">{e.statement}</Banner> : null}
           {e.missing.length > 0 ? (
             <Banner tone="warn" title="Not in the picture">{e.missing.map((m) => `${MISSING[m.kind]}: ${m.reason}`).join('; ')}.</Banner>
           ) : null}
-          <Properties columns={3} items={(Object.keys(KIND) as EstateNode['kind'][]).map((k) => [KIND[k], formatNumber(e.nodes.filter((n) => n.kind === k).length)] as const)} />
-          <Toolbar end={<span className={styles.muted}>Drawn <Time value={e.generatedAt} /></span>}>
+          <Figures label="The estate, counted" items={(Object.keys(KIND) as EstateNode['kind'][]).map((k) => [KIND[k], formatNumber(e.nodes.filter((n) => n.kind === k).length)] as const)} />
+          <Toolbar end={(
+            <span className={styles.muted}>
+              {formatNumber(e.edges.filter((x) => x.confirmed).length)} confirmed relationships, {formatNumber(e.edges.filter((x) => !x.confirmed).length)} not yet confirmed · drawn <Time value={e.generatedAt} />
+            </span>
+          )}>
             <SelectField label="Show" hideLabel value={kind} onChange={(ev) => set({ kind: ev.target.value })} placeholder="Everything"
               options={(Object.keys(KIND) as EstateNode['kind'][]).map((k) => ({ value: k, label: KIND[k] }))} />
           </Toolbar>
@@ -76,7 +80,6 @@ function Map() {
             { id: 'owner', header: 'Owner', width: 'md', cell: (n) => (n.ownerMembershipId === null ? '—' : people.nameOf(n.ownerMembershipId)) },
             { id: 'tier', header: '', width: 'sm', cell: (n) => (n.trustTier === null ? null : <Badge>{n.trustTier}</Badge>) },
           ]} />
-          <p className={styles.muted}>{formatNumber(e.edges.filter((x) => x.confirmed).length)} confirmed relationships, {formatNumber(e.edges.filter((x) => !x.confirmed).length)} not yet confirmed.</p>
         </div>
       )}
     </QueryView>
@@ -92,7 +95,7 @@ function Snapshots() {
   const compare = useQuery('compareEstateSnapshots', from !== '' && to !== '' && from !== to ? { query: { from, to } } : null);
   const snaps = list.data?.snapshots ?? [];
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Panel>
         <div className={styles.next}>
           <p className={styles.muted}>A snapshot keeps how the estate stood now: what is connected, mapped and streaming, counted.</p>
@@ -118,7 +121,7 @@ function Snapshots() {
             <SelectField label="To" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Choose" options={snaps.map((x) => ({ value: x.id, label: new Date(x.takenAt).toLocaleString('en-GB') }))} />
           </Toolbar>
           {compare.data !== undefined ? (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               {compare.data.statement !== null ? <p className={styles.muted}>{compare.data.statement}</p> : null}
               <div className={styles.split}>
                 <Panel><h3 className={styles.subheading}>Added</h3><ul className={styles.plainList}>{Object.entries(compare.data.added).map(([k, v]) => <li key={k}>{v.length} {k.replaceAll('_', ' ')}</li>)}</ul></Panel>

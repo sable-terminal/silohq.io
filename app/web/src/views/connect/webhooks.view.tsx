@@ -110,7 +110,7 @@ function NewSubscriptionDialog({ open, onClose }: { open: boolean; onClose: () =
     <Dialog open={open} onClose={close} title="Send governed changes to an endpoint" size="lg" busy={create.pending}
       description="Each change is posted as it completes, signed with a secret only you and Silo hold. Choose nothing below to send every change.">
       {done !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Subscribed">Give the receiver the signing secret. It is shown only now.</Banner>
           {done.secret !== null ? <SecretOnce label="Signing secret" value={done.secret} /> : <p className={styles.muted}>It signs with the endpoint's existing secret.</p>}
           <FormActions><Button variant="primary" onClick={close}>Done</Button></FormActions>
@@ -204,7 +204,7 @@ function RegisterTargetDialog({ connectionId, connectionName, open, onClose }: {
     <Dialog open={open} onClose={close} title={`A webhook target on ${connectionName}`} size="md" busy={register.pending}
       description="An Action with a webhook side effect posts here, signed with this target's own secret.">
       {done !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Registered">Give the receiver its signing secret. It is shown only now.</Banner>
           <SecretOnce label="Signing secret" value={done.secret} />
           <FormActions><Button variant="primary" onClick={close}>Done</Button></FormActions>

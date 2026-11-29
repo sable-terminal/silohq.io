@@ -31,7 +31,7 @@ export function RunView({ run }: { run: Run }) {
   const hard = run.reached.filter((r) => !r.viaSoftEdge);
   const soft = run.reached.filter((r) => r.viaSoftEdge);
   return (
-    <section aria-label="Run" className={styles.stack}>
+    <section aria-label="Run" className={styles.stack} data-grow-host="">
       <p className={styles.row}>
         <strong>{run.status === 'running' ? 'Running' : run.status === 'failed' ? 'The run failed' : `Reached ${plural(run.reached.length, 'object')}`}{run.stopped.length > 0 ? `; stopped on ${plural(run.stopped.length, 'path')}` : ''}</strong>
         <span className={styles.muted}>{run.mode}{run.iterations !== null ? `, ${formatNumber(run.iterations)} iterations` : ''} · graph version {run.graphVersion} · <Time value={run.startedAt} exact /></span>

@@ -17,7 +17,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -145,7 +145,7 @@ function AuthorisationDetail({ authorisation, onClose }: { authorisation: Author
   const usable = authorisation.status === 'approved' && Date.parse(authorisation.expiresAt) > Date.now();
   return (
     <Dialog open onClose={onClose} drawer title="Scan authorisation" description={<Badge tone={AUTH_STATE[authorisation.status].tone}>{AUTH_STATE[authorisation.status].label}</Badge>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Properties columns={1} items={[
           ['Agent', agents.nameOf(authorisation.agentId)],
           ['Targets', <span key="t" className={styles.mono}>{authorisation.ranges.join(', ')}</span>],
@@ -246,7 +246,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
   return (
     <Dialog open onClose={onClose} drawer title={`${f.found.product ?? PROTOCOL[f.found.protocol]} on ${f.host}`} busy={review.pending}
       description={<>{PROTOCOL[f.found.protocol]}{f.found.version !== null ? `, version ${f.found.version}` : ''}{f.found.port !== null ? `, port ${f.found.port}` : ''}</>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Properties items={[
           ['Decision', f.reviewDecision === 'pending' ? 'Waiting for review' : f.reviewDecision === 'approved' ? 'Approved' : 'Rejected'],
           ['Suggested connector', f.proposedConnectorType ?? 'None: no catalogue fits'],
@@ -364,10 +364,10 @@ export function Discovery() {
     <Page title="Discovery" description="A Silo Agent finds the systems on your network and reads their structure, never their data. Each scan is authorised and approved on its own."
       crumbs={[{ label: 'Connect' }]}>
       {off ? (
-        <Banner tone="info" title="Discovery is off" action={<LinkButton href="/settings/discovery/">Discovery settings</LinkButton>}>
+        <EmptyState icon="search" title="Discovery is off" action={<LinkButton href="/settings/discovery/" icon="settings">Discovery settings</LinkButton>}>
           While it is off nothing can be scanned or reviewed. A super admin switches it on in Settings.{settings.data?.disabledAt != null ? <> Switched off <Time value={settings.data.disabledAt} />.</> : null}
-        </Banner>
-      ) : settings.status === 'error' ? <ErrorMessage error={settings.error} onRetry={settings.refetch} /> : (
+        </EmptyState>
+      ) : settings.status === 'error' ? <ErrorState error={settings.error} what="Discovery" onRetry={settings.refetch} /> : (
         <>
           <Tabs label="Discovery" tabs={tabs} current={tab} onChange={setTab} />
           <TabPanel id={tab}>{tab === 'authorisations' ? <Authorisations /> : <Findings />}</TabPanel>

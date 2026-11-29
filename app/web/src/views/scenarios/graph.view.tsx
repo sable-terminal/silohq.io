@@ -68,14 +68,14 @@ export function Graph() {
           <Button variant="primary" icon="plus" onClick={() => setProposing(true)}>State an edge</Button>
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {derive.error !== undefined ? <ErrorMessage error={derive.error} /> : null}
         <Tabs label="Which edges" tabs={TABS} current={status} onChange={setStatus} />
         <TabPanel id={status}>
           <QueryView query={edges} what="The graph" isEmpty={(d) => d.edges.length === 0}
             empty={<EmptyState icon="ontology" title={`No ${status} edges`}>{status === 'proposed' ? 'Propose edges from the model\'s links, or state one.' : status === 'confirmed' ? 'Confirm a proposed edge for a scenario to walk it.' : 'Retired edges stay here, with why.'}</EmptyState>}>
             {(d) => (
-              <ul className={styles.stack} aria-label="Edges">
+              <ul className={styles.stack} data-grow-host="" aria-label="Edges">
                 {d.edges.map((e) => (
                   <li key={e.id} className={styles.card}>
                     <EdgeCard edge={e} typeName={typeName} />

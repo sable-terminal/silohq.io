@@ -54,27 +54,50 @@
   font-size: var(--text-xs);
 }
 
+/* Nothing here yet (D338): a panel in the style of the new pages, an accent icon tile over the
+   title, what the place is for and how to fill it. As a page's last part it stretches to the
+   bottom, and its icon and words grow with the window (globals.css). */
 .block {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  max-width: 520px;
-  margin: 48px auto;
-  padding: 0 16px;
+  min-height: 220px;
+  padding: 28px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
   text-align: center;
 }
 
 .blockIcon {
-  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.blockIconDanger {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .blockTitle {
   font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+  line-height: 26px;
 }
 
 .blockDetail {
+  max-width: 520px;
   color: var(--text-muted);
+  line-height: 22px;
 }
 
 .actions {

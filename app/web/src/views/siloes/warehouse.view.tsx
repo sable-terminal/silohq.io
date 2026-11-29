@@ -18,7 +18,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -45,7 +45,7 @@ export function WarehousePage() {
   return (
     <Page title="Warehouse" description="A BigQuery copy of the types you nominate, kept in step with their systems, for analysis in the tools you already use."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
-      {absent ? <CreateWarehouse /> : read.data === undefined ? (read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the Warehouse" />)
+      {absent ? <CreateWarehouse /> : read.data === undefined ? (read.status === 'error' ? <ErrorState error={read.error} what="The Warehouse" onRetry={read.refetch} /> : <Loading label="Reading the Warehouse" />)
         : <WarehouseBody w={read.data} />}
     </Page>
   );
@@ -60,7 +60,7 @@ function CreateWarehouse() {
   const [chosen, setChosen] = useState<Record<string, string[]>>({});
   const nominations = Object.entries(chosen).filter(([, p]) => p.length > 0).map(([objectTypeId, properties]) => ({ objectTypeId, properties }));
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <EmptyState icon="table" title="No Warehouse yet">Nominate the types and properties to copy; nothing else is ever copied.</EmptyState>
       <form className={styles.form} aria-label="Create the Warehouse" onSubmit={async (e) => {
         e.preventDefault();
@@ -71,7 +71,7 @@ function CreateWarehouse() {
         <TextField label="Keep for (days)" type="number" min={1} max={3650} value={retention} onChange={(e) => setRetention(e.target.value)} />
         <fieldset className={styles.fieldset}>
           <legend>What it copies</legend>
-          <div className={styles.stack}>{(vocabulary?.objectTypes ?? []).map((t) => (
+          <div className={styles.stack} data-grow-host="">{(vocabulary?.objectTypes ?? []).map((t) => (
             <div key={t.id} className={styles.stackTight}>
               <strong>{t.pluralName}</strong>
               <div className={styles.checks}>{t.properties.map((p) => (
@@ -101,7 +101,7 @@ function WarehouseBody({ w }: { w: Warehouse }) {
   const live = w.status !== 'handed_over' && w.status !== 'purged';
   const error = retry.error ?? sync.error ?? exportIt.error ?? reconcile.error;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Panel>
         <Properties items={[
           ['State', <Badge key="s" tone={STATUS[w.status].tone}>{STATUS[w.status].label}</Badge>],
@@ -174,7 +174,7 @@ function SqlAccess({ warehouseId }: { warehouseId: string }) {
   const [revoking, setRevoking] = useState<string | undefined>();
   return (
     <Section title="SQL access" description="Named Google identities that query the dataset directly. A grant ends by itself for anyone whose marked data it would show.">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <QueryView query={grants} what="SQL access" isEmpty={(d) => d.grants.length === 0} empty={<p className={styles.muted}>No one queries it directly yet.</p>}>
           {(d) => (
             <DataTable label="SQL access" rows={d.grants} rowKey={(g) => g.id} columns={[
@@ -249,7 +249,7 @@ function HandOver({ w, onClose }: { w: Warehouse; onClose: () => void }) {
         if (r.ok) say(`Handed over; ${plural(r.data.grantsRevoked, 'SQL grant')} ended`);
         return r;
       }}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <p>Its dataset <span className={styles.mono}>{w.dataset}</span> moves to your own project and Silo stops keeping it in step. Every SQL grant Silo made ends. This cannot be undone here.</p>
         <TextField label="Your Google Cloud project" required value={destination} onChange={(e) => setDestination(e.target.value)} />
       </div>

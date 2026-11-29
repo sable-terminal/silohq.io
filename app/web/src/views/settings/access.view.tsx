@@ -53,7 +53,7 @@ export function Roles() {
   return (
     <Page title="Roles" description="What each role may do. A system role is fixed; your own roles change as you need." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New role</Button>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <QueryView query={roles} what="Roles">
           {(d) => (
             <DataTable label="Roles" rows={d.roles} rowKey={(r) => r.id} columns={[
@@ -120,7 +120,7 @@ function RoleDialog({ role, roles, onClose }: { role: Role | undefined; roles: r
         {fixed ? <Banner tone="info" title={role.systemRole ? 'A system role' : 'Retired'}>What it may do is fixed.</Banner> : null}
         <fieldset className={styles.fieldset} disabled={fixed}>
           <legend>It may</legend>
-          <div className={styles.stack}>{[...groups.entries()].map(([group, perms]) => (
+          <div className={styles.stack} data-grow-host="">{[...groups.entries()].map(([group, perms]) => (
             <div key={group} className={styles.stackTight}>
               <strong>{humanise(group)}</strong>
               <div className={styles.checks}>{perms.map((p) => (
@@ -181,7 +181,7 @@ export function Scopes() {
   const open = idFrom(params.get('scope'));
   return (
     <Page title="Scopes" description="Teams and areas of responsibility. A role granted in a scope applies within it and every scope beneath it." crumbs={crumbs}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <QueryView query={scopes} what="Scopes" isEmpty={() => all.length === 0} empty={<EmptyState icon="ontology" title="No scopes yet">Scopes give roles a place: a team, a site, a department.</EmptyState>}>
           {() => tree(null)}
         </QueryView>
@@ -238,7 +238,7 @@ function ScopeDrawer({ scope, all, onClose }: { scope: Scope | undefined; all: r
   const held = new Set((members.data?.members ?? []).map((m) => m.membershipId));
   return (
     <Dialog open onClose={onClose} drawer title={scope.name}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <form className={styles.form} aria-label="Rename or move" onSubmit={async (e) => {
           e.preventDefault();
           const r = await update.run({ params: { scopeId: scope.id }, body: { version: scope.version, name: name.trim(), parentScopeId: parentId === '' ? null : parentId } });
@@ -316,7 +316,7 @@ export function ServicePrincipals() {
   return (
     <Page title="Service principals" description="Identities for integrations and automations: each acts only with the roles it holds, never more than its owner." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New principal</Button>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {secret !== undefined ? (
           <Banner tone="warn" title="Its secret, shown this once" action={<CopyButton value={secret} label="Copy the secret" />}>
             <span className={styles.mono}>{secret}</span>
@@ -404,7 +404,7 @@ export function Scim() {
   const scopeName = (id: string | null) => (id === null ? 'everywhere' : `in ${scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a scope'}`);
   return (
     <Page title="SCIM provisioning" description="Your identity provider adds, changes and removes people, and its groups grant roles in scopes." crumbs={crumbs} width="full">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Section title="Tokens" actions={<Button icon="plus" pending={issue.pending} blocked={issue.blocked} onClick={() => void issue.run({}).then((r) => r.ok && say('Issued: copy it into your identity provider now'))}>Issue a token</Button>}>
           {issue.data !== undefined ? (
             <Banner tone="warn" title="The token, shown this once" action={<CopyButton value={issue.data.token} label="Copy the token" />}>

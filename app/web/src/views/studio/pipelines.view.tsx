@@ -234,7 +234,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
           ]} renderTrigger={(x) => <IconButton {...x} label="More" icon="more" />} />
         </div>
       }>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {archived ? <Banner tone="info" title="Archived">Its schedule is stopped; it can be read, not run.</Banner> : null}
         {draft.stale ? <Banner tone="warn" title="Saved elsewhere since you opened it">Saving now would be refused. Copy what you changed, then open it again.</Banner> : null}
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
@@ -243,7 +243,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
         <TabPanel id={tab}>
           {tab === 'build' ? (
             <fieldset className={styles.fieldset} disabled={archived} aria-label="The pipeline">
-              <div className={styles.stack}>
+              <div className={styles.stack} data-grow-host="">
                 <Section title="Inputs" description="Saved object sets, read as whoever runs it; columns are named by the properties' API names. The first is what the steps start from; the others can be joined."
                   actions={doc.inputs.length < 5 ? <Button size="sm" icon="plus" onClick={() => draft.change({ ...doc, inputs: [...doc.inputs, { id: `input_${doc.inputs.length + 1}`, objectSetId: '', propertyIds: [], limit: 10_000 }] })}>Add an input</Button> : undefined}>
                   <div className={styles.stackTight}>{doc.inputs.map((input, i) => (
@@ -259,7 +259,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
               </div>
             </fieldset>
           ) : tab === 'preview' ? (
-            <div className={styles.stack}>
+            <div className={styles.stack} data-grow-host="">
               <PreviewPanel pipelineId={pipelineId} doc={doc} edited={draft.edited} />
               <StagePlanPanel pipelineId={pipelineId} doc={doc} />
             </div>
@@ -364,7 +364,7 @@ function StagePlanPanel({ pipelineId, doc }: { pipelineId: string; doc: Doc }) {
   const objectTypeId = chosenType?.current?.objectTypeId;
   return (
     <Section title="Stage the plan" description="The chosen rows' objects, with the Action type staged on them in one of your scenario branches. Each record gets the values its row gives the Action's rules. Nothing is written until the branch is promoted and approved.">
-      <form className={styles.stack} aria-label="Stage the plan" onSubmit={(e) => {
+      <form className={styles.stack} data-grow-host="" aria-label="Stage the plan" onSubmit={(e) => {
         e.preventDefault();
         if (objectTypeId === undefined) return;
         void stage.run({ params: { pipelineId }, body: {
@@ -393,7 +393,7 @@ function PreviewPanel({ pipelineId, doc, edited }: { pipelineId: string; doc: Do
   const [branchId, setBranchId] = useState('');
   const shown = preview.data;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <BranchChooser value={branchId} onChange={setBranchId} />
       <div className={styles.row}>
         <Button variant="primary" icon="play" pending={preview.pending} blocked={preview.blocked}
@@ -452,7 +452,7 @@ function ScheduleEditor({ pipeline, edited }: { pipeline: Pipeline; edited: bool
   const blocked = pipeline.archivedAt !== null ? 'Archived' : edited ? 'Save the pipeline first' : pipeline.document.output === undefined ? 'Choose where it writes first' : set.blocked;
   const error = set.error ?? resume.error ?? remove.error;
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p className={styles.muted}>It runs unattended as its own principal: it reads and writes only what you could at each run, and you are told when a run fails.</p>
       {s !== null ? (
         <Panel>
@@ -502,7 +502,7 @@ function Runs({ pipelineId, siloId }: { pipelineId: string; siloId: string | und
   return (
     <QueryView query={runs} what="Runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>Not run yet.</p>}>
       {(d) => (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {d.runs.filter((r) => r.id === named && r.status === 'failed').map((r) => <Banner key={r.id} tone="danger" title="This run failed">{r.failure}</Banner>)}
           <DataTable label="Runs" rows={d.runs} rowKey={(r) => r.id} columns={[
             { id: 'when', header: 'Started', primary: true, cell: (r: Run) => <Time value={r.startedAt} exact /> },

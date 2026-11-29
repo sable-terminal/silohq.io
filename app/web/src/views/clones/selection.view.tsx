@@ -90,7 +90,7 @@ export function SelectionPanel({ objectTypeId, typeName, ids, labelOf, hidden, n
   const [chosen, setChosen] = useState('');
   const action = types.find((t) => t.id === chosen);
   return (
-    <div className={styles.stack} aria-label="Selection">
+    <div className={styles.stack} data-grow-host="" aria-label="Selection">
       <div className={styles.next}>
         <strong>{formatNumber(ids.length)} {typeName} selected</strong>
         <Button size="sm" variant="ghost" onClick={onClear}>Clear the selection</Button>

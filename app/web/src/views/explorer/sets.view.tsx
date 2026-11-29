@@ -66,7 +66,7 @@ function SetDetail({ set, onClose, names }: { set: ObjectSet; onClose: () => voi
   const outcome = run.data;
   return (
     <Dialog open onClose={onClose} drawer title={set.name} description={set.description ?? undefined}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Panel>
           <Properties items={[
             ['Kind', KIND[set.kind]],

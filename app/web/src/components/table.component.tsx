@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { Icon } from './icon.component.tsx';
+import { formatNumber } from '../utils/format.util.ts';
 import styles from './table.component.module.css';
 
 export interface Column<R> {
@@ -65,7 +66,7 @@ export function DataTable<R>({ label, rows, rowKey, columns, rowHref, selection,
   };
 
   return (
-    <div className={styles.scroll}>
+    <div className={styles.scroll} data-grow="table">
       <table className={[styles.table, dense ? styles.dense : ''].join(' ')} aria-label={caption === undefined ? label : undefined}>
         {caption !== undefined ? <caption className={styles.caption}>{caption}</caption> : null}
         <thead>
@@ -94,6 +95,9 @@ export function DataTable<R>({ label, rows, rowKey, columns, rowHref, selection,
           </tr>
         </thead>
         <tbody>
+          {sorted.length === 0 ? (
+            <tr className={styles.none}><td colSpan={columns.length + (selection !== undefined ? 1 : 0)}>Nothing to show.</td></tr>
+          ) : null}
           {sorted.map((row) => {
             const key = rowKey(row);
             const href = rowHref?.(row);
@@ -122,6 +126,8 @@ export function DataTable<R>({ label, rows, rowKey, columns, rowHref, selection,
           })}
         </tbody>
       </table>
+      {/* Shown only when the table stretches to the page's bottom (globals.css), anchoring it. */}
+      <div className={styles.foot} data-table-foot="">{formatNumber(rows.length)} in all{selection !== undefined && selection.selected.size > 0 ? ` · ${formatNumber(selection.selected.size)} selected` : ''}</div>
     </div>
   );
 }

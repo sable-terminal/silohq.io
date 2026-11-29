@@ -260,7 +260,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
           ]} renderTrigger={(x) => <IconButton {...x} label="More" icon="more" />} />
         </div>
       }>
-      <article aria-label={s.name} className={styles.stack}>
+      <article aria-label={s.name} className={styles.stack} data-grow-host="">
         <Panel>
           <Properties items={[
             ['States', lookup === undefined ? '…' : stated(s, lookup.typeName)],
@@ -282,7 +282,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
         <Section title="Runs" description="Any two compare; like for like only where the graph did not change between them.">
           <QueryView query={runs} what="Runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>No runs yet.</p>}>
             {(d) => (
-              <div className={styles.stack}>
+              <div className={styles.stack} data-grow-host="">
                 <DataTable label="Runs" rows={d.runs} rowKey={(r) => r.runId} rowHref={(r) => hrefWith('/scenarios/list/', { scenario: scenarioId, run: r.runId })} columns={[
                   { id: 'when', header: 'Started', primary: true, cell: (r) => <Time value={r.startedAt} exact /> },
                   { id: 'state', header: 'State', width: 'sm', cell: (r) => (r.status === 'completed' ? <Badge tone="ok">Completed</Badge> : r.status === 'running' ? <Badge tone="info">Running</Badge> : <Badge tone="danger">Failed</Badge>) },

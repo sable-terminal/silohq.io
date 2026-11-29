@@ -61,7 +61,7 @@ function EnableDialog({ connection, open, onClose }: { connection: Connection; o
     <Dialog open={open} onClose={close} title="Stream its changes" size="md" busy={enable.pending}
       description="Silo starts taking the changes the system sends, and reading the ones it can ask for, for each object its connector streams.">
       {done !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Streaming">Give the system what follows. The secret is shown only now: if it is lost, rotate it.</Banner>
           {done.webhook !== undefined ? (
             <>
@@ -105,7 +105,7 @@ function RotateDialog({ connection, open, onClose }: { connection: Connection; o
     <Dialog open={open} onClose={close} title="Rotate the webhook secret" size="md" busy={rotate.pending}
       description="Deliveries signed with the old secret are refused from now on: give the system the new one straight away.">
       {done !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {done.secret !== undefined ? <ShownOnce label="New signing secret" value={done.secret} /> : <Banner tone="ok">Rotated to the secret you gave, ending {done.lastFour}.</Banner>}
           <FormActions><Button variant="primary" onClick={close}>Done</Button></FormActions>
         </div>
@@ -318,7 +318,7 @@ function StreamTestDialog({ connection, object, open, onClose }: { connection: C
     <Dialog open={open} onClose={close} title={`Test ${object.object}'s change stream`} size="lg" busy={start.pending}
       description="Silo creates a test record in a sandbox, changes it twice and deletes it, and watches the stream: changes must arrive, in order, once each, resumably, with the delete. Passing makes the object subscribable.">
       {run !== undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Banner tone={run.gate.verified ? 'ok' : 'warn'} title={run.gate.verified ? 'Passed' : 'Did not pass'}>
             {run.gate.verified ? `${object.object} can now feed live views and Crons that wait for changes.` : 'Look at the tests that failed. Values the system refused can be corrected and tried again.'}
           </Banner>
@@ -408,7 +408,7 @@ export function Stream({ connection }: { connection: Connection }) {
         const streaming = stream.webhook !== null || stream.capture !== null || stream.objects.some((o) => o.mode !== 'unavailable');
         const canStream = stream.objects.some((o) => o.declared.length > 0);
         return (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {stream.webhook === null && canStream && connection.status !== 'revoked' ? (
               <Panel>
                 <div className={styles.next}>

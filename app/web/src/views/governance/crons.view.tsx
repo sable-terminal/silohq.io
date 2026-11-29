@@ -377,10 +377,10 @@ function Runs({ cron }: { cron: Cron }) {
     <Section title="Runs">
       <QueryView query={runs} what="Its runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>It has not run yet.</p>}>
         {(d) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {d.runs.map((r) => (
               <Panel key={r.id}>
-                <div className={styles.stack}>
+                <div className={styles.stack} data-grow-host="">
                   <span className={styles.row}>
                     <Status tone={r.status === 'completed' ? 'ok' : r.status === 'failed' ? 'danger' : r.status === 'running' ? 'info' : 'neutral'}>{r.status}</Status>
                     <Time value={r.startedAt} exact />
@@ -474,7 +474,7 @@ function CronDetail({ cronId, onClose }: { cronId: string; onClose: () => void }
   const error = pause.error ?? resume.error ?? runNow.error;
   return (
     <Dialog open onClose={onClose} drawer title={c.name} description={<span className={styles.row}><Badge tone={c.status === 'active' ? 'ok' : c.status === 'paused' ? 'warn' : 'neutral'}>{c.status}</Badge>{scheduleText(c.schedule)}</span>}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {c.pausedReason !== null ? <Banner tone="warn" title={PAUSED[c.pausedReason]}>{c.pausedAt !== null ? <>Since <Time value={c.pausedAt} />.</> : null}</Banner> : null}
         <div className={styles.row}>
           {c.status === 'active' ? <Button icon="pause" pending={pause.pending} blocked={pause.blocked} onClick={async () => { const r = await pause.run({ params: { cronId } }); if (r.ok) say('Paused'); }}>Pause</Button> : null}

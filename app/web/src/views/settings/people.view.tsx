@@ -56,7 +56,7 @@ export function Members() {
   const error = suspend.error ?? reinstate.error;
   return (
     <Page title="Members and invitations" description="Who is in your organisation, what they may do and where." crumbs={crumbs} width="full">
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <Section title="Invite someone">
           <form className={styles.rowEnd} aria-label="Invite" onSubmit={async (e) => {
             e.preventDefault();
@@ -129,7 +129,7 @@ function MemberDrawer({ membershipId, member, onClose }: { membershipId: string;
     : a.onConnectionId !== null ? 'on a connection' : a.onSiloId !== null ? 'on a Silo' : a.onAppId !== null ? 'on an app' : a.onViewId !== null ? 'on a saved view' : a.onObjectTypeId !== null ? 'on a type' : 'everywhere');
   return (
     <Dialog open onClose={onClose} drawer title={member?.displayName ?? 'Member'} description={member?.email}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <QueryView query={assignments} what="Their roles" isEmpty={(d) => d.assignments.filter((a) => a.revokedAt === null).length === 0} empty={<p className={styles.muted}>No roles.</p>}>
           {(d) => (
             <DataTable label="Their roles" rows={d.assignments.filter((a) => a.revokedAt === null)} rowKey={(a) => a.id} columns={[
@@ -193,7 +193,7 @@ export function Seats() {
       }>
       <QueryView query={seats} what="Seats">
         {(d) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <Panel>
               <Properties columns={3} items={[['Assigned', formatNumber(d.counts.assigned)], ['Free', formatNumber(d.counts.unassigned)], ['Reclaimed', formatNumber(d.counts.reclaimed)]]} />
             </Panel>

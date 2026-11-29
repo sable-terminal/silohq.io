@@ -80,7 +80,7 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
   const reachedHere = run?.reached.filter((r) => r.objectId !== null && inSet.has(r.objectId)) ?? [];
   const error = latest.error ?? rerun.error ?? openBranch.error ?? promote.error;
   return (
-    <section aria-label="Scenario overlay" className={styles.stack}>
+    <section aria-label="Scenario overlay" className={styles.stack} data-grow-host="">
       <SelectField label="Scenario overlay" value={chosen} onChange={(e) => {
         openBranch.reset();
         setChosen(e.target.value);

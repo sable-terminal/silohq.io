@@ -55,7 +55,7 @@ export function Page({ title, description, crumbs, actions, meta, children, widt
           {actions !== undefined ? <div className={styles.actions}>{actions}</div> : null}
         </div>
       </header>
-      <div className={styles.body}>{children}</div>
+      <div className={styles.body} data-page-body="">{children}</div>
     </div>
   );
 }
@@ -63,15 +63,15 @@ export function Page({ title, description, crumbs, actions, meta, children, widt
 /** A titled part of a page. */
 export function Section({ title, description, actions, children }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className={styles.section}>
+    <section className={styles.section} data-section="">
       <div className={styles.sectionHead}>
-        <div>
+        <div className={styles.sectionText}>
           <h2 className={styles.sectionTitle}>{title}</h2>
-          {description !== undefined ? <p className={styles.description}>{description}</p> : null}
+          {description !== undefined ? <p className={styles.sectionDescription}>{description}</p> : null}
         </div>
         {actions !== undefined ? <div className={styles.actions}>{actions}</div> : null}
       </div>
-      {children}
+      <div className={styles.sectionBody} data-grow-host="">{children}</div>
     </section>
   );
 }
@@ -100,7 +100,21 @@ export function Properties({ items, columns = 2 }: { items: readonly (readonly [
   );
 }
 
+/** Counts side by side (D338): a bordered strip of cells divided by hairlines, each a label over its figure. */
+export function Figures({ items, label }: { items: readonly (readonly [ReactNode, ReactNode])[]; label?: string }) {
+  return (
+    <dl className={styles.figures} aria-label={label}>
+      {items.map(([name, value], i) => (
+        <div key={i} className={styles.figure}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** A bordered box of content. */
 export function Panel({ children, padded = true }: { children: ReactNode; padded?: boolean }) {
-  return <div className={padded ? styles.panel : styles.panelFlush}>{children}</div>;
+  return <div className={padded ? styles.panel : styles.panelFlush} data-grow="panel">{children}</div>;
 }

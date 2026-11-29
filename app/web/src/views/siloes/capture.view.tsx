@@ -44,7 +44,7 @@ export function Capture() {
   return (
     <Page title="Capture" description="The change history of the properties you choose: what timelines, history detectors, process mining and observed lead times read."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {picker}
         {none ? <EmptyState icon="clock" title="No Capture Silo" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make a Capture Silo to keep the history of chosen properties.</EmptyState> : null}
         {silo !== undefined ? <CaptureSilo key={silo.id} silo={silo} /> : null}
@@ -59,7 +59,7 @@ function CaptureSilo({ silo }: { silo: Silo }) {
   const remove = useMutation('removeCaptureType', { invalidates: ['listSiloes', 'getSilo'] });
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'change' | 'remove'; objectTypeId: string; properties: string[] } | { kind: 'ledger' } | undefined>();
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <p className={styles.muted}>{silo.disclosure}</p>
       <Section title="What it keeps history of" actions={<Button size="sm" icon="plus" onClick={() => setDialog({ kind: 'add' })}>Add a type</Button>}>
         {silo.objectTypes.length === 0 ? <p className={styles.muted}>Nothing yet: add a type and the properties whose changes to keep.</p> : (

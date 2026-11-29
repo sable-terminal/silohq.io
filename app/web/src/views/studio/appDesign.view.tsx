@@ -153,7 +153,7 @@ export function DefinitionEditor({ appId, version, def, saved, onChange, readOnl
 
   return (
     <div className={styles.designer}>
-      <section className={styles.stack} aria-labelledby="design-pages">
+      <section className={styles.stack} data-grow-host="" aria-labelledby="design-pages">
         <h2 id="design-pages" className="visually-hidden">{layout ? 'The layout' : 'Pages'}</h2>
         {def.pages.length > 1 ? <Tabs label="Pages of the app" tabs={def.pages.map((x) => ({ id: x.id, label: x.title }))} current={p.id} onChange={(id) => { setCurrent(id); select(undefined); }} /> : null}
         <TabPanel id={p.id} untabbed={def.pages.length <= 1}>
@@ -190,7 +190,7 @@ export function DefinitionEditor({ appId, version, def, saved, onChange, readOnl
                       select(undefined);
                     }} />
                 ) : (
-                  <div className={styles.stack}>
+                  <div className={styles.stack} data-grow-host="">
                     <Section title="Add a widget" description="Click one to add it below the rest, or drag it to where it goes on the page.">
                       <ul className={styles.palette}>
                         {KINDS.map((k) => (

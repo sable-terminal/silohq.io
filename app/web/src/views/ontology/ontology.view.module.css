@@ -144,7 +144,7 @@
   display: grid;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 @media (max-width: 760px) {
@@ -153,13 +153,15 @@
   }
 }
 
+/* The elements, as a panel down the page's left (D338). */
 .side {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  position: sticky;
-  top: 12px;
-  max-height: calc(100vh - 140px);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
   overflow-y: auto;
 }
 
@@ -202,6 +204,9 @@
 }
 
 .main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   min-width: 0;
 }
 

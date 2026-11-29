@@ -98,7 +98,7 @@ function EnrolDialog({ pool, open, onClose }: { pool: Pool; open: boolean; onClo
     <Dialog open={open} onClose={close} title={`Enrol an agent in ${pool.name}`} size="md" busy={issue.pending}
       description="Install the Silo Agent on a host inside your network, then give it a one-time enrolment token. It connects out to this cell over TCP 443; nothing connects in.">
       {token === undefined ? (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           {issue.error !== undefined ? <ErrorMessage error={issue.error} /> : null}
           <FormActions>
             <Button onClick={close}>Cancel</Button>
@@ -106,7 +106,7 @@ function EnrolDialog({ pool, open, onClose }: { pool: Pool; open: boolean; onClo
           </FormActions>
         </div>
       ) : (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title={<>Shown once; valid until <Time value={token.expiresAt} exact /></>}>Silo keeps only its hash. If it is lost, make another.</Banner>
           <div className={styles.secret}>
             <span className={styles.secretLabel}>Enrolment token</span>
@@ -177,7 +177,7 @@ function PoolDetail({ pool, releases, onClose }: { pool: Pool; releases: Release
   const live = pool.agents.filter((a) => a.status === 'healthy').length;
   return (
     <Dialog open onClose={onClose} drawer title={pool.name} description={`${pool.environment === 'production' ? 'Production' : 'Non-production'}; ${plural(live, 'healthy agent')}`}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {pool.underProvisioned ? <Banner tone="warn" title="Fewer than two live agents">A production pool needs at least two, so one can update or fail without stopping its connections.</Banner> : null}
         <div className={styles.row}>
           <Button variant="primary" icon="plus" blocked={enrolBlocked} onClick={() => setEnrolling(true)}>Enrol an agent</Button>

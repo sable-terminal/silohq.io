@@ -145,7 +145,7 @@ export function Purges() {
     <Page title="Purges" description="Deleting what a Silo holds, previewed first and approved where your organisation asks for it, with a receipt of what was removed."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}
       actions={silo !== undefined ? <Button variant="danger" icon="trash" onClick={() => setRequesting(true)}>Purge from {silo.name}</Button> : undefined}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         {picker}
         {silo !== undefined ? (
           <QueryView query={purges} what="Purges" isEmpty={(d) => d.purges.length === 0} empty={<EmptyState icon="trash" title="No purges">Nothing has been purged from this Silo.</EmptyState>}>
@@ -173,7 +173,7 @@ function PurgeDetail({ siloId, purgeId, onClose }: { siloId: string; purgeId: st
     <Dialog open onClose={onClose} drawer title="Purge" description={read.data === undefined ? undefined : <Badge tone={PURGE_STATUS[read.data.status].tone}>{PURGE_STATUS[read.data.status].label}</Badge>}>
       <QueryView query={read} what="The purge">
         {(p) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             <Properties columns={1} items={[
               ['What', PURGE_SCOPE[p.scope]],
               ['Asked', <Time key="a" value={p.requestedAt} exact />],

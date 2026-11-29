@@ -69,7 +69,7 @@ function RecheckDetail({ recheckId, onClose }: { recheckId: string; onClose: () 
   return (
     <Dialog open onClose={onClose} drawer title="Re-check" description={r === undefined ? undefined : <>Started <Time value={r.startedAt} /></>}>
       {r === undefined ? (read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the re-check" />) : (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Properties items={[
             ['Outcome', <Badge key="o" tone={recheckOutcome(r).tone}>{recheckOutcome(r).label}</Badge>],
             ['Why it ran', RECHECK_TRIGGER[r.trigger]],
@@ -108,7 +108,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
     <Dialog open onClose={onClose} drawer title={p === undefined ? 'Repair' : CHANGE_KIND[p.changeKind]} busy={decide.pending}
       description={p === undefined ? undefined : <>Proposed <Time value={p.createdAt} /></>}>
       {p === undefined ? (read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the repair" />) : (
-        <div className={styles.stack}>
+        <div className={styles.stack} data-grow-host="">
           <Properties items={[
             ['State', <Badge key="d" tone={DISPOSITION[p.disposition].tone}>{DISPOSITION[p.disposition].label}</Badge>],
             ['Sandbox', p.sandbox.status === 'passed' ? 'Passed its tests' : p.sandbox.status === 'failed' ? `Failed its tests${p.sandbox.reason !== null ? `: ${p.sandbox.reason.replaceAll('_', ' ')}` : ''}` : p.sandbox.status === 'running' ? 'Being tested' : 'Not tried'],
@@ -155,7 +155,7 @@ export function Health({ connection }: { connection: Connection }) {
   const href = (extra: Record<string, string>) => hrefWith('/connect/connections/', { connection: connection.id, tab: 'health', ...extra });
 
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Panel>
         <div className={styles.next}>
           <div>

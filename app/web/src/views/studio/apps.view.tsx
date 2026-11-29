@@ -169,7 +169,7 @@ function Inherited() {
     void review.run({ params: { flagId }, body: { decision } }).then((r) => r.ok && say(said));
   return (
     <Banner tone="warn" title={`${plural(items.length, 'app')} came to you`}>
-      <div className={styles.stack}>
+      <div className={styles.stack} data-grow-host="">
         <p>Their shares are suspended until you decide what happens to each.</p>
         {items.map((a) => (
           <div key={a.flagId} className={styles.card}>

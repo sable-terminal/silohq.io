@@ -175,7 +175,7 @@ export function Spatial() {
       <QueryView query={assets} what="Plans and models" isEmpty={(d) => d.plans.length === 0 && d.models.length === 0}
         empty={<EmptyState icon="cube" title="No plan or model yet" action={<Button variant="primary" blocked={planBlocked} onClick={() => set({ new: 'plan' })}>Register a plan</Button>}>Upload a plan image or a .glb model to an Import Silo, then register it here.</EmptyState>}>
         {(d) => (
-          <div className={styles.stack}>
+          <div className={styles.stack} data-grow-host="">
             {d.withheld > 0 ? <p className={styles.muted}>{plural(d.withheld, 'more')} you may not see.</p> : null}
             <Section title="Site plans">
               <DataTable label="Site plans" rows={d.plans} rowKey={(p) => p.id} columns={[

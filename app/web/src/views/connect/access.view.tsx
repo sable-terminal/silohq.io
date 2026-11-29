@@ -211,7 +211,7 @@ function PolicyAuthority({ connection }: { connection: Connection }) {
 
 export function Access({ connection }: { connection: Connection }) {
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-grow-host="">
       <Grants connection={connection} />
       <PolicyAuthority connection={connection} />
     </div>

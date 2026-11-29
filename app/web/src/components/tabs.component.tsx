@@ -58,5 +58,5 @@ export function Tabs<K extends string>({ tabs, current, onChange, label, group =
 /** What the current tab shows. `untabbed`: the tab list is not shown (one tab only), so it is not a panel of one. */
 export function TabPanel({ id, group = '', untabbed = false, children }: { id: string; group?: string; untabbed?: boolean; children: ReactNode }) {
   if (untabbed) return <>{children}</>;
-  return <div role="tabpanel" id={`panel-${group}${id}`} aria-labelledby={`tab-${group}${id}`} className={styles.panel}>{children}</div>;
+  return <div role="tabpanel" id={`panel-${group}${id}`} aria-labelledby={`tab-${group}${id}`} className={styles.panel} data-grow-host="">{children}</div>;
 }
