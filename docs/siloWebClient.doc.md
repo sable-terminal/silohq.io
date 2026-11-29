@@ -485,3 +485,15 @@ Each stage ends with the web suite and, where the server changed, the server sui
   its own, and Tools takes what the apps panel leaves, its rows sharing it; a tile tall enough
   (a container query, 78px) says what its tool is for beneath its name. So both panels run to
   the foot of the window, with no blank space below and still no scroll.
+- **Home's lower half as status boards (D330, 29 November 2026).** Tommy: "The needs your
+  attention and apps and tools looks shit" (the rows of empty notes stretched over the height).
+  Each thing that may need the person is a status card (`card.view.tsx`): an icon (tinted when
+  there is something, amber when it waits on them), its title opening its place, how many as a
+  mono figure (muted at nought), then the latest, one to a line, or a line saying all is clear.
+  The eight sit two to a row, the rows sharing the height; on the right, starred apps and the
+  dashboard on a row as high as the left's first, and Tools beneath, nine tiles each with a few
+  words on what the tool is for. Cards and tiles follow the room they get (container queries): a
+  card too short for three rows puts its figure beside its title; a tile stacks its icon, name and
+  line from 76px tall, the line wrapping to two from 96px. The organisation's published apps are
+  no longer a card of their own (the strip above counts them). Checked with no page scroll and
+  nothing cut at 1280 by 800, 1366 by 768, 1440 by 900 (light and dark) and 1920 by 1080.

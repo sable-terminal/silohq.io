@@ -25,8 +25,8 @@ import { AREAS } from '../../navigation/areas.navigation.ts';
 import { approvalHref, appHref, cronHref, findingHref, objectHref } from '../../navigation/links.navigation.ts';
 import { ConnectionsCard, InvitationsCard, NotificationsCard, TicketsCard } from './attention.view.tsx';
 import { HomeBackdrop } from './backdrop.view.tsx';
-import { Block, Card } from './card.view.tsx';
-import { Estate, HomeSearch, usePublishedApps } from './estate.view.tsx';
+import { Block } from './card.view.tsx';
+import { Estate, HomeSearch } from './estate.view.tsx';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatTime } from '../../utils/format.util.ts';
 import styles from './briefing.view.module.css';
@@ -47,11 +47,18 @@ function greeting(now = new Date()): string {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-/** Every area but Home and Siloes: nine, three rows of three where the panel is wide enough. */
+/** Every area but Home and Siloes: nine, three rows of three. */
 const TOOLS = ['explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files'];
 
+/** Each tool in a few words, short enough for a tile's one line. */
+const TOOL_LINE: Record<string, string> = {
+  explorer: 'Find and open objects', clones: 'Your estate, live', studio: 'Apps, workbooks, reports', ask: 'Questions in plain words',
+  scenarios: 'What-if, before you act', governance: 'Approvals, changes, audit', connect: 'Systems and agents', ontology: 'Objects, links, Actions',
+  files: 'Exports and uploads',
+};
+
 /**
- * Silo's own tools as tiles, each with what it does. One the person may not use is shown
+ * Silo's own tools as tiles, each with what it is for. One the person may not use is shown
  * disabled with what it needs, as the sidebar shows it, never hidden; so the box is always full.
  */
 function Tools() {
@@ -59,7 +66,8 @@ function Tools() {
   const rail = new Map(workspace.rail.map((r) => [r.item as string, r]));
   const shown = AREAS.filter((a) => TOOLS.includes(a.id));
   return (
-    <Card id="home-tools" title="Tools" icon="cube" grow>
+    <section className={styles.tools} aria-labelledby="home-tools">
+      <h3 id="home-tools" className={styles.toolsTitle}>Tools</h3>
       <ul className={styles.toolGrid}>
         {shown.map((a) => {
           const item = rail.get(a.id);
@@ -68,8 +76,10 @@ function Tools() {
           const body = (
             <>
               <span className={styles.tileIcon} aria-hidden="true"><Icon name={a.icon} size={16} /></span>
-              <span className={styles.tileName}>{a.label}</span>
-              <span className={styles.tileTip}>{needs ?? a.tip}</span>
+              <span className={styles.tileText}>
+                <span className={styles.tileName}>{a.label}</span>
+                <span className={styles.tileTip}>{needs === undefined ? TOOL_LINE[a.id] ?? a.tip : 'Not open to you'}</span>
+              </span>
             </>
           );
           return (
@@ -78,34 +88,12 @@ function Tools() {
                 <Tooltip content={needs}>
                   <span className={styles.tile} aria-disabled="true" tabIndex={0}>{body}</span>
                 </Tooltip>
-              ) : <Link href={a.href as never} className={styles.tile}>{body}</Link>}
+              ) : <Link href={a.href as never} className={styles.tile} title={a.tip}>{body}</Link>}
             </li>
           );
         })}
       </ul>
-    </Card>
-  );
-}
-
-/** The organisation's published apps, newest first, beside the ones the person favourited. */
-function PublishedApps({ favourited }: { favourited: ReadonlySet<string> }) {
-  const apps = usePublishedApps(true);
-  const shown = (apps.data?.apps ?? []).filter((a) => a.kind === 'app' && !favourited.has(a.id))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
-  if (shown.length === 0) return null;
-  return (
-    <Card id="home-published" title="Apps in your organisation" icon="globe" all={{ href: '/studio/apps/', label: 'All apps' }}>
-      <ul className={styles.tiles}>
-        {shown.map((a) => (
-          <li key={a.id}>
-            <Link href={appHref(a.id) as never} className={styles.tile} title={a.description ?? undefined}>
-              <span className={styles.tileIcon} aria-hidden="true"><Icon name="studio" size={16} /></span>
-              <span className={styles.tileName}>{a.name}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    </section>
   );
 }
 
@@ -163,7 +151,7 @@ export function Briefing() {
                       {data?.since === null || data === undefined ? 'from the last seven days' : <>since you last looked, <Time value={data.since} /></>}
                     </span>
                   </div>
-                  <div className={[styles.panel, styles.even].join(' ')}>
+                  <div className={styles.board}>
                   <Block id="briefing-approvals" title="Approvals waiting" icon="check" section={b.approvals} empty="nothing waits for you"
                     all={{ href: '/governance/approvals/', label: 'All approvals' }}>
                     {(a) => (
@@ -217,20 +205,16 @@ export function Briefing() {
                   <div className={styles.sectionHead}>
                     <h2 id="home-quick" className={styles.sectionTitle}>Apps and tools</h2>
                   </div>
-                  <div className={styles.panel}>
-                  <Block id="briefing-apps" title="Favourited apps" icon="star" section={b.apps} empty="none yet" tiles
+                  <div className={[styles.board, styles.boardApps].join(' ')}>
+                  <Block id="briefing-apps" title="Starred apps" icon="star" section={b.apps} empty="star an app to keep it here"
                     all={{ href: '/studio/apps/', label: 'All apps' }}>
                     {(a) => (
-                      <li key={a.favouriteId}>
-                        <Link href={appHref(a.appId) as never} className={styles.tile}>
-                          <span className={styles.tileIcon} aria-hidden="true"><Icon name="studio" size={16} /></span>
-                          <span className={styles.tileName}>{a.name}</span>
-                        </Link>
+                      <li key={a.favouriteId} className={styles.item}>
+                        <Link href={appHref(a.appId) as never} className={styles.link}>{a.name}</Link>
                       </li>
                     )}
                   </Block>
-                  <PublishedApps favourited={new Set(b.apps.status === 'ok' ? b.apps.items.map((a) => a.appId) : [])} />
-                  <Block id="briefing-dashboard" title="Your dashboard" icon="chart" section={b.dashboard} empty="favourite a saved view to add it"
+                  <Block id="briefing-dashboard" title="Dashboard" icon="chart" section={b.dashboard} empty="favourite a saved view"
                     all={{ href: '/ask/dashboard/', label: 'Open the dashboard' }}>
                     {(t) => (
                       <li key={t.tileId} className={styles.item}>

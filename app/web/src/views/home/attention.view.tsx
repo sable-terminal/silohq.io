@@ -9,21 +9,20 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { Output } from '../../api/client.api.ts';
-import { Badge } from '../../components/badge.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { usePermit, useQuery, type QueryResult } from '../../data/query.data.ts';
 import { connectionHref } from '../../navigation/links.navigation.ts';
 import { describe } from '../../shell/notifications.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
-import { Card } from './card.view.tsx';
+import { Card, type Count } from './card.view.tsx';
 import styles from './briefing.view.module.css';
 
 const SHOWN = 5;
 
-/** The count beside a card's title: how many, with + when there are more than shown. */
-function countOf(items: readonly unknown[] | undefined, more = false, tone: 'info' | 'warn' = 'info'): ReactNode {
-  if (items === undefined || items.length === 0) return undefined;
-  return <Badge tone={tone}>{Math.min(items.length, SHOWN)}{more || items.length > SHOWN ? '+' : ''}</Badge>;
+/** How many a card counts, with + when there are more than shown; undefined while it is read. */
+function countOf(items: readonly unknown[] | undefined, more = false, tone: 'info' | 'warn' = 'info'): Count | undefined {
+  if (items === undefined) return undefined;
+  return { value: Math.min(items.length, SHOWN), more: more || items.length > SHOWN, tone };
 }
 
 /** A card's body: its items, a line when there are none, or that the read failed. */
@@ -34,7 +33,7 @@ function Body<T>({ read, items, empty, children }: {
   children: (item: T) => ReactNode;
 }) {
   if (items === undefined) {
-    return read.status === 'error' ? <p className={styles.problem}>could not be read</p> : <p className={styles.empty}>Loading…</p>;
+    return read.status === 'error' ? <p className={styles.problem}>could not be read</p> : <p className={styles.empty}>reading…</p>;
   }
   if (items.length === 0) return <p className={styles.empty} title={empty}>{empty}</p>;
   return <ul className={styles.items}>{items.slice(0, SHOWN).map(children)}</ul>;

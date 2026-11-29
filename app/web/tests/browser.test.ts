@@ -178,7 +178,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('search').getByRole('searchbox', { name: 'Search your systems' }).waitFor();
     await page.getByRole('heading', { name: 'Your organisation' }).waitFor();
     const sections = await page.locator('main section[data-briefing]').evaluateAll((all) => all.map((s) => s.querySelector('h2, h3')?.textContent?.trim()));
-    assert.deepEqual(sections, ['Approvals waiting', 'Crons that fired', 'Findings', 'Favourited clones', 'Favourited apps', 'Your dashboard']);
+    assert.deepEqual(sections, ['Approvals waiting', 'Crons that fired', 'Findings', 'Favourited clones', 'Starred apps', 'Dashboard']);
     assert.equal(await page.locator('main section[data-briefing]').getByText('could not be read').count(), 0, 'every briefing source answered');
     await shot(page, 'home');
     await page.emulateMedia({ colorScheme: 'dark' });
