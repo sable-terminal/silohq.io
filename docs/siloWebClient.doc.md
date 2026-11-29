@@ -518,3 +518,20 @@ Each stage ends with the web suite and, where the server changed, the server sui
   140px tall. Four titles are shorter so they stay whole beside the figure: Notifications,
   Connections, Support tickets, Invitations. Checked with no page scroll and nothing cut at 1280
   by 800, 1366 by 768, 1440 by 900 (light and dark) and 1920 by 1080.
+- **An inbox and a launcher (D333, 29 November 2026).** Tommy: "what needs your attention and
+  qucik access need redesigning"; offered three directions for each, he chose the inbox feed and
+  the launcher grid. What needs your attention (`views/home/inbox.view.tsx`) is one list of
+  everything waiting on the person, newest first: its kind as a small mono tag (amber where it
+  waits on them or something is wrong), what it is and where, how long ago, and a button to act
+  (Review, Reply, Open). It gathers approvals, Crons that fired and findings (the briefing),
+  unread notifications less those repeating an approval or finding, open support tickets, and
+  connections halted or not yet live; filter chips along the top count each kind there is; the
+  list closes with "Nothing else waits on you"; with nothing at all, "You are all caught up" and
+  what was looked at; a source that could not be read is named at the foot, beside links to
+  where each kind lives. Quick access (`views/home/quick.view.tsx`) is a launcher: a small switch
+  beside its heading between Tools, Apps (starred, marked with a star, then published) and
+  Dashboard, and under it icons over their names, three to a row up to nine, as many as fit
+  beyond; what each is for on hover. The status cards (`card.view.tsx`, `attention.view.tsx`)
+  are gone. Not on Home now: favourited clones (they wait on no one; Clones keeps them), and
+  invitations not yet accepted, which no read gives the web (invitations live apart from members
+  until accepted, so the old Invitations card could never show one).

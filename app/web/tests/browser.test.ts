@@ -173,21 +173,20 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(/\/sign-in\//);
     await signIn(page, 'root@acme.example');
     await page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Root$/ }).waitFor();
-    await page.getByText('nothing waits for you').waitFor();
+    await page.getByText('You are all caught up').waitFor();
     // D302: the organisation panel and search above; the five sections read left column, then right.
     await page.getByRole('search').getByRole('searchbox', { name: 'Search your systems' }).waitFor();
     await page.getByRole('heading', { name: 'Your organisation' }).waitFor();
-    const sections = await page.locator('main section[data-briefing]').evaluateAll((all) => all.map((s) => s.querySelector('h2, h3')?.textContent?.trim()));
-    assert.deepEqual(sections, ['Approvals waiting', 'Crons that fired', 'Findings', 'Favourited clones']);
-    // D331: starred apps and the dashboard are tabs of Quick access, beside Tools.
+    // D333: what needs the person is one inbox; quick access a launcher of Tools, Apps or Dashboard.
+    await page.getByText(/nothing waits on you/).waitFor();
+    assert.equal(await page.getByText(/Could not read/).count(), 0, 'every source answered');
     const quick = page.getByRole('tablist', { name: 'Quick access' });
-    await quick.getByRole('tab', { name: /^Apps/ }).click();
-    await page.getByRole('tabpanel').getByText(/No apps yet|Starred|Published/).first().waitFor();
-    await quick.getByRole('tab', { name: /^Dashboard/ }).click();
-    await page.getByRole('tabpanel').getByText(/Nothing on your dashboard|ran |not run yet/).first().waitFor();
+    await quick.getByRole('tab', { name: 'Apps' }).click();
+    await page.locator('#quick-panel').getByText(/No apps yet|Starred/).first().waitFor();
+    await quick.getByRole('tab', { name: 'Dashboard' }).click();
+    await page.locator('#quick-panel').getByText(/Nothing on your dashboard/).first().waitFor();
     await quick.getByRole('tab', { name: 'Tools' }).click();
-    await page.getByRole('tabpanel').getByRole('link', { name: /Explorer/ }).waitFor();
-    assert.equal(await page.locator('main section[data-briefing]').getByText('could not be read').count(), 0, 'every briefing source answered');
+    await page.locator('#quick-panel').getByRole('link', { name: 'Explorer' }).waitFor();
     await shot(page, 'home');
     await page.emulateMedia({ colorScheme: 'dark' });
     await shot(page, 'home-dark');

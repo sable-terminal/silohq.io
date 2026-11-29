@@ -1,0 +1,176 @@
+/* Quick access (quick.view.tsx): the heading with a small switch beside it, then a launcher grid,
+   an icon over each name, laid out in the middle of its panel. */
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 22px;
+}
+
+.title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  line-height: 22px;
+}
+
+.switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.switchButton {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.switchButton:hover {
+  color: var(--text);
+}
+
+.switchButton[aria-selected="true"] {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(16 16 24 / 10%);
+}
+
+.switchButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  overflow: auto;
+}
+
+@media (min-width: 1100px) and (min-height: 640px) {
+  .panel {
+    flex: 1;
+  }
+}
+
+/* The launcher: as many to a row as fit at 96px, the rows in the middle of the panel; nine or
+   fewer three to a row, so they sit square. */
+.grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  align-content: center;
+  gap: 18px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grid[data-fit="three"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.place {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px;
+  border-radius: var(--radius-large);
+  color: var(--text);
+  text-align: center;
+  text-decoration: none;
+  transition: background var(--transition);
+}
+
+.place:hover {
+  background: var(--surface-sunken);
+}
+
+.place:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.place[aria-disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.star {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--surface-raised);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 17px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* A tab with nothing in it. */
+.nothing {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  padding: 16px;
+  text-align: center;
+}
+
+.nothingTitle {
+  font-weight: var(--weight-strong);
+}
+
+.nothingCopy {
+  max-width: 320px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
