@@ -36,11 +36,13 @@
   min-width: 0;
 }
 
+/* Both halves' headings are one height, so the panels under them start on one line. */
 .sectionHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 12px;
+  min-height: 30px;
 }
 
 .sectionTitle {

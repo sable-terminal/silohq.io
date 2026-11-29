@@ -1,8 +1,9 @@
 'use client';
 
 // Quick access on Home (D331; a launcher since D333, Tommy chose "Launcher grid"): a small switch
-// beside the heading between Tools, Apps and Dashboard, and under it a grid of icons with their
-// names, as an application launcher has them; what each is for on hover.
+// beside the heading between Tools, Apps and Dashboard, and under it a launcher filling its panel
+// (D334): three to a row in cells divided by hairlines, an icon over each name and, with room, a
+// line on what it is for, the icons and type growing with the cells.
 // - Tools: Silo's areas; one the person may not use is shown disabled with what it needs.
 // - Apps: the apps the person starred (marked with a star), then the organisation's other
 //   published apps, newest first; the last place opens all of them where there are more.
@@ -33,19 +34,35 @@ const MOST = 15;
 /** Every area but Home and Siloes. */
 const TOOLS = ['explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files'];
 
-/** A place in the launcher: an icon over its name. */
-function Place({ href, icon, name, title, starred = false }: { href: string; icon: IconName; name: string; title?: string | undefined; starred?: boolean }) {
+/** Each tool in a few words. */
+const TOOL_LINE: Record<string, string> = {
+  explorer: 'Find and open objects', clones: 'Your estate, live', studio: 'Apps, workbooks, reports', ask: 'Questions in plain words',
+  scenarios: 'What-if, before you act', governance: 'Approvals, changes, audit', connect: 'Systems and agents', ontology: 'Objects, links, Actions',
+  files: 'Exports and uploads',
+};
+
+/** A place in the launcher: an icon over its name and, with room, its line. */
+function Place({ href, icon, name, line, title, starred = false }: {
+  href: string; icon: IconName; name: string; line?: string | undefined; title?: string | undefined; starred?: boolean;
+}) {
   return (
     <li>
       <Link href={href as never} className={styles.place} title={title}>
         <span className={styles.icon} aria-hidden="true">
-          <Icon name={icon} size={22} />
+          <Icon name={icon} size={20} />
           {starred ? <span className={styles.star}><Icon name="star" size={10} /></span> : null}
         </span>
         <span className={styles.name}>{name}</span>
+        {line !== undefined ? <span className={styles.line}>{line}</span> : null}
       </Link>
     </li>
   );
+}
+
+/** Empty cells to the end of the row (and to three rows), so the grid's lines stay whole. */
+function Fill({ count }: { count: number }) {
+  const cells = Math.max(9, Math.ceil(count / 3) * 3) - count;
+  return <>{Array.from({ length: cells }, (_, i) => <li key={`fill${i}`} aria-hidden="true" />)}</>;
 }
 
 function Nothing({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
@@ -62,18 +79,19 @@ function Tools() {
   const workspace = useWorkspace();
   const rail = new Map(workspace.rail.map((r) => [r.item as string, r]));
   return (
-    <ul className={styles.grid} data-fit="three">
+    <ul className={styles.grid}>
       {AREAS.filter((a) => TOOLS.includes(a.id)).map((a) => {
         const item = rail.get(a.id);
         const needs = item !== undefined && !item.available && item.needs !== null
           ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
-        if (needs === undefined) return <Place key={a.id} href={a.href} icon={a.icon} name={a.label} title={a.tip} />;
+        if (needs === undefined) return <Place key={a.id} href={a.href} icon={a.icon} name={a.label} line={TOOL_LINE[a.id]} title={a.tip} />;
         return (
           <li key={a.id}>
             <Tooltip content={needs}>
               <span className={styles.place} aria-disabled="true" tabIndex={0}>
-                <span className={styles.icon} aria-hidden="true"><Icon name={a.icon} size={22} /></span>
+                <span className={styles.icon} aria-hidden="true"><Icon name={a.icon} size={20} /></span>
                 <span className={styles.name}>{a.label}</span>
+                <span className={styles.line}>Not open to you</span>
               </span>
             </Tooltip>
           </li>
@@ -91,8 +109,8 @@ function Apps({ starred }: { starred: Briefing['apps'] }) {
   const ids = new Set(mine.map((a) => a.appId));
   const others = (published.data?.apps ?? []).filter((a) => a.kind === 'app' && !ids.has(a.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const all = [
-    ...mine.map((a) => ({ id: a.appId, name: a.name, title: 'Starred', starred: true })),
-    ...others.map((a) => ({ id: a.id, name: a.name, title: a.description ?? undefined, starred: false })),
+    ...mine.map((a) => ({ id: a.appId, name: a.name, line: 'Starred', title: undefined as string | undefined, starred: true })),
+    ...others.map((a) => ({ id: a.id, name: a.name, line: a.description ?? 'Published app', title: a.description ?? undefined, starred: false })),
   ];
   if (all.length === 0) {
     return (
@@ -103,9 +121,10 @@ function Apps({ starred }: { starred: Briefing['apps'] }) {
   }
   const more = all.length > MOST;
   return (
-    <ul className={styles.grid} data-fit={all.length <= 9 ? 'three' : undefined}>
-      {(more ? all.slice(0, MOST - 1) : all).map((a) => <Place key={a.id} href={appHref(a.id)} icon="studio" name={a.name} title={a.title} starred={a.starred} />)}
-      {more ? <Place href="/studio/apps/" icon="more" name={`All ${all.length} apps`} /> : null}
+    <ul className={styles.grid}>
+      {(more ? all.slice(0, MOST - 1) : all).map((a) => <Place key={a.id} href={appHref(a.id)} icon="studio" name={a.name} line={a.line} title={a.title} starred={a.starred} />)}
+      {more ? <Place href="/studio/apps/" icon="more" name={`All ${all.length} apps`} line="Every published app" /> : null}
+      <Fill count={more ? MOST : all.length} />
     </ul>
   );
 }
@@ -121,11 +140,12 @@ function Dashboard({ section }: { section: Briefing['dashboard'] }) {
   }
   const more = section.more || section.items.length > MOST;
   return (
-    <ul className={styles.grid} data-fit={section.items.length <= 9 && !more ? 'three' : undefined}>
+    <ul className={styles.grid}>
       {(more ? section.items.slice(0, MOST - 1) : section.items).map((t) => (
-        <Place key={t.tileId} href="/ask/dashboard/" icon="chart" name={t.name} title={t.lastRunAt === null ? 'Not run yet' : `Last run ${formatTime(t.lastRunAt)}`} />
+        <Place key={t.tileId} href="/ask/dashboard/" icon="chart" name={t.name} line={t.lastRunAt === null ? 'Not run yet' : `Last run ${formatTime(t.lastRunAt)}`} />
       ))}
-      {more ? <Place href="/ask/dashboard/" icon="more" name="The whole dashboard" /> : null}
+      {more ? <Place href="/ask/dashboard/" icon="more" name="The whole dashboard" line="Every tile" /> : null}
+      <Fill count={more ? MOST : section.items.length} />
     </ul>
   );
 }

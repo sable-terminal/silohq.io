@@ -535,3 +535,12 @@ Each stage ends with the web suite and, where the server changed, the server sui
   are gone. Not on Home now: favourited clones (they wait on no one; Clones keeps them), and
   invitations not yet accepted, which no read gives the web (invitations live apart from members
   until accepted, so the old Invitations card could never show one).
+- **Quick access fills its panel; the halves line up (D334, 29 November 2026).** Tommy: "what
+  needs your attention is slightly larger than quick access and quick access looks shockingly bad
+  theres way too much white space". Both halves' headings are one height (30px, the switch
+  included), so the two panels start and end on the same lines (measured equal at 1280 by 720,
+  1440 by 900 and 1920 by 1080). The launcher fills its panel: three to a row in cells divided by
+  hairlines (empty cells keep the lines whole), the rows sharing the height, each cell an icon
+  over its name and, where the cell has room, a line on what it is for (two lines kept for it, so
+  the icons in a row line up); the icons and type grow with the cells (40, 50 and 60px icons) and
+  shrink in small ones.
