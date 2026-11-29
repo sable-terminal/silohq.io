@@ -45,6 +45,8 @@ import { isDialect, isStatementApiDialect } from './protocols/sql/checks.protoco
 import { sqlStandard } from './protocols/sql/sql.protocol.ts';
 import { typedBinder, writeStatement } from './protocols/sql/write.protocol.ts';
 import { fileError, filePlan, fileResults, fileWrite, type FileAnswer } from './protocols/sftp/write.protocol.ts';
+import { emailMessages, emailResults } from './protocols/email/write.protocol.ts';
+import { sendConnectionEmail } from '../../contracts/notify/connectionEmail.contract.ts';
 import { statementExecute } from './protocols/sql/statementApi.protocol.ts';
 import type { RuntimeDeps } from './read.service.ts';
 import type { SignedExecutionGrant } from '../../contracts/actions/grant.contract.ts';
@@ -222,7 +224,7 @@ async function checked(deps: RuntimeDeps, caller: Caller, input: WriteInput) {
       const declared = object.writes.custom.find((c) => c.name === op.customAction);
       const kind = manifest.protocol.kind;
       if (declared === undefined || !(kind === 'rest' ? declared.request !== undefined : kind === 'opc_ua' ? declared.opcua !== undefined
-        : kind === 'hl7v2' ? declared.hl7 !== undefined : kind === 'mqtt' && declared.mqtt !== undefined)) {
+        : kind === 'hl7v2' ? declared.hl7 !== undefined : kind === 'email' ? declared.email !== undefined : kind === 'mqtt' && declared.mqtt !== undefined)) {
         throw new AppError('validation', `the manifest declares no custom action ${op.customAction ?? ''} on ${object.name}`, {
           code: 'write.operation_undeclared', details: { operation: 'custom' },
         });
@@ -345,6 +347,21 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
     results = await restWrite(ctx, object, input.operations.map((op) => ({
       key: op.key, operation: op.operation, identifier: op.identifier, values: op.values, customAction: op.customAction,
     })));
+  } else if (manifest.protocol.kind === 'email') {
+    // D351: each message to the addresses its manifest names, through the cell's mail relay.
+    const { messages, refused } = await emailMessages(ctx, object, input.operations, momentOf(input, ctx));
+    const sent = new Map<string, { outcome: 'sent' | 'refused' | 'unavailable'; replyCode?: number | undefined }>();
+    if (messages.length > 0) {
+      try {
+        const out = await deps.services.call(sendConnectionEmail, { body: { connectionId: connection.id, messages } },
+          { request: caller.request, correlationId: caller.correlationId, signal: caller.signal });
+        for (const r of out.results) sent.set(r.key, r);
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        for (const m of messages) sent.set(m.key, { outcome: 'unavailable' });
+      }
+    }
+    results = emailResults(input.operations, refused, sent);
   } else if (manifest.protocol.kind === 'sftp' || manifest.protocol.kind === 'file_share') {
     // D350: a file dropped, or withdrawn, through the channel the folder is read through.
     results = throughAgent(manifest)

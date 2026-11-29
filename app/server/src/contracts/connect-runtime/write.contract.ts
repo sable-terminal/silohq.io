@@ -74,6 +74,8 @@ export const writeResult = z.object({
    * server's copy was read back with, which matched what was written. A withdrawal: removed.
    */
   file: z.object({ name: z.string().max(255), sha256: z.string(), size: z.int().min(0), removed: z.boolean().optional() }).optional(),
+  /** An email sent (D351): the cell's mail relay took it, which does not confirm it was delivered or read. */
+  email: z.object({ accepted: z.literal(true) }).optional(),
 });
 export type WriteResult = z.infer<typeof writeResult>;
 

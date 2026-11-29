@@ -57,7 +57,7 @@ before(async () => {
   gateway = wb.gateway;
   root = wb.root;
   approver = await wb.cell.member('approver@acme.example', 'Super admin');
-  for (const connection of [wb.odataConnection!, wb.hl7Connection!]) {
+  for (const connection of [wb.odataConnection!, wb.hl7Connection!, wb.emailConnection!]) {
     await wb.grant(approver.membershipId, connection, 'read');
     await wb.enableWrites(connection);
   }
@@ -132,5 +132,29 @@ describe('Actions write through every engine (D348)', () => {
     assert.equal((await approveAndRun(revert.mutation)).status, 'completed');
     assert.equal(wb.agentMllp.sent.length, sentBefore + 1);
     assert.match(wb.agentMllp.sent.at(-1)!.message, /SIU\^S15/);
+  });
+
+  test('email (D351): sent through the cell\'s mail relay to the addresses its manifest names, verified by the relay taking it; it cannot be undone', async () => {
+    const collect = await actionType('request_collection', {
+      ontologyVersionId: wb.ontologyVersionId, objectTypeId: wb.shipmentTypeId!,
+      parameters: [{ name: 'weight_kg', type: 'decimal', required: true }],
+      rules: [{ kind: 'invoke_custom', customAction: 'request_collection', inputs: { weight_kg: { parameter: 'weight_kg' } } }],
+      permittedConnections: [wb.emailConnection!],
+    });
+    const m = await gateway.call(proposeMutation, {
+      body: { actionTypeId: collect, parameters: { weight_kg: 12.5 }, objects: [{ connectionId: wb.emailConnection!, reference: 'SO-77' }], confirmIrreversible: true },
+    }, keyed(root));
+    assert.equal(m.status, 'awaiting_approval', m.refusalReason ?? '');
+    assert.deepEqual(m.undo, { status: 'impossible', confirmRequired: true, confirmed: true });
+    assert.deepEqual(m.preview!.undo!.reasons.map((r) => r.code), ['message_sent']);
+    const done = await approveAndRun(m);
+    assert.equal(done.status, 'completed');
+    assert.deepEqual(done.verification, { verified: 1, diverged: 0, failed: 0 });
+    const sent = wb.mail.at(-1)!;
+    assert.deepEqual([sent.to, sent.subject, sent.text], ['bookings@shipper.example', 'Collection for SO-77', 'Please collect order SO-77, 12.5 kg.']);
+    const receipt = await gateway.call(getReceipt, { params: { receiptId: done.receiptId! } }, wb.cell.as(root));
+    assert.match(String(receipt.document!['acknowledgement']), /mail relay taking it/);
+    // Nothing to undo with: no message reverses it.
+    await assert.rejects(gateway.call(requestRevert, { body: { receiptId: done.receiptId! } }, keyed(root)), { code: 'revert.compensating_undeclared' });
   });
 });

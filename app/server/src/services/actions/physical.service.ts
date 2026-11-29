@@ -54,6 +54,9 @@ export const COMMAND_ACKNOWLEDGEMENT = 'A command is verified by acknowledgement
 /** What a dropped file's receipt says of its verification (D350). */
 export const FILE_VERIFICATION = 'A file is verified by reading the server\'s copy back and matching what was written. That does not confirm the receiving system has taken it.';
 
+/** What an email's receipt says of its verification (D351). */
+export const EMAIL_RELAYED = 'An email is verified by the mail relay taking it. That does not confirm it was delivered or read.';
+
 /** What a message's receipt says of its verification (D348). */
 export const MESSAGE_ACKNOWLEDGEMENT = 'A message is verified by the receiving system\'s acknowledgement. Acknowledgement does not confirm what that system then did with it.';
 

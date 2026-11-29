@@ -108,13 +108,17 @@ export const RISK_CLASSES = ['data', 'external', 'physical'] as const;
  * and methods, MQTT commands (physical, 47.1); and (D348) GraphQL mutations, SOAP operations,
  * OData entity writes (SAP among them) and HL7 v2 messages, whose engines were built and verified
  * through conformance but which no Action could reach; and (D350) files dropped on SFTP servers
- * and file shares.
+ * and file shares; and (D351) messages sent by email.
  */
-export const WRITING_PROTOCOLS = ['rest', 'sql', 'opc_ua', 'mqtt', 'graphql', 'soap', 'odata', 'hl7v2', 'sftp', 'file_share'] as const;
+export const WRITING_PROTOCOLS = ['rest', 'sql', 'opc_ua', 'mqtt', 'graphql', 'soap', 'odata', 'hl7v2', 'sftp', 'file_share', 'email'] as const;
 /** Protocols whose writes drop files (D350): verified by the writer's read-back, withdrawn by an undo only while unchanged. */
 export const FILE_PROTOCOLS = ['sftp', 'file_share'] as const;
-/** Protocols whose writes are messages (D348): no state to read before or after; verified by the receiver's acknowledgement. */
-export const MESSAGE_PROTOCOLS = ['hl7v2'] as const;
+/**
+ * Protocols whose writes are messages (D348; email D351): no state to read before or after;
+ * verified by the receiver's acknowledgement (HL7) or the relay taking it (email), and undone
+ * only by an inverse message, the original standing.
+ */
+export const MESSAGE_PROTOCOLS = ['hl7v2', 'email'] as const;
 export const REVERT_BEHAVIOURS = ['three_way', 'compensating', 'state_only', 'not_revertible'] as const;
 
 export const versionDefinition = z.strictObject({

@@ -19,6 +19,8 @@ import { createConnectRuntimeService } from '../../src/routes/connect-runtime/in
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
 import { RowCountMismatch, SourceSqlError, type AgentChannel } from '../../src/services/connect-runtime/agent.service.ts';
 import { AppError } from '../../src/utils/errors.util.ts';
+import { createNotifyService } from '../../src/routes/notify/index.route.ts';
+import type { MailMessage } from '../../src/services/notify/mailer.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -66,8 +68,12 @@ export interface WritebackCell {
    */
   odataConnection?: string;
   hl7Connection?: string;
+  emailConnection?: string;
   partnerTypeId?: string;
   bookingTypeId?: string;
+  shipmentTypeId?: string;
+  /** With `protocols` (D351): the messages the cell's mail relay was given. */
+  mail: MailMessage[];
   partners: Map<string, { BusinessPartner: string; Name: string; Rating: number }>;
   agentMllp: { sent: { key: string; message: string; granted: boolean }[]; replies: string[] };
   enableWrites(connectionId: string): Promise<void>;
@@ -213,6 +219,31 @@ export const bookingsManifest = () => doc({
       }],
     },
   }],
+});
+
+/** An email connection (D351): a shipper's notifications in, and a collection request sent to its bookings address. */
+export const shipmentsManifest = () => doc({
+  schemaVersion: '1', identity: { name: 'Shipper', provider: 'Shipper', version: '1.0.0' },
+  transport: { viaAgent: false }, protocol: { kind: 'email' }, auth: { strategy: 'none', fields: [] },
+  objects: [{
+    name: 'shipments', identifier: ['order_ref'],
+    fields: [{ name: 'order_ref', type: 'string', nullable: false }, { name: 'weight_kg', type: 'number' }],
+    source: { kind: 'email' },
+    writes: {
+      bounds: { maxRows: 10 },
+      custom: [{
+        name: 'request_collection', label: 'Request a collection', email: { to: ['bookings@shipper.example'], subject: 'Collection request' },
+        body: { jsonata: '{ "subject": "Collection for " & $identifier, "text": "Please collect order " & $identifier & ", " & $string(weight_kg) & " kg." }' },
+      }],
+    },
+  }],
+  changeStream: {
+    email: {
+      senders: ['noreply@shipper.example'],
+      rules: [{ object: 'shipments', when: [{ on: 'subject', contains: 'has shipped' }], fields: [{ field: 'order_ref', on: 'subject', after: 'Order #', until: 'word' }] }],
+    },
+    objects: [{ object: 'shipments', sources: [{ kind: 'email' }] }],
+  },
 });
 
 export async function createWritebackCell(options: {
@@ -409,7 +440,13 @@ export async function createWritebackCell(options: {
   };
 
   const cell = await createConnectCell();
+  const mail: MailMessage[] = [];
   try {
+    // D351: notify before connect-runtime, which sends an email connection's messages through it.
+    if (options.protocols) {
+      await cell.start(createNotifyService({ sweep: false, mailer: { async send(m) { mail.push(m); }, close() {} } }), 'notify', 'test_app',
+        { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/' });
+    }
     await cell.start(createConnectRuntimeService({ agent }), 'connect-runtime', 'test_app');
     await cell.start(ontologyService, 'ontology', 'test_app');
     await options.start?.(cell);
@@ -445,6 +482,7 @@ export async function createWritebackCell(options: {
     { agentPoolId: pool });
   const odataConnection = options.protocols ? await activeConnection(partnersManifest(baseUrl), { token: 'tok_valid' }) : undefined;
   const hl7Connection = options.protocols ? await activeConnection(bookingsManifest(), {}, { agentPoolId: pool }) : undefined;
+  const emailConnection = options.protocols ? await activeConnection(shipmentsManifest(), {}) : undefined;
 
   // The ontology: a Contact over the CRM and an Order over the database, merged into main.
   const editor = await cell.member('editor@acme.example', 'Super admin');
@@ -534,6 +572,14 @@ export async function createWritebackCell(options: {
       ],
       primaryKey: 'appointment_id', title: 'appointment_id',
     } as never }, { ...cell.as(editor), idempotencyKey: uuidv7() });
+    await gateway.call(putObjectType, { params: { branchId: branch.id, apiName: 'shipment' }, body: {
+      displayName: 'Shipment', pluralName: 'Shipments',
+      contributingObjects: [{ connectionId: emailConnection!, sourceObject: 'shipments', identifierFieldPath: 'order_ref' }],
+      properties: [
+        { apiName: 'order_ref', displayName: 'Order', dataType: 'string', nullable: false, mappings: [{ connectionId: emailConnection!, sourceObject: 'shipments', fieldPath: 'order_ref' }] },
+      ],
+      primaryKey: 'order_ref', title: 'order_ref',
+    } as never }, { ...cell.as(editor), idempotencyKey: uuidv7() });
   }
   const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Write-back model' } }, { ...cell.as(editor), idempotencyKey: uuidv7() });
   await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
@@ -543,10 +589,10 @@ export async function createWritebackCell(options: {
   const typeId = (name: string) => rows.find((r) => r.api_name === name)!.id as string;
 
   return {
-    cell, gateway, root, contacts, crmRequests, customer, restConnection, sqlConnection, hooks, agentHttp, agentMllp, partners,
+    cell, gateway, root, contacts, crmRequests, customer, restConnection, sqlConnection, hooks, agentHttp, agentMllp, partners, mail,
     ontologyVersionId: merged.version.id, contactTypeId: typeId('contact'), orderTypeId: typeId('order'),
     ...(odataConnection === undefined || hl7Connection === undefined ? {} : {
-      odataConnection, hl7Connection, partnerTypeId: typeId('partner'), bookingTypeId: typeId('booking'),
+      odataConnection, hl7Connection, emailConnection: emailConnection!, partnerTypeId: typeId('partner'), bookingTypeId: typeId('booking'), shipmentTypeId: typeId('shipment'),
     }),
     async enableWrites(connectionId) {
       // As the write-verify-undo class would, once passed (tests/services/writebackConformance.test.ts runs the real one).

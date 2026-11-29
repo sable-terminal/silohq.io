@@ -690,6 +690,19 @@ const hl7Message = z.strictObject({
 export type Hl7Message = z.infer<typeof hl7Message>;
 
 /**
+ * An email connection's message (D351): sent through the cell's mail relay to the addresses named
+ * here, and only these: never an address a record or a person supplies, so a write takes values
+ * nowhere the connection's owner did not name. The subject is this one unless the body gives its
+ * own; the body gives the text (a string) or { subject, text }.
+ */
+const emailMessage = z.strictObject({
+  to: z.array(z.email().max(320)).min(1).max(20),
+  cc: z.array(z.email().max(320)).max(20).default([]),
+  subject: z.string().trim().min(1).max(200),
+});
+export type EmailMessage = z.infer<typeof emailMessage>;
+
+/**
  * A custom action endpoint (spec 42.5): an operation that is not create, read, update or
  * delete ("convert lead", "close case"). A REST custom action names its request and declares
  * the fields it changes (its readable effect), which Silo reads as prior state and back
@@ -722,6 +735,8 @@ const customAction = z.strictObject({
   mqtt: mqttCommand.optional(),
   /** HL7 v2 (D308): the message sent, its fields the body's, by path. */
   hl7: hl7Message.optional(),
+  /** Email (D351): the message sent, to the addresses named here alone; its text the body's. */
+  email: emailMessage.optional(),
   /**
    * From the inputs (and identifier) to the body (REST), the payload (MQTT) or the method's input
    * arguments by name (OPC UA). Default: the inputs themselves.
@@ -1174,8 +1189,11 @@ export const manifestSchema = z.strictObject({
     if (o.writes?.file !== undefined && m.protocol.kind !== 'sftp' && m.protocol.kind !== 'file_share') {
       ctx.addIssue({ code: 'custom', path: at('writes', 'file'), message: 'only an SFTP or file share connection drops files' });
     }
-    if (m.protocol.kind === 'email' && o.writes !== undefined) {
-      ctx.addIssue({ code: 'custom', path: at('writes'), message: 'an email connection takes notifications; it writes nothing' });
+    // D351: an email connection writes by sending its messages, custom actions alone.
+    if (m.protocol.kind === 'email' && o.writes !== undefined
+      && (o.writes.create !== undefined || o.writes.update !== undefined || o.writes.updateFull !== undefined || o.writes.delete !== undefined
+        || o.writes.upsert !== undefined || o.writes.custom.length === 0)) {
+      ctx.addIssue({ code: 'custom', path: at('writes'), message: 'an email connection writes only by sending its messages (custom actions with email)' });
     }
     // A write speaks its protocol: a request for REST, a mutation for GraphQL; custom actions are REST's.
     if (o.writes !== undefined && (m.protocol.kind === 'rest' || m.protocol.kind === 'graphql' || m.protocol.kind === 'soap')) {
@@ -1231,8 +1249,18 @@ export const manifestSchema = z.strictObject({
     o.writes?.custom.forEach((c, j) => {
       const here = (...p: (string | number)[]) => at('writes', 'custom', j, ...p);
       const kind = m.protocol.kind;
-      if (kind !== 'rest' && kind !== 'opc_ua' && kind !== 'mqtt' && kind !== 'hl7v2') {
-        ctx.addIssue({ code: 'custom', path: here(), message: 'custom actions are REST endpoints, OPC UA methods, MQTT commands or HL7 messages' });
+      if (kind !== 'rest' && kind !== 'opc_ua' && kind !== 'mqtt' && kind !== 'hl7v2' && kind !== 'email') {
+        ctx.addIssue({ code: 'custom', path: here(), message: 'custom actions are REST endpoints, OPC UA methods, MQTT commands, HL7 messages or emails' });
+      }
+      if (kind === 'email') {
+        if (c.email === undefined || c.request !== undefined || c.opcua !== undefined || c.mqtt !== undefined || c.hl7 !== undefined) {
+          ctx.addIssue({ code: 'custom', path: here('email'), message: 'an email custom action names the message it sends' });
+        }
+        if (c.changes.length > 0) {
+          ctx.addIssue({ code: 'custom', path: here('changes'), message: 'a message changes no field read here: it is verified by the relay taking it' });
+        }
+      } else if (c.email !== undefined) {
+        ctx.addIssue({ code: 'custom', path: here('email'), message: 'only an email connection sends email' });
       }
       if (kind === 'hl7v2') {
         if (c.hl7 === undefined || c.request !== undefined || c.opcua !== undefined || c.mqtt !== undefined) {

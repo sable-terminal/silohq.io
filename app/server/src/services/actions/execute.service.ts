@@ -79,7 +79,7 @@ import {
   bindings, loadMutation, mutationView, objectIdentity, openManifestValues, openPreview, openPriorStates,
 } from './store.service.ts';
 import { permittedOperationsOf } from './genericEdit.service.ts';
-import { COMMAND_ACKNOWLEDGEMENT, FILE_VERIFICATION, MESSAGE_ACKNOWLEDGEMENT, logPhysicalWrites, queuePhysicalWebhook, recordPhysicalExecuted } from './physical.service.ts';
+import { COMMAND_ACKNOWLEDGEMENT, EMAIL_RELAYED, FILE_VERIFICATION, MESSAGE_ACKNOWLEDGEMENT, logPhysicalWrites, queuePhysicalWebhook, recordPhysicalExecuted } from './physical.service.ts';
 
 /** The default receipt retention (spec 46: an open decision, stated at enable time): two years. */
 export const RECEIPT_RETENTION_DAYS = 730;
@@ -356,6 +356,15 @@ export function createExecution(deps: WriteBackDeps) {
         });
         outcomes.set(target.id, accepted ? 'verified' : 'failed');
       }
+      // An email (D351) is verified by the relay taking it; nothing of it can be read back.
+      const mailed = (target: MutationTarget) => byKey.get(target.idempotencyKey)?.email !== undefined;
+      for (const { target, values: v } of applied.filter(({ target }) => mailed(target))) {
+        verifications.push({
+          id: uuidv7(), executionId: execution.id, target, entityReference: target.entityReference!, field: null,
+          intended: { message: target.customAction, inputs: v }, observed: { relayed: true }, outcome: 'verified', reason: 'relayed',
+        });
+        outcomes.set(target.id, 'verified');
+      }
       // A file dropped or withdrawn (D350) is verified by the writer, which read the server's copy back by its SHA-256;
       // its records are never looked up, since the system that takes the file may already have.
       const filed = (target: MutationTarget) => byKey.get(target.idempotencyKey)?.file !== undefined;
@@ -371,7 +380,7 @@ export function createExecution(deps: WriteBackDeps) {
       }
       // A physical command (47.6) is verified by acknowledgement, never read back: a good status is verified; no answer is not.
       const commanded = (target: MutationTarget) => target.operation === 'custom' && (byKey.get(target.idempotencyKey)?.physical !== undefined || messaged(target));
-      const unread = (target: MutationTarget) => commanded(target) || filed(target);
+      const unread = (target: MutationTarget) => commanded(target) || filed(target) || mailed(target);
       for (const { target, values: v } of applied.filter(({ target }) => commanded(target) && !messaged(target))) {
         const statuses = byKey.get(target.idempotencyKey)!.physical!.nodes.map((n) => n.status);
         const acknowledged = statuses.length > 0 && statuses.every((s) => s === 'good');
@@ -565,7 +574,8 @@ export function createExecution(deps: WriteBackDeps) {
         : verifications.some((v) => v.reason === 'acknowledged' && (v.intended as { message?: unknown } | null)?.message !== undefined)
           ? { acknowledgement: MESSAGE_ACKNOWLEDGEMENT }
           // A file's, by its read-back (D350), which does not confirm it was taken.
-          : verifications.some((v) => v.reason === 'written') ? { acknowledgement: FILE_VERIFICATION } : {}),
+          : verifications.some((v) => v.reason === 'written') ? { acknowledgement: FILE_VERIFICATION }
+            : verifications.some((v) => v.reason === 'relayed') ? { acknowledgement: EMAIL_RELAYED } : {}),
       commits: commits.map((c) => ({ id: c.id, objectId: c.objectId, revertsCommitId: c.revertsCommitId })),
       revert: revert === undefined ? null : {
         revertId: revert.row.id, revertsReceiptId: revert.row.revertedReceiptId,

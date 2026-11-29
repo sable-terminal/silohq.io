@@ -12,6 +12,8 @@ import { AppError } from '../../utils/errors.util.ts';
 
 export interface MailMessage {
   to: string;
+  /** Copied (D351: a connection's message). */
+  cc?: string | undefined;
   subject: string;
   text: string;
   html: string;
@@ -60,6 +62,7 @@ export function createSmtpMailer(config: NotifyConfig): Mailer {
         await transport.sendMail({
           from: { name: config.from.name, address: config.from.address },
           to: message.to,
+          ...(message.cc === undefined || message.cc === '' ? {} : { cc: message.cc }),
           subject: message.subject,
           text: message.text,
           html: message.html,

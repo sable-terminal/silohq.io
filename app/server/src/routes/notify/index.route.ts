@@ -1,7 +1,7 @@
 // The notify service (spec 7.5): email through the cell's SMTP relay and in-product items,
 // and outbound Action events (48.3) taken from bus-durable and delivered, signed, to the
-// customer systems that subscribe. References only, never record values. Its login is a
-// member of silo_app.
+// customer systems that subscribe. References only, never record values, but for a connection's
+// own messages (D351), relayed as written and forgotten. Its login is a member of silo_app.
 
 import { listPushDevices, readWebPushKey, registerPushDevice, removePushDevice } from '../../contracts/notify/notification.contract.ts';
 import { createPushSender, type PushSender } from '../../infra/push.infra.ts';
@@ -20,6 +20,7 @@ import { actionEventConsumerWorker, actionEventDeliveryWorker } from '../../work
 import { createSmtpMailer, type Mailer } from '../../services/notify/mailer.service.ts';
 import { createNotify } from '../../services/notify/notify.service.ts';
 import { AppError } from '../../utils/errors.util.ts';
+import { sendConnectionEmail } from '../../contracts/notify/connectionEmail.contract.ts';
 
 export interface NotifyOptions {
   /** In place of the SMTP relay. */
@@ -76,6 +77,7 @@ export function createNotifyService(options: NotifyOptions = {}): ServiceDefinit
         routes: [
           route(sendAuthEmail, controller.sendAuthEmail),
           route(sendSignupEmail, controller.sendSignupEmail),
+          route(sendConnectionEmail, controller.sendConnectionEmail),
           route(raiseNotification, controller.raiseNotification),
           route(listNotifications, controller.listNotifications),
           route(registerPushDevice, controller.registerPushDevice), route(listPushDevices, controller.listPushDevices),

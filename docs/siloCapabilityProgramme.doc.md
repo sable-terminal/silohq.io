@@ -266,7 +266,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     written in the connection's format, read back to verify (size and hash). Undo removes the
     file while it is still there and unchanged; once it has gone or changed, the undo is
     impossible and says so.
-32. **D351 Email sent.** An email connection sends messages to the addresses its manifest names,
+32. **D351 Email sent** (done). An email connection sends messages to the addresses its manifest names,
     built from records, through the cell's mail route. Undo is always impossible, and says so.
 33. **D352 EDI.** X12 and EDIFACT read (files over SFTP, file shares and HTTPS, and imports) into
     records by segment and element, and written: documents built from records, sent by any file

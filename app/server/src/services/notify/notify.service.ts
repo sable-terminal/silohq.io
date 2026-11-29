@@ -218,6 +218,33 @@ export function createNotify(deps: NotifyDeps) {
       });
     },
 
+    /**
+     * D351: a connection's messages, each handed to the relay as written and forgotten; whether it
+     * took each one, never its text. A relay that cannot be reached is tried again, briefly.
+     */
+    async sendConnectionEmail(organisationId: string, connectionId: string,
+      messages: readonly { key: string; to: string[]; cc: string[]; subject: string; text: string }[]) {
+      const results: { key: string; outcome: 'sent' | 'refused' | 'unavailable'; replyCode?: number }[] = [];
+      for (const m of messages) {
+        const escaped = m.text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+        try {
+          await retry(() => deps.mailer.send({ to: m.to.join(', '), cc: m.cc.join(', '), subject: m.subject, text: m.text, html: `<pre style="font: inherit; white-space: pre-wrap">${escaped}</pre>` }),
+            { attempts: 3, baseDelayMs: 200, maxDelayMs: 2_000 });
+          results.push({ key: m.key, outcome: 'sent' });
+        } catch (error) {
+          const replyCode = isAppError(error) ? (error.details as { replyCode?: unknown }).replyCode : undefined;
+          results.push({
+            key: m.key, outcome: isAppError(error) && error.code === 'notify.relay_refused' ? 'refused' : 'unavailable',
+            ...(typeof replyCode === 'number' ? { replyCode } : {}),
+          });
+        }
+      }
+      deps.logger.info('connection email sent', {
+        event: 'email.sent', organisationId, reason: 'connection', resourceType: 'connection', resourceId: connectionId,
+      });
+      return { results };
+    },
+
     async sendSignupEmail(email: { to: string; token: string; expiresAt: string; organisationName: string }): Promise<void> {
       const message = signupEmail(email.to, baseUrl, email.organisationName, email.token, email.expiresAt);
       await retry(() => deps.mailer.send(message), { attempts: 3, baseDelayMs: 200, maxDelayMs: 2_000 });
