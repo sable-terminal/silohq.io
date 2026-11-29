@@ -85,6 +85,19 @@ export function rangePlan(ontologyVersionId: string, type: ObjectType, property:
   };
 }
 
+/** How many objects of the type there are (under the filters): one count, never the objects. */
+export function countPlan(ontologyVersionId: string, type: ObjectType, filters: readonly Filter[] = []): { plan: Plan; parameters: Parameters } {
+  const parameters: Parameters = {};
+  return {
+    plan: {
+      schemaVersion: '1', ontologyVersionId,
+      nodes: [{ objectTypeId: type.id, filters: filtersOf(filters, parameters) }],
+      aggregate: { measures: [{ fn: 'count', node: 0, as: 'n' }] },
+    },
+    parameters,
+  };
+}
+
 /** A value as a CEL literal: strings and timestamps quoted (JSON's escapes are CEL's), numbers and booleans as they are. */
 const literal = (value: Scalar): string => (typeof value === 'string' ? JSON.stringify(value) : String(value));
 

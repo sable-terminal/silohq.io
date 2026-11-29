@@ -147,16 +147,25 @@ export class QueryCache {
     return entry.invalid || entry.snapshot.status !== 'success' || this.#now() - entry.snapshot.updatedAt >= entry.staleMs;
   }
 
+  /**
+   * The read in flight worth sharing: not one abandoned because nobody watched it. (A read is
+   * abandoned when its last watcher leaves; one who arrives before the abandoned read has settled,
+   * as a page opened from a preview of the same object does, must read again, not wait on it.)
+   */
+  #live(entry: Entry): Promise<unknown> | undefined {
+    return entry.controller?.signal.aborted === true ? undefined : entry.inflight;
+  }
+
   /** Reads now unless a fresh answer is held or a read is in flight. */
   ensure(name: RouteName, input: unknown): void {
     const entry = this.#entry(name, input);
-    if (entry.inflight === undefined && this.#stale(entry)) void this.#read(entry).catch(() => undefined);
+    if (this.#live(entry) === undefined && this.#stale(entry)) void this.#read(entry).catch(() => undefined);
   }
 
   /** Reads now, sharing a read already in flight. Rejects with the read's failure. */
   fetch<N extends RouteName>(name: N, input: Input<N>): Promise<Output<N>> {
     const entry = this.#entry(name, input);
-    return (entry.inflight ?? this.#read(entry)) as Promise<Output<N>>;
+    return (this.#live(entry) ?? this.#read(entry)) as Promise<Output<N>>;
   }
 
   /** The answer held if fresh, else reads it: for code outside a component (a prefetch, a resolver). */

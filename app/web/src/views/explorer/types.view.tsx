@@ -1,21 +1,27 @@
 'use client';
 
-// Object types (spec 34.1): the types the person may see, grouped by interface; one type's
-// objects under the person's filters, as a set the federated engine resolves within bounds; and
-// a saved object set, run again as the person who opens it. A result over the bounds is refused
-// with the bound and the count stated, and the facets are there to narrow it: Explorer never
-// shows the first members of an unbounded set as if they were the set. What is shown lives in
-// the address (?type=, ?f= filters, ?s= order, ?view=), so any result can be linked to.
+// Object types (spec 34.1; redone by D335, Tommy chose "Catalogue + explorer"):
+// - The catalogue: every type the person may see as a card (what it is, how many objects it has
+//   now, whether it is merged across systems or read from one, what it links to), grouped by
+//   interface, with a search.
+// - A type opened: its objects under the person's filters, full width. A toolbar of filter chips
+//   (+ Filter, each chip editing its filter), a search on the title, and the columns to show; a
+//   dense table filling the window; choosing a row previews the object beside the list without
+//   leaving it. The set is resolved by the federated engine within bounds: a result over them is
+//   refused with the bound and the count stated, never shown as its first members.
+// - A saved object set, run again as the person who opens it (?view=).
+// What is shown lives in the address (?type=, ?f= filters, ?s= order, ?q= search, ?o= the row
+// previewed, ?view=), so any of it can be linked to.
 
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
-import { Badge } from '../../components/badge.component.tsx';
-import { Button, LinkButton } from '../../components/button.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, TextField } from '../../components/field.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { Page } from '../../components/page.component.tsx';
+import { Popover } from '../../components/popover.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { RefusalNotice } from '../../components/refusal.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
@@ -26,68 +32,129 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { titleOf, useVocabulary, type ObjectType, type Property, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
-import { formatNumber, plural } from '../../utils/format.util.ts';
+import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import {
-  facetable, filtersFromParam, filtersToParam, LISTED, NUMERIC, objectsPlan, predicateOf, rangePlan, TEMPORAL, valuesPlan, type Filter, type Sort,
+  columnsOf, countPlan, facetable, filtersFromParam, filtersToParam, LISTED, NUMERIC, objectsPlan, predicateOf, rangePlan, TEMPORAL, valuesPlan,
+  type Filter, type Sort,
 } from '../../utils/plan.util.ts';
 import { formatValue, stateText, type ValueState } from '../../utils/value.util.ts';
+import { ObjectPanel } from './object.view.tsx';
 import styles from './types.view.module.css';
 
 type Result = Extract<Output<'runStructuredPlan'>, { outcome: 'answer' }>['result'];
 type ResultObject = Result['page']['objects'][number];
 
-// ----------------------------------------------------------------------------- the types
+// ----------------------------------------------------------------------------- what a type is
 
-function TypeList({ vocabulary, current }: { vocabulary: Vocabulary; current: string | undefined }) {
-  const [filter, setFilter] = useState('');
-  const words = filter.toLowerCase();
-  const matches = (t: ObjectType) => words === '' || `${t.displayName} ${t.pluralName} ${t.apiName}`.toLowerCase().includes(words);
-  const grouped = vocabulary.interfaces.map((i) => ({ title: i.displayName, types: vocabulary.objectTypes.filter((t) => t.interfaces.includes(i.id) && matches(t)) }))
-    .filter((g) => g.types.length > 0);
-  const others = vocabulary.objectTypes.filter((t) => t.interfaces.length === 0 && matches(t));
-  const groups = [...grouped, ...(others.length > 0 ? [{ title: grouped.length > 0 ? 'Other types' : 'Object types', types: others }] : [])];
+/** How many objects a type has now: undefined while counting; where it cannot be said, why. */
+function useCount(type: ObjectType, ontologyVersionId: string): { n: number } | { why: string } | undefined {
+  const { plan, parameters } = countPlan(ontologyVersionId, type);
+  const read = useQuery('runStructuredPlan', { body: { plan, parameters } }, { staleMs: 5 * 60_000 });
+  if (read.data === undefined) return read.status === 'error' ? { why: 'Not counted: the count could not be read' } : undefined;
+  if (read.data.outcome === 'refusal') {
+    const bound = read.data.refusal.bound;
+    return { why: bound === undefined ? `Not counted: ${read.data.refusal.reason}` : `Not counted: counting would cross the bound of ${formatNumber(bound.limit)} (${humanise(bound.name).toLowerCase()})` };
+  }
+  if (read.data.outcome !== 'answer') return { why: 'Not counted: a source did not answer' };
+  const n = read.data.result.page.groups[0]?.measures['n'];
+  return typeof n === 'number' ? { n } : { why: 'Not counted' };
+}
+
+/** The types a type links to, by their plural names. */
+function linkedNames(type: ObjectType, vocabulary: Vocabulary): string[] {
+  const names = new Set<string>();
+  for (const l of vocabulary.linkTypes) {
+    const other = l.fromTypeId === type.id ? l.toTypeId : l.toTypeId === type.id ? l.fromTypeId : undefined;
+    const t = other === undefined ? undefined : vocabulary.objectTypes.find((x) => x.id === other);
+    if (t !== undefined && t.id !== type.id) names.add(t.pluralName);
+  }
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+const SOURCE: Record<ObjectType['resolutionClass'], string> = { resolvable: 'Merged across systems', single_source: 'From one system' };
+
+// ----------------------------------------------------------------------------- the catalogue
+
+function TypeCard({ type, vocabulary }: { type: ObjectType; vocabulary: Vocabulary }) {
+  const count = useCount(type, vocabulary.ontologyVersionId);
+  const links = linkedNames(type, vocabulary);
+  const properties = columnsOf(type).slice(0, 5);
   return (
-    <nav className={styles.types} aria-label="Object types">
-      <SearchInput label="Find a type" value={filter} onChange={setFilter} delayMs={0} />
-      {groups.map((g) => (
-        <div key={g.title} className={styles.typeGroup}>
-          <h2 className={styles.typeGroupTitle}>{g.title}</h2>
-          <ul>
-            {[...g.types].sort((a, b) => a.pluralName.localeCompare(b.pluralName)).map((t) => (
-              <li key={t.id}>
-                <Link href={typeHref(t.id) as never} aria-current={current === t.id ? 'page' : undefined} className={styles.typeLink} title={t.description ?? undefined}>
-                  <Icon name="object" size={14} />{t.pluralName}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {groups.length === 0 ? <p className={styles.muted}>{filter === '' ? 'No object type is available to you yet.' : 'No type matches.'}</p> : null}
-    </nav>
+    <li>
+      <Link href={typeHref(type.id) as never} className={styles.card}>
+        <span className={styles.cardHead}>
+          <span className={styles.cardIcon} aria-hidden="true"><Icon name="object" size={18} /></span>
+          <span className={styles.cardName}>{type.pluralName}</span>
+          {count === undefined ? <span className={styles.cardCount}>…</span>
+            : 'n' in count ? <span className={styles.cardCount}>{formatNumber(count.n)}</span>
+              : <span className={styles.cardCount} title={count.why}>—<span className={styles.hidden}> {count.why}</span></span>}
+        </span>
+        <span className={styles.cardDescription}>{type.description ?? `Every ${type.displayName.toLowerCase()} your systems hold.`}</span>
+        {properties.length > 0 ? (
+          <span className={styles.cardProperties}>
+            {properties.map((p) => <span key={p.identityId} className={styles.cardProperty}>{p.displayName}</span>)}
+            {type.properties.length > properties.length ? <span className={styles.cardMore}>+{type.properties.length - properties.length}</span> : null}
+          </span>
+        ) : null}
+        <span className={styles.cardFacts}>
+          <span>{SOURCE[type.resolutionClass]}</span>
+          {links.length > 0 ? <span className={styles.cardLinks}>Linked to {links.join(', ')}</span> : null}
+        </span>
+      </Link>
+    </li>
   );
 }
 
-// ----------------------------------------------------------------------------- facets
+function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
+  const [filter, setFilter] = useState('');
+  const words = filter.toLowerCase();
+  const matches = (t: ObjectType) => words === '' || `${t.displayName} ${t.pluralName} ${t.apiName} ${t.description ?? ''}`.toLowerCase().includes(words);
+  const byName = (a: ObjectType, b: ObjectType) => a.pluralName.localeCompare(b.pluralName);
+  const grouped = vocabulary.interfaces.map((i) => ({ title: i.displayName, types: vocabulary.objectTypes.filter((t) => t.interfaces.includes(i.id) && matches(t)).sort(byName) }))
+    .filter((g) => g.types.length > 0);
+  const others = vocabulary.objectTypes.filter((t) => t.interfaces.length === 0 && matches(t)).sort(byName);
+  const groups = [...grouped, ...(others.length > 0 ? [{ title: grouped.length > 0 ? 'Other types' : '', types: others }] : [])];
+  return (
+    <div className={styles.catalogue}>
+      <div className={styles.catalogueBar}>
+        <div className={styles.find}><SearchInput label="Find a type" value={filter} onChange={setFilter} delayMs={0} placeholder="Find a type by name or what it is" /></div>
+        <span className={styles.muted}>{plural(vocabulary.objectTypes.length, 'type')} you may see</span>
+      </div>
+      {groups.map((g) => (
+        <section key={g.title || 'all'} className={styles.group} aria-label={g.title || 'Object types'}>
+          {g.title !== '' ? <h2 className={styles.groupTitle}>{g.title}</h2> : null}
+          <ul className={styles.cards}>{g.types.map((t) => <TypeCard key={t.id} type={t} vocabulary={vocabulary} />)}</ul>
+        </section>
+      ))}
+      {groups.length === 0 ? (
+        <EmptyState icon="object" title={filter === '' ? 'No object type yet' : 'No type matches'}>
+          {filter === '' ? 'Types appear here once the ontology has them and you may see them.' : 'Try another word, or search every object instead.'}
+        </EmptyState>
+      ) : null}
+    </div>
+  );
+}
 
-function Facet({ type, property, filters, ontologyVersionId, onChange }: {
+// ----------------------------------------------------------------------------- filters
+
+/** One property's filter: its values with their counts (under the other filters), or its range. */
+function FilterEditor({ type, property, filters, ontologyVersionId, onChange }: {
   type: ObjectType; property: Property; filters: Filter[]; ontologyVersionId: string; onChange: (filters: Filter[]) => void;
 }) {
   const own = filters.filter((f) => f.property === property.identityId);
   const others = filters.filter((f) => f.property !== property.identityId);
-  const [open, setOpen] = useState(own.length > 0);
   const listed = LISTED.has(property.dataType);
   const { plan, parameters } = listed ? valuesPlan(ontologyVersionId, type, property.identityId, others) : rangePlan(ontologyVersionId, type, property.identityId, others);
-  // The facet's counts follow the other filters only; read when it is open.
-  const counts = useQuery('runStructuredPlan', open ? { body: { plan, parameters } } : null, { staleMs: 60_000, keepPrevious: true });
+  const counts = useQuery('runStructuredPlan', { body: { plan, parameters } }, { staleMs: 60_000, keepPrevious: true });
   const reply = counts.data;
   const refused = reply !== undefined && reply.outcome !== 'answer' ? (reply.outcome === 'refusal' ? reply.refusal.reason : 'counts are not available') : undefined;
   const groups = reply?.outcome === 'answer' ? reply.result.page.groups : [];
   const values = listed ? groups.filter((g) => g.key[property.apiName] !== null && g.key[property.apiName] !== undefined)
     .map((g) => ({ value: g.key[property.apiName] as string | number | boolean, n: g.measures['n'] ?? 0 })) : [];
   const range = !listed && groups[0] !== undefined ? { low: groups[0].measures['low'], high: groups[0].measures['high'], n: groups[0].measures['n'] ?? 0 } : undefined;
-
+  const [find, setFind] = useState('');
+  const shown = find === '' ? values : values.filter((v) => formatValue(property.dataType, v.value).toLowerCase().includes(find.toLowerCase()));
   const chosen = new Set(own.flatMap((f) => (f.op === 'in' ? f.values : f.op === 'eq' ? [f.value] : [])).map(String));
   const toggle = (value: string | number | boolean) => {
     const next = new Set(chosen);
@@ -100,139 +167,225 @@ function Facet({ type, property, filters, ontologyVersionId, onChange }: {
   };
   const bound = (op: 'gte' | 'lte', raw: string) => {
     const rest = own.filter((f) => f.op !== op);
-    if (raw === '') {
-      onChange([...others, ...rest]);
-      return;
-    }
+    if (raw === '') return onChange([...others, ...rest]);
     const value = NUMERIC.has(property.dataType) ? Number(raw) : property.dataType === 'timestamp' ? new Date(`${raw}T${op === 'gte' ? '00:00:00' : '23:59:59.999'}Z`).toISOString() : raw;
-    if (typeof value === 'number' && Number.isNaN(value)) return;
-    onChange([...others, ...rest, { property: property.identityId, op, value }]);
+    if (typeof value === 'number' && Number.isNaN(value)) return undefined;
+    return onChange([...others, ...rest, { property: property.identityId, op, value }]);
   };
   const boundOf = (op: 'gte' | 'lte') => {
     const f = own.find((x) => x.op === op);
     if (f === undefined || !('value' in f)) return '';
     return typeof f.value === 'string' && property.dataType === 'timestamp' ? f.value.slice(0, 10) : String(f.value);
   };
-
   return (
-    <div className={styles.facet}>
-      <button type="button" className={styles.facetHead} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
-        <span className={styles.facetName}>{property.displayName}</span>
-        {own.length > 0 ? <Badge tone="accent">filtered</Badge> : null}
-      </button>
-      {open ? (
-        <div className={styles.facetBody}>
-          {counts.status === 'loading' ? <Loading label="Counting" block={false} delayMs={150} /> : null}
-          {counts.status === 'error' ? <ErrorMessage error={counts.error} onRetry={counts.refetch} /> : null}
-          {refused !== undefined ? <p className={styles.muted}>Shown without counts: {refused}.</p> : null}
-          {listed && reply?.outcome === 'answer' ? (
-            <ul className={styles.values}>
-              {values.map(({ value, n }) => (
-                <li key={String(value)}>
-                  <label className={styles.value}>
-                    <input type="checkbox" checked={chosen.has(String(value))} onChange={() => toggle(value)} />
-                    <span className={styles.valueText}>{formatValue(property.dataType, value)}</span>{' '}
-                    <span className={styles.count}>{formatNumber(n)}</span>
-                  </label>
-                </li>
-              ))}
-              {values.length === 0 ? <li className={styles.muted}>No values.</li> : null}
-            </ul>
-          ) : null}
-          {listed && refused !== undefined && property.dataType !== 'boolean' ? (
-            <label className={styles.rangeField}>Is
-              <input defaultValue={[...chosen][0] ?? ''} onBlur={(e) => onChange([...others, ...(e.target.value.trim() === '' ? []
-                : [{ property: property.identityId, op: 'eq' as const, value: e.target.value.trim() }])])} />
-            </label>
-          ) : null}
-          {NUMERIC.has(property.dataType) || TEMPORAL.has(property.dataType) ? (
-            <div className={styles.range}>
-              {range !== undefined && range.n > 0 ? <p className={styles.muted}>From {formatValue(property.dataType, range.low)} to {formatValue(property.dataType, range.high)}</p> : null}
-              <label className={styles.rangeField}>At least
-                <input type={TEMPORAL.has(property.dataType) ? 'date' : 'number'} defaultValue={boundOf('gte')} onBlur={(e) => bound('gte', e.target.value)} />
+    <div className={styles.editor}>
+      <div className={styles.editorHead}>
+        <span className={styles.editorName}>{property.displayName}</span>
+        {own.length > 0 ? <Button size="sm" variant="link" onClick={() => onChange(others)}>Clear</Button> : null}
+      </div>
+      {counts.status === 'loading' ? <Loading label="Counting" block={false} delayMs={150} /> : null}
+      {counts.status === 'error' ? <ErrorMessage error={counts.error} onRetry={counts.refetch} /> : null}
+      {refused !== undefined ? <p className={styles.muted}>Shown without counts: {refused}.</p> : null}
+      {listed && values.length > 8 ? <SearchInput label={`Find a ${property.displayName.toLowerCase()}`} value={find} onChange={setFind} delayMs={0} /> : null}
+      {listed && reply?.outcome === 'answer' ? (
+        <ul className={styles.values}>
+          {shown.map(({ value, n }) => (
+            <li key={String(value)}>
+              <label className={styles.value}>
+                <input type="checkbox" checked={chosen.has(String(value))} onChange={() => toggle(value)} />
+                <span className={styles.valueText}>{formatValue(property.dataType, value)}</span>{' '}
+                <span className={styles.valueCount}>{formatNumber(n)}</span>
               </label>
-              <label className={styles.rangeField}>At most
-                <input type={TEMPORAL.has(property.dataType) ? 'date' : 'number'} defaultValue={boundOf('lte')} onBlur={(e) => bound('lte', e.target.value)} />
-              </label>
-            </div>
-          ) : null}
+            </li>
+          ))}
+          {shown.length === 0 ? <li className={styles.muted}>{values.length === 0 ? 'No values.' : 'None matches.'}</li> : null}
+        </ul>
+      ) : null}
+      {listed && refused !== undefined && property.dataType !== 'boolean' ? (
+        <label className={styles.rangeField}>Is
+          <input defaultValue={[...chosen][0] ?? ''} onBlur={(e) => onChange([...others, ...(e.target.value.trim() === '' ? []
+            : [{ property: property.identityId, op: 'eq' as const, value: e.target.value.trim() }])])} />
+        </label>
+      ) : null}
+      {NUMERIC.has(property.dataType) || TEMPORAL.has(property.dataType) ? (
+        <div className={styles.range}>
+          {range !== undefined && range.n > 0 ? <p className={styles.muted}>From {formatValue(property.dataType, range.low)} to {formatValue(property.dataType, range.high)}</p> : null}
+          <label className={styles.rangeField}>At least
+            <input type={TEMPORAL.has(property.dataType) ? 'date' : 'number'} defaultValue={boundOf('gte')} onBlur={(e) => bound('gte', e.target.value)} />
+          </label>
+          <label className={styles.rangeField}>At most
+            <input type={TEMPORAL.has(property.dataType) ? 'date' : 'number'} defaultValue={boundOf('lte')} onBlur={(e) => bound('lte', e.target.value)} />
+          </label>
         </div>
       ) : null}
     </div>
   );
 }
 
-function Facets({ type, filters, ontologyVersionId, onChange }: { type: ObjectType; filters: Filter[]; ontologyVersionId: string; onChange: (filters: Filter[]) => void }) {
+/** A filter as a chip's words: "Region: north, south", "Rating ≥ 10". */
+function chipText(property: Property, own: Filter[]): string {
+  const parts = own.map((f) => {
+    if (f.op === 'in') return f.values.map((v) => formatValue(property.dataType, v)).join(', ');
+    if (f.op === 'eq') return formatValue(property.dataType, f.value);
+    if (f.op === 'gte') return `≥ ${formatValue(property.dataType, f.value)}`;
+    if (f.op === 'lte') return `≤ ${formatValue(property.dataType, f.value)}`;
+    if (f.op === 'contains') return `contains “${String(f.value)}”`;
+    return f.op.replace('_', ' ');
+  });
+  return `${property.displayName}: ${parts.join(' and ')}`;
+}
+
+function FilterBar({ type, filters, ontologyVersionId, onChange }: { type: ObjectType; filters: Filter[]; ontologyVersionId: string; onChange: (filters: Filter[]) => void }) {
   const properties = facetable(type);
+  const [adding, setAdding] = useState<Property | undefined>();
+  const used = new Set(filters.map((f) => f.property));
   return (
-    <aside className={styles.facets} aria-label={`Filters for ${type.pluralName}`}>
-      <div className={styles.facetsHead}>
-        <h2 className={styles.subTitle}>Filters</h2>
-        {filters.length > 0 ? <Button size="sm" variant="link" onClick={() => onChange([])}>Clear all</Button> : null}
-      </div>
-      {properties.map((p) => <Facet key={p.identityId} type={type} property={p} filters={filters} ontologyVersionId={ontologyVersionId} onChange={onChange} />)}
-      {properties.length === 0 ? <p className={styles.muted}>No property of this type can be filtered by you.</p> : null}
-    </aside>
+    <div className={styles.chips} role="group" aria-label="Filters">
+      {properties.filter((p) => used.has(p.identityId)).map((p) => (
+        <span key={p.identityId} className={styles.chip}>
+          <Popover label={`Filter on ${p.displayName}`} align="start" renderTrigger={(props) => (
+            <button {...props} type="button" className={styles.chipText}>{chipText(p, filters.filter((f) => f.property === p.identityId))}</button>
+          )}>
+            <FilterEditor type={type} property={p} filters={filters} ontologyVersionId={ontologyVersionId} onChange={onChange} />
+          </Popover>
+          <button type="button" className={styles.chipRemove} aria-label={`Remove the filter on ${p.displayName}`}
+            onClick={() => onChange(filters.filter((f) => f.property !== p.identityId))}><Icon name="close" size={12} /></button>
+        </span>
+      ))}
+      <Popover label="Add a filter" align="start" onOpenChange={(open) => { if (!open) setAdding(undefined); }} renderTrigger={(props) => (
+        <Button {...props} size="sm" icon="plus" variant="ghost">Filter</Button>
+      )}>
+        {adding === undefined ? (
+          <ul className={styles.pick} aria-label="Filter on">
+            {properties.filter((p) => !used.has(p.identityId)).map((p) => (
+              <li key={p.identityId}><button type="button" className={styles.pickItem} onClick={() => setAdding(p)}>{p.displayName}</button></li>
+            ))}
+            {properties.length === 0 ? <li className={styles.muted}>No property of this type can be filtered by you.</li> : null}
+          </ul>
+        ) : <FilterEditor type={type} property={adding} filters={filters} ontologyVersionId={ontologyVersionId} onChange={onChange} />}
+      </Popover>
+      {filters.length > 0 ? <Button size="sm" variant="link" onClick={() => onChange([])}>Clear all</Button> : null}
+    </div>
   );
 }
 
-// ----------------------------------------------------------------------------- results
+// ----------------------------------------------------------------------------- columns
 
-/** A result's objects with their states (a disputed value is never resolved here), paged while the result lives, sortable by its own columns. */
-function ObjectResults({ result, sort, onSort }: { result: Result; sort: Sort | undefined; onSort: (sort: Sort) => void }) {
+const HIDDEN_KEY = (typeId: string) => `silo.types.hidden.${typeId}`;
+
+/** The columns this person hides for a type, kept in this browser (a convenience only). */
+function useHidden(typeId: string): [Set<string>, (next: Set<string>) => void] {
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      const kept = window.localStorage.getItem(HIDDEN_KEY(typeId));
+      setHidden(new Set(kept === null ? [] : (JSON.parse(kept) as string[])));
+    } catch {
+      setHidden(new Set());
+    }
+  }, [typeId]);
+  return [hidden, (next) => {
+    setHidden(next);
+    try {
+      window.localStorage.setItem(HIDDEN_KEY(typeId), JSON.stringify([...next]));
+    } catch {
+      // A convenience only.
+    }
+  }];
+}
+
+function Columns({ type, hidden, onChange }: { type: ObjectType; hidden: Set<string>; onChange: (next: Set<string>) => void }) {
+  const columns = columnsOf(type);
+  return (
+    <Popover label="Columns" align="end" renderTrigger={(props) => <Button {...props} size="sm" icon="table" variant="ghost">Columns</Button>}>
+      <ul className={styles.pick} aria-label="Columns shown">
+        {columns.map((p, i) => (
+          <li key={p.identityId}>
+            <label className={styles.value}>
+              <input type="checkbox" checked={!hidden.has(p.identityId)} disabled={i === 0} onChange={() => {
+                const next = new Set(hidden);
+                if (next.has(p.identityId)) next.delete(p.identityId);
+                else next.add(p.identityId);
+                onChange(next);
+              }} />
+              <span className={styles.valueText}>{p.displayName}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </Popover>
+  );
+}
+
+// ----------------------------------------------------------------------------- the table
+
+function ObjectTable({ result, sort, onSort, hidden, selected, onSelect }: {
+  result: Result; sort: Sort | undefined; onSort: (sort: Sort) => void; hidden: Set<string>; selected: string | undefined; onSelect: (object: ResultObject) => void;
+}) {
   const [index, setIndex] = useState(0);
   useEffect(() => setIndex(0), [result.queryId]);
   const later = useQuery('readResultPage', index === 0 ? null : { params: { queryId: result.queryId, page: index } }, { keepPrevious: true, staleMs: 10 * 60_000 });
   const rows: ResultObject[] = index === 0 ? result.page.objects : later.data?.objects ?? [];
   const count = Math.max(1, result.page.count);
+  const columns = result.columns.filter((c, i) => i === 0 || !hidden.has(c.property));
   return (
-    <div className={styles.tableWrap}>
-      <table className={styles.table} aria-label="Objects">
-        <thead>
-          <tr>
-            {result.columns.map((column) => {
-              const sortable = column.effect === 'allow' && column.node === 0;
-              const current = sort?.property === column.property ? sort.direction : undefined;
-              return (
-                <th key={`${column.node}.${column.property}`} scope="col" aria-sort={current === 'asc' ? 'ascending' : current === 'desc' ? 'descending' : sortable ? 'none' : undefined}>
-                  {sortable ? (
-                    <button type="button" className={styles.sort} onClick={() => onSort({ property: column.property, direction: current === 'asc' ? 'desc' : 'asc' })}>
-                      {column.displayName}<Icon name={current === 'asc' ? 'chevronUp' : current === 'desc' ? 'chevronDown' : 'arrowUpDown'} size={12} />
-                    </button>
-                  ) : column.displayName}
-                  {column.effect !== 'allow' ? <span className={styles.effect}> ({column.effect === 'mask' ? 'masked' : 'redacted'} for you)</span> : null}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((object) => (
-            <tr key={object.id}>
-              {result.columns.map((column, i) => {
-                const note = stateText(object.states[column.apiName] as ValueState | undefined);
-                const text = note ?? formatValue(column.dataType, object.values[column.apiName]);
-                return i === 0
-                  ? <th key={column.apiName} scope="row" className={note === undefined ? undefined : styles.flagged}><Link href={objectHref({ objectTypeId: object.objectTypeId, objectId: object.id }) as never}>{text}</Link></th>
-                  : <td key={column.apiName} className={note === undefined ? undefined : styles.flagged}>{text}</td>;
+    <div className={styles.tableArea}>
+      <div className={styles.tableScroll}>
+        <table className={styles.table} aria-label="Objects">
+          <thead>
+            <tr>
+              {columns.map((column) => {
+                const sortable = column.effect === 'allow' && column.node === 0;
+                const current = sort?.property === column.property ? sort.direction : undefined;
+                return (
+                  <th key={`${column.node}.${column.property}`} scope="col" aria-sort={current === 'asc' ? 'ascending' : current === 'desc' ? 'descending' : sortable ? 'none' : undefined}>
+                    {sortable ? (
+                      <button type="button" className={styles.sort} onClick={() => onSort({ property: column.property, direction: current === 'asc' ? 'desc' : 'asc' })}>
+                        {column.displayName}<Icon name={current === 'asc' ? 'chevronUp' : current === 'desc' ? 'chevronDown' : 'arrowUpDown'} size={12} />
+                      </button>
+                    ) : column.displayName}
+                    {column.effect !== 'allow' ? <span className={styles.effect}> ({column.effect === 'mask' ? 'masked' : 'redacted'})</span> : null}
+                  </th>
+                );
               })}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && later.status !== 'loading' ? <p className={styles.empty}>No objects match.</p> : null}
-      {later.status === 'error' ? <ErrorMessage error={later.error} /> : null}
-      {count > 1 ? (
-        <nav className={styles.pager} aria-label="Pages of this result">
-          <Button size="sm" icon="chevronLeft" disabled={index === 0} onClick={() => setIndex(index - 1)}>Previous</Button>
-          <span>Page {index + 1} of {count}</span>
-          <Button size="sm" iconEnd="chevronRight" disabled={index + 1 >= count} pending={later.fetching && index > 0} onClick={() => setIndex(index + 1)}>Next</Button>
-        </nav>
-      ) : null}
+          </thead>
+          <tbody>
+            {rows.map((object) => (
+              <tr key={object.id} aria-selected={selected === object.id} className={styles.row} onClick={() => onSelect(object)}>
+                {columns.map((column, i) => {
+                  const note = stateText(object.states[column.apiName] as ValueState | undefined);
+                  const text = note ?? formatValue(column.dataType, object.values[column.apiName]);
+                  return i === 0
+                    ? (
+                      <th key={column.apiName} scope="row" className={note === undefined ? undefined : styles.flagged}>
+                        <button type="button" className={styles.rowTitle} onClick={(e) => { e.stopPropagation(); onSelect(object); }}>{text}</button>
+                      </th>
+                    )
+                    : <td key={column.apiName} className={[NUMERIC.has(column.dataType) ? styles.number : '', note === undefined ? '' : styles.flagged].filter(Boolean).join(' ')}>{text}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && later.status !== 'loading' ? <p className={styles.empty}>No objects match.</p> : null}
+        {later.status === 'error' ? <ErrorMessage error={later.error} /> : null}
+      </div>
+      <div className={styles.tableFoot}>
+        <span className={styles.muted}>{formatNumber(result.population)} in all{result.reduced ? ' · your access shaped this result' : ''}</span>
+        {count > 1 ? (
+          <nav className={styles.pager} aria-label="Pages of this result">
+            <IconButton label="Previous page" icon="chevronLeft" size="sm" disabled={index === 0} onClick={() => setIndex(index - 1)} />
+            <span className={styles.pageOf}>{index + 1} / {count}</span>
+            <IconButton label="Next page" icon="chevronRight" size="sm" disabled={index + 1 >= count} pending={later.fetching && index > 0} onClick={() => setIndex(index + 1)} />
+          </nav>
+        ) : null}
+      </div>
     </div>
   );
 }
+
+// ----------------------------------------------------------------------------- a type opened
 
 function SaveAsSet({ type, filters, open, onClose }: { type: ObjectType; filters: Filter[]; open: boolean; onClose: () => void }) {
   const say = useToast();
@@ -250,7 +403,7 @@ function SaveAsSet({ type, filters, open, onClose }: { type: ObjectType; filters
     if (!view.ok) return;
     say(`Saved as “${view.data.name}”.`);
     onClose();
-    set({ view: view.data.id, type: undefined, f: undefined, s: undefined }, { push: true });
+    set({ view: view.data.id, type: undefined, f: undefined, s: undefined, q: undefined, o: undefined }, { push: true });
   };
   return (
     <Dialog open={open} onClose={onClose} title="Save as an object set" size="sm" busy={saveSet.pending || saveView.pending}
@@ -268,44 +421,101 @@ function SaveAsSet({ type, filters, open, onClose }: { type: ObjectType; filters
   );
 }
 
-function TypeBrowser({ type, ontologyVersionId, filters, sort }: { type: ObjectType; ontologyVersionId: string; filters: Filter[]; sort: Sort | undefined }) {
+function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
+  type: ObjectType; vocabulary: Vocabulary; filters: Filter[]; sort: Sort | undefined; q: string; selected: string | undefined;
+}) {
   const [, set] = useParams();
   const [saving, setSaving] = useState(false);
-  const { plan, parameters } = objectsPlan(ontologyVersionId, type, filters, sort);
+  const [hidden, setHidden] = useHidden(type.id);
+  const title = titleOf(type);
+  const searchable = title !== undefined && title.effect === 'allow' && title.dataType === 'string';
+  const applied = useMemo(() => (searchable && q !== '' ? [...filters, { property: title.identityId, op: 'contains' as const, value: q }] : filters), [filters, q, searchable, title]);
+  const { plan, parameters } = objectsPlan(vocabulary.ontologyVersionId, type, applied, sort);
   const run = useQuery('runStructuredPlan', { body: { plan, parameters } }, { keepPrevious: true, staleMs: 60_000 });
   const outcome = run.data;
   const answer = outcome?.outcome === 'answer' ? outcome.result : undefined;
-  const change = (next: { filters?: Filter[]; sort?: Sort | undefined }) => set({
-    f: (next.filters ?? filters).length === 0 ? undefined : filtersToParam(next.filters ?? filters),
-    s: ('sort' in next ? next.sort : sort) === undefined ? undefined : `${('sort' in next ? next.sort : sort)!.direction === 'desc' ? '-' : ''}${('sort' in next ? next.sort : sort)!.property}`,
-  }, { push: true });
+  const links = linkedNames(type, vocabulary);
+  const change = (next: { filters?: Filter[]; sort?: Sort | undefined; q?: string }) => {
+    const f = next.filters ?? filters;
+    const s = 'sort' in next ? next.sort : sort;
+    set({
+      f: f.length === 0 ? undefined : filtersToParam(f),
+      s: s === undefined ? undefined : `${s.direction === 'desc' ? '-' : ''}${s.property}`,
+      q: (next.q ?? q) === '' ? undefined : next.q ?? q,
+    }, { push: next.q === undefined });
+  };
+  // The row previewed is in the address alone (?o=), so it survives paging and can be linked to;
+  // its title is the one shown in its row when it was chosen, else read from the first page.
+  const [chosenTitle, setChosenTitle] = useState<{ id: string; text: string } | undefined>();
+  const titleText = (o: ResultObject | undefined): string | undefined => {
+    const v = o === undefined || title === undefined ? undefined : o.values[title.apiName];
+    return v === null || v === undefined ? undefined : String(v);
+  };
+  const previewTitle = selected === undefined ? undefined
+    : (chosenTitle?.id === selected ? chosenTitle.text : undefined) ?? titleText(answer?.page.objects.find((o) => o.id === selected)) ?? type.displayName;
+  usePageContext({
+    scope: { kind: 'page', page: 'explorer' }, scopeLabel: type.pluralName,
+    status: answer === undefined ? undefined : `${formatNumber(answer.population)} ${answer.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}`,
+  });
   return (
-    <div className={styles.browser}>
-      <Facets type={type} filters={filters} ontologyVersionId={ontologyVersionId} onChange={(next) => change({ filters: next })} />
-      <section className={styles.results} aria-labelledby="type-heading">
-        <div className={styles.resultsHead}>
-          <div>
-            <h2 id="type-heading" className={styles.subTitle}>{type.pluralName}</h2>
-            {answer !== undefined ? (
-              <p className={styles.muted} role="status">
-                {formatNumber(answer.population)} {answer.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}
-                {filters.length > 0 ? ' match your filters' : ''}
-                {answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} stood alone for want of a match key` : ''}
-                {answer.reduced ? ' · your access shaped this result' : ''}
-                {run.previous ? ' · updating…' : ''}
-              </p>
-            ) : null}
-          </div>
-          {answer !== undefined ? <Button icon="star" onClick={() => setSaving(true)}>Save as object set</Button> : null}
+    <Page title={type.pluralName} crumbs={[{ label: 'Explorer' }, { label: 'Object types', href: '/explorer/types/' }]} width="full" fill
+      description={(
+        <>
+          <span className={styles.factFigure}>{answer === undefined ? '…' : formatNumber(answer.population)}</span>
+          {` ${answer?.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}${applied.length > 0 ? ' match' : ''}`}
+          {` · ${SOURCE[type.resolutionClass]}`}
+          {links.length > 0 ? ` · Linked to ${links.join(', ')}` : ''}
+          {answer !== undefined && answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} stood alone for want of a match key` : ''}
+        </>
+      )}
+      actions={(
+        <>
+          <Button icon="star" disabled={answer === undefined} onClick={() => setSaving(true)}>Save as object set</Button>
           <LinkButton icon="chart" href={hrefWith('/explorer/analyses/', { type: type.id, f: filters.length === 0 ? undefined : filtersToParam(filters) })}>Analyse</LinkButton>
+        </>
+      )}>
+      <div className={styles.explorer}>
+        <div className={styles.toolbar}>
+          <FilterBar type={type} filters={filters} ontologyVersionId={vocabulary.ontologyVersionId} onChange={(next) => change({ filters: next })} />
+          <div className={styles.toolbarEnd}>
+            {searchable ? <div className={styles.search}><SearchInput label={`Search ${type.pluralName.toLowerCase()}`} value={q} onChange={(v) => change({ q: v })} placeholder={`Search ${type.pluralName.toLowerCase()} by ${title.displayName.toLowerCase()}`} /></div> : null}
+            <Columns type={type} hidden={hidden} onChange={setHidden} />
+          </div>
         </div>
-        {run.status === 'error' && run.data === undefined ? <ErrorMessage error={run.error} onRetry={run.refetch} /> : null}
-        {outcome === undefined && run.status !== 'error' ? <Loading label="Reading from the sources" /> : null}
-        {outcome?.outcome === 'refusal' ? <RefusalNotice refusal={outcome.refusal} /> : null}
-        {answer !== undefined ? <ObjectResults result={answer} sort={sort} onSort={(s) => change({ sort: s })} /> : null}
-      </section>
+        <div className={[styles.work, selected !== undefined ? styles.workPreview : ''].filter(Boolean).join(' ')}>
+          <section className={styles.results} aria-label={type.pluralName}>
+            {run.status === 'error' && run.data === undefined ? <ErrorMessage error={run.error} onRetry={run.refetch} /> : null}
+            {outcome === undefined && run.status !== 'error' ? <Loading label="Reading from the sources" /> : null}
+            {outcome?.outcome === 'refusal' ? <RefusalNotice refusal={outcome.refusal} /> : null}
+            {answer !== undefined ? (
+              <ObjectTable result={answer} sort={sort} onSort={(s) => change({ sort: s })} hidden={hidden} selected={selected}
+                onSelect={(o) => {
+                  const text = titleText(o);
+                  setChosenTitle(text === undefined ? undefined : { id: o.id, text });
+                  set({ o: o.id === selected ? undefined : o.id });
+                }} />
+            ) : null}
+          </section>
+          {selected !== undefined ? (
+            <aside className={styles.preview} aria-label={`${previewTitle}, previewed`}>
+              <div className={styles.previewHead}>
+                <span className={styles.cardIcon} aria-hidden="true"><Icon name="object" size={16} /></span>
+                <div className={styles.previewTitle}>
+                  <span className={styles.previewName}>{previewTitle}</span>
+                  <span className={styles.muted}>{type.displayName}</span>
+                </div>
+                <LinkButton size="sm" href={objectHref({ objectTypeId: type.id, objectId: selected })} iconEnd="arrowRight">Open</LinkButton>
+                <IconButton label="Close the preview" icon="close" size="sm" variant="ghost" onClick={() => set({ o: undefined })} />
+              </div>
+              <div className={styles.previewBody}>
+                <ObjectPanel key={selected} address={{ objectTypeId: type.id, objectId: selected }} openLink={false} />
+              </div>
+            </aside>
+          ) : null}
+        </div>
+      </div>
       <SaveAsSet key={JSON.stringify(filters)} type={type} filters={filters} open={saving} onClose={() => setSaving(false)} />
-    </div>
+    </Page>
   );
 }
 
@@ -325,10 +535,8 @@ function SavedSet({ viewId, vocabulary }: { viewId: string; vocabulary: Vocabula
   const [index, setIndex] = useState(0);
   const run = ran.data?.run;
   const page = useQuery('readResultPage', run?.outcome === 'result' ? { params: { queryId: run.resultRef, page: index } } : null, { keepPrevious: true, staleMs: 10 * 60_000 });
-  if (ran.status === 'error') return <ErrorMessage error={ran.error} onRetry={ran.refetch} />;
-  if (ran.data === undefined || run === undefined) return <Loading label="Running the view" />;
-  const view = ran.data.view;
-  const mine = view.ownerMembershipId === workspace.session.membershipId;
+  const view = ran.data?.view;
+  const mine = view !== undefined && view.ownerMembershipId === workspace.session.membershipId;
   const followId = follows.data?.follows.find((f) => f.resourceType === 'view' && f.resourceId === viewId)?.id;
   const titleText = (m: ResultObject) => {
     const type = vocabulary.objectTypes.find((t) => t.id === m.objectTypeId);
@@ -337,38 +545,35 @@ function SavedSet({ viewId, vocabulary }: { viewId: string; vocabulary: Vocabula
     return value === undefined || value === null ? `${type?.displayName ?? 'Object'} (title not shown)` : String(value);
   };
   return (
-    <section className={styles.results} aria-labelledby="view-heading">
-      <div className={styles.resultsHead}>
-        <div>
-          <h2 id="view-heading" className={styles.subTitle}>{view.name}</h2>
-          <p className={styles.muted}>{mine ? 'Your saved view' : 'Shared with you'} · read again now, as you{run.outcome === 'result' && run.reduced ? ' · part of it is not visible to you' : ''}</p>
-        </div>
-        {!mine && view.kind === 'object_set' && follows.data !== undefined ? (
-          followId === undefined
-            ? <Button icon="bell" pending={follow.pending} blocked={follow.blocked} onClick={() => void follow.run({ body: { resourceType: 'view', resourceId: viewId } })}>Follow</Button>
-            : <Button icon="check" pending={unfollow.pending} onClick={() => void unfollow.run({ params: { followId } })}>Following</Button>
-        ) : null}
-      </div>
+    <Page title={view?.name ?? 'Saved object set'} crumbs={[{ label: 'Explorer' }, { label: 'Object types', href: '/explorer/types/' }]} width="full"
+      description={view === undefined ? undefined : `${mine ? 'Your saved view' : 'Shared with you'} · read again now, as you${run?.outcome === 'result' && run.reduced ? ' · part of it is not visible to you' : ''}`}
+      actions={!mine && view?.kind === 'object_set' && follows.data !== undefined ? (
+        followId === undefined
+          ? <Button icon="bell" pending={follow.pending} blocked={follow.blocked} onClick={() => void follow.run({ body: { resourceType: 'view', resourceId: viewId } })}>Follow</Button>
+          : <Button icon="check" pending={unfollow.pending} onClick={() => void unfollow.run({ params: { followId } })}>Following</Button>
+      ) : undefined}>
+      {ran.status === 'error' ? <ErrorMessage error={ran.error} onRetry={ran.refetch} /> : null}
+      {ran.data === undefined && ran.status !== 'error' ? <Loading label="Running the set" /> : null}
       {follow.error !== undefined ? <ErrorMessage error={follow.error} /> : null}
-      {run.outcome === 'refused' ? <p className={styles.notice}><strong>Not shown:</strong> {REFUSED[run.reason] ?? run.reason}.</p> : null}
-      {run.outcome === 'result' ? (
+      {run?.outcome === 'refused' ? <p className={styles.notice}><strong>Not shown:</strong> {REFUSED[run.reason] ?? run.reason}.</p> : null}
+      {run?.outcome === 'result' ? (
         page.data === undefined ? <Loading label="Reading" block={false} /> : (
-          <>
-            <ul className={styles.hits} aria-label={view.name}>
+          <section className={styles.setList} aria-label={view?.name ?? 'Saved object set'}>
+            <ul className={styles.hits} aria-label={view?.name}>
               {page.data.objects.map((m) => <li key={m.id}><Link href={objectHref({ objectTypeId: m.objectTypeId, objectId: m.id }) as never}>{titleText(m)}</Link></li>)}
             </ul>
             {page.data.objects.length === 0 ? <p className={styles.muted}>It holds no objects now.</p> : null}
             {page.data.count > 1 ? (
               <nav className={styles.pager} aria-label="Pages of this view">
-                <Button size="sm" disabled={index === 0} onClick={() => setIndex(index - 1)}>Previous</Button>
-                <span>Page {index + 1} of {page.data.count}</span>
-                <Button size="sm" disabled={index + 1 >= page.data.count} onClick={() => setIndex(index + 1)}>Next</Button>
+                <IconButton label="Previous page" icon="chevronLeft" size="sm" disabled={index === 0} onClick={() => setIndex(index - 1)} />
+                <span className={styles.pageOf}>{index + 1} / {page.data.count}</span>
+                <IconButton label="Next page" icon="chevronRight" size="sm" disabled={index + 1 >= page.data.count} onClick={() => setIndex(index + 1)} />
               </nav>
             ) : null}
-          </>
+          </section>
         )
       ) : null}
-    </section>
+    </Page>
   );
 }
 
@@ -380,26 +585,26 @@ export function ObjectTypes() {
   const typeId = params.get('type') ?? undefined;
   const viewId = params.get('view') ?? undefined;
   const filters = filtersFromParam(params.get('f'));
+  const q = params.get('q') ?? '';
+  const selected = params.get('o') ?? undefined;
   const sortText = params.get('s');
   const sort: Sort | undefined = sortText === null ? undefined : { property: sortText.replace(/^-/, ''), direction: sortText.startsWith('-') ? 'desc' : 'asc' };
-  const type = typeId === undefined ? undefined : vocabulary.data?.objectTypes.find((t) => t.id === typeId);
-  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: type?.pluralName ?? 'Explorer', status: filters.length > 0 ? `${plural(filters.length, 'filter')} applied` : undefined });
+  const v = vocabulary.data;
+  const type = typeId === undefined ? undefined : v?.objectTypes.find((t) => t.id === typeId);
+  if (v !== undefined && viewId !== undefined) return <SavedSet viewId={viewId} vocabulary={v} />;
+  if (v !== undefined && type !== undefined) return <TypeExplorer key={type.id} type={type} vocabulary={v} filters={filters} sort={sort} q={q} selected={selected} />;
+  return <CataloguePage vocabulary={vocabulary} missing={typeId !== undefined && v !== undefined} />;
+}
+
+function CataloguePage({ vocabulary, missing }: { vocabulary: ReturnType<typeof useVocabulary>; missing: boolean }) {
+  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Object types' });
   return (
-    <Page title="Object types" description="Every kind of object your systems hold. Choose a type to browse and narrow its objects; open any one of them."
+    <Page title="Object types" description="Every kind of object your systems hold. Open a type to browse, filter and preview its objects."
       crumbs={[{ label: 'Explorer' }]} width="full"
-      actions={<Link href={hrefWith('/explorer/search/', {}) as never}>Search across every type</Link>}>
+      actions={<LinkButton icon="search" href="/explorer/search/">Search every object</LinkButton>}>
+      {missing ? <EmptyState icon="lock" title="That type is not available to you">It may have been retired, or you may not have access to it.</EmptyState> : null}
       <QueryView query={vocabulary} what="What you may see">
-        {(v) => (
-          <div className={styles.layout}>
-            <TypeList vocabulary={v} current={typeId} />
-            <div className={styles.main}>
-              {viewId !== undefined ? <SavedSet viewId={viewId} vocabulary={v} />
-                : type !== undefined ? <TypeBrowser key={type.id} type={type} ontologyVersionId={v.ontologyVersionId} filters={filters} sort={sort} />
-                : typeId !== undefined ? <EmptyState icon="lock" title="That type is not available to you">It may have been retired, or you may not have access to it.</EmptyState>
-                : <EmptyState icon="object" title="Choose a type">Choose a type on the left to see its objects and narrow them with filters, or search across every type at once.</EmptyState>}
-            </div>
-          </div>
-        )}
+        {(v) => <Catalogue vocabulary={v} />}
       </QueryView>
     </Page>
   );

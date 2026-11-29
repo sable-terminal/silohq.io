@@ -392,7 +392,7 @@ function ObjectBody({ view }: { view: View }) {
  * value where they disagree, its links and the Actions you may take, read live as you, with the
  * full page a link away.
  */
-export function ObjectPanel({ address }: { address: { objectTypeId: string; objectId: string } }) {
+export function ObjectPanel({ address, openLink = true }: { address: { objectTypeId: string; objectId: string }; openLink?: boolean }) {
   const { lookup } = useVocabulary();
   const read = useQuery('readObjectView', { body: { objectTypeId: address.objectTypeId, object: { objectId: address.objectId } } }, { staleMs: 30_000 });
   if (read.data === undefined) return read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading it from its systems" block={false} />;
@@ -402,8 +402,8 @@ export function ObjectPanel({ address }: { address: { objectTypeId: string; obje
   return (
     <div className={styles.panelStack}>
       <p className={styles.muted}>
-        {view.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)} Read <Time value={view.readAt} /> from {plural(view.references.length, 'system')}.{' '}
-        <Link href={objectHref({ objectTypeId: view.objectTypeId, objectId: view.id }) as never}>Open {lookup?.typeName(view.objectTypeId).toLowerCase() ?? 'it'}</Link>
+        {view.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)} Read <Time value={view.readAt} /> from {plural(view.references.length, 'system')}.
+        {openLink ? <>{' '}<Link href={objectHref({ objectTypeId: view.objectTypeId, objectId: view.id }) as never}>Open {lookup?.typeName(view.objectTypeId).toLowerCase() ?? 'it'}</Link></> : null}
       </p>
       {view.incomplete.length > 0 ? <Banner tone="warn">Not everything answered: {view.incomplete.map((i) => i.sourceObject).join(', ')}.</Banner> : null}
       <div className={styles.tableWrap}>

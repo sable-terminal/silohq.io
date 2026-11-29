@@ -249,6 +249,28 @@ describe('the read cache', () => {
     assert.ok(aborted);
     assert.equal(cache.size, 0, 'dropped after its keep time');
   });
+
+  test('one who starts watching while an abandoned read settles reads again, not waiting on it', async () => {
+    let calls = 0;
+    const fetcher = (_url: string, init: RequestInit) => {
+      calls += 1;
+      if (calls > 1) return Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => setTimeout(() => reject(new DOMException('aborted', 'AbortError')), 2));
+      });
+    };
+    const cache = new QueryCache(createApi(fetcher, noWait), { keepMs: 1000 });
+    const preview = cache.subscribe('readRail', {}, () => undefined);
+    cache.ensure('readRail', {});
+    preview();
+    // The page opened from the preview watches the same read before the abandoned one settles.
+    const page = cache.subscribe('readRail', {}, () => undefined);
+    cache.ensure('readRail', {});
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(calls, 2, 'read again');
+    assert.equal(cache.snapshot('readRail', {}).status, 'success', 'and answered, not left loading');
+    page();
+  });
 });
 
 describe('the client status', () => {

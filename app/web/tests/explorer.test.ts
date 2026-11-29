@@ -51,36 +51,61 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await r?.close();
   });
 
-  test('the types the person may see; a type\'s objects, its disagreements shown and never resolved', async () => {
-    const types = page.getByRole('navigation', { name: 'Object types' });
-    await types.getByRole('link', { name: 'Suppliers' }).waitFor();
-    assert.ok(await types.getByRole('link', { name: 'Events' }).count() === 1);
-    await types.getByRole('link', { name: 'Suppliers' }).click();
+  test('the types the person may see as cards, each counted; a type\'s objects, its disagreements shown and never resolved', async () => {
+    const card = (name: string) => page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}\\b`) });
+    await card('Suppliers').waitFor();
+    assert.equal(await card('Events').count(), 1);
+    await card('Suppliers').getByText(/^1[23]$/).waitFor();
+    await page.getByRole('searchbox', { name: 'Find a type' }).fill('suppl');
+    await page.waitForFunction(() => document.querySelectorAll('main a[href*="?type="]').length === 1);
+    await shot(page, 'explorer-types');
+    await card('Suppliers').click();
     const table = page.getByRole('table');
     await table.waitFor();
     const headers = await table.getByRole('columnheader').allTextContents();
     assert.equal(headers[0], 'Name', 'the title first');
     assert.ok(headers.includes('Registration') && headers.includes('Region'), headers.join(', '));
-    await page.getByText(/^1[23] suppliers/).waitFor();
+    await page.getByText(/^1[23] suppliers ·/).waitFor();
     assert.ok(await table.getByText('Systems disagree').count() >= 5, 'the five names the systems hold differently');
     assert.equal(await table.getByText('Acme Ltd (erp)').count(), 0, 'a disagreement is never resolved by picking a side');
     await shot(page, 'explorer-type');
     assert.deepEqual(problems, []);
   });
 
-  test('a facet\'s values with counts filter the set; the filter is in the address; a column sorts it', async () => {
-    const facets = page.getByRole('complementary', { name: 'Filters for Suppliers' });
-    await facets.getByRole('button', { name: 'Region' }).click();
-    const north = facets.getByLabel(/north\s+4/);
+  test('a filter added from its values with counts narrows the set, shown as a chip; the filter is in the address; a column sorts it', async () => {
+    await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Filter', exact: true }).click();
+    const adding = page.getByRole('dialog', { name: 'Add a filter' });
+    await adding.getByRole('button', { name: 'Region' }).click();
+    const north = adding.getByLabel(/north\s+4/);
     await north.waitFor();
     await north.click();
-    await page.getByText(/^4 suppliers match your filters/).waitFor();
-    assert.equal(await facets.getByLabel(/north\s+4/).isChecked(), true);
+    await page.getByText(/^4 suppliers match/).waitFor();
+    assert.equal(await adding.getByLabel(/north\s+4/).isChecked(), true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Region: north' }).waitFor();
     assert.equal(await page.getByRole('navigation', { name: 'Pages of this result' }).count(), 0, 'four objects are one page');
     assert.match(page.url(), /[?&]f=/);
     await page.getByRole('columnheader', { name: /Rating/ }).getByRole('button').click();
     await page.waitForFunction(() => document.querySelector('th[aria-sort="ascending"]') !== null);
     await shot(page, 'explorer-facet');
+    assert.deepEqual(problems, []);
+  });
+
+  test('a row chosen is previewed beside the list, in the address, without leaving it; the chip removes its filter', async () => {
+    const table = page.getByRole('table', { name: 'Objects' });
+    await table.getByRole('row').nth(1).click();
+    const preview = page.getByRole('complementary', { name: /previewed$/ });
+    await preview.waitFor();
+    assert.match(page.url(), /[?&]o=/);
+    await preview.getByRole('table', { name: 'Properties' }).waitFor();
+    assert.equal(await preview.getByRole('link', { name: 'Open', exact: true }).count(), 1);
+    await shot(page, 'explorer-preview');
+    await preview.getByRole('button', { name: 'Close the preview' }).click();
+    await preview.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Remove the filter on Region' }).click();
+    await page.getByText(/^1[23] suppliers ·/).waitFor();
+    await page.goBack();
+    await page.getByText(/^4 suppliers match/).waitFor();
     assert.deepEqual(problems, []);
   });
 
@@ -112,7 +137,8 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
   });
 
   test('a type larger than the bounds is refused with the bound stated, never shown by its first members', async () => {
-    await page.getByRole('navigation', { name: 'Object types' }).getByRole('link', { name: 'Events' }).click();
+    await page.getByRole('link', { name: 'Object types', exact: true }).first().click();
+    await page.getByRole('main').getByRole('link', { name: /^Events\b/ }).click();
     await page.getByText('Not shown', { exact: true }).waitFor();
     await page.getByText(/The bound is 50/).waitFor();
     assert.equal(await page.getByRole('table').count(), 0);

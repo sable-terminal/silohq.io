@@ -544,3 +544,25 @@ Each stage ends with the web suite and, where the server changed, the server sui
   over its name and, where the cell has room, a line on what it is for (two lines kept for it, so
   the icons in a row line up); the icons and type grow with the cells (40, 50 and 60px icons) and
   shrink in small ones.
+- **Object types, a catalogue and an explorer (D335, 29 November 2026).** Tommy: "Object types
+  needs a complete re do"; offered three directions, he chose the catalogue and explorer.
+  Opened with no type (`views/explorer/types.view.tsx`), the page is a catalogue: every type the
+  person may see as a card, grouped by interface, with a search. Each card gives the type's name,
+  how many objects it has now (a count plan, `countPlan` in `utils/plan.util.ts`; where the
+  engine refuses the count, a dash, with the bound it would cross said on hover and to a screen
+  reader), what it is, its first properties, whether it is merged across systems or read from
+  one, and the types it links to. A type opened fills the window: its name, the count matching
+  the filters, merged or from one system, what it links to and any records that stood alone; Save
+  as object set and Analyse; a toolbar of filter chips ("+ Filter" lists the properties the
+  person may filter on, then that property's values with their counts under the other filters, or
+  its range; each chip reopens its filter and its cross removes it), a search on the title
+  property (a contains filter, only where the title is a string shown in full), and the columns
+  to show (kept in this browser; the title always shown); then a dense table with its header
+  fixed, paging at its foot. Choosing a row previews the object beside the list (its properties
+  and where each came from, and its Actions) without leaving it; Open goes to its page. The row
+  previewed, the search, the filters and the order are all in the address (?o=, ?q=, ?f=, ?s=).
+  The left list of types and the facet column are gone. A saved object set (?view=) is
+  unchanged. Found on the way: the read cache let a page wait for ever on a read that had been
+  abandoned when its last watcher left (opening an object from its preview while the preview was
+  still reading it); a read abandoned is no longer shared, so the newcomer reads again
+  (`data/cache.data.ts`, tested in `tests/data.test.ts`).
