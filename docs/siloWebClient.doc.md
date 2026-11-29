@@ -749,3 +749,19 @@ Each stage ends with the web suite and, where the server changed, the server sui
     beside the page; the head switches between them, and the conversation carries over. How it
     opens and where the island was left are kept in this browser; open or closed is kept with the
     person; Ctrl J opens and closes it.
+- **Split screen (D346, 29 November 2026).** Tommy: "can we get split screening funtionality".
+  - **What it is** (`shell/split.shell.tsx`): a second page open beside the first, each working
+    on its own, with its own address, filters and state. The second page is the same Silo in a
+    frame, shown alone: no sidebar, header, banners, shortcuts, Ask button or status line of its
+    own (the frame checks whether it is framed). The line between the two is dragged to share the
+    width, from a quarter to three quarters; a double-click sets it back to half. The share is kept
+    in this browser. The pane is hidden below 900px wide.
+  - **Opening one**: from the header's split control (this page again, any of the person's
+    shortcuts, or any area), or from a shortcut's "Open beside" in the shortcuts rail. While a
+    page is open beside, the header's control shows pressed and closes it.
+  - **The pane's head** names the page it shows (its title, followed as the person moves about in
+    it). From the head the person can open that page here (it replaces the first and the pane
+    closes), swap the two pages, or close the pane.
+  - **Framing**: the gateway serves Silo's pages with `frame-ancestors 'self'` and
+    `X-Frame-Options: SAMEORIGIN`, so only Silo's own pages can frame them. The API, assets and
+    the service worker stay `frame-ancestors 'none'`/`DENY`.

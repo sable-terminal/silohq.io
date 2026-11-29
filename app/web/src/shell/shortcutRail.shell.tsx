@@ -3,7 +3,7 @@
 // The person's own shortcuts, down the right of every page (D345): the places they chose to keep
 // to hand, in their order, kept with their account so they follow them to any device. Narrow,
 // each is an icon (its area's) with its name on hover; opened, each is a line with its name, to
-// rename, move or remove. The plus keeps the page open now: its address, less any search's
+// rename, move, remove or open beside the page in view (the split screen; D346). The plus keeps the page open now: its address, less any search's
 // words (a search is never kept), under a name the person gives it. Opened or narrow is kept in
 // this browser.
 
@@ -19,6 +19,7 @@ import { ErrorMessage } from '../components/states.component.tsx';
 import { Tooltip } from '../components/tooltip.component.tsx';
 import { useMutation, useQuery } from '../data/query.data.ts';
 import { areaOf } from '../navigation/places.navigation.ts';
+import { openBeside } from './split.shell.tsx';
 import styles from './shortcutRail.shell.module.css';
 
 type Shortcut = Output<'listShortcuts'>['shortcuts'][number];
@@ -82,6 +83,7 @@ function Line({ shortcut, index, count, current }: { shortcut: Shortcut; index: 
         <Icon name={iconOf(shortcut.href)} size={15} /><span className={styles.lineLabel}>{shortcut.label}</span>
       </Link>
       <span className={styles.lineTools}>
+        <IconButton label={`Open ${shortcut.label} beside this page`} icon="panelRight" size="sm" tooltip={false} onClick={() => openBeside(shortcut.href)} />
         <IconButton label={`Move ${shortcut.label} up`} icon="chevronUp" size="sm" tooltip={false} disabled={index === 0}
           onClick={() => void update.run({ params: { shortcutId: shortcut.id }, body: { position: index } })} />
         <IconButton label={`Move ${shortcut.label} down`} icon="chevronDown" size="sm" tooltip={false} disabled={index === count - 1}

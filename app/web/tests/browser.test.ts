@@ -99,11 +99,11 @@ describe('the web client in a browser', { skip }, () => {
     assert.equal(await nav.getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the section is marked');
     await nav.getByRole('button', { name: /Acme/ }).waitFor();
 
-    // The header: search, + and the Lens on the left; Settings, Notifications, Help, Tickets, then Profile at the right edge.
+    // The header: search, + and the Lens on the left; the split screen, Settings, Notifications, Help, Tickets, then Profile at the right edge.
     const header = page.getByRole('banner');
     const controls = await header.locator('button, a').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
     const at = (name: RegExp) => controls.findIndex((label) => name.test(label));
-    const order = [/^Search/, /^Create$/, /^Lens/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Support tickets$/, /^Your account/].map(at);
+    const order = [/^Search/, /^Create$/, /^Lens/, /^Split screen/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Support tickets$/, /^Your account/].map(at);
     assert.ok(order.every((i) => i >= 0), `every control is there: ${JSON.stringify(controls)}`);
     assert.deepEqual([...order].sort((a, b) => a - b), order, `in order: ${JSON.stringify(controls)}`);
     await shot(page, 'workspace');
@@ -359,7 +359,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.context().close();
   });
 
-  test('shortcuts down the right, kept with the account; Ask from anywhere, floating or docked (D345)', async () => {
+  test('shortcuts down the right, kept with the account; Ask from anywhere, floating or docked (D345); a page beside (D346)', async () => {
     await cell.member('sam@acme.example', 'Member');
     const page = await open();
     await page.goto(`${origin}/notifications/`);
@@ -387,6 +387,26 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('complementary', { name: 'Ask' }).getByRole('button', { name: 'Dock to the side' }).waitFor();
     await page.getByRole('complementary', { name: 'Ask' }).getByRole('button', { name: /^Close Ask/ }).click();
     await page.getByRole('button', { name: 'Ask (Ctrl J)' }).waitFor();
+
+    // Split screen (D346): a shortcut opened beside the page, shown alone (no sidebar, header or
+    // rail of its own), then closed; then an area opened beside from the header.
+    await rail.getByRole('link', { name: 'My notices' }).hover();
+    await rail.getByRole('button', { name: 'Open My notices beside this page' }).click();
+    const beside = page.getByRole('region', { name: /^Beside: / });
+    await beside.waitFor();
+    const pane = page.frameLocator('iframe[title^="Beside"]');
+    await pane.locator('main h1').first().waitFor();
+    assert.equal(await pane.getByRole('navigation', { name: 'Main' }).count(), 0, 'the page beside has no sidebar');
+    assert.equal(await pane.getByRole('navigation', { name: 'Your shortcuts' }).count(), 0, 'nor shortcuts');
+    await page.getByRole('separator', { name: 'Share the width between the two pages' }).waitFor();
+    await shot(page, 'split');
+    await page.getByRole('banner').getByRole('button', { name: /^Split screen is on/ }).click();
+    await beside.waitFor({ state: 'detached' });
+    await page.getByRole('banner').getByRole('button', { name: /^Split screen: open a page/ }).click();
+    await page.getByRole('dialog', { name: 'Open a page beside this one' }).getByRole('button', { name: 'Home', exact: true }).click();
+    await page.getByRole('region', { name: /^Beside: / }).waitFor();
+    await page.getByRole('region', { name: /^Beside: / }).getByRole('button', { name: 'Close the page beside' }).click();
+    await page.getByRole('region', { name: /^Beside: / }).waitFor({ state: 'detached' });
     assert.deepEqual(problems, []);
     await page.context().close();
   });

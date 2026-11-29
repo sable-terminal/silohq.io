@@ -77,12 +77,13 @@ describe('the web client at the public origin', () => {
     // No inline script but its own, and no JavaScript evaluated; WebAssembly may be compiled, for the 3D view's decoders (D228).
     assert.ok(!csp.includes('unsafe-inline') && !csp.includes("'unsafe-eval'"), csp);
     assert.match(csp, /script-src 'self'( 'sha256-[A-Za-z0-9+/=]+')+ 'wasm-unsafe-eval';/);
-    assert.ok(csp.includes("frame-ancestors 'none'") && csp.includes("object-src 'none'"), csp);
+    // Framed by Silo's own pages only, for the split screen (D346); never by another site.
+    assert.ok(csp.includes("frame-ancestors 'self'") && !csp.includes("frame-ancestors 'none'") && csp.includes("object-src 'none'"), csp);
     // A large upload goes straight to the object store's signed URL: its origin, and only it, besides this one.
     assert.ok(csp.includes("connect-src 'self' https://storage.googleapis.com;"), csp);
     // A media set's items play straight from storage's signed links, or from a blob of the reply (D237).
     assert.ok(csp.includes("media-src 'self' blob: https://storage.googleapis.com;") && csp.includes("img-src 'self' data: blob: https://storage.googleapis.com;"), csp);
-    assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN');
     assert.equal(res.headers.get('cache-control'), 'no-cache', 'a page revalidates: a new release is seen at once');
     const again = await get('/', { 'if-none-match': res.headers.get('etag')! });
     assert.equal(again.status, 304);

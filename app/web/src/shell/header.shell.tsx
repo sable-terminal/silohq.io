@@ -14,6 +14,7 @@ import { HelpPanel } from './help.shell.tsx';
 import { LensChip } from './lens.shell.tsx';
 import { NotificationsPanel } from './notifications.shell.tsx';
 import { ProfileMenu } from './profile.shell.tsx';
+import { SplitButton } from './split.shell.tsx';
 import { TicketsPanel } from './tickets.shell.tsx';
 import { useTicketsWaiting } from '../views/support/tickets.view.tsx';
 import styles from './header.shell.module.css';
@@ -60,6 +61,7 @@ export function Header({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         <LensChip />
       </div>
       <div className={styles.end}>
+        <SplitButton />
         <LinkButton href="/settings/" variant="ghost" icon="settings" label="Settings" />
         <HeaderPanel name="notifications" label="Notifications" icon="bell" badge={unreadCount}>
           <NotificationsPanel />

@@ -89,7 +89,8 @@ export function pagePolicy(hashes: { scripts: string[]; styles: string[] }, conn
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    // Framed only by Silo's own pages: the split screen opens a page beside another (D346); never by another site.
+    "frame-ancestors 'self'",
   ].join('; ');
 }
 

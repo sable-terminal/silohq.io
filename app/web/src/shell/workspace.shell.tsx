@@ -1,11 +1,14 @@
 'use client';
 
 // The workspace frame: the sidebar, the header, the organisation's banners, the page, Ask
-// (floating, or docked beside the page; D345), the person's shortcuts down the right, and the status line (spec 33.2's five regions), with the keyboard shortcuts, toasts, and
-// the search palette. Each region fails on its own: a fault in the page leaves the frame working.
+// (floating, or docked beside the page; D345), a second page beside the first (the split screen;
+// D346), the person's shortcuts down the right, and the status line (spec 33.2's five regions),
+// with the keyboard shortcuts, toasts, and the search palette. Each region fails on its own: a
+// fault in the page leaves the frame working. A page opened beside another is shown alone, its
+// frame left to the page around it.
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Boundary } from '../components/boundary.component.tsx';
 import { ErrorState, Loading } from '../components/states.component.tsx';
 import { ToastProvider } from '../components/toast.component.tsx';
@@ -20,6 +23,7 @@ import { rememberPlace, SearchPalette } from './search.shell.tsx';
 import { typing } from './shortcuts.shell.ts';
 import { ShortcutRail } from './shortcutRail.shell.tsx';
 import { Sidebar } from './sidebar.shell.tsx';
+import { inPane, SplitPane } from './split.shell.tsx';
 import { StatusLine } from './status.shell.tsx';
 import styles from './workspace.shell.module.css';
 
@@ -27,6 +31,8 @@ function Frame({ children }: { children: ReactNode }) {
   const workspace = useWorkspace();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [embedded] = useState(inPane);
+  const row = useRef<HTMLDivElement | null>(null);
   // A browser allowed notifications tells Silo its subscription again, once a session (D309).
   useWebPushSync();
 
@@ -83,6 +89,18 @@ function Frame({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [workspace]);
 
+  // The split screen's second page: the page alone.
+  if (embedded) {
+    return (
+      <div className={styles.frame}>
+        <main id="main" className={styles.main} tabIndex={-1}>
+          <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
+        </main>
+        <SearchPalette />
+      </div>
+    );
+  }
+
   return (
     <div className={styles.frame}>
       <a href="#main" className="skip-link">Skip to the page</a>
@@ -95,10 +113,13 @@ function Frame({ children }: { children: ReactNode }) {
           <Header onOpenSidebar={() => setMobileOpen(true)} />
         </Boundary>
         <Banners />
-        <div className={styles.row}>
+        <div className={styles.row} ref={row}>
           <main id="main" className={styles.main} tabIndex={-1}>
             <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
           </main>
+          <Boundary what="The page beside">
+            <SplitPane row={row} />
+          </Boundary>
           <Boundary what="Ask">
             <AskLauncher docked />
           </Boundary>

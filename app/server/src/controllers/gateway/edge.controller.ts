@@ -82,6 +82,9 @@ function webClient(client: WebClient): RequestHandler {
     res.setHeader('cache-control', file.immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
     res.setHeader('vary', 'accept-encoding');
     if (file.csp !== undefined) res.setHeader('content-security-policy', file.csp);
+    // A page may be framed by Silo's own pages (the split screen, D346), and by no other site;
+    // the API and every other file keep DENY from the security headers.
+    if (file.contentType.startsWith('text/html')) res.setHeader('x-frame-options', 'SAMEORIGIN');
     if (status === 200 && req.headers['if-none-match'] === file.etag) {
       res.status(304).end();
       return;
