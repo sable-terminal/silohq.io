@@ -293,3 +293,69 @@
 .mono {
   font-family: var(--font-mono);
 }
+
+/* A file field: a drop area with the app's button; the browser's input underneath, focused by keyboard. */
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.drop:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.dropOver {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dropIcon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.dropText {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.dropButton {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.dropButton:hover {
+  background: var(--surface-sunken);
+}
+
+.fileInput {
+  pointer-events: none;
+}
+
+.chosen {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-sm);
+}

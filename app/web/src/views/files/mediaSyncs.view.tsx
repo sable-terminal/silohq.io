@@ -105,7 +105,7 @@ export function MediaSyncs({ mediaSetId, adds, onRan }: { mediaSetId: string; ad
         </ul>
       )}
       {run.error !== undefined ? <ErrorMessage error={run.error} /> : null}
-      {adds ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Keep a folder in step</Button> : null}
+      {adds ? <div><Button size="sm" icon="plus" onClick={() => setAdding(true)}>Keep a folder in step</Button></div> : null}
       {adding ? <NewSync mediaSetId={mediaSetId} onClose={() => setAdding(false)} /> : null}
     </Section>
   );

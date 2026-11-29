@@ -159,7 +159,10 @@ function TranscriptLines({ pages, onSeek }: { pages: Text['pages']; onSeek?: ((m
 function TextBody({ t, more, readMore, onSeek }: { t: Text; more: ReturnType<typeof useFileText>['more']; readMore: (from: number) => Promise<void>; onSeek?: ((ms: number) => void) | undefined }) {
   if (t.status === 'none') return <p className={styles.muted}>Silo does not read text from this kind of file.</p>;
   if (t.status === 'pending') return <p className={styles.muted} role="status">Its text is being read. Scans and images take longer: they are read by OCR; recordings are transcribed.</p>;
-  if (t.status === 'failed') return <p className={styles.muted}>Its text could not be read: {FAILURES[t.failure ?? ''] ?? 'the reason was not given'}.</p>;
+  if (t.status === 'failed') {
+    const recording = (t.failure ?? '').startsWith('transcription.') || t.failure === 'charge.refused';
+    return <p className={styles.muted}>{recording ? 'It could not be transcribed' : 'Its text could not be read'}: {FAILURES[t.failure ?? ''] ?? 'the reason was not given'}.</p>;
+  }
   const pages = [...t.pages, ...more.pages];
   const next = more.pages.length > 0 ? more.next : t.next;
   return (

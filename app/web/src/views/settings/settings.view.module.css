@@ -2,6 +2,7 @@
 
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .stackTight { display: flex; flex-direction: column; gap: 6px; }
+.logoForm { display: flex; flex-direction: column; gap: 12px; max-width: 420px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rowEnd { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .muted { color: var(--text-muted); font-size: var(--text-sm); }
@@ -17,7 +18,6 @@
 .cardHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cardHead > :first-child { flex: 1 1 auto; min-width: 0; }
 .code { margin: 0; padding: 8px; border-radius: var(--radius); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
-.fileInput { font: inherit; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 .logo { max-width: 240px; max-height: 96px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; background: var(--surface); }
 .tree { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

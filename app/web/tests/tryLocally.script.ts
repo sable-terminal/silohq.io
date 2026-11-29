@@ -65,7 +65,8 @@ const r = await startRecognitionCell([
   { definition: approvalsService, name: 'approvals' },
   { definition: createSchedulerService(), name: 'scheduler', env: { SCHEDULER_TICK_MS: '60000' } },
   // Import Siloes before Files, which calls it.
-  { definition: createSiloesImportService({ store: unsigned(), schedule: false }), name: 'siloes-import', env: { ...s3, ...silo, OBJECT_BUCKET_SILOES: 'silo-test-siloes' } },
+  // Files' text, transcripts and map tiles are read as they arrive; nothing is loaded into a warehouse (there is none here).
+  { definition: createSiloesImportService({ store: unsigned(), schedule: 'files' }), name: 'siloes-import', env: { ...s3, ...silo, OBJECT_BUCKET_SILOES: 'silo-test-siloes' } },
   { definition: createFilesService({ store: createMemoryStore() }), name: 'files', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
   { definition: studioService, name: 'studio', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: silo },

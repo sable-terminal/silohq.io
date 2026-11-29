@@ -13,7 +13,7 @@ import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { FileField, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
@@ -140,10 +140,7 @@ function UploadDialog({ silo, onClose }: { silo: Silo; onClose: () => void }) {
         <SelectField label="Through" value={sourceId} onChange={(e) => setSourceId(e.target.value)}
           options={[{ value: '', label: 'A new upload point (no definition)' }, ...uploads.map((s) => ({ value: s.id, label: `Upload point made ${new Date(s.createdAt).toLocaleDateString('en-GB')}: ${defName(s.definitionId)}` }))]}
           hint="Its definition reads the file into objects. Make an upload point with a definition under Sources." />
-        <label className={styles.stackTight}>
-          <span>File</span>
-          <input ref={input} type="file" required className={styles.fileInput} aria-label="File" />
-        </label>
+        <FileField label="File" required inputRef={input} />
         <RadioGroup label="It is" name="special" value={special} onChange={(v) => setSpecial(v as typeof special)}
           options={[{ value: '', label: 'Data or a document' }, { value: 'site_plan', label: 'A site plan, for the Clone Canvas' }, { value: 'asset_model', label: 'A 3D model of an asset' }]} />
         {state.error !== undefined ? <ErrorMessage error={state.error} /> : null}

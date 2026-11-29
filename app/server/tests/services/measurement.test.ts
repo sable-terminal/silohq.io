@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { runPlan } from '../../src/contracts/executor/result.contract.ts';
 import { addMediaItem, createMediaSet, linkMediaItem } from '../../src/contracts/files/media.contract.ts';
+import { getMediaItemPoints } from '../../src/contracts/files/mediaPoints.contract.ts';
 import { applyMarking, createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import { createImportSilo, createSource } from '../../src/contracts/siloes/import.contract.ts';
 import {
@@ -123,6 +124,23 @@ describe('a part plan', () => {
     await add('part-18.ply', plyOf(scanPart(8)), second!, set);
     const run = await f.gateway.call(runMeasurement, { params: { planId: partPlan.id }, body: { scan: scanOf('part-18.ply', second!, set) } }, f.keyed(f.root));
     assert.deepEqual([run.status, run.failure], ['failed', 'the output Silo does not carry every marking the scan carries']);
+  });
+});
+
+describe('a scan drawn in the browser', () => {
+  test('its points from the middle of its bounds, as 32-bit floats; shaded by height where it has no colour; only for a point cloud', async () => {
+    const id = items.get('part-17.ply')!;
+    const drawn = await f.gateway.call(getMediaItemPoints, { params: { mediaSetId, itemId: id } }, f.cell.as(f.root));
+    assert.equal(drawn.format, 'ply');
+    assert.ok(drawn.shown > 1000 && drawn.shown === drawn.total && drawn.thinnedBy === 1, JSON.stringify({ shown: drawn.shown, total: drawn.total }));
+    const raw = Buffer.from(drawn.positions, 'base64');
+    assert.equal(raw.length, drawn.shown * 12);
+    const xs = Array.from({ length: drawn.shown }, (_, i) => raw.readFloatLE(i * 12));
+    const half = (drawn.bounds.max[0] - drawn.bounds.min[0]) / 2;
+    assert.ok(Math.abs(Math.min(...xs) + half) < 1e-3 && Math.abs(Math.max(...xs) - half) < 1e-3, 'centred on the middle of the bounds');
+    assert.equal(drawn.colours, null);
+    const pdfSet = await f.gateway.call(addMediaItem, { params: { mediaSetId }, body: { name: 'not-a-scan.pdf', contentBase64: Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64') } }, f.keyed(f.root));
+    await assert.rejects(f.gateway.call(getMediaItemPoints, { params: { mediaSetId, itemId: pdfSet.id } }, f.cell.as(f.root)), /not a point cloud/);
   });
 });
 

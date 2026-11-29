@@ -40,7 +40,7 @@ export function SiloesSetting() {
             <Panel>
               <div className={styles.stack}>
                 <p>{s.disclosure}</p>
-                <Switch label="Siloes are on" checked={s.enabled} disabled={set.pending} blocked={set.blocked}
+                <Switch label="Siloes" checked={s.enabled} disabled={set.pending} blocked={set.blocked}
                   hint={s.enabled ? 'Turning them off keeps every Silo as it is until it is wiped; nothing new is kept.' : 'Turning them on keeps nothing until someone makes a Silo.'}
                   onChange={(on) => (on ? void set.run({ body: { enabled: true } }).then((r) => r.ok && say('Siloes are on')) : setConfirmOff(true))} />
               </div>

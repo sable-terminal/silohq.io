@@ -13,10 +13,11 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, Marking } from '../../components/badge.component.tsx';
+import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { clearFiles, FileField, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Properties, Section } from '../../components/page.component.tsx';
 import { PagesView } from '../../components/query.component.tsx';
@@ -38,6 +39,7 @@ import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import { MediaSyncs, VirtualGallery } from './mediaSyncs.view.tsx';
 import styles from './files.view.module.css';
 import { FileTextDialog, TranscriptPanel } from './fileText.view.tsx';
+import { PointCloudPreview } from './pointCloud.view.tsx';
 import { RasterMap } from './rasterMap.view.tsx';
 
 type MediaSet = Output<'getMediaSet'>;
@@ -48,6 +50,11 @@ type MediaShare = Output<'listMediaSetShares'>['shares'][number];
 const THUMB_BYTES = 4 * 1024 * 1024;
 const KIND_LABEL: Record<Kind, string> = { image: 'Images', video: 'Video', audio: 'Audio', document: 'PDFs', point_cloud: 'Scans', raster: 'Imagery and terrain' };
 const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud scan', raster: 'Raster (imagery or elevation)' };
+/** The kind in a tile's caption, short. */
+const KIND_SHORT: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud', raster: 'Raster' };
+const KIND_ICON: Record<Kind, IconName> = { image: 'image', video: 'video', audio: 'audio', document: 'document', point_cloud: 'points', raster: 'map' };
+/** The file's own type, as its name ends: PDF, MP4, E57. */
+const typeOf = (item: Item): string => /\.([a-z0-9]{1,5})$/i.exec(item.name)?.[1]?.toUpperCase() ?? KIND_SHORT[item.kind];
 const KINDS: TabDef<'all' | Kind>[] = [{ id: 'all', label: 'All' }, ...(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ id: k, label: KIND_LABEL[k] }))];
 const ACCESS = [
   { value: 'view' as const, label: 'View it', hint: 'Open its items, as they are cleared to' },
@@ -63,7 +70,7 @@ export const clock = (ms: number) => {
 };
 
 function factLine(item: Item): string {
-  const parts = [KIND_ONE[item.kind]];
+  const parts = [KIND_SHORT[item.kind]];
   if (item.width !== null && item.height !== null) parts.push(`${item.width}×${item.height}`);
   if (item.durationMs !== null) parts.push(clock(item.durationMs));
   if (item.pages !== null) parts.push(plural(item.pages, 'page'));
@@ -98,7 +105,7 @@ function MediaDirectory() {
   const create = useMutation('createMediaSet', { invalidates: ['listMediaSets'] });
   usePageContext({ scope: { kind: 'page', page: 'files' }, scopeLabel: 'Media sets' });
   return (
-    <Directory title="Media sets" what="media set" icon="image" description="Images, video, audio and PDFs kept in an Import Silo, with what each file says about itself, linked to objects."
+    <Directory area="Files" title="Media sets" what="media set" icon="image" description="Images, video, audio and PDFs kept in an Import Silo, with what each file says about itself, linked to objects."
       filter={filter} onFilter={setFilter} query={list} rows={(d) => d.mediaSets.map((s) => ({ ...s, access: s.access === 'contribute' ? 'contribute' : s.access }))} hrefOf={mediaSetHref}
       columns={[{ id: 'items', header: 'Items', width: 'sm', align: 'end', cell: (s) => String(s.itemCount) }]}
       createBlocked={create.blocked} renderNew={(close) => <NewMediaSet onClose={close} />}
@@ -310,7 +317,9 @@ export function Thumb({ item }: { item: Item }) {
   return (
     <span ref={box} className={styles.thumb} aria-hidden="true">
       {url !== undefined ? <img src={url} alt="" className={styles.image} /> : (
-        <span className={styles.glyph}>{!item.canOpen ? 'Not visible to you' : failed ? 'Not shown' : KIND_ONE[item.kind]}</span>
+        !item.canOpen || failed ? <span className={styles.glyph}>{!item.canOpen ? 'Not visible to you' : 'Not shown'}</span> : (
+          <span className={styles.kindMark}><Icon name={KIND_ICON[item.kind]} size={28} /><span className={styles.kindType}>{typeOf(item)}</span></span>
+        )
       )}
     </span>
   );
@@ -364,7 +373,8 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
                 : item.kind === 'video' ? <video ref={player} src={url} controls preload="metadata" className={styles.full} aria-label={item.name} />
                   : item.kind === 'audio' ? <audio ref={player} src={url} controls preload="metadata" aria-label={item.name} />
                     : item.kind === 'raster' ? <><RasterMap mediaSetId={item.mediaSetId} itemId={item.id} name={item.name} /><LinkButton href={url} icon="download">Download the raster</LinkButton></>
-                    : <LinkButton href={url} icon="download">{item.kind === 'point_cloud' ? 'Download the scan' : 'Download the PDF'}</LinkButton>}
+                    : item.kind === 'point_cloud' ? <><PointCloudPreview mediaSetId={item.mediaSetId} itemId={item.id} name={item.name} /><LinkButton href={url} icon="download">Download the scan</LinkButton></>
+                    : <LinkButton href={url} icon="download">Download the PDF</LinkButton>}
         <Properties columns={1} items={[
           ['Kind', `${KIND_ONE[item.kind]} (${item.contentType})`],
           ['Size', formatBytes(item.sizeBytes)],
@@ -497,13 +507,10 @@ function AddItems({ mediaSetId, onClose, onAdded }: { mediaSetId: string; onClos
         cache.invalidateAfter('addMediaItem', ['listMediaItems', 'getMediaSet']);
         setReport(out);
         setBusy(false);
-        if (input.current !== null) input.current.value = '';
+        clearFiles(input.current);
         onAdded();
       }}>
-        <label className={styles.stackTight}>
-          <span>Images, video, audio or PDFs</span>
-          <input ref={input} type="file" multiple accept="image/*,video/*,audio/*,application/pdf,.ply,.las,.laz,.e57,.tif,.tiff,.ntf,.nitf" required className={styles.fileInput} aria-label="Files to add" />
-        </label>
+        <FileField label="Files to add" multiple accept="image/*,video/*,audio/*,application/pdf,.ply,.las,.laz,.e57,.tif,.tiff,.ntf,.nitf" required inputRef={input} hint="Images, video, audio, PDFs, point clouds and rasters." />
         {report.length > 0 ? (
           <ul className={styles.plainList} role="status">{report.map((r) => <li key={r.name}>{r.name}: {r.ok ? 'added' : <ErrorMessage error={r.error} />}</li>)}</ul>
         ) : null}

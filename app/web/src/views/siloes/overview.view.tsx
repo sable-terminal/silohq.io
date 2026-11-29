@@ -66,7 +66,8 @@ function AllSiloes() {
   const [params, set] = useParams();
   const setting = useQuery('getSiloesSetting', {});
   const enable = useMutation('setSiloesEnabled', { invalidates: ['getSiloesSetting', 'listSiloes', 'getSiloesWeb'] });
-  const web = useQuery('getSiloesWeb', {});
+  // Nothing to list while Siloes are off: the banner above says so and turns them on.
+  const web = useQuery('getSiloesWeb', setting.data?.enabled === true ? {} : null);
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Siloes' });
   const enabled = setting.data?.enabled === true;
   const nameOf = (id: string) => web.data?.siloes.find((s) => s.id === id)?.name ?? 'a Silo';
@@ -82,8 +83,8 @@ function AllSiloes() {
           )
         ) : setting.error !== undefined ? <ErrorMessage error={setting.error} onRetry={setting.refetch} /> : null}
         {enable.error !== undefined ? <ErrorMessage error={enable.error} /> : null}
-        <QueryView query={web} what="Siloes" isEmpty={(d) => d.siloes.length === 0}
-          empty={<EmptyState icon="siloes" title="No Silo yet">{enabled ? 'A Silo keeps history, uploaded files, a search copy or an analysis copy, for as long as you say.' : 'Turn Siloes on first.'}</EmptyState>}>
+        {enabled ? <QueryView query={web} what="Siloes" isEmpty={(d) => d.siloes.length === 0}
+          empty={<EmptyState icon="siloes" title="No Silo yet">A Silo keeps history, uploaded files, a search copy or an analysis copy, for as long as you say.</EmptyState>}>
           {(d) => (
             <ul className={styles.cards} aria-label="Siloes">
               {d.siloes.map((s) => {
@@ -106,7 +107,7 @@ function AllSiloes() {
               })}
             </ul>
           )}
-        </QueryView>
+        </QueryView> : null}
       </div>
       {params.get('new') !== null && enabled ? <NewSilo onClose={() => set({ new: undefined })} /> : null}
     </Page>

@@ -9,7 +9,7 @@ import { useRef, useState } from 'react';
 import { useData } from '../../data/query.data.ts';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import { Button } from '../../components/button.component.tsx';
-import { SelectField } from '../../components/field.component.tsx';
+import { FileField, SelectField } from '../../components/field.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
@@ -96,10 +96,7 @@ function LinkHere({ objectTypeId, objectId }: { objectTypeId: string; objectId: 
       <SelectField label="Item" value={itemId} placeholder={items.data === undefined ? 'Choose a set first' : 'Choose an item'} onChange={(e) => setItemId(e.target.value)}
         options={(items.data?.items ?? []).map((i) => ({ value: i.id, label: i.name }))} />
       <Button type="submit" pending={link.pending} blocked={link.blocked} disabled={itemId === ''}>Link it here</Button>
-      <label className={styles.stackTight}>
-        <span>Or upload one</span>
-        <input ref={file} type="file" accept="image/*,video/*,audio/*,application/pdf,.ply,.las,.laz,.e57,.tif,.tiff,.ntf,.nitf" className={styles.fileInput} aria-label="A file to add to the set and link here" />
-      </label>
+      <FileField label="Or upload one" accept="image/*,video/*,audio/*,application/pdf,.ply,.las,.laz,.e57,.tif,.tiff,.ntf,.nitf" inputRef={file} />
       <Button pending={uploading} disabled={setId === ''} onClick={() => void upload()}>Upload and link here</Button>
       {link.error !== undefined ? <ErrorMessage error={link.error} /> : null}
       {uploadError !== undefined ? <ErrorMessage error={uploadError} /> : null}

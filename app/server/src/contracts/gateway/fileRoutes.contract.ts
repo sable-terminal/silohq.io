@@ -13,6 +13,7 @@ import { renderExport } from '../render/render.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 import * as ft from '../files/fileText.contract.ts';
 import * as mr from '../files/mediaRaster.contract.ts';
+import * as mp from '../files/mediaPoints.contract.ts';
 
 export const exportToFiles = definePublicRoute({
   name: 'exportToFiles', method: 'POST', path: '/exports', session: 'complete', permission: { permission: 'file.export' },
@@ -304,6 +305,13 @@ export const readMediaItemElevation = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+// D315: a point cloud item drawn in the browser.
+export const getMediaItemPoints = definePublicRoute({
+  name: 'getMediaItemPoints', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/points', session: 'complete', ownRecords: true,
+  params: mp.getMediaItemPoints.params, response: mp.getMediaItemPoints.response, forwards: mp.getMediaItemPoints,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const FILE_ROUTES = [
   setOrganisationLogo, readOrganisationLogo,
   mapTilesSource, readMapTile,
@@ -314,5 +322,5 @@ export const FILE_ROUTES = [
   setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, listVirtualMediaItems, openVirtualMediaItem,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
   searchFileText, getFileText, getMediaItemText,
-  getMediaItemRaster, readMediaItemTile, readMediaItemElevation,
+  getMediaItemRaster, readMediaItemTile, readMediaItemElevation, getMediaItemPoints,
 ];

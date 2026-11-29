@@ -135,7 +135,8 @@ export function RasterMap({ mediaSetId, itemId, name }: { mediaSetId: string; it
       <div ref={host} className={styles.rasterMap} role="region" aria-label={`${name} on the map`} />
       {problem !== undefined ? <ErrorMessage error={problem} /> : null}
       <Properties columns={1} items={[
-        ['Size', `${formatNumber(r.width ?? 0)} × ${formatNumber(r.height ?? 0)} pixels, ${plural(r.bands ?? 0, 'band')}`],
+        // Its frame in pixels is with the item's other facts.
+        ['Bands', `${formatNumber(r.bands ?? 0)}${r.bands === 1 ? ' (elevation or a single channel)' : r.bands === 3 ? ' (colour)' : ''}`],
         ['Reference', r.epsg === null ? 'Corner coordinates' : `EPSG:${r.epsg}`],
         ['Zooms', `${r.minZoom} to ${r.maxZoom}`],
       ]} />

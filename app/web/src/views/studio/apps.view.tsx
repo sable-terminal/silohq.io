@@ -15,7 +15,7 @@ import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { FileField, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -314,8 +314,8 @@ function ImportPackage({ onClose }: { onClose: () => void }) {
         }
         await imp.run({ body: { package: parsed as never } });
       }}>
-        <TextField label="Package file" type="file" accept=".json,application/json" onChange={(e) => {
-          setFile(e.target.files?.[0]);
+        <FileField label="Package file" accept=".json,application/json" onFiles={(files) => {
+          setFile(files[0]);
           imp.reset();
         }} error={problem} />
         {made !== undefined ? (

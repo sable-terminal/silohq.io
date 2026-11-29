@@ -441,3 +441,32 @@ Each stage ends with the web suite and, where the server changed, the server sui
   height and each one's last card takes the difference (Tools' rows share it), so the bottoms
   line up whatever the data. `card.view.tsx` holds the card both files use. On a phone the header's New and Lens
   controls fold to their icons, which stopped them running under the header's right-hand icons.
+- **A pass over every page against the brief (D328, 29 November 2026).** Tommy: "lets focus back
+  on the UI". Every page in the navigation (128, with their New dialogs) was opened in light and
+  dark at 1440 by 900 against the local Silo, and the screens built since D303 were opened again
+  with data in them (Siloes on, an Import Silo, a media set holding a raster, an elevation model,
+  an E57 scan, a video, a recording and a PDF, a clause library). Found and fixed: a refusal that
+  is only how the organisation is set (`siloes.disabled`, `discovery.disabled`) was drawn as a
+  fault, red with a support reference, on every Siloes page; `explain` now names such codes, and
+  `ErrorMessage` and `ErrorState` say them as the setting with a link to where it is changed, in
+  neutral colours and with no reference; the Siloes overview no longer lists Siloes while they are
+  off (its banner turns them on). The Siloes switch was labelled "Siloes are on" whichever way it
+  stood; it is "Siloes". Media sets' breadcrumb said Studio (`Directory` takes its area). Six file
+  pickers were the browser's own ("Choose file / No file chosen"); `FileField`
+  (`components/field.component.tsx`) keeps the browser's input underneath for the keyboard,
+  screen readers and forms, and draws a drop area with the app's button, the chosen files named
+  with their sizes, and drop to choose; `clearFiles` empties it. A media set's tiles named their
+  kind in words on grey; they show the kind's icon and the file's own type (PDF, M4A, MP4, E57,
+  TIF), and the caption's kind is short (Raster, Point cloud). A point cloud's drawer offered only
+  a download; it now draws the scan in 3D (`views/files/pointCloud.view.tsx` over Files'
+  `getMediaItemPoints`: opened as the file is, read by `pointCloud.util.ts`, at most 250,000 points
+  from the middle of its bounds, in its own colours, else its intensity in greys, else greys by
+  height), through `components/points.component.tsx`, which the deviation view now draws with too.
+  A raster's drawer said Size twice; its own block gives its bands. "A clause library" and "A
+  measurement plan" are "New …", as every other kind. A folder sync's add button stretched the
+  page's width. A recording whose transcript failed said its text could not be read; it says it
+  could not be transcribed. The local Silo (`npm run try`) ran no import worker, so no document's
+  text was read and no raster drawn there; the import service's `schedule: 'files'` runs only the
+  text and raster workers, which it now uses. Not changed: Home's backdrop (from the Foundry
+  reference, D302); error references on pages whose service the local Silo does not run (audit,
+  billing, the FDE, the estate map), which a cell runs.

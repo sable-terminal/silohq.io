@@ -11,7 +11,7 @@ import type { Output } from '../../api/client.api.ts';
 import { Badge, Marking } from '../../components/badge.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { FileField, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -146,10 +146,7 @@ function UploadDialog({ folderId, onClose }: { folderId: string | undefined; onC
           <SelectField label="Into" required value={siloId} placeholder={siloes.data === undefined ? 'Listing…' : 'Choose an Import Silo'} onChange={(e) => setSiloId(e.target.value)}
             options={imports.map((s) => ({ value: s.id, label: s.name }))} />
         )}
-        <label className={styles.stackTight}>
-          <span>File</span>
-          <input ref={input} type="file" required className={styles.fileInput} aria-label="File" />
-        </label>
+        <FileField label="File" required inputRef={input} />
         {state.error !== undefined ? <ErrorMessage error={state.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>

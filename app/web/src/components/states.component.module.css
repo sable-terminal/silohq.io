@@ -23,6 +23,28 @@
   min-width: 0;
 }
 
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.noticeIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.noticeLink {
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+
 .reference {
   display: inline-flex;
   align-items: center;

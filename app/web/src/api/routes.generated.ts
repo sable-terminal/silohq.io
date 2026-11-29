@@ -258,6 +258,7 @@ export const ROUTES = {
   getHealProposal: { method: 'GET', path: '/api/v1/connect/heal-proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: false },
   getInferenceSettings: { method: 'GET', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   getMeasurementPlan: { method: 'GET', path: '/api/v1/measurement-plans/:planId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getMediaItemPoints: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/points', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaItemRaster: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/raster', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaItemText: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/text', keyed: false, session: 'complete', access: 'own', writes: false },
   getMediaSet: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1058,6 +1059,7 @@ export interface Routes {
   getHealProposal: typeof m16.getHealProposal;
   getInferenceSettings: typeof m3.getInferenceSettings;
   getMeasurementPlan: typeof m37.getMeasurementPlan;
+  getMediaItemPoints: typeof m13.getMediaItemPoints;
   getMediaItemRaster: typeof m13.getMediaItemRaster;
   getMediaItemText: typeof m13.getMediaItemText;
   getMediaSet: typeof m13.getMediaSet;

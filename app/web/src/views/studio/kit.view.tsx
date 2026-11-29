@@ -103,8 +103,10 @@ export function useDraft<D>(server: { lockVersion: number; document: D } | undef
 interface Row { id: string; name: string; access: string; updatedAt: string }
 
 /** A Studio kind's directory: Yours, Shared with you and Archived; a row opens the thing; New asks for a name. */
-export function Directory<T, R extends Row>({ title, description, what, icon, filter, onFilter, query, rows, hrefOf, onCreate, createBlocked, createPending, createError, columns, emptyMine, renderNew }: {
+export function Directory<T, R extends Row>({ title, description, what, icon, filter, onFilter, query, rows, hrefOf, onCreate, createBlocked, createPending, createError, columns, emptyMine, renderNew, area = 'Studio' }: {
   title: string; description: string;
+  /** The area it is in, for the breadcrumb (media sets are Files'). */
+  area?: string;
   /** The thing, singular and lower case: "workbook". */
   what: string;
   icon: IconName;
@@ -121,7 +123,7 @@ export function Directory<T, R extends Row>({ title, description, what, icon, fi
 }) {
   const [params, set] = useParams();
   return (
-    <Page title={title} description={description} crumbs={[{ label: 'Studio' }]}
+    <Page title={title} description={description} crumbs={[{ label: area }]}
       actions={<Button variant="primary" icon="plus" blocked={createBlocked} onClick={() => set({ new: '1' })}>New {what}</Button>}>
       <Tabs label={`Which ${title.toLowerCase()}`} tabs={FILTERS} current={filter} onChange={onFilter} />
       <TabPanel id={filter}>

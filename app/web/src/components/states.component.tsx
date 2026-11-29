@@ -3,8 +3,11 @@
 // What a region shows when it has nothing to show yet, nothing at all, or a failure. A failure
 // says what happened in the person's terms, offers what can be done (try again, sign in,
 // contact support), and quotes the correlation id so support can find the request. A refusal
-// the cell decided (a bound, spec 12.1) is stated as the answer it is, not as a fault.
+// the cell decided (a bound, spec 12.1) is stated as the answer it is, not as a fault. A refusal
+// that is only how the organisation is set (Siloes switched off) is said as that setting, with
+// where to change it: no fault, so no alert colour and no reference.
 
+import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, isApiError } from '../api/client.api.ts';
 import { Button } from './button.component.tsx';
@@ -24,10 +27,27 @@ interface Explained {
   icon: IconName;
   retry: boolean;
   support: boolean;
+  /** How the organisation is set, not a fault: where to change it. */
+  setting?: { href: string; label: string } | undefined;
 }
+
+/** Refusals that are only how the organisation is set, by the code the cell gives them. */
+const SETTINGS: Readonly<Record<string, Explained>> = {
+  'siloes.disabled': {
+    title: 'Siloes are off', icon: 'info', retry: false, support: false,
+    detail: 'This organisation keeps no copies of its data in Silo, so there is nothing here. An administrator can switch Siloes on.',
+    setting: { href: '/settings/siloes/', label: 'Siloes settings' },
+  },
+  'discovery.disabled': {
+    title: 'Discovery is off', icon: 'info', retry: false, support: false,
+    detail: 'Silo Agents do not look for systems on your networks. An administrator can switch discovery on.',
+    setting: { href: '/settings/discovery/', label: 'Discovery settings' },
+  },
+};
 
 /** A failure in the person's terms. */
 export function explain(error: unknown): Explained {
+  if (isApiError(error) && SETTINGS[error.code] !== undefined) return SETTINGS[error.code]!;
   if (!isApiError(error)) {
     return { title: 'Something went wrong', detail: 'This part of the page failed. Try again; if it keeps failing, contact support.', icon: 'error', retry: true, support: true };
   }
@@ -53,6 +73,17 @@ export function explain(error: unknown): Explained {
 /** A failure inside a form or beside a control: one line, with the reference. */
 export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (() => void) | undefined }) {
   const said = explain(error);
+  if (said.setting !== undefined) {
+    return (
+      <div className={styles.notice} role="status">
+        <Icon name={said.icon} size={16} className={styles.noticeIcon} />
+        <div className={styles.inlineText}>
+          <span><strong>{said.title}.</strong> {said.detail}</span>
+          <Link href={said.setting.href as never} className={styles.noticeLink}>{said.setting.label}</Link>
+        </div>
+      </div>
+    );
+  }
   const ref = error instanceof ApiError ? error.correlationId : undefined;
   const detail = said.title === 'It could not be done' || said.title === 'Refused' || said.title === 'You do not have access' || said.title === 'Changes are paused' ? said.detail : `${said.title}. ${said.detail}`;
   return (
@@ -70,6 +101,16 @@ export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (()
 /** A failure in place of a region's content. */
 export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?: (() => void) | undefined; what?: string | undefined }) {
   const said = explain(error);
+  if (said.setting !== undefined) {
+    return (
+      <div className={styles.block} role="status">
+        <Icon name={said.icon} size={24} className={styles.blockIcon} />
+        <h2 className={styles.blockTitle}>{said.title}</h2>
+        <p className={styles.blockDetail}>{said.detail}</p>
+        <div className={styles.actions}><Link href={said.setting.href as never} className={styles.noticeLink}>{said.setting.label}</Link></div>
+      </div>
+    );
+  }
   const ref = error instanceof ApiError ? error.correlationId : undefined;
   const route = error instanceof ApiError ? error.route : undefined;
   return (

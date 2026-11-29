@@ -132,7 +132,7 @@ function PlanDialog({ plan, onClose }: { plan: Plan | undefined; onClose: () => 
     setPart({ ...part, datums: d.filter((x, i) => i < 2 || x !== '') });
   };
   return (
-    <Dialog open onClose={onClose} title={plan === undefined ? 'A measurement plan' : `Edit ${plan.name}`} size="lg" busy={busy}
+    <Dialog open onClose={onClose} title={plan === undefined ? 'New measurement plan' : `Edit ${plan.name}`} size="lg" busy={busy}
       description="The design's geometry and tolerances, the datums a scan is aligned by, and where its results go. Units are the part's (millimetres, usually).">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
@@ -334,7 +334,7 @@ export function Measurements() {
   return (
     <Page title="Measurements" crumbs={[{ label: 'Studio' }]}
       description="Scans of parts measured against their design: each feature against its tolerances, or mating parts' gaps and shims at each fastener. Results are written to an Import Silo as rows."
-      actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>A measurement plan</Button>}>
+      actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New measurement plan</Button>}>
       <QueryView query={plans} what="Measurement plans" isEmpty={(d) => d.plans.length === 0}
         empty={<EmptyState icon="cube" title="No measurement plan yet">Describe a part&apos;s features, datums and tolerances; link its scans (point clouds in a media set) to the part; then measure.</EmptyState>}>
         {(d) => (

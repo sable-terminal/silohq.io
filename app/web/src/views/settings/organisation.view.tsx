@@ -10,7 +10,7 @@ import { Badge } from '../../components/badge.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { clearFiles, FileField, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -49,18 +49,18 @@ export function OrganisationProfile() {
         <Section title="Logo" description="Shown in the header for everyone in the organisation. PNG, JPEG, WebP or SVG.">
           <div className={styles.stack}>
             {logo.url !== undefined ? <img src={logo.url} alt={`${name} logo`} className={styles.logo} /> : logo.status === 'none' ? <p className={styles.muted}>No logo yet.</p> : null}
-            <form className={styles.rowEnd} onSubmit={async (e) => {
+            <form className={styles.logoForm} onSubmit={async (e) => {
               e.preventDefault();
               const file = input.current?.files?.[0];
               if (file === undefined) return;
               const r = await set.run({ body: { contentBase64: await base64Of(file) } });
               if (r.ok) {
                 say(`Logo set: ${r.data.width ?? '?'} × ${r.data.height ?? '?'}, ${formatBytes(r.data.bytes)}`);
-                if (input.current !== null) input.current.value = '';
+                clearFiles(input.current);
               }
             }}>
-              <label className={styles.stackTight}><span>Image</span><input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" required className={styles.fileInput} aria-label="Logo image" /></label>
-              <Button type="submit" variant="primary" pending={set.pending} blocked={set.blocked}>Set the logo</Button>
+              <FileField label="Image" accept="image/png,image/jpeg,image/webp,image/svg+xml" required inputRef={input} hint="PNG, JPEG, WebP or SVG." />
+              <div><Button type="submit" variant="primary" pending={set.pending} blocked={set.blocked}>Set the logo</Button></div>
             </form>
             {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
           </div>

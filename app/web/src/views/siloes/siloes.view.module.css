@@ -17,5 +17,4 @@
 .cardHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cardHead > :first-child { flex: 1 1 auto; min-width: 0; }
 .code { margin: 0; padding: 8px; border-radius: var(--radius); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
-.fileInput { font: inherit; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }

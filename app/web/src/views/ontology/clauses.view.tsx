@@ -61,7 +61,7 @@ function LibraryDialog({ library, onClose }: { library: Library | undefined; onC
   });
   const ready = name.trim() !== '' && kind.trim() !== '' && clauses.length > 0 && clauses.every((c) => c.title.trim() !== '' && c.text.trim() !== '');
   return (
-    <Dialog open onClose={onClose} title={library === undefined ? 'A clause library' : `Edit ${library.name}`} size="lg" busy={busy}
+    <Dialog open onClose={onClose} title={library === undefined ? 'New clause library' : `Edit ${library.name}`} size="lg" busy={busy}
       description="The standard clauses of one kind of document, in your own wording. Contracts are compared with them clause by clause, word by word.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
@@ -122,7 +122,7 @@ export function ClauseLibraries() {
   return (
     <Page title="Clause libraries" crumbs={[{ label: 'Ontology' }]}
       description="The standard clauses of each kind of document. The clause comparison detector raises a contract that leaves one out, changes one or adds one."
-      actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>A clause library</Button>}>
+      actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New clause library</Button>}>
       <div className={styles.stack}>
         <Switch label="Archived ones" checked={archived} onChange={setArchived} />
         <QueryView query={list} what="Clause libraries" isEmpty={(d) => d.libraries.length === 0}
