@@ -59,7 +59,7 @@ function Tools() {
   const rail = new Map(workspace.rail.map((r) => [r.item as string, r]));
   const shown = AREAS.filter((a) => TOOLS.includes(a.id));
   return (
-    <Card id="home-tools" title="Tools" icon="cube">
+    <Card id="home-tools" title="Tools" icon="cube" grow>
       <ul className={styles.toolGrid}>
         {shown.map((a) => {
           const item = rail.get(a.id);
@@ -69,6 +69,7 @@ function Tools() {
             <>
               <span className={styles.tileIcon} aria-hidden="true"><Icon name={a.icon} size={16} /></span>
               <span className={styles.tileName}>{a.label}</span>
+              <span className={styles.tileTip}>{needs ?? a.tip}</span>
             </>
           );
           return (
@@ -77,7 +78,7 @@ function Tools() {
                 <Tooltip content={needs}>
                   <span className={styles.tile} aria-disabled="true" tabIndex={0}>{body}</span>
                 </Tooltip>
-              ) : <Link href={a.href as never} className={styles.tile} title={a.tip}>{body}</Link>}
+              ) : <Link href={a.href as never} className={styles.tile}>{body}</Link>}
             </li>
           );
         })}
@@ -162,7 +163,7 @@ export function Briefing() {
                       {data?.since === null || data === undefined ? 'from the last seven days' : <>since you last looked, <Time value={data.since} /></>}
                     </span>
                   </div>
-                  <div className={styles.panel}>
+                  <div className={[styles.panel, styles.even].join(' ')}>
                   <Block id="briefing-approvals" title="Approvals waiting" icon="check" section={b.approvals} empty="nothing waits for you"
                     all={{ href: '/governance/approvals/', label: 'All approvals' }}>
                     {(a) => (

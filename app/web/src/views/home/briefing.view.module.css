@@ -83,6 +83,25 @@
     min-height: 0;
     overflow: auto;
   }
+
+  /* The page runs its full length: the attention panel's sections share its height (each at
+     least its own), and Tools takes what the apps panel has left, its rows sharing it. */
+  .even > .card {
+    flex: 1 0 auto;
+    align-content: center;
+  }
+
+  .card.grow {
+    flex: 1 0 auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .card.grow > .toolGrid {
+    flex: 1 1 auto;
+    grid-auto-rows: minmax(40px, 1fr);
+  }
 }
 
 /* A section: one row, its items beneath. */
@@ -213,6 +232,32 @@
   background: var(--surface-raised);
   color: var(--text);
   text-decoration: none;
+}
+
+/* A tool's tile: icon and name; what the tool is for beneath, where the tile is tall enough. */
+.toolGrid .tile {
+  container-type: size;
+  flex-wrap: wrap;
+  align-content: center;
+  min-height: 40px;
+}
+
+.tileTip {
+  display: none;
+  flex-basis: 100%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+@container (min-height: 78px) {
+  .tileTip {
+    display: -webkit-box;
+  }
 }
 
 /* Tools: as many to a row as hold a name whole, three on most windows. */

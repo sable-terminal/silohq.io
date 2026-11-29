@@ -13,7 +13,7 @@ import styles from './briefing.view.module.css';
 export type Section<T> = { status: 'ok'; items: T[]; more: boolean } | { status: 'unavailable'; reason: string };
 
 /** A card on Home: a header row of icon, title, count and link, then what it holds. */
-export function Card({ id, title, icon, count, all, briefing = false, children }: {
+export function Card({ id, title, icon, count, all, briefing = false, grow = false, children }: {
   id: string;
   title: string;
   icon: IconName;
@@ -21,10 +21,12 @@ export function Card({ id, title, icon, count, all, briefing = false, children }
   all?: { href: string; label: string } | undefined;
   /** One of the briefing's five sections. */
   briefing?: boolean;
+  /** Takes whatever height its panel has left (Tools). */
+  grow?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className={styles.card} aria-labelledby={id} data-briefing={briefing ? '' : undefined}>
+    <section className={[styles.card, grow ? styles.grow : ''].filter(Boolean).join(' ')} aria-labelledby={id} data-briefing={briefing ? '' : undefined}>
       <div className={styles.head}>
         <h3 id={id} className={styles.title}><Icon name={icon} size={16} />{title}</h3>
         {count}

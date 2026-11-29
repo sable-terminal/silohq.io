@@ -480,4 +480,8 @@ Each stage ends with the web suite and, where the server changed, the server sui
   beneath; a panel that holds more than fits scrolls inside itself, never the page. Tools' tiles
   are an icon beside the name (what each is for on hover), as many to a row as hold the name
   whole. Measured with no page scroll at 1280 by 800, 1366 by 768, 1440 by 900 (light and dark)
-  and 1920 by 1080. Narrower windows and phones flow and scroll as before.
+  and 1920 by 1080. Narrower windows and phones flow and scroll as before. Then ("it should still
+  span the length of the page"): the attention panel's sections share its height, each at least
+  its own, and Tools takes what the apps panel leaves, its rows sharing it; a tile tall enough
+  (a container query, 78px) says what its tool is for beneath its name. So both panels run to
+  the foot of the window, with no blank space below and still no scroll.
