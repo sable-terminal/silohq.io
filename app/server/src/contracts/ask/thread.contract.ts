@@ -322,6 +322,8 @@ export const askQuestion = defineContract({
     rephrases: z.strictObject({ sequence: z.number().int().min(1) }).optional(),
     /** Ask for an advanced compile (weight 3, query.advanced). */
     advanced: z.boolean().default(false),
+    /** The asker's page's own id for this question, to read how far it has got while it waits (D344). */
+    progressId: z.uuid().optional(),
   }).superRefine((b, ctx) => {
     const wanted = (SUBJECTS_OF as Record<string, readonly string[] | undefined>)[b.tool];
     if (wanted === undefined && b.subject !== undefined) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'only an explanation or navigation tool takes a subject' });
@@ -334,6 +336,13 @@ export const askQuestion = defineContract({
 });
 
 /** Re-runs an answered turn's manifest against live data, unmetered (36.8, 36.10). */
+/** How far a question has got (D344): the stages reached, in order; none until it starts, or once forgotten. */
+export const readAskProgress = defineContract({
+  service: 'ask', name: 'readAskProgress', method: 'GET', path: '/v1/ask/progress/:progressId', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: z.strictObject({ progressId: z.uuid() }),
+  response: z.object({ stages: z.array(z.object({ stage: z.enum(['context', 'planning', 'reading', 'documents', 'web', 'recording']), at: z.string() })) }),
+});
+
 export const rerunTurn = defineContract({
   service: 'ask', name: 'rerunTurn', method: 'POST', path: '/v1/ask/threads/:threadId/turns/:sequence/runs', callers: CALLERS,
   context: 'organisation', idempotency: 'none',

@@ -719,3 +719,17 @@ Each stage ends with the web suite and, where the server changed, the server sui
   could never list a draft, because the apps list returned apps only; `listApps` now takes
   `kind` (apps when absent), and the page asks for layouts. Ask is the first item in the
   sidebar, above Home.
+- **Ask shows what it is doing (D344, 29 November 2026).** Tommy: "can ask have a thinking thing
+  like claude where it kinda says what its doing while loading a response". Only what Ask really
+  does is shown, as it does it: the page sends an id with the question (`progressId`), the Ask
+  service notes each stage it reaches in redis-data (`askp:{org}:<membershipId>:<progressId>`,
+  ten minutes, never the question or anything read; best effort, never failing the question),
+  and `readAskProgress` gives the asker, and only the asker, the stages so far. The stages, in
+  order: reading the thread and checking what the person may see; turning the question into a
+  plan (working out the steps, for a harder question); reading the systems under the person's
+  access; looking through their documents (where Files answers); searching the web (where it is
+  on); writing up the answer. While it waits, the reply shows "Thinking" with the seconds so far,
+  done stages ticked and the one under way turning; afterwards, folded above the answer, "Worked
+  for 6s · 5 steps", opened to each (this session only, as the question is). A first question,
+  from Ask's start or the panel, makes the thread and is asked in its view, so its work shows
+  there; the box clears as soon as a question is sent and takes it back if it could not be.

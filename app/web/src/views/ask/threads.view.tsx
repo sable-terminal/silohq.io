@@ -24,7 +24,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
-import { Composer, rememberQuestion, ThreadView } from './thread.view.tsx';
+import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
 import styles from './ask.view.module.css';
 
 type Scope = { kind: string; page?: string } | null;
@@ -63,10 +63,8 @@ export function Threads() {
   const start = async (body: { aiAgentId?: string }, question?: string, advanced = false) => {
     const made = await create.run({ body });
     if (!made.ok) return false;
-    if (question !== undefined) {
-      const r = await askFirst.run({ params: { threadId: made.data.id }, body: { question, advanced } });
-      if (r.ok) rememberQuestion(r.data.turn.id, question);
-    }
+    // The thread's own view asks it, so its work shows as it happens (D344).
+    if (question !== undefined) queueQuestion(made.data.id, { question, advanced, tool: 'answer' });
     router.push(threadHref(made.data.id) as never);
     return true;
   };

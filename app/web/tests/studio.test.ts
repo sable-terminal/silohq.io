@@ -617,8 +617,20 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await page.goto(`${origin}/ask/threads/?thread=${thread.id}`);
     await page.getByLabel('Your question').fill('How many suppliers are in each region, step by step?');
     await page.getByLabel('A harder question').check();
+    // D344: the answer held back a moment, so the page shows what Ask did, stage by stage, as recorded.
+    await page.route('**/api/v1/ask/threads/*/turns', async (route) => {
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({ response }).catch(() => undefined);
+    }, { times: 1 });
     await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    const working = page.getByRole('article', { name: 'Asking' });
+    await working.getByText('Thinking').waitFor();
+    await working.getByText('Worked out the steps to answer it').waitFor();
+    await working.getByText(/Writing up the answer…|Wrote up the answer/).waitFor();
+    await shot(page, 'ask-thinking');
     await page.getByText('Answered in 2 steps: filter, then group.').waitFor();
+    await page.getByText(/^Worked for \d+s · \d+ steps$/).waitFor();
     // Several regions: drawn as a ranking, north's bar first.
     await page.getByRole('button', { name: /^north: 4$/ }).first().waitFor();
     await page.getByText('3 tokens', { exact: true }).waitFor();

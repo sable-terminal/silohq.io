@@ -1,7 +1,7 @@
 // Ask's endpoints: contracts to the service, nothing more.
 
 import type {
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskWebPolicy, rerunTurn, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as asking from '../../services/ask/ask.service.ts';
@@ -24,6 +24,9 @@ export function askController(deps: AskDeps) {
       handle: (input, ctx) => asking.setScope(deps, ctx, input.params.threadId, input.body.scope),
     } satisfies RouteHandlers<typeof widenThreadScope>,
     // A retried question replays its turn by sequence: the model is never asked twice and nothing is charged twice.
+    readAskProgress: {
+      handle: (input, ctx) => asking.progressOf(deps, ctx, input.params.progressId),
+    } satisfies RouteHandlers<typeof readAskProgress>,
     askQuestion: {
       handle: (input, ctx) => asking.ask(deps, ctx, input.params.threadId, input.body),
       resultRef: (out) => `${out.thread.id}.${out.turn.sequence}`,

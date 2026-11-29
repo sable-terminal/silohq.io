@@ -465,6 +465,22 @@ export const viewLastRunKeys = defineKeyspace({
 });
 
 /**
+ * How far a question has got (D344): the stages Ask has reached, in order, for the asker's page
+ * to show while it waits. Never the question or anything read; best effort, short-lived. Not in
+ * the design doc's tables.
+ */
+export const ASK_STAGES = ['context', 'planning', 'reading', 'documents', 'web', 'recording'] as const;
+export const askProgressKeys = defineKeyspace({
+  pattern: 'askp:{org}:<membershipId>:<progressId>',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({ stages: z.array(z.object({ stage: z.enum(ASK_STAGES), at: z.string().max(40) })).max(ASK_STAGES.length) }),
+  ttlSeconds: { max: 10 * MINUTE, default: 10 * MINUTE },
+  maxBytes: 600,
+});
+
+/**
  * One notice per membership, kind and day, so a refused charge raises allowance_exhausted
  * or daily_limit_reached once rather than on every retry (spec 73.9). Not in the design
  * doc's tables.

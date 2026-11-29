@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, rerunTurn, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, listThreads, readAskProgress, renameThread, rerunTurn, widenThreadScope,
 } from '../../src/contracts/ask/thread.contract.ts';
 import { openView, saveView } from '../../src/contracts/workspace/view.contract.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
@@ -103,6 +103,20 @@ describe('turns (spec 36.2, 36.3, 36.10)', () => {
     assert.equal(event?.detail['tokens_charged'], 1);
     assert.ok(!JSON.stringify((await cell.events()).filter((e) => e.event !== 'ask_web_context_added')).includes('open deals'),
       'no question in any audit event but the web call\'s, which records the query sent (decision 2026-11-14)');
+  });
+
+  test('how far a question has got (D344): its stages in order, for its asker alone, never the question', async () => {
+    const thread = await newThread(alice);
+    const progressId = uuidv7();
+    const answered = await cell.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'How many open deals by region?', progressId } }, alice, keyed());
+    assert.equal(answered.turn.outcome, 'answer');
+    const mine = await cell.call(readAskProgress, { params: { progressId } }, alice);
+    assert.deepEqual(mine.stages.slice(0, 3).map((x) => x.stage), ['context', 'planning', 'reading'], 'read, planned, then the systems read');
+    assert.equal(mine.stages.at(-1)!.stage, 'recording');
+    assert.ok(mine.stages.every((x, i) => i === 0 || x.at >= mine.stages[i - 1]!.at), 'in the order reached');
+    assert.ok(!JSON.stringify(mine).includes('open deals'), 'never the question');
+    assert.deepEqual((await cell.call(readAskProgress, { params: { progressId } }, bob)).stages, [], 'another person reads nothing of it');
+    assert.deepEqual((await cell.call(readAskProgress, { params: { progressId: uuidv7() } }, alice)).stages, [], 'an id never asked with has none');
   });
 
   test('when compile has run the plan already, Ask does not run it again', async () => {

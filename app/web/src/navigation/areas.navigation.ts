@@ -12,7 +12,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Questions in plain language, answered with where every figure came from.',
         does: ['Ask, clarify and follow up', 'Answers as prose, a view or data', 'Rename, archive and rescope threads'],
         keywords: ['question', 'chat', 'natural language', 'ai'],
-        routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'rerunAskTurn', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
+        routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'readAskProgress', 'rerunAskTurn', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
           'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage'],
       },
       {

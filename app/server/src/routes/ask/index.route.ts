@@ -3,7 +3,7 @@
 // asker's own access; an answer, a refusal or a clarification, all finished replies.
 
 import {
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskWebPolicy, rerunTurn, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
 import { createWebSearch, type WebSearch } from '../../infra/webSearch.infra.ts';
 import { filesDocuments, type DocumentSearch } from '../../services/ask/documents.service.ts';
@@ -17,7 +17,7 @@ import type { QueryEngine } from '../../services/workspace/queryEngine.service.t
 export function createAskService(options: { engine?: QueryEngine; vault?: QuestionVault; webSearch?: WebSearch; documents?: DocumentSearch | null } = {}) {
   return defineService({
     name: 'ask',
-    // redis-data holds the idempotency keys: a retried question replays its turn.
+    // redis-data holds the idempotency keys (a retried question replays its turn) and each question's progress.
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
       const c = askController({
@@ -26,12 +26,14 @@ export function createAskService(options: { engine?: QueryEngine; vault?: Questi
         webSearch: options.webSearch ?? (deps.config.webSearch === undefined ? undefined : createWebSearch(deps.config.webSearch)),
         // D313: the asker's own documents through Files; null turns them off (a cell under test without Files).
         documents: options.documents === null ? undefined : options.documents ?? filesDocuments(deps.services),
+        // D344: how far a question has got, read by the asker's page while it waits.
+        progress: deps.redis.data,
       });
       return {
         routes: [
           route(createThread, c.createThread), route(listThreads, c.listThreads), route(getThread, c.getThread),
           route(renameThread, c.renameThread), route(archiveThread, c.archiveThread), route(widenThreadScope, c.widenThreadScope),
-          route(askQuestion, c.askQuestion), route(rerunTurn, c.rerunTurn), route(setAskWebPolicy, c.setAskWebPolicy),
+          route(askQuestion, c.askQuestion), route(readAskProgress, c.readAskProgress), route(rerunTurn, c.rerunTurn), route(setAskWebPolicy, c.setAskWebPolicy),
           route(setAskWebScopePolicy, c.setAskWebScopePolicy), route(readAskWebPolicy, c.readAskWebPolicy),
         ],
       };

@@ -13,7 +13,7 @@ import { IconButton } from '../components/button.component.tsx';
 import { useMutation } from '../data/query.data.ts';
 import { threadHref } from '../navigation/links.navigation.ts';
 import { areaOf } from '../navigation/places.navigation.ts';
-import { Composer, ThreadView } from '../views/ask/thread.view.tsx';
+import { Composer, queueQuestion, ThreadView } from '../views/ask/thread.view.tsx';
 import { useWorkspace, type AskScope } from './context.shell.tsx';
 import styles from './ask.shell.module.css';
 
@@ -52,9 +52,11 @@ export function AskPanel() {
   const start = async (body: Input<'askQuestion'>['body']) => {
     const thread = await create.run({ body: { ...(scope === undefined ? {} : { scope }) } });
     if (!thread.ok) return false;
+    // The thread's view asks it, so its work shows as it happens (D344).
+    queueQuestion(thread.data.id, body);
     setThreadId(thread.data.id);
     setFirst(undefined);
-    return (await ask.run({ params: { threadId: thread.data.id }, body })).ok;
+    return true;
   };
 
   if (!open) {

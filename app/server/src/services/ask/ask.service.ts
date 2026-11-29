@@ -27,7 +27,9 @@ import { getFinding } from '../../contracts/recognition/finding.contract.ts';
 import { saveScenario } from '../../contracts/simulation/scenario.contract.ts';
 import type { ToolSubject } from '../../contracts/ask/thread.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
+import { askProgressKeys, type ASK_STAGES } from '../../infra/keyspaces.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
+import type { RedisStore } from '../../infra/redis.infra.ts';
 import { inTransaction, type Databases, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { AskThread } from '../../models/workspace/askThread.model.ts';
@@ -54,6 +56,31 @@ export interface AskDeps {
   webSearch?: WebSearch | undefined;
   /** Ask's document context (D313): the asker's own files, through Files. */
   documents?: DocumentSearch | undefined;
+  /** Where a question's stages are kept while it runs (D344); absent, none are. */
+  progress?: RedisStore | undefined;
+}
+
+type AskStage = (typeof ASK_STAGES)[number];
+
+/** Notes a stage reached, for the asker's page; best effort: a failure here never fails the question. */
+async function reached(deps: AskDeps, me: Member, progressId: string | undefined, stage: AskStage): Promise<void> {
+  if (deps.progress === undefined || progressId === undefined) return;
+  try {
+    const key = askProgressKeys.key(me.organisationId, { membershipId: me.membershipId, progressId });
+    const held = await deps.progress.read(askProgressKeys, key);
+    const stages = (held?.stages ?? []).filter((s) => s.stage !== stage);
+    await deps.progress.put(askProgressKeys, key, { stages: [...stages, { stage, at: new Date().toISOString() }] });
+  } catch {
+    deps.logger.warn('a question\'s progress was not recorded', { event: 'ask.progress_unrecorded', organisationId: me.organisationId, reason: stage });
+  }
+}
+
+/** How far the asker's question has got: the stages reached, in order. */
+export async function progressOf(deps: AskDeps, ctx: Context, progressId: string): Promise<{ stages: { stage: AskStage; at: string }[] }> {
+  const me = member(ctx);
+  if (deps.progress === undefined) return { stages: [] };
+  const held = await deps.progress.read(askProgressKeys, askProgressKeys.key(me.organisationId, { membershipId: me.membershipId, progressId }));
+  return { stages: held?.stages ?? [] };
 }
 
 export interface OutsideContext {
@@ -359,6 +386,8 @@ export interface AskInput {
   clarification?: { sequence: number; optionId: string } | undefined;
   rephrases?: { sequence: number } | undefined;
   advanced: boolean;
+  /** The asker's page's id for this question, to read how far it has got (D344). */
+  progressId?: string | undefined;
 }
 
 const RUN_REFUSALS = { bound_exceeded: 'bound_exceeded', capability_missing: 'capability_missing', unsupported: 'unsupported' } as const;
@@ -370,6 +399,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   await demand(deps, ctx, 'query.compile');
   if (input.advanced) await demand(deps, ctx, 'query.advanced');
   const pool = deps.databases.pool('control');
+  await reached(deps, me, input.progressId, 'context');
 
   // The thread's context, read before the model is called (no lock held across it).
   const context = await inTransaction(pool, me.request, async (db) => {
@@ -418,6 +448,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // The question's retry key (the gateway scopes it to the member) makes the charge's key,
   // so a retried question is compiled and charged once.
   const chargeKey = `ask.${sha256(`${threadId}:${ctx.idempotencyKey ?? turnId}`).toString('hex').slice(0, 48)}`;
+  await reached(deps, me, input.progressId, 'planning');
   const compiled: CompileOutcome = await deps.engine.compile({
     // The subject tools never reach compile (explainOrOpen); these are the compiled ones.
     question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread), priorManifestIds: context.priorManifestIds,
@@ -432,13 +463,19 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // cannot make now is still an answer: the plan is kept and re-running it later is free.
   let run: Awaited<ReturnType<QueryEngine['run']>> | undefined;
   // The values bound at compile are kept under the turn's id (a binding), so the plan replays with them.
-  if (compiled.outcome === 'plan') run = compiled.ran ?? await deps.engine.run({ manifestId: compiled.manifestId, bindingId: turnId }, caller);
+  if (compiled.outcome === 'plan') {
+    await reached(deps, me, input.progressId, 'reading');
+    run = compiled.ran ?? await deps.engine.run({ manifestId: compiled.manifestId, bindingId: turnId }, caller);
+  }
 
   // Outside context runs only after an answer exists (36.7): never on a refusal or a clarification.
   const answered = compiled.outcome === 'plan' && !(run?.outcome === 'refused' && run.reason in RUN_REFUSALS);
+  if (answered && context.web.enabled && deps.webSearch !== undefined) await reached(deps, me, input.progressId, 'web');
   const outside = answered ? await outsideContextFor(deps, input.question, context.web) : null;
   // D313: the asker's own documents, beside an answer, or where no figure answers the question.
+  if ((answered || compiled.outcome === 'refusal') && deps.documents !== undefined) await reached(deps, me, input.progressId, 'documents');
   const documents = answered || compiled.outcome === 'refusal' ? await documentContextFor(deps, input.question, caller) : null;
+  await reached(deps, me, input.progressId, 'recording');
   const sealed = await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);

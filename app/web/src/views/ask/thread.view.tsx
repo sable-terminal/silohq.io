@@ -8,7 +8,7 @@
 // shown back unless the thread kept it. Compact, it is the Ask side panel's conversation.
 
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -17,7 +17,7 @@ import { Icon } from '../../components/icon.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { findingHref, objectHref, scenarioHref } from '../../navigation/links.navigation.ts';
 import { ResultByRef } from '../../results/result.result.tsx';
@@ -56,6 +56,28 @@ const asked = new Map<string, string>();
 export function rememberQuestion(turnId: string, question: string): void {
   asked.set(turnId, question);
 }
+
+/** The stages an answer took and how long, kept in this session beside its question (D344). */
+type Stage = Output<'readAskProgress'>['stages'][number];
+const worked = new Map<string, { stages: Stage[]; ms: number }>();
+
+/** A question for a thread just made (from Ask's start or the panel): its view asks it, so the work shows there. */
+const queued = new Map<string, AskBody>();
+export function queueQuestion(threadId: string, body: AskBody): void {
+  queued.set(threadId, body);
+}
+
+/** Each stage as it is under way, and once done (D344): only what Ask really does, in its order. */
+const STAGE_WORDS: Record<Stage['stage'], { doing: string; done: string }> = {
+  context: { doing: 'Reading the thread and checking what you may see', done: 'Read the thread and checked what you may see' },
+  planning: { doing: 'Turning your question into a plan', done: 'Turned your question into a plan' },
+  reading: { doing: 'Reading your systems, under your access', done: 'Read your systems, under your access' },
+  documents: { doing: 'Looking through your documents', done: 'Looked through your documents' },
+  web: { doing: 'Searching the web', done: 'Searched the web' },
+  recording: { doing: 'Writing up the answer', done: 'Wrote up the answer' },
+};
+const stageText = (stage: Stage['stage'], advanced: boolean, done: boolean): string =>
+  stage === 'planning' && advanced ? (done ? 'Worked out the steps to answer it' : 'Working out the steps to answer it') : STAGE_WORDS[stage][done ? 'done' : 'doing'];
 
 /** An answer's result, a page at a time; an expired result is run again, unmetered. */
 function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
@@ -132,6 +154,7 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
       <div className={styles.reply}>
         <span className={styles.mark} aria-hidden="true"><Icon name="sparkle" size={14} /></span>
         <div className={styles.replyBody}>
+      <Worked turnId={turn.id} advanced={turn.tokensCharged >= 3} />
       {turn.outcome === 'answer' && turn.manifestId !== null ? <Answer threadId={threadId} turn={turn} /> : null}
       {turn.outcome === 'refusal' ? (
         <Banner tone="info" title={REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}>
@@ -278,7 +301,9 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
     event?.preventDefault();
     const text = question.trim();
     if (text === '' || pending) return;
-    if (await onAsk({ question: text, advanced, ...(tool === undefined ? {} : { tool }) })) setQuestion('');
+    // Cleared at once, as Claude and ChatGPT do; put back if it could not be asked.
+    setQuestion('');
+    if (!(await onAsk({ question: text, advanced, ...(tool === undefined ? {} : { tool }) }))) setQuestion(text);
   };
   return (
     <form className={[styles.composer, large ? styles.composerLarge : ''].filter(Boolean).join(' ')} onSubmit={(e) => void submit(e)}>
@@ -310,18 +335,59 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
   );
 }
 
-/** A question on its way: shown at once, and Silo reading for it. */
-function Pending({ question }: { question: string }) {
+/** A question on its way (D344): shown at once, with what Ask is doing, stage by stage, as it does it. */
+function Pending({ question, progressId, advanced }: { question: string; progressId: string; advanced: boolean }) {
+  const progress = useQuery('readAskProgress', { params: { progressId } }, { refreshMs: 500, staleMs: 0 });
+  const [started] = useState(() => Date.now());
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const stages = progress.data?.stages ?? [];
+  const seconds = Math.max(0, Math.round((now - started) / 1000));
   return (
     <article className={styles.turn} aria-label="Asking">
       <div className={styles.asked}><p className={styles.question}>{question}</p></div>
       <div className={styles.reply}>
-        <span className={styles.mark} aria-hidden="true"><Icon name="sparkle" size={14} /></span>
+        <span className={styles.mark} data-working="" aria-hidden="true"><Icon name="sparkle" size={14} /></span>
         <div className={styles.replyBody}>
-          <p className={styles.thinking} role="status"><span className={styles.dots} aria-hidden="true"><i /><i /><i /></span>Reading your systems…</p>
+          <div className={styles.work} role="status" aria-live="polite">
+            <p className={styles.workHead}><span className={styles.dots} aria-hidden="true"><i /><i /><i /></span>Thinking<span className={styles.workTime}>{seconds}s</span></p>
+            <ol className={styles.workSteps}>
+              {stages.length === 0 ? <li className={styles.workStep} data-state="doing"><span className={styles.workMark} aria-hidden="true" />Sending your question</li> : null}
+              {stages.map((st, i) => {
+                const done = i < stages.length - 1;
+                return (
+                  <li key={st.stage} className={styles.workStep} data-state={done ? 'done' : 'doing'}>
+                    <span className={styles.workMark} aria-hidden="true">{done ? <Icon name="check" size={11} /> : null}</span>
+                    {stageText(st.stage, advanced, done)}{done ? '' : '…'}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
         </div>
       </div>
     </article>
+  );
+}
+
+/** What an answer asked this session took: folded, as Claude shows its thinking; opened, each stage. */
+function Worked({ turnId, advanced }: { turnId: string; advanced: boolean }) {
+  const took = worked.get(turnId);
+  if (took === undefined || took.stages.length === 0) return null;
+  return (
+    <details className={styles.worked}>
+      <summary>Worked for {Math.max(1, Math.round(took.ms / 1000))}s · {plural(took.stages.length, 'step')}</summary>
+      <ol className={styles.workSteps}>
+        {took.stages.map((st) => (
+          <li key={st.stage} className={styles.workStep} data-state="done">
+            <span className={styles.workMark} aria-hidden="true"><Icon name="check" size={11} /></span>{stageText(st.stage, advanced, true)}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 
@@ -332,14 +398,28 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
   const agent = useQuery('getAiAgent', agentId === null ? null : { params: { aiAgentId: agentId } });
   // An agent that does not answer questions is asked with the first thing it may do.
   const tool = agent.data !== undefined && !agent.data.tools.includes('answer') ? agent.data.tools[0] as AskBody['tool'] : undefined;
-  const [pending, setPending] = useState<string | undefined>();
+  const data = useData();
+  const [pending, setPending] = useState<{ question: string; progressId: string; advanced: boolean } | undefined>();
   const send = async (body: AskBody) => {
-    setPending(body.clarification === undefined ? body.question : undefined);
-    const r = await ask.run({ params: { threadId }, body });
-    if (r.ok && body.clarification === undefined) rememberQuestion(r.data.turn.id, body.question);
+    const progressId = crypto.randomUUID();
+    const started = Date.now();
+    setPending({ question: body.clarification === undefined ? body.question : 'Use this', progressId, advanced: body.advanced === true });
+    const r = await ask.run({ params: { threadId }, body: { ...body, progressId } });
+    if (r.ok) {
+      if (body.clarification === undefined) rememberQuestion(r.data.turn.id, body.question);
+      const stages = await data.api.call('readAskProgress', { params: { progressId } }).then((p) => p.stages).catch(() => []);
+      worked.set(r.data.turn.id, { stages, ms: Date.now() - started });
+    }
     setPending(undefined);
     return r.ok;
   };
+  // A question queued for this thread when it was made: asked here, once, so its work shows.
+  useEffect(() => {
+    const body = queued.get(threadId);
+    if (body === undefined) return;
+    queued.delete(threadId);
+    void send(body);
+  }, [threadId]);
 
   return (
     <QueryView query={thread} what="The thread">
@@ -363,7 +443,7 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
                   onChoose={(optionId) => void send({ question: 'Use this', clarification: { sequence: turn.sequence, optionId } })} />
               </li>
             ))}
-            {pending !== undefined ? <li><Pending question={pending} /></li> : null}
+            {pending !== undefined ? <li><Pending question={pending.question} progressId={pending.progressId} advanced={pending.advanced} /></li> : null}
           </ol>
           <div className={styles.dock}>
             {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (

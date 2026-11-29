@@ -524,6 +524,7 @@ export const ROUTES = {
   raiseSupportTicket: { method: 'POST', path: '/api/v1/support/tickets', keyed: false, session: 'complete', access: 'service', writes: true },
   raiseWritablePointRisk: { method: 'POST', path: '/api/v1/connect/writable-points/:pointId/risk', keyed: false, session: 'complete', access: 'service', writes: true },
   rankRecognitionFindings: { method: 'POST', path: '/api/v1/recognition/rankings', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false },
+  readAskProgress: { method: 'GET', path: '/api/v1/ask/progress/:progressId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskThread: { method: 'GET', path: '/api/v1/ask/threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskWebPolicy: { method: 'GET', path: '/api/v1/ask/web-policy', keyed: false, session: 'complete', access: 'own', writes: false },
   readAssetModel: { method: 'GET', path: '/api/v1/canvas/asset-models/:assetModelId/model', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
@@ -1325,6 +1326,7 @@ export interface Routes {
   raiseSupportTicket: typeof m34.raiseSupportTicket;
   raiseWritablePointRisk: typeof m10.raiseWritablePointRisk;
   rankRecognitionFindings: typeof m22.rankRecognitionFindings;
+  readAskProgress: typeof m4.readAskProgress;
   readAskThread: typeof m4.readAskThread;
   readAskWebPolicy: typeof m4.readAskWebPolicy;
   readAssetModel: typeof m8.readAssetModel;

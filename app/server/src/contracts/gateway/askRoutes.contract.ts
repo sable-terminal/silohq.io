@@ -54,6 +54,12 @@ export const askQuestion = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+export const readAskProgress = definePublicRoute({
+  name: 'readAskProgress', method: 'GET', path: '/ask/progress/:progressId', session: 'complete', ownRecords: true,
+  params: th.readAskProgress.params, response: th.readAskProgress.response, forwards: th.readAskProgress,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const rerunAskTurn = definePublicRoute({
   name: 'rerunAskTurn', method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/runs', session: 'complete', ownRecords: true,
   params: th.rerunTurn.params, response: th.rerunTurn.response, forwards: th.rerunTurn,
@@ -83,6 +89,6 @@ export const setAskWebScopePolicy = definePublicRoute({
 });
 
 export const ASK_ROUTES = [
-  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, rerunAskTurn, readAskWebPolicy, setAskWebPolicy,
+  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy,
 ];
