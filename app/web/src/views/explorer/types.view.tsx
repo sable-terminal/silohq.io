@@ -170,7 +170,7 @@ const THEN: readonly { icon: IconName; title: string; copy: string }[] = [
 ];
 
 /** No type the person may see yet: the way to the first ones, each step said as it stands. */
-function Start() {
+export function Start({ title = 'Set up your first object types', lead }: { title?: string; lead?: string }) {
   const canConnect = usePermit('createConnection').allowed;
   const canPropose = usePermit('startOntologyDerivation').allowed;
   const connections = useQuery('listConnections', canConnect === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
@@ -184,10 +184,9 @@ function Start() {
       <div className={styles.startHead}>
         <span className={styles.startIcon} aria-hidden="true"><Icon name="object" size={22} /></span>
         <div className={styles.startText}>
-          <h2 id="types-start" className={styles.startTitle}>Set up your first object types</h2>
+          <h2 id="types-start" className={styles.startTitle}>{title}</h2>
           <p className={styles.muted}>
-            An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card,
-            counted, ready to browse, filter and act on.
+            {lead ?? 'An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card, counted, ready to browse, filter and act on.'}
           </p>
         </div>
       </div>

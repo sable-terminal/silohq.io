@@ -392,9 +392,10 @@ function ObjectBody({ view }: { view: View }) {
  * value where they disagree, its links and the Actions you may take, read live as you, with the
  * full page a link away.
  */
-export function ObjectPanel({ address, openLink = true }: { address: { objectTypeId: string; objectId: string }; openLink?: boolean }) {
+export function ObjectPanel({ address, openLink = true }: { address: ObjectAddress; openLink?: boolean }) {
   const { lookup } = useVocabulary();
-  const read = useQuery('readObjectView', { body: { objectTypeId: address.objectTypeId, object: { objectId: address.objectId } } }, { staleMs: 30_000 });
+  const object = 'objectId' in address ? { objectId: address.objectId } : { connectionId: address.connectionId, reference: address.reference };
+  const read = useQuery('readObjectView', { body: { objectTypeId: address.objectTypeId, object } }, { staleMs: 30_000 });
   if (read.data === undefined) return read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading it from its systems" block={false} />;
   if (read.data.outcome === 'not_found') return <p className={styles.muted}>No such object, or none you may see.</p>;
   if (read.data.outcome === 'refusal') return <RefusalNotice refusal={read.data.refusal} />;

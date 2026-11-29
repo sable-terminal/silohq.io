@@ -1,93 +1,419 @@
 'use client';
 
-// Search across every type (spec 34.1, 33.5): the same typed, unmetered search as the search
-// palette, pushed down to each source on titles and search properties, bounded per source, or
-// read from the Object Index where enabled. Results are grouped by type with a count, exact only
-// where every source answered within bounds; each source not searched is named with why. An index
-// answer says when it was last refreshed: never presented as live. Types and properties whose
-// names match are listed too, to browse.
+// Search across every type (spec 34.1, 33.5; a results workspace since D337, Tommy chose it):
+// the same typed, unmetered search as the search palette, pushed down to each source on titles,
+// bounded per source, or read from the Object Index where enabled. The page fills the window:
+// - a large search box, and how the answer was read (live in each source, or the index as last
+//   refreshed: never presented as live);
+// - one line on coverage (how many sources were searched, how many not), opening to say which
+//   could not be and why; a count is a lower bound where one of its sources was not searched;
+// - a column of types, each with its matches (exact or at least), ticked to narrow the results,
+//   and the types and properties whose names match;
+// - the matches in a dense table (title, type, where it was found, how fresh), the one chosen
+//   previewed beside it without leaving; arrow keys move, Enter opens.
+// Before anything is typed: recent searches (kept in this browser) and how search works. With no
+// type the person may see, the way to the first ones, as Object types shows it.
+// What is shown lives in the address (?q=, ?types=, ?o=), so a search can be linked to.
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
-import { Badge } from '../../components/badge.component.tsx';
-import { Page, Section } from '../../components/page.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
+import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { Page } from '../../components/page.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useBlocked, useQuery } from '../../data/query.data.ts';
-import { useParam } from '../../hooks/params.hook.ts';
-import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { useParams } from '../../hooks/params.hook.ts';
+import { useVocabulary, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
 import { hitHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
-import { formatNumber } from '../../utils/format.util.ts';
-import styles from './types.view.module.css';
+import { formatNumber, plural } from '../../utils/format.util.ts';
+import { ObjectPanel, type ObjectAddress } from './object.view.tsx';
+import styles from './search.view.module.css';
+import { Start } from './types.view.tsx';
 
 type Reply = Output<'searchObjects'>;
+type Hit = Reply['results'][number];
+type Names = Output<'searchVocabulary'>['hits'];
+
+/** Matches each source is asked for at most; more is refused for that source. */
+const PER_SOURCE = 25;
 
 const WHY: Record<Reply['notSearched'][number]['reason'], string> = {
-  no_access: 'you have no access to it', withheld: 'its titles are withheld from you', no_search_capability: 'it cannot search by title',
-  not_mappable: 'its title is not a field it can filter on', over_bound: 'more matches than the bound: narrow the search', source_unreachable: 'it did not answer',
+  no_access: 'You have no access to it', withheld: 'Its titles are withheld from you', no_search_capability: 'It cannot search by title',
+  not_mappable: 'Its title is not a field it can filter on', over_bound: `More than ${PER_SOURCE} matches: narrow the search`, source_unreachable: 'It did not answer',
 };
 
-export function Search() {
-  const [q, setQ] = useParam('q');
-  const text = (q ?? '').trim();
-  const { lookup } = useVocabulary();
-  const blocked = useBlocked('searchObjects');
-  const objects = useQuery('searchObjects', text.length >= 1 && blocked === undefined ? { body: { text, surface: 'explorer' } } : null, { keepPrevious: true });
-  const names = useQuery('searchVocabulary', text.length >= 1 && blocked === undefined ? { body: { text, limit: 10, surface: 'explorer' } } : null, { keepPrevious: true });
-  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Search', status: objects.data === undefined ? undefined
-    : objects.data.method === 'index' ? 'From the Object Index' : objects.data.method === 'mixed' ? 'From the sources and the Object Index' : 'Searched in each source' });
-  const reply = objects.data;
-  const found = reply?.groups.filter((g) => reply.results.some((r) => r.objectTypeId === g.objectTypeId)) ?? [];
+const HOW: Record<Reply['method'], string> = { federated: 'Searched live in each source', index: 'Read from the Object Index', mixed: 'Live in the sources, and from the Object Index' };
 
+const keyOf = (hit: Hit): string => `${hit.objectTypeId}:${hit.identifier}`;
+const addressOf = (hit: Hit): ObjectAddress => {
+  const source = hit.sources[0];
+  return source === undefined ? { objectTypeId: hit.objectTypeId, objectId: hit.identifier }
+    : { objectTypeId: hit.objectTypeId, connectionId: source.connectionId, reference: hit.identifier };
+};
+
+// ----------------------------------------------------------------------------- recent searches
+
+const RECENT_KEY = 'silo.search.recent';
+
+/** The last searches made here, newest first (a convenience, kept in this browser only). */
+function useRecent(): [string[], (text: string) => void, (text: string) => void] {
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const kept = window.localStorage.getItem(RECENT_KEY);
+      setRecent(kept === null ? [] : (JSON.parse(kept) as string[]).filter((x) => typeof x === 'string').slice(0, 8));
+    } catch {
+      setRecent([]);
+    }
+  }, []);
+  const keep = (next: string[]) => {
+    setRecent(next);
+    try {
+      window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch {
+      // A convenience only.
+    }
+  };
+  return [
+    recent,
+    (text) => keep([text, ...recent.filter((x) => x.toLowerCase() !== text.toLowerCase())].slice(0, 8)),
+    (text) => keep(recent.filter((x) => x !== text)),
+  ];
+}
+
+// ----------------------------------------------------------------------------- before a search
+
+const HOW_IT_WORKS: readonly { icon: IconName; title: string; copy: string }[] = [
+  { icon: 'search', title: 'By title, in every system', copy: `Each source is searched where it is, up to ${PER_SOURCE} matches a source, or the Object Index where one is kept.` },
+  { icon: 'filter', title: 'Narrow by type', copy: 'Tick types on the left to see only theirs. Each says how many it matched, and whether that is exact.' },
+  { icon: 'panelRight', title: 'Preview without leaving', copy: 'Choose a match to see its values and the system each came from. Open goes to its page.' },
+  { icon: 'keyboard', title: 'From anywhere', copy: 'Press / or ⌘K on any page to search pages, settings and objects at once.' },
+];
+
+function Idle({ recent, onPick, onForget }: { recent: string[]; onPick: (text: string) => void; onForget: (text: string) => void }) {
   return (
-    <Page title="Search" description="Find objects across every system at once, by their titles and search properties. Nothing here calls a model or is metered."
-      crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]}>
-      <SearchInput label="Search objects" placeholder="Search objects by their titles" value={q ?? ''} onChange={(v) => setQ(v === '' ? undefined : v)} delayMs={300} />
-      {blocked !== undefined ? <EmptyState icon="lock" title="Search is not available to you">{blocked.message}</EmptyState> : null}
-      {text === '' && blocked === undefined ? <EmptyState icon="search" title="Search across every type">Type part of a name or reference. Press / anywhere to search pages and settings too.</EmptyState> : null}
-      {text !== '' && names.data !== undefined && names.data.hits.length > 0 ? (
-        <Section title="Types and properties">
-          <ul className={styles.hits}>
-            {names.data.hits.map((h) => (
-              <li key={`${h.kind}:${h.id}`}>
-                {h.kind === 'object_type' ? <Link href={typeHref(h.id) as never}>{h.displayName}</Link>
-                  : h.objectTypeId !== null ? <><Link href={typeHref(h.objectTypeId) as never}>{h.displayName}</Link> <span className={styles.muted}>a property of {lookup?.typeName(h.objectTypeId, true)}</span></>
-                  : <>{h.displayName} <span className={styles.muted}>{h.kind.replace('_', ' ')}</span></>}
+    <div className={styles.idle}>
+      {recent.length > 0 ? (
+        <div className={styles.recent}>
+          <h2 className={styles.label}>Recent searches</h2>
+          <ul className={styles.recentList}>
+            {recent.map((r) => (
+              <li key={r} className={styles.recentItem}>
+                <button type="button" className={styles.recentText} onClick={() => onPick(r)}><Icon name="clock" size={14} />{r}</button>
+                <IconButton label={`Forget “${r}”`} icon="close" size="sm" onClick={() => onForget(r)} />
               </li>
             ))}
           </ul>
-        </Section>
+        </div>
       ) : null}
-      {text !== '' && objects.status === 'error' ? <ErrorMessage error={objects.error} onRetry={objects.refetch} /> : null}
-      {text !== '' && reply === undefined && objects.status !== 'error' && blocked === undefined ? <Loading label="Searching" /> : null}
-      {reply !== undefined && text !== '' ? (
-        <section aria-label={`Results for ${text}`} className={styles.results}>
-          {found.length === 0 ? <p className={styles.muted}>Nothing matches “{text}” in the systems that could be searched{reply.notSearched.length > 0 ? ' (see below for those that could not)' : ''}.</p> : null}
-          {found.map((group) => {
-            const results = reply.results.filter((r) => r.objectTypeId === group.objectTypeId);
-            const type = lookup?.types.get(group.objectTypeId);
+      <ul className={styles.tips} aria-label="How search works">
+        {HOW_IT_WORKS.map((t) => (
+          <li key={t.title} className={styles.tip}>
+            <span className={styles.tipBody}>
+              <span className={styles.tipIcon} aria-hidden="true"><Icon name={t.icon} size={20} /></span>
+              <span className={styles.tipTitle}>{t.title}</span>
+              <span className={styles.tipCopy}>{t.copy}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- the types column
+
+function Types({ vocabulary, reply, only, onToggle, onAll, names }: {
+  vocabulary: Vocabulary; reply: Reply | undefined; only: Set<string>; onToggle: (typeId: string) => void; onAll: () => void; names: Names | undefined;
+}) {
+  const groups = new Map((reply?.groups ?? []).map((g) => [g.objectTypeId, g]));
+  const total = reply?.results.length;
+  const types = [...vocabulary.objectTypes].sort((a, b) => {
+    const na = groups.get(a.id)?.count ?? 0;
+    const nb = groups.get(b.id)?.count ?? 0;
+    return nb - na || a.pluralName.localeCompare(b.pluralName);
+  });
+  const missed = new Set((reply?.notSearched ?? []).map((m) => m.objectTypeId));
+  const searchedTypes = new Set((reply?.searched ?? []).map((m) => m.objectTypeId));
+  const answeredTypes = new Set((reply?.groups ?? []).filter((g) => g.route === 'index').map((g) => g.objectTypeId));
+  return (
+    <aside className={styles.side} aria-label="Narrow by type">
+      <h2 className={styles.label}>Types</h2>
+      <ul className={styles.typeList}>
+        <li>
+          <label className={styles.typeRow}>
+            <input type="checkbox" checked={only.size === 0} onChange={onAll} />
+            <span className={styles.typeName}>All types</span>
+            {total !== undefined ? <span className={styles.typeCount}>{formatNumber(total)}</span> : null}
+          </label>
+        </li>
+        {types.map((t) => {
+          const group = groups.get(t.id);
+          const count = group === undefined ? (reply === undefined ? undefined : 0) : group.count;
+          return (
+            <li key={t.id}>
+              <label className={styles.typeRow} data-none={count === 0 ? '' : undefined}>
+                <input type="checkbox" checked={only.has(t.id)} onChange={() => onToggle(t.id)} />
+                <span className={styles.typeName}>{t.pluralName}</span>
+                {count === undefined ? null : !searchedTypes.has(t.id) && !answeredTypes.has(t.id) && missed.has(t.id) ? (
+                  <span className={styles.typeCount} title="Not searched: see why above">—</span>
+                ) : (
+                  <span className={styles.typeCount} title={(group !== undefined && !group.exact) || missed.has(t.id) ? 'At least: a source of this type was not searched or stopped at its bound' : undefined}>
+                    {(group !== undefined && !group.exact) || missed.has(t.id) ? '≥' : ''}{formatNumber(count)}
+                  </span>
+                )}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {names !== undefined && names.length > 0 ? (
+        <>
+          <h2 className={styles.label}>Types and properties</h2>
+          <ul className={styles.nameList}>
+            {names.map((h) => {
+              const typeId = h.kind === 'object_type' ? h.id : h.objectTypeId;
+              const owner = h.kind !== 'object_type' && h.objectTypeId !== null ? vocabulary.objectTypes.find((t) => t.id === h.objectTypeId) : undefined;
+              return (
+                <li key={`${h.kind}:${h.id}`}>
+                  {typeId !== null ? (
+                    <Link href={typeHref(typeId) as never} className={styles.nameLink}>
+                      <Icon name={h.kind === 'object_type' ? 'object' : 'table'} size={14} />
+                      <span className={styles.nameText}>{h.displayName}</span>
+                      <span className={styles.nameKind}>{h.kind === 'object_type' ? 'type' : owner === undefined ? h.kind.replace('_', ' ') : `in ${owner.pluralName}`}</span>
+                    </Link>
+                  ) : (
+                    <span className={styles.nameLink}><Icon name="table" size={14} /><span className={styles.nameText}>{h.displayName}</span><span className={styles.nameKind}>{h.kind.replace('_', ' ')}</span></span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+    </aside>
+  );
+}
+
+// ----------------------------------------------------------------------------- coverage
+
+function NotSearched({ reply }: { reply: Reply }) {
+  const { lookup } = useVocabulary();
+  return (
+    <table className={styles.missed} aria-label="Not searched">
+      <thead><tr><th scope="col">Type</th><th scope="col">System</th><th scope="col">Why</th></tr></thead>
+      <tbody>
+        {reply.notSearched.map((m) => (
+          <tr key={`${m.objectTypeId}:${m.connectionId ?? ''}:${m.sourceObject ?? ''}:${m.reason}`}>
+            <td>{lookup?.typeName(m.objectTypeId, true) ?? 'A type'}</td>
+            <td className={styles.mono}>{m.sourceObject ?? 'Every system'}</td>
+            <td>{WHY[m.reason]}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Coverage({ reply }: { reply: Reply }) {
+  const [open, setOpen] = useState(false);
+  const sources = new Set(reply.searched.map((s) => `${s.connectionId}:${s.sourceObject}`)).size;
+  const indexed = reply.groups.filter((g) => g.route === 'index').length;
+  const missed = reply.notSearched.length;
+  const read = [sources > 0 || indexed === 0 ? `${plural(sources, 'source')} searched live` : undefined, indexed > 0 ? `${plural(indexed, 'type')} from the Object Index` : undefined]
+    .filter(Boolean).join(' · ');
+  return (
+    <div className={styles.coverage} data-missed={missed > 0 ? '' : undefined}>
+      {missed === 0 ? (
+        <p className={styles.coverageLine}><Icon name="check" size={14} /><span>{read}; nothing was left out</span></p>
+      ) : (
+        <button type="button" className={styles.coverageLine} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="warning" size={14} />
+          <span>{read} · {plural(missed, 'source')} not searched: a count marked ≥ is a lower bound</span>
+          <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} />
+        </button>
+      )}
+      {open && missed > 0 ? <NotSearched reply={reply} /> : null}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- the matches
+
+function Results({ hits, vocabulary, selected, onSelect }: { hits: Hit[]; vocabulary: Vocabulary; selected: string | undefined; onSelect: (hit: Hit) => void }) {
+  const router = useRouter();
+  const body = useRef<HTMLTableSectionElement | null>(null);
+  const at = hits.findIndex((h) => keyOf(h) === selected);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (hits.length === 0) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = hits[Math.min(hits.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)))]!;
+      onSelect(next);
+      body.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(keyOf(next))}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
+    if (event.key === 'Enter' && at >= 0) router.push(hitHref(hits[at]!) as never);
+  };
+  return (
+    <div className={styles.tableScroll} tabIndex={0} onKeyDown={onKeyDown} aria-label="Matches: arrow keys move, Enter opens">
+      <table className={styles.table} aria-label="Matches">
+        <thead>
+          <tr><th scope="col">Title</th><th scope="col">Type</th><th scope="col">Found in</th><th scope="col">Read</th></tr>
+        </thead>
+        <tbody ref={body}>
+          {hits.map((hit) => {
+            const type = vocabulary.objectTypes.find((t) => t.id === hit.objectTypeId);
             return (
-              <Section key={group.objectTypeId} title={<>{type?.pluralName ?? 'Objects'} <Badge>{group.exact ? formatNumber(group.count) : `at least ${formatNumber(group.count)}`}</Badge></>}
-                description={group.route === 'index' && group.refreshedAt !== null ? <>From the Object Index, as last refreshed <Time value={group.refreshedAt} />.</> : undefined}>
-                <ul className={styles.hits}>
-                  {results.map((r) => <li key={`${r.objectTypeId}:${r.identifier}`}><Link href={hitHref(r) as never}>{r.title ?? `${type?.displayName ?? 'Object'} ${r.identifier}`}</Link></li>)}
-                </ul>
-              </Section>
+              <tr key={keyOf(hit)} data-key={keyOf(hit)} aria-selected={selected === keyOf(hit)} className={styles.row} onClick={() => onSelect(hit)}
+                onDoubleClick={() => router.push(hitHref(hit) as never)}>
+                <th scope="row">
+                  <button type="button" className={styles.title} data-untitled={hit.title === null ? '' : undefined}
+                    onClick={(e) => { e.stopPropagation(); onSelect(hit); }}>
+                    {hit.title ?? `${type?.displayName ?? 'Object'} ${hit.identifier}`}
+                  </button>
+                </th>
+                <td><span className={styles.type}><Icon name="object" size={13} />{type?.displayName ?? 'Object'}</span></td>
+                <td className={styles.mono}>{hit.sources.length === 0 ? 'Object Index' : hit.sources.map((s) => s.sourceObject).join(', ')}</td>
+                <td className={styles.muted}>{hit.refreshedAt === null ? 'Live' : <>Index, <Time value={hit.refreshedAt} /></>}</td>
+              </tr>
             );
           })}
-          {reply.notSearched.length > 0 ? (
-            <Section title="Not searched" description={found.length > 0 ? 'A count above is a lower bound where one of its systems is listed here.' : undefined}>
-              <ul className={styles.hits}>
-                {reply.notSearched.map((m) => (
-                  <li key={`${m.objectTypeId}:${m.connectionId ?? ''}:${m.sourceObject ?? ''}`}>{lookup?.typeName(m.objectTypeId, true) ?? 'A type'} in {m.sourceObject ?? 'a system'}: {WHY[m.reason]}</li>
-                ))}
-              </ul>
-            </Section>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- the page
+
+export function Search() {
+  const vocabulary = useVocabulary();
+  const v = vocabulary.data;
+  const [params, set] = useParams();
+  const q = params.get('q') ?? '';
+  const text = q.trim();
+  const only = new Set((params.get('types') ?? '').split(',').filter(Boolean));
+  const selected = params.get('o') ?? undefined;
+  const [recent, remember, forget] = useRecent();
+  const blocked = useBlocked('searchObjects');
+  const asking = text.length >= 1 && blocked === undefined && v !== undefined && v.objectTypes.length > 0;
+  const objects = useQuery('searchObjects', asking ? { body: { text, surface: 'explorer' } } : null, { keepPrevious: true });
+  const names = useQuery('searchVocabulary', asking ? { body: { text, limit: 10, surface: 'explorer' } } : null, { keepPrevious: true });
+  const reply = asking ? objects.data : undefined;
+  const latest = useRef('');
+  useEffect(() => {
+    if (reply !== undefined && !objects.previous && text !== '' && latest.current !== text) {
+      latest.current = text;
+      remember(text);
+    }
+  }, [reply, objects.previous, text]);
+  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Search', status: reply === undefined ? undefined : HOW[reply.method] });
+
+  const shown = reply === undefined ? [] : only.size === 0 ? reply.results : reply.results.filter((r) => only.has(r.objectTypeId));
+  const chosen = selected === undefined ? undefined : reply?.results.find((r) => keyOf(r) === selected);
+  const chosenType = chosen === undefined ? undefined : v?.objectTypes.find((t) => t.id === chosen.objectTypeId);
+  const setQuery = (next: string) => set({ q: next === '' ? undefined : next, o: undefined }, { push: false });
+  const toggle = (typeId: string) => {
+    const next = new Set(only);
+    if (next.has(typeId)) next.delete(typeId);
+    else next.add(typeId);
+    set({ types: next.size === 0 ? undefined : [...next].join(','), o: undefined });
+  };
+  const inexact = reply !== undefined && (reply.notSearched.length > 0 || reply.groups.some((g) => !g.exact));
+
+  const description = 'Find any object by its title, in every system at once. No model is called; nothing is metered.';
+  if (v !== undefined && v.objectTypes.length === 0) {
+    return (
+      <Page title="Search" description={description} crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]} width="full" fill>
+        <Start title="Nothing to search yet" lead="Search finds objects in every system by their titles, and needs object types to search. There are none you may see yet: set up the first ones." />
+      </Page>
+    );
+  }
+
+  let main;
+  if (blocked !== undefined) main = <EmptyState icon="lock" title="Search is not available to you">{blocked.message}</EmptyState>;
+  else if (vocabulary.status === 'error' && v === undefined) main = <ErrorMessage error={vocabulary.error} onRetry={vocabulary.refetch} />;
+  else if (text === '') main = <Idle recent={recent} onPick={setQuery} onForget={forget} />;
+  else if (objects.status === 'error' && reply === undefined) main = <div className={styles.pad}><ErrorMessage error={objects.error} onRetry={objects.refetch} /></div>;
+  else if (reply === undefined) main = <Loading label="Searching each source" />;
+  else if (reply.results.length === 0 && reply.searched.length === 0 && reply.groups.every((g) => g.route !== 'index') && reply.notSearched.length > 0) {
+    main = (
+      <div className={styles.unsearched}>
+        <div className={styles.unsearchedHead}>
+          <span className={styles.noneIcon} aria-hidden="true"><Icon name="warning" size={22} /></span>
+          <div>
+            <p className={styles.noneTitle}>No system could be searched for “{text}”</p>
+            <p className={styles.muted}>Search asks each source to filter on its objects’ titles where they are. None of these could: each is listed with why.</p>
+          </div>
+        </div>
+        <NotSearched reply={reply} />
+      </div>
+    );
+  } else if (shown.length === 0) {
+    main = (
+      <div className={styles.none}>
+        <span className={styles.noneIcon} aria-hidden="true"><Icon name="search" size={22} /></span>
+        <p className={styles.noneTitle}>Nothing matches “{text}”{only.size > 0 ? ' in the types ticked' : ''}</p>
+        <p className={styles.muted}>
+          {reply.notSearched.length > 0 ? `In the systems that could be searched. ${plural(reply.notSearched.length, 'source')} could not be: see why above. ` : ''}
+          Try fewer letters, or browse a type in Object types.
+        </p>
+        <div className={styles.noneActions}>
+          {only.size > 0 ? <Button size="sm" onClick={() => set({ types: undefined })}>Search every type</Button> : null}
+          <LinkButton size="sm" href="/explorer/types/" icon="object">Object types</LinkButton>
+        </div>
+      </div>
+    );
+  } else main = v === undefined ? null : <Results hits={shown} vocabulary={v} selected={selected} onSelect={(hit) => set({ o: keyOf(hit) === selected ? undefined : keyOf(hit) })} />;
+
+  return (
+    <Page title="Search" description={description} crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]} width="full" fill>
+      <div className={styles.workspace}>
+        <div className={styles.bar}>
+          <div className={styles.query}>
+            <SearchInput label="Search objects" placeholder="Search every object by its title" value={q} onChange={setQuery} delayMs={300} size="lg" autoFocus={q === ''} />
+          </div>
+          <span className={styles.how}>
+            {reply === undefined ? (text === '' ? '' : objects.fetching ? 'Searching…' : '')
+              : <>{HOW[reply.method]}{reply.groups.some((g) => g.refreshedAt !== null) ? <>, index refreshed <Time value={reply.groups.find((g) => g.refreshedAt !== null)!.refreshedAt!} /></> : null}</>}
+          </span>
+        </div>
+        {reply !== undefined ? <Coverage key={text} reply={reply} /> : null}
+        <div className={[styles.body, chosen !== undefined ? styles.bodyPreview : ''].filter(Boolean).join(' ')}>
+          {v !== undefined ? (
+            <Types vocabulary={v} reply={reply} only={only} onToggle={toggle} onAll={() => set({ types: undefined, o: undefined })} names={asking ? names.data?.hits : undefined} />
+          ) : <div className={styles.side} />}
+          <section className={styles.main} aria-label={text === '' ? 'Search' : `Results for ${text}`}>{main}</section>
+          {chosen !== undefined ? (
+            <aside className={styles.preview} aria-label={`${chosen.title ?? chosen.identifier}, previewed`}>
+              <div className={styles.previewHead}>
+                <span className={styles.previewIcon} aria-hidden="true"><Icon name="object" size={16} /></span>
+                <div className={styles.previewTitle}>
+                  <span className={styles.previewName}>{chosen.title ?? `${chosenType?.displayName ?? 'Object'} ${chosen.identifier}`}</span>
+                  <span className={styles.muted}>{chosenType?.displayName ?? 'Object'}</span>
+                </div>
+                <LinkButton size="sm" href={hitHref(chosen)} iconEnd="arrowRight">Open</LinkButton>
+                <IconButton label="Close the preview" icon="close" size="sm" onClick={() => set({ o: undefined })} />
+              </div>
+              <div className={styles.previewBody}><ObjectPanel key={selected} address={addressOf(chosen)} openLink={false} /></div>
+            </aside>
           ) : null}
-        </section>
-      ) : null}
+        </div>
+        <div className={styles.foot}>
+          {reply === undefined ? <span>{v === undefined ? '' : `${plural(v.objectTypes.length, 'type')} to search`}</span> : reply.searched.length === 0 && reply.results.length === 0 ? <span>No system searched</span> : (
+            <span>
+              <span className={styles.figure}>{inexact ? '≥ ' : ''}{formatNumber(reply.results.length)}</span> {reply.results.length === 1 ? 'match' : 'matches'}
+              {only.size > 0 ? ` · ${formatNumber(shown.length)} in the types ticked` : ''}
+            </span>
+          )}
+          <span className={styles.muted}>Up to {PER_SOURCE} matches a source{reply !== undefined && text !== '' ? <> · <Link href="/explorer/types/">Browse by type</Link></> : null}</span>
+        </div>
+      </div>
     </Page>
   );
 }

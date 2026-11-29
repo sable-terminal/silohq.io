@@ -20,3 +20,17 @@
   border-radius: var(--radius);
   background: var(--bg);
 }
+
+.lg {
+  width: 100%;
+}
+
+.lg .icon {
+  left: 12px;
+}
+
+.lg .input {
+  height: 40px;
+  padding-left: 38px;
+  font-size: var(--text-md);
+}

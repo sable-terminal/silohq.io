@@ -583,3 +583,22 @@ Each stage ends with the web suite and, where the server changed, the server sui
   connections Silo reads, what deriving does, what defining a type takes) so the steps line up
   at any size. Checked at 1280 by 720, 1280 by 800, 1440 by 900 and 1920 by 1080, light and
   dark. Tested by serving the explorer test's real vocabulary with its types taken out.
+- **Explorer's Search, a results workspace (D337, 29 November 2026).** Tommy: "Search Page
+  next"; offered three directions, he chose the results workspace. Search
+  (`views/explorer/search.view.tsx`, its own styles now) is one panel filling the window: a
+  large search box (`SearchInput` gained a large size), and how the answer was read (live in each
+  source, or the Object Index with when it was refreshed, never presented as live); one line on
+  coverage (sources searched live, types answered from the index, sources not searched) that
+  opens to a table of which could not be searched and why; a column of types, each with its
+  matches (≥ where a source of it was not searched or stopped at its bound, a dash where it was
+  not searched at all), ticked to narrow the matches, and the types and properties whose names
+  match; the matches as a dense table (title, type, where found, how fresh), the one chosen
+  previewed beside it (`ObjectPanel` now takes an address by source reference too), arrow keys
+  to move and Enter to open; and a foot with the count and the bound of 25 a source. When no
+  system could be searched at all, the page says so and lists each with why, rather than
+  "nothing matches". Before anything is typed: recent searches (kept in this browser) and how
+  search works, in cells divided by hairlines that grow with the window. With no type the person
+  may see, the page is the Object types start panel, titled "Nothing to search yet". ?q=,
+  ?types= and ?o= keep it linkable. The test systems declare no filter on their titles, so the
+  browser test checks the "could not be searched" answer for real and the matches, narrowing and
+  preview through an Object Index answer for a real supplier.

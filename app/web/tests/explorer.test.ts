@@ -21,6 +21,8 @@ let browser: Browser;
 let origin: string;
 let page: Page;
 const problems: string[] = [];
+/** A supplier seen in the Object types preview: its type and Silo object id, for the search test. */
+let supplier: { objectTypeId: string; objectId: string } | undefined;
 
 describe('Explorer and Cmd-K in a browser', { skip }, () => {
   before(async () => {
@@ -100,6 +102,8 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await preview.getByRole('table', { name: 'Properties' }).waitFor();
     assert.equal(await preview.getByRole('link', { name: 'Open', exact: true }).count(), 1);
     await shot(page, 'explorer-preview');
+    const opened = new URL(await preview.getByRole('link', { name: 'Open', exact: true }).getAttribute('href') ?? '', origin);
+    supplier = { objectTypeId: opened.searchParams.get('type') ?? '', objectId: opened.searchParams.get('id') ?? '' };
     await preview.getByRole('button', { name: 'Close the preview' }).click();
     await preview.waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Remove the filter on Region' }).click();
@@ -163,17 +167,65 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     assert.equal(await page.getByRole('searchbox', { name: 'Find a type' }).count(), 0, 'no search over nothing');
     await shot(page, 'explorer-types-start');
     await page.unroute('**/api/v1/vocabulary');
+    // The emptied answer is held by the page's cache: read the real one again.
+    await page.goto(`${origin}/explorer/types/`);
+    await page.getByRole('main').getByRole('link', { name: /^Suppliers\b/ }).waitFor();
     assert.deepEqual(problems, []);
   });
 
-  test('search across types: grouped by type, every source not searched named with why', async () => {
+  test('search: before typing, how it works; then matches by type, coverage stated, every source not searched named with why', async () => {
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Search', exact: true }).click();
+    await page.getByRole('list', { name: 'How search works' }).waitFor();
+    assert.equal(await page.getByRole('complementary', { name: 'Narrow by type' }).getByRole('checkbox', { name: 'All types' }).isChecked(), true);
+    await shot(page, 'explorer-search-idle');
     await page.getByRole('searchbox', { name: 'Search objects' }).fill('Acme');
     await page.waitForURL(/\/explorer\/search\/\?q=Acme/);
-    await page.getByRole('region', { name: 'Results for Acme' }).waitFor();
-    const text = await page.getByRole('region', { name: 'Results for Acme' }).textContent();
-    assert.ok(/Acme Ltd|Not searched|not searched/.test(text ?? ''), text ?? '');
+    const results = page.getByRole('region', { name: 'Results for Acme' });
+    await page.getByText(/\d+ sources? searched/).waitFor();
+    // These test systems declare no filter on their titles: nothing is searched, and each says why.
+    await results.getByText('No system could be searched for “Acme”').waitFor();
+    assert.ok(await results.getByRole('table', { name: 'Not searched' }).getByRole('row').count() > 1);
+    assert.match(await results.getByRole('table', { name: 'Not searched' }).innerText(), /cannot search by title/);
+    assert.equal(await page.getByRole('complementary', { name: 'Narrow by type' }).getByTitle('Not searched: see why above').count() > 0, true, 'a type not searched has no count');
+    await shot(page, 'explorer-search-unsearched');
+    assert.deepEqual(problems, []);
+  });
+
+  test('search answered from the Object Index: matches with how fresh, narrowed by type, one previewed in place and opened', async () => {
+    assert.ok(supplier !== undefined && supplier.objectId !== '', 'a supplier was seen earlier');
+    const refreshedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    // The real answer, as the Object Index would give it for one supplier.
+    await page.route('**/api/v1/search/objects', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json() as Record<string, unknown>;
+      await route.fulfill({ response, json: {
+        ...body, method: 'index', searched: [], notSearched: [],
+        results: [{ objectTypeId: supplier!.objectTypeId, identifier: supplier!.objectId, title: 'Cobalt', sources: [], refreshedAt }],
+        groups: [{ objectTypeId: supplier!.objectTypeId, count: 1, exact: true, mergedByIdentity: true, route: 'index', refreshedAt }],
+      } });
+    });
+    await page.getByRole('searchbox', { name: 'Search objects' }).fill('Cobalt');
+    const matches = page.getByRole('region', { name: 'Results for Cobalt' }).getByRole('table', { name: 'Matches' });
+    await matches.waitFor();
+    const row = matches.getByRole('row').nth(1);
+    assert.match(await row.innerText(), /Cobalt[\s\S]*Supplier[\s\S]*Object Index[\s\S]*Index,/);
+    await page.getByText('Read from the Object Index', { exact: false }).first().waitFor();
+    await page.getByText('1 type from the Object Index; nothing was left out').waitFor();
+    const types = page.getByRole('complementary', { name: 'Narrow by type' });
+    await types.getByRole('checkbox', { name: /Suppliers/ }).click();
+    await page.waitForURL(/[?&]types=/);
+    assert.equal(await types.getByRole('checkbox', { name: /Suppliers/ }).isChecked(), true);
+    assert.equal(await types.getByRole('checkbox', { name: 'All types' }).isChecked(), false);
+    assert.equal(await matches.getByRole('row').count(), 2, 'still the one supplier');
+    await row.click();
+    const preview = page.getByRole('complementary', { name: 'Cobalt, previewed' });
+    await preview.getByRole('table', { name: 'Properties' }).waitFor();
+    assert.match(page.url(), /[?&]o=/);
     await shot(page, 'explorer-search');
+    await preview.getByRole('link', { name: 'Open', exact: true }).click();
+    await page.waitForURL(/\/explorer\/object\/\?type=/);
+    await page.getByRole('main').getByRole('heading', { level: 2, name: 'Properties' }).waitFor();
+    await page.unroute('**/api/v1/search/objects');
     assert.deepEqual(problems, []);
   });
 });

@@ -7,12 +7,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icon.component.tsx';
 import styles from './search.component.module.css';
 
-export function SearchInput({ label, value, onChange, placeholder, delayMs = 200 }: {
+export function SearchInput({ label, value, onChange, placeholder, delayMs = 200, size = 'md', autoFocus = false }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   delayMs?: number;
+  /** lg: the page's own search (Explorer's Search), full width and taller. */
+  size?: 'md' | 'lg';
+  autoFocus?: boolean;
 }) {
   const [text, setText] = useState(value);
   const onChangeRef = useRef(onChange);
@@ -24,9 +27,9 @@ export function SearchInput({ label, value, onChange, placeholder, delayMs = 200
     return () => clearTimeout(timer);
   }, [text, value, delayMs]);
   return (
-    <div className={styles.box}>
-      <Icon name="search" size={16} className={styles.icon} />
-      <input type="search" aria-label={label} placeholder={placeholder ?? label} value={text} className={styles.input}
+    <div className={[styles.box, size === 'lg' ? styles.lg : ''].filter(Boolean).join(' ')}>
+      <Icon name="search" size={size === 'lg' ? 18 : 16} className={styles.icon} />
+      <input type="search" aria-label={label} placeholder={placeholder ?? label} value={text} className={styles.input} autoFocus={autoFocus}
         onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
           if (e.key === 'Enter') onChangeRef.current(text);
           if (e.key === 'Escape' && text !== '') {
