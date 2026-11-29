@@ -25,6 +25,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Session = Output<'getOperatorAccessSession'>;
 
@@ -134,7 +135,7 @@ export function StaffAccess() {
         <SelectField label="State" hideLabel value={status} onChange={(e) => set({ status: e.target.value })} placeholder="Every state"
           options={(Object.keys(STATUS) as Session['status'][]).map((s) => ({ value: s, label: STATUS[s].label }))} />
       </Toolbar>
-      <QueryView query={list} what="Staff access" isEmpty={(d) => d.sessions.length === 0} empty={<EmptyState icon="lock" title="No staff access">No one at Silo has asked to see or act in your organisation.</EmptyState>}>
+      <QueryView query={list} what="Staff access" isEmpty={(d) => d.sessions.length === 0} empty={<Tutorial of="governance.staff" icon="lock" title="No staff access">No one at Silo has asked to see or act in your organisation.</Tutorial>}>
         {(d) => (
           <DataTable label="Staff access sessions" rows={d.sessions} rowKey={(s) => s.id} rowHref={(s) => hrefWith('/governance/staff/', { session: s.id, status: status || undefined })} columns={[
             { id: 'who', header: 'Who', primary: true, cell: (s) => s.operatorDisplayName },

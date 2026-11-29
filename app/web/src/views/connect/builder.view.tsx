@@ -32,6 +32,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Connector = Output<'listConnectors'>['connectors'][number];
 type Build = Output<'getBuild'>;
@@ -577,9 +578,9 @@ function ConnectorList() {
       crumbs={[{ label: 'Connect' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>New connector</Button>}>
       <QueryView query={list} what="Connectors" isEmpty={() => own.length === 0}
-        empty={<EmptyState icon="edit" title="No connector of your own yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Build one</Button>}>
+        empty={<Tutorial of="connect.builder" icon="edit" title="No connector of your own yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Build one</Button>}>
           Start from an OpenAPI description, a documentation page, a WSDL, GraphQL or OData description, sample emails, or write it by hand.
-        </EmptyState>}>
+        </Tutorial>}>
         {() => (
           <DataTable label="Your connectors" rows={own} rowKey={(c) => c.id} rowHref={(c) => (c.sourceRoute === 'ai' && sandboxOf(c) !== undefined
             ? hrefWith('/connect/builder/', { build: sandboxOf(c)!.id }) : hrefWith('/connect/builder/', { edit: c.id }))} columns={[

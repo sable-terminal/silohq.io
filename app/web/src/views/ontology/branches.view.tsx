@@ -28,6 +28,7 @@ import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { CHANGE_CLASS, KIND, OPERATION, type Branch } from './words.view.ts';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Conflict = Output<'rebaseOntologyBranch'>['conflicts'][number];
 
@@ -174,7 +175,7 @@ export function Branches() {
       crumbs={[{ label: 'Ontology' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Open a branch</Button>}>
       <Toolbar><Checkbox label="Show closed branches" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Branches" isEmpty={(d) => d.branches.filter((b) => b.kind !== 'main').length === 0}
-        empty={<EmptyState icon="branch" title="No branch open" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Open one</Button>}>Open a branch to change the model.</EmptyState>}>
+        empty={<Tutorial of="ontology.branches" icon="branch" title="No branch open" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Open one</Button>}>Open a branch to change the model.</Tutorial>}>
         {(d) => (
           <DataTable label="Branches" rows={d.branches.filter((b) => b.kind !== 'main')} rowKey={(b) => b.id} rowHref={(b) => hrefWith('/ontology/branches/', { branch: b.id, all: all ? '1' : undefined })} columns={[
             { id: 'name', header: 'Branch', primary: true, sortValue: (b) => b.name, cell: (b) => b.name },

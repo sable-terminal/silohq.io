@@ -23,6 +23,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import styles from './governance.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Session = Output<'listPurposeSessions'>['purposeSessions'][number];
 
@@ -92,7 +93,7 @@ export function Purposes() {
     <Page title="Purpose sessions" description="Data marked for a purpose opens only inside a session declared for it, for a limited time, recorded against the session."
       crumbs={[{ label: 'Governance' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Declare a purpose</Button>}>
       <QueryView query={sessions} what="Purpose sessions" isEmpty={(d) => d.purposeSessions.length === 0}
-        empty={<EmptyState icon="key" title="No purpose session">Declare one when you need data marked for a purpose.</EmptyState>}>
+        empty={<Tutorial of="governance.purposes" icon="key" title="No purpose session">Declare one when you need data marked for a purpose.</Tutorial>}>
         {(d) => (
           <DataTable label="Purpose sessions" rows={d.purposeSessions} rowKey={(s) => s.id} columns={[
             { id: 'purpose', header: 'Purpose', primary: true, cell: (s) => nameOf(s.purposeDefinitionId) },

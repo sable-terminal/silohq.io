@@ -31,6 +31,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import type { ObjectType } from './words.view.ts';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type ResolutionProposal = Output<'readResolutionProposal'>;
 
@@ -296,7 +297,7 @@ export function Resolution() {
   return (
     <Page title="Resolution" description="Which records in different systems are one object, and which system wins where they disagree." crumbs={[{ label: 'Ontology' }]}>
       <QueryView query={manifest} what="The model" isEmpty={() => types.length === 0}
-        empty={<EmptyState icon="link" title="No type is resolved across systems">A type held in more than one system, with match keys, is resolved here.</EmptyState>}>
+        empty={<Tutorial of="ontology.resolution" icon="link" title="No type is resolved across systems">A type held in more than one system, with match keys, is resolved here.</Tutorial>}>
         {() => (type === undefined ? null : (
           <>
             <Toolbar><SelectField label="Object type" value={type.id} onChange={(e) => set({ type: e.target.value, proposal: undefined, run: undefined })} options={types.map((t) => ({ value: t.id, label: t.displayName }))} /></Toolbar>

@@ -32,6 +32,7 @@ import { FileDetail, useDownload, type FileRow } from './fileDetail.view.tsx';
 import { FileTextResults } from './fileText.view.tsx';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import styles from './files.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Which = 'all' | 'mine' | 'shared';
 type Folder = Output<'listFolders'>['folders'][number];
@@ -98,7 +99,7 @@ export function AllFiles() {
         {q !== '' ? null : <Tabs label="Which files" tabs={WHICH} current={which} onChange={setWhich} />}
         {q !== '' ? null : <TabPanel id={which}>
           <QueryView query={list} what="Files" isEmpty={(d) => d.files.length === 0}
-            empty={<EmptyState icon="files" title="No files here" action={<Button icon="upload" onClick={() => setDialog('upload')}>Upload</Button>}>Exports you make, and files you upload, are kept here.</EmptyState>}>
+            empty={<Tutorial of="files.all" icon="files" title="No files here" action={<Button icon="upload" onClick={() => setDialog('upload')}>Upload</Button>}>Exports you make, and files you upload, are kept here.</Tutorial>}>
             {(d) => <DataTable label="Files" rows={d.files} rowKey={(f) => f.id} rowHref={(f) => hrefWith('/files/all/', { which: which === 'all' ? undefined : which, folder: folderId, file: f.id })} columns={columns} />}
           </QueryView>
         </TabPanel>}
@@ -235,7 +236,7 @@ export function Folders() {
     <Page title="Folders" description="Keep files together. A folder's files open in All files." crumbs={[{ label: 'Files', href: '/files/all/' }]}
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setDialog({ kind: 'new', parentId: undefined })}>New folder</Button>}>
       <QueryView query={folders} what="Folders" isEmpty={(d) => d.folders.length === 0}
-        empty={<EmptyState icon="folder" title="No folders yet">Folders keep exports and uploads together.</EmptyState>}>
+        empty={<Tutorial of="files.folders" icon="folder" title="No folders yet">Folders keep exports and uploads together.</Tutorial>}>
         {() => tree(null)}
       </QueryView>
       <NameDialog key={dialog?.kind === 'new' ? `new:${dialog.parentId ?? ''}` : 'new'} open={dialog?.kind === 'new'} title="New folder" initial="" action="Make the folder" pending={create.pending} error={create.error}

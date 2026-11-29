@@ -20,6 +20,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { useSiloChoice } from './overview.view.tsx';
 import type { Silo } from './words.view.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 /** Lines of a time and a value, comma or tab between; a line that does not read is counted, never guessed. */
 export function pointsFrom(text: string): { points: { t: string; v: number }[]; unreadable: number } {
@@ -91,7 +92,7 @@ export function SeriesSiloes() {
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]} meta={silo !== undefined ? <Badge>{silo.name}</Badge> : undefined}>
       <div className={styles.stack} data-grow-host="">
         {picker}
-        {none ? <EmptyState title="No series Silo yet">Make one from the Siloes page: choose Series as its kind.</EmptyState> : silo !== undefined ? <Holds silo={silo} /> : null}
+        {none ? <Tutorial of="siloes.series" title="No series Silo yet">Make one from the Siloes page: choose Series as its kind.</Tutorial> : silo !== undefined ? <Holds silo={silo} /> : null}
       </div>
     </Page>
   );

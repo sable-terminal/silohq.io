@@ -30,6 +30,7 @@ import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { apiNameOf, CARDINALITY, DATA_TYPE, DATA_TYPES, ELEMENT_STATUS, KIND, type DataType, type ElementKind, type LinkType, type Manifest, type ObjectType } from './words.view.ts';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Element = { kind: ElementKind; id: string; apiName: string; name: string; status: keyof typeof ELEMENT_STATUS; replacedById?: string | null | undefined; retireAfter?: string | undefined };
 type TypeBody = Input<'putOntologyObjectType'>['body'];
@@ -674,6 +675,11 @@ export function Model() {
           </Banner>
         )
       ) : null}
+      {elements.length === 0 && branchId === undefined && !filter ? (
+        <Tutorial of="ontology.model" icon="ontology" title="The model is empty">
+          Types and links hold every object type, link type, shared property, interface and function your organisation works with. There are none yet.
+        </Tutorial>
+      ) : (
       <div className={styles.layout} data-grow="">
         <nav aria-label="Elements" className={styles.side} data-grow="panel">
           <SearchInput label="Find an element" value={filter} onChange={setFilter} delayMs={0} />
@@ -718,6 +724,7 @@ export function Model() {
           )}
         </div>
       </div>
+      )}
       {newKind !== null && !onBranch ? <ChooseBranchDialog open onClose={close} /> : null}
       {onBranch && branchId !== undefined ? (
         <>

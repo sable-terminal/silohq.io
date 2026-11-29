@@ -26,6 +26,7 @@ import { ConnectionPage } from './connection.view.tsx';
 import { NewConnection } from './newConnection.view.tsx';
 import { STATUS, type ConnectionStatus } from './words.view.ts';
 import styles from './connect.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 const STATUS_FILTER: readonly { value: ConnectionStatus | 'attention'; label: string }[] = [
   { value: 'attention', label: 'Needs attention' },
@@ -97,10 +98,10 @@ function ConnectionList() {
           placeholder="All but revoked" options={STATUS_FILTER} />
       </Toolbar>
       <QueryView query={list} what="Connections" isEmpty={(d) => d.connections.length === 0}
-        empty={<EmptyState icon="plug" title="No connections yet"
+        empty={<Tutorial of="connect.connections" icon="plug" title="No connections yet"
           action={create === undefined ? <LinkButton href="/connect/connections/?new=1" variant="primary">Connect a system</LinkButton> : undefined}>
           Connect a system from the catalogue: Silo reads it where it is, without copying it.
-        </EmptyState>}>
+        </Tutorial>}>
         {() => (rows.length === 0 ? <EmptyNote>No connection matches.</EmptyNote> : (
           <DataTable label="Connections" rows={rows} rowKey={(c) => c.id} rowHref={(c) => connectionHref(c.id)} columns={[
             { id: 'name', header: 'Connection', primary: true, sortValue: (c) => c.name, cell: (c) => c.name },

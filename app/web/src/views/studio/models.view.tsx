@@ -75,7 +75,7 @@ function ModelDirectory() {
         { id: 'published', header: 'Published', width: 'sm', cell: (m) => (m.publishedVersionId === null ? <Badge>Not yet</Badge> : <Badge tone="ok">Yes</Badge>) },
       ]}
       renderNew={(close) => <NewModel onClose={close} />}
-      emptyMine="A model learns one property of your objects from the others, and predicts it for objects that do not have it yet." />
+      tutorial="studio.models" emptyMine="A model learns one property of your objects from the others, and predicts it for objects that do not have it yet." />
   );
 }
 

@@ -41,6 +41,7 @@ import styles from './files.view.module.css';
 import { FileTextDialog, TranscriptPanel } from './fileText.view.tsx';
 import { PointCloudPreview } from './pointCloud.view.tsx';
 import { RasterMap } from './rasterMap.view.tsx';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type MediaSet = Output<'getMediaSet'>;
 export type Item = Output<'listMediaItems'>['items'][number];
@@ -213,7 +214,7 @@ function MediaSetPage({ mediaSetId }: { mediaSetId: string }) {
         {set.source !== null ? null : <Tabs label="Which kind" tabs={KINDS} current={kind} onChange={setKind} />}
         {set.source !== null ? null : <TabPanel id={kind}>
           <PagesView pages={items} what="Items" isEmpty={(all) => all.flatMap((p) => p.items).length === 0}
-            empty={<EmptyState icon="image" title="Nothing here yet" action={adds ? <Button icon="upload" onClick={() => setDialog('add')}>Add items</Button> : undefined}>{adds ? 'Add photos, recordings or PDFs.' : 'Its owner and those it is shared with to add to put items here.'}</EmptyState>}>
+            empty={<Tutorial of="files.media" icon="image" title="Nothing here yet" action={adds ? <Button icon="upload" onClick={() => setDialog('add')}>Add items</Button> : undefined}>{adds ? 'Add photos, recordings or PDFs.' : 'Its owner and those it is shared with to add to put items here.'}</Tutorial>}>
             {(all) => (
               <ul className={styles.grid} aria-label="Items">
                 {all.flatMap((p) => p.items).map((item) => (

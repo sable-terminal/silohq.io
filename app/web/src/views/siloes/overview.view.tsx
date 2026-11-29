@@ -9,6 +9,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import { isApiError } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
@@ -30,6 +31,7 @@ import { idFrom } from '../studio/kit.view.tsx';
 import { PurgeDialog } from './purges.view.tsx';
 import { bytesOf, KIND, STATUS, type Silo, type SiloKind } from './words.view.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 export const siloHref = (siloId: string) => hrefWith('/siloes/overview/', { silo: siloId });
 
@@ -52,8 +54,10 @@ export function useSiloChoice(kind?: SiloKind): { silo: Silo | undefined; picker
   const candidates = (list.data?.siloes ?? []).filter((s) => (kind === undefined || s.kind === kind) && s.status !== 'disabled');
   const asked = params.get('silo');
   const silo = candidates.find((s) => s.id === asked) ?? (candidates.length === 1 ? candidates[0] : undefined);
-  const none = list.data !== undefined && candidates.length === 0;
-  const picker = list.data === undefined ? (list.status === 'error' ? <ErrorMessage error={list.error} onRetry={list.refetch} /> : <Loading label="Reading your Siloes" block={false} />)
+  // Siloes switched off is a page not set up yet (D341): its tutorial says so, first step "Turn Siloes on".
+  const off = isApiError(list.error) && list.error.code === 'siloes.disabled';
+  const none = off || (list.data !== undefined && candidates.length === 0);
+  const picker = off ? null : list.data === undefined ? (list.status === 'error' ? <ErrorMessage error={list.error} onRetry={list.refetch} /> : <Loading label="Reading your Siloes" block={false} />)
     : candidates.length <= 1 ? null : (
       <div className={styles.rowEnd}>
         <SelectField label="Silo" value={silo?.id ?? ''} placeholder="Choose a Silo" onChange={(e) => set({ silo: e.target.value || undefined })}
@@ -98,7 +102,7 @@ function AllSiloes() {
           )
         ) : setting.error !== undefined ? <ErrorMessage error={setting.error} onRetry={setting.refetch} /> : null}
         {enabled ? <QueryView query={web} what="Siloes" isEmpty={(d) => d.siloes.length === 0}
-          empty={<EmptyState icon="siloes" title="No Silo yet">A Silo keeps history, uploaded files, a search copy or an analysis copy, for as long as you say.</EmptyState>}>
+          empty={<Tutorial of="siloes.overview" icon="siloes" title="No Silo yet">A Silo keeps history, uploaded files, a search copy or an analysis copy, for as long as you say.</Tutorial>}>
           {(d) => (
             <ul className={styles.cards} aria-label="Siloes">
               {d.siloes.map((s) => {

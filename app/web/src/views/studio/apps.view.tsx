@@ -35,6 +35,7 @@ import { AppEditor } from './appEditor.view.tsx';
 import { AppRuntime } from './appRuntime.view.tsx';
 import { HELD, idFrom, NameDialog } from './kit.view.tsx';
 import styles from './studio.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type App = Output<'listApps'>['apps'][number];
 type Filter = 'mine' | 'shared' | 'published' | 'archived';
@@ -112,7 +113,7 @@ function Directory() {
       <TabPanel id={filter}>
         <QueryView query={list} what="Apps" isEmpty={() => apps.length === 0}
           empty={filter === 'mine'
-            ? <EmptyState icon="studio" title="No apps yet" action={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New app</Button>}>Start from a template bound to your own types, or from a blank page.</EmptyState>
+            ? <Tutorial of="studio.apps" icon="studio" title="No apps yet" action={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New app</Button>}>Start from a template bound to your own types, or from a blank page.</Tutorial>
             : <EmptyState icon="studio" title="None here">{filter === 'shared' ? 'No one has shared an app with you.' : filter === 'published' ? 'No app is published to a team you are in.' : 'No archived apps.'}</EmptyState>}>
           {() => (
             <DataTable label="Apps" rows={apps} rowKey={(a) => a.id}

@@ -62,7 +62,7 @@ function WorkbookDirectory() {
       filter={filter} onFilter={setFilter} query={list} rows={(d) => d.workbooks} hrefOf={workbookHref}
       createBlocked={create.blocked} createPending={create.pending} createError={create.error}
       onCreate={(name) => void create.run({ body: { name } }).then((r) => r.ok && router.push(workbookHref(r.data.id) as never))}
-      emptyMine="A workbook mixes what you type with live ranges of your objects." />
+      tutorial="studio.workbooks" emptyMine="A workbook mixes what you type with live ranges of your objects." />
   );
 }
 

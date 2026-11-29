@@ -36,6 +36,7 @@ import { idFrom, NameDialog, NotFound, useDraft } from './kit.view.tsx';
 import { type Columns } from './stepColumns.view.ts';
 import { Steps } from './steps.view.tsx';
 import styles from './studio.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Pipeline = Output<'getPipeline'>;
 type Doc = Pipeline['document'];
@@ -95,7 +96,9 @@ function PipelineDirectory() {
       <Tabs label="Which pipelines" tabs={[{ id: 'active', label: 'Active' }, { id: 'archived', label: 'Archived' }]} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
         <QueryView query={list} what="Pipelines" isEmpty={(d) => d.pipelines.length === 0}
-          empty={<EmptyState icon="arrowRight" title={tab === 'active' ? 'No pipelines yet' : 'None archived'}>{tab === 'active' ? 'A pipeline reads object sets, transforms them and writes the result into an Import Silo, by hand or on a schedule.' : 'Archived pipelines stay here, their schedules stopped.'}</EmptyState>}>
+          empty={tab === 'active'
+            ? <Tutorial of="studio.pipelines" icon="arrowRight" title="No pipelines yet">A pipeline reads object sets, transforms them and writes the result into an Import Silo, by hand or on a schedule.</Tutorial>
+            : <EmptyState icon="arrowRight" title="None archived">Archived pipelines stay here, their schedules stopped.</EmptyState>}>
           {(d) => (
             <DataTable label="Pipelines" rows={d.pipelines} rowKey={(p) => p.id} rowHref={(p) => pipelineHref(p.id)} columns={[
               { id: 'name', header: 'Pipeline', primary: true, cell: (p) => p.name },

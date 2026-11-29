@@ -36,6 +36,7 @@ import { RunView } from './run.view.tsx';
 import { branchHref } from './scenarios.view.tsx';
 import { BRANCH_STATUS, duration, STALENESS } from './words.view.ts';
 import styles from './scenarios.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Opened = Output<'openSimulationBranch'>;
 type Staged = Opened['branch']['stagedActions'][number];
@@ -65,7 +66,7 @@ function Directory() {
     <Page title="Branches" description="Stage changes in a branch and see their effects before anything runs. A branch is opened from its scenario, or from an object, a finding or the canvas."
       crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}>
       <QueryView query={mine} what="Scenarios" isEmpty={() => scenarios.length === 0}
-        empty={<EmptyState icon="branch" title="No scenarios yet" action={<LinkButton href="/scenarios/list/?new=1" variant="primary">New scenario</LinkButton>}>A branch belongs to a scenario: make one first.</EmptyState>}>
+        empty={<Tutorial of="scenarios.branches" icon="branch" title="No scenarios yet" action={<LinkButton href="/scenarios/list/?new=1" variant="primary">New scenario</LinkButton>}>A branch belongs to a scenario: make one first.</Tutorial>}>
         {() => <div className={styles.stack} data-grow-host="">{scenarios.map((s) => <BranchesOf key={s.id} scenario={s} />)}</div>}
       </QueryView>
     </Page>

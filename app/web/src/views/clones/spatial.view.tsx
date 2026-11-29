@@ -28,6 +28,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatBytes, plural } from '../../utils/format.util.ts';
 import styles from './clones.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Assets = Output<'listSpatialAssets'>;
 type Anchor = Assets['anchors'][number];
@@ -173,7 +174,7 @@ export function Spatial() {
         <Button variant="primary" blocked={permits('setSpatialAnchor')} onClick={() => set({ anchor: '1' })}>Anchor objects</Button>
       </>}>
       <QueryView query={assets} what="Plans and models" isEmpty={(d) => d.plans.length === 0 && d.models.length === 0}
-        empty={<EmptyState icon="cube" title="No plan or model yet" action={<Button variant="primary" blocked={planBlocked} onClick={() => set({ new: 'plan' })}>Register a plan</Button>}>Upload a plan image or a .glb model to an Import Silo, then register it here.</EmptyState>}>
+        empty={<Tutorial of="clones.spatial" icon="cube" title="No plan or model yet" action={<Button variant="primary" blocked={planBlocked} onClick={() => set({ new: 'plan' })}>Register a plan</Button>}>Upload a plan image or a .glb model to an Import Silo, then register it here.</Tutorial>}>
         {(d) => (
           <div className={styles.stack} data-grow-host="">
             {d.withheld > 0 ? <p className={styles.muted}>{plural(d.withheld, 'more')} you may not see.</p> : null}

@@ -23,6 +23,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { humanise, plural } from '../../utils/format.util.ts';
 import styles from './settings.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Policy = Output<'listApprovalPolicies'>['policies'][number];
 type PolicyBody = NonNullable<Input<'createApprovalPolicy'>['body']>;
@@ -56,7 +57,7 @@ export function ApprovalRouting() {
           <Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New policy</Button>
         </div>
       }>
-      <QueryView query={policies} what="Approval policies" isEmpty={() => live.length === 0} empty={<EmptyState icon="check" title="No routing policies">Changes are approved as their Action type says.</EmptyState>}>
+      <QueryView query={policies} what="Approval policies" isEmpty={() => live.length === 0} empty={<Tutorial of="settings.routing" icon="check" title="No routing policies">Changes are approved as their Action type says.</Tutorial>}>
         {() => (
           <DataTable label="Approval policies" rows={live} rowKey={(p) => p.id} columns={[
             { id: 'where', header: 'For', primary: true, cell: (p) => `${connectionName(p.connectionId)}${p.scopeId !== null ? `, in ${people.scopeName(p.scopeId)}` : ''}` },

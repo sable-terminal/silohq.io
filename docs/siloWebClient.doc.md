@@ -674,3 +674,22 @@ Each stage ends with the web suite and, where the server changed, the server sui
   when it is the last thing on the page. The Settings and Account frame is now the window's
   height, its menu and its page scrolling apart, so a page fills the window rather than the
   length of the menu (an empty state there had been centred below the fold).
+- **One rule for empty pages (D341, 29 November 2026).** Tommy: "theres a discrepency between
+  some of the nothing to show pages. som of them are a tutorial and some are just a nothing to
+  show"; offered two rules, he chose the tutorial when not set up. A page with nothing in it
+  yet shows the tutorial panel (`views/tutorial.view.tsx`, drawn by `Intro`): what the place is
+  and the page's own button in the head, then numbered steps to its first thing. The steps it
+  may need first say live whether they are done (object types, a connected system, Siloes on, a
+  Silo Agent: "2 connections live", "Off", each with where to do it); its own first step says
+  "Start here" once those are done. Every page's steps sit in one table there, written from what
+  the page does (the navigation catalogue's own words), 58 pages in all: Explorer's sets, Lenses
+  and findings; Clones' saved canvases, state rules, and site plans and models; every Studio
+  list; saved views and the dashboard; scenarios, branches, the dependency graph and lead times;
+  approvals, changes, Crons, purpose sessions, declassifications and staff access; connections,
+  agents, the builder, industrial, OAuth apps, webhooks, the AI FDE and discovery; the model when
+  empty, Action types, clause libraries, detectors, versions, branches, resolution, Derive and
+  field aliases; files, folders and media; every Silo page (Siloes off is now the first step
+  there, not a separate card); and the settings lists for sign-on, domains, markings,
+  declassifiers, field policies, purposes, scopes, service principals, approval routing and
+  exports. Nothing found for a search or a filter, a tab other than the person's own, a list
+  inside a page, and a caught-up inbox stay the plain ghost card or dashed note.

@@ -28,6 +28,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { useState } from 'react';
 import { ResultView } from '../../results/result.result.tsx';
 import styles from './explorer.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type ObjectSet = Output<'listOntologyObjectSets'>['objectSets'][number];
 
@@ -123,9 +124,9 @@ export function ObjectSets() {
       crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]}
       actions={<Link href="/explorer/types/">Make one in Object types</Link>}>
       <QueryView query={sets} what="Object sets" isEmpty={(d) => d.objectSets.length === 0}
-        empty={<EmptyState icon="table" title="No object sets yet" action={<Link href="/explorer/types/">Open Object types</Link>}>
+        empty={<Tutorial of="explorer.sets" icon="table" title="No object sets yet" action={<Link href="/explorer/types/">Open Object types</Link>}>
           Narrow a type in Object types, then save it as a set.
-        </EmptyState>}>
+        </Tutorial>}>
         {(d) => (
           <DataTable label="Object sets" rows={d.objectSets} rowKey={(s) => s.id} rowHref={(s) => hrefWith('/explorer/sets/', { set: s.id })} columns={[
             { id: 'name', header: 'Set', primary: true, sortValue: (s) => s.name, cell: (s) => s.name },

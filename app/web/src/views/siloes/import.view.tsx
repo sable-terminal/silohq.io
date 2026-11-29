@@ -29,6 +29,7 @@ import { base64Of, ONE_REQUEST, sendSigned } from '../files/transfer.view.ts';
 import { useSiloChoice } from './overview.view.tsx';
 import type { Silo } from './words.view.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Source = Output<'listSiloSources'>['sources'][number];
 type Definition = Output<'listSiloDefinitions'>['definitions'][number];
@@ -49,7 +50,7 @@ export function ImportSiloes() {
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       <div className={styles.stack} data-grow-host="">
         {picker}
-        {none ? <EmptyState icon="upload" title="No Import Silo" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make an Import Silo to read files into objects.</EmptyState> : null}
+        {none ? <Tutorial of="siloes.import" icon="upload" title="No Import Silo" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make an Import Silo to read files into objects.</Tutorial> : null}
         {silo !== undefined ? <ImportSilo key={silo.id} silo={silo} /> : null}
       </div>
     </Page>

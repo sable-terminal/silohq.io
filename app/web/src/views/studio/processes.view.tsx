@@ -69,7 +69,7 @@ function ProcessDirectory() {
     <Directory title="Processes" what="analysis" icon="branch" description="How cases actually move through your processes, mined from events and captured changes."
       filter={filter} onFilter={setFilter} query={list} rows={(d) => d.processes} hrefOf={processHref} createBlocked={create.blocked}
       renderNew={(close) => <NewProcess onClose={close} />}
-      emptyMine="An analysis reads events or captured changes and draws how cases really flowed, with the variants, durations and rework." />
+      tutorial="studio.processes" emptyMine="An analysis reads events or captured changes and draws how cases really flowed, with the variants, durations and rework." />
   );
 }
 

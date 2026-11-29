@@ -19,6 +19,7 @@ import { Time } from '../../components/time.component.tsx';
 import type { Blocked, QueryResult } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import styles from './studio.view.module.css';
+import { Tutorial, type TutorialKey } from '../tutorial.view.tsx';
 
 export type Filter = 'mine' | 'shared' | 'archived';
 
@@ -103,7 +104,7 @@ export function useDraft<D>(server: { lockVersion: number; document: D } | undef
 interface Row { id: string; name: string; access: string; updatedAt: string }
 
 /** A Studio kind's directory: Yours, Shared with you and Archived; a row opens the thing; New asks for a name. */
-export function Directory<T, R extends Row>({ title, description, what, icon, filter, onFilter, query, rows, hrefOf, onCreate, createBlocked, createPending, createError, columns, emptyMine, renderNew, area = 'Studio' }: {
+export function Directory<T, R extends Row>({ title, description, what, icon, filter, onFilter, query, rows, hrefOf, onCreate, createBlocked, createPending, createError, columns, emptyMine, renderNew, area = 'Studio', tutorial }: {
   title: string; description: string;
   /** The area it is in, for the breadcrumb (media sets are Files'). */
   area?: string;
@@ -120,6 +121,8 @@ export function Directory<T, R extends Row>({ title, description, what, icon, fi
   /** Columns between the name and who holds it. */
   columns?: readonly Column<R>[];
   emptyMine: ReactNode;
+  /** The page's tutorial (D341), shown on the person's own tab while it is empty. */
+  tutorial?: TutorialKey;
 }) {
   const [params, set] = useParams();
   return (
@@ -128,9 +131,13 @@ export function Directory<T, R extends Row>({ title, description, what, icon, fi
       <Tabs label={`Which ${title.toLowerCase()}`} tabs={FILTERS} current={filter} onChange={onFilter} />
       <TabPanel id={filter}>
         <QueryView query={query} what={title} isEmpty={(d) => rows(d).length === 0}
-          empty={<EmptyState icon={icon} title={filter === 'mine' ? `No ${title.toLowerCase()} yet` : 'None here'}>
-            {filter === 'mine' ? emptyMine : filter === 'shared' ? `No one has shared a ${what} with you.` : `No archived ${title.toLowerCase()}.`}
-          </EmptyState>}>
+          empty={filter === 'mine' && tutorial !== undefined
+            ? <Tutorial of={tutorial} icon={icon} title={`No ${title.toLowerCase()} yet`}>{emptyMine}</Tutorial>
+            : (
+              <EmptyState icon={icon} title={filter === 'mine' ? `No ${title.toLowerCase()} yet` : 'None here'}>
+                {filter === 'mine' ? emptyMine : filter === 'shared' ? `No one has shared a ${what} with you.` : `No archived ${title.toLowerCase()}.`}
+              </EmptyState>
+            )}>
           {(d) => (
             <DataTable label={title} rows={rows(d)} rowKey={(r) => r.id} rowHref={(r) => hrefOf(r.id)} columns={[
               { id: 'name', header: what.charAt(0).toUpperCase() + what.slice(1), primary: true, cell: (r) => r.name },

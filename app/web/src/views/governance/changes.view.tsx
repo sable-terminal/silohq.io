@@ -34,6 +34,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Mutation = Output<'getMutation'>;
 type Status = Mutation['status'];
@@ -333,7 +334,7 @@ export function Changes() {
               <SelectField label="State" hideLabel value={status} onChange={(e) => set({ status: e.target.value })} placeholder="Every state"
                 options={(Object.keys(STATUS) as Status[]).map((s) => ({ value: s, label: STATUS[s].label }))} />
             </Toolbar>
-            <QueryView query={list} what="Changes" isEmpty={(d) => d.mutations.length === 0} empty={<EmptyState icon="undo" title="No governed change yet">Changes made through Actions, Ask, Crons and scenarios appear here.</EmptyState>}>
+            <QueryView query={list} what="Changes" isEmpty={(d) => d.mutations.length === 0} empty={<Tutorial of="governance.changes" icon="undo" title="No governed change yet">Changes made through Actions, Ask, Crons and scenarios appear here.</Tutorial>}>
               {(d) => (
                 <DataTable label="Changes" rows={d.mutations} rowKey={(m) => m.id} rowHref={(m) => hrefWith('/governance/changes/', { change: m.id, status: status || undefined })} columns={[
                   { id: 'when', header: 'Proposed', primary: true, sortValue: (m) => m.createdAt, cell: (m) => <Time value={m.createdAt} /> },

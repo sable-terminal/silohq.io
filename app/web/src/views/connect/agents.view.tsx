@@ -29,6 +29,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Pool = Output<'listAgentPools'>['pools'][number];
 type Agent = Pool['agents'][number];
@@ -272,9 +273,9 @@ export function Agents() {
       crumbs={[{ label: 'Connect' }]}
       actions={<Button variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>New pool</Button>}>
       <QueryView query={pools} what="Agent pools" isEmpty={() => active.length === 0}
-        empty={<EmptyState icon="agent" title="No agent pool yet" action={<Button variant="primary" blocked={create} onClick={() => set({ new: '1' })}>Create a pool</Button>}>
+        empty={<Tutorial of="connect.agents" icon="agent" title="No agent pool yet" action={<Button variant="primary" blocked={create} onClick={() => set({ new: '1' })}>Create a pool</Button>}>
           A pool is where agents for one network live. Create one, then enrol two agents in it.
-        </EmptyState>}>
+        </Tutorial>}>
         {() => (
           <DataTable label="Agent pools" rows={active} rowKey={(p) => p.id} rowHref={(p) => hrefWith('/connect/agents/', { pool: p.id })} columns={[
             { id: 'name', header: 'Pool', primary: true, sortValue: (p) => p.name, cell: (p) => p.name },

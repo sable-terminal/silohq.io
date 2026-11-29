@@ -29,6 +29,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import styles from './connect.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Subscription = Output<'listActionEventSubscriptions'>['subscriptions'][number];
 type Filter = NonNullable<Input<'createActionEventSubscription'>['body']['filter']>;
@@ -161,7 +162,7 @@ function EventsOut() {
     <Section title="Events out" description="Governed changes sent, as each completes, to the endpoints that subscribe to them."
       actions={<Button variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>Add an endpoint</Button>}>
       <QueryView query={list} what="Endpoints" isEmpty={(d) => d.subscriptions.length === 0}
-        empty={<EmptyState icon="send" title="No endpoint yet">Add one to tell another system of each governed change as it completes.</EmptyState>}>
+        empty={<Tutorial of="connect.webhooks" icon="send" title="No endpoint yet">Add one to tell another system of each governed change as it completes.</Tutorial>}>
         {(d) => (
           <DataTable label="Endpoints" rows={d.subscriptions} rowKey={(s) => s.id} columns={[
             { id: 'url', header: 'Endpoint', primary: true, sortValue: (s) => s.endpointUrl, cell: (s) => <span className={styles.mono}>{s.endpointUrl}</span> },

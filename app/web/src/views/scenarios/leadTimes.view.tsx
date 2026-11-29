@@ -24,6 +24,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { edgeWords, type Edge } from './graph.view.tsx';
 import { seconds } from './words.view.ts';
 import styles from './scenarios.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Observed = Output<'observeSimulationLeadTimes'>;
 
@@ -36,7 +37,7 @@ export function LeadTimes() {
     <Page title="Lead times" description="How long one thing waits on another, observed from the history Siloes Capture keeps. An observed lead time is proposed with its evidence; a person still confirms the edge."
       crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}>
       <QueryView query={edges} what="Proposed edges" isEmpty={(d) => d.edges.length === 0}
-        empty={<EmptyState icon="clock" title="No proposed edges">Propose edges on the dependency graph first; their lead times are observed here.</EmptyState>}>
+        empty={<Tutorial of="scenarios.leadTimes" icon="clock" title="No proposed edges">Propose edges on the dependency graph first; their lead times are observed here.</Tutorial>}>
         {(d) => (
           <ul className={styles.stack} data-grow-host="" aria-label="Proposed edges">
             {d.edges.map((e) => <li key={e.id} className={styles.card}><Observe edge={e} typeName={typeName} /></li>)}

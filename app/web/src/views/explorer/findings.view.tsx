@@ -35,6 +35,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './explorer.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Finding = Output<'readRecognitionFinding'>;
 type Disposition = 'confirmed' | 'deferred' | 'dismissed';
@@ -295,7 +296,7 @@ function FindingsList() {
       {rank.error !== undefined ? <ErrorMessage error={rank.error} /> : null}
       {ranked !== undefined ? <Banner tone="info" action={<Button size="sm" variant="ghost" onClick={() => setRanked(undefined)}>Back to score order</Button>}>Ordered by the AI ranking; each ranked finding says why.</Banner> : null}
       <QueryView query={findings} what="Findings" isEmpty={(d) => d.findings.length === 0}
-        empty={<EmptyState icon="sparkle" title="No findings">Recognition raises findings as its detectors run over the types configured for them (Ontology › Detectors).</EmptyState>}>
+        empty={<Tutorial of="explorer.findings" icon="sparkle" title="No findings">Recognition raises findings as its detectors run over the types configured for them (Ontology › Detectors).</Tutorial>}>
         {(d) => (
           <>
             <DataTable label="Findings" rows={rows} rowKey={(f) => f.id} rowHref={(f) => findingHref(f.id)} columns={[

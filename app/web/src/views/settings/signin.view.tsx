@@ -25,6 +25,7 @@ import { useWorkspace } from '../../shell/context.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom } from '../studio/kit.view.tsx';
 import styles from './settings.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Provider = Output<'readIdentityProvider'>;
 type Body = NonNullable<Input<'configureIdentityProvider'>['body']>;
@@ -52,7 +53,7 @@ export function SingleSignOn() {
         </div>
       }>
       <QueryView query={providers} what="Identity providers" isEmpty={(d) => d.providers.length === 0}
-        empty={<EmptyState icon="lock" title="No identity provider">Members sign in with a password and a second factor.</EmptyState>}>
+        empty={<Tutorial of="settings.sso" icon="lock" title="No identity provider">Members sign in with a password and a second factor.</Tutorial>}>
         {(d) => (
           <DataTable label="Identity providers" rows={d.providers} rowKey={(p) => p.providerId} rowHref={(p) => hrefWith('/settings/sso/', { provider: p.providerId })} columns={[
             { id: 'issuer', header: 'Provider', primary: true, cell: (p) => <span className={styles.mono}>{p.issuer}</span> },

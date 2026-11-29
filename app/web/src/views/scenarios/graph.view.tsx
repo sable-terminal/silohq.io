@@ -28,6 +28,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { EDGE_KIND, EDGE_SOURCE, UNITS_OF_TIME } from './words.view.ts';
 import styles from './scenarios.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 export type Edge = Output<'listSimulationEdges'>['edges'][number];
 type Kind = Edge['kind'];
@@ -73,7 +74,9 @@ export function Graph() {
         <Tabs label="Which edges" tabs={TABS} current={status} onChange={setStatus} />
         <TabPanel id={status}>
           <QueryView query={edges} what="The graph" isEmpty={(d) => d.edges.length === 0}
-            empty={<EmptyState icon="ontology" title={`No ${status} edges`}>{status === 'proposed' ? 'Propose edges from the model\'s links, or state one.' : status === 'confirmed' ? 'Confirm a proposed edge for a scenario to walk it.' : 'Retired edges stay here, with why.'}</EmptyState>}>
+            empty={status === 'proposed'
+              ? <Tutorial of="scenarios.graph" icon="ontology" title="No proposed edges">Propose edges from the model&apos;s links, or state one.</Tutorial>
+              : <EmptyState icon="ontology" title={`No ${status} edges`}>{status === 'confirmed' ? 'Confirm a proposed edge for a scenario to walk it.' : 'Retired edges stay here, with why.'}</EmptyState>}>
             {(d) => (
               <ul className={styles.stack} data-grow-host="" aria-label="Edges">
                 {d.edges.map((e) => (

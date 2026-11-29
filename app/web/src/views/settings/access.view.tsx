@@ -28,6 +28,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { humanise, plural } from '../../utils/format.util.ts';
 import { idFrom } from '../studio/kit.view.tsx';
 import styles from './settings.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Role = Output<'listRoles'>['roles'][number];
 type Scope = Output<'listScopes'>['scopes'][number];
@@ -182,7 +183,7 @@ export function Scopes() {
   return (
     <Page title="Scopes" description="Teams and areas of responsibility. A role granted in a scope applies within it and every scope beneath it." crumbs={crumbs}>
       <div className={styles.stack} data-grow-host="">
-        <QueryView query={scopes} what="Scopes" isEmpty={() => all.length === 0} empty={<EmptyState icon="ontology" title="No scopes yet">Scopes give roles a place: a team, a site, a department.</EmptyState>}>
+        <QueryView query={scopes} what="Scopes" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="ontology" title="No scopes yet">Scopes give roles a place: a team, a site, a department.</Tutorial>}>
           {() => tree(null)}
         </QueryView>
         <Section title="New scope">
@@ -323,7 +324,7 @@ export function ServicePrincipals() {
           </Banner>
         ) : null}
         {error !== undefined ? <ErrorMessage error={error} /> : null}
-        <QueryView query={principals} what="Service principals" isEmpty={(d) => d.servicePrincipals.length === 0} empty={<EmptyState icon="agent" title="None yet">An API client or an automation acts with roles you give it.</EmptyState>}>
+        <QueryView query={principals} what="Service principals" isEmpty={(d) => d.servicePrincipals.length === 0} empty={<Tutorial of="settings.principals" icon="agent" title="None yet">An API client or an automation acts with roles you give it.</Tutorial>}>
           {(d) => (
             <DataTable label="Service principals" rows={d.servicePrincipals} rowKey={(p) => p.id} columns={[
               { id: 'name', header: 'Name', primary: true, cell: (p) => <span className={styles.row}>{p.name}{p.revokedAt !== null ? <Badge>Revoked</Badge> : null}</span> },

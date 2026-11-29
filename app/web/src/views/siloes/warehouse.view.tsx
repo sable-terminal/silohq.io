@@ -29,6 +29,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Warehouse = Output<'getWarehouse'>;
 type Mode = 'off' | 'references' | 'values';
@@ -61,7 +62,7 @@ function CreateWarehouse() {
   const nominations = Object.entries(chosen).filter(([, p]) => p.length > 0).map(([objectTypeId, properties]) => ({ objectTypeId, properties }));
   return (
     <div className={styles.stack} data-grow-host="">
-      <EmptyState icon="table" title="No Warehouse yet">Nominate the types and properties to copy; nothing else is ever copied.</EmptyState>
+      <Tutorial of="siloes.warehouse" icon="table" title="No Warehouse yet">Nominate the types and properties to copy; nothing else is ever copied.</Tutorial>
       <form className={styles.form} aria-label="Create the Warehouse" onSubmit={async (e) => {
         e.preventDefault();
         const r = await create.run({ body: { purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(3650, Number(retention) || 365)), objectTypes: nominations } });

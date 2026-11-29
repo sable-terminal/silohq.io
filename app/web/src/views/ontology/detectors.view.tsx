@@ -28,6 +28,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import type { ObjectType } from './words.view.ts';
 import { ClauseDialog } from './clauses.view.tsx';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Detector = Output<'listRecognitionDetectors'>['detectors'][number];
 type Configuration = Output<'listRecognitionConfigurations'>['configurations'][number];
@@ -246,7 +247,7 @@ export function Detectors() {
   const type = types.find((t) => t.id === params.get('type')) ?? types[0];
   return (
     <Page title="Detectors" description="What recognition looks for in each type's objects. Each finding states what was observed, never a judgement." crumbs={[{ label: 'Ontology' }]}>
-      <QueryView query={manifest} what="The model" isEmpty={() => types.length === 0} empty={<EmptyState icon="eye" title="No object type yet">Derive or define types first.</EmptyState>}>
+      <QueryView query={manifest} what="The model" isEmpty={() => types.length === 0} empty={<Tutorial of="ontology.detectors" icon="eye" title="No object type yet">Derive or define types first.</Tutorial>}>
         {() => (type === undefined ? null : (
           <>
             <Toolbar><SelectField label="Object type" value={type.id} onChange={(e) => set({ type: e.target.value })} options={types.map((t) => ({ value: t.id, label: t.displayName }))} /></Toolbar>

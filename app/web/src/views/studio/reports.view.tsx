@@ -59,7 +59,7 @@ function ReportDirectory() {
       filter={filter} onFilter={setFilter} query={list} rows={(d) => d.reports} hrefOf={reportHref}
       createBlocked={create.blocked} createPending={create.pending} createError={create.error}
       onCreate={(name) => void create.run({ body: { name } }).then((r) => r.ok && router.push(reportHref(r.data.id) as never))}
-      emptyMine="A report puts what you write beside live tables of your objects and figures from your workbooks." />
+      tutorial="studio.reports" emptyMine="A report puts what you write beside live tables of your objects and figures from your workbooks." />
   );
 }
 

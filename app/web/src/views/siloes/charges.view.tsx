@@ -15,6 +15,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber } from '../../utils/format.util.ts';
 import { bytesOf } from './words.view.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 /** The last twelve months, newest first, as the cell names a period (YYYY-MM). */
 function months(): { value: string; label: string }[] {
@@ -36,7 +37,7 @@ export function Charges() {
         <div className={styles.rowEnd}>
           <SelectField label="Month" value={period} onChange={(e) => setPeriod(e.target.value)} options={[{ value: '', label: 'The latest' }, ...months()]} />
         </div>
-        <QueryView query={charges} what="Charges" isEmpty={(d) => d.lines.length === 0} empty={<EmptyState icon="chart" title="No charges">Nothing was charged for Siloes in this month.</EmptyState>}>
+        <QueryView query={charges} what="Charges" isEmpty={(d) => d.lines.length === 0} empty={<Tutorial of="siloes.charges" icon="chart" title="No charges">Nothing was charged for Siloes in this month.</Tutorial>}>
           {(d) => (
             <div className={styles.stack} data-grow-host="">
               <Panel>

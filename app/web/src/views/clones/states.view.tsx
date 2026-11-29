@@ -28,6 +28,7 @@ import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatDuration } from '../../utils/format.util.ts';
 import styles from './clones.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Rule = Output<'listStateRules'>['rules'][number];
 type Line = Rule['rules'][number];
@@ -106,7 +107,7 @@ function Rules({ type, propose: proposeAtOnce = false }: { type: ObjectType; pro
   return (
     <div className={styles.stack} data-grow-host="">
       <Section title="In force" actions={<Button icon="plus" blocked={blocked} onClick={() => setProposing(true)}>{current === undefined ? 'Propose a rule' : 'Propose a new version'}</Button>}>
-        {current === undefined ? <EmptyState icon="success" title="No rule in force">Its clones show unknown until a rule is confirmed.</EmptyState> : (
+        {current === undefined ? <Tutorial of="clones.states" icon="success" title="No rule in force">Its clones show unknown until a rule is confirmed.</Tutorial> : (
           <Panel>
             <div className={styles.stack} data-grow-host="">
               <Properties columns={3} items={[

@@ -29,6 +29,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useWorkspace, usePageContext } from '../../shell/context.shell.tsx';
 import styles from './connect.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Connection = Output<'listConnections'>['connections'][number];
 type Endpoint = Output<'listIndustrialEndpoints'>['endpoints'][number];
@@ -171,7 +172,7 @@ function Endpoints({ connection }: { connection: Connection }) {
     <Section title="Endpoints" actions={<Button icon="plus" blocked={blocked ?? (connection.agentPoolId === null ? 'An industrial endpoint is reached through a Silo Agent: this connection has none' : undefined)}
       onClick={() => setAdding(true)}>Add an endpoint</Button>}>
       <QueryView query={list} what="Endpoints" isEmpty={(d) => d.endpoints.length === 0}
-        empty={<EmptyState icon="building" title="No endpoint yet">Add the OPC UA server or MQTT broker this connection reads.</EmptyState>}>
+        empty={<Tutorial of="connect.industrial" icon="building" title="No endpoint yet">Add the OPC UA server or MQTT broker this connection reads.</Tutorial>}>
         {(d) => <div className={styles.stack} data-grow-host="">{d.endpoints.map((e) => <EndpointRow key={e.id} connection={connection} endpoint={e} />)}</div>}
       </QueryView>
       {adding ? <AddEndpointDialog connection={connection} open onClose={() => setAdding(false)} /> : null}

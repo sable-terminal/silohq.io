@@ -111,7 +111,7 @@ function NotebookDirectory() {
       filter={filter} onFilter={setFilter} query={list} rows={(d) => d.notebooks} hrefOf={notebookHref}
       createBlocked={create.blocked} createPending={create.pending} createError={create.error}
       onCreate={(name) => void create.run({ body: { name } }).then((r) => r.ok && router.push(notebookHref(r.data.id) as never))}
-      emptyMine="A notebook works through your data a cell at a time, and runs for whoever opens it under their own access." />
+      tutorial="studio.notebooks" emptyMine="A notebook works through your data a cell at a time, and runs for whoever opens it under their own access." />
   );
 }
 

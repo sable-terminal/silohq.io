@@ -21,6 +21,7 @@ import { ResultByRef } from '../../results/result.result.tsx';
 import { humanise, plural } from '../../utils/format.util.ts';
 import grid from '../studio/grid.view.module.css';
 import styles from './dashboard.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Tile = Output<'readDashboard'>['tiles'][number];
 
@@ -66,9 +67,9 @@ export function Dashboard() {
       {move.error !== undefined ? <ErrorMessage error={move.error} /> : null}
       {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
       <QueryView query={dashboard} what="Your dashboard" isEmpty={(d) => d.tiles.length === 0}
-        empty={<EmptyState icon="chart" title="Your dashboard is empty" action={<Link href="/ask/views/">Your saved views</Link>}>
+        empty={<Tutorial of="ask.dashboard" icon="chart" title="Your dashboard is empty" action={<Link href="/ask/views/">Your saved views</Link>}>
           Favourite a saved view in Explorer or Ask to add it here.
-        </EmptyState>}>
+        </Tutorial>}>
         {(d) => (
           <div className={grid.grid}>
             {d.tiles.map((t) => {

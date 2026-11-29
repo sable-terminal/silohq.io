@@ -37,6 +37,7 @@ import { HELD, idFrom, NameDialog } from '../studio/kit.view.tsx';
 import { RunView } from './run.view.tsx';
 import { BRANCH_STATUS, FAILURE_FORM, UNITS_OF_TIME } from './words.view.ts';
 import styles from './scenarios.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Scenario = Output<'readSimulationScenario'>;
 type Form = keyof typeof FAILURE_FORM;
@@ -105,7 +106,9 @@ function Directory() {
       <Tabs label="Which scenarios" tabs={FILTERS} current={filter} onChange={setFilter} />
       <TabPanel id={filter}>
         <QueryView query={list} what="Scenarios" isEmpty={(d) => d.scenarios.length === 0}
-          empty={<EmptyState icon="scenarios" title={filter === 'mine' ? 'No scenarios yet' : 'None shared with you'}>{filter === 'mine' ? 'Name what fails, and see what depends on it, through the edges your organisation has confirmed.' : 'Scenarios others share with you appear here.'}</EmptyState>}>
+          empty={filter === 'mine'
+            ? <Tutorial of="scenarios.list" icon="scenarios" title="No scenarios yet">Name what fails, and see what depends on it, through the edges your organisation has confirmed.</Tutorial>
+            : <EmptyState icon="scenarios" title="None shared with you">Scenarios others share with you appear here.</EmptyState>}>
           {(d) => (
             <DataTable label="Scenarios" rows={d.scenarios} rowKey={(s) => s.id} rowHref={(s) => scenarioHref(s.id)} columns={[
               { id: 'name', header: 'Scenario', primary: true, cell: (s) => s.name },

@@ -31,6 +31,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Authorisation = Output<'listScanAuthorisations'>['authorisations'][number];
 type Method = Authorisation['methods'][number];
@@ -206,7 +207,7 @@ function Authorisations() {
   return (
     <Section title="Scan authorisations" actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Request a scan</Button>}>
       <QueryView query={list} what="Authorisations" isEmpty={(d) => d.authorisations.length === 0}
-        empty={<EmptyState icon="search" title="No scan requested">Request one: say which agent may look where, and how.</EmptyState>}>
+        empty={<Tutorial of="connect.discovery" icon="search" title="No scan requested">Request one: say which agent may look where, and how.</Tutorial>}>
         {(d) => (
           <DataTable label="Scan authorisations" rows={d.authorisations} rowKey={(a) => a.id} rowHref={(a) => hrefWith('/connect/discovery/', { authorisation: a.id })} columns={[
             { id: 'targets', header: 'Targets', primary: true, cell: (a) => <span className={styles.mono}>{a.ranges.slice(0, 3).join(', ')}{a.ranges.length > 3 ? `, and ${a.ranges.length - 3} more` : ''}</span> },

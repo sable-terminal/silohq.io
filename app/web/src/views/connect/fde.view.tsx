@@ -35,6 +35,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
 import { MyQuestions, UseCases } from './useCases.view.tsx';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Engagement = Output<'getEngagement'>;
 type Summary = Output<'listEngagements'>['engagements'][number];
@@ -857,9 +858,9 @@ function EngagementList() {
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Start an engagement</Button>}>
       <MyQuestions />
       <QueryView query={list} what="Engagements" isEmpty={(d) => d.engagements.length === 0}
-        empty={<EmptyState icon="sparkle" title="No engagement yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Start one</Button>}>
+        empty={<Tutorial of="connect.fde" icon="sparkle" title="No engagement yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Start one</Button>}>
           Give it your goals and a budget, list the systems, and confirm what it proposes stage by stage.
-        </EmptyState>}>
+        </Tutorial>}>
         {(d) => (
           <DataTable label="Engagements" rows={d.engagements} rowKey={(x) => x.id} rowHref={(x) => hrefWith('/connect/fde/', { engagement: x.id })} columns={[
             { id: 'name', header: 'Engagement', primary: true, sortValue: (x) => x.name, cell: (x) => x.name },

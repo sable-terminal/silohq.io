@@ -27,6 +27,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Declassification = Output<'readDeclassification'>;
 type ResourceType = Input<'requestDeclassification'>['body']['resource']['type'];
@@ -135,7 +136,7 @@ export function Declassifications() {
   return (
     <Page title="Declassifications" description="Markings taken off what they were on: requested by someone named for the marking, approved by another, reversible."
       crumbs={[{ label: 'Governance' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Request one</Button>}>
-      <QueryView query={list} what="Declassifications" isEmpty={(d) => d.declassifications.length === 0} empty={<EmptyState icon="shield" title="None yet">Nothing has had a marking taken off.</EmptyState>}>
+      <QueryView query={list} what="Declassifications" isEmpty={(d) => d.declassifications.length === 0} empty={<Tutorial of="governance.declassifications" icon="shield" title="None yet">Nothing has had a marking taken off.</Tutorial>}>
         {(d) => (
           <DataTable label="Declassifications" rows={d.declassifications} rowKey={(x) => x.id} rowHref={(x) => hrefWith('/governance/declassifications/', { declassification: x.id })} columns={[
             { id: 'marking', header: 'Marking', primary: true, cell: (x) => name(x.markingId) },

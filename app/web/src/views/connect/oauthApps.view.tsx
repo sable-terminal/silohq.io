@@ -26,6 +26,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import styles from './connect.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Client = Output<'listOAuthClients'>['clients'][number];
 type Metadata = Output<'discoverOAuthProvider'>;
@@ -153,7 +154,7 @@ export function OAuthApps() {
         <Checkbox label="Show revoked clients" checked={ended} onChange={() => set({ ended: ended ? undefined : '1' })} />
       </Toolbar>
       <QueryView query={clients} what="OAuth clients" isEmpty={(d) => d.clients.length === 0}
-        empty={<EmptyState icon="key" title="No clients of your own">Connections sign in with a client Silo registers for you, or with Silo's own. Register yours to use your organisation's application.</EmptyState>}>
+        empty={<Tutorial of="connect.oauthApps" icon="key" title="No clients of your own">Connections sign in with a client Silo registers for you, or with Silo's own. Register yours to use your organisation's application.</Tutorial>}>
         {(d) => (
           <DataTable label="OAuth clients" rows={d.clients} rowKey={(c) => c.id} columns={[
             { id: 'connector', header: 'Connector', primary: true, sortValue: (c) => connectors.nameOf(c.connectorId), cell: (c) => connectors.nameOf(c.connectorId) },

@@ -23,6 +23,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 export function Derive() {
   const say = useToast();
@@ -42,7 +43,7 @@ export function Derive() {
     <Page title="Derive" description="Draft object types and links from what a connected system holds. You decide each one in the proposal it makes."
       crumbs={[{ label: 'Ontology' }]}>
       <QueryView query={connections} what="Connections" isEmpty={() => usable.length === 0}
-        empty={<EmptyState icon="plug" title="No active connection">Connect a system and activate it first; derivation reads its declared schema.</EmptyState>}>
+        empty={<Tutorial of="ontology.derive" icon="plug" title="No active connection">Connect a system and activate it first; derivation reads its declared schema.</Tutorial>}>
         {() => (
           <div className={styles.stack} data-grow-host="">
             <SelectField label="Connection" value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={usable.map((c) => ({ value: c.id, label: c.name }))} />

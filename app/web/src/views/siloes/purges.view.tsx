@@ -30,6 +30,7 @@ import { idFrom } from '../studio/kit.view.tsx';
 import { useSiloChoice } from './overview.view.tsx';
 import { PURGE_SCOPE, PURGE_STATUS, type Purge, type Silo } from './words.view.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Scope = Purge['scope'];
 const SCOPES_FOR: Record<Silo['kind'], Scope[]> = {
@@ -148,7 +149,7 @@ export function Purges() {
       <div className={styles.stack} data-grow-host="">
         {picker}
         {silo !== undefined ? (
-          <QueryView query={purges} what="Purges" isEmpty={(d) => d.purges.length === 0} empty={<EmptyState icon="trash" title="No purges">Nothing has been purged from this Silo.</EmptyState>}>
+          <QueryView query={purges} what="Purges" isEmpty={(d) => d.purges.length === 0} empty={<Tutorial of="siloes.purges" icon="trash" title="No purges">Nothing has been purged from this Silo.</Tutorial>}>
             {(d) => (
               <DataTable label="Purges" rows={d.purges} rowKey={(p) => p.id} rowHref={(p) => hrefWith('/siloes/purges/', { silo: silo.id, purge: p.id })} columns={[
                 { id: 'what', header: 'What', primary: true, cell: (p) => `${PURGE_SCOPE[p.scope]}${p.objectTypeId !== null ? `: ${lookup?.typeName(p.objectTypeId, true) ?? 'a type'}` : ''}${p.objectRef !== null ? `, ${p.objectRef}` : ''}` },

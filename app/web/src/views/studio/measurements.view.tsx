@@ -25,6 +25,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { DeviationView, type DeviationData } from './deviation.view.tsx';
 import styles from './studio.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Plan = Output<'listMeasurementPlans'>['plans'][number];
 type Doc = Input<'createMeasurementPlan'>['body']['document'];
@@ -336,7 +337,7 @@ export function Measurements() {
       description="Scans of parts measured against their design: each feature against its tolerances, or mating parts' gaps and shims at each fastener. Results are written to an Import Silo as rows."
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New measurement plan</Button>}>
       <QueryView query={plans} what="Measurement plans" isEmpty={(d) => d.plans.length === 0}
-        empty={<EmptyState icon="cube" title="No measurement plan yet">Describe a part&apos;s features, datums and tolerances; link its scans (point clouds in a media set) to the part; then measure.</EmptyState>}>
+        empty={<Tutorial of="studio.measurements" icon="cube" title="No measurement plan yet">Describe a part&apos;s features, datums and tolerances; link its scans (point clouds in a media set) to the part; then measure.</Tutorial>}>
         {(d) => (
           <div className={styles.stack} data-grow-host="">
             <DataTable label="Measurement plans" rows={d.plans} rowKey={(p) => p.id} columns={[

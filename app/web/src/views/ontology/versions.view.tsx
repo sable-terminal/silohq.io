@@ -22,6 +22,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 const VERSION_KIND = { change: 'A change', merge: 'A merged proposal', migration: 'A migration', rollback: 'A rollback' } as const;
 
@@ -78,7 +79,7 @@ export function Versions() {
   const open = versions.find((v) => v.id === params.get('version'));
   return (
     <Page title="Versions" description="Every version of main, newest first. Questions, receipts and saved answers name the version they used." crumbs={[{ label: 'Ontology' }]}>
-      <QueryView query={list} what="Versions" isEmpty={() => versions.length === 0} empty={<EmptyState icon="clock" title="No version yet">The first comes with the first merged change.</EmptyState>}>
+      <QueryView query={list} what="Versions" isEmpty={() => versions.length === 0} empty={<Tutorial of="ontology.versions" icon="clock" title="No version yet">The first comes with the first merged change.</Tutorial>}>
         {() => (
           <DataTable label="Versions" rows={versions} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ontology/versions/', { version: v.id })} columns={[
             { id: 'seq', header: 'Version', primary: true, sortValue: (v) => v.sequence, cell: (v) => <span className={styles.row}>{v.sequence}{v.id === versions[0]?.id ? <Badge tone="ok">Current</Badge> : null}</span> },

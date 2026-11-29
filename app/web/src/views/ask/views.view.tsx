@@ -33,6 +33,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './ask.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type View = Output<'listWorkspaceViews'>['views'][number];
 type Access = 'view' | 'run' | 'copy';
@@ -201,9 +202,9 @@ export function SavedViews() {
       <TabPanel id={tab}>
         <Toolbar><SearchInput label="Search saved views" value={search} onChange={setSearch} /></Toolbar>
         <QueryView query={views} what="Saved views" isEmpty={(d) => d.views.length === 0}
-          empty={<EmptyState icon="star" title={tab === 'mine' ? 'No saved views yet' : tab === 'shared' ? 'Nothing shared with you yet' : tab === 'favourited' ? 'Your dashboard is empty' : 'Nothing archived'}>
-            {tab === 'mine' ? 'Save an answer from Ask, or a narrowed type from Explorer, to run it again here.' : undefined}
-          </EmptyState>}>
+          empty={tab === 'mine'
+            ? <Tutorial of="ask.views" icon="star" title="No saved views yet">Save an answer from Ask, or a narrowed type from Explorer, to run it again here.</Tutorial>
+            : <EmptyState icon="star" title={tab === 'shared' ? 'Nothing shared with you yet' : tab === 'favourited' ? 'Your dashboard is empty' : 'Nothing archived'} />}>
           {(d) => (
             <DataTable label="Saved views" rows={d.views} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ask/views/', { view: v.id, ...(tab === 'mine' ? {} : { set: tab }) })} columns={[
               { id: 'name', header: 'View', primary: true, sortValue: (v) => v.name, cell: (v) => <>{v.name} {v.favourited ? <Badge tone="accent" icon="star">dashboard</Badge> : null}</> },

@@ -68,7 +68,7 @@ function AgentDirectory() {
       columns={[{ id: 'what', header: 'For', cell: (a) => a.description || '—' }]}
       createBlocked={create.blocked} createPending={create.pending} createError={create.error}
       onCreate={(name) => void create.run({ body: { name, tools: ['answer', 'find_objects'] } }).then((r) => r.ok && router.push(agentHref(r.data.id) as never))}
-      emptyMine="An agent answers questions about your data in your organisation's own words, under the access of whoever asks it." />
+      tutorial="studio.agents" emptyMine="An agent answers questions about your data in your organisation's own words, under the access of whoever asks it." />
   );
 }
 

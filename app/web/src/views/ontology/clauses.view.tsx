@@ -21,6 +21,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Library = Output<'listClauseLibraries'>['libraries'][number];
 type Clause = Library['clauses'][number];
@@ -126,9 +127,9 @@ export function ClauseLibraries() {
       <div className={styles.stack} data-grow-host="">
         <Switch label="Archived ones" checked={archived} onChange={setArchived} />
         <QueryView query={list} what="Clause libraries" isEmpty={(d) => d.libraries.length === 0}
-          empty={<EmptyState icon="document" title={archived ? 'None archived' : 'No clause library yet'}>
-            {archived ? 'Archived libraries are kept here.' : 'Make one for each kind of contract you check, then switch clause comparison on for the type the contracts are linked to.'}
-          </EmptyState>}>
+          empty={archived
+            ? <EmptyState icon="document" title="None archived">Archived libraries are kept here.</EmptyState>
+            : <Tutorial of="ontology.clauses" icon="document" title="No clause library yet">Make one for each kind of contract you check, then switch clause comparison on for the type the contracts are linked to.</Tutorial>}>
           {(d) => (
             <DataTable label="Clause libraries" rows={d.libraries} rowKey={(l) => l.id} columns={[
               { id: 'name', header: 'Library', primary: true, cell: (l) => <span className={styles.stackTight}>{l.name}<span className={styles.muted}>{l.documentKind}</span></span> },

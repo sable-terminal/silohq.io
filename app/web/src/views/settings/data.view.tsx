@@ -23,6 +23,7 @@ import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { formatBytes, humanise } from '../../utils/format.util.ts';
 import styles from './settings.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 
@@ -178,7 +179,7 @@ export function OrgExport() {
         {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
         {failed !== undefined ? <ErrorMessage error={isApiError(failed) ? failed : new Error(failed instanceof Error ? failed.message : 'The file could not be saved')} /> : null}
         {saving !== undefined ? <Banner tone="info" title={`Saving the ${saving.part}`}>{saving.total > 0 ? `${formatBytes(saving.done)} of ${formatBytes(saving.total)}` : 'Starting'}</Banner> : null}
-        <QueryView query={list} what="Exports" isEmpty={(d) => d.exports.length === 0} empty={<EmptyState icon="download" title="No exports yet">An export is made in the background; it appears here when it is ready.</EmptyState>}>
+        <QueryView query={list} what="Exports" isEmpty={(d) => d.exports.length === 0} empty={<Tutorial of="settings.exports" icon="download" title="No exports yet">An export is made in the background; it appears here when it is ready.</Tutorial>}>
           {(d) => (
             <DataTable label="Exports" rows={d.exports} rowKey={(e) => e.id} columns={[
               { id: 'when', header: 'Requested', primary: true, cell: (e) => <button type="button" className={styles.linkButton} onClick={() => setOpen(e.id)}><Time value={e.requestedAt} exact /></button>, sortValue: (e) => e.requestedAt },

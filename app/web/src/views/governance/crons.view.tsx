@@ -31,6 +31,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Cron = Output<'readCron'>;
 type Body = Input<'createCron'>['body'];
@@ -531,7 +532,7 @@ export function Crons() {
           options={[{ value: 'mine', label: 'Yours' }, { value: 'shared', label: 'Shared with you' }, { value: 'managed', label: 'Every Cron you manage' }]} />
       </Toolbar>
       <QueryView query={list} what="Crons" isEmpty={() => rows.length === 0}
-        empty={<EmptyState icon="cron" title="No Cron here" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>A Cron runs a saved question on a schedule and acts when it holds.</EmptyState>}>
+        empty={<Tutorial of="governance.crons" icon="cron" title="No Cron here" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>A Cron runs a saved question on a schedule and acts when it holds.</Tutorial>}>
         {() => (
           <DataTable label="Crons" rows={rows} rowKey={(c) => c.id} rowHref={(c) => hrefWith('/governance/crons/', { cron: c.id, which: which === 'mine' ? undefined : which })} columns={[
             { id: 'name', header: 'Cron', primary: true, sortValue: (c) => c.name, cell: (c) => c.name },

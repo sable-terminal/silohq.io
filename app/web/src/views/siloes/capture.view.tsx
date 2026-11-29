@@ -30,6 +30,7 @@ import { humanise, plural } from '../../utils/format.util.ts';
 import { useSiloChoice } from './overview.view.tsx';
 import type { Silo } from './words.view.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Mode = 'off' | 'references' | 'values';
 const MODES = [
@@ -46,7 +47,7 @@ export function Capture() {
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       <div className={styles.stack} data-grow-host="">
         {picker}
-        {none ? <EmptyState icon="clock" title="No Capture Silo" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make a Capture Silo to keep the history of chosen properties.</EmptyState> : null}
+        {none ? <Tutorial of="siloes.capture" icon="clock" title="No Capture Silo" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make a Capture Silo to keep the history of chosen properties.</Tutorial> : null}
         {silo !== undefined ? <CaptureSilo key={silo.id} silo={silo} /> : null}
       </div>
     </Page>

@@ -26,6 +26,7 @@ import { formatNumber, humanise } from '../../utils/format.util.ts';
 import { useSiloChoice } from './overview.view.tsx';
 import type { Silo } from './words.view.ts';
 import styles from './siloes.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Definition = Output<'getObjectIndex'>['definitions'][number];
 const SCHEDULES = [
@@ -39,7 +40,7 @@ export function ObjectIndex() {
     <Page title="Object Index" description="A searchable copy of the properties you choose, and nothing else, refreshed on a schedule." crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       <div className={styles.stack} data-grow-host="">
         {picker}
-        {none ? <EmptyState icon="search" title="No Object Index" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make an Object Index Silo to search chosen properties.</EmptyState> : null}
+        {none ? <Tutorial of="siloes.index" icon="search" title="No Object Index" action={<LinkButton href="/siloes/overview/?new=1" variant="primary">New Silo</LinkButton>}>Make an Object Index Silo to search chosen properties.</Tutorial> : null}
         {silo !== undefined ? <IndexSilo key={silo.id} silo={silo} /> : null}
       </div>
     </Page>

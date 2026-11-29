@@ -29,6 +29,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Canvas } from './canvas.view.tsx';
 import styles from './clones.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type View = Output<'listCanvasViews'>['views'][number];
 type Access = 'view' | 'run' | 'copy';
@@ -160,7 +161,7 @@ export function CanvasPlace() {
         {(d) => <CanvasTable views={d.views} label="Favourite canvases" />}
       </QueryView>
       <QueryView query={recent} what="Canvases" isEmpty={(d) => d.views.length === 0}
-        empty={<EmptyState icon="clones" title="No canvas yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>Save an object set in Explorer, then draw it here. <Link href="/explorer/types/">Explorer</Link></EmptyState>}>
+        empty={<Tutorial of="clones.saved" icon="clones" title="No canvas yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Make one</Button>}>Save an object set in Explorer, then draw it here. <Link href="/explorer/types/">Explorer</Link></Tutorial>}>
         {(d) => <CanvasTable views={d.views} label="Canvases" />}
       </QueryView>
       {params.get('new') !== null ? <NewCanvasDialog open onClose={() => set({ new: undefined })} /> : null}

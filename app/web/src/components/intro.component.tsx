@@ -63,7 +63,8 @@ export function Intro({ id, icon, title, lead, action, steps, numbered = true, t
                   {step.details.map((d) => <li key={d} title={d}><Icon name="check" size={14} /><span>{d}</span></li>)}
                 </ul>
               ) : null}
-              {step.action !== undefined && step.action !== null ? <span className={styles.stepAction}>{step.action}</span> : null}
+              {/* Kept, empty or not, so the steps in a row line up. */}
+              <span className={styles.stepAction}>{step.action}</span>
             </span>
           </li>
         ))}

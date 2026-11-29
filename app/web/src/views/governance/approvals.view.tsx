@@ -33,6 +33,7 @@ import { ChangePreview } from './changes.view.tsx';
 import { ClauseExplanation, statementOf } from '../explorer/findings.view.tsx';
 import { findingHref } from '../../navigation/links.navigation.ts';
 import styles from './governance.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Chain = Output<'getApprovalChain'>;
 
@@ -259,7 +260,7 @@ export function ApprovalInbox({ forMe, chainParam = 'chain' }: { forMe: boolean;
   const id = params.get(chainParam);
   return (
     <>
-      <QueryView query={inbox} what="Approvals" isEmpty={(d) => d.chains.length === 0} empty={<EmptyState icon="check" title="Nothing waits for you">When a change, purge, scan or declassification needs your approval, it is here.</EmptyState>}>
+      <QueryView query={inbox} what="Approvals" isEmpty={(d) => d.chains.length === 0} empty={<Tutorial of="governance.approvals" icon="check" title="Nothing waits for you">When a change, purge, scan or declassification needs your approval, it is here.</Tutorial>}>
         {(d) => (
           <DataTable label="Approvals" rows={d.chains} rowKey={(c) => c.id} rowHref={(c) => `?${new URLSearchParams({ ...Object.fromEntries(params), [chainParam]: c.id }).toString()}`} columns={[
             { id: 'what', header: 'What', primary: true, cell: (c) => <span className={styles.row}>{SUBJECT[c.subjectKind]}{c.riskClass !== null ? <Badge tone={c.riskClass === 'physical' ? 'danger' : c.riskClass === 'external' ? 'warn' : 'neutral'}>{c.riskClass}</Badge> : null}</span> },

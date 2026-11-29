@@ -26,6 +26,7 @@ import { useWorkspace } from '../../shell/context.shell.tsx';
 import { formatBytes } from '../../utils/format.util.ts';
 import { base64Of } from '../files/transfer.view.ts';
 import styles from './settings.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -139,7 +140,7 @@ export function Domains() {
         </form>
         {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
         {verify.error !== undefined ? <ErrorMessage error={verify.error} /> : null}
-        <QueryView query={list} what="Domains" isEmpty={(d) => d.domains.length === 0} empty={<EmptyState icon="globe" title="No domains yet">Add the domains your people's email addresses use.</EmptyState>}>
+        <QueryView query={list} what="Domains" isEmpty={(d) => d.domains.length === 0} empty={<Tutorial of="settings.domains" icon="globe" title="No domains yet">Add the domains your people's email addresses use.</Tutorial>}>
           {(d) => (
             <DataTable label="Domains" rows={d.domains} rowKey={(x) => x.id} columns={[
               { id: 'domain', header: 'Domain', primary: true, cell: (x) => <span className={styles.mono}>{x.domain}</span> },

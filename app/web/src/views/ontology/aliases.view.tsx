@@ -20,6 +20,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber } from '../../utils/format.util.ts';
 import styles from './ontology.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Row = { sourceObject: string; fieldPath: string; rows: number | null; distinct: number | null; alias: { id: string; alias: string; declaredBy: string } | undefined };
 
@@ -49,9 +50,9 @@ export function Aliases() {
   return (
     <Page title="Field aliases" description="Plain names for a system's cryptic fields, used when types are derived and wherever the field is named." crumbs={[{ label: 'Ontology' }]}>
       {connections.data !== undefined && live.length === 0 ? (
-        <EmptyState icon="plug" title="No connection yet" action={<LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">Add a connection</LinkButton>}>
+        <Tutorial of="ontology.aliases" icon="plug" title="No connection yet" action={<LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">Add a connection</LinkButton>}>
           A field alias gives a plain name to a connected system's field. Connect a system, profile it in Derive, and its fields are listed here.
-        </EmptyState>
+        </Tutorial>
       ) : null}
       {connections.status === 'error' ? <ErrorMessage error={connections.error} onRetry={connections.refetch} /> : null}
       {live.length > 0 ? <Toolbar>
@@ -60,7 +61,7 @@ export function Aliases() {
         <SearchInput label="Find a field" value={params.get('q') ?? ''} onChange={(v) => set({ q: v })} />
       </Toolbar> : null}
       <QueryView query={profiles} what="Fields" isEmpty={() => rows.length === 0}
-        empty={<EmptyState icon="edit" title="No fields known yet">Profile the connection in Derive to list its fields.</EmptyState>}>
+        empty={<Tutorial of="ontology.aliases" icon="edit" title="No fields known yet">Profile the connection in Derive to list its fields.</Tutorial>}>
         {() => (
           <DataTable label="Fields" rows={rows} rowKey={(r) => `${r.sourceObject}.${r.fieldPath}`} columns={[
             { id: 'field', header: 'Field', primary: true, sortValue: (r) => `${r.sourceObject}.${r.fieldPath}`, cell: (r) => <span className={styles.mono}>{r.sourceObject !== '' ? `${r.sourceObject}.` : ''}{r.fieldPath}</span> },

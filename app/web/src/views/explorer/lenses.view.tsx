@@ -30,6 +30,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import Link from 'next/link';
 import styles from './explorer.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Lens = Output<'listRecognitionLenses'>['lenses'][number];
 type OpenedLens = Output<'openRecognitionLens'>;
@@ -188,9 +189,9 @@ export function Lenses() {
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New Lens</Button>}>
       <Section title="Yours">
         <QueryView query={mine} what="Your Lenses" isEmpty={(d) => d.lenses.length === 0}
-          empty={<EmptyState icon="lens" title="No Lenses yet" action={<Button icon="plus" onClick={() => set({ new: '1' })}>New Lens</Button>}>
+          empty={<Tutorial of="explorer.lenses" icon="lens" title="No Lenses yet" action={<Button icon="plus" onClick={() => set({ new: '1' })}>New Lens</Button>}>
             A Lens keeps what you decide about findings and what you gather, apart from everyone else's.
-          </EmptyState>}>
+          </Tutorial>}>
           {(d) => <DataTable label="Your Lenses" rows={d.lenses} rowKey={(l) => l.id} columns={columns(false)} rowHref={(l) => hrefWith('/explorer/lenses/', { lens: l.id })} />}
         </QueryView>
       </Section>
