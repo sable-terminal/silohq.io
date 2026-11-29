@@ -42,6 +42,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { CEL_TYPE, stillDeclared, WRITING_PROTOCOLS, type ActionTypes } from './actionTypes.service.ts';
+import { MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
 import { physicalPlan, physicalPreview, recordPhysicalProposed, type PhysicalNode } from './physical.service.ts';
 import { actionTypeVersionRepo, mutationRepo, receiptRepo, revertConflictRepo, revertRepo } from '../../repos/action/index.repo.ts';
 import { walkBlastRadius } from './blastRadius.service.ts';
@@ -336,6 +337,25 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         const mapped = objectType.properties.map((p) => p.mappings.find((m) => m.connectionId === connectionId)?.fieldPath).filter((f): f is string => f !== undefined);
         const fields = [...new Set(deletes || full ? readable : [...touched, ...mapped.filter((f) => readable.includes(f))])];
         if (deletes) for (const f of object.fields) if (!readable.includes(f.name)) notRestored.push({ connectionId, field: f.name });
+        // A message (D348: HL7 v2) has no state: its records arrive only in messages, so nothing is read before it is sent.
+        // The record is taken as named; its inputs are the message's.
+        if ((MESSAGE_PROTOCOLS as readonly string[]).includes(found.manifest.protocol.kind)) {
+          if (custom === undefined) throw new Refusal('policy_gate', 'a message connection is written only by sending its messages (a custom action)');
+          if (version.submissionCriteria !== null) {
+            throw new Refusal('resolve', 'the submission criteria cannot be checked: the records of a message connection are not read on demand');
+          }
+          for (const ref of refs) {
+            const targetId = uuidv7();
+            currentOf.set(targetId, {});
+            targets.push({
+              id: targetId, objectId: objectIdentity(organisationId, objectType.id, connectionId, sourceObject, ref.reference), connectionId, sourceObject,
+              entityReference: ref.reference, operation: 'custom', customAction: custom.customAction, fields: [], properties: [],
+              newValues: Object.fromEntries(Object.entries(custom.inputs).map(([k, v]) => [k, valueOf(v, params, {}, ref.row ?? {})])),
+              prior: {}, idempotencyKey: `${id}:${targetId}`, connectorVersion: found.manifest.identity.version,
+            });
+          }
+          continue;
+        }
         const read = await deps.services.call(readRecords, {
           body: { connectionId, object: sourceObject, identifiers: refs.map((r) => r.reference), fields, reason: 'mutation' },
         }, callOptions(ctx));

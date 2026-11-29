@@ -103,8 +103,15 @@ export const sideEffect = z.strictObject({
 
 export const RISK_CLASSES = ['data', 'external', 'physical'] as const;
 
-/** The transports an Action type writes through (spec 43.4 check 6): REST, SQL, OPC UA setpoints and methods, MQTT commands (physical, 47.1). */
-export const WRITING_PROTOCOLS = ['rest', 'sql', 'opc_ua', 'mqtt'] as const;
+/**
+ * The transports an Action type writes through (spec 43.4 check 6): REST, SQL, OPC UA setpoints
+ * and methods, MQTT commands (physical, 47.1); and (D348) GraphQL mutations, SOAP operations,
+ * OData entity writes (SAP among them) and HL7 v2 messages, whose engines were built and verified
+ * through conformance but which no Action could reach.
+ */
+export const WRITING_PROTOCOLS = ['rest', 'sql', 'opc_ua', 'mqtt', 'graphql', 'soap', 'odata', 'hl7v2'] as const;
+/** Protocols whose writes are messages (D348): no state to read before or after; verified by the receiver's acknowledgement. */
+export const MESSAGE_PROTOCOLS = ['hl7v2'] as const;
 export const REVERT_BEHAVIOURS = ['three_way', 'compensating', 'state_only', 'not_revertible'] as const;
 
 export const versionDefinition = z.strictObject({

@@ -79,7 +79,7 @@ import {
   bindings, loadMutation, mutationView, objectIdentity, openManifestValues, openPreview, openPriorStates,
 } from './store.service.ts';
 import { permittedOperationsOf } from './genericEdit.service.ts';
-import { COMMAND_ACKNOWLEDGEMENT, logPhysicalWrites, queuePhysicalWebhook, recordPhysicalExecuted } from './physical.service.ts';
+import { COMMAND_ACKNOWLEDGEMENT, MESSAGE_ACKNOWLEDGEMENT, logPhysicalWrites, queuePhysicalWebhook, recordPhysicalExecuted } from './physical.service.ts';
 
 /** The default receipt retention (spec 46: an open decision, stated at enable time): two years. */
 export const RECEIPT_RETENTION_DAYS = 730;
@@ -344,9 +344,21 @@ export function createExecution(deps: WriteBackDeps) {
           assigned.set(target.id, result.identifier);
         }
       }
+      // A message (D348: HL7 v2) is verified by the receiver's acknowledgement, never read back: accepted is verified.
+      const messaged = (target: MutationTarget) => target.operation === 'custom' && byKey.get(target.idempotencyKey)?.acknowledgement !== undefined;
+      for (const { target, values: v } of applied.filter(({ target }) => messaged(target))) {
+        const ack = byKey.get(target.idempotencyKey)!.acknowledgement!;
+        const accepted = ack.code === 'AA' || ack.code === 'CA';
+        verifications.push({
+          id: uuidv7(), executionId: execution.id, target, entityReference: target.entityReference!, field: null,
+          intended: { message: target.customAction, inputs: v }, observed: { acknowledgement: ack.code, ...(ack.errorCode === undefined ? {} : { errorCode: ack.errorCode }) },
+          outcome: accepted ? 'verified' : 'failed', reason: accepted ? 'acknowledged' : 'not_accepted',
+        });
+        outcomes.set(target.id, accepted ? 'verified' : 'failed');
+      }
       // A physical command (47.6) is verified by acknowledgement, never read back: a good status is verified; no answer is not.
-      const commanded = (target: MutationTarget) => target.operation === 'custom' && byKey.get(target.idempotencyKey)?.physical !== undefined;
-      for (const { target, values: v } of applied.filter(({ target }) => commanded(target))) {
+      const commanded = (target: MutationTarget) => target.operation === 'custom' && (byKey.get(target.idempotencyKey)?.physical !== undefined || messaged(target));
+      for (const { target, values: v } of applied.filter(({ target }) => commanded(target) && !messaged(target))) {
         const statuses = byKey.get(target.idempotencyKey)!.physical!.nodes.map((n) => n.status);
         const acknowledged = statuses.length > 0 && statuses.every((s) => s === 'good');
         verifications.push({
@@ -534,7 +546,10 @@ export function createExecution(deps: WriteBackDeps) {
       ],
       sideEffects,
       // A physical command's verification is its acknowledgement, which does not confirm the physical outcome (47.6).
-      ...(mutation.riskClass === 'physical' && all.some((t) => t.operation === 'custom') ? { acknowledgement: COMMAND_ACKNOWLEDGEMENT } : {}),
+      ...(mutation.riskClass === 'physical' && all.some((t) => t.operation === 'custom') ? { acknowledgement: COMMAND_ACKNOWLEDGEMENT }
+        // A message's, likewise, which does not confirm what the receiving system did with it (D348).
+        : verifications.some((v) => v.reason === 'acknowledged' && (v.intended as { message?: unknown } | null)?.message !== undefined)
+          ? { acknowledgement: MESSAGE_ACKNOWLEDGEMENT } : {}),
       commits: commits.map((c) => ({ id: c.id, objectId: c.objectId, revertsCommitId: c.revertsCommitId })),
       revert: revert === undefined ? null : {
         revertId: revert.row.id, revertsReceiptId: revert.row.revertedReceiptId,

@@ -29,6 +29,7 @@
 import type { Preview, PreviewRow } from '../../contracts/actions/mutation.contract.ts';
 import { requestApproval } from '../../contracts/approvals/approval.contract.ts';
 import { undoOf } from '../actions/undo.service.ts';
+import { MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
 import { readRecords } from '../../contracts/connect-runtime/write.contract.ts';
 import type { RevertView } from '../../contracts/revert/revert.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -168,7 +169,7 @@ export function createReverts(deps: WriteBackDeps) {
           : object.writes?.upsert !== undefined ? 'upsert' as const : null;
         const createOp = object.writes?.create !== undefined ? 'create' as const : object.writes?.upsert !== undefined ? 'upsert' as const : null;
         // A physical command has no state (47.1), nor has a message sent (D347: HL7 v2): nothing of its record is read.
-        const message = found.manifest.protocol.kind === 'hl7v2';
+        const message = (MESSAGE_PROTOCOLS as readonly string[]).includes(found.manifest.protocol.kind);
         const command = (o: ReceiptDocument['objects'][number]) => o.operation === 'custom'
           && (found.manifest.protocol.kind === 'opc_ua' || found.manifest.protocol.kind === 'mqtt' || message);
         const stated = here.filter((o) => !command(o));

@@ -88,7 +88,7 @@ describe('AI FDE stage 5: Action type proposals (spec 51.7)', () => {
     assert.deepEqual(proposal.connectionIds, [crm]);
     assert.ok(!(proposal.payload['definition'] as { properties: string[] }).properties.includes('total'), 'total is stored only where writes are not earned');
     assert.equal(actionTypeProposalFor(type, [source(crm, { custom: [], risk: 'standard', bounds: { maxRows: 1 } }), source(erp, undefined)], uuidv7(), versionId), undefined);
-    assert.equal(actionTypeProposalFor(type, [source(crm, update, true, 'graphql')], uuidv7(), versionId), undefined);
+    assert.equal(actionTypeProposalFor(type, [source(crm, update, true, 'series')], uuidv7(), versionId), undefined);
     assert.equal(actionTypeProposalFor(type, [source(crm, update, false), source(erp, update, false)], uuidv7(), versionId), undefined);
   });
 
@@ -119,7 +119,7 @@ describe('AI FDE stage 5: write enablement (spec 51.7)', () => {
   test('no test record, a failed cycle or a transport that does not write stops with the reason; the connector stays read-only', async () => {
     await assert.rejects(writeEnablementFor(crm, manifest(update), status(null)), fails('not_found'));
     await assert.rejects(writeEnablementFor(crm, manifest(update), status({ ...passed, passed: false, failedCount: 2 })), fails('upstream'));
-    await assert.rejects(writeEnablementFor(crm, manifest(update, 'graphql'), never), fails('unsupported_transport'));
+    await assert.rejects(writeEnablementFor(crm, manifest(update, 'series'), never), fails('unsupported_transport'));
   });
 
   test('a read-only manifest has nothing to propose; a physical source is never cycled', async () => {

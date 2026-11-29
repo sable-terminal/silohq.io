@@ -59,6 +59,17 @@ export interface WritebackCell {
     /** What the agent answers next: a status, or its allow-list's refusal of a physical target (47.4). */
     replies: ({ status: number; state: 'applied' | 'pending' | 'failed' | null } | { refused: 'not_listed' | 'kind' | 'interval' | 'rate' })[];
   };
+  /**
+   * With `protocols` (D348): an OData service (SAP's business partners, version 4.0) and an HL7 v2
+   * receiver reached through the fake agent, each with its object type; the partners by id, and
+   * the messages the agent was asked to send, with the acknowledgement codes it answers next.
+   */
+  odataConnection?: string;
+  hl7Connection?: string;
+  partnerTypeId?: string;
+  bookingTypeId?: string;
+  partners: Map<string, { BusinessPartner: string; Name: string; Rating: number }>;
+  agentMllp: { sent: { key: string; message: string; granted: boolean }[]; replies: string[] };
   enableWrites(connectionId: string): Promise<void>;
   /** Grants a member access to a connection, as its owner (root) would. */
   grant(membershipId: string, connectionId: string, access: 'read' | 'write'): Promise<void>;
@@ -169,12 +180,49 @@ export const ordersManifest = (options: { blast?: boolean; upsert?: boolean; acr
   }] : [])],
 });
 
+/** An OData 4.0 service (D348): SAP's business partners, written by POST, PATCH and DELETE. */
+export const partnersManifest = (baseUrl: string) => doc({
+  schemaVersion: '1', identity: { name: 'Example S/4HANA', provider: 'SAP', version: '1.0.0' },
+  transport: { viaAgent: false, baseUrl: `${baseUrl}/sap/v4` }, protocol: { kind: 'odata', version: '4.0' },
+  auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+  objects: [{
+    name: 'partners', identifier: ['id'],
+    fields: [{ name: 'id', type: 'string', path: 'BusinessPartner' }, { name: 'name', type: 'string', path: 'Name' }, { name: 'rating', type: 'integer', path: 'Rating' }],
+    source: { kind: 'odata', servicePath: '/', entitySet: 'Partners', types: { BusinessPartner: 'Edm.String', Name: 'Edm.String', Rating: 'Edm.Int32' }, maxPages: 10 },
+    pushdown: { filters: [{ field: 'id', ops: ['eq', 'in'] }], sort: [], limit: {} },
+    writes: { create: {}, update: {}, delete: {}, bounds: { maxRows: 50 } },
+  }],
+});
+
+/** An HL7 v2 receiver through the agent (D308, D348): bookings, written only by sending a booking message. */
+export const bookingsManifest = () => doc({
+  schemaVersion: '1', identity: { name: 'Theatres', provider: 'Royal Example Hospital', version: '1.0.0' },
+  transport: { viaAgent: true, baseUrl: 'mllp://127.0.0.1:2575' }, protocol: { kind: 'hl7v2', version: '2.5.1' }, auth: { strategy: 'none' },
+  objects: [{
+    name: 'bookings', identifier: ['appointment_id'], fields: [{ name: 'appointment_id', type: 'string' }],
+    source: { kind: 'hl7v2', events: ['SIU^S12'], decode: { jsonata: '{ "appointment_id": fields.`SCH-1.1` }' } },
+    writes: {
+      bounds: { maxRows: 10 },
+      custom: [{
+        name: 'book', label: 'Book a theatre', hl7: { messageType: 'SIU^S12^SIU_S12', segments: ['SCH', 'PID', 'AIL'], receivingApplication: 'THEATRES', receivingFacility: 'RXH' },
+        body: { jsonata: '{ "SCH-1.1": $identifier, "SCH-11.4": starts, "PID-3.1": nhs_number, "PID-3.4": "NHS", "AIL-3.1": theatre }' },
+        compensatedBy: 'cancel',
+      }, {
+        name: 'cancel', label: 'Cancel the booking', hl7: { messageType: 'SIU^S15^SIU_S12', segments: ['SCH'], receivingApplication: 'THEATRES', receivingFacility: 'RXH' },
+        body: { jsonata: '{ "SCH-1.1": $identifier }' },
+      }],
+    },
+  }],
+});
+
 export async function createWritebackCell(options: {
   start?: (cell: ConnectCell) => Promise<void>; blast?: boolean; custom?: boolean; dated?: boolean;
   /** Sources that take only full updates and upserts (spec 42.5, 48.1). */
   replace?: boolean;
   /** A contacts source that declares no create (D347: its deletes cannot be undone). */
   noCreate?: boolean;
+  /** An OData service and an HL7 v2 receiver as well, each with its object type (D348). */
+  protocols?: boolean;
   /**
    * Contacts in both systems, matched by email: customers in the database too, and their
    * tickets, linked to the contact by a key only the database holds (spec 43.7).
@@ -183,6 +231,8 @@ export async function createWritebackCell(options: {
 } = {}): Promise<WritebackCell> {
   const contacts = new Map<string, Contact>();
   const crmRequests: string[] = [];
+  const partners = new Map<string, { BusinessPartner: string; Name: string; Rating: number }>();
+  for (let i = 1; i <= 3; i++) partners.set(`100${i}`, { BusinessPartner: `100${i}`, Name: `Partner ${i}`, Rating: i });
   let nextId = 100;
   for (let i = 1; i <= 5; i++) {
     contacts.set(`c${i}`, {
@@ -206,6 +256,26 @@ export async function createWritebackCell(options: {
     req.on('data', (chunk: Buffer) => { raw += chunk.toString('utf8'); });
     req.on('end', () => {
       const body = raw === '' ? {} : JSON.parse(raw) as { properties?: Partial<Contact['properties']>; reason?: string; status?: string };
+      // An OData 4.0 service (D348): business partners by key, filtered by key equality, written by POST, PATCH and DELETE.
+      if (url.pathname.startsWith('/sap/v4/Partners')) {
+        const key = /^\/sap\/v4\/Partners\('((?:[^']|'')+)'\)$/.exec(url.pathname)?.[1]?.replaceAll("''", "'");
+        const entity = body as unknown as { Name?: string; Rating?: number };
+        if (req.method === 'POST' && key === undefined) {
+          const id = `100${partners.size + 1}`;
+          partners.set(id, { BusinessPartner: id, Name: entity.Name ?? '', Rating: entity.Rating ?? 0 });
+          return send(201, partners.get(id));
+        }
+        if (key !== undefined) {
+          const found = partners.get(key);
+          if (found === undefined) return send(404, { error: { code: '404' } });
+          if (req.method === 'PATCH') { Object.assign(found, entity); return send(204, undefined); }
+          if (req.method === 'DELETE') { partners.delete(key); return send(204, undefined); }
+          return send(200, found);
+        }
+        const filter = url.searchParams.get('$filter');
+        const wanted = filter === null ? null : [...filter.matchAll(/BusinessPartner eq '((?:[^']|'')+)'/g)].map((m) => m[1]!.replaceAll("''", "'"));
+        return send(200, { value: [...partners.values()].filter((p) => wanted === null || wanted.includes(p.BusinessPartner)) });
+      }
       const match = /^\/v1\/contacts\/([^/]+)$/.exec(url.pathname);
       const action = /^\/v1\/contacts\/([^/]+)\/(archive|restore|survey)$/.exec(url.pathname);
       if (req.method === 'POST' && action !== null) {
@@ -289,7 +359,16 @@ export async function createWritebackCell(options: {
 
   const hooks: WritebackCell['hooks'] = {};
   const agentHttp: WritebackCell['agentHttp'] = { sent: [], replies: [] };
+  const agentMllp: WritebackCell['agentMllp'] = { sent: [], replies: [] };
   const agent: AgentChannel = {
+    // HL7 v2 (D348): each message recorded with whether a grant covered it, acknowledged as told (AA by default).
+    async mllpSend(input) {
+      return input.statements.map((st) => {
+        agentMllp.sent.push({ key: st.key, message: st.message, granted: input.grant !== undefined });
+        const code = agentMllp.replies.shift() ?? 'AA';
+        return { key: st.key, outcome: code === 'AA' || code === 'CA' ? 'applied' as const : 'rejected' as const, reason: code };
+      });
+    },
     async http(input) {
       agentHttp.sent.push({ ...input.statements[0], granted: input.grant !== undefined });
       const reply = agentHttp.replies.shift() ?? { status: 200, state: null };
@@ -364,6 +443,8 @@ export async function createWritebackCell(options: {
     `insert into connect.agent_pools (id, organisation_id, name, created_by) values ($1, $2, 'Office', $3)`, [pool, cell.org, root.membershipId]));
   const sqlConnection = await activeConnection(ordersManifest({ blast: options.blast ?? false, upsert: options.replace ?? false, across: options.across ?? false }), {},
     { agentPoolId: pool });
+  const odataConnection = options.protocols ? await activeConnection(partnersManifest(baseUrl), { token: 'tok_valid' }) : undefined;
+  const hl7Connection = options.protocols ? await activeConnection(bookingsManifest(), {}, { agentPoolId: pool }) : undefined;
 
   // The ontology: a Contact over the CRM and an Order over the database, merged into main.
   const editor = await cell.member('editor@acme.example', 'Super admin');
@@ -434,6 +515,26 @@ export async function createWritebackCell(options: {
       routes: [{ connectionId: restConnection, sourceObject: 'contacts', foreignKeyField: 'manager', referencedField: 'id' }], defaultRoute: 0,
     } }, { ...cell.as(editor), idempotencyKey: uuidv7() });
   }
+  if (odataConnection !== undefined && hl7Connection !== undefined) {
+    await gateway.call(putObjectType, { params: { branchId: branch.id, apiName: 'partner' }, body: {
+      displayName: 'Partner', pluralName: 'Partners',
+      contributingObjects: [{ connectionId: odataConnection, sourceObject: 'partners', identifierFieldPath: 'id' }],
+      properties: [
+        { apiName: 'partner_id', displayName: 'Partner id', dataType: 'string', nullable: false, mappings: [{ connectionId: odataConnection, sourceObject: 'partners', fieldPath: 'id' }] },
+        { apiName: 'partner_name', displayName: 'Name', dataType: 'string', mappings: [{ connectionId: odataConnection, sourceObject: 'partners', fieldPath: 'name' }] },
+        { apiName: 'rating', displayName: 'Rating', dataType: 'integer', mappings: [{ connectionId: odataConnection, sourceObject: 'partners', fieldPath: 'rating' }] },
+      ],
+      primaryKey: 'partner_id', title: 'partner_name',
+    } as never }, { ...cell.as(editor), idempotencyKey: uuidv7() });
+    await gateway.call(putObjectType, { params: { branchId: branch.id, apiName: 'booking' }, body: {
+      displayName: 'Booking', pluralName: 'Bookings',
+      contributingObjects: [{ connectionId: hl7Connection, sourceObject: 'bookings', identifierFieldPath: 'appointment_id' }],
+      properties: [
+        { apiName: 'appointment_id', displayName: 'Appointment', dataType: 'string', nullable: false, mappings: [{ connectionId: hl7Connection, sourceObject: 'bookings', fieldPath: 'appointment_id' }] },
+      ],
+      primaryKey: 'appointment_id', title: 'appointment_id',
+    } as never }, { ...cell.as(editor), idempotencyKey: uuidv7() });
+  }
   const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Write-back model' } }, { ...cell.as(editor), idempotencyKey: uuidv7() });
   await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
   const merged = await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed());
@@ -442,8 +543,11 @@ export async function createWritebackCell(options: {
   const typeId = (name: string) => rows.find((r) => r.api_name === name)!.id as string;
 
   return {
-    cell, gateway, root, contacts, crmRequests, customer, restConnection, sqlConnection, hooks, agentHttp,
+    cell, gateway, root, contacts, crmRequests, customer, restConnection, sqlConnection, hooks, agentHttp, agentMllp, partners,
     ontologyVersionId: merged.version.id, contactTypeId: typeId('contact'), orderTypeId: typeId('order'),
+    ...(odataConnection === undefined || hl7Connection === undefined ? {} : {
+      odataConnection, hl7Connection, partnerTypeId: typeId('partner'), bookingTypeId: typeId('booking'),
+    }),
     async enableWrites(connectionId) {
       // As the write-verify-undo class would, once passed (tests/services/writebackConformance.test.ts runs the real one).
       await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('update connect.connections set writes_enabled = true where id = $1', [connectionId]));

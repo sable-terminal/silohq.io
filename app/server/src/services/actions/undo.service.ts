@@ -22,14 +22,13 @@
 // Each reason is in words for the person deciding, naming objects and fields, never a value. A
 // reason at level impossible needs a person to confirm they understand before the write runs.
 
+import { MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
 import type { Manifest } from '../../contracts/connect/manifest.contract.ts';
 import type { UndoStatement } from '../../contracts/actions/mutation.contract.ts';
 import type { Operation } from './store.service.ts';
 
 type Reason = UndoStatement['reasons'][number];
 
-/** The protocols whose writes are messages: sent, they cannot be taken back. */
-const MESSAGE_PROTOCOLS: readonly string[] = ['hl7v2'];
 /** The protocols whose custom actions are physical commands (47.1). */
 const COMMAND_PROTOCOLS: readonly string[] = ['opc_ua', 'mqtt'];
 
@@ -98,7 +97,7 @@ export function undoOf(input: UndoInput): UndoStatement {
     const inverse = inverseName === null ? undefined : writes?.custom.find((c) => c.name === inverseName);
     const compensating = input.revertBehaviour === 'compensating' && inverse !== undefined;
 
-    if (t.operation === 'custom' && MESSAGE_PROTOCOLS.includes(kind)) {
+    if (t.operation === 'custom' && (MESSAGE_PROTOCOLS as readonly string[]).includes(kind)) {
       if (compensating) {
         count(`message_inverse:${inverse.name}`, 'message_inverse', 'partial',
           (n) => `Undo sends ${inverse.label ?? inverse.name} for ${plural(n, 'message')}; the original still stands with whoever received it.`);
