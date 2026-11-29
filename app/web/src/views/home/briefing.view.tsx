@@ -1,32 +1,29 @@
 'use client';
 
-// Home (spec 33.7, laid out by D302, made to fit one screen by D329): a faint drawing behind the top
-// (backdrop.view.tsx), the greeting, a search across the connected systems and the organisation at
-// a glance (estate.view.tsx), then two panels under headings on one line, sharing the height left
-// so the page never scrolls (a panel's own list scrolls if it holds more): on the left what needs this
-// person's attention since they last looked (approvals waiting, Crons that fired, findings,
-// favourited clones); on the right their apps and tools (favourited apps as tiles, the apps
-// published to the organisation, the dashboard's tiles, Silo's tools). So the five sections keep
-// their fixed order, reading left then right. Every card is the same: white, outlined, a header
-// row of icon, title, count and link, then its items, or one line saying there are none, or why
-// its source could not be read. Reading the briefing moves "since last visit" on; within this tab
-// the briefing keeps the marker it opened with, so reloading the page does not empty it.
+// Home (spec 33.7, laid out by D302, made to fit one screen by D329, its lower half reworked by
+// D330 and D331): a faint drawing behind the top (backdrop.view.tsx), the greeting, a search across
+// the connected systems and the organisation at a glance (estate.view.tsx), then two halves under
+// headings on one line, sharing the height left so the page never scrolls: on the left a status
+// card for each thing that may need this person (approvals waiting, Crons that fired, findings,
+// favourited clones, then notifications, connections, tickets and invitations); on the right
+// Quick access (quick.view.tsx): Tools, Apps and Dashboard, one at a time. The briefing's five
+// sections keep their order: the four on the left, starred apps and the dashboard as tabs on the
+// right. Reading the briefing moves "since last visit" on; within this tab the briefing keeps
+// the marker it opened with, so reloading the page does not empty it.
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
-import { Icon } from '../../components/icon.component.tsx';
-import { Tooltip } from '../../components/tooltip.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
-import { AREAS } from '../../navigation/areas.navigation.ts';
-import { approvalHref, appHref, cronHref, findingHref, objectHref } from '../../navigation/links.navigation.ts';
+import { approvalHref, cronHref, findingHref, objectHref } from '../../navigation/links.navigation.ts';
 import { ConnectionsCard, InvitationsCard, NotificationsCard, TicketsCard } from './attention.view.tsx';
 import { HomeBackdrop } from './backdrop.view.tsx';
 import { Block } from './card.view.tsx';
 import { Estate, HomeSearch } from './estate.view.tsx';
+import { Quick } from './quick.view.tsx';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatTime } from '../../utils/format.util.ts';
 import styles from './briefing.view.module.css';
@@ -45,56 +42,6 @@ const ACTION: Record<string, string> = {
 function greeting(now = new Date()): string {
   const hour = now.getHours();
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-}
-
-/** Every area but Home and Siloes: nine, three rows of three. */
-const TOOLS = ['explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files'];
-
-/** Each tool in a few words, short enough for a tile's one line. */
-const TOOL_LINE: Record<string, string> = {
-  explorer: 'Find and open objects', clones: 'Your estate, live', studio: 'Apps, workbooks, reports', ask: 'Questions in plain words',
-  scenarios: 'What-if, before you act', governance: 'Approvals, changes, audit', connect: 'Systems and agents', ontology: 'Objects, links, Actions',
-  files: 'Exports and uploads',
-};
-
-/**
- * Silo's own tools as tiles, each with what it is for. One the person may not use is shown
- * disabled with what it needs, as the sidebar shows it, never hidden; so the box is always full.
- */
-function Tools() {
-  const workspace = useWorkspace();
-  const rail = new Map(workspace.rail.map((r) => [r.item as string, r]));
-  const shown = AREAS.filter((a) => TOOLS.includes(a.id));
-  return (
-    <section className={styles.tools} aria-labelledby="home-tools">
-      <h3 id="home-tools" className={styles.toolsTitle}>Tools</h3>
-      <ul className={styles.toolGrid}>
-        {shown.map((a) => {
-          const item = rail.get(a.id);
-          const needs = item !== undefined && !item.available && item.needs !== null
-            ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
-          const body = (
-            <>
-              <span className={styles.tileIcon} aria-hidden="true"><Icon name={a.icon} size={16} /></span>
-              <span className={styles.tileText}>
-                <span className={styles.tileName}>{a.label}</span>
-                <span className={styles.tileTip}>{needs === undefined ? TOOL_LINE[a.id] ?? a.tip : 'Not open to you'}</span>
-              </span>
-            </>
-          );
-          return (
-            <li key={a.id}>
-              {needs !== undefined ? (
-                <Tooltip content={needs}>
-                  <span className={styles.tile} aria-disabled="true" tabIndex={0}>{body}</span>
-                </Tooltip>
-              ) : <Link href={a.href as never} className={styles.tile} title={a.tip}>{body}</Link>}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
 }
 
 export function Briefing() {
@@ -203,28 +150,9 @@ export function Briefing() {
                 </section>
                 <section className={styles.column} aria-labelledby="home-quick">
                   <div className={styles.sectionHead}>
-                    <h2 id="home-quick" className={styles.sectionTitle}>Apps and tools</h2>
+                    <h2 id="home-quick" className={styles.sectionTitle}>Quick access</h2>
                   </div>
-                  <div className={[styles.board, styles.boardApps].join(' ')}>
-                  <Block id="briefing-apps" title="Starred apps" icon="star" section={b.apps} empty="star an app to keep it here"
-                    all={{ href: '/studio/apps/', label: 'All apps' }}>
-                    {(a) => (
-                      <li key={a.favouriteId} className={styles.item}>
-                        <Link href={appHref(a.appId) as never} className={styles.link}>{a.name}</Link>
-                      </li>
-                    )}
-                  </Block>
-                  <Block id="briefing-dashboard" title="Dashboard" icon="chart" section={b.dashboard} empty="favourite a saved view"
-                    all={{ href: '/ask/dashboard/', label: 'Open the dashboard' }}>
-                    {(t) => (
-                      <li key={t.tileId} className={styles.item}>
-                        <Link href="/ask/dashboard/" className={styles.link}>{t.name}</Link>
-                        <span className={styles.meta}>{t.lastRunAt === null ? 'not run yet' : <>last run <Time value={t.lastRunAt} /></>}</span>
-                      </li>
-                    )}
-                  </Block>
-                  <Tools />
-                  </div>
+                  <Quick apps={b.apps} dashboard={b.dashboard} />
                 </section>
               </div>
             )}

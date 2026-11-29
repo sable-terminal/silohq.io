@@ -178,7 +178,15 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('search').getByRole('searchbox', { name: 'Search your systems' }).waitFor();
     await page.getByRole('heading', { name: 'Your organisation' }).waitFor();
     const sections = await page.locator('main section[data-briefing]').evaluateAll((all) => all.map((s) => s.querySelector('h2, h3')?.textContent?.trim()));
-    assert.deepEqual(sections, ['Approvals waiting', 'Crons that fired', 'Findings', 'Favourited clones', 'Starred apps', 'Dashboard']);
+    assert.deepEqual(sections, ['Approvals waiting', 'Crons that fired', 'Findings', 'Favourited clones']);
+    // D331: starred apps and the dashboard are tabs of Quick access, beside Tools.
+    const quick = page.getByRole('tablist', { name: 'Quick access' });
+    await quick.getByRole('tab', { name: /^Apps/ }).click();
+    await page.getByRole('tabpanel').getByText(/No apps yet|Starred|Published/).first().waitFor();
+    await quick.getByRole('tab', { name: /^Dashboard/ }).click();
+    await page.getByRole('tabpanel').getByText(/Nothing on your dashboard|ran |not run yet/).first().waitFor();
+    await quick.getByRole('tab', { name: 'Tools' }).click();
+    await page.getByRole('tabpanel').getByRole('link', { name: /Explorer/ }).waitFor();
     assert.equal(await page.locator('main section[data-briefing]').getByText('could not be read').count(), 0, 'every briefing source answered');
     await shot(page, 'home');
     await page.emulateMedia({ colorScheme: 'dark' });

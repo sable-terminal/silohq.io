@@ -497,3 +497,13 @@ Each stage ends with the web suite and, where the server changed, the server sui
   line from 76px tall, the line wrapping to two from 96px. The organisation's published apps are
   no longer a card of their own (the strip above counts them). Checked with no page scroll and
   nothing cut at 1280 by 800, 1366 by 768, 1440 by 900 (light and dark) and 1920 by 1080.
+- **Quick access: Tools, Apps and Dashboard (D331, 29 November 2026).** Tommy: "Have Tools, Apps
+  and somthing else as three things you can switch between in that section". Home's right half is
+  Quick access (`views/home/quick.view.tsx`): one panel, three tabs, each the same three rows of
+  three tiles so the panel keeps its size whichever is open. Tools: the nine areas with a few
+  words each (one the person may not use shown disabled with what it needs). Apps: the apps the
+  person starred, then the organisation's other published apps, newest first, the ninth tile
+  opening all of them where there are more; with none, Create an app for whoever may. Dashboard:
+  the saved views favourited onto the person's dashboard, with when each last ran; with none, how
+  to add one. Tabs count what they hold; the one last chosen is remembered in the browser. The
+  briefing's starred apps and dashboard are these tabs rather than cards.
