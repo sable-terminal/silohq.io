@@ -635,3 +635,28 @@ Each stage ends with the web suite and, where the server changed, the server sui
     is no connection yet; the Estate map's relationships line moved into its toolbar so its
     table reaches the bottom; Object types' cards share the page's height when there are few,
     a tall card listing its properties with their kinds.
+- **Full width, Analysis, and Ask made modern (D339, 29 November 2026).** Tommy listed the pages
+  not taking the full width (Explorer's object sets, findings and lenses; every Clones, Studio,
+  Scenarios, Governance, Connect, Ontology and Files page; saved views), said Analysis "looks
+  unfinished", and "ask needs modernising, look at claude chatgpt etc". `Page` now takes the full
+  width unless a page asks to be narrow (the account pages and some settings forms keep their
+  column); the sweep measures every page at the full width.
+  - **Analysis.** Before the first step, one panel: the types to begin with as a launcher (cells
+    divided by hairlines, each with its properties and links; choosing one starts the chain), the
+    steps a chain can add, and a foot on bounds and cost; with no type, the Object types start
+    panel. Each step is a card whose head bar holds its number, what it does and what it reads;
+    under the chain, "Add a step" shows every step that may follow as a tile, one that cannot
+    saying why.
+  - **Ask**, after Claude and ChatGPT. The threads down a quiet left column: New thread, search,
+    the AI agents, Open and Archived as a switch, the threads grouped by Today, the previous seven
+    days and older, Saved views and Dashboard at its foot. With no thread open: "What would you
+    like to know?", a large rounded box in the middle, and questions to start from made from the
+    types the person may see (or, with none, a pointer to set them up). A thread is a
+    conversation in a centred column: the question on the right in a soft bubble, the answer
+    beside Silo's mark as the result itself (never in a bubble: it stays a table, a chart or a
+    draft that can be acted on), when and what it cost beneath; a question on its way shows at
+    once with Silo reading. One rounded box docked at the foot: the question grows as it is
+    typed, Enter asks and Shift+Enter starts a new line, "A harder question" a toggle, a round
+    button to ask. A question is a record value the thread keeps sealed and never sends back, so
+    the bubble shows the questions asked in this session only, held in memory and never stored;
+    an earlier turn says only whether its question was kept.

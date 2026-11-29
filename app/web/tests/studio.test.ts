@@ -622,6 +622,9 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     // Several regions: drawn as a ranking, north's bar first.
     await page.getByRole('button', { name: /^north: 4$/ }).first().waitFor();
     await page.getByText('3 tokens', { exact: true }).waitFor();
+    // D339: the question just asked shows above its answer, in this session.
+    await page.getByText('How many suppliers are in each region, step by step?', { exact: true }).waitFor();
+    await shot(page, 'ask-answer');
     assert.equal(asked.at(-1)!.advanced, true, 'asked as a harder question');
     await page.getByRole('link', { name: 'Open in Analysis' }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);

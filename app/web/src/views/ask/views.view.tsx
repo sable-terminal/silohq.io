@@ -111,7 +111,7 @@ function ViewDetail({ viewId, onClose }: { viewId: string; onClose: () => void }
             {owner ? <Button variant="ghost" icon="trash" onClick={() => setDialog('archive')} blocked={archive.blocked}>Archive this view</Button> : null}
             <Dialog open={dialog === 'rename' || dialog === 'copy'} onClose={() => setDialog(undefined)} title={dialog === 'copy' ? 'Copy the view' : 'Rename the view'} size="sm"
               busy={rename.pending || copy.pending}>
-              <form className={styles.composer} onSubmit={(e) => {
+              <form className={styles.formBox} onSubmit={(e) => {
                 e.preventDefault();
                 if (name.trim() === '') return;
                 if (dialog === 'rename') void rename.run({ params: { viewId }, body: { name: name.trim(), lockVersion: view.lockVersion } }).then((r) => r.ok && setDialog(undefined));

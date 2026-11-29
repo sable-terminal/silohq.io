@@ -13,7 +13,7 @@ import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
-import { Checkbox, TextArea } from '../../components/field.component.tsx';
+import { Icon } from '../../components/icon.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -46,6 +46,16 @@ export const TOOL_LABEL: Record<string, string> = {
   propose_cron: 'Propose Crons (a person saves them)', explain_finding: 'Explain findings', explain_lineage: 'Explain lineage',
   open_clone: 'Open the canvas', start_scenario: 'Start scenarios', clarify: 'Ask what you meant',
 };
+
+/**
+ * The questions asked from this page, by the turn they made: shown above their answers in this
+ * session only. Held in memory, never stored (a question is a record value: the thread keeps it
+ * sealed, and it is never sent back), so after a reload a turn says only whether it was kept.
+ */
+const asked = new Map<string, string>();
+export function rememberQuestion(turnId: string, question: string): void {
+  asked.set(turnId, question);
+}
 
 /** An answer's result, a page at a time; an expired result is run again, unmetered. */
 function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
@@ -115,12 +125,13 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
   const { lookup } = useVocabulary();
   return (
     <article className={styles.turn} aria-label={`Turn ${turn.sequence}`}>
-      <p className={styles.meta}>
-        <span>{turn.questionRetained ? 'Question kept on the thread' : 'Question not kept'}</span>
-        <Time value={turn.createdAt} />
-        {turn.tokensCharged > 0 ? <span>{plural(turn.tokensCharged, 'token')}</span> : null}
-        {turn.tool !== 'answer' ? <Badge>{TOOL_LABEL[turn.tool] ?? turn.tool}</Badge> : null}
-      </p>
+      <div className={styles.asked}>
+        {asked.has(turn.id) ? <p className={styles.question}>{asked.get(turn.id)}</p>
+          : <p className={styles.questionSealed}><Icon name="lock" size={12} />{turn.questionRetained ? 'Question kept on the thread, not shown again' : 'Question not kept'}</p>}
+      </div>
+      <div className={styles.reply}>
+        <span className={styles.mark} aria-hidden="true"><Icon name="sparkle" size={14} /></span>
+        <div className={styles.replyBody}>
       {turn.outcome === 'answer' && turn.manifestId !== null ? <Answer threadId={threadId} turn={turn} /> : null}
       {turn.outcome === 'refusal' ? (
         <Banner tone="info" title={REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}>
@@ -199,6 +210,13 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
           )}
         </aside>
       ) : null}
+          <p className={styles.meta}>
+            <Time value={turn.createdAt} />
+            {turn.tokensCharged > 0 ? <span>{plural(turn.tokensCharged, 'token')}</span> : <span>Not charged</span>}
+            {turn.tool !== 'answer' ? <Badge>{TOOL_LABEL[turn.tool] ?? turn.tool}</Badge> : null}
+          </p>
+        </div>
+      </div>
     </article>
   );
 }
@@ -236,8 +254,10 @@ function Preview({ question, advanced, onClose }: { question: string; advanced: 
   );
 }
 
-/** The question box: plain words in; a harder question may be answered in steps, an advanced compile. */
-export function Composer({ onAsk, pending, blocked, error, placeholder, tool, initial, preview = false }: {
+/** The question box (D339, after Claude and ChatGPT): one rounded box, the question growing with
+ * what is typed; Enter asks, Shift+Enter starts a new line; a harder question as a toggle (an
+ * advanced compile, charged more); a round button to ask. */
+export function Composer({ onAsk, pending, blocked, error, placeholder, tool, initial, preview = false, large = false }: {
   onAsk: (body: AskBody) => Promise<boolean>;
   /** Offer to check how the question would be read before asking it. */
   preview?: boolean;
@@ -248,6 +268,8 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
   error: unknown;
   placeholder?: string;
   tool?: AskBody['tool'];
+  /** The first question's box, larger, in the middle of an empty page. */
+  large?: boolean;
 }) {
   const [question, setQuestion] = useState(initial ?? '');
   const [advanced, setAdvanced] = useState(false);
@@ -259,21 +281,47 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
     if (await onAsk({ question: text, advanced, ...(tool === undefined ? {} : { tool }) })) setQuestion('');
   };
   return (
-    <form className={styles.composer} onSubmit={(e) => void submit(e)}>
-      <TextArea label="Your question" hideLabel rows={3} maxLength={2000} value={question} placeholder={placeholder ?? 'Ask about your data in plain language'}
-        onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit();
-        }} />
-      {error !== undefined ? <ErrorMessage error={error} /> : null}
-      <div className={styles.composerFoot}>
-        <Checkbox label="A harder question" hint="Silo may answer it in steps, as an analysis; that is an advanced compile (3 tokens)" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
-        <span className={styles.composerButtons}>
-          {preview ? <Button variant="ghost" disabled={question.trim() === ''} onClick={() => setChecking(true)}>Check how it would be read</Button> : null}
-          <Button type="submit" variant="primary" icon="send" pending={pending} blocked={blocked} disabled={question.trim() === ''}>Ask</Button>
-        </span>
+    <form className={[styles.composer, large ? styles.composerLarge : ''].filter(Boolean).join(' ')} onSubmit={(e) => void submit(e)}>
+      <div className={styles.box}>
+        <textarea aria-label="Your question" className={styles.input} rows={large ? 3 : 1} maxLength={2000} value={question}
+          placeholder={placeholder ?? 'Ask about your data in plain words'} onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submit();
+            }
+          }} />
+        <div className={styles.boxBar}>
+          <label className={styles.toggle} data-on={advanced ? '' : undefined} title="Silo may answer it in steps, as an analysis: an advanced compile (3 tokens)">
+            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+            A harder question
+          </label>
+          <span className={styles.boxEnd}>
+            {preview ? <Button size="sm" variant="ghost" disabled={question.trim() === ''} onClick={() => setChecking(true)}>Check how it would be read</Button> : null}
+            <Button type="submit" variant="primary" icon="send" className={styles.send} pending={pending} blocked={blocked} disabled={question.trim() === ''}>
+              <span className="visually-hidden">Ask</span>
+            </Button>
+          </span>
+        </div>
       </div>
+      {error !== undefined ? <ErrorMessage error={error} /> : null}
       {checking ? <Preview key={`${question}:${advanced}`} question={question.trim()} advanced={advanced} onClose={() => setChecking(false)} /> : null}
     </form>
+  );
+}
+
+/** A question on its way: shown at once, and Silo reading for it. */
+function Pending({ question }: { question: string }) {
+  return (
+    <article className={styles.turn} aria-label="Asking">
+      <div className={styles.asked}><p className={styles.question}>{question}</p></div>
+      <div className={styles.reply}>
+        <span className={styles.mark} aria-hidden="true"><Icon name="sparkle" size={14} /></span>
+        <div className={styles.replyBody}>
+          <p className={styles.thinking} role="status"><span className={styles.dots} aria-hidden="true"><i /><i /><i /></span>Reading your systems…</p>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -284,7 +332,14 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
   const agent = useQuery('getAiAgent', agentId === null ? null : { params: { aiAgentId: agentId } });
   // An agent that does not answer questions is asked with the first thing it may do.
   const tool = agent.data !== undefined && !agent.data.tools.includes('answer') ? agent.data.tools[0] as AskBody['tool'] : undefined;
-  const send = async (body: AskBody) => (await ask.run({ params: { threadId }, body })).ok;
+  const [pending, setPending] = useState<string | undefined>();
+  const send = async (body: AskBody) => {
+    setPending(body.clarification === undefined ? body.question : undefined);
+    const r = await ask.run({ params: { threadId }, body });
+    if (r.ok && body.clarification === undefined) rememberQuestion(r.data.turn.id, body.question);
+    setPending(undefined);
+    return r.ok;
+  };
 
   return (
     <QueryView query={thread} what="The thread">
@@ -300,7 +355,7 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
               {agent.data.brief !== '' ? <details><summary>Its brief</summary><p className={styles.brief}>{agent.data.brief}</p></details> : null}
             </aside>
           ) : null}
-          {t.turns.length === 0 ? <p className={styles.muted}>Ask your first question below.</p> : null}
+          {t.turns.length === 0 && pending === undefined ? <p className={styles.firstHint}>Ask your first question below.</p> : null}
           <ol className={styles.turns}>
             {t.turns.map((turn) => (
               <li key={turn.id}>
@@ -308,10 +363,14 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
                   onChoose={(optionId) => void send({ question: 'Use this', clarification: { sequence: turn.sequence, optionId } })} />
               </li>
             ))}
+            {pending !== undefined ? <li><Pending question={pending} /></li> : null}
           </ol>
-          {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
-            <Composer onAsk={send} pending={ask.pending} blocked={ask.blocked} error={ask.error} tool={tool} preview={!compact} />
-          ) : t.thread.archivedAt !== null ? <p className={styles.muted}>This thread is archived: it takes no new question.</p> : null}
+          <div className={styles.dock}>
+            {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
+              <Composer onAsk={send} pending={ask.pending} blocked={ask.blocked} error={ask.error} tool={tool} preview={!compact} />
+            ) : t.thread.archivedAt !== null ? <p className={styles.muted}>This thread is archived: it takes no new question.</p> : null}
+            {!compact ? <p className={styles.dockNote}>Silo reads only what you may see, and says where every figure came from.</p> : null}
+          </div>
         </div>
       )}
     </QueryView>

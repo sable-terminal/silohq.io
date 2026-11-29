@@ -16,7 +16,7 @@ export function SupportPage() {
   const making = params.get('new') !== null;
   usePageContext({});
   return (
-    <Page title="Support tickets" description="Ask Silo support for help, and follow the replies. Describe what happened; never paste your data." width="wide"
+    <Page title="Support tickets" description="Ask Silo support for help, and follow the replies. Describe what happened; never paste your data."
       crumbs={[{ label: 'Help centre', href: '/help/' }]}>
       <div className={styles.page} data-grow="">
         <TicketList current={ticketId} onOpen={(id) => set({ ticket: id, new: undefined }, { push: true })} onNew={() => set({ new: '1', ticket: undefined }, { push: true })} />

@@ -15,7 +15,8 @@ import { Button, IconButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Menu, type MenuEntry } from '../../components/menu.component.tsx';
-import { Page, Panel } from '../../components/page.component.tsx';
+import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { Page } from '../../components/page.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
@@ -23,12 +24,14 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type Lookup, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { viewHref } from '../../navigation/links.navigation.ts';
 import { ResultByRef, type SelectionActions } from '../../results/result.result.tsx';
+import { plural } from '../../utils/format.util.ts';
 import { filtersFromParam } from '../../utils/plan.util.ts';
 import {
   draftsOf, isSet, lastSet, OPERATION_LABEL, requestOf, stepWords, typeAt,
   type FilterDraft, type FilterOp, type KeyDraft, type MeasureDraft, type MeasureFn, type Operation, type Scalar, type StepDraft, type Unit,
 } from './chain.view.ts';
 import styles from './analysis.view.module.css';
+import { Start } from './types.view.tsx';
 
 type Outcome = Output<'runWorkspaceAnalysis'>['steps'][number];
 type Compiled = { manifestId: string; analysisId: string };
@@ -67,6 +70,62 @@ function nextPeriod(start: string, unit: Unit): string {
 const alias = (fn: MeasureFn, apiName: string | undefined) => (fn === 'count' ? 'how_many' : `${fn}_${(apiName ?? 'value').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`.slice(0, 60));
 const valueOf = (text: string, dataType: string | undefined): Scalar => (dataType !== undefined && NUMBER.has(dataType) && text.trim() !== '' && !Number.isNaN(Number(text)) ? Number(text) : text);
 
+/** The steps a chain can add, each in a few words (spec 37.8). */
+const CAN_ADD: readonly { op: Operation; icon: IconName; copy: string }[] = [
+  { op: 'filter', icon: 'filter', copy: 'Keep the objects whose values match.' },
+  { op: 'traverse', icon: 'link', copy: 'Go to the objects they link to.' },
+  { op: 'derive', icon: 'sparkle', copy: 'Values the engine computes for each.' },
+  { op: 'group', icon: 'table', copy: 'Count, total or average by a value.' },
+  { op: 'time_series', icon: 'chart', copy: 'Measures by day, week or month.' },
+  { op: 'pivot', icon: 'points', copy: 'One value across, another down.' },
+  { op: 'compare', icon: 'branch', copy: 'Two sets side by side.' },
+];
+
+/** No step yet: the types to begin with, as a launcher, and what a chain can do. */
+function Begin({ types, linkTypes, onStart }: { types: readonly ObjectType[]; linkTypes: readonly { fromTypeId: string; toTypeId: string }[]; onStart: (typeId: string) => void }) {
+  const sorted = [...types].sort((a, b) => a.pluralName.localeCompare(b.pluralName));
+  const linksOf = (id: string) => linkTypes.filter((l) => l.fromTypeId === id || l.toTypeId === id).length;
+  return (
+    <section className={styles.begin} aria-labelledby="analysis-begin" data-grow="">
+      <div className={styles.beginHead}>
+        <span className={styles.beginIcon} aria-hidden="true"><Icon name="chart" size={22} /></span>
+        <div className={styles.beginText}>
+          <h2 id="analysis-begin" className={styles.beginTitle}>Start an analysis</h2>
+          <p className={styles.muted}>Choose the objects to begin with. Then filter them, follow their links, group and compare them, and see what each step gives as you go.</p>
+        </div>
+      </div>
+      <h3 className={styles.label}>Begin with</h3>
+      <ul className={styles.types} aria-label="Begin with">
+        {sorted.map((t) => (
+          <li key={t.id}>
+            <button type="button" className={styles.type} onClick={() => onStart(t.id)}>
+              <span className={styles.typeIcon} aria-hidden="true"><Icon name="object" size={20} /></span>
+              <span className={styles.typeName}>{t.pluralName}</span>
+              <span className={styles.typeFacts}>{plural(t.properties.length, 'property', 'properties')}{linksOf(t.id) > 0 ? ` · ${plural(linksOf(t.id), 'link')}` : ''}</span>
+              <span className={styles.typeGo}>Start <Icon name="arrowRight" size={14} /></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className={styles.can}>
+        <h3 className={styles.label}>Steps you can add</h3>
+        <ul className={styles.canList}>
+          {CAN_ADD.map((c) => (
+            <li key={c.op} className={styles.canItem}>
+              <span className={styles.canIcon} aria-hidden="true"><Icon name={c.icon} size={16} /></span>
+              <span className={styles.canText}><span className={styles.canName}>{OPERATION_LABEL[c.op]}</span><span className={styles.muted}>{c.copy}</span></span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className={styles.beginFoot}>
+        <Icon name="shield" size={14} />
+        Each step is bounded: one over its bound is refused, naming the bound, and the steps before it stand. Built by hand, an analysis is never charged.
+      </p>
+    </section>
+  );
+}
+
 export function Analyses() {
   const router = useRouter();
   const say = useToast();
@@ -80,7 +139,6 @@ export function Analyses() {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
-  const [startType, setStartType] = useState('');
   const create = useMutation('createWorkspaceAnalysis', { refresh: false });
   const runIt = useMutation('runWorkspaceAnalysis', { refresh: false });
   const save = useMutation('saveWorkspaceView', { invalidates: ['listWorkspaceViews'] });
@@ -235,17 +293,9 @@ export function Analyses() {
       ) : undefined}>
       <div className={styles.stack} data-grow-host="">
         {steps.length === 0 ? (
-          <Panel>
-            <EmptyState icon="chart" title="Start from a type">Choose which objects to begin with; filter them, follow their links, group them, and see each step as you go.</EmptyState>
-            <form className={styles.start} onSubmit={(e) => {
-              e.preventDefault();
-              if (startType !== '') change([{ operation: 'filter', base: startType, filters: [] }]);
-            }}>
-              <SelectField label="Begin with" value={startType} placeholder="Choose a type" onChange={(e) => setStartType(e.target.value)}
-                options={vocabulary.objectTypes.map((t) => ({ value: t.id, label: t.pluralName }))} />
-              <Button type="submit" variant="primary" disabled={startType === ''}>Start</Button>
-            </form>
-          </Panel>
+          vocabulary.objectTypes.length === 0
+            ? <Start title="Nothing to analyse yet" lead="An analysis is a chain of steps over the objects your systems hold, and needs object types to begin with. There are none you may see yet: set up the first ones." />
+            : <Begin types={vocabulary.objectTypes} linkTypes={vocabulary.linkTypes} onStart={(typeId) => change([{ operation: 'filter', base: typeId, filters: [] }])} />
         ) : null}
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         {runIt.error !== undefined ? <ErrorMessage error={runIt.error} /> : null}
@@ -258,11 +308,10 @@ export function Analyses() {
             return (
               <li key={position} className={[styles.step, outcome?.outcome === 'refused' ? styles.stepRefused : ''].join(' ')} aria-label={`Step ${position}`}>
                 <div className={styles.stepHead}>
-                  <h2 className={styles.stepTitle}><span className={styles.position}>{position}</span>{OPERATION_LABEL[step.operation]}</h2>
+                  <h2 className={styles.stepTitle}><span className={styles.position}>{position}</span>{OPERATION_LABEL[step.operation]}<span className={styles.words}>{stepWords(steps, position, lookup)}</span></h2>
                   <IconButton icon="trash" label={`Remove step ${position}`} blocked={usedLater ? 'A later step reads it' : undefined}
                     onClick={() => change(steps.filter((_, j) => j !== i))} />
                 </div>
-                <span className={styles.words}>{stepWords(steps, position, lookup)}</span>
                 <StepEditor steps={steps} position={position} lookup={lookup} vocabulary={vocabulary.linkTypes} onChange={(next) => change(steps.map((s, j) => (j === i ? next : s)))} />
                 {outcome !== undefined ? (
                   <div className={styles.output}>
@@ -287,6 +336,27 @@ export function Analyses() {
             );
           })}
         </ol>
+        {steps.length > 0 ? (
+          <section className={styles.next} aria-labelledby="analysis-next" data-grow="">
+            <h2 id="analysis-next" className={styles.label}>Add a step</h2>
+            <ul className={styles.nextList}>
+              {CAN_ADD.map((c) => {
+                const why = canAdd(c.op);
+                return (
+                  <li key={c.op}>
+                    <button type="button" className={styles.nextItem} disabled={why !== undefined} title={why} onClick={() => add(c.op)}>
+                      <span className={styles.canIcon} aria-hidden="true"><Icon name={c.icon} size={16} /></span>
+                      <span className={styles.canText}>
+                        <span className={styles.canName}>{OPERATION_LABEL[c.op]}</span>
+                        <span className={styles.muted}>{why ?? c.copy}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
       </div>
       <Dialog open={saving} onClose={() => setSaving(false)} title="Save as a view" size="sm" busy={save.pending}
         description="The view keeps its own copy of the values, re-runs each step on opening, and is never charged.">

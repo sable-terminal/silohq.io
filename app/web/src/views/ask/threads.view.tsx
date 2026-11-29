@@ -12,6 +12,7 @@ import { Badge } from '../../components/badge.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { Icon } from '../../components/icon.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
@@ -20,9 +21,10 @@ import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, usePermits, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
+import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
-import { Composer, ThreadView } from './thread.view.tsx';
+import { Composer, rememberQuestion, ThreadView } from './thread.view.tsx';
 import styles from './ask.view.module.css';
 
 type Scope = { kind: string; page?: string } | null;
@@ -58,13 +60,19 @@ export function Threads() {
   const current = threadId === undefined ? undefined : threads.data?.threads.find((t) => t.id === threadId);
   usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Ask' });
 
-  const start = async (body: { aiAgentId?: string }, question?: string) => {
+  const start = async (body: { aiAgentId?: string }, question?: string, advanced = false) => {
     const made = await create.run({ body });
     if (!made.ok) return false;
-    if (question !== undefined) await askFirst.run({ params: { threadId: made.data.id }, body: { question } });
+    if (question !== undefined) {
+      const r = await askFirst.run({ params: { threadId: made.data.id }, body: { question, advanced } });
+      if (r.ok) rememberQuestion(r.data.turn.id, question);
+    }
     router.push(threadHref(made.data.id) as never);
     return true;
   };
+  const { data: vocabulary } = useVocabulary();
+  const suggestions = suggestionsOf(vocabulary?.objectTypes ?? []);
+  const groups = groupByAge(threads.data?.threads ?? []);
 
   // ?new=1&q=: start a thread with the question once.
   const started = useRef(false);
@@ -78,50 +86,73 @@ export function Threads() {
 
   return (
     <div className={styles.layout}>
-      <nav className={styles.list} aria-label="Your threads">
-        <div className={styles.listHead}>
-          <h1 className={styles.listTitle}>Ask</h1>
-          <Button variant="primary" icon="plus" pending={create.pending} blocked={create.blocked} onClick={() => void start({})}>New thread</Button>
-        </div>
-        {agents.length > 0 ? (
-          <SelectField label="Ask an AI agent" value="" options={agents.map((a) => ({ value: a.id, label: a.name }))} placeholder="Choose an agent…"
-            onChange={(e) => {
-              if (e.target.value !== '') void start({ aiAgentId: e.target.value });
-            }} />
-        ) : null}
-        <SearchInput label="Search your threads" value={search} onChange={setSearch} />
-        <div className={styles.listTabs}>
-          <Button size="sm" variant={archived ? 'ghost' : 'secondary'} onClick={() => setArchived(false)} aria-pressed={!archived}>Open</Button>
-          <Button size="sm" variant={archived ? 'secondary' : 'ghost'} onClick={() => setArchived(true)} aria-pressed={archived}>Archived</Button>
-          <Link href="/ask/views/" className={styles.listLink}>Saved views</Link>
-          <Link href="/ask/dashboard/" className={styles.listLink}>Dashboard</Link>
+      <nav className={styles.side} aria-label="Your threads">
+        <div className={styles.sideTop}>
+          <h1 className={styles.sideTitle}><Icon name="ask" size={18} />Ask</h1>
+          <Button icon="plus" className={styles.newThread} pending={create.pending} blocked={create.blocked} onClick={() => void start({})}>New thread</Button>
+          <SearchInput label="Search your threads" value={search} onChange={setSearch} placeholder="Search threads" />
+          {agents.length > 0 ? (
+            <SelectField label="Ask an AI agent" hideLabel value="" options={agents.map((a) => ({ value: a.id, label: a.name }))} placeholder="Ask an AI agent…"
+              onChange={(e) => {
+                if (e.target.value !== '') void start({ aiAgentId: e.target.value });
+              }} />
+          ) : null}
+          <div className={styles.switch} role="group" aria-label="Show">
+            <button type="button" className={styles.switchButton} aria-pressed={!archived} onClick={() => setArchived(false)}>Open</button>
+            <button type="button" className={styles.switchButton} aria-pressed={archived} onClick={() => setArchived(true)}>Archived</button>
+          </div>
         </div>
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
-        <QueryView query={threads} what="Your threads" isEmpty={(d) => d.threads.length === 0}
-          empty={<p className={styles.muted}>{search !== '' ? 'No thread matches.' : archived ? 'No archived threads.' : 'No threads yet.'}</p>}>
-          {(d) => (
-            <ul className={styles.threadList}>
-              {d.threads.map((t) => (
-                <li key={t.id}>
-                  <Link href={threadHref(t.id) as never} className={styles.threadLink} aria-current={t.id === threadId ? 'page' : undefined}>
-                    <span className={styles.threadTitle}>{t.title}</span>
-                    <span className={styles.threadMeta}>
-                      <Time value={t.lastActivityAt} /> · {t.turnCount === 1 ? '1 turn' : `${t.turnCount} turns`}{t.aiAgentId !== null ? ' · AI agent' : ''}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </QueryView>
+        <div className={styles.sideList}>
+          <QueryView query={threads} what="Your threads" isEmpty={(d) => d.threads.length === 0}
+            empty={<p className={styles.sideEmpty}>{search !== '' ? 'No thread matches.' : archived ? 'No archived threads.' : 'Your threads appear here.'}</p>}>
+            {() => (
+              <>
+                {groups.map((g) => (
+                  <div key={g.label} className={styles.group}>
+                    <h2 className={styles.groupLabel}>{g.label}</h2>
+                    <ul className={styles.threadList}>
+                      {g.threads.map((t) => (
+                        <li key={t.id}>
+                          <Link href={threadHref(t.id) as never} className={styles.threadLink} aria-current={t.id === threadId ? 'page' : undefined}
+                            title={`${t.title} · ${t.turnCount === 1 ? '1 turn' : `${t.turnCount} turns`}${t.aiAgentId !== null ? ' · AI agent' : ''}`}>
+                            <span className={styles.threadTitle}>{t.title}</span>
+                            {t.aiAgentId !== null ? <Icon name="agent" size={13} /> : null}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </>
+            )}
+          </QueryView>
+        </div>
+        <div className={styles.sideFoot}>
+          <Link href="/ask/views/" className={styles.sideLink}><Icon name="star" size={15} />Saved views</Link>
+          <Link href="/ask/dashboard/" className={styles.sideLink}><Icon name="chart" size={15} />Dashboard</Link>
+        </div>
       </nav>
       <section className={styles.main} aria-label="Thread">
         {threadId === undefined ? (
-          <div className={styles.welcome}>
-            <EmptyState icon="ask" title="Ask about your data">
-              Questions in plain language, answered over the systems you are connected to, with where every figure came from. Only what you may see is ever read.
-            </EmptyState>
-            <Composer onAsk={async (body) => start({}, body.question)} pending={create.pending || askFirst.pending} blocked={create.blocked} error={create.error ?? askFirst.error} />
+          <div className={styles.hello}>
+            <span className={styles.helloMark} aria-hidden="true"><Icon name="sparkle" size={26} /></span>
+            <h2 className={styles.helloTitle}>What would you like to know?</h2>
+            <p className={styles.helloLead}>Ask in plain words. Silo answers over the systems you are connected to, says where every figure came from, and reads only what you may see.</p>
+            <Composer large onAsk={async (body) => start({}, body.question, body.advanced === true)} pending={create.pending || askFirst.pending} blocked={create.blocked} error={create.error ?? askFirst.error} />
+            {suggestions.length > 0 ? (
+              <ul className={styles.suggestions} aria-label="Try asking">
+                {suggestions.map((q) => (
+                  <li key={q}>
+                    <button type="button" className={styles.suggestion} disabled={create.pending || askFirst.pending} onClick={() => void start({}, q)}>
+                      <Icon name="ask" size={14} />{q}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : vocabulary !== undefined ? (
+              <p className={styles.helloNote}>There is nothing to ask about yet: <Link href="/explorer/types/">set up your first object types</Link>, and Ask answers over them.</p>
+            ) : null}
           </div>
         ) : (
           <>
@@ -136,6 +167,35 @@ export function Threads() {
       </section>
     </div>
   );
+}
+
+/** A few questions to start from, made from the types the person may see. */
+function suggestionsOf(types: readonly ObjectType[]): string[] {
+  const out: string[] = [];
+  for (const t of [...types].sort((a, b) => a.pluralName.localeCompare(b.pluralName))) {
+    if (out.length >= 4) break;
+    const by = t.properties.find((p) => p.effect === 'allow' && (p.dataType === 'enum' || p.dataType === 'string') && p.identityId !== t.titleProperty);
+    out.push(by !== undefined && out.length % 2 === 1 ? `How many ${t.pluralName.toLowerCase()} are there by ${by.displayName.toLowerCase()}?` : `How many ${t.pluralName.toLowerCase()} are there?`);
+  }
+  return out;
+}
+
+type ThreadRow = { id: string; title: string; lastActivityAt: string; turnCount: number; aiAgentId: string | null };
+
+/** Threads by how recently they were used, newest first: today, the last seven days, older. */
+function groupByAge<T extends ThreadRow>(threads: readonly T[]): { label: string; threads: T[] }[] {
+  const now = Date.now();
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const buckets: { label: string; test: (t: number) => boolean; threads: T[] }[] = [
+    { label: 'Today', test: (t) => t >= startOfDay.getTime(), threads: [] },
+    { label: 'Previous 7 days', test: (t) => t >= now - 7 * 86_400_000, threads: [] },
+    { label: 'Older', test: () => true, threads: [] },
+  ];
+  for (const t of [...threads].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))) {
+    buckets.find((b) => b.test(Date.parse(t.lastActivityAt)))!.threads.push(t);
+  }
+  return buckets.filter((b) => b.threads.length > 0).map(({ label, threads: list }) => ({ label, threads: list }));
 }
 
 function ThreadHeader({ threadId, title, scope, archived, onArchived }: { threadId: string; title: string | undefined; scope: Scope; archived: boolean; onArchived: () => void }) {

@@ -11,7 +11,7 @@ import styles from './page.component.module.css';
 
 export interface Crumb { label: string; href?: string | undefined }
 
-export function Page({ title, description, crumbs, actions, meta, children, width = 'wide', hero = false, fill = false }: {
+export function Page({ title, description, crumbs, actions, meta, children, width = 'full', hero = false, fill = false }: {
   title: ReactNode;
   /** A plain-text title for the browser tab when the visible title is not text. */
   documentTitle?: string;
