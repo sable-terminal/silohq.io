@@ -470,3 +470,14 @@ Each stage ends with the web suite and, where the server changed, the server sui
   text and raster workers, which it now uses. Not changed: Home's backdrop (from the Foundry
   reference, D302); error references on pages whose service the local Silo does not run (audit,
   billing, the FDE, the estate map), which a cell runs.
+- **Home on one screen (D329, 29 November 2026).** Tommy: "home page should fit within one page
+  without scrolling". On a desktop window (1100 pixels wide and 640 high or more) Home is the
+  window's height and no more (`Page`'s new `fill`): the greeting is 26px, the search 44px, and
+  the organisation is one strip, each column its title and mono figure, the whole column opening
+  its home (a column not started yet keeps its step and button, what it is for as its title). The
+  two columns are panels sharing the height left; their sections are rows divided by rules, the
+  title, its count and, when empty, its note on one line, the link at the end and any items
+  beneath; a panel that holds more than fits scrolls inside itself, never the page. Tools' tiles
+  are an icon beside the name (what each is for on hover), as many to a row as hold the name
+  whole. Measured with no page scroll at 1280 by 800, 1366 by 768, 1440 by 900 (light and dark)
+  and 1920 by 1080. Narrower windows and phones flow and scroll as before.

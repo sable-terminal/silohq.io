@@ -36,7 +36,7 @@ function Body<T>({ read, items, empty, children }: {
   if (items === undefined) {
     return read.status === 'error' ? <p className={styles.problem}>could not be read</p> : <p className={styles.empty}>Loading…</p>;
   }
-  if (items.length === 0) return <p className={styles.empty}>{empty}</p>;
+  if (items.length === 0) return <p className={styles.empty} title={empty}>{empty}</p>;
   return <ul className={styles.items}>{items.slice(0, SHOWN).map(children)}</ul>;
 }
 

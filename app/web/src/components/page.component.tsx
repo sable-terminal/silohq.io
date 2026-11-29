@@ -11,7 +11,7 @@ import styles from './page.component.module.css';
 
 export interface Crumb { label: string; href?: string | undefined }
 
-export function Page({ title, description, crumbs, actions, meta, children, width = 'wide', hero = false }: {
+export function Page({ title, description, crumbs, actions, meta, children, width = 'wide', hero = false, fill = false }: {
   title: ReactNode;
   /** A plain-text title for the browser tab when the visible title is not text. */
   documentTitle?: string;
@@ -24,13 +24,15 @@ export function Page({ title, description, crumbs, actions, meta, children, widt
   width?: 'narrow' | 'wide' | 'full';
   /** A larger title, for Home's greeting. */
   hero?: boolean;
+  /** The page is the window's height and no more: its content shares what is left under the title (Home). */
+  fill?: boolean;
 }) {
   const text = typeof title === 'string' ? title : undefined;
   useEffect(() => {
     if (text !== undefined) document.title = `${text} · Silo`;
   }, [text]);
   return (
-    <div className={[styles.page, styles[width], hero ? styles.hero : ''].filter(Boolean).join(' ')}>
+    <div className={[styles.page, styles[width], hero ? styles.hero : '', fill ? styles.fill : ''].filter(Boolean).join(' ')}>
       <header className={styles.header}>
         {crumbs !== undefined && crumbs.length > 0 ? (
           <nav aria-label="Breadcrumb" className={styles.crumbs}>

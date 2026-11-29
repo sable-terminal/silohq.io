@@ -1,12 +1,13 @@
 'use client';
 
-// The top of Home (D302): a search across every connected system, and the organisation at a
-// glance, in four columns: its connections, its ontology's object types, its people and its
-// published apps. Each column shows its figure, or, while there is nothing yet, the step that
-// starts it, with the button that does it. The figures are the reads the person may make; a
+// The top of Home (D302; one strip since D329): a search across every connected system, and the
+// organisation at a glance, in four columns: its connections, its ontology's object types, its
+// people and its published apps. Each column shows its figure and opens its home, or, while there
+// is nothing yet, the step that starts it, with the button that does it (what it is for as its title). The figures are the reads the person may make; a
 // column whose read they may not make is not shown, and one whose read failed says so rather
 // than showing a nought.
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { Output } from '../../api/client.api.ts';
@@ -159,31 +160,26 @@ function EstateColumn({ column: c }: { column: Column }) {
   const id = useId();
   const failed = c.read.status === 'error' && c.read.data === undefined;
   const starting = c.read.data !== undefined && !c.started;
+  if (starting) {
+    return (
+      <section className={styles.column} aria-labelledby={id} title={c.start.copy}>
+        <h3 id={id} className={styles.columnTitle}><Icon name={c.icon} size={16} />{c.start.title}</h3>
+        <div className={styles.actions}>
+          <LinkButton href={c.start.href} variant="primary" icon="plus">{c.start.action}</LinkButton>
+        </div>
+      </section>
+    );
+  }
+  // Started: the whole column opens its home.
   return (
-    <section className={styles.column} aria-labelledby={id}>
-      <span className={[styles.tile, starting ? styles.tileStart : ''].join(' ')} aria-hidden="true"><Icon name={c.icon} size={20} /></span>
-      {starting ? (
-        <>
-          <h3 id={id} className={styles.columnTitle}>{c.start.title}</h3>
-          <p className={styles.copy}>{c.start.copy}</p>
-          <div className={styles.actions}>
-            <LinkButton href={c.start.href} variant="primary" icon="plus">{c.start.action}</LinkButton>
-          </div>
-        </>
-      ) : (
-        <>
-          <h3 id={id} className={styles.columnTitle}>{c.label}</h3>
-          {failed ? <p className={styles.problem}>could not be read</p> : (
-            <p className={styles.figureLine}>
-              <span className={styles.figure}>{c.figure === undefined ? '—' : count(c.figure)}</span>
-              <span className={styles.detail}>{c.read.data === undefined ? null : c.detail}</span>
-            </p>
-          )}
-          <div className={styles.actions}>
-            <LinkButton href={c.open.href} iconEnd="arrowRight">{c.open.label}</LinkButton>
-          </div>
-        </>
+    <Link href={c.open.href as never} className={[styles.column, styles.cell].join(' ')} aria-labelledby={id} title={c.open.label}>
+      <h3 id={id} className={styles.columnTitle}><Icon name={c.icon} size={16} />{c.label}<Icon name="arrowRight" size={14} className={styles.go} /></h3>
+      {failed ? <p className={styles.problem}>could not be read</p> : (
+        <p className={styles.figureLine}>
+          <span className={styles.figure}>{c.figure === undefined ? '—' : count(c.figure)}</span>
+          <span className={styles.detail}>{c.read.data === undefined ? null : c.detail}</span>
+        </p>
       )}
-    </section>
+    </Link>
   );
 }

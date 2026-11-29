@@ -52,7 +52,7 @@ export function Block<T>({ id, title, icon, section, empty, all, tiles = false, 
   return (
     <Card id={id} title={title} icon={icon} count={count} all={all} briefing>
       {section.status === 'unavailable' ? <p className={styles.problem}>could not be read: {section.reason}</p>
-        : section.items.length === 0 ? <p className={styles.empty}>{empty}</p>
+        : section.items.length === 0 ? <p className={styles.empty} title={empty}>{empty}</p>
         : <ul className={tiles ? styles.tiles : styles.items}>{section.items.map(children)}</ul>}
     </Card>
   );

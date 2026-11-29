@@ -1,16 +1,16 @@
-/* Home's search and the organisation at a glance (estate.view.tsx): a tall, rounded search field
-   lifted by a soft shadow, then one bordered panel of four columns divided by rules, each with
-   an icon tile, a title, a mono figure or the step that starts it, and one button of the page's
-   one size on its foot. Two columns on a narrow screen, one on a phone. */
+/* Home's search and the organisation at a glance (estate.view.tsx): a rounded search field lifted
+   by a soft shadow, then one bordered strip of four columns divided by rules, each its title and
+   a mono figure (the whole column opening its home), or the step that starts it with its button.
+   Two columns on a narrow screen, one on a phone. */
 
 .search {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 56px;
-  padding: 0 12px 0 18px;
+  height: 44px;
+  padding: 0 6px 0 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface-raised);
   box-shadow: 0 1px 2px rgb(16 16 24 / 4%), 0 10px 28px -14px rgb(16 16 24 / 22%);
   transition: border-color var(--transition), box-shadow var(--transition);
@@ -38,7 +38,7 @@
   border: 0;
   background: none;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--text-md);
   outline: none;
 }
 
@@ -72,7 +72,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 24px 0;
+  padding: 10px 16px 0;
 }
 
 .estateTitle {
@@ -94,7 +94,7 @@
 .columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 16px 0 22px;
+  padding: 6px 0 10px;
 }
 
 .columns[data-count="3"] {
@@ -112,44 +112,60 @@
 .column {
   display: flex;
   flex-direction: column;
+  gap: 4px;
   min-width: 0;
-  padding: 4px 24px;
+  margin: 0 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
 }
 
 .column + .column {
+  position: relative;
+}
+
+.column + .column::before {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: -7px;
   border-left: 1px solid var(--border);
+  content: "";
 }
 
-.tile {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text-muted);
+/* A started column opens its home: the whole of it is the link. */
+.cell {
+  color: var(--text);
+  text-decoration: none;
 }
 
-.tileStart {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent);
+.cell:hover {
+  background: var(--surface-sunken);
+}
+
+.cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .columnTitle {
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   line-height: 20px;
 }
 
-.copy {
-  margin-top: 4px;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: 19px;
+.go {
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.cell:hover .go,
+.cell:focus-visible .go {
+  opacity: 1;
 }
 
 .figureLine {
@@ -157,15 +173,14 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 8px;
-  margin-top: 2px;
 }
 
 .figure {
   font-family: var(--font-mono);
-  font-size: 30px;
+  font-size: 24px;
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-medium);
-  line-height: 38px;
+  line-height: 30px;
 }
 
 .detail {
@@ -178,17 +193,15 @@
 }
 
 .problem {
-  margin-top: 6px;
   color: var(--danger);
   font-size: var(--text-sm);
+  line-height: 30px;
 }
 
-/* The button or link sits on the column's foot, so the four line up whatever their copy's length. */
 .actions {
   display: flex;
-  align-items: flex-end;
-  flex: 1;
-  margin-top: 16px;
+  align-items: center;
+  min-height: 30px;
 }
 
 @media (max-width: 1100px) {
@@ -198,8 +211,8 @@
     row-gap: 16px;
   }
 
-  .column:nth-child(odd) {
-    border-left: 0;
+  .column:nth-child(odd)::before {
+    display: none;
   }
 }
 
@@ -210,10 +223,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .column + .column {
-    padding-top: 16px;
-    border-top: 1px solid var(--border);
-    border-left: 0;
+  .column + .column::before {
+    display: none;
   }
 }
 

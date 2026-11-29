@@ -1,8 +1,9 @@
 'use client';
 
-// Home (spec 33.7, laid out by D302): a faint drawing behind the top (backdrop.view.tsx), the
-// greeting, a search across the connected systems and the organisation at a glance
-// (estate.view.tsx), then two columns under headings on one line: on the left what needs this
+// Home (spec 33.7, laid out by D302, made to fit one screen by D329): a faint drawing behind the top
+// (backdrop.view.tsx), the greeting, a search across the connected systems and the organisation at
+// a glance (estate.view.tsx), then two panels under headings on one line, sharing the height left
+// so the page never scrolls (a panel's own list scrolls if it holds more): on the left what needs this
 // person's attention since they last looked (approvals waiting, Crons that fired, findings,
 // favourited clones); on the right their apps and tools (favourited apps as tiles, the apps
 // published to the organisation, the dashboard's tiles, Silo's tools). So the five sections keep
@@ -46,7 +47,7 @@ function greeting(now = new Date()): string {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-/** Every area but Home and Siloes: nine, three full rows of three. */
+/** Every area but Home and Siloes: nine, three rows of three where the panel is wide enough. */
 const TOOLS = ['explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files'];
 
 /**
@@ -66,9 +67,8 @@ function Tools() {
             ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
           const body = (
             <>
-              <span className={styles.tileIcon} aria-hidden="true"><Icon name={a.icon} size={18} /></span>
+              <span className={styles.tileIcon} aria-hidden="true"><Icon name={a.icon} size={16} /></span>
               <span className={styles.tileName}>{a.label}</span>
-              <span className={styles.tileTip}>{needs ?? a.tip}</span>
             </>
           );
           return (
@@ -77,7 +77,7 @@ function Tools() {
                 <Tooltip content={needs}>
                   <span className={styles.tile} aria-disabled="true" tabIndex={0}>{body}</span>
                 </Tooltip>
-              ) : <Link href={a.href as never} className={styles.tile}>{body}</Link>}
+              ) : <Link href={a.href as never} className={styles.tile} title={a.tip}>{body}</Link>}
             </li>
           );
         })}
@@ -98,7 +98,7 @@ function PublishedApps({ favourited }: { favourited: ReadonlySet<string> }) {
         {shown.map((a) => (
           <li key={a.id}>
             <Link href={appHref(a.id) as never} className={styles.tile} title={a.description ?? undefined}>
-              <span className={styles.tileIcon} aria-hidden="true"><Icon name="studio" size={18} /></span>
+              <span className={styles.tileIcon} aria-hidden="true"><Icon name="studio" size={16} /></span>
               <span className={styles.tileName}>{a.name}</span>
             </Link>
           </li>
@@ -148,7 +148,7 @@ export function Briefing() {
   return (
     <div className={styles.frame}>
       <HomeBackdrop />
-      <Page title={`${greeting()}, ${workspace.person.firstName}`} description={[organisation, today].filter(Boolean).join(' · ')} width="full" hero>
+      <Page title={`${greeting()}, ${workspace.person.firstName}`} description={[organisation, today].filter(Boolean).join(' · ')} width="full" hero fill>
         <div className={styles.home}>
           <HomeSearch />
           <Estate />
@@ -162,6 +162,7 @@ export function Briefing() {
                       {data?.since === null || data === undefined ? 'from the last seven days' : <>since you last looked, <Time value={data.since} /></>}
                     </span>
                   </div>
+                  <div className={styles.panel}>
                   <Block id="briefing-approvals" title="Approvals waiting" icon="check" section={b.approvals} empty="nothing waits for you"
                     all={{ href: '/governance/approvals/', label: 'All approvals' }}>
                     {(a) => (
@@ -209,24 +210,26 @@ export function Briefing() {
                   <ConnectionsCard />
                   <TicketsCard />
                   <InvitationsCard />
+                  </div>
                 </section>
                 <section className={styles.column} aria-labelledby="home-quick">
                   <div className={styles.sectionHead}>
                     <h2 id="home-quick" className={styles.sectionTitle}>Apps and tools</h2>
                   </div>
-                  <Block id="briefing-apps" title="Favourited apps" icon="star" section={b.apps} empty="you have favourited no apps" tiles
+                  <div className={styles.panel}>
+                  <Block id="briefing-apps" title="Favourited apps" icon="star" section={b.apps} empty="none yet" tiles
                     all={{ href: '/studio/apps/', label: 'All apps' }}>
                     {(a) => (
                       <li key={a.favouriteId}>
                         <Link href={appHref(a.appId) as never} className={styles.tile}>
-                          <span className={styles.tileIcon} aria-hidden="true"><Icon name="studio" size={18} /></span>
+                          <span className={styles.tileIcon} aria-hidden="true"><Icon name="studio" size={16} /></span>
                           <span className={styles.tileName}>{a.name}</span>
                         </Link>
                       </li>
                     )}
                   </Block>
                   <PublishedApps favourited={new Set(b.apps.status === 'ok' ? b.apps.items.map((a) => a.appId) : [])} />
-                  <Block id="briefing-dashboard" title="Your dashboard" icon="chart" section={b.dashboard} empty="favourite a saved view to add it here"
+                  <Block id="briefing-dashboard" title="Your dashboard" icon="chart" section={b.dashboard} empty="favourite a saved view to add it"
                     all={{ href: '/ask/dashboard/', label: 'Open the dashboard' }}>
                     {(t) => (
                       <li key={t.tileId} className={styles.item}>
@@ -236,6 +239,7 @@ export function Briefing() {
                     )}
                   </Block>
                   <Tools />
+                  </div>
                 </section>
               </div>
             )}
