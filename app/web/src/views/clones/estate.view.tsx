@@ -26,6 +26,7 @@ import { connectionHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber } from '../../utils/format.util.ts';
 import styles from './clones.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type EstateNode = Output<'getEstateMap'>['nodes'][number];
 
@@ -54,7 +55,11 @@ function Map() {
   const byId = useMemo(() => new globalThis.Map((estate.data?.nodes ?? []).map((n) => [n.id, n])), [estate.data]);
   return (
     <QueryView query={estate} what="The estate">
-      {(e) => (
+      {(e) => e.nodes.length === 0 ? (
+        <Tutorial of="clones.estate" icon="clones" title="Nothing on the map yet">
+          The estate map shows every system Silo is connected to, the types each feeds, the agents that reach them and the changes they stream, with each one&apos;s health.
+        </Tutorial>
+      ) : (
         <div className={styles.stack} data-grow-host="">
           {e.statement !== null ? <Banner tone="info">{e.statement}</Banner> : null}
           {e.missing.length > 0 ? (

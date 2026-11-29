@@ -92,7 +92,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(`${origin}/connect/connections/`);
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('link', { name: 'Home', exact: true }).waitFor();
-    for (const item of ['Home', 'Explorer', 'Clones', 'Studio', 'Ask', 'Scenarios', 'Governance', 'Connect', 'Ontology', 'Files']) {
+    for (const item of ['Ask', 'Home', 'Explorer', 'Clones', 'Studio', 'Scenarios', 'Governance', 'Connect', 'Ontology', 'Files']) {
       assert.equal(await nav.getByRole('link', { name: item, exact: true }).count(), 1, item);
     }
     assert.equal(await nav.getByText('Siloes', { exact: true }).count(), 0, 'Siloes is absent until a Silo is enabled');

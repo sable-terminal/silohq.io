@@ -221,14 +221,16 @@ export async function readVersion(deps: StudioDeps, ctx: Context, appId: string,
   return versionView(row);
 }
 
-export async function list(deps: StudioDeps, ctx: Context, filter: 'mine' | 'shared' | 'published' | 'archived', limit: number): Promise<AppView[]> {
+export async function list(deps: StudioDeps, ctx: Context, filter: 'mine' | 'shared' | 'published' | 'archived', limit: number,
+  kind: App['kind'] = 'app'): Promise<AppView[]> {
   const me = member(ctx);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const rows = filter === 'mine' || filter === 'archived'
-      ? await appRepo.listOwned(db, me.membershipId, filter === 'archived', limit)
+      ? await appRepo.listOwned(db, me.membershipId, filter === 'archived', limit, kind)
       : await appRepo.findMany(db, filter === 'shared' ? await appShareRepo.appsReaching(db, me.membershipId) : await appPublicationRepo.appsReaching(db, me.membershipId), limit);
     const out: AppView[] = [];
     for (const app of rows) {
+      if (app.kind !== kind) continue;
       const held = await accessTo(db, app, me.membershipId);
       if (held === undefined || (filter !== 'mine' && filter !== 'archived' && held === 'owner')) continue;
       out.push(appView(app, held, canEdit(held) ? await appVersionRepo.inProgress(db, app.id) : undefined));

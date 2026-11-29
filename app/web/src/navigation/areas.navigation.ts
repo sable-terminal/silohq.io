@@ -5,6 +5,34 @@ import type { Area } from './types.navigation.ts';
 
 export const AREAS: readonly Area[] = [
   {
+    id: 'ask', label: 'Ask', icon: 'ask', href: '/ask/threads/', tip: 'Answers questions about your data in plain language',
+    sections: [
+      {
+        id: 'threads', label: 'Threads', href: '/ask/threads/', icon: 'ask',
+        purpose: 'Questions in plain language, answered with where every figure came from.',
+        does: ['Ask, clarify and follow up', 'Answers as prose, a view or data', 'Rename, archive and rescope threads'],
+        keywords: ['question', 'chat', 'natural language', 'ai'],
+        routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'rerunAskTurn', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
+          'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage'],
+      },
+      {
+        id: 'views', label: 'Saved views', href: '/ask/views/', icon: 'star',
+        purpose: 'Results you saved to run again.',
+        does: ['Run a saved view', 'Share, copy, rename and archive views', 'Review views inherited from your scopes', 'Favourite a view onto your dashboard'],
+        keywords: ['saved questions', 'views'],
+        routes: ['listWorkspaceViews', 'openWorkspaceView', 'runWorkspaceView', 'saveWorkspaceView', 'renameWorkspaceView', 'copyWorkspaceView', 'archiveWorkspaceView',
+          'shareWorkspaceView', 'listWorkspaceViewShares', 'revokeWorkspaceViewShare', 'listInheritedViews', 'reviewInheritedView', 'favouriteWorkspaceView', 'unfavouriteWorkspaceView'],
+      },
+      {
+        id: 'dashboard', label: 'Dashboard', href: '/ask/dashboard/', icon: 'chart',
+        purpose: 'Your favourited views as tiles.',
+        does: ['See every favourited view at once', 'Arrange tiles'],
+        keywords: ['tiles', 'kpi'],
+        routes: ['readDashboard', 'moveDashboardTile'],
+      },
+    ],
+  },
+  {
     id: 'home', label: 'Home', icon: 'home', href: '/', tip: 'Shows what needs your attention since you last looked',
     sections: [
       {
@@ -189,34 +217,6 @@ export const AREAS: readonly Area[] = [
         does: ['See which types have a custom layout, and which no longer validate', 'Design a layout for a type, review and approve it', 'See what a type opens with'],
         keywords: ['object view', 'layout'],
         routes: ['listObjectViewLayouts', 'createObjectViewLayout', 'getObjectViewLayout'],
-      },
-    ],
-  },
-  {
-    id: 'ask', label: 'Ask', icon: 'ask', href: '/ask/threads/', tip: 'Answers questions about your data in plain language',
-    sections: [
-      {
-        id: 'threads', label: 'Threads', href: '/ask/threads/', icon: 'ask',
-        purpose: 'Questions in plain language, answered with where every figure came from.',
-        does: ['Ask, clarify and follow up', 'Answers as prose, a view or data', 'Rename, archive and rescope threads'],
-        keywords: ['question', 'chat', 'natural language', 'ai'],
-        routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'rerunAskTurn', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
-          'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage'],
-      },
-      {
-        id: 'views', label: 'Saved views', href: '/ask/views/', icon: 'star',
-        purpose: 'Results you saved to run again.',
-        does: ['Run a saved view', 'Share, copy, rename and archive views', 'Review views inherited from your scopes', 'Favourite a view onto your dashboard'],
-        keywords: ['saved questions', 'views'],
-        routes: ['listWorkspaceViews', 'openWorkspaceView', 'runWorkspaceView', 'saveWorkspaceView', 'renameWorkspaceView', 'copyWorkspaceView', 'archiveWorkspaceView',
-          'shareWorkspaceView', 'listWorkspaceViewShares', 'revokeWorkspaceViewShare', 'listInheritedViews', 'reviewInheritedView', 'favouriteWorkspaceView', 'unfavouriteWorkspaceView'],
-      },
-      {
-        id: 'dashboard', label: 'Dashboard', href: '/ask/dashboard/', icon: 'chart',
-        purpose: 'Your favourited views as tiles.',
-        does: ['See every favourited view at once', 'Arrange tiles'],
-        keywords: ['tiles', 'kpi'],
-        routes: ['readDashboard', 'moveDashboardTile'],
       },
     ],
   },
@@ -574,11 +574,11 @@ export const AREAS: readonly Area[] = [
 
 /**
  * The sidebar's categories (D302): runs of the areas above in their fixed order, so grouping
- * never reorders them. Home stands alone at the top; Work is where people use their data
+ * never reorders them. Ask and Home stand at the top (Ask first, D343); Work is where people use their data
  * day to day; Platform is where the data is connected, modelled, kept and governed.
  */
 export const AREA_GROUPS: readonly { id: string; label?: string; areas: readonly string[] }[] = [
-  { id: 'start', areas: ['home'] },
-  { id: 'work', label: 'Work', areas: ['explorer', 'clones', 'studio', 'ask', 'scenarios'] },
+  { id: 'start', areas: ['ask', 'home'] },
+  { id: 'work', label: 'Work', areas: ['explorer', 'clones', 'studio', 'scenarios'] },
   { id: 'platform', label: 'Platform', areas: ['governance', 'connect', 'ontology', 'files', 'siloes'] },
 ];

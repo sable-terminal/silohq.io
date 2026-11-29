@@ -166,6 +166,8 @@ export const listApps = defineContract({
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({
     filter: z.enum(['mine', 'shared', 'published', 'archived']).default('mine'),
+    /** Apps, or the object view layouts (34.6) the same way; apps when absent. */
+    kind: z.enum(['app', 'object_view_layout']).default('app'),
     limit: z.coerce.number().int().min(1).max(200).default(50),
   }),
   response: z.object({ apps: z.array(appView) }),

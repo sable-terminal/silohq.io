@@ -635,10 +635,8 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
 
   test('object view layouts (34.6): a layout made for suppliers from the generated one, checked first; the type shows what it opens with', async () => {
     await page.goto(`${origin}/studio/layouts/`);
-    await page.getByRole('heading', { name: 'In force' }).waitFor();
-    await section('What a type opens with').getByLabel('Type').selectOption({ label: 'Supplier' });
-    await page.getByText('Generated', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'New layout' }).first().click();
+    // D343: no custom layout yet, so the page is its setup screen, its next step the button.
+    await page.getByRole('region', { name: 'No custom layouts yet' }).getByRole('button', { name: 'New layout' }).click();
     const made = page.getByRole('dialog', { name: 'New layout' });
     await made.getByLabel('For').selectOption({ label: 'Supplier' });
     await made.getByRole('button', { name: 'Check it first' }).click();
@@ -648,6 +646,12 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await page.getByRole('heading', { name: 'Supplier layout' }).waitFor();
     await section('The layout').waitFor();
     assert.equal(await page.getByRole('tab', { name: 'Branches' }).count(), 0, 'a layout has no branches');
+    // A draft is not in force: suppliers still open with the generated layout; the draft is listed as yours.
+    await page.goto(`${origin}/studio/layouts/`);
+    await page.getByRole('heading', { name: 'In force' }).waitFor();
+    await section('Your layouts').getByRole('link', { name: /Supplier/ }).first().waitFor();
+    await section('What a type opens with').getByLabel('Type').selectOption({ label: 'Supplier' });
+    await page.getByText('Generated', { exact: true }).waitFor();
     assert.deepEqual(problems, []);
   });
 });

@@ -63,6 +63,10 @@ export const TUTORIALS = {
     { icon: 'clones', title: 'Arrange the canvas', copy: 'Your estate as a live picture, in the layout you choose.', link: { label: 'Canvas', href: '/clones/canvas/' } },
     { icon: 'star', title: 'Save the view', copy: 'Save, favourite or share it; saved views open from here.' },
   ] },
+  'clones.estate': { need: ['connection'], steps: [
+    { icon: 'object', title: 'Derive its types', copy: 'What a connection holds becomes object types the estate counts.', link: { label: 'Derive', href: '/ontology/derive/' } },
+    { icon: 'clones', title: 'See the estate', copy: 'Every connected system, the types it feeds, the agents that reach it and its change streams, each with its health.' },
+  ] },
   'clones.states': { need: ['types'], steps: [
     { icon: 'success', title: 'Propose a state rule', copy: 'How live values become states such as running, alarm or offline.' },
     { icon: 'check', title: 'Confirm it', copy: 'A rule applies once confirmed; say how old a value may be before it shows as stale.' },
@@ -75,6 +79,10 @@ export const TUTORIALS = {
   'studio.apps': { need: ['types'], steps: [
     { icon: 'studio', title: 'Start an app', copy: 'From a template bound to your own types, or a blank page of widgets over object sets.' },
     { icon: 'share', title: 'Release and publish', copy: 'Branch, review and release; publish it to a scope for your teams.' },
+  ] },
+  'studio.layouts': { need: ['types'], steps: [
+    { icon: 'panelRight', title: 'Design a layout', copy: 'For a type, starting from its generated layout.' },
+    { icon: 'check', title: 'Have it approved', copy: 'Once approved it replaces the generated layout for everyone who opens that type.' },
   ] },
   'studio.pipelines': { need: ['connection'], steps: [
     { icon: 'edit', title: 'Build a pipeline', copy: 'Transform data, and preview it before it runs.' },

@@ -711,3 +711,11 @@ Each stage ends with the web suite and, where the server changed, the server sui
   types, Search and Analysis with no type, and Siloes while off ("Turn Siloes on" its first
   step), use the same screen. Staff access with none is not something to set up, and is a plain
   card again.
+- **Estate map and layouts set up; Ask at the top (D343, 29 November 2026).** Tommy: "estate map
+  needs a nothing to show page so do object view layouts … i feel like ask should be at the top
+  of the side bar". With nothing on it, the Estate map is its setup screen (connect a system,
+  derive its types, see the estate); with no custom layout, Object view layouts is (have types,
+  design a layout, have it approved), its button "New layout". Found on the way: "Your layouts"
+  could never list a draft, because the apps list returned apps only; `listApps` now takes
+  `kind` (apps when absent), and the page asks for layouts. Ask is the first item in the
+  sidebar, above Home.

@@ -41,7 +41,7 @@ export function studioController(deps: StudioDeps) {
       resultRef: (out) => out.app.id,
       replay: replayCreated,
     } satisfies RouteHandlers<typeof createApp>,
-    listApps: { handle: async (input, ctx) => ({ apps: await apps.list(deps, ctx, input.query.filter, input.query.limit) }) } satisfies RouteHandlers<typeof listApps>,
+    listApps: { handle: async (input, ctx) => ({ apps: await apps.list(deps, ctx, input.query.filter, input.query.limit, input.query.kind) }) } satisfies RouteHandlers<typeof listApps>,
     getApp: { handle: (input, ctx) => apps.read(deps, ctx, input.params.appId) } satisfies RouteHandlers<typeof getApp>,
     getAppVersion: {
       handle: (input, ctx) => apps.readVersion(deps, ctx, input.params.appId, input.params.version),

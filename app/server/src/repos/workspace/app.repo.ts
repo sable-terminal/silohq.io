@@ -25,11 +25,11 @@ export const appRepo = {
   },
 
   /** A member's own apps, newest first: live or archived. */
-  async listOwned(db: Queryable, membershipId: string, archived: boolean, limit: number): Promise<App[]> {
+  async listOwned(db: Queryable, membershipId: string, archived: boolean, limit: number, kind: App['kind'] = 'app'): Promise<App[]> {
     const { rows } = await db.query(
       `select ${appTable.select} from workspace.apps
-       where owner_membership_id = $1 and kind = 'app' and (archived_at is not null) = $2 order by updated_at desc, id limit $3`,
-      [membershipId, archived, limit]);
+       where owner_membership_id = $1 and kind = $4 and (archived_at is not null) = $2 order by updated_at desc, id limit $3`,
+      [membershipId, archived, limit, kind]);
     return rows as App[];
   },
 

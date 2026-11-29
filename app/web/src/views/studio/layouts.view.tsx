@@ -31,6 +31,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { AppEditor } from './appEditor.view.tsx';
 import { idFrom } from './kit.view.tsx';
 import styles from './studio.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 const editorHref = (appId: string) => hrefWith('/studio/layouts/', { edit: appId });
 
@@ -55,7 +56,7 @@ function Directory() {
   const people = useDirectory();
   const [params, set] = useParams();
   const inForce = useQuery('listObjectViewLayouts', {});
-  const mine = useQuery('listApps', { query: { filter: 'mine' } });
+  const mine = useQuery('listApps', { query: { filter: 'mine', kind: 'object_view_layout' } });
   const create = useMutation('createObjectViewLayout', { invalidates: ['listApps'] });
   const [typeId, setTypeId] = useState('');
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'Object view layouts' });
@@ -76,6 +77,12 @@ function Directory() {
               An ontology change means version {flagged.version} no longer validates, so object views use the generated layout. Fix its draft and send it for review.
             </Banner>
           ) : <Banner tone="ok" title="That layout applies">It validates against the ontology as it is now.</Banner>
+      ) : null}
+      {inForce.data !== undefined && mine.data !== undefined && inForce.data.layouts.length === 0 && drafts.length === 0 ? (
+        <Tutorial of="studio.layouts" icon="panelRight" title="No custom layouts yet"
+          action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New layout</Button>}>
+          Every type opens with its generated layout until a custom one is designed and approved for it.
+        </Tutorial>
       ) : null}
       <Section title="In force" description="The custom layout each type opens with, and those an ontology change broke.">
         <QueryView query={inForce} what="Layouts" isEmpty={(d) => d.layouts.length === 0} empty={<EmptyNote>No custom layouts: every type opens with its generated layout.</EmptyNote>}>
