@@ -22,7 +22,7 @@ import { graphqlWrite } from './protocols/graphql/write.protocol.ts';
 import type { EgressResponse, PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import { sendAuthorisedRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { WriteOperation, WriteResult } from '../../contracts/connect-runtime/write.contract.ts';
-import { manifestSchema, type Manifest, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
+import { manifestSchema, SFTP_HOST_KEY_PARAMETER, type Manifest, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
 import type { PlanStep } from '../../contracts/connect/step.contract.ts';
 import { refreshConnectionToken } from '../../contracts/oauth/oauth.contract.ts';
@@ -37,13 +37,14 @@ import { AppError } from '../../utils/errors.util.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { objectOf, splitPushdown } from '../pushdown-compiler/compile.service.ts';
 import { RowCountMismatch, SourceSqlError, withLogin } from './agent.service.ts';
-import { applyResidual, classify, filesFor, SourceError, type ReadContext, type Row } from './engine.service.ts';
+import { applyResidual, classify, fileShareRoot, filesFor, SourceError, type ReadContext, type Row } from './engine.service.ts';
+import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
 import { ENGINES } from './protocols/index.protocol.ts';
 import { restWrite } from './protocols/rest/write.protocol.ts';
 import { isDialect, isStatementApiDialect } from './protocols/sql/checks.protocol.ts';
 import { sqlStandard } from './protocols/sql/sql.protocol.ts';
 import { typedBinder, writeStatement } from './protocols/sql/write.protocol.ts';
-import { fileWrite } from './protocols/sftp/write.protocol.ts';
+import { fileError, filePlan, fileResults, fileWrite, type FileAnswer } from './protocols/sftp/write.protocol.ts';
 import { statementExecute } from './protocols/sql/statementApi.protocol.ts';
 import type { RuntimeDeps } from './read.service.ts';
 import type { SignedExecutionGrant } from '../../contracts/actions/grant.contract.ts';
@@ -272,6 +273,11 @@ export async function prepareWrites(deps: RuntimeDeps, caller: Caller, input: Wr
     const statements = await hl7Statements(ctx, connection, object, input.operations, { at: momentOf(input, ctx), sandbox: input.sandbox === true });
     return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
   }
+  if (throughAgent(manifest)) {
+    // Files dropped through the agent (D350): exactly the statements sent are what the grant covers.
+    const { statements } = filePlan(object, singleIdentifier(object), input.operations, momentOf(input, ctx));
+    return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
+  }
   if (manifest.protocol.kind !== 'sql') return { grantRequired: false };
   // A cloud warehouse is written from the cell over its statement API (D349): no agent, so no grant.
   if (isStatementApiDialect(manifest.protocol.dialect)) return { grantRequired: false };
@@ -341,7 +347,9 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
     })));
   } else if (manifest.protocol.kind === 'sftp' || manifest.protocol.kind === 'file_share') {
     // D350: a file dropped, or withdrawn, through the channel the folder is read through.
-    results = await fileWrite(ctx, object, idField, input.operations, momentOf(input, ctx));
+    results = throughAgent(manifest)
+      ? await agentFileWrite(deps, ctx, connection, manifest, object, idField, input)
+      : await fileWrite(ctx, object, idField, input.operations, momentOf(input, ctx));
   } else if (manifest.protocol.kind === 'sql' && isStatementApiDialect(manifest.protocol.dialect)) {
     results = await warehouseWrite(ctx, object, idField, manifest.protocol.dialect, input.operations);
   } else {
@@ -351,6 +359,53 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
     await inTransaction(deps.databases.pool('control'), caller.request, (db) => connectorManifestRepo.markFirstUsed(db, manifestRowId));
   }
   return { results, transactional: manifest.protocol.kind === 'sql' && !isStatementApiDialect(manifest.protocol.dialect), connectorVersion: manifest.identity.version };
+}
+
+/** A folder reached through the Silo Agent (D350): a file share, or SFTP where the manifest says. */
+const throughAgent = (manifest: Manifest): boolean => manifest.protocol.kind === 'file_share' || (manifest.protocol.kind === 'sftp' && manifest.transport.viaAgent);
+
+/**
+ * D350: a plan's files dropped and withdrawn through the agent, on the grant actions signed for
+ * exactly these statements (checked here, and again by the agent): beneath the share's root and
+ * the folders its owner lets files be written to, or on the SFTP server, pinned by its host key.
+ */
+async function agentFileWrite(deps: RuntimeDeps, ctx: ReadContext, connection: Connection, manifest: Manifest, object: ManifestObject, idField: string,
+  input: WriteInput): Promise<WriteResult[]> {
+  const plan = filePlan(object, idField, input.operations, momentOf(input, ctx));
+  const answers = new Map<string, FileAnswer>();
+  if (plan.statements.length > 0) {
+    if (deps.grantKey !== undefined) {
+      verifyExecutionGrant(deps.grantKey, input.grant, { organisationId: connection.organisationId, connectionId: connection.id, object: object.name, statements: plan.statements });
+    }
+    if (connection.agentPoolId === null) throw new AppError('source_unreachable', 'this connection is reached through its Silo Agent, and none is set', { code: 'agent.unavailable' });
+    const timeoutMs = Math.max(1_000, Math.floor(ctx.deadline - performance.now()));
+    const base = { organisationId: connection.organisationId, connectionId: connection.id, agentPoolId: connection.agentPoolId, statements: plan.statements,
+      grant: input.grant, timeoutMs, signal: ctx.signal };
+    try {
+      let rows;
+      if (manifest.protocol.kind === 'file_share') {
+        if (ctx.agent.filesWrite === undefined) throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool writes file shares', { code: 'agent.unavailable' });
+        rows = await ctx.agent.filesWrite({ ...base, root: fileShareRoot(manifest.transport.baseUrl!) });
+      } else {
+        const pinned = ctx.params[SFTP_HOST_KEY_PARAMETER];
+        if (pinned === undefined || !HOST_KEY.test(pinned)) {
+          throw new AppError('validation', `the connection pins no host key: set ${SFTP_HOST_KEY_PARAMETER} to the server's SHA256 fingerprint`, { code: 'sftp.host_key_missing' });
+        }
+        if (ctx.agent.sftpWrite === undefined) throw new AppError('source_unreachable', 'no Silo Agent of the connection\'s pool writes to SFTP servers', { code: 'agent.unavailable' });
+        const target = sftpTarget(manifest.transport.baseUrl!, ctx.params);
+        rows = await ctx.agent.sftpWrite({ ...base, host: target.host, port: target.port, basePath: target.basePath, hostKeySha256: pinned });
+      }
+      for (const r of rows) {
+        answers.set(r.id, r.outcome === 'written' || r.outcome === 'existed' ? { kind: 'write', size: r.size ?? 0, sha256: r.sha256 ?? '', existed: r.outcome === 'existed' }
+          : r.outcome === 'exists' ? { kind: 'error', meaning: 'conflict', code: 'sftp.file_exists' }
+            : { kind: 'remove', outcome: r.outcome });
+      }
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      for (const st of plan.statements) answers.set(st.id, fileError(error));
+    }
+  }
+  return fileResults(plan, input.operations, idField, answers);
 }
 
 /** The plan's moment: what a statement computed for its grant is computed at again when it is sent. */

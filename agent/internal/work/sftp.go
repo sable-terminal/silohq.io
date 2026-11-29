@@ -34,6 +34,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"silohq.io/agent/internal/grant"
 	"silohq.io/agent/internal/login"
 	"silohq.io/agent/internal/protocol"
 )
@@ -44,6 +45,8 @@ type SFTP struct {
 	targets login.Targets
 	// Resolve looks a host up; tests replace it.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// Grants verifies the execution grant a write carries (D350); nil, nothing is written.
+	Grants *grant.Verifier
 }
 
 func NewSFTP(logins *login.Opener, targets login.Targets) *SFTP {
@@ -275,4 +278,76 @@ func (s *SFTP) Read(ctx context.Context, payload json.RawMessage, emit Emit) err
 		}
 	}
 	return emit(protocol.NewDone(chunks, false))
+}
+
+// sftpStore carries file statements out on an SFTP server (D350), under the base path.
+type sftpStore struct {
+	client   *sftp.Client
+	basePath string
+}
+
+func (s sftpStore) path(directory, name string) (string, *protocol.Error) {
+	return path.Join(s.basePath, directory, name), nil
+}
+
+func (s sftpStore) create(p string) (io.WriteCloser, error) {
+	return s.client.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+}
+
+func (s sftpStore) read(p string, max int64) ([]byte, bool, error) {
+	info, err := s.client.Lstat(p)
+	if err != nil {
+		var status *sftp.StatusError
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, os.ErrNotExist) || errors.As(err, &status) && status.FxCode() == sftp.ErrSSHFxNoSuchFile {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, false, fs.ErrPermission
+	}
+	file, err := s.client.Open(p)
+	if err != nil {
+		return nil, false, err
+	}
+	defer file.Close()
+	b, err := readBounded(file, max)
+	return b, err == nil, err
+}
+
+func (s sftpStore) remove(p string) error { return s.client.Remove(p) }
+
+type sftpWriteWork struct {
+	protocol.SFTPRequest
+	Statements json.RawMessage `json:"statements"`
+	Grant      *grant.Signed   `json:"grant"`
+}
+
+// Write runs sftp.write (D350): each statement's outcome as a row, then done; or one error frame.
+func (s *SFTP) Write(ctx context.Context, payload json.RawMessage, emit Emit) error {
+	var w sftpWriteWork
+	if json.Unmarshal(payload, &w) != nil {
+		return emit(protocol.NewError(protocol.Integrity, ""))
+	}
+	statements, ok := decodeFileStatements(w.Statements)
+	if !ok {
+		return emit(protocol.NewError(protocol.Integrity, ""))
+	}
+	if s.Grants == nil {
+		return emit(protocol.Error{Type: "error", Category: protocol.GrantRefused, Reason: "unsigned"})
+	}
+	if _, reason := s.Grants.Check(w.Grant, w.ConnectionID, w.Statements, len(statements)); reason != "" {
+		return emit(protocol.Error{Type: "error", Category: protocol.GrantRefused, Reason: reason})
+	}
+	sess, refusal := s.open(ctx, w.SFTPRequest)
+	if refusal != nil {
+		return emit(*refusal)
+	}
+	defer sess.close()
+	return runFileStatements(ctx, sftpStore{client: sess.sftp, basePath: w.BasePath}, statements, func(err error) protocol.Error {
+		if errors.Is(err, errTooLarge) {
+			return protocol.NewError(protocol.Bounds, "")
+		}
+		return sftpRefusal(err)
+	}, emit)
 }

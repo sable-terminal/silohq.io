@@ -139,6 +139,41 @@ export interface AgentSftp {
   login?: AgentLogin;
 }
 
+/**
+ * A file dropped or withdrawn through the agent (D350): the statements exactly as the grant
+ * covers them, each a file written whole (never over another) or one removed only while it holds
+ * the bytes of its SHA-256; beneath the roots the host's owner lets files be written, and nowhere else.
+ */
+export interface AgentFileStatement {
+  id: string;
+  kind: 'write' | 'remove';
+  directory: string;
+  name: string;
+  contentBase64?: string;
+  sha256: string;
+}
+export interface AgentFilesWrite {
+  organisationId: string;
+  connectionId: string;
+  agentPoolId: string;
+  root: string;
+  statements: AgentFileStatement[];
+  grant?: SignedExecutionGrant | undefined;
+  timeoutMs: number;
+  signal: AbortSignal;
+}
+export interface AgentSftpWrite extends Omit<AgentSftp, 'operation'> {
+  statements: AgentFileStatement[];
+  grant?: SignedExecutionGrant | undefined;
+}
+/** A statement's outcome: written (existed: the same bytes were there, a retry), removed, gone, changed, or exists (other bytes). */
+export interface AgentFileWriteResult {
+  id: string;
+  outcome: 'written' | 'existed' | 'removed' | 'gone' | 'changed' | 'exists';
+  size?: number;
+  sha256?: string;
+}
+
 /** MQTT (spec 20.2): the retained messages on topic filters, gathered by the agent for a window. */
 export interface AgentMqttSnapshot {
   organisationId: string;
@@ -325,6 +360,10 @@ export interface AgentChannel {
   files?(input: AgentFiles): Promise<AgentFilesResult>;
   /** SFTP through the agent; absent on a channel without it. */
   sftp?(input: AgentSftp): Promise<AgentFilesResult>;
+  /** D350: files dropped and withdrawn on a file share, on their grant. */
+  filesWrite?(input: AgentFilesWrite): Promise<AgentFileWriteResult[]>;
+  /** D350: files dropped and withdrawn on an SFTP server through the agent, on their grant. */
+  sftpWrite?(input: AgentSftpWrite): Promise<AgentFileWriteResult[]>;
 }
 
 /** The channel for one request: every read and write through it names who asks and why. */
@@ -342,6 +381,7 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
   // A file share carries no login: the host's own permissions and its owner's roots decide.
   const files = channel.files?.bind(channel);
   const sftp = channel.sftp?.bind(channel);
+  const sftpWrite = channel.sftpWrite?.bind(channel);
   return {
     query: (input) => read({ ...input, login }),
     ...(opcua === undefined ? {} : { opcua: (input: AgentOpcUaRead) => opcua({ ...input, login }) }),
@@ -353,6 +393,9 @@ export function withLogin(channel: AgentChannel, login: AgentLogin): AgentChanne
     ...(mqttPublish === undefined ? {} : { mqttPublish: (input: AgentMqttPublish) => mqttPublish({ ...input, login }) }),
     ...(files === undefined ? {} : { files }),
     ...(sftp === undefined ? {} : { sftp: (input: AgentSftp) => sftp({ ...input, login }) }),
+    // D350: a file share's writes carry no login; SFTP's through the agent carry its sealed login.
+    ...(channel.filesWrite === undefined ? {} : { filesWrite: channel.filesWrite.bind(channel) }),
+    ...(sftpWrite === undefined ? {} : { sftpWrite: (input: AgentSftpWrite) => sftpWrite({ ...input, login }) }),
     ...(write === undefined ? {} : { transaction: (input: AgentTransaction) => write({ ...input, login }) }),
     ...(channel.http === undefined ? {} : { http: channel.http.bind(channel) }),
     // MLLP carries no login: the receiver is reached as the agent's owner allows.
@@ -451,6 +494,38 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
   }
 
   /** A listing, or a file in its chunks in order, from the agent's frames; a refusal as the source's or the agent's. */
+  /** D350: each statement's outcome, as the agent wrote or removed it. */
+  async function fileWriteFrames(frames: AsyncIterable<ResultFrame>, refusedTarget: string): Promise<AgentFileWriteResult[]> {
+    const rows: AgentFileWriteResult[] = [];
+    const outcomes = ['written', 'existed', 'removed', 'gone', 'changed', 'exists'];
+    for await (const frame of frames) {
+      if (frame.type === 'rows') {
+        for (const r of frame.rows) {
+          if (typeof r['id'] !== 'string' || !outcomes.includes(String(r['outcome']))) {
+            throw new AppError('integrity', 'the agent answered a file write it was not asked', { code: 'agent.answer_broken' });
+          }
+          rows.push({
+            id: r['id'], outcome: r['outcome'] as AgentFileWriteResult['outcome'],
+            ...(typeof r['size'] === 'number' ? { size: r['size'] } : {}), ...(typeof r['sha256'] === 'string' ? { sha256: r['sha256'] } : {}),
+          });
+        }
+      }
+      if (frame.type === 'error') {
+        if (frame.category === 'target_refused') throw new AppError('forbidden', refusedTarget, { code: 'agent.target_refused' });
+        if (frame.category === 'source_refused') {
+          throw frame.reason === 'permission' ? new AppError('forbidden', 'the agent\'s host does not let it write there', { code: 'files.permission' })
+            : frame.reason === 'not_found' ? new AppError('not_found', 'the folder is not on the share or server', { code: 'files.not_found' })
+              : frame.reason === 'untrusted' ? new AppError('forbidden', 'the server presented a host key other than the one the connection pins', { code: 'sftp.host_key_mismatch' })
+                : frame.reason === 'login' ? new AppError('unauthenticated', 'the server refused the connection\'s login', { code: 'source.auth' })
+                  : new AppError('source_unreachable', 'the source refused the write', { code: `files.${frame.reason ?? 'refused'}` });
+        }
+        throw refusal(frame);
+      }
+      if (frame.type === 'done') return rows;
+    }
+    throw new AppError('source_unreachable', 'the agent ended without an answer', { code: 'agent.answer_broken' });
+  }
+
   async function fileFrames(frames: AsyncIterable<ResultFrame>, op: AgentFiles['operation'], refusedTarget: string): Promise<AgentFilesResult> {
     const rows: Record<string, unknown>[] = [];
     for await (const frame of frames) {
@@ -680,6 +755,22 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
         },
         ...(input.login === undefined ? {} : { seal: { connectionId: input.connectionId, ...input.login } }),
       }), op, 'the agent\'s host does not let it reach this server: its owner adds it to targets in the agent\'s configuration');
+    },
+    async filesWrite(input) {
+      return fileWriteFrames(tunnels.dispatch({
+        organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'files.write', timeoutMs: input.timeoutMs, signal: input.signal,
+        payload: { connectionId: input.connectionId, root: input.root, statements: input.statements, ...(input.grant === undefined ? {} : { grant: input.grant }) },
+      }), 'the agent\'s host does not let it write files here: its owner adds the folder to fileWriteRoots in the agent\'s configuration');
+    },
+    async sftpWrite(input) {
+      return fileWriteFrames(tunnels.dispatch({
+        organisationId: input.organisationId, poolId: input.agentPoolId, kind: 'sftp.write', timeoutMs: input.timeoutMs, signal: input.signal,
+        payload: {
+          connectionId: input.connectionId, host: input.host, port: input.port, basePath: input.basePath, hostKeySha256: input.hostKeySha256,
+          statements: input.statements, ...(input.grant === undefined ? {} : { grant: input.grant }),
+        },
+        ...(input.login === undefined ? {} : { seal: { connectionId: input.connectionId, ...input.login } }),
+      }), 'the agent\'s host does not let it reach this server: its owner adds it to targets in the agent\'s configuration');
     },
   };
 }

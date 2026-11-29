@@ -123,9 +123,12 @@ export function filesFor(input: {
   };
 }
 
-/** A file written or removed through the connection's Silo Agent (D350): its own operations, on a signed grant. */
+/**
+ * A file written or removed through the connection's Silo Agent (D350) goes only on a grant signed
+ * for exactly its statements (write.service: files.write, sftp.write), never through a read channel.
+ */
 async function agentFileWrite(_input: Parameters<typeof filesFor>[0], _operation: Extract<FileOperation, { kind: 'write' | 'remove' }>): Promise<FileAnswer> {
-  throw new AppError('source_unreachable', 'files are written through the Silo Agent only once the agent takes file writes', { code: 'agent.file_writes_unsupported' });
+  throw new AppError('integrity', 'a file is written through the Silo Agent only on its grant', { code: 'agent.file_write_unsigned' });
 }
 
 // ----------------------------------------------------------------------------- errors

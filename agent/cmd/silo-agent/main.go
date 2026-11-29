@@ -273,8 +273,12 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 	servers := work.NewOPCUA(logins, targets)
 	// File shares (spec 14.4): read beneath the roots the host's owner allows, and nowhere else.
 	files := work.NewFiles(c.FileRoots)
+	// D350: files written only beneath the roots the owner lets them be written to, on a grant.
+	files.WriteRoots(c.FileWriteRoots)
+	files.Grants = grants
 	// SFTP (spec 14.4): servers for the targets allowed, pinned by host key, with logins sealed to this agent.
 	sftpServers := work.NewSFTP(logins, targets)
+	sftpServers.Grants = grants
 	// Physical writes (spec 47.4): on a grant, to nodes in the current signed allow-list only.
 	servers.Grants, servers.Allowlists = grants, allowlists
 	brokers.Grants, brokers.Allowlists = grants, allowlists
@@ -316,6 +320,9 @@ func run(parent context.Context, logger *slog.Logger, args []string) error {
 		// SFTP (spec 14.4): a directory's regular files, and one file's bytes in chunks.
 		"sftp.list": sftpServers.List,
 		"sftp.read": sftpServers.Read,
+		// Files written (D350): a file dropped or withdrawn, on its grant.
+		"files.write": files.Write,
+		"sftp.write":  sftpServers.Write,
 	}
 	// Discovery (spec 10.5), where this build has it and the host has not switched it off.
 	scans, err := newDiscovery(c, id, logger, servers, brokers)

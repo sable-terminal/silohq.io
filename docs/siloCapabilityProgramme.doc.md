@@ -262,7 +262,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     each record reports its own outcome and the undo statement says so. A warehouse table marked
     as a copy of another system warns that the next load may overwrite the write. Tested against
     stand-ins of the documented APIs, not yet against live accounts.
-31. **D350 Files written to SFTP and file shares.** A write puts a file in a folder: records
+31. **D350 Files written to SFTP and file shares** (done). A write puts a file in a folder: records
     written in the connection's format, read back to verify (size and hash). Undo removes the
     file while it is still there and unchanged; once it has gone or changed, the undo is
     impossible and says so.

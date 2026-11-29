@@ -1,7 +1,9 @@
 // A file share through the built Silo Agent (spec 14.4 "SFTP and file share", 10.4): files in a
 // directory on the agent's host, beneath the root its owner allows, listed and read by the agent
 // in chunks and parsed by the cell as SFTP's are. A file over its bound is refused, never cut; a
-// directory that is not there is named so; nothing outside the allowed root is read.
+// directory that is not there is named so; nothing outside the allowed root is read. Writes (D350):
+// a file dropped beneath the folder the owner lets files be written to, on the grant actions
+// signed for exactly that statement, read back by the agent, and withdrawn while unchanged.
 
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
@@ -9,9 +11,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, describe, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { createPrivateKey } from 'node:crypto';
 import { manifestSchema } from '../../src/contracts/connect/manifest.contract.ts';
+import { prepareWrites, writeRecords } from '../../src/contracts/connect-runtime/write.contract.ts';
+import { createGrantSigner } from '../../src/services/actions/grants.service.ts';
+import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { hasGo, startAgentSource, type AgentSource } from './agentSource.helper.ts';
-import { doc } from './connect.helper.ts';
+import { doc, TEST_GRANT_KEYS } from './connect.helper.ts';
 
 let source: AgentSource;
 let base: string;
@@ -25,6 +32,7 @@ const manifestFor = (root: string) => doc({
     {
       name: 'orders', identifier: ['id'], fields: [{ name: 'id', type: 'integer' }, { name: 'region', type: 'string' }, { name: 'amount', type: 'number' }],
       source: { kind: 'file_share', directory: 'exports', pattern: 'orders-*.csv', format: 'csv' },
+      writes: { create: {}, delete: {}, file: { name: 'orders-silo-{key}.csv' }, bounds: { maxRows: 10 } },
     },
     { name: 'readings', identifier: ['id'], fields: [{ name: 'id', type: 'integer' }, { name: 'value', type: 'number' }], source: { kind: 'file_share', directory: 'exports', pattern: '*.jsonl', format: 'jsonl', maxFileBytes: 64 } },
     { name: 'missing', identifier: ['id'], fields: [{ name: 'id', type: 'integer' }], source: { kind: 'file_share', directory: 'nowhere', pattern: '*.csv', format: 'csv' } },
@@ -44,7 +52,9 @@ describe('a file share through the Silo Agent (spec 14.4, 10.4)', { skip: !hasGo
     await writeFile(path.join(base, 'private', 'secret.csv'), 'token\nxyz\n');
     // A link inside the share to a file outside it: listed by no one, read by no one.
     await symlink(path.join(base, 'private', 'secret.csv'), path.join(share, 'exports', 'secret.csv'));
-    source = await startAgentSource({ dialect: 'files', manifest: manifestFor(share), custodies: ['cell'], agentConfig: { fileRoots: [share] } });
+    source = await startAgentSource({
+      dialect: 'files', manifest: manifestFor(share), custodies: ['cell'], agentConfig: { fileRoots: [share], fileWriteRoots: [path.join(share, 'exports')] },
+    });
   });
 
   after(async () => {
@@ -64,6 +74,36 @@ describe('a file share through the Silo Agent (spec 14.4, 10.4)', { skip: !hasGo
     await assert.rejects(source.read(source.cellHeld, { object: 'missing', fields: ['id'], filters: [], sort: [] }), { code: 'files.not_found' });
     const escaped = await source.read(source.cellHeld, { object: 'escape', fields: ['token'], filters: [], sort: [] });
     assert.deepEqual((escaped as { rows: unknown[] }).rows, [], 'the link out of the share is not listed');
+  });
+
+  test('a file dropped through the agent on its grant, read back by the agent, and withdrawn while unchanged (D350)', async () => {
+    const { cell, root } = source;
+    const connectionId = source.cellHeld;
+    await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('update connect.connections set writes_enabled = true where id = $1', [connectionId]));
+    const actions = cell.client('actions');
+    const signer = createGrantSigner(createPrivateKey(TEST_GRANT_KEYS.privateKey));
+    const run = async (operations: unknown[], sign = true) => {
+      const plan = { connectionId, object: 'orders', at: '2026-12-01T09:30:00.000Z', operations: operations as never };
+      const prepared = await actions.call(prepareWrites, { body: plan }, cell.as(root));
+      assert.equal(prepared.grantRequired, true);
+      const grant = sign ? signer.sign({
+        organisationId: cell.org, actionId: uuidv7(), actionKind: 'mutation', connectionId, object: 'orders', statements: prepared.statements!, payloadSha256: prepared.payloadSha256!,
+      }) : undefined;
+      return (await actions.call(writeRecords, { body: { ...plan, ...(grant === undefined ? {} : { grant }) } }, cell.as(root))).results;
+    };
+    const create = { key: 'm1:t1', operation: 'create', values: { id: 9, region: 'west', amount: 4.5 }, prior: null };
+    await assert.rejects(run([create], false), { code: 'write.grant_refused' }, 'nothing leaves the cell without its grant');
+    const [dropped] = await run([create]);
+    assert.equal(dropped!.outcome, 'applied', source.logs.slice(-5).join(''));
+    const file = dropped!.file!;
+    assert.match(file.name, /^orders-silo-[0-9a-f]{12}\.csv$/);
+    assert.equal(await readFile(path.join(share, 'exports', file.name), 'utf8'), 'id,region,amount\r\n9,west,4.5\r\n');
+    const read = await source.read(connectionId, { object: 'orders', fields: ['id', 'region'], filters: [], sort: [{ field: 'id', direction: 'asc' }] });
+    assert.ok((read as { rows: { id: number }[] }).rows.some((r) => r.id === 9), 'read back as any file in the folder is');
+    const withdraw = { key: 'r1:t1', operation: 'delete', identifier: '9', values: {}, prior: { file: file.name, sha256: file.sha256 } };
+    assert.equal((await run([withdraw]))[0]!.outcome, 'applied');
+    await assert.rejects(readFile(path.join(share, 'exports', file.name)), { code: 'ENOENT' });
+    assert.equal((await run([{ ...withdraw, key: 'r2:t1' }]))[0]!.error?.code, 'write.file_taken');
   });
 
   test('a file share is the agent\'s, with a file:/// root and no login', () => {

@@ -78,6 +78,10 @@ type Config struct {
 	// FileRoots are the directories a file share may be read beneath (spec 14.4, 10.4): absolute
 	// paths on this host, a share mounted here among them. None: no file share is read.
 	FileRoots []string `json:"fileRoots,omitempty"`
+	// FileWriteRoots are the directories files may be written beneath (D350): absolute paths on this
+	// host, a share mounted here among them; a file dropped or withdrawn on a grant, nowhere else.
+	// None: nothing is written.
+	FileWriteRoots []string `json:"fileWriteRoots,omitempty"`
 	// WebhookCAFile adds certificate authorities a private webhook target's certificate may chain
 	// to (spec 20.4): a customer's internal CA, trusted with the system's roots.
 	WebhookCAFile string `json:"webhookCaFile,omitempty"`
@@ -199,6 +203,14 @@ func (c *Config) check() error {
 	}
 	if len(c.FileRoots) > 100 {
 		return errors.New("fileRoots names at most 100 directories")
+	}
+	if len(c.FileWriteRoots) > 100 {
+		return errors.New("fileWriteRoots names at most 100 directories")
+	}
+	for _, root := range c.FileWriteRoots {
+		if !filepath.IsAbs(root) || filepath.Clean(root) == string(filepath.Separator) {
+			return errors.New("fileWriteRoots are absolute directories, never the file system's root")
+		}
 	}
 	for _, root := range c.FileRoots {
 		if !filepath.IsAbs(root) || filepath.Clean(root) == string(filepath.Separator) {

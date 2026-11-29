@@ -45,7 +45,9 @@ export const heartbeatFrame = z.strictObject({
 });
 export type HeartbeatFrame = z.infer<typeof heartbeatFrame>;
 
-export const WORK_KINDS = ['ping', 'sql.read', 'sql.transaction', 'discovery.scan', 'http.send', 'mqtt.snapshot', 'opcua.read', 'opcua.history', 'opcua.probe', 'opcua.write', 'opcua.call', 'mqtt.publish', 'files.list', 'files.read', 'sftp.list', 'sftp.read', 'mllp.send'] as const;
+export const WORK_KINDS = ['ping', 'sql.read', 'sql.transaction', 'discovery.scan', 'http.send', 'mqtt.snapshot', 'opcua.read', 'opcua.history', 'opcua.probe', 'opcua.write', 'opcua.call', 'mqtt.publish', 'files.list', 'files.read', 'sftp.list', 'sftp.read', 'mllp.send',
+  // D350: files dropped and withdrawn, on their grant.
+  'files.write', 'sftp.write'] as const;
 
 /**
  * Why an agent did not take the login the cell sealed for a piece of work (spec 10.7): it has no

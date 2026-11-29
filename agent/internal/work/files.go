@@ -9,6 +9,7 @@
 // modification time), never what lies below it; a file is read only if it is regular and no
 // larger than the bound, in chunks that each fit a frame. A path that is not there, or that the
 // host does not let this process read, is refused with which (source_refused); never its contents.
+// Writes (D350) are in filewrite.go: only beneath the roots files may be written to, on a grant.
 package work
 
 import (
@@ -24,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"silohq.io/agent/internal/grant"
 	"silohq.io/agent/internal/protocol"
 )
 
@@ -33,11 +35,128 @@ const FileChunk = 2 << 20
 // MaxFileEntries bounds a listing, as the cell's SFTP listing is bounded.
 const MaxFileEntries = 10_000
 
-// Files lists and reads beneath the roots the host allows.
+// Files lists and reads beneath the roots the host allows, and (D350) writes beneath the roots it
+// lets files be written to, on a grant.
 type Files struct {
 	roots []string
 	// given are the roots as the owner wrote them, for telling a missing path from a refused one.
 	given []string
+	// writeRoots are where files may be written (D350), resolved through their links; none, nothing is.
+	writeRoots []string
+	// Grants verifies the execution grant a write carries (D350); nil, nothing is written.
+	Grants *grant.Verifier
+}
+
+// WriteRoots sets the folders files may be written beneath (D350), each resolved through its links.
+func (f *Files) WriteRoots(roots []string) {
+	f.writeRoots = f.writeRoots[:0]
+	for _, root := range roots {
+		if r, err := filepath.EvalSymlinks(filepath.Clean(root)); err == nil {
+			f.writeRoots = append(f.writeRoots, r)
+		}
+	}
+}
+
+var errTooLarge = errors.New("larger than the bound")
+
+// localStore carries file statements out on this host (D350): a file's folder must lie within a
+// root files may be written beneath, the name is one segment, and a link is never followed.
+type localStore struct {
+	f    *Files
+	root string
+}
+
+func (l localStore) path(directory, name string) (string, *protocol.Error) {
+	if !filepath.IsAbs(l.root) || len(l.f.writeRoots) == 0 {
+		e := protocol.NewError(protocol.TargetRefused, "")
+		return "", &e
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Join(filepath.Clean(l.root), filepath.FromSlash(directory)))
+	if err != nil {
+		return "", refusalOf(err)
+	}
+	for _, allowed := range l.f.writeRoots {
+		if within(allowed, dir) {
+			return filepath.Join(dir, name), nil
+		}
+	}
+	e := protocol.NewError(protocol.TargetRefused, "")
+	return "", &e
+}
+
+func (localStore) create(path string) (io.WriteCloser, error) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	if err != nil {
+		return nil, err
+	}
+	return syncCloser{file}, nil
+}
+
+// syncCloser flushes the file to the disk before it is closed.
+type syncCloser struct{ *os.File }
+
+func (s syncCloser) Close() error {
+	if err := s.File.Sync(); err != nil {
+		_ = s.File.Close()
+		return err
+	}
+	return s.File.Close()
+}
+
+func (localStore) read(path string, max int64) ([]byte, bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() {
+		// A link, a folder, a device: never read, never removed.
+		return nil, false, fs.ErrPermission
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer file.Close()
+	b, err := readBounded(file, max)
+	return b, err == nil, err
+}
+
+func (localStore) remove(path string) error { return os.Remove(path) }
+
+type filesWriteWork struct {
+	ConnectionID string          `json:"connectionId"`
+	Root         string          `json:"root"`
+	Statements   json.RawMessage `json:"statements"`
+	Grant        *grant.Signed   `json:"grant"`
+}
+
+func writeRefusal(err error) protocol.Error {
+	if errors.Is(err, errTooLarge) {
+		return protocol.NewError(protocol.Bounds, "")
+	}
+	return *refusalOf(err)
+}
+
+// Write runs files.write (D350): each statement's outcome as a row, then done; or one error frame.
+func (f *Files) Write(ctx context.Context, payload json.RawMessage, emit Emit) error {
+	var w filesWriteWork
+	if json.Unmarshal(payload, &w) != nil {
+		return emit(protocol.NewError(protocol.Integrity, ""))
+	}
+	statements, ok := decodeFileStatements(w.Statements)
+	if !ok {
+		return emit(protocol.NewError(protocol.Integrity, ""))
+	}
+	if f.Grants == nil {
+		return emit(protocol.Error{Type: "error", Category: protocol.GrantRefused, Reason: "unsigned"})
+	}
+	if _, reason := f.Grants.Check(w.Grant, w.ConnectionID, w.Statements, len(statements)); reason != "" {
+		return emit(protocol.Error{Type: "error", Category: protocol.GrantRefused, Reason: reason})
+	}
+	return runFileStatements(ctx, localStore{f: f, root: w.Root}, statements, writeRefusal, emit)
 }
 
 // NewFiles takes the configured roots, each resolved through its links once at start; a root that

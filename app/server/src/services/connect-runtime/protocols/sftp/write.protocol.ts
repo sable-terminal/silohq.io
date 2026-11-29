@@ -75,66 +75,119 @@ export function fileName(template: string, at: Date, keys: readonly string[]): s
 const failed = (op: FileWrite, meaning: NonNullable<WriteResult['error']>['meaning'], code: string, identifier: string | null): WriteResult =>
   ({ key: op.key, outcome: 'failed', identifier, error: { meaning, code } });
 
-export async function fileWrite(ctx: ReadContext, object: ManifestObject, idField: string, operations: readonly FileWrite[], at: Date): Promise<WriteResult[]> {
+/** What a plan sends (D350): a file written whole, or one withdrawn while it holds the bytes of its SHA-256. */
+export interface FileStatement {
+  id: string;
+  kind: 'write' | 'remove';
+  directory: string;
+  name: string;
+  contentBase64?: string;
+  sha256: string;
+}
+
+/** How a statement turned out: as the server reported it, or why not. */
+export type FileAnswer =
+  | { kind: 'write'; size: number; sha256: string; existed?: boolean }
+  | { kind: 'remove'; outcome: 'removed' | 'gone' | 'changed' }
+  | { kind: 'error'; meaning: NonNullable<WriteResult['error']>['meaning']; code: string };
+
+export interface FilePlan {
+  statements: FileStatement[];
+  /** The operations each statement carries, by its id. */
+  carried: Map<string, FileWrite[]>;
+  /** Operations refused before anything is sent. */
+  refused: Map<string, WriteResult>;
+}
+
+/** The statements a plan sends, the same for the same plan (its moment and keys), as an agent's grant covers them. */
+export function filePlan(object: ManifestObject, idField: string, operations: readonly FileWrite[], at: Date): FilePlan {
   const source = object.source as SftpSource | FileShareSource;
   const template = object.writes?.file?.name;
   if (template === undefined) throw new AppError('validation', `the manifest names no file for ${object.name} to drop`, { code: 'write.file_undeclared' });
-  const results = new Map<string, WriteResult>();
-  const creates = operations.filter((op) => op.operation === 'create');
-  const deletes = operations.filter((op) => op.operation === 'delete');
+  const plan: FilePlan = { statements: [], carried: new Map(), refused: new Map() };
+  const identifierOf = (op: FileWrite): string | null => (op.values[idField] === undefined || op.values[idField] === null ? null : String(op.values[idField]));
   for (const op of operations) {
-    if (op.operation !== 'create' && op.operation !== 'delete') results.set(op.key, failed(op, 'validation', 'write.file_not_editable', op.identifier ?? null));
+    if (op.operation !== 'create' && op.operation !== 'delete') plan.refused.set(op.key, failed(op, 'validation', 'write.file_not_editable', op.identifier ?? null));
   }
-
+  const creates = operations.filter((op) => op.operation === 'create');
   if (creates.length > 0) {
-    const name = fileName(template, at, creates.map((op) => op.key));
-    const identifierOf = (op: FileWrite): string | null => (op.values[idField] === undefined || op.values[idField] === null ? null : String(op.values[idField]));
     const content = fileContent(object, creates.map((op) => op.values));
     if (content.length > SFTP_MAX_WRITE_BYTES) {
-      for (const op of creates) results.set(op.key, failed(op, 'bounds', 'write.file_too_large', identifierOf(op)));
+      for (const op of creates) plan.refused.set(op.key, failed(op, 'bounds', 'write.file_too_large', identifierOf(op)));
     } else {
-      try {
-        const answer = await ctx.files({ kind: 'write', directory: source.directory, name, contentBase64: content.toString('base64') });
-        if (answer.kind !== 'write') throw new AppError('integrity', 'the file channel answered a write with something else', { code: 'sftp.reply_unexpected' });
-        // What the server holds must be what was written.
-        const intact = answer.sha256 === sha256Hex(content);
-        for (const op of creates) {
-          results.set(op.key, intact
-            ? { key: op.key, outcome: 'applied', identifier: identifierOf(op), error: null, file: { name, sha256: answer.sha256, size: answer.size } }
-            : failed(op, 'upstream', 'write.file_unconfirmed', identifierOf(op)));
-        }
-      } catch (error) {
-        const code = error instanceof AppError ? error.code : 'write.failed';
-        const meaning = error instanceof SourceError ? error.meaning : error instanceof AppError && error.category === 'conflict' ? 'conflict' as const : 'upstream' as const;
-        for (const op of creates) results.set(op.key, failed(op, meaning, code, identifierOf(op)));
-      }
+      plan.statements.push({
+        id: 'w', kind: 'write', directory: source.directory, name: fileName(template, at, creates.map((op) => op.key)),
+        contentBase64: content.toString('base64'), sha256: sha256Hex(content),
+      });
+      plan.carried.set('w', creates);
     }
   }
-
   // Withdrawals, one file at a time: every record of a file shares its outcome.
   const byFile = new Map<string, FileWrite[]>();
-  for (const op of deletes) {
+  for (const op of operations.filter((o) => o.operation === 'delete')) {
     const file = typeof op.prior?.['file'] === 'string' ? op.prior['file'] : '';
-    byFile.set(file, [...(byFile.get(file) ?? []), op]);
-  }
-  for (const [file, ops] of byFile) {
-    const sha256 = ops[0]!.prior?.['sha256'];
-    if (file === '' || typeof sha256 !== 'string') {
-      for (const op of ops) results.set(op.key, failed(op, 'validation', 'write.file_unknown', op.identifier ?? null));
+    const sha256 = op.prior?.['sha256'];
+    if (file === '' || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
+      plan.refused.set(op.key, failed(op, 'validation', 'write.file_unknown', op.identifier ?? null));
       continue;
     }
-    try {
-      const answer = await ctx.files({ kind: 'remove', directory: source.directory, name: file, sha256, maxBytes: SFTP_MAX_WRITE_BYTES });
-      if (answer.kind !== 'remove') throw new AppError('integrity', 'the file channel answered a removal with something else', { code: 'sftp.reply_unexpected' });
-      for (const op of ops) {
+    byFile.set(`${file}\u0000${sha256}`, [...(byFile.get(`${file}\u0000${sha256}`) ?? []), op]);
+  }
+  [...byFile].forEach(([at2, ops], i) => {
+    const [name, sha256] = at2.split('\u0000') as [string, string];
+    plan.statements.push({ id: `r${i}`, kind: 'remove', directory: source.directory, name, sha256 });
+    plan.carried.set(`r${i}`, ops);
+  });
+  return plan;
+}
+
+/** Each operation's outcome from its statement's answer. */
+export function fileResults(plan: FilePlan, operations: readonly FileWrite[], idField: string, answers: ReadonlyMap<string, FileAnswer>): WriteResult[] {
+  const results = new Map(plan.refused);
+  const identifierOf = (op: FileWrite): string | null => (op.operation === 'create'
+    ? (op.values[idField] === undefined || op.values[idField] === null ? null : String(op.values[idField])) : op.identifier ?? null);
+  for (const statement of plan.statements) {
+    const answer = answers.get(statement.id);
+    for (const op of plan.carried.get(statement.id) ?? []) {
+      const identifier = identifierOf(op);
+      if (answer === undefined) results.set(op.key, { key: op.key, outcome: 'not_attempted', identifier, error: null });
+      else if (answer.kind === 'error') results.set(op.key, failed(op, answer.meaning, answer.code, identifier));
+      else if (answer.kind === 'write') {
+        // What the server holds must be what was written.
+        results.set(op.key, answer.sha256 === statement.sha256
+          ? { key: op.key, outcome: 'applied', identifier, error: null, file: { name: statement.name, sha256: answer.sha256, size: answer.size } }
+          : failed(op, 'upstream', 'write.file_unconfirmed', identifier));
+      } else {
         results.set(op.key, answer.outcome === 'removed'
-          ? { key: op.key, outcome: 'applied', identifier: op.identifier ?? null, error: null, file: { name: file, sha256, size: 0, removed: true } }
-          : failed(op, 'conflict', answer.outcome === 'gone' ? 'write.file_taken' : 'write.file_changed', op.identifier ?? null));
+          ? { key: op.key, outcome: 'applied', identifier, error: null, file: { name: statement.name, sha256: statement.sha256, size: 0, removed: true } }
+          : failed(op, 'conflict', answer.outcome === 'gone' ? 'write.file_taken' : 'write.file_changed', identifier));
       }
-    } catch (error) {
-      const code = error instanceof AppError ? error.code : 'write.failed';
-      for (const op of ops) results.set(op.key, failed(op, error instanceof SourceError ? error.meaning : 'upstream', code, op.identifier ?? null));
     }
   }
   return operations.map((op) => results.get(op.key)!);
+}
+
+/** A failure as a statement's answer. */
+export function fileError(error: unknown): FileAnswer {
+  const code = error instanceof AppError ? error.code : 'write.failed';
+  const meaning = error instanceof SourceError ? error.meaning : error instanceof AppError && error.category === 'conflict' ? 'conflict' as const : 'upstream' as const;
+  return { kind: 'error', meaning, code };
+}
+
+/** Through the credential service (SFTP from the cell): each statement in turn. */
+export async function fileWrite(ctx: ReadContext, object: ManifestObject, idField: string, operations: readonly FileWrite[], at: Date): Promise<WriteResult[]> {
+  const plan = filePlan(object, idField, operations, at);
+  const answers = new Map<string, FileAnswer>();
+  for (const st of plan.statements) {
+    try {
+      const answer = st.kind === 'write'
+        ? await ctx.files({ kind: 'write', directory: st.directory, name: st.name, contentBase64: st.contentBase64! })
+        : await ctx.files({ kind: 'remove', directory: st.directory, name: st.name, sha256: st.sha256, maxBytes: SFTP_MAX_WRITE_BYTES });
+      if (answer.kind !== st.kind) throw new AppError('integrity', 'the file channel answered with something else', { code: 'sftp.reply_unexpected' });
+      answers.set(st.id, answer as FileAnswer);
+    } catch (error) {
+      answers.set(st.id, fileError(error));
+    }
+  }
+  return fileResults(plan, operations, idField, answers);
 }
