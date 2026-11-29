@@ -346,8 +346,8 @@
   font-size: var(--text-sm);
 }
 
-/* A tool's tile: the icon beside its name and line; stacked, the line free to wrap, where the tile
-   is tall enough. */
+/* A tile (Tools, Apps, Dashboard): centred; the icon beside its name and line, or stacked above
+   them, the line free to wrap, where the tile is tall enough. */
 .toolGrid > li {
   container-type: size;
   min-height: 0;
@@ -356,10 +356,12 @@
 .tile {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   height: 100%;
   min-width: 0;
   padding: 8px;
+  text-align: center;
   border: 1px solid var(--border);
   border-radius: var(--radius-large);
   background: var(--surface-raised);
@@ -397,7 +399,9 @@ a.tile:hover {
 .tileText {
   display: flex;
   flex-direction: column;
+  align-items: center;
   min-width: 0;
+  max-width: 100%;
 }
 
 .tileName {
@@ -421,7 +425,7 @@ a.tile:hover {
 @container (min-height: 76px) {
   .tile {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
     gap: 6px;
     padding: 8px 10px;
