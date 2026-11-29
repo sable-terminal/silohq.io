@@ -125,6 +125,7 @@ export const ROUTES = {
   configureRecognitionDetector: { method: 'PUT', path: '/api/v1/recognition/object-types/:objectTypeId/detectors/:detector', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
   confirmBuild: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/confirmations', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   confirmMutationCanary: { method: 'POST', path: '/api/v1/actions/mutations/:mutationId/canary-confirmation', keyed: false, session: 'complete', access: 'service', writes: true },
+  confirmMutationUndo: { method: 'POST', path: '/api/v1/actions/mutations/:mutationId/undo-confirmation', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: true },
   confirmOntologyDecisions: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/decisions', keyed: true, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   confirmResolutionProposal: { method: 'POST', path: '/api/v1/resolution/proposals/:proposalId/confirm', keyed: false, session: 'complete', access: { permission: 'resolution.confirm' }, writes: true },
   confirmSecurityKeyRegistration: { method: 'POST', path: '/api/v1/mfa/webauthn/confirm', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
@@ -931,6 +932,7 @@ export interface Routes {
   configureRecognitionDetector: typeof m22.configureRecognitionDetector;
   confirmBuild: typeof m7.confirmBuild;
   confirmMutationCanary: typeof m2.confirmMutationCanary;
+  confirmMutationUndo: typeof m2.confirmMutationUndo;
   confirmOntologyDecisions: typeof m19.confirmOntologyDecisions;
   confirmResolutionProposal: typeof m23.confirmResolutionProposal;
   confirmSecurityKeyRegistration: typeof m31.confirmSecurityKeyRegistration;

@@ -22,6 +22,7 @@ const columns = {
   decision: z.enum(['approved', 'rejected']).nullable(),
   selfApproval: column.bool(),
   holdsActuationApprove: column.bool(),
+  undoConfirmed: column.bool(),
   decidedAt: column.timestamptz().nullable(),
   comment: column.text().nullable(),
   createdAt: column.timestamptz(),
@@ -43,6 +44,7 @@ export const newApprovalStepSchema = z.strictObject({
   decision: columns.decision.exactOptional(),
   selfApproval: columns.selfApproval.exactOptional(),
   holdsActuationApprove: columns.holdsActuationApprove.exactOptional(),
+  undoConfirmed: columns.undoConfirmed.exactOptional(),
   decidedAt: columns.decidedAt.exactOptional(),
   comment: columns.comment.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
@@ -54,6 +56,7 @@ export const approvalStepChangesSchema = z.strictObject({
   approverMembershipId: columns.approverMembershipId.exactOptional(),
   decision: columns.decision.exactOptional(),
   holdsActuationApprove: columns.holdsActuationApprove.exactOptional(),
+  undoConfirmed: columns.undoConfirmed.exactOptional(),
   decidedAt: columns.decidedAt.exactOptional(),
   comment: columns.comment.exactOptional(),
 }) satisfies z.ZodType<ApprovalStepChanges>;

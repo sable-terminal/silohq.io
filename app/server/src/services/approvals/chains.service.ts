@@ -337,7 +337,17 @@ export function createChains(deps: WriteBackDeps) {
       const standing = authorised
         ? await inTransaction(control, ctx.request, (db) => standingCovers(db, mutation.authorisingMembershipId!, needed, resolution.conditions), { readOnly: true })
         : undefined;
-      const covered = standing?.covers === true;
+      // D347: what cannot all be undone, with no person's confirmation yet (a Cron proposed it), always waits for one
+      // approver, who confirms; their slot is a condition of its own, in the snapshot like any other.
+      const unconfirmed = mutation.undoConfirmRequired && mutation.undoConfirmedBy === null;
+      if (unconfirmed && (standing?.covers === true || needed.length === 0)) {
+        resolution.conditions.push({
+          id: 'undo_confirmation', count: 1, qualification: 'any_permitted', qualifyingRoleId: null, requiresAdmin: false,
+          selfApprovalPermitted: false, connectionIds, sources: ['undo_confirmation'],
+        });
+        needed.splice(0, needed.length, 'undo_confirmation');
+      }
+      const covered = standing?.covers === true && !unconfirmed;
       const slots = covered ? [] : needed;
       const chainId = uuidv7();
       const now = new Date();
@@ -391,7 +401,9 @@ export function createChains(deps: WriteBackDeps) {
       return view(ctx, chainId);
     },
 
-    async decide(ctx: Context, chainId: string, input: { decision: 'approved' | 'rejected'; diffHash: string; comment?: string | undefined }): Promise<ChainView> {
+    async decide(ctx: Context, chainId: string, input: {
+      decision: 'approved' | 'rejected'; diffHash: string; comment?: string | undefined; confirmIrreversible?: true | undefined;
+    }): Promise<ChainView> {
       const { organisationId, membershipId } = memberOf(ctx, 'approving');
       if (await expireIfDue(ctx, chainId)) throw new AppError('conflict', 'the approval chain has expired; the mutation is discarded', { code: 'approval.expired' });
       const loaded = await loadChain(ctx, chainId);
@@ -399,6 +411,11 @@ export function createChains(deps: WriteBackDeps) {
       if (chain.status !== 'pending') throw new AppError('conflict', `the approval chain is ${chain.status}`, { code: 'approval.chain_closed' });
       if (chain.diffHash === null || chain.diffHash.toString('hex') !== input.diffHash) {
         throw new AppError('conflict', 'the diff you saw is not the one this chain approves', { code: 'approval.diff_mismatch' });
+      }
+      // D347: approving what cannot all be undone, the approver confirms they understand.
+      const confirming = input.decision === 'approved' && mutation?.undoConfirmRequired === true;
+      if (confirming && input.confirmIrreversible !== true) {
+        throw new AppError('conflict', 'it cannot all be undone: confirm you understand before approving it', { code: 'approval.undo_unconfirmed' });
       }
       const slot = await slotFor(ctx, loaded, membershipId, input.decision);
       const holdsActuation = chain.riskClass === 'physical' && await permitted(deps, ctx, 'actuation.approve');
@@ -411,6 +428,7 @@ export function createChains(deps: WriteBackDeps) {
           const now = new Date().toISOString();
           await approvalStepRepo.update(db, slot.id, {
             approverMembershipId: membershipId, decision: input.decision, decidedAt: now, comment: input.comment ?? null, holdsActuationApprove: holdsActuation,
+            undoConfirmed: confirming,
           });
           const after = (await approvalChainRepo.findById(db, chainId))!;
           const event = { organisationId, correlationId: ctx.correlationId, request: ctx.request, service: 'approvals' as const, resource: { type: 'approval_chain' as const, id: chainId } };

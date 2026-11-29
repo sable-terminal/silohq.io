@@ -127,6 +127,8 @@ export const decideApproval = defineContract({
     /** The diff hash the approver saw: a chain approves exactly the diff that was previewed (43.8). */
     diffHash: z.string().regex(/^[0-9a-f]{64}$/),
     comment: z.string().trim().min(1).max(2_000).optional(),
+    /** Approving a change that cannot all be undone (D347): the approver understands. Required then. */
+    confirmIrreversible: z.literal(true).optional(),
   }),
   response: chainView,
 });

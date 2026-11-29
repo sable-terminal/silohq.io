@@ -9,7 +9,8 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import { actionCommitRepo, mutationRepo, receiptRepo } from '../../repos/action/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { openValues, type Context, type WriteBackDeps } from './deps.service.ts';
-import { bindings, mayReadValues } from './store.service.ts';
+import { bindings, mayReadValues, openPreview } from './store.service.ts';
+import { undoNow } from './undo.service.ts';
 
 export function createReceipts(deps: WriteBackDeps) {
   const control = deps.databases.pool('control');
@@ -24,10 +25,17 @@ export function createReceipts(deps: WriteBackDeps) {
       const document = readable
         ? (await openValues(deps, ctx, [{ binding: bindings.receipt(receipt.id), sealed: receipt.document! }]))[0] as Record<string, never>
         : null;
+      // D347: as said before it ran, until its retention ends; nothing once its values are gone.
+      const said = readable && mutation.diff !== null ? (await openPreview(deps, ctx, mutation))?.undo : undefined;
+      const purged = receipt.document === null;
+      const undo = undoNow(said, purged) ?? {
+        status: mutation.undo, confirm: false, until: null, reasons: [],
+      };
       return {
         id: receipt.id, mutationId: receipt.mutationId, documentHash: receipt.documentHash.toString('hex'), revertsReceiptId: receipt.revertsReceiptId,
         createdAt: receipt.createdAt, retentionUntil: receipt.retentionUntil, purgedAt: receipt.purgedAt,
         summary: receipt.referenceSummary as Record<string, never>, document,
+        undo: { ...undo, confirm: false, until: undo.status === 'impossible' ? null : receipt.retentionUntil },
       };
     },
 

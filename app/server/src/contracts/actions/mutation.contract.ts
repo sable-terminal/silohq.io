@@ -108,6 +108,34 @@ export const previewRow = z.object({
 });
 export type PreviewRow = z.infer<typeof previewRow>;
 
+/**
+ * Whether a write can be undone (D347), said before it runs: possible, only partly, or not at
+ * all, each reason in words and naming no value. A reason at level impossible (for some records or
+ * all) needs a person to confirm, in so many words, that they understand before the write runs.
+ */
+export const UNDO_STATUSES = ['possible', 'partial', 'impossible'] as const;
+export const UNDO_REASONS = [
+  'not_revertible', 'message_sent', 'message_inverse', 'command_no_inverse', 'command_inverse', 'physical_effect',
+  'no_delete', 'no_create', 'recreated_new_identifier', 'no_update', 'custom_no_inverse', 'custom_effects',
+  'fields_not_restored', 'side_effects', 'file_taken', 'warehouse_not_atomic', 'warehouse_copy', 'past_retention',
+] as const;
+export const undoStatement = z.object({
+  status: z.enum(UNDO_STATUSES),
+  /** Something it does cannot be undone: a person confirms they understand before it runs. */
+  confirm: z.boolean(),
+  reasons: z.array(z.object({
+    code: z.enum(UNDO_REASONS),
+    level: z.enum(['partial', 'impossible']),
+    /** In words, for the person deciding; names objects and fields, never values. */
+    text: z.string(),
+    /** The records it covers, where it is some of them; absent where it is the whole write. */
+    records: z.int().optional(),
+  })),
+  /** Undo needs the receipt's values, which are purged at retention: until when it is possible. */
+  until: z.string().nullable(),
+});
+export type UndoStatement = z.infer<typeof undoStatement>;
+
 export const preview = z.object({
   actionTypeVersionId: z.uuid(),
   riskClass: z.enum(['data', 'bulk', 'external', 'physical']),
@@ -140,6 +168,8 @@ export const preview = z.object({
    * and interval, the connection's writes a minute and the last write, and the statement no
    * configuration can remove or reword.
    */
+  /** Whether it can be undone (D347); absent on a preview written before it was said. */
+  undo: undoStatement.optional(),
   physical: z.object({
     statement: z.string(),
     /** A dry run (47.5): each node's simulator counterpart is written, never production. */
@@ -181,6 +211,12 @@ export const mutationView = z.object({
   previewedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   expiresAt: z.string().nullable(),
+  /**
+   * Whether it can be undone (D347), for everyone who may see the change: the status; whether
+   * a person must confirm they understand before it runs; and whether one has (the proposer, an
+   * approver, the executor, or a Cron's standing approval naming such writes).
+   */
+  undo: z.object({ status: z.enum(UNDO_STATUSES), confirmRequired: z.boolean(), confirmed: z.boolean() }),
   /** Record values: only for the proposer and those who may approve. */
   preview: preview.nullable(),
   chain: z.object({
@@ -236,6 +272,12 @@ export const proposeMutation = defineContract({
     dryRun: z.literal(true).optional(),
     /** Where the organisation requires one (47.5): the dry run's receipt this proposal follows. */
     dryRunReceiptId: z.uuid().optional(),
+    /**
+     * The proposer understands that something it does cannot be undone (D347). Without it, a write
+     * whose undo statement asks for confirmation is kept as previewed, nothing requested or run,
+     * until the proposer confirms it (confirmMutationUndo).
+     */
+    confirmIrreversible: z.literal(true).optional(),
   }).superRefine(actionOrEdit),
   response: mutationView,
   status: 201,
@@ -335,8 +377,26 @@ export const executeMutation = defineContract({
   callers: ['approvals', 'gateway'],
   shed: 'action_execution', context: 'organisation', idempotency: 'none',
   params: mutationId,
+  /**
+   * The executor understands it cannot all be undone (D347): needed where the undo statement asks
+   * for confirmation and nobody has given it yet (the proposer, an approver, a standing approval).
+   */
+  body: z.strictObject({ confirmIrreversible: z.literal(true).optional() }).default({}),
   response: mutationView,
   status: 202,
+});
+
+/**
+ * The proposer confirms a change kept as previewed because something it does cannot be undone
+ * (D347): they saw exactly this preview (its hash), and understand. Then approval is requested as
+ * for any proposal, and where none is needed it runs.
+ */
+export const confirmMutationUndo = defineContract({
+  service: 'actions', name: 'confirmMutationUndo', method: 'POST', path: '/v1/mutations/:mutationId/undo-confirmation', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: mutationId,
+  body: z.strictObject({ diffHash: z.string().regex(/^[0-9a-f]{64}$/) }),
+  response: mutationView,
 });
 
 /**
@@ -367,6 +427,12 @@ export const receiptView = z.object({
   summary: z.record(z.string(), z.json()),
   /** The canonical document, opened: record values. Only for those who may read the mutation's preview; null after purge. */
   document: z.record(z.string(), z.json()).nullable(),
+  /**
+   * Whether what it wrote can still be undone (D347): what was said before it ran, until the
+   * receipt's retention ends; impossible once purged. The reasons only for those who may read
+   * the mutation's preview (they are words, but kept with it).
+   */
+  undo: undoStatement,
 });
 export type ReceiptView = z.infer<typeof receiptView>;
 

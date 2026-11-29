@@ -1103,7 +1103,7 @@ export function createExecution(deps: WriteBackDeps) {
   }
 
   return {
-    async execute(ctx: Context, caller: ServiceName, mutationId: string) {
+    async execute(ctx: Context, caller: ServiceName, mutationId: string, options: { confirmIrreversible?: boolean } = {}) {
       // A member, or a Cron's principal running its own mutation within the bounds it was authorised for (43.11).
       const principalId = ctx.request.membershipId === undefined ? ctx.request.servicePrincipalId : undefined;
       const { organisationId, membershipId } = principalId !== undefined && ctx.request.organisationId !== undefined
@@ -1122,6 +1122,27 @@ export function createExecution(deps: WriteBackDeps) {
         await demand(deps, ctx, 'mutation.execute', undefined, 'mutation.not_permitted');
       } else if (caller !== 'approvals') {
         throw new AppError('conflict', 'here approval executes: the final approval runs the mutation', { code: 'mutation.execution_follows_approval' });
+      }
+      // D347: what cannot all be undone runs only once a person confirmed they understand. A separated executor
+      // confirms for themselves; otherwise the proposer, an approver or a standing approval has (the database holds it too).
+      if (mutation.undoConfirmRequired) {
+        const unconfirmed = () => new AppError('conflict', 'it cannot all be undone: it runs only once a person confirms they understand',
+          { code: 'mutation.undo_unconfirmed' });
+        if (caller === 'gateway') {
+          if (options.confirmIrreversible !== true) throw unconfirmed();
+          await inTransaction(control, ctx.request, async (db) => {
+            if (mutation.undoConfirmedBy === null) await mutationRepo.update(db, mutationId, { undoConfirmedBy: membershipId!, undoConfirmedAt: new Date().toISOString() });
+            await recordActionEvent(db, {
+              organisationId, correlationId: ctx.correlationId, request: ctx.request, service: 'actions', event: 'undo_confirmed',
+              resource: { type: 'mutation', id: mutationId }, detail: { by: 'executor', undo: mutation.undo },
+            });
+          });
+        } else if (mutation.undoConfirmedBy === null && !await inTransaction(control, ctx.request, async (db) => {
+          const chain = await approvalChainRepo.latestForMutation(db, mutationId);
+          return chain !== undefined && (await approvalStepRepo.listByChain(db, chain.id)).some((st) => st.decision === 'approved' && st.undoConfirmed);
+        }, { readOnly: true })) {
+          throw unconfirmed();
+        }
       }
       const live = targets.filter((t) => !t.excluded);
       const canary = deps.canary ?? CANARY;

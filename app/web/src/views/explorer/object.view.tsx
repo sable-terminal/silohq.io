@@ -21,6 +21,7 @@ import { Page } from '../../components/page.component.tsx';
 import { RefusalNotice } from '../../components/refusal.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
 
 import { useMutation, useQuery, type Blocked } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
@@ -33,6 +34,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { formatValue, type DataType } from '../../utils/value.util.ts';
 import { statementOf } from './findings.view.tsx';
 import { SeriesSection, seriesProperties } from './series.view.tsx';
+import { UndoConfirm, UndoNotice } from '../governance/undo.view.tsx';
 import styles from './object.view.module.css';
 
 type Read = Output<'readObjectView'>;
@@ -118,14 +120,39 @@ function valueOf(p: Parameter, text: string, checked: boolean): unknown {
   return text;
 }
 
-/** What a proposal would change, as the mutation path previewed it: each field's value before and after. */
-function ProposalOutcome({ proposal }: { proposal: Proposal }) {
+/**
+ * What a proposal would change, as the mutation path previewed it: each field's value before and
+ * after, and whether it can be undone (D347). Where part or all of it cannot be, it waits, previewed,
+ * for the person to tick that they understand and propose it.
+ */
+export function ProposalOutcome({ proposal: proposed }: { proposal: Proposal }) {
+  const say = useToast();
+  const confirm = useMutation('confirmMutationUndo', { invalidates: ['listMutations', 'listApprovalInbox'] });
+  const [understood, setUnderstood] = useState(false);
+  const proposal = confirm.data ?? proposed;
   const rows = proposal.preview?.rows ?? [];
+  const undo = proposal.preview?.undo;
+  const waiting = proposal.status === 'previewed' && proposal.undo.confirmRequired && !proposal.undo.confirmed;
+  const follow = <Link href={hrefWith('/governance/changes/', { change: proposal.id }) as never}>Follow it in Changes</Link>;
   return (
     <div className={styles.outcome}>
       {proposal.status === 'refused' ? <Banner tone="danger" title={`Refused at ${humanise(proposal.refusedStage ?? 'a check')}`}>{proposal.refusalReason ?? 'No reason was given.'}</Banner>
-        : proposal.status === 'awaiting_approval' ? <Banner tone="ok" title="Proposed">It waits for approval. <Link href={hrefWith('/governance/changes/', { mutation: proposal.id }) as never}>Follow it in Changes</Link></Banner>
-        : <Banner tone="info" title={humanise(proposal.status)}><Link href={hrefWith('/governance/changes/', { mutation: proposal.id }) as never}>Follow it in Changes</Link></Banner>}
+        : waiting ? null
+        : proposal.status === 'awaiting_approval' ? <Banner tone="ok" title="Proposed">It waits for approval. {follow}</Banner>
+        : <Banner tone="info" title={humanise(proposal.status)}>{follow}</Banner>}
+      {undo !== undefined && (waiting || undo.status !== 'possible') ? <UndoNotice undo={undo} /> : null}
+      {waiting ? (
+        <div className={styles.confirm}>
+          <UndoConfirm undo={proposal.undo} checked={understood} onChange={setUnderstood} doing="propose" />
+          {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
+          <FormActions>
+            <Button variant="primary" pending={confirm.pending} blocked={confirm.blocked} disabled={!understood || proposal.diffHash === null} onClick={async () => {
+              const r = await confirm.run({ params: { mutationId: proposal.id }, body: { diffHash: proposal.diffHash! } });
+              if (r.ok) say(r.data.status === 'awaiting_approval' ? 'Proposed: it waits for approval' : 'Proposed');
+            }}>Propose it</Button>
+          </FormActions>
+        </div>
+      ) : null}
       {rows.length > 0 ? (
         <table className={styles.diff} aria-label="What it would change">
           <thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">After</th></tr></thead>

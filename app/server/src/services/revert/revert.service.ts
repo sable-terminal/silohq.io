@@ -21,13 +21,14 @@
 // A custom action's fields are restored by the manifest's update; where it declares none,
 // the revert is refused rather than planned with a write that does not exist.
 //
-// A physical command (47.1, 47.6: an OPC UA method call, an MQTT publish) has no state: nothing
-// is read or compared, and its revert invokes its inverse, the compensating custom action, which
+// A physical command (47.1, 47.6: an OPC UA method call, an MQTT publish), like a message sent
+// (an HL7 v2 message, D347), has no state: nothing is read or compared, and its revert invokes its inverse, the compensating custom action, which
 // must be the inverse command the original's allow-list entry names; a command whose entry names
 // none is refused. A dry run wrote nothing to production, so it has nothing to revert.
 
 import type { Preview, PreviewRow } from '../../contracts/actions/mutation.contract.ts';
 import { requestApproval } from '../../contracts/approvals/approval.contract.ts';
+import { undoOf } from '../actions/undo.service.ts';
 import { readRecords } from '../../contracts/connect-runtime/write.contract.ts';
 import type { RevertView } from '../../contracts/revert/revert.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -105,13 +106,15 @@ export function createReverts(deps: WriteBackDeps) {
   }
 
   async function requestApprovalIfDecided(ctx: Context, revertId: string): Promise<void> {
-    const { undecided, status, mutationId } = await inTransaction(control, ctx.request, async (db) => {
+    const { undecided, status, mutationId, waiting } = await inTransaction(control, ctx.request, async (db) => {
       const revert = (await revertRepo.findById(db, revertId))!;
       const conflicts = await revertConflictRepo.listByRevert(db, revertId);
       const mutation = (await mutationRepo.findById(db, revert.newMutationId))!;
-      return { undecided: conflicts.filter((c) => c.decision === null).length, status: mutation.status, mutationId: mutation.id };
+      // D347: a revert that cannot itself all be undone waits for its proposer to confirm too (confirmMutationUndo).
+      const waiting = mutation.undoConfirmRequired && mutation.undoConfirmedBy === null;
+      return { undecided: conflicts.filter((c) => c.decision === null).length, status: mutation.status, mutationId: mutation.id, waiting };
     }, { readOnly: true });
-    if (undecided === 0 && status === 'previewed') await deps.services.call(requestApproval, { body: { mutationId } }, callOptions(ctx));
+    if (undecided === 0 && status === 'previewed' && !waiting) await deps.services.call(requestApproval, { body: { mutationId } }, callOptions(ctx));
   }
 
   return {
@@ -164,8 +167,10 @@ export function createReverts(deps: WriteBackDeps) {
         const updateOp = object.writes?.update !== undefined ? 'update_partial' as const : object.writes?.updateFull !== undefined ? 'update_full' as const
           : object.writes?.upsert !== undefined ? 'upsert' as const : null;
         const createOp = object.writes?.create !== undefined ? 'create' as const : object.writes?.upsert !== undefined ? 'upsert' as const : null;
-        // A physical command has no state (47.1): nothing of its record is read.
-        const command = (o: ReceiptDocument['objects'][number]) => o.operation === 'custom' && (found.manifest.protocol.kind === 'opc_ua' || found.manifest.protocol.kind === 'mqtt');
+        // A physical command has no state (47.1), nor has a message sent (D347: HL7 v2): nothing of its record is read.
+        const message = found.manifest.protocol.kind === 'hl7v2';
+        const command = (o: ReceiptDocument['objects'][number]) => o.operation === 'custom'
+          && (found.manifest.protocol.kind === 'opc_ua' || found.manifest.protocol.kind === 'mqtt' || message);
         const stated = here.filter((o) => !command(o));
         const read = stated.length === 0 ? { records: [], connectorVersion: found.manifest.identity.version } : await deps.services.call(readRecords, {
           body: { connectionId, object: sourceObject, identifiers: stated.map((o) => referenceOf(o)!), fields: allFields, reason: 'read_back' },
@@ -178,7 +183,9 @@ export function createReverts(deps: WriteBackDeps) {
             // Its inverse (47.6), the compensating custom action, with no inputs: there is no prior state to send.
             const undo = object.writes?.custom.find((c) => c.name === version.compensatingAction);
             if (version.revertBehaviour !== 'compensating' || undo === undefined) {
-              throw new AppError('conflict', 'a command is reverted by its inverse, which this Action type does not name', {
+              throw new AppError('conflict', message
+                ? 'a message once sent cannot be recalled: it is reversed only by a message this Action type names, and it names none'
+                : 'a command is reverted by its inverse, which this Action type does not name', {
                 code: 'revert.compensating_undeclared', details: { connectionId },
               });
             }
@@ -362,6 +369,12 @@ export function createReverts(deps: WriteBackDeps) {
         actionTypeVersionId: version.id, riskClass, rows, excluded: [], nonAtomic: new Set(targets.map((t) => t.connectionId)).size > 1, notRestored: [],
         sideEffects: [], blastRadius: { computed: false, reason: 'the blast radius walk is not built in this release' },
         ...physicalPreview(physicalNodes, { notRevertible: false, dryRun: false }),
+        // Whether the revert itself can be undone (D347), as any write says.
+        undo: undoOf({
+          revertBehaviour: version.revertBehaviour, compensatingAction: version.compensatingAction, dryRun: false, targets,
+          manifests: new Map([...connections].map(([connectionId, c]) => [connectionId, c.manifest])), notRestored: [],
+          physicalSetpoints: physicalNodes.some((n) => n.command === null && n.endpointId === null), sideEffects: [], retentionUntil: null,
+        }),
       };
       const sealedConflicts = await sealValues(deps, ctx, conflicts.filter((c) => c.kind === 'field_changed').flatMap((c) => [
         { binding: bindings.revertConflict(c.id, 'post_write_value'), value: c.postWrite },

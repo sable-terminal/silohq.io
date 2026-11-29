@@ -129,6 +129,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const [reaches, setReaches] = useState<Set<string>>(new Set());
   const [maxRows, setMaxRows] = useState('10');
   const [maxPerDay, setMaxPerDay] = useState('');
+  const [irreversible, setIrreversible] = useState(false);
   const [until, setUntil] = useState(() => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 16));
   const [valueCondition, setValueCondition] = useState('');
   const connectionName = useConnectionNames();
@@ -168,6 +169,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       maxRows: Math.max(1, Number(maxRows) || 1), expiresAt: new Date(until).toISOString(),
       ...(valueCondition.trim() === '' ? {} : { condition: valueCondition.trim() }),
       ...(maxPerDay.trim() === '' ? {} : { maxRowsPerDay: Math.max(1, Number(maxPerDay) || 1) }),
+      ...(irreversible ? { irreversible: true } : {}),
     }]),
   ];
   const submit = async (event: FormEvent) => {
@@ -347,6 +349,8 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
                   ))}</div>
                   <TextField label="Records each run, at most" type="number" min={1} max={99} value={maxRows} onChange={(e) => setMaxRows(e.target.value)} hint="Over 99 is always proposed." />
                   <TextField label="Records a day, at most (optional)" type="number" min={1} value={maxPerDay} onChange={(e) => setMaxPerDay(e.target.value)} />
+                  <Checkbox label="It may make changes that cannot be undone" checked={irreversible} onChange={(e) => setIrreversible(e.target.checked)}
+                    hint="I understand that some of what it writes unattended may not be reversible. Unticked, such a change is proposed and the people approving it confirm." />
                   <TextField label="Until" type="datetime-local" required value={until} onChange={(e) => setUntil(e.target.value)} />
                   <TextArea label="Only when its values meet (optional)" className={styles.mono} rows={2} spellCheck={false} value={valueCondition} onChange={(e) => setValueCondition(e.target.value)}
                     hint="A condition over each change: targets (each record's before and after), params, rows. For example targets.all(t, t.after.amount <= 5000)" />

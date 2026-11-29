@@ -12968,6 +12968,9 @@ create table automation.automation_authorisations (
   value_condition  text check (value_condition is null or length(btrim(value_condition)) between 1 and 2000),
   -- D304: the most records it writes unattended in a day; past it, writes are proposed.
   max_rows_per_day integer check (max_rows_per_day is null or max_rows_per_day between 1 and 999999),
+  -- D347: an unattended write that cannot all be undone runs only where the authorising person
+  -- said so here; otherwise it is proposed, and the people approving it confirm.
+  irreversible     boolean not null default false,
   authorised_by    uuid not null,
   expires_at       timestamptz,
   revoked_at       timestamptz,
@@ -12985,7 +12988,7 @@ create table automation.automation_authorisations (
     foreign key (organisation_id, revoked_by) references iam.memberships (organisation_id, id),
   check (mode <> 'execute'
          or (max_rows is not null and cardinality(permitted_fields) > 0 and expires_at is not null)),
-  check (mode = 'execute' or (value_condition is null and max_rows_per_day is null)),
+  check (mode = 'execute' or (value_condition is null and max_rows_per_day is null and not irreversible)),
   check (expires_at is null or expires_at > created_at),
   check (revoked_by is null or revoked_at is not null)
 );
@@ -12997,6 +13000,8 @@ comment on column automation.automation_authorisations.value_condition is
   'D304: execute only where this CEL holds over the change''s values; otherwise the write is proposed.';
 comment on column automation.automation_authorisations.max_rows_per_day is
   'D304: records written unattended in any 24 hours, at most; past it, writes are proposed.';
+comment on column automation.automation_authorisations.irreversible is
+  'D347: unattended writes that cannot all be undone may run; otherwise they are proposed for people to confirm.';
 create index automation_authorisations_live on automation.automation_authorisations (organisation_id, automation_id)
   where revoked_at is null;
 -- Cross-tenant expiry sweep, read only through automation.claim_expired_authorisations.
@@ -15369,6 +15374,13 @@ create table action.mutations (
   refusal_reason            text,
   canary_confirmed_by       uuid,
   canary_confirmed_at       timestamptz,
+  -- D347: whether it can be undone (the reasons are in the sealed preview, as words with no
+  -- values), whether a person must confirm they understand before it runs, and the proposer's or
+  -- executor's confirmation (an approver's is on their step; a Cron's is its standing approval).
+  undo                      text not null default 'possible' check (undo in ('possible', 'partial', 'impossible')),
+  undo_confirm_required     boolean not null default false,
+  undo_confirmed_by         uuid,
+  undo_confirmed_at         timestamptz,
   created_at                timestamptz not null default now(),
   previewed_at              timestamptz,
   completed_at              timestamptz,
@@ -15390,6 +15402,8 @@ create table action.mutations (
     foreign key (organisation_id, authorising_membership_id) references iam.memberships (organisation_id, id),
   constraint mutations_canary_confirmed_by_fkey
     foreign key (organisation_id, canary_confirmed_by) references iam.memberships (organisation_id, id),
+  constraint mutations_undo_confirmed_by_fkey
+    foreign key (organisation_id, undo_confirmed_by) references iam.memberships (organisation_id, id),
   constraint mutations_previous_mutation_fkey
     foreign key (organisation_id, previous_mutation_id) references action.mutations (organisation_id, id),
   check (num_nonnulls(proposer_membership_id, proposer_principal_id) = 1),
@@ -15406,6 +15420,9 @@ create table action.mutations (
   check (status = 'refused' or previewed_at is not null),
   check ((origin = 'scenario_promotion') = (scenario_id is not null)),
   check (dry_run_receipt_id is null or not dry_run),
+  check ((undo_confirmed_by is null) = (undo_confirmed_at is null)),
+  check (undo_confirm_required or undo_confirmed_by is null),
+  check (undo <> 'impossible' or undo_confirm_required),
   check ((status = 'refused') = (refused_stage is not null)),
   check ((status = 'refused') = (refusal_reason is not null)),
   check ((canary_confirmed_by is null) = (canary_confirmed_at is null)),
@@ -15536,7 +15553,8 @@ declare
                                        'refused', 'rejected', 'expired'];
   v_encrypted constant text[] := array['intent', 'diff', 'manifest_values'];
   v_mutable   text[] := array['status', 'refused_stage', 'refusal_reason', 'canary_confirmed_by',
-                              'canary_confirmed_at', 'completed_at', 'updated_at', 'version', 'expires_at', 'cron_mode'];
+                              'canary_confirmed_at', 'completed_at', 'updated_at', 'version', 'expires_at', 'cron_mode',
+                              'undo_confirmed_by', 'undo_confirmed_at'];
 begin
   -- D304: a Cron's change its standing approval cannot cover is proposed instead: execute
   -- within bounds becomes propose, at its request for approval, and never the other way.
@@ -15572,6 +15590,11 @@ begin
       old.id using errcode = 'insufficient_privilege';
   end if;
 
+  -- D347: a person's confirmation that it cannot all be undone is recorded once.
+  if old.undo_confirmed_at is not null
+     and (new.undo_confirmed_at, new.undo_confirmed_by) is distinct from (old.undo_confirmed_at, old.undo_confirmed_by) then
+    raise exception 'the confirmation that it cannot all be undone is recorded once' using errcode = 'insufficient_privilege';
+  end if;
   if old.canary_confirmed_at is not null
      and (new.canary_confirmed_at, new.canary_confirmed_by) is distinct from (old.canary_confirmed_at, old.canary_confirmed_by) then
     raise exception 'the canary confirmation is recorded once' using errcode = 'insufficient_privilege';
@@ -15619,13 +15642,14 @@ create trigger mutations_guard before update on action.mutations
 
 grant select, insert on action.mutations to silo_app;
 grant update (status, refused_stage, refusal_reason, canary_confirmed_by, canary_confirmed_at, completed_at,
-              updated_at, version, cron_mode)
+              updated_at, version, cron_mode, undo_confirmed_by, undo_confirmed_at)
   on action.mutations to silo_app;
 grant select (id, organisation_id, manifest, action_type_version_id, generic_edit, object_type_id,
               proposer_membership_id, proposer_principal_id, authorising_membership_id, origin, cron_mode, status,
               resolution_policy, risk_class, row_count, diff_hash, scenario_id, previous_mutation_id, dry_run,
               dry_run_receipt_id, execution_separated, refused_stage, refusal_reason, canary_confirmed_by,
-              canary_confirmed_at, created_at, previewed_at, completed_at, expires_at, purged_at, updated_at, version)
+              canary_confirmed_at, undo, undo_confirm_required, undo_confirmed_by, undo_confirmed_at,
+              created_at, previewed_at, completed_at, expires_at, purged_at, updated_at, version)
   on action.mutations to silo_report;
 
 create table action.mutation_targets (
@@ -16017,6 +16041,8 @@ create table action.approval_steps (
   decision                text check (decision in ('approved', 'rejected')),
   self_approval           boolean not null default false,
   holds_actuation_approve boolean not null default false,
+  -- D347: approving a change that cannot all be undone, the approver confirmed they understand.
+  undo_confirmed          boolean not null default false,
   decided_at              timestamptz,
   comment                 text,
   created_at              timestamptz not null default now(),
@@ -16034,7 +16060,8 @@ create table action.approval_steps (
   check ((approver_membership_id is null) = (decision is null)),
   check ((decision is null) = (decided_at is null)),
   check (not self_approval or decision = 'approved'),
-  check (decision is not null or not holds_actuation_approve)
+  check (decision is not null or not holds_actuation_approve),
+  check (decision = 'approved' or not undo_confirmed)
 );
 comment on table action.approval_steps is
   'Slots in a chain and the decisions made in them; one row per required approval, decided once (ch 44).';
@@ -16071,7 +16098,7 @@ as $$
 declare
   v_chain record;
   v_decision_columns constant text[] := array['offered_at', 'approver_membership_id', 'decision', 'self_approval',
-                                              'holds_actuation_approve', 'decided_at', 'comment'];
+                                              'holds_actuation_approve', 'undo_confirmed', 'decided_at', 'comment'];
 begin
   select c.status, c.expires_at, c.requester_membership_id, c.risk_class, c.policy_snapshot
     into v_chain
@@ -16086,7 +16113,7 @@ begin
     if v_chain.status <> 'pending' then
       raise exception 'steps are added only to a pending chain' using errcode = 'check_violation';
     end if;
-    if new.approver_membership_id is not null or new.decision is not null then
+    if new.approver_membership_id is not null or new.decision is not null or new.undo_confirmed then
       raise exception 'a step is created empty and decided once by update' using errcode = 'check_violation';
     end if;
     if not jsonb_path_exists(v_chain.policy_snapshot, '$.conditions[*] ? (@.id == $rule)',
@@ -16168,7 +16195,7 @@ create trigger approval_steps_refresh_chain after update on action.approval_step
   execute function action.approval_steps_refresh_chain();
 
 grant select, insert on action.approval_steps to silo_app;
-grant update (offered_at, approver_membership_id, decision, holds_actuation_approve, decided_at, comment)
+grant update (offered_at, approver_membership_id, decision, holds_actuation_approve, undo_confirmed, decided_at, comment)
   on action.approval_steps to silo_app;
 grant select on action.approval_steps to silo_report;
 
@@ -16317,7 +16344,8 @@ begin
   end if;
 
   select mu.status, mu.risk_class, mu.diff_hash, mu.row_count, mu.origin, mu.cron_mode, mu.execution_separated,
-         mu.proposer_membership_id, mu.proposer_principal_id, mu.authorising_membership_id, mu.canary_confirmed_at
+         mu.proposer_membership_id, mu.proposer_principal_id, mu.authorising_membership_id, mu.canary_confirmed_at,
+         mu.undo_confirm_required, mu.undo_confirmed_by
     into m
   from action.mutations mu
   where mu.organisation_id = new.organisation_id and mu.id = new.mutation_id;
@@ -16342,6 +16370,18 @@ begin
     if not (v_chain_ok or v_cron_ok) then
       raise exception 'execution needs a satisfied, unexpired approval chain for the stored diff, or an in-bounds Cron run'
         using errcode = 'insufficient_privilege';
+    end if;
+
+    -- D347: what cannot all be undone runs only once a person confirmed they understand: the
+    -- proposer, the executor, or a Cron's authoriser in its standing approval (on the mutation), or
+    -- an approver on the approved chain's step.
+    if m.undo_confirm_required and m.undo_confirmed_by is null and not exists (
+         select 1 from action.approval_chains c
+         join action.approval_steps st on st.organisation_id = c.organisation_id and st.chain_id = c.id
+         where c.organisation_id = new.organisation_id and c.mutation_id = new.mutation_id
+           and c.status = 'approved' and st.decision = 'approved' and st.undo_confirmed) then
+      raise exception 'it cannot all be undone: it runs only once a person has confirmed they understand'
+        using errcode = 'check_violation';
     end if;
 
     if new.phase = 'full' and m.row_count >= 10000 and (

@@ -74,6 +74,10 @@ export interface Mutation {
   refusalReason: string | null;
   canaryConfirmedBy: string | null;
   canaryConfirmedAt: string | null;
+  undo: 'possible' | 'partial' | 'impossible';
+  undoConfirmRequired: boolean;
+  undoConfirmedBy: string | null;
+  undoConfirmedAt: string | null;
   createdAt: string;
   previewedAt: string | null;
   completedAt: string | null;
@@ -136,6 +140,10 @@ export interface NewMutation {
   refusalReason?: string | null;
   canaryConfirmedBy?: string | null;
   canaryConfirmedAt?: string | null;
+  undo?: 'possible' | 'partial' | 'impossible';
+  undoConfirmRequired?: boolean;
+  undoConfirmedBy?: string | null;
+  undoConfirmedAt?: string | null;
   createdAt?: string;
   previewedAt?: string | null;
   completedAt?: string | null;
@@ -153,6 +161,8 @@ export type MutationChanges = Partial<Pick<Mutation,
   | 'refusalReason'
   | 'canaryConfirmedBy'
   | 'canaryConfirmedAt'
+  | 'undoConfirmedBy'
+  | 'undoConfirmedAt'
   | 'completedAt'
   | 'version'>>;
 
@@ -190,6 +200,10 @@ export const mutationTable: TableSpec<Mutation> = {
     refusalReason: '"refusal_reason"',
     canaryConfirmedBy: '"canary_confirmed_by"',
     canaryConfirmedAt: '"canary_confirmed_at"',
+    undo: '"undo"',
+    undoConfirmRequired: '"undo_confirm_required"',
+    undoConfirmedBy: '"undo_confirmed_by"',
+    undoConfirmedAt: '"undo_confirmed_at"',
     createdAt: '"created_at"',
     previewedAt: '"previewed_at"',
     completedAt: '"completed_at"',
@@ -228,6 +242,10 @@ export const mutationTable: TableSpec<Mutation> = {
     '"refusal_reason" as "refusalReason"',
     '"canary_confirmed_by" as "canaryConfirmedBy"',
     '"canary_confirmed_at" as "canaryConfirmedAt"',
+    '"undo"',
+    '"undo_confirm_required" as "undoConfirmRequired"',
+    '"undo_confirmed_by" as "undoConfirmedBy"',
+    '"undo_confirmed_at" as "undoConfirmedAt"',
     '"created_at" as "createdAt"',
     '"previewed_at" as "previewedAt"',
     '"completed_at" as "completedAt"',

@@ -514,6 +514,7 @@ async function insertAction(db: Queryable, organisationId: string, automationId:
       id: authorisationId, organisationId, automationId, mode: execute ? 'execute' : 'propose', maxRows: execute ? action.maxRows! : null,
       permittedFields: execute ? action.properties! : null, authorisedBy, expiresAt: execute ? action.expiresAt! : null,
       valueCondition: execute ? action.condition ?? null : null, maxRowsPerDay: execute ? action.maxRowsPerDay ?? null : null,
+      irreversible: execute && action.irreversible === true,
     });
     for (const connectionId of connections ?? []) await authorisationConnectionRepo.insert(db, { organisationId, authorisationId, connectionId });
     await automationActionRepo.insert(db, { ...base, kind: 'mutate', configuration: { mode: action.mode ?? 'propose', parameters: Object.keys(action.parameters ?? {}).sort() },

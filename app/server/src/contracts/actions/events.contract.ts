@@ -31,7 +31,7 @@ export const ACTION_EVENTS = [
   'approval_requested', 'approval_granted', 'approval_rejected', 'approval_expired', 'self_approval_used', 'approval_policy_created',
   'approval_policy_superseded', 'policy_floor_set', 'policy_floor_overrode_configured_policy',
   // Execution and verification (45.8)
-  'mutation_executed', 'canary_executed', 'canary_confirmed', 'canary_expired', 'canary_sample_set', 'mutation_verified', 'mutation_diverged', 'mutation_failed',
+  'mutation_executed', 'canary_executed', 'canary_confirmed', 'undo_confirmed', 'canary_expired', 'canary_sample_set', 'mutation_verified', 'mutation_diverged', 'mutation_failed',
   'mutation_partially_failed', 'execution_stale_target', 'side_effect_fired', 'side_effect_failed',
   // Receipts, history and revert (46.9)
   'receipt_created', 'receipt_purged', 'commit_recorded', 'revert_requested', 'revert_conflicted', 'revert_conflict_decided',

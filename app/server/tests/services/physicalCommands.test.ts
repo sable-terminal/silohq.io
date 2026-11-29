@@ -160,12 +160,15 @@ async function connection(name: string, manifest: ReturnType<typeof doc>, endpoi
   return created.id;
 }
 
+// The proposer confirms what cannot be undone (D347) unless a test says otherwise.
 const propose = (type: string, connectionId: string, reference: string, parameters: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
-  gateway.call(proposeMutation, { body: { actionTypeId: types[type]!, parameters, objects: [{ connectionId, reference }], ...extra } as never }, keyed(root));
+  gateway.call(proposeMutation, { body: { actionTypeId: types[type]!, parameters, objects: [{ connectionId, reference }], confirmIrreversible: true, ...extra } as never }, keyed(root));
 
 async function approved(m: MutationView): Promise<MutationView> {
   for (const who of [ops, second]) {
-    await gateway.call(decideApproval, { params: { chainId: m.chain!.id }, body: { decision: 'approved', diffHash: m.diffHash! } }, cell.as(who));
+    await gateway.call(decideApproval, {
+      params: { chainId: m.chain!.id }, body: { decision: 'approved', diffHash: m.diffHash!, ...(m.undo.confirmRequired ? { confirmIrreversible: true as const } : {}) },
+    }, cell.as(who));
   }
   for (let i = 0; i < 100; i++) {
     const done = await gateway.call(getMutation, { params: { mutationId: m.id } }, cell.as(root));
@@ -348,9 +351,14 @@ describe('physical commands (spec 47.1, 47.3, 47.4, 47.6)', () => {
   });
 
   test('not reversible: the preview says so, a rejection by the control system is failed and never retried, and a revert is refused', async () => {
+    // Unconfirmed, it waits for its proposer (D347), saying why.
+    const waiting = await propose('jog_pump', pumps, 'Pump2', {}, { confirmIrreversible: undefined });
+    assert.equal(waiting.status, 'previewed', waiting.refusalReason ?? '');
+    assert.deepEqual(waiting.preview!.undo!.reasons.map((r) => r.code), ['not_revertible']);
     const m = await propose('jog_pump', pumps, 'Pump2');
     assert.equal(m.status, 'awaiting_approval', m.refusalReason ?? '');
     assert.equal(m.preview!.physical!.statement, NOT_REVERTIBLE_STATEMENT);
+    assert.deepEqual(m.undo, { status: 'impossible', confirmRequired: true, confirmed: true });
     rejectJog = true;
     const rejected = await approved(m);
     rejectJog = false;

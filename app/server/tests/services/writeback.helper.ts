@@ -79,7 +79,7 @@ const REPLACING_WRITES = {
  * With `custom`: a contact's status and manager, the custom actions archive_contact (undone by
  * restore_contact) and send_survey (changes the status, and nothing undoes it).
  */
-export function contactsManifest(baseUrl: string, extra: { physical?: boolean; custom?: boolean; dated?: boolean; replace?: boolean } = {}) {
+export function contactsManifest(baseUrl: string, extra: { physical?: boolean; custom?: boolean; dated?: boolean; replace?: boolean; noCreate?: boolean } = {}) {
   return doc({
     schemaVersion: '1',
     identity: { name: 'Example CRM', provider: 'Example', version: '1.0.0' },
@@ -99,7 +99,8 @@ export function contactsManifest(baseUrl: string, extra: { physical?: boolean; c
       source: { kind: 'rest', request: { method: 'GET', path: '/v1/contacts', query: {} }, records: { jsonata: 'results' } },
       pushdown: { filters: [{ field: 'id', ops: ['eq'], patch: { cel: '{"query": {"id": string(value)}}' } }] },
       writes: extra.replace ? REPLACING_WRITES : {
-        create: { request: { method: 'POST', path: '/v1/contacts' }, body: { jsonata: '{"properties": $}' }, result: { jsonata: 'id' } },
+        // noCreate (D347): a source that deletes but cannot create, so a delete cannot be undone.
+        ...(extra.noCreate ? {} : { create: { request: { method: 'POST', path: '/v1/contacts' }, body: { jsonata: '{"properties": $}' }, result: { jsonata: 'id' } } }),
         update: { request: { method: 'PATCH', path: '/v1/contacts/{identifier}' }, body: { jsonata: '{"properties": $}' } },
         delete: { request: { method: 'DELETE', path: '/v1/contacts/{identifier}' } },
         ...(extra.custom ? { custom: [
@@ -172,6 +173,8 @@ export async function createWritebackCell(options: {
   start?: (cell: ConnectCell) => Promise<void>; blast?: boolean; custom?: boolean; dated?: boolean;
   /** Sources that take only full updates and upserts (spec 42.5, 48.1). */
   replace?: boolean;
+  /** A contacts source that declares no create (D347: its deletes cannot be undone). */
+  noCreate?: boolean;
   /**
    * Contacts in both systems, matched by email: customers in the database too, and their
    * tickets, linked to the contact by a key only the database holds (spec 43.7).
@@ -354,7 +357,7 @@ export async function createWritebackCell(options: {
   }
 
   const restConnection = await activeConnection(contactsManifest(baseUrl, {
-    custom: options.custom ?? false, dated: options.dated ?? false, replace: options.replace ?? false,
+    custom: options.custom ?? false, dated: options.dated ?? false, replace: options.replace ?? false, noCreate: options.noCreate ?? false,
   }), { token: 'tok_valid' });
   const pool = uuidv7();
   await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(

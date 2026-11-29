@@ -227,3 +227,73 @@ After the data items (D310 to D318):
 - Writing back only where a system accepts writes: accepted.
 - Copies optional, and storable on site or in the customer's own VPC (D326).
 - The AI FDE asks people questions while it builds, so what it builds comes out right (D325).
+
+## Write everything it reads (from 29 November 2026)
+
+Tommy, after asking what Silo connects to and why it cannot write to everything it reads: "make
+it write to all of them and tell a user when an undo is impossible. and makr it do everything
+mentioned". This replaces 28 November's "writing back only where a system accepts writes": Silo
+now writes to every kind of system it reads, and says plainly, before anything runs, when a write
+cannot be undone. Decided with him the same day: Silo reads DWG with its own reader, built from
+the Open Design Alliance's published specification (no paid licence, no GPL code), and writes
+DWG as DXF; and Silo writes every file format it reads where it has data that fits the format.
+Recordings and scans are not re-encoded, and an original file is never changed (chain of custody).
+
+Each item is one decision, built and tested in order, committed on its own and recorded in
+`siloDatabaseDesign.doc.md`. Nothing here is claimed to a customer until its item is done.
+
+28. **D347 Undo, said before it runs.** Every write, from every writer, says in its preview, its
+    approval, its receipt and its revert screen whether it can be undone: yes, only partly, or
+    no, with the reason in words (the Action type is not revertible; a message once sent cannot
+    be recalled; a command has no inverse; a delete cannot be recreated; a file may already have
+    been taken; the receipt's values are past retention). A write that cannot be undone needs the
+    person running or approving it to confirm, in so many words, that they understand; an
+    unattended Cron is refused one unless its standing approval names it.
+29. **D348 Actions write through every engine.** GraphQL, SOAP, OData (and so SAP) and HL7 v2 have
+    write engines, tested through conformance, but the gate an Action passes allowed only REST,
+    SQL, OPC UA and MQTT, so no person could write to them. Action types and proposals reach all
+    of them; an HL7 v2 message is verified by its acknowledgement and undone only by an inverse
+    message, as a command is.
+30. **D349 Writes to the cloud warehouses.** Snowflake, Databricks and BigQuery written through
+    their statement APIs as the other databases are: generated statements, every value bound,
+    each update and delete changing exactly the one row it names, checked afterwards, and undone
+    three-way. One transaction where the warehouse gives one (Snowflake and BigQuery
+    multi-statement transactions); where it does not, each table's writes as one statement, and
+    the undo statement says what is not atomic. A warehouse marked as a copy of another system
+    warns that the next load may overwrite the write.
+31. **D350 Files written to SFTP and file shares.** A write puts a file in a folder: records
+    written in the connection's format, read back to verify (size and hash). Undo removes the
+    file while it is still there and unchanged; once it has gone or changed, the undo is
+    impossible and says so.
+32. **D351 Email sent.** An email connection sends messages to the addresses its manifest names,
+    built from records, through the cell's mail route. Undo is always impossible, and says so.
+33. **D352 EDI.** X12 and EDIFACT read (files over SFTP, file shares and HTTPS, and imports) into
+    records by segment and element, and written: documents built from records, sent by any file
+    or HTTPS writer, each interchange numbered so a repeat is recognised. A sent document cannot be
+    recalled; where a standard cancellation exists the undo sends it and says the original stands.
+34. **D353 Tables written in every format.** Results, object sets and saved views written as CSV,
+    TSV, fixed-width, JSON, NDJSON, XML, Excel, Parquet, Avro and Iceberg (a zipped table), and PDF.
+35. **D354 Maps written.** Layers and object sets with geometry written as GeoJSON, KML, KMZ, GPX,
+    Shapefile (zipped), GeoPackage, and rasters as GeoTIFF and NITF.
+36. **D355 DXF.** Drawings read (lines, arcs, circles, polylines, text, blocks, layers) into site
+    plans and their entities, and written from plans and their annotations.
+37. **D356 IFC.** Building models read: elements as objects with their properties, and their
+    geometry as a model for the canvas; and written from the canvas's site model.
+38. **D357 3D and point clouds written.** Models as GLB; point clouds as PLY, XYZ, PTS, LAS, LAZ and
+    E57.
+39. **D358 Documents written.** Reports and dashboards as Word, PowerPoint, HTML, RTF, plain text
+    and email (EML), beside PDF.
+40. **D359 DICOM.** Medical images read (the Part 10 file, its tags indexed with the identifying
+    ones marked, its frames shown) and written as de-identified copies (the standard's Basic
+    Profile). Silo shows and indexes images; it is never a diagnostic tool, and says so.
+41. **D360 DWG, AutoCAD 2004 to 2018.** Silo's own reader: the file's sections, decompressed, and
+    its objects (lines, arcs, circles, polylines, text, blocks, layers) read into the same drawing
+    as DXF, so a DWG becomes a site plan like any other.
+42. **D361 DWG, AutoCAD 2000 and 2007.** The two layouts that differ from the rest.
+
+## Tommy's decisions (29 November 2026)
+
+- Write to everything Silo reads, and say when an undo is impossible.
+- DWG: Silo's own reader from the published specification; DWG written as DXF.
+- Every readable file format written where Silo has data that fits it; originals never changed;
+  recordings and scans not re-encoded.

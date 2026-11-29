@@ -1,0 +1,22 @@
+/* Whether a change can be undone (undo.view.tsx, D347). */
+
+.reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.reasons li[data-level="impossible"] {
+  font-weight: var(--weight-strong);
+}
+
+.records {
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.line {
+  margin: 4px 0 0;
+}

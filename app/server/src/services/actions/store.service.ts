@@ -19,7 +19,7 @@ import type { Mutation } from '../../models/action/mutation.model.ts';
 import type { MutationTarget } from '../../models/action/mutationTarget.model.ts';
 import type { PriorState } from '../../models/action/priorState.model.ts';
 import {
-  approvalChainRepo, blastRadiusResultRepo, mutationExecutionRepo, mutationRepo, mutationTargetRepo, mutationVerificationRepo, priorStateRepo,
+  approvalChainRepo, approvalStepRepo, blastRadiusResultRepo, mutationExecutionRepo, mutationRepo, mutationTargetRepo, mutationVerificationRepo, priorStateRepo,
   receiptRepo, revertRepo,
 } from '../../repos/action/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
@@ -109,6 +109,11 @@ export interface NewMutationInput {
   blast?: readonly BlastRow[];
   /** Written in the same transaction (a revert's own rows). */
   also?: (db: Queryable) => Promise<void>;
+  /**
+   * D347: who confirmed, as it was proposed, that they understand it cannot all be undone: the
+   * proposer, or a Cron's authoriser whose standing approval names such writes.
+   */
+  undoConfirmedBy?: string | undefined;
 }
 
 export const diffHashOf = (preview: Preview): Buffer => sha256(canonicalJsonBytes(preview));
@@ -159,6 +164,8 @@ export async function persistMutation(deps: WriteBackDeps, ctx: Context, input: 
       riskClass: input.riskClass, rowCount, genericEdit: input.genericEdit === true,
       dryRun: input.dryRun === true, dryRunReceiptId: input.dryRunReceiptId ?? null,
       diff, diffHash, executionSeparated: input.executionSeparated, previewedAt: now,
+      undo: input.preview.undo?.status ?? 'possible', undoConfirmRequired: input.preview.undo?.confirm ?? false,
+      ...(input.undoConfirmedBy === undefined || input.preview.undo?.confirm !== true ? {} : { undoConfirmedBy: input.undoConfirmedBy, undoConfirmedAt: now }),
     });
     for (const target of input.targets) {
       await mutationTargetRepo.insert(db, {
@@ -315,6 +322,10 @@ export async function mutationView(deps: WriteBackDeps, ctx: Context, id: string
     };
   }, { readOnly: true });
   const showPreview = options.withPreview !== false && await mayReadValues(deps, ctx, mutation);
+  // D347: confirmed by the proposer, the executor or a standing approval (on the mutation), or by an approver on their step.
+  const confirmed = mutation.undoConfirmedBy !== null || (mutation.undoConfirmRequired && chain !== undefined
+    && await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await approvalStepRepo.listByChain(db, chain.id))
+      .some((st) => st.decision === 'approved' && st.undoConfirmed), { readOnly: true }));
   return {
     id: mutation.id, status: mutation.status, origin: mutation.origin, actionTypeVersionId: mutation.actionTypeVersionId, genericEdit: mutation.genericEdit,
     dryRun: mutation.dryRun, dryRunReceiptId: mutation.dryRunReceiptId,
@@ -323,6 +334,8 @@ export async function mutationView(deps: WriteBackDeps, ctx: Context, id: string
     proposerMembershipId: mutation.proposerMembershipId, executionSeparated: mutation.executionSeparated, refusedStage: mutation.refusedStage,
     refusalReason: mutation.refusalReason, diffHash: mutation.diffHash === null ? null : mutation.diffHash.toString('hex'), createdAt: mutation.createdAt,
     previewedAt: mutation.previewedAt, completedAt: mutation.completedAt, expiresAt: mutation.expiresAt,
+    // Once its values are purged, nothing it did can be undone (46.7).
+    undo: { status: mutation.purgedAt !== null ? 'impossible' : mutation.undo, confirmRequired: mutation.undoConfirmRequired, confirmed },
     preview: showPreview ? await openPreview(deps, ctx, mutation) : null,
     chain: chain === undefined ? null : {
       id: chain.id, status: chain.status, approvalsRequired: chain.approvalsRequired, approvalsReceived: chain.approvalsReceived, expiresAt: chain.expiresAt,

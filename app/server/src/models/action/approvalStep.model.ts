@@ -24,6 +24,7 @@ export interface ApprovalStep {
   selfApproval: boolean;
   /** Recorded by the approvals service at decision time, after permission resolution. */
   holdsActuationApprove: boolean;
+  undoConfirmed: boolean;
   decidedAt: string | null;
   comment: string | null;
   createdAt: string;
@@ -42,6 +43,7 @@ export interface NewApprovalStep {
   decision?: 'approved' | 'rejected' | null;
   selfApproval?: boolean;
   holdsActuationApprove?: boolean;
+  undoConfirmed?: boolean;
   decidedAt?: string | null;
   comment?: string | null;
   createdAt?: string;
@@ -53,6 +55,7 @@ export type ApprovalStepChanges = Partial<Pick<ApprovalStep,
   | 'approverMembershipId'
   | 'decision'
   | 'holdsActuationApprove'
+  | 'undoConfirmed'
   | 'decidedAt'
   | 'comment'>>;
 
@@ -73,6 +76,7 @@ export const approvalStepTable: TableSpec<ApprovalStep> = {
     decision: '"decision"',
     selfApproval: '"self_approval"',
     holdsActuationApprove: '"holds_actuation_approve"',
+    undoConfirmed: '"undo_confirmed"',
     decidedAt: '"decided_at"',
     comment: '"comment"',
     createdAt: '"created_at"',
@@ -90,6 +94,7 @@ export const approvalStepTable: TableSpec<ApprovalStep> = {
     '"decision"',
     '"self_approval" as "selfApproval"',
     '"holds_actuation_approve" as "holdsActuationApprove"',
+    '"undo_confirmed" as "undoConfirmed"',
     '"decided_at" as "decidedAt"',
     '"comment"',
     '"created_at" as "createdAt"',

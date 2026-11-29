@@ -26,6 +26,7 @@ let browser: Browser;
 let origin: string;
 let page: Page;
 let mutationId: string;
+let irreversibleId: string;
 const problems: string[] = [];
 
 describe('Governance in a browser (spec 33.2)', { skip }, () => {
@@ -34,6 +35,8 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     const gateway = await gatewayAt();
     origin = gateway.origin;
     wb = await createWritebackCell({
+      // D347: the CRM deletes but cannot create, so a deleted contact cannot be recreated.
+      noCreate: true,
       start: async (cell) => {
         const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
         await cell.start(createActionsService(), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
@@ -49,7 +52,7 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
       },
     });
     const approver = await wb.cell.member('approver@acme.example', 'Super admin');
-    await wb.grant(approver.membershipId, wb.restConnection, 'read');
+    await wb.grant(approver.membershipId, wb.restConnection, 'write');
     await wb.enableWrites(wb.restConnection);
     const keyed = () => ({ ...wb.cell.as(wb.root), idempotencyKey: uuidv7() });
     const type = await wb.gateway.call(proposeActionType, { body: { apiName: 'set_score', displayName: 'Set score', owningScopeId: wb.cell.scopes['engineering']! } }, keyed());
@@ -66,6 +69,17 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     }, keyed());
     assert.equal(proposed.status, 'awaiting_approval');
     mutationId = proposed.id;
+    const remove = await wb.gateway.call(proposeActionType, { body: { apiName: 'remove_contact', displayName: 'Remove contact', owningScopeId: wb.cell.scopes['engineering']! } }, keyed());
+    await wb.gateway.call(publishActionTypeVersion, {
+      params: { actionTypeId: remove.id },
+      body: { ontologyVersionId: wb.ontologyVersionId, objectTypeId: wb.contactTypeId, rules: [{ kind: 'delete_object' }], permittedConnections: [wb.restConnection] },
+    }, keyed());
+    // Proposed by the person signed in: it cannot be undone, so it waits for them (D347).
+    const forever = await wb.gateway.call(proposeMutation, {
+      body: { actionTypeId: remove.id, objects: [{ connectionId: wb.restConnection, reference: 'c4' }] },
+    }, { ...wb.cell.as(approver), idempotencyKey: uuidv7() });
+    assert.equal(forever.status, 'previewed');
+    irreversibleId = forever.id;
 
     browser = await launch();
     page = await open(browser, problems);
@@ -122,11 +136,30 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     await change.getByRole('button', { name: 'Open its receipt' }).click();
     const receipt = page.getByRole('dialog', { name: 'Receipt' });
     await receipt.getByText('Document hash').waitFor();
+    await receipt.getByText('It can still be undone').waitFor();
     await receipt.getByRole('button', { name: 'Revert it' }).click();
     await page.getByRole('dialog', { name: 'Revert this change' }).getByRole('button', { name: 'Prepare the revert' }).click();
     await page.getByText(/^Revert prepared/).first().waitFor();
     await receipt.getByRole('link', { name: 'The revert\'s own change' }).waitFor();
     await shot(page, 'governance-revert');
+    assert.deepEqual(problems, []);
+  });
+
+  test('a change that cannot be undone says why, and is proposed only once its proposer ticks that they understand (D347)', async () => {
+    await page.goto(`${origin}/governance/changes/?change=${irreversibleId}`);
+    const change = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /1 record of/ }) });
+    await change.getByText('It cannot be undone', { exact: true }).waitFor();
+    await change.getByText(/cannot be recreated: the connection declares no create/).waitFor();
+    const propose = change.getByRole('button', { name: 'Propose it' });
+    assert.equal(await propose.isDisabled(), true, 'not until they tick');
+    await change.getByLabel('I understand this cannot be undone, and I want to propose it').check();
+    await shot(page, 'governance-undo');
+    await propose.click();
+    await page.getByText('Proposed: it waits for approval').first().waitFor();
+    const m = await wb.gateway.call(getMutation, { params: { mutationId: irreversibleId } }, wb.cell.as(wb.root));
+    assert.equal(m.status, 'awaiting_approval');
+    assert.deepEqual(m.undo, { status: 'impossible', confirmRequired: true, confirmed: true });
+    assert.ok(wb.contacts.has('c4'), 'nothing is written until it is approved');
     assert.deepEqual(problems, []);
   });
 

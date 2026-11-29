@@ -270,7 +270,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Every executed Action, with its receipt.',
         does: ['Read any receipt, and where its webhooks were delivered', 'Revert, deciding each conflict', 'Request a receipt purge', 'See an object\'s commits'],
         keywords: ['mutations', 'receipts', 'revert', 'history', 'write-back'],
-        routes: ['listMutations', 'getMutation', 'executeMutation', 'confirmMutationCanary', 'getReceipt', 'listWebhookDeliveries', 'requestRevert', 'getRevert', 'decideRevertConflicts', 'requestReceiptPurge',
+        routes: ['listMutations', 'getMutation', 'executeMutation', 'confirmMutationUndo', 'confirmMutationCanary', 'getReceipt', 'listWebhookDeliveries', 'requestRevert', 'getRevert', 'decideRevertConflicts', 'requestReceiptPurge',
           'getReceiptPurge', 'listObjectCommits'],
       },
       {

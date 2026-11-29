@@ -35,6 +35,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { UndoConfirm, UndoNotice } from './undo.view.tsx';
 
 type Mutation = Output<'getMutation'>;
 type Status = Mutation['status'];
@@ -54,11 +55,12 @@ const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v =
 const RUNNING: readonly Status[] = ['executing', 'canary', 'approved'];
 
 /** Exactly what a change writes: each record's field, before and after, and what else it reaches. */
-export function ChangePreview({ mutation: m }: { mutation: Mutation }) {
+export function ChangePreview({ mutation: m, showUndo = true }: { mutation: Mutation; showUndo?: boolean }) {
   const p = m.preview;
   if (p === null) return <p className={styles.muted}>No preview.</p>;
   return (
     <div className={styles.stack} data-grow-host="">
+      {p.undo !== undefined && showUndo ? <UndoNotice undo={p.undo} /> : null}
       {p.nonAtomic ? <Banner tone="warn">It writes to more than one system: if one fails, the others may already have applied.</Banner> : null}
       <DataTable label="What it writes" rows={p.rows.slice(0, 200)} rowKey={(r) => `${r.objectId}:${r.field ?? ''}:${r.connectionId}`} dense columns={[
         { id: 'record', header: 'Record', primary: true, cell: (r) => <Link href={objectHref({ objectTypeId: m.objectTypeId, objectId: r.objectId }) as never}><span className={styles.mono}>{r.entityReference}</span></Link> },
@@ -163,6 +165,7 @@ function ReceiptView({ receiptId, onClose }: { receiptId: string; onClose: () =>
       {r === undefined ? (read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the receipt" />) : (
         <div className={styles.stack} data-grow-host="">
           {r.purgedAt !== null ? <Banner tone="info" title="Its values were purged"><Time value={r.purgedAt} />. What happened is kept; the values are not.</Banner> : null}
+          <UndoNotice undo={r.undo} ran />
           <Properties columns={1} items={[
             ['Change', <Link key="c" href={hrefWith('/governance/changes/', { change: r.mutationId })}>Open the change</Link>],
             r.revertsReceiptId !== null ? ['Reverts', <Button key="r" size="sm" variant="link" onClick={() => set({ receipt: r.revertsReceiptId })}>An earlier receipt</Button>] : null,
@@ -172,7 +175,10 @@ function ReceiptView({ receiptId, onClose }: { receiptId: string; onClose: () =>
           <Section title="Summary"><pre className={styles.code}>{JSON.stringify(r.summary, null, 2)}</pre></Section>
           {r.document !== null ? <details className={styles.details}><summary>The whole receipt</summary><pre className={styles.code}>{JSON.stringify(r.document, null, 2)}</pre></details> : null}
           <div className={styles.row}>
-            {r.purgedAt === null ? <Button blocked={revert.blocked} onClick={() => setReverting(true)}>Revert it</Button> : null}
+            {r.purgedAt === null ? (
+              <Button blocked={revert.blocked ?? (r.undo.status === 'impossible' ? 'It cannot be undone: the reasons are above' : undefined)}
+                onClick={() => setReverting(true)}>Revert it</Button>
+            ) : null}
             {r.purgedAt === null ? <Button variant="ghost" blocked={purge.blocked} onClick={() => setPurging(true)}>Purge its values</Button> : null}
           </div>
           {revert.data !== undefined ? <RevertPanel revertId={revert.data.id} /> : null}
@@ -224,9 +230,13 @@ function ChangeView({ mutationId, onClose }: { mutationId: string; onClose: () =
   useRefreshWhile(m !== undefined && RUNNING.includes(m.status), read.refetch, 3000);
   const execute = useMutation('executeMutation', { invalidates: ['getMutation', 'listMutations'] });
   const canary = useMutation('confirmMutationCanary', { invalidates: ['getMutation', 'listMutations'] });
+  const confirmUndo = useMutation('confirmMutationUndo', { invalidates: ['getMutation', 'listMutations', 'listApprovalInbox'] });
+  const [understood, setUnderstood] = useState(false);
   if (m === undefined) return <Dialog open onClose={onClose} drawer title="Change">{read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the change" />}</Dialog>;
   const mine = m.proposerMembershipId === workspace.session.membershipId;
-  const error = execute.error ?? canary.error;
+  const error = execute.error ?? canary.error ?? confirmUndo.error;
+  // D347: what cannot all be undone needs the person proposing or running it to say they understand.
+  const ticking = m.undo.confirmRequired;
   return (
     <Dialog open onClose={onClose} drawer title={`${ORIGIN[m.origin]}: ${plural(m.rowCount, 'record')} of ${lookup?.typeName(m.objectTypeId, true) ?? 'objects'}`}
       description={<span className={styles.row}><Badge tone={STATUS[m.status].tone}>{STATUS[m.status].label}</Badge><Badge>{m.riskClass}</Badge>{m.dryRun ? <Badge tone="info">Dry run</Badge> : null}</span>}>
@@ -238,14 +248,39 @@ function ChangeView({ mutationId, onClose }: { mutationId: string; onClose: () =
           ['If a record fails', m.resolutionPolicy === 'strict' ? 'Nothing is written' : 'The rest are written'],
           m.chain !== null ? ['Approval', <Link key="a" href={approvalHref(m.chain.id)}>{m.chain.approvalsReceived} of {m.chain.approvalsRequired}, {m.chain.status}</Link>] : null,
         ]} />
+        {m.status === 'previewed' && ticking && !m.undo.confirmed ? (
+          <Panel>
+            <div className={styles.stack} data-grow-host="">
+              {m.preview?.undo !== undefined ? <UndoNotice undo={m.preview.undo} /> : null}
+              <p className={styles.muted}>{mine
+                ? 'It waits for you: it is proposed only once you say you understand.'
+                : `It waits for ${people.nameOf(m.proposerMembershipId)} to say they understand before it is proposed.`}</p>
+              {mine ? (
+                <>
+                  <UndoConfirm undo={m.undo} checked={understood} onChange={setUnderstood} doing="propose" />
+                  <FormActions>
+                    <Button variant="primary" pending={confirmUndo.pending} blocked={confirmUndo.blocked} disabled={!understood || m.diffHash === null} onClick={async () => {
+                      const r = await confirmUndo.run({ params: { mutationId }, body: { diffHash: m.diffHash! } });
+                      if (r.ok) say(r.data.status === 'awaiting_approval' ? 'Proposed: it waits for approval' : 'Proposed');
+                    }}>Propose it</Button>
+                  </FormActions>
+                </>
+              ) : null}
+            </div>
+          </Panel>
+        ) : null}
         {m.status === 'approved' && m.executionSeparated ? (
           <Panel>
-            <div className={styles.next}>
-              <p className={styles.muted}>Approved. Its proposer runs it when ready{mine ? '' : `: ${people.nameOf(m.proposerMembershipId)}`}.</p>
-              <Button variant="primary" pending={execute.pending} blocked={execute.blocked ?? (mine ? undefined : 'Only its proposer runs it')} onClick={async () => {
-                const r = await execute.run({ params: { mutationId } });
-                if (r.ok) say('Running');
-              }}>Run it</Button>
+            <div className={styles.stack} data-grow-host="">
+              <p className={styles.muted}>Approved. Execution is separated here: someone holding the right to run changes, other than its proposer, runs it.</p>
+              {ticking ? <UndoConfirm undo={m.undo} checked={understood} onChange={setUnderstood} doing="run" /> : null}
+              <FormActions>
+                <Button variant="primary" pending={execute.pending} disabled={ticking && !understood}
+                  blocked={execute.blocked ?? (mine ? 'Its proposer may not run it: someone else does' : undefined)} onClick={async () => {
+                  const r = await execute.run({ params: { mutationId }, body: ticking ? { confirmIrreversible: true } : {} });
+                  if (r.ok) say('Running');
+                }}>Run it</Button>
+              </FormActions>
             </div>
           </Panel>
         ) : null}
@@ -264,7 +299,7 @@ function ChangeView({ mutationId, onClose }: { mutationId: string; onClose: () =
           </Panel>
         ) : null}
         {error !== undefined ? <ErrorMessage error={error} /> : null}
-        <Section title="What it writes"><ChangePreview mutation={m} /></Section>
+        <Section title="What it writes"><ChangePreview mutation={m} showUndo={!(m.status === 'previewed' && ticking && !m.undo.confirmed)} /></Section>
         {m.executions.length > 0 ? (
           <Section title="What each system applied" description={`Read back afterwards: ${formatNumber(m.verification.verified)} the same, ${formatNumber(m.verification.diverged)} different, ${formatNumber(m.verification.failed)} failed.`}>
             <DataTable label="Executions" rows={m.executions} rowKey={(e) => `${e.connectionId}:${e.phase}`} dense columns={[

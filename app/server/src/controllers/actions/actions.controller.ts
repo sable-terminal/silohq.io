@@ -4,7 +4,7 @@ import type {
   getActionType, listActionTypes, proposeActionType, publishActionTypeVersion, rejectActionType, retireActionType,
 } from '../../contracts/actions/actionType.contract.ts';
 import type {
-  checkMutation, confirmCanary, executeMutation, getMutation, getReceipt, listMutations, listObjectCommits, listRecentWrites, proposeCronMutation,
+  checkMutation, confirmCanary, confirmMutationUndo, executeMutation, getMutation, getReceipt, listMutations, listObjectCommits, listRecentWrites, proposeCronMutation,
   proposeMutation,
 } from '../../contracts/actions/mutation.contract.ts';
 import type { getActionSettings, setCanarySample, setGenericEdit, setPhysicalDryRun } from '../../contracts/actions/settings.contract.ts';
@@ -83,8 +83,11 @@ export function actionsController(deps: WriteBackDeps, parts: {
       },
     } satisfies RouteHandlers<typeof listMutations>,
     execute: {
-      handle: ({ params }, ctx) => execution.execute(ctx, ctx.caller, params.mutationId),
+      handle: ({ params, body }, ctx) => execution.execute(ctx, ctx.caller, params.mutationId, { confirmIrreversible: body.confirmIrreversible === true }),
     } satisfies RouteHandlers<typeof executeMutation>,
+    confirmUndo: {
+      handle: ({ params, body }, ctx) => proposals.confirmUndo(ctx, params.mutationId, body.diffHash),
+    } satisfies RouteHandlers<typeof confirmMutationUndo>,
     confirmCanary: {
       handle: ({ params, body }, ctx) => execution.confirmCanary(ctx, params.mutationId, body.seen),
     } satisfies RouteHandlers<typeof confirmCanary>,

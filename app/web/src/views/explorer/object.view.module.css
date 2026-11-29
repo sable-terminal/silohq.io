@@ -138,6 +138,13 @@
   gap: 8px;
 }
 
+/* The tick and button for a change that cannot all be undone (D347). */
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .timeline {
   display: flex;
   flex-direction: column;

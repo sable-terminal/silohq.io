@@ -194,12 +194,18 @@ export const actionInput = z.discriminatedUnion('kind', [
     condition: z.string().trim().min(1).max(2000).optional(),
     /** execute (D304): the most records written unattended in any 24 hours; past it, changes are proposed. */
     maxRowsPerDay: z.int().min(1).max(999_999).optional(),
+    /**
+     * execute (D347): it may run unattended writes that cannot all be undone; the authorising
+     * person confirms here that they understand. Otherwise such a write is proposed, and the people
+     * approving it confirm.
+     */
+    irreversible: z.boolean().optional(),
   }).superRefine((a, ctx) => {
     const bounds = [a.maxRows, a.properties, a.connectionIds, a.expiresAt];
     if (a.mode === 'execute' && bounds.some((b) => b === undefined)) {
       ctx.addIssue({ code: 'custom', message: 'execute names a maximum row count, the properties, the connections and an expiry' });
     }
-    if (a.mode === 'propose' && [...bounds, a.condition, a.maxRowsPerDay].some((b) => b !== undefined)) ctx.addIssue({ code: 'custom', message: 'only execute takes bounds' });
+    if (a.mode === 'propose' && [...bounds, a.condition, a.maxRowsPerDay, a.irreversible].some((b) => b !== undefined)) ctx.addIssue({ code: 'custom', message: 'only execute takes bounds' });
   }),
 ]);
 export type ActionInput = z.input<typeof actionInput>;

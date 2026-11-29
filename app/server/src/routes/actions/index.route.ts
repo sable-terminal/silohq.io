@@ -13,7 +13,7 @@ import {
   getActionType, listActionTypes, proposeActionType, publishActionTypeVersion, rejectActionType, retireActionType,
 } from '../../contracts/actions/actionType.contract.ts';
 import {
-  checkMutation, confirmCanary, executeMutation, getMutation, getReceipt, listMutations, listObjectCommits, listRecentWrites, proposeCronMutation, proposeMutation,
+  checkMutation, confirmCanary, confirmMutationUndo, executeMutation, getMutation, getReceipt, listMutations, listObjectCommits, listRecentWrites, proposeCronMutation, proposeMutation,
 } from '../../contracts/actions/mutation.contract.ts';
 import { createCronMutations } from '../../services/actions/cronMutations.service.ts';
 import {
@@ -87,7 +87,7 @@ export function createActionsService(options: ActionsOptions = {}): ServiceDefin
         routes: [
           route(proposeActionType, c.proposeType), route(publishActionTypeVersion, c.publishVersion), route(getActionType, c.getType),
           route(listActionTypes, c.listTypes), route(retireActionType, c.retireType), route(rejectActionType, c.rejectType),
-          route(proposeMutation, c.propose), route(getMutation, c.get), route(listMutations, c.list), route(executeMutation, c.execute),
+          route(proposeMutation, c.propose), route(getMutation, c.get), route(listMutations, c.list), route(executeMutation, c.execute), route(confirmMutationUndo, c.confirmUndo),
           route(confirmCanary, c.confirmCanary), route(proposeCronMutation, c.proposeCron), route(checkMutation, c.check), route(listRecentWrites, c.recentWrites),
           route(getReceipt, c.receipt), route(listObjectCommits, c.commits),
           route(createActionEventSubscription, c.createSubscription), route(listActionEventSubscriptions, c.listSubscriptions),

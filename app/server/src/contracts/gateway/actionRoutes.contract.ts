@@ -12,7 +12,7 @@ import { getReceiptPurge as receiptPurge, requestReceiptPurge as purgeReceipts }
 import { listWebhookDeliveries as deliveries } from '../actions/webhookDelivery.contract.ts';
 import { getActionType as type, listActionTypes as types, proposeActionType as proposeType, publishActionTypeVersion as publish, rejectActionType as rejectType, retireActionType as retire } from '../actions/actionType.contract.ts';
 import {
-  confirmCanary as canary, executeMutation as execute, getMutation as mutation, getReceipt as receipt, listMutations as mutations, listObjectCommits as commits, proposeMutation as propose,
+  confirmCanary as canary, confirmMutationUndo as undoConfirmation, executeMutation as execute, getMutation as mutation, getReceipt as receipt, listMutations as mutations, listObjectCommits as commits, proposeMutation as propose,
 } from '../actions/mutation.contract.ts';
 import {
   createApprovalPolicy as createPolicy, decideApproval as decide, getChain as chain, listApprovalInbox as inbox, listApprovalPolicies as policies,
@@ -88,7 +88,19 @@ export const getMutation = definePublicRoute({
 /** Separated execution only (45.1); where not separated, the final approval executes. */
 export const executeMutation = definePublicRoute({
   name: 'executeMutation', method: 'POST', path: '/actions/mutations/:mutationId/execute', session: 'complete', permission: { permission: 'mutation.execute' },
-  params: execute.params, response: execute.response, status: 202, forwards: execute, call: (input) => ({ params: input.params }), reply: forward,
+  params: execute.params, body: execute.body, response: execute.response, status: 202, forwards: execute,
+  call: (input) => ({ params: input.params, body: input.body }), reply: forward,
+});
+
+/**
+ * The proposer confirms a change kept as previewed because it cannot all be undone (D347); then
+ * approval is requested. Actions checks it is the proposer's own change and the preview they saw.
+ */
+export const confirmMutationUndo = definePublicRoute({
+  name: 'confirmMutationUndo', method: 'POST', path: '/actions/mutations/:mutationId/undo-confirmation', session: 'complete',
+  permission: { permission: 'mutation.propose' },
+  params: undoConfirmation.params, body: undoConfirmation.body, response: undoConfirmation.response, forwards: undoConfirmation,
+  call: (input) => ({ params: input.params, body: input.body }), reply: forward,
 });
 
 /** The remainder of a canaried mutation (45.4): actions checks it is the executor or, where not separated, the final approver. */
@@ -281,7 +293,7 @@ export const setPhysicalDryRun = definePublicRoute({
 export const ACTION_ROUTES: readonly PublicRoute[] = [
   rejectActionType,
   listActionTypes, getActionType, proposeActionType, publishActionTypeVersion, retireActionType,
-  proposeMutation, listMutations, getMutation, executeMutation, confirmMutationCanary, getReceipt, listObjectCommits,
+  proposeMutation, listMutations, getMutation, executeMutation, confirmMutationUndo, confirmMutationCanary, getReceipt, listObjectCommits,
   listApprovalInbox, getApprovalChain, decideApproval, createApprovalPolicy, supersedeApprovalPolicy, listApprovalPolicies, setPolicyFloor,
   requestRevert, getRevert, decideRevertConflicts,
   getWriteClassStatus, runWriteClass, setConnectionWrites,

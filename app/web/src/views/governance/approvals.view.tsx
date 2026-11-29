@@ -30,6 +30,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { ChangePreview } from './changes.view.tsx';
+import { UndoConfirm } from './undo.view.tsx';
 import { ClauseExplanation, statementOf } from '../explorer/findings.view.tsx';
 import { findingHref } from '../../navigation/links.navigation.ts';
 import styles from './governance.view.module.css';
@@ -109,7 +110,7 @@ function ChangeFindings({ objectTypeId, objectIds }: { objectTypeId: string; obj
   );
 }
 
-function useSubject(chain: Chain): { hash: string | null | undefined; body: React.ReactNode; error: unknown } {
+function useSubject(chain: Chain): { hash: string | null | undefined; body: React.ReactNode; error: unknown; undo?: { status: 'possible' | 'partial' | 'impossible'; confirmRequired: boolean } } {
   const { lookup } = useVocabulary();
   const s = chain.subject;
   const mutation = useQuery('getMutation', s.kind === 'mutation' ? { params: { mutationId: s.id } } : null);
@@ -119,7 +120,7 @@ function useSubject(chain: Chain): { hash: string | null | undefined; body: Reac
   const purge = useQuery('getPurge', s.kind === 'purge' && s.siloId !== null ? { params: { siloId: s.siloId, purgeId: s.id } } : null);
   if (s.kind === 'mutation') {
     const m = mutation.data;
-    return { hash: m?.diffHash, error: mutation.error, body: m === undefined ? <Loading label="Reading the change" block={false} /> : (
+    return { hash: m?.diffHash, error: mutation.error, ...(m === undefined ? {} : { undo: m.undo }), body: m === undefined ? <Loading label="Reading the change" block={false} /> : (
       <div className={styles.stack} data-grow-host="">
         <p>{plural(m.rowCount, 'record')} of {lookup?.typeName(m.objectTypeId, true) ?? 'objects'}, {m.riskClass} risk{m.dryRun ? ', a dry run' : ''}. <Link href={hrefWith('/governance/changes/', { change: m.id })}>Open the change</Link></p>
         <ChangePreview mutation={m} />
@@ -179,13 +180,19 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
   const decide = useMutation('decideApproval', { invalidates: ['listApprovalInbox', 'getMutation', 'getApprovalChain'] });
   const [comment, setComment] = useState('');
   const [rejecting, setRejecting] = useState(false);
+  const [understood, setUnderstood] = useState(false);
   const mine = c.requesterMembershipId === workspace.session.membershipId;
   const subject = useSubject(c);
   const pending = c.status === 'pending';
   const offered = c.steps.some((s) => s.offered && s.decision === null);
+  const ticking = subject.undo?.confirmRequired === true;
   const run = async (decision: 'approved' | 'rejected') => {
     if (subject.hash == null) return;
-    const r = await decide.run({ params: { chainId: c.id }, body: { decision, diffHash: subject.hash, ...(comment.trim() !== '' ? { comment: comment.trim() } : {}) } });
+    const r = await decide.run({ params: { chainId: c.id }, body: {
+      decision, diffHash: subject.hash, ...(comment.trim() !== '' ? { comment: comment.trim() } : {}),
+      // D347: approving what cannot all be undone, with the approver's tick.
+      ...(decision === 'approved' && ticking ? { confirmIrreversible: true as const } : {}),
+    } });
     if (r.ok) {
       say(decision === 'approved' ? (r.data.status === 'approved' ? 'Approved: it goes ahead' : 'Approved; it waits for the others') : 'Rejected');
       setRejecting(false);
@@ -233,10 +240,12 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
               {mine ? <Banner tone="info">You asked for this; someone else approves it unless self-approval is permitted.</Banner> : null}
               {!offered ? <Banner tone="info">No step is open to you now: it may be another's turn.</Banner> : null}
               <TextArea label="Comment (optional)" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} hint="Recorded with your decision." />
+              {ticking && subject.undo !== undefined ? <UndoConfirm undo={subject.undo} checked={understood} onChange={setUnderstood} doing="approve" /> : null}
               {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
               <FormActions>
                 <Button variant="ghost" blocked={decide.blocked} disabled={subject.hash == null} onClick={() => setRejecting(true)}>Reject</Button>
-                <Button variant="primary" pending={decide.pending} blocked={decide.blocked ?? (subject.hash == null ? 'Read what is being approved first' : undefined)} onClick={() => void run('approved')}>Approve what you read</Button>
+                <Button variant="primary" pending={decide.pending} disabled={ticking && !understood}
+                  blocked={decide.blocked ?? (subject.hash == null ? 'Read what is being approved first' : undefined)} onClick={() => void run('approved')}>Approve what you read</Button>
               </FormActions>
             </div>
           </Panel>

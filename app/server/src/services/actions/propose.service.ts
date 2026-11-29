@@ -43,11 +43,12 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { CEL_TYPE, stillDeclared, WRITING_PROTOCOLS, type ActionTypes } from './actionTypes.service.ts';
 import { physicalPlan, physicalPreview, recordPhysicalProposed, type PhysicalNode } from './physical.service.ts';
-import { actionTypeVersionRepo, mutationRepo, receiptRepo } from '../../repos/action/index.repo.ts';
+import { actionTypeVersionRepo, mutationRepo, receiptRepo, revertConflictRepo, revertRepo } from '../../repos/action/index.repo.ts';
 import { walkBlastRadius } from './blastRadius.service.ts';
 import { conditionHolds, evaluateValuePolicies, type ValueFacts } from './valueConditions.service.ts';
 import { prepareGenericEdit, type GenericEdit } from './genericEdit.service.ts';
 import { recordActionEvent } from './events.service.ts';
+import { undoOf } from './undo.service.ts';
 import {
   accessOf, callOptions, CANARY, memberOf, ontologyAt, permitted, readConnections, type ConnectionWithManifest, type Context, type WriteBackDeps,
 } from './deps.service.ts';
@@ -138,6 +139,8 @@ export interface CronProposal {
     maxRows: number; properties: string[]; connectionIds: string[];
     /** D304: the value condition a change must meet to run unattended, and the most records a day. */
     condition?: string | null; maxRowsPerDay?: number | null;
+    /** D347: whether it may run unattended a write that cannot all be undone. */
+    irreversible?: boolean;
   } | null;
 }
 
@@ -163,6 +166,8 @@ export interface ProposalInput {
   /** A physical Action's dry run against the simulator nodes (47.5); or, where one is required, the dry run's receipt this follows. */
   dryRun?: true | undefined;
   dryRunReceiptId?: string | undefined;
+  /** D347: the proposer understands that something it does cannot be undone. */
+  confirmIrreversible?: true | undefined;
 }
 
 /** A promotion as its mutation's manifest records it: references and counts, never a value. */
@@ -225,6 +230,8 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
       return mutationView(deps, ctx, id);
     };
 
+    /** D347: something it does cannot be undone, so a person confirms before it runs. */
+    let needsConfirm = false;
     try {
       // intent
       const params = resolveParameters(version.parameters, given);
@@ -517,6 +524,14 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
       });
       // blast radius: what else the change touches, bounded (43.7)
       const blast = await walkBlastRadius(deps, ctx, { organisationId, objectTypeId: objectType.id, targets, connections, ontology });
+      // Whether it can be undone (D347), by the rules revert follows; the receipt says until when.
+      const undo = undoOf({
+        revertBehaviour: version.revertBehaviour, compensatingAction: version.compensatingAction, dryRun: input.dryRun === true, targets,
+        manifests: new Map([...connections].map(([connectionId, c]) => [connectionId, c.manifest])), notRestored,
+        physicalSetpoints: physicalNodes.some((n) => n.command === null && n.endpointId === null),
+        sideEffects: version.sideEffects as { kind: string }[], retentionUntil: null,
+      });
+      needsConfirm = undo.confirm;
       const preview: Preview = {
         actionTypeVersionId: version.id, riskClass, rows: previewRows,
         excluded: excluded.map((e) => ({ connectionId: e.connectionId!, reference: e.reference, reason: e.reason })),
@@ -527,6 +542,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         canary: targets.length >= canary.rows ? { sample: Math.min(organisation?.canarySampleRows ?? canary.sample, targets.length) } : null,
         // The nodes, their values now and proposed, their bounds, and the statement no configuration removes (47.3).
         ...physicalPreview(physicalNodes, { notRevertible: version.revertBehaviour === 'not_revertible', dryRun: input.dryRun === true }),
+        undo,
       };
       values['newValues'] = Object.fromEntries(targets.map((t) => [t.id, t.newValues]));
       // The properties it touches, for marking-conditioned approval policies (44.3): those mapped to a field it writes,
@@ -558,7 +574,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
       // A Cron in execute mode runs unattended only inside every bound (see the header).
       let cronMode: 'propose' | 'execute_within_bounds' = 'propose';
       /** Why an execute authorisation's change was proposed instead (D304), for the record: never a value. */
-      let cronFallback: 'bounds' | 'value_condition' | 'daily_cap' | undefined;
+      let cronFallback: 'bounds' | 'value_condition' | 'daily_cap' | 'irreversible' | undefined;
       const bounds = input.cron?.execute ?? null;
       if (bounds !== null) {
         if (targets.length >= canary.rows) throw new Refusal('plan', 'a Cron never runs a canary unattended: 10,000 rows or more is refused');
@@ -570,6 +586,9 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         // A standing approval's own limits (D304): its value condition over the change, and its records a day.
         if (!within) {
           cronFallback = 'bounds';
+        } else if (undo.confirm && bounds.irreversible !== true) {
+          // D347: what cannot all be undone runs unattended only where the standing approval says so.
+          cronFallback = 'irreversible';
         } else if (bounds.condition != null && !conditionHolds(bounds.condition, facts, CEL_BOUNDS)) {
           cronFallback = 'value_condition';
         } else if (bounds.maxRowsPerDay != null && ctx.request.servicePrincipalId !== undefined
@@ -589,6 +608,10 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         values, intent: input.intent, preview, targets, excluded, executionSeparated: deps.executionSeparated, blast: blast.rows,
         genericEdit: type.isSystem,
         dryRun: input.dryRun === true, ...(input.dryRunReceiptId === undefined ? {} : { dryRunReceiptId: input.dryRunReceiptId }),
+        // D347: the proposer's confirmation, or, unattended, the authoriser's in a standing approval that names such writes.
+        undoConfirmedBy: !undo.confirm ? undefined
+          : cronMode === 'execute_within_bounds' ? input.cron!.authorisingMembershipId
+          : input.cron === undefined && input.confirmIrreversible === true ? membershipId ?? undefined : undefined,
         also: async (db) => {
           // Read first by a reviewer (42.12): a write made outside a confirmed Action type. References and counts only.
           if (generic !== undefined) {
@@ -608,12 +631,47 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
       throw error;
     }
 
+      // D347: a person's proposal that cannot all be undone waits, previewed, for them to confirm they understand.
+      if (needsConfirm && input.cron === undefined && input.confirmIrreversible !== true) return mutationView(deps, ctx, id);
       await deps.services.call(requestApproval, { body: { mutationId: id } }, callOptions(ctx));
       return mutationView(deps, ctx, id);
   }
 
   return {
     propose: (ctx: Context, input: ProposalInput): Promise<MutationView> => prepare(ctx, input, false) as Promise<MutationView>,
+    /**
+     * D347: the proposer confirms a change kept as previewed because it cannot all be undone, having
+     * seen exactly this preview; then approval is requested, and where none is needed it runs.
+     */
+    async confirmUndo(ctx: Context, mutationId: string, diffHash: string): Promise<MutationView> {
+      const { organisationId, membershipId } = memberOf(ctx, 'confirming a change');
+      await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+        const mutation = await mutationRepo.findById(db, mutationId);
+        if (!mutation) throw new AppError('not_found', 'no such mutation', { code: 'mutation.not_found' });
+        if (mutation.proposerMembershipId !== membershipId) {
+          throw new AppError('forbidden', 'only its proposer confirms a change before it is proposed', { code: 'mutation.not_proposer' });
+        }
+        if (mutation.status !== 'previewed') throw new AppError('conflict', `the change is ${mutation.status}: it was proposed already`, { code: 'mutation.not_previewed' });
+        if (!mutation.undoConfirmRequired || mutation.undoConfirmedBy !== null) {
+          throw new AppError('conflict', 'this change needs no confirmation, or has one', { code: 'mutation.undo_confirmation_unneeded' });
+        }
+        if (mutation.diffHash === null || mutation.diffHash.toString('hex') !== diffHash) {
+          throw new AppError('conflict', 'the preview you saw is not this change\'s', { code: 'mutation.diff_mismatch' });
+        }
+        await mutationRepo.update(db, mutationId, { undoConfirmedBy: membershipId, undoConfirmedAt: new Date().toISOString() });
+        await recordActionEvent(db, {
+          organisationId, correlationId: ctx.correlationId, request: ctx.request, service: 'actions', event: 'undo_confirmed',
+          resource: { type: 'mutation', id: mutationId }, detail: { by: 'proposer', undo: mutation.undo },
+        });
+      });
+      // A revert's approval also waits for its conflicts to be decided (revert asks once they are).
+      const undecided = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+        const revert = await revertRepo.findByNewMutationId(db, { organisationId, newMutationId: mutationId });
+        return revert !== undefined && (await revertConflictRepo.listByRevert(db, revert.id)).some((c) => c.decision === null);
+      }, { readOnly: true });
+      if (!undecided) await deps.services.call(requestApproval, { body: { mutationId } }, callOptions(ctx));
+      return mutationView(deps, ctx, mutationId);
+    },
     /** Staging (39.8): a refusal is answered, never recorded; the targets come back with the value now and the value staged. */
     check: (ctx: Context, input: ProposalInput): Promise<CheckOutcome> => prepare(ctx, input, true) as Promise<CheckOutcome>,
   };

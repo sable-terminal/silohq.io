@@ -49,7 +49,7 @@ export function createCronMutations(deps: WriteBackDeps, proposals: ReturnType<t
           authorisingMembershipId: authorisation.authorisedBy,
           execute: execute ? {
             maxRows: authorisation.maxRows!, properties: authorisation.permittedFields ?? [], connectionIds: connections,
-            condition: authorisation.valueCondition, maxRowsPerDay: authorisation.maxRowsPerDay,
+            condition: authorisation.valueCondition, maxRowsPerDay: authorisation.maxRowsPerDay, irreversible: authorisation.irreversible,
           } : null,
         },
       });

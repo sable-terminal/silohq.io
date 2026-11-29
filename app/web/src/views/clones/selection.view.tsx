@@ -18,6 +18,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { formatNumber } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './clones.view.module.css';
+import { ProposalOutcome } from '../explorer/object.view.tsx';
 
 type ActionType = Output<'listActionTypes'>['actionTypes'][number];
 type Parameter = NonNullable<ActionType['current']>['parameters'][number];
@@ -69,7 +70,10 @@ function SelectionAction({ action, objectTypeId, ids, labelOf }: { action: Actio
           : <TextField key={p.name} label={p.name.replaceAll('_', ' ')} required={p.required} value={values[p.name] ?? ''} onChange={(e) => setValues({ ...values, [p.name]: e.target.value })}
             type={p.type === 'integer' || p.type === 'decimal' ? 'number' : p.type === 'date' ? 'date' : p.type === 'timestamp' ? 'datetime-local' : 'text'} step={p.type === 'decimal' ? 'any' : undefined} />))}
       {propose.error !== undefined ? <ErrorMessage error={propose.error} /> : null}
-      {m !== undefined ? (
+      {m !== undefined && m.status === 'previewed' && m.undo.confirmRequired && !m.undo.confirmed ? (
+        // D347: part or all of it cannot be undone, so it waits for the person's tick.
+        <ProposalOutcome proposal={m} />
+      ) : m !== undefined ? (
         <Banner tone={m.status === 'refused' ? 'danger' : 'ok'}>
           {m.status === 'refused' ? `Refused at ${m.refusedStage ?? 'a check'}: ${m.refusalReason ?? 'no reason given'}` : m.status === 'awaiting_approval' ? `Proposed for ${t.targets.length}: it waits for approval.` : `Proposed for ${t.targets.length}: ${m.status.replaceAll('_', ' ')}.`}
           {' '}<Link href={hrefWith('/governance/changes/', { change: m.id })}>Follow it</Link>

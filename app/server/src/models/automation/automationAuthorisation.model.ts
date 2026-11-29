@@ -25,6 +25,11 @@ export interface AutomationAuthorisation {
   valueCondition: string | null;
   /** D304: records written unattended in any 24 hours, at most; past it, writes are proposed. */
   maxRowsPerDay: number | null;
+  /**
+   * D347: unattended writes that cannot all be undone may run; otherwise they are proposed for
+   * people to confirm.
+   */
+  irreversible: boolean;
   authorisedBy: string;
   expiresAt: string | null;
   revokedAt: string | null;
@@ -43,6 +48,7 @@ export interface NewAutomationAuthorisation {
   permittedFields?: string[] | null;
   valueCondition?: string | null;
   maxRowsPerDay?: number | null;
+  irreversible?: boolean;
   authorisedBy: string;
   expiresAt?: string | null;
   revokedAt?: string | null;
@@ -71,6 +77,7 @@ export const automationAuthorisationTable: TableSpec<AutomationAuthorisation> = 
     permittedFields: '"permitted_fields"',
     valueCondition: '"value_condition"',
     maxRowsPerDay: '"max_rows_per_day"',
+    irreversible: '"irreversible"',
     authorisedBy: '"authorised_by"',
     expiresAt: '"expires_at"',
     revokedAt: '"revoked_at"',
@@ -88,6 +95,7 @@ export const automationAuthorisationTable: TableSpec<AutomationAuthorisation> = 
     '"permitted_fields" as "permittedFields"',
     '"value_condition" as "valueCondition"',
     '"max_rows_per_day" as "maxRowsPerDay"',
+    '"irreversible"',
     '"authorised_by" as "authorisedBy"',
     '"expires_at" as "expiresAt"',
     '"revoked_at" as "revokedAt"',
