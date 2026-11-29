@@ -42,7 +42,7 @@ export async function fileViewOf(db: Queryable, row: File, access: Access, canOp
     provenance: provenance === undefined ? null : {
       sourceKind: provenance.sourceKind,
       sourceId: (provenance.sourceSavedViewId ?? provenance.sourceAutomationRunId ?? provenance.sourceFindingId ?? provenance.sourceDetectorRunId
-        ?? provenance.sourceReceiptId ?? provenance.sourceSimulationRunId ?? provenance.sourceCanvasViewId ?? provenance.sourceLineageNodeId ?? provenance.sourceAppVersionId ?? provenance.sourceWorkbookId ?? provenance.sourceReportId ?? provenance.sourceProcessAnalysisId ?? provenance.sourceNotebookId)!,
+        ?? provenance.sourceReceiptId ?? provenance.sourceSimulationRunId ?? provenance.sourceCanvasViewId ?? provenance.sourceLineageNodeId ?? provenance.sourceAppVersionId ?? provenance.sourceWorkbookId ?? provenance.sourceReportId ?? provenance.sourceProcessAnalysisId ?? provenance.sourceNotebookId ?? provenance.sourceFileId)!,
       runReference: provenance.runReference, producedAt: provenance.producedAt,
     },
     access, canOpen,

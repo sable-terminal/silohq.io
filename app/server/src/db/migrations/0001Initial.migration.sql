@@ -13601,6 +13601,8 @@ create table files.file_provenance (
   source_process_analysis_id uuid,
   -- A notebook exported with its tables computed (D239).
   source_notebook_id       uuid,
+  -- A stored map or raster file converted to another format (D354): the file it was made from, left as it is.
+  source_file_id           uuid,
   source_kind              text not null generated always as (
                              case
                                when source_saved_view_id is not null then 'view'
@@ -13616,10 +13618,11 @@ create table files.file_provenance (
                                when source_report_id is not null then 'report'
                                when source_process_analysis_id is not null then 'process_analysis'
                                when source_notebook_id is not null then 'notebook'
+                               when source_file_id is not null then 'file_conversion'
                              end) stored
                              check (source_kind in ('view', 'finding', 'ranking', 'receipt', 'scenario_run',
                                                     'cron_report', 'canvas_view', 'lineage', 'app_package', 'workbook', 'report',
-                                                    'process_analysis', 'notebook')),
+                                                    'process_analysis', 'notebook', 'file_conversion')),
   run_reference            uuid,
   produced_at              timestamptz not null,
   primary key (organisation_id, file_id),
@@ -13638,10 +13641,12 @@ create table files.file_provenance (
     foreign key (organisation_id, source_process_analysis_id) references workspace.process_analyses (organisation_id, id),
   constraint file_provenance_source_notebook_fkey
     foreign key (organisation_id, source_notebook_id) references workspace.notebooks (organisation_id, id),
+  constraint file_provenance_source_file_fkey
+    foreign key (organisation_id, source_file_id) references files.files (organisation_id, id),
   check (num_nonnulls(source_saved_view_id, source_finding_id, source_detector_run_id, source_receipt_id,
                       source_simulation_run_id, source_automation_run_id, source_canvas_view_id,
                       source_lineage_node_id, source_app_version_id, source_workbook_id, source_report_id,
-                      source_process_analysis_id, source_notebook_id) = 1)
+                      source_process_analysis_id, source_notebook_id, source_file_id) = 1)
 );
 comment on table files.file_provenance is
   'Which source and run produced a file, when; kept after the source is removed.';
@@ -13673,6 +13678,8 @@ create index file_provenance_process_analysis on files.file_provenance (organisa
   where source_process_analysis_id is not null;
 create index file_provenance_notebook on files.file_provenance (organisation_id, source_notebook_id)
   where source_notebook_id is not null;
+create index file_provenance_file on files.file_provenance (organisation_id, source_file_id)
+  where source_file_id is not null;
 create index file_provenance_automation_run on files.file_provenance (organisation_id, source_automation_run_id)
   where source_automation_run_id is not null;
 select platform.enable_tenant_rls('files.file_provenance');

@@ -60,6 +60,8 @@ export const storedExportSource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('process_analysis'), processAnalysisId: z.uuid() }),
   /** A notebook's tables as computed (D239): only from workspace. */
   z.strictObject({ kind: z.literal('notebook'), notebookId: z.uuid() }),
+  /** A stored map or raster file in another format (D354): only from Files' own conversion. */
+  z.strictObject({ kind: z.literal('file_conversion'), fileId: z.uuid() }),
 ]);
 
 /**
@@ -153,7 +155,10 @@ export const createExport = defineContract({
     contentType: z.enum(['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/pdf', 'image/png',
       'application/json',
       // D353: every format a table is written in.
-      'text/tab-separated-values', 'text/plain', 'application/x-ndjson', 'application/xml', 'application/vnd.apache.parquet', 'application/avro', 'application/zip']),
+      'text/tab-separated-values', 'text/plain', 'application/x-ndjson', 'application/xml', 'application/vnd.apache.parquet', 'application/avro', 'application/zip',
+      // D354: maps and rasters.
+      'application/geo+json', 'application/vnd.google-earth.kml+xml', 'application/vnd.google-earth.kmz', 'application/gpx+xml', 'application/geopackage+sqlite3',
+      'image/tiff', 'application/vnd.nitf']),
     /** The rendered document: record values. */
     content: recordValue(z.base64().max(MAX_EXPORT_BASE64)),
     source: storedExportSource,

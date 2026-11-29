@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { parquetMetadata } from 'hyparquet';
 import type { ExportDocument } from '../../src/services/render/document.service.ts';
-import { renderAvro, renderFixedWidth, renderIceberg, renderJson, renderNdjson, renderParquet, renderTsv, renderXml } from '../../src/services/render/formats.service.ts';
+import { renderAvro, renderFixedWidth, renderIceberg, renderJson, renderMap, renderNdjson, renderParquet, renderTsv, renderXml } from '../../src/services/render/formats.service.ts';
+import { readGeoFile } from '../../src/utils/geoFiles.util.ts';
 import { readAvro } from '../../src/utils/avro.util.ts';
 import { readIceberg, readParquet, zipTableFiles } from '../../src/utils/columnar.util.ts';
 
@@ -53,6 +54,18 @@ describe('exports in every format (D353)', () => {
     const file = readAvro(renderAvro(doc));
     assert.deepEqual(file.rows.map((r) => [r['Invoice'], r['Amount____'], r['Paid'], r['Count']]), [['INV-1', 120.5, false, 3], ['INV-2', 99, true, 1]]);
     assert.deepEqual(JSON.parse(file.meta['silo.export']!).head['Coverage'], 'complete');
+  });
+
+  test('maps (D354): an answer with a location column as features, its other columns as properties; one with none refused', async () => {
+    const mapped: ExportDocument = {
+      ...doc, header: ['Site', 'Location', 'Open'],
+      rows: [['North', { lat: 53.8, lon: -1.55 }, true], ['South', 'POINT(-1.5 53.7)', false], ['Nowhere', null, true]],
+    };
+    const { bytes, leftOut } = renderMap(mapped, 'geopackage', new Date('2026-12-01T09:30:00Z'));
+    assert.equal(leftOut, 1, 'a row with no location is left out and counted');
+    const back = await readGeoFile(bytes, 'x.gpkg');
+    assert.deepEqual(back.features.map((f) => [f.properties['Site'], (f.geometry as { coordinates: number[] }).coordinates]), [['North', [-1.55, 53.8]], ['South', [-1.5, 53.7]]]);
+    assert.throws(() => renderMap(doc, 'geojson', new Date()), { code: 'render.no_geometry' });
   });
 
   test('Iceberg: a table Silo\'s own reader reads through its metadata, snapshot, manifest list and manifest to its rows', async () => {

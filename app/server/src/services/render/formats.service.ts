@@ -20,6 +20,9 @@ import { parquetWriteBuffer } from 'hyparquet-writer';
 import { avroName, writeAvro, type AvroField } from '../../utils/avroWrite.util.ts';
 import type { ExportDocument } from './document.service.ts';
 import { zip } from './xlsx.service.ts';
+import { toGeometry } from '../../utils/geometry.util.ts';
+import { writeGeo, type GeoWriteFormat, type WriteFeature } from '../../utils/geoWrite.util.ts';
+import { AppError } from '../../utils/errors.util.ts';
 
 type Kind = 'boolean' | 'long' | 'double' | 'string';
 
@@ -207,4 +210,54 @@ export function renderIceberg(doc: ExportDocument, at: Date): Buffer {
     [strip(manifestPath), manifest],
     [strip(dataPath), data],
   ]);
+}
+
+// ----------------------------------------------------------------------------- maps (D354)
+
+const GEOMETRY_TEXT = /^\s*(\{|(POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)\b)/i;
+
+/** The first column every present value of which is a geometry (GeoJSON, WKT or a latitude and longitude); none, undefined. */
+function geometryColumn(doc: ExportDocument): number | undefined {
+  const found = doc.header.findIndex((_, i) => {
+    const values = doc.rows.map((r) => r[i]).filter((v) => v !== null && v !== undefined && v !== '');
+    if (values.length === 0) return false;
+    return values.every((v) => {
+      if (typeof v === 'string' && !GEOMETRY_TEXT.test(v)) return false;
+      if (typeof v !== 'string' && (typeof v !== 'object' || v === null)) return false;
+      try {
+        toGeometry(v);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  });
+  return found < 0 ? undefined : found;
+}
+
+/**
+ * The answer as a map (D354): its rows with a geometry as features, the other columns as their
+ * properties (an object or list as JSON). A row with no geometry is left out and counted; an answer
+ * holding no geometry is refused, never mapped somewhere it is not.
+ */
+export function renderMap(doc: ExportDocument, format: GeoWriteFormat, at: Date): { bytes: Buffer; leftOut: number } {
+  const column = geometryColumn(doc);
+  if (column === undefined) {
+    throw new AppError('validation', 'the answer holds no geometry to map: export it as a table instead', { code: 'render.no_geometry' });
+  }
+  const features: WriteFeature[] = [];
+  let leftOut = 0;
+  for (const row of doc.rows) {
+    const value = row[column];
+    if (value === null || value === undefined || value === '') { leftOut += 1; continue; }
+    const properties: WriteFeature['properties'] = {};
+    doc.header.forEach((h, i) => {
+      if (i === column) return;
+      const v = row[i] ?? null;
+      properties[h] = v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : asText(v);
+    });
+    features.push({ geometry: toGeometry(value), properties });
+  }
+  const written = writeGeo(format, { name: doc.name, meta: exportMeta(doc), features }, at);
+  return { bytes: written.bytes, leftOut };
 }

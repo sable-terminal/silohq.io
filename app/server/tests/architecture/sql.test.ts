@@ -17,6 +17,10 @@
 // KMS and object storage): infra/bigquery.infra.ts alone holds the BigQuery client and
 // runs what it is given. It writes no SQL: statements reach it as rendered fragments from
 // the warehouse generator (SQL_MODULES), with every value bound (decision 2026-11-02).
+//
+// SQLite files Silo writes (a GeoPackage export, D354): utils/sqliteWrite.util.ts writes the file
+// format itself, with no engine, and stores each table's schema line in it for SQLite to parse
+// when the file is opened. It may hold that one template (SCHEMA_LINE) and nothing else of SQL.
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -25,6 +29,8 @@ import { all, imports, resolveImport, scan, SQL_BUILDER, SQL_MODULES } from './s
 const SQL_HOMES = ['repos/', 'models/', 'db/'];
 const TRANSACTION_MECHANISM = 'infra/postgres.infra.ts';
 const WAREHOUSE_ADAPTER = 'infra/bigquery.infra.ts';
+const SQLITE_FILE_WRITER = 'utils/sqliteWrite.util.ts';
+const SCHEMA_LINE = 'CREATE TABLE ${} (${})';
 // Database drivers. A protocol engine talks to a customer system through a connect-runtime
 // connection, never a driver of its own, and never Silo's own database.
 const DRIVERS = ['pg', 'pg-pool', 'postgres', 'mysql', 'mysql2', 'mssql', 'tedious', 'oracledb', 'snowflake-sdk',
@@ -78,6 +84,7 @@ export function sqlViolations(file: string, source: string): string[] {
     out.push(`${file}: imports the SQL builder, which only the protocol engines and the warehouse generator may use`);
   }
   for (const literal of scanned.literals) {
+    if (file === SQLITE_FILE_WRITER && literal.kind === 'template' && literal.tag === undefined && literal.text === SCHEMA_LINE) continue;
     if (TABLE_STATEMENT.test(literal.text)) out.push(`${file}: a SQL statement (move it to a repo)`);
     else if (literal.interpolated && literal.kind === 'template' && DYNAMIC_STATEMENT.test(literal.text)) {
       out.push(`${file}: SQL built at run time (only the protocol engines and the warehouse generator build SQL)`);
@@ -114,6 +121,14 @@ describe('where SQL may be written', () => {
     }
     assert.equal(sqlViolations(service, "import { sql } from '../../utils/sqlBuilder.util.ts';").length, 1, 'the builder is not for services');
     assert.deepEqual(sqlViolations('repos/iam/user.repo.ts', "db.query('select id from iam.users');"), []);
+  });
+
+  test('the SQLite file writer holds its schema line and no other SQL', () => {
+    assert.deepEqual(sqlViolations(SQLITE_FILE_WRITER, 'const line = `CREATE TABLE ${name} (${columns})`;'), []);
+    assert.equal(sqlViolations('utils/geoWrite.util.ts', 'const line = `CREATE TABLE ${name} (${columns})`;').length, 1, 'only that module');
+    assert.equal(sqlViolations(SQLITE_FILE_WRITER, "const line = 'CREATE TABLE refs (id INTEGER)';").length, 1, 'only that template');
+    assert.equal(sqlViolations(SQLITE_FILE_WRITER, 'const q = `select * from ${table} where id = ${id}`;').length, 1);
+    assert.equal(sqlViolations(SQLITE_FILE_WRITER, "import Database from 'better-sqlite3';").length, 1, 'no engine');
   });
 
   test('a protocol engine builds SQL only with the sql tag, and never reaches Silo\'s database', () => {

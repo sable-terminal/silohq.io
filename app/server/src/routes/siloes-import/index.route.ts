@@ -62,7 +62,7 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
           // D313: files' text.
           route(ft.matchFileTexts, texts.matchFileTexts), route(ft.readFileTextPassages, texts.readFileTextPassages), route(ft.readFileText, texts.readFileText),
           // D316: rasters' map tiles and elevation.
-          route(fr.getFileRaster, rasters.getFileRaster), route(fr.readFileTile, rasters.readFileTile), route(fr.readFileElevation, rasters.readFileElevation),
+          route(fr.getFileRaster, rasters.getFileRaster), route(fr.readFileTile, rasters.readFileTile), route(fr.readFileElevation, rasters.readFileElevation), route(fr.convertSiloFile, rasters.convertSiloFile),
         ],
         // The OCR's worker thread stops with the service (an engine passed in is its owner's).
         close: async () => { if (options.ocr === undefined) await shared.ocr.close(); },

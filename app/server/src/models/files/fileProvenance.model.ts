@@ -21,6 +21,7 @@ export interface FileProvenance {
   sourceReportId: string | null;
   sourceProcessAnalysisId: string | null;
   sourceNotebookId: string | null;
+  sourceFileId: string | null;
   sourceKind:
     | 'view'
     | 'finding'
@@ -34,7 +35,8 @@ export interface FileProvenance {
     | 'workbook'
     | 'report'
     | 'process_analysis'
-    | 'notebook';
+    | 'notebook'
+    | 'file_conversion';
   /**
    * Opaque id of the executed query run (view, finding and receipt exports). No foreign key: data
    * plane. Null for a lineage export, which runs no query.
@@ -60,6 +62,7 @@ export interface NewFileProvenance {
   sourceReportId?: string | null;
   sourceProcessAnalysisId?: string | null;
   sourceNotebookId?: string | null;
+  sourceFileId?: string | null;
   runReference?: string | null;
   producedAt: string;
 }
@@ -85,6 +88,7 @@ export const fileProvenanceTable: TableSpec<FileProvenance> = {
     sourceReportId: '"source_report_id"',
     sourceProcessAnalysisId: '"source_process_analysis_id"',
     sourceNotebookId: '"source_notebook_id"',
+    sourceFileId: '"source_file_id"',
     sourceKind: '"source_kind"',
     runReference: '"run_reference"',
     producedAt: '"produced_at"',
@@ -106,6 +110,7 @@ export const fileProvenanceTable: TableSpec<FileProvenance> = {
     '"source_report_id" as "sourceReportId"',
     '"source_process_analysis_id" as "sourceProcessAnalysisId"',
     '"source_notebook_id" as "sourceNotebookId"',
+    '"source_file_id" as "sourceFileId"',
     '"source_kind" as "sourceKind"',
     '"run_reference" as "runReference"',
     '"produced_at" as "producedAt"',

@@ -25,7 +25,7 @@ import { renderCsv } from './csv.service.ts';
 import { exportDocument } from './document.service.ts';
 import { renderPdf } from './pdf.service.ts';
 import { renderXlsx } from './xlsx.service.ts';
-import { renderAvro, renderFixedWidth, renderIceberg, renderJson, renderNdjson, renderParquet, renderTsv, renderXml } from './formats.service.ts';
+import { renderAvro, renderFixedWidth, renderIceberg, renderJson, renderMap, renderNdjson, renderParquet, renderTsv, renderXml } from './formats.service.ts';
 
 export interface RenderDeps {
   services: ServiceClient;
@@ -74,7 +74,14 @@ export async function render(deps: RenderDeps, ctx: Context, input: Input): Prom
   const { markings } = await deps.services.call(previewExportMarkings, { body: { inputs } }, options);
 
   const parts = { name: input.name, markings: markings.map((m) => m.name), plan: stored.plan, result, rows };
-  const bytes = renderAs(input.format, parts);
+  let bytes: Buffer;
+  try {
+    bytes = renderAs(input.format, parts);
+  } catch (error) {
+    // An answer with no geometry asked for as a map (D354): refused, nothing stored.
+    if (error instanceof AppError && error.code === 'render.no_geometry') return { outcome: 'refused', code: error.code, reason: error.message };
+    throw error;
+  }
   const kind = FORMAT_FILES[input.format];
   const file = await deps.services.call(createExport, {
     body: {
@@ -103,6 +110,7 @@ function renderAs(format: RenderFormat, parts: Parameters<typeof exportDocument>
     case 'parquet': return renderParquet(doc);
     case 'avro': return renderAvro(doc);
     case 'iceberg': return renderIceberg(doc, new Date());
+    case 'geojson': case 'kml': case 'kmz': case 'gpx': case 'shapefile': case 'geopackage': return renderMap(doc, format, new Date()).bytes;
   }
 }
 

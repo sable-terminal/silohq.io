@@ -158,11 +158,16 @@ function UploadDialog({ folderId, onClose }: { folderId: string | undefined; onC
   );
 }
 
-/** Every format a table is exported in (D353), as a person picks one. */
+/**
+ * Every format a table is exported in (D353), and a map's where it has a geometry column (D354;
+ * one without is refused and says so), as a person picks one.
+ */
 export const EXPORT_FORMATS = [
   { value: 'csv', label: 'CSV' }, { value: 'xlsx', label: 'Excel' }, { value: 'pdf', label: 'PDF' }, { value: 'tsv', label: 'TSV' },
   { value: 'fixed_width', label: 'Fixed-width text' }, { value: 'json', label: 'JSON' }, { value: 'ndjson', label: 'NDJSON (JSON lines)' },
   { value: 'xml', label: 'XML' }, { value: 'parquet', label: 'Parquet' }, { value: 'avro', label: 'Avro' }, { value: 'iceberg', label: 'Iceberg table (zip)' },
+  { value: 'geojson', label: 'Map: GeoJSON' }, { value: 'kml', label: 'Map: KML' }, { value: 'kmz', label: 'Map: KMZ' },
+  { value: 'gpx', label: 'Map: GPX (points and lines)' }, { value: 'shapefile', label: 'Map: Shapefile (zip)' }, { value: 'geopackage', label: 'Map: GeoPackage' },
 ] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number]['value'];
 

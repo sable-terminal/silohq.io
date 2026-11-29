@@ -56,3 +56,21 @@ export const readFileElevation = defineContract({
   service: 'siloes-import', name: 'readFileElevation', method: 'POST', path: '/v1/silo-files/:siloFileId/elevation', callers: ['files'],
   context: 'organisation', idempotency: 'none', params: byFile, body: elevationBody, response: elevationReply, status: 201,
 });
+
+/**
+ * D354: a stored map or raster file converted to another format, the original left as it is: a
+ * geographic file (GeoJSON, KML, KMZ, GPX, Shapefile, GeoPackage) to any of those, a raster
+ * (GeoTIFF, NITF) to either. For a person who may open the file now; Files keeps the copy.
+ */
+export const CONVERT_FORMATS = ['geojson', 'kml', 'kmz', 'gpx', 'shapefile', 'geopackage', 'geotiff', 'nitf'] as const;
+export const convertSiloFile = defineContract({
+  service: 'siloes-import', name: 'convertSiloFile', method: 'POST', path: '/v1/silo-files/:siloFileId/conversions', callers: ['files'],
+  context: 'organisation', idempotency: 'none', params: byFile,
+  body: z.strictObject({ format: z.enum(CONVERT_FORMATS) }),
+  response: z.object({
+    name: z.string(), contentType: z.string(), contentBase64: recordValue(z.string()),
+    /** What the format could not hold, said (GPX's areas). */
+    note: z.string().nullable(),
+  }),
+  maxBodyBytes: 1024,
+});

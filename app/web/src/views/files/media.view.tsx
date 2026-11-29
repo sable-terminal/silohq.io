@@ -55,6 +55,37 @@ const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 
 const KIND_SHORT: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud', raster: 'Raster' };
 const KIND_ICON: Record<Kind, IconName> = { image: 'image', video: 'video', audio: 'audio', document: 'document', point_cloud: 'points', raster: 'map' };
 /** The file's own type, as its name ends: PDF, MP4, E57. */
+/** A geographic file by its name: GeoJSON, KML, KMZ, GPX, a zipped Shapefile or a GeoPackage (D354). */
+const GEOGRAPHIC = /\.(geojson|kml|kmz|gpx|gpkg|shp\.zip)$/i;
+const MAP_FORMATS = [
+  { value: 'geojson', label: 'GeoJSON' }, { value: 'kml', label: 'KML' }, { value: 'kmz', label: 'KMZ' }, { value: 'gpx', label: 'GPX (points and lines)' },
+  { value: 'shapefile', label: 'Shapefile (zip)' }, { value: 'geopackage', label: 'GeoPackage' },
+] as const;
+const RASTER_FORMATS = [{ value: 'geotiff', label: 'GeoTIFF' }, { value: 'nitf', label: 'NITF 2.1' }] as const;
+
+/**
+ * D354: a copy of a map or raster in another format, kept as a new file in Files with every
+ * marking the original carries; the original stays as it is.
+ */
+function SaveAs({ item, raster }: { item: Item; raster: boolean }) {
+  const say = useToast();
+  const options = raster ? RASTER_FORMATS : MAP_FORMATS;
+  const [format, setFormat] = useState<string>(options[0].value);
+  const convert = useMutation('exportMediaItem', { invalidates: ['listFiles'] });
+  return (
+    <Section title="Save a copy as" description="Kept as a new file in Files, with every marking this one carries. This one stays as it is.">
+      <div className={styles.row}>
+        <SelectField label="Format" hideLabel value={format} onChange={(e) => setFormat(e.target.value)} options={[...options]} />
+        <Button icon="download" pending={convert.pending} blocked={convert.blocked} onClick={async () => {
+          const r = await convert.run({ params: { mediaSetId: item.mediaSetId, itemId: item.id }, body: { format: format as never } });
+          if (r.ok) say(`Saved as ${r.data.file.name}${r.data.note === null ? '' : `: ${r.data.note}`}`);
+        }}>Save the copy</Button>
+      </div>
+      {convert.error !== undefined ? <ErrorMessage error={convert.error} /> : null}
+    </Section>
+  );
+}
+
 const typeOf = (item: Item): string => /\.([a-z0-9]{1,5})$/i.exec(item.name)?.[1]?.toUpperCase() ?? KIND_SHORT[item.kind];
 const KINDS: TabDef<'all' | Kind>[] = [{ id: 'all', label: 'All' }, ...(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ id: k, label: KIND_LABEL[k] }))];
 const ACCESS = [
@@ -387,6 +418,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
           ['Added', <span key="a"><Time value={item.addedAt} exact /> by {people.nameOf(item.addedBy)}</span>],
           item.markings.length > 0 ? ['Markings', <span key="m" className={styles.row}>{item.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)}</span>] : null,
         ]} />
+        {item.canOpen && (item.kind === 'raster' || GEOGRAPHIC.test(item.name)) ? <SaveAs item={item} raster={item.kind === 'raster'} /> : null}
         {(item.kind === 'video' || item.kind === 'audio') && item.canOpen ? (
           <Section title="Transcript">
             <TranscriptPanel source={{ mediaSetId: item.mediaSetId, itemId: item.id }} onSeek={seek} />

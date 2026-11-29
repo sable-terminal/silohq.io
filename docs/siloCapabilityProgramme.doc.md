@@ -275,7 +275,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     an undo (a customer defines an Action type that sends one).
 34. **D353 Tables written in every format** (done). Results, object sets and saved views written as CSV,
     TSV, fixed-width, JSON, NDJSON, XML, Excel, Parquet, Avro and Iceberg (a zipped table), and PDF.
-35. **D354 Maps written.** Layers and object sets with geometry written as GeoJSON, KML, KMZ, GPX,
+35. **D354 Maps written** (done). Layers and object sets with geometry written as GeoJSON, KML, KMZ, GPX,
     Shapefile (zipped), GeoPackage, and rasters as GeoTIFF and NITF.
 36. **D355 DXF.** Drawings read (lines, arcs, circles, polylines, text, blocks, layers) into site
     plans and their entities, and written from plans and their annotations.

@@ -66,8 +66,12 @@ const lineageActor = (actor: { organisationId: string; membershipId: string; ser
   createdBy: actor.servicePrincipalId !== undefined ? { servicePrincipalId: actor.servicePrincipalId } : { membershipId: actor.membershipId },
 });
 
-export async function createExportFile(deps: FilesDeps, ctx: Context & Pick<HandlerContext, 'caller'>, input: CreateInput) {
+export async function createExportFile(deps: FilesDeps, ctx: Context & Pick<HandlerContext, 'caller'>, input: CreateInput, options: { conversion?: true } = {}) {
   const actor = await actorOf(deps, ctx);
+  // D354: a converted copy comes only from Files' own conversion, never from another service's export.
+  if ((input.source.kind === 'file_conversion') !== (options.conversion === true)) {
+    throw new AppError('forbidden', 'a converted file is made by converting it in Files', { code: 'files.conversion_source_refused' });
+  }
   if (input.source.kind === 'app_package' && ctx.caller !== 'studio') {
     throw new AppError('forbidden', 'an app package is exported through Studio', { code: 'files.app_package_source_refused' });
   }
@@ -136,6 +140,7 @@ export async function createExportFile(deps: FilesDeps, ctx: Context & Pick<Hand
         sourceReportId: input.source.kind === 'report' ? input.source.reportId : null,
         sourceProcessAnalysisId: input.source.kind === 'process_analysis' ? input.source.processAnalysisId : null,
         sourceNotebookId: input.source.kind === 'notebook' ? input.source.notebookId : null,
+        sourceFileId: input.source.kind === 'file_conversion' ? input.source.fileId : null,
         sourceFindingId: null, sourceDetectorRunId: null, sourceReceiptId: null, sourceSimulationRunId: null,
         runReference: input.runReference ?? null, producedAt: new Date(now).toISOString(),
       });

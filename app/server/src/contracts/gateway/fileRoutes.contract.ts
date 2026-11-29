@@ -14,6 +14,7 @@ import { definePublicRoute } from './publicRoute.contract.ts';
 import * as ft from '../files/fileText.contract.ts';
 import * as mr from '../files/mediaRaster.contract.ts';
 import * as mp from '../files/mediaPoints.contract.ts';
+import * as mc from '../files/mediaConvert.contract.ts';
 
 export const exportToFiles = definePublicRoute({
   name: 'exportToFiles', method: 'POST', path: '/exports', session: 'complete', permission: { permission: 'file.export' },
@@ -288,6 +289,13 @@ export const getMediaItemText = definePublicRoute({
   call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
 });
 
+// D354: a map or raster item saved in another format, as a new file carrying its markings.
+export const exportMediaItem = definePublicRoute({
+  name: 'exportMediaItem', method: 'POST', path: '/media-sets/:mediaSetId/items/:itemId/conversions', session: 'complete', permission: { permission: 'file.export' },
+  params: mc.exportMediaItem.params, body: mc.exportMediaItem.body, response: mc.exportMediaItem.response, status: 201, forwards: mc.exportMediaItem,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 // D316: a raster item's map tiles and elevation.
 export const getMediaItemRaster = definePublicRoute({
   name: 'getMediaItemRaster', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/raster', session: 'complete', ownRecords: true,
@@ -322,5 +330,5 @@ export const FILE_ROUTES = [
   setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, listVirtualMediaItems, openVirtualMediaItem,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
   searchFileText, getFileText, getMediaItemText,
-  getMediaItemRaster, readMediaItemTile, readMediaItemElevation, getMediaItemPoints,
+  getMediaItemRaster, readMediaItemTile, readMediaItemElevation, getMediaItemPoints, exportMediaItem,
 ];

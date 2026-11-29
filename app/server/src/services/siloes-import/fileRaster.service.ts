@@ -17,6 +17,10 @@ import { profileAlong, RasterError, readRaster, sniffRaster, valueAt, type Raste
 import { tileArchive } from '../../utils/rasterTiles.util.ts';
 import { fileTilesKey, loadSilo, open, person, requireSiloes, type Context } from '../siloes-capture/deps.service.ts';
 import { clearedForSilo, type ImportDeps } from './import.service.ts';
+import type { CONVERT_FORMATS } from '../../contracts/siloes/fileRaster.contract.ts';
+import { GeoFileError, readGeoFile, sniffGeo } from '../../utils/geoFiles.util.ts';
+import { writeGeo } from '../../utils/geoWrite.util.ts';
+import { writeGeoTiff, writeNitf } from '../../utils/rasterWrite.util.ts';
 
 const PASS = 2;
 const TRIES = 3;
@@ -136,4 +140,53 @@ export async function readFileElevation(deps: ImportDeps, ctx: Context, siloFile
     points: body.points.map((p) => ({ ...p, elevation: valueAt(raster, p) })),
     profile: body.line === undefined ? null : profileAlong(raster, body.line, body.samples),
   };
+}
+
+const CONVERTED: Readonly<Record<(typeof CONVERT_FORMATS)[number], { extension: string; contentType: string }>> = {
+  geojson: { extension: 'geojson', contentType: 'application/geo+json' }, kml: { extension: 'kml', contentType: 'application/vnd.google-earth.kml+xml' },
+  kmz: { extension: 'kmz', contentType: 'application/vnd.google-earth.kmz' }, gpx: { extension: 'gpx', contentType: 'application/gpx+xml' },
+  shapefile: { extension: 'shp.zip', contentType: 'application/zip' }, geopackage: { extension: 'gpkg', contentType: 'application/geopackage+sqlite3' },
+  geotiff: { extension: 'tif', contentType: 'image/tiff' }, nitf: { extension: 'ntf', contentType: 'application/vnd.nitf' },
+};
+
+/**
+ * D354: a stored map or raster file in another format, for a person who may open it now; the
+ * original is left as it is. A geographic file to any geographic format, a raster to GeoTIFF or
+ * NITF; anything else, or a file that does not read, is refused.
+ */
+export async function convertSiloFile(deps: ImportDeps, ctx: Context, siloFileId: string, format: (typeof CONVERT_FORMATS)[number]) {
+  const { file } = await readable(deps, ctx, siloFileId);
+  const bytes = await deps.store.get('siloes', file.objectStoreKey as ObjectKey);
+  const base = file.filename.replace(/(\.shp)?\.[^.]+$/i, '') || 'file';
+  const target = CONVERTED[format];
+  const refuse = (code: string, message: string): never => { throw new AppError('validation', message, { code }); };
+  let out: Buffer;
+  let note: string | null = null;
+  if (format === 'geotiff' || format === 'nitf') {
+    if (sniffRaster(bytes) === undefined) refuse('convert.not_raster', 'only a raster (GeoTIFF or NITF) is written as a raster');
+    let raster;
+    try {
+      raster = await readRaster(bytes);
+    } catch (error) {
+      if (error instanceof RasterError) refuse('convert.unreadable', error.message);
+      throw error;
+    }
+    out = format === 'geotiff' ? writeGeoTiff(raster!) : writeNitf(raster!, new Date(), file.filename);
+  } else {
+    if (sniffGeo(bytes, file.filename) === undefined) refuse('convert.not_geographic', 'only a geographic file is written as a map');
+    let geo;
+    try {
+      geo = await readGeoFile(bytes, file.filename);
+    } catch (error) {
+      if (error instanceof GeoFileError) refuse('convert.unreadable', error.message);
+      throw error;
+    }
+    const written = writeGeo(format, {
+      name: base, meta: JSON.stringify({ name: base, convertedFrom: file.filename }),
+      features: geo!.features.map((f) => ({ geometry: f.geometry, properties: f.properties, ...(f.times === undefined ? {} : { times: f.times }) })),
+    }, new Date());
+    out = written.bytes;
+    note = written.note ?? null;
+  }
+  return { name: `${base}.${target.extension}`, contentType: target.contentType, contentBase64: out.toString('base64'), note };
 }

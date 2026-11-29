@@ -23,7 +23,9 @@ import { exportSource, fileView } from '../files/file.contract.ts';
  * CSV, a spreadsheet and a PDF; and (D353) every format a table is read in: TSV, fixed-width text,
  * JSON, NDJSON, XML, Parquet, Avro and an Iceberg table, zipped (services/render/formats.service.ts).
  */
-export const RENDER_FORMATS = ['csv', 'xlsx', 'pdf', 'tsv', 'fixed_width', 'json', 'ndjson', 'xml', 'parquet', 'avro', 'iceberg'] as const;
+export const RENDER_FORMATS = ['csv', 'xlsx', 'pdf', 'tsv', 'fixed_width', 'json', 'ndjson', 'xml', 'parquet', 'avro', 'iceberg',
+  // D354: an answer holding geometry, as a map.
+  'geojson', 'kml', 'kmz', 'gpx', 'shapefile', 'geopackage'] as const;
 export type RenderFormat = (typeof RENDER_FORMATS)[number];
 
 /** Each format's file extension and media type. */
@@ -39,6 +41,12 @@ export const FORMAT_FILES: Readonly<Record<RenderFormat, { extension: string; co
   parquet: { extension: 'parquet', contentType: 'application/vnd.apache.parquet' },
   avro: { extension: 'avro', contentType: 'application/avro' },
   iceberg: { extension: 'iceberg.zip', contentType: 'application/zip' },
+  geojson: { extension: 'geojson', contentType: 'application/geo+json' },
+  kml: { extension: 'kml', contentType: 'application/vnd.google-earth.kml+xml' },
+  kmz: { extension: 'kmz', contentType: 'application/vnd.google-earth.kmz' },
+  gpx: { extension: 'gpx', contentType: 'application/gpx+xml' },
+  shapefile: { extension: 'shp.zip', contentType: 'application/zip' },
+  geopackage: { extension: 'gpkg', contentType: 'application/geopackage+sqlite3' },
 };
 
 export const renderExport = defineContract({

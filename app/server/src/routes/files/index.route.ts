@@ -27,6 +27,7 @@ import { createObjectStore, type ObjectStore } from '../../infra/objectStorage.i
 import { defineService } from '../../infra/service.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { retentionWorker } from '../../workers/files/retention.worker.ts';
+import * as mc from '../../contracts/files/mediaConvert.contract.ts';
 
 export function createFilesService(options: { store?: ObjectStore; now?: () => number; mediaSyncs?: boolean } = {}) {
   return defineService({
@@ -76,7 +77,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           // D313: files by their text.
           route(ft.searchFileText, texts.searchFileText), route(ft.getFileText, texts.getFileText), route(ft.getMediaItemText, texts.getMediaItemText),
           // D316: rasters' map tiles and elevation.
-          route(mr.getMediaItemRaster, rasters.getMediaItemRaster), route(mr.readMediaItemTile, rasters.readMediaItemTile), route(mr.readMediaItemElevation, rasters.readMediaItemElevation),
+          route(mr.getMediaItemRaster, rasters.getMediaItemRaster), route(mr.readMediaItemTile, rasters.readMediaItemTile), route(mr.readMediaItemElevation, rasters.readMediaItemElevation), route(mc.exportMediaItem, rasters.exportMediaItem),
           // D315: a point cloud drawn in the browser.
           route(getMediaItemPoints, rasters.getMediaItemPoints),
           route(m.listVirtualMediaItems, syncs.listVirtualMediaItems), route(m.openVirtualMediaItem, syncs.openVirtualMediaItem),

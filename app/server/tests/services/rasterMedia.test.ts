@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { addMediaItem, createMediaSet, listMediaItems, removeMediaItem } from '../../src/contracts/files/media.contract.ts';
 import { getMediaItemRaster, readMediaItemElevation, readMediaItemTile } from '../../src/contracts/files/mediaRaster.contract.ts';
+import { exportMediaItem } from '../../src/contracts/files/mediaConvert.contract.ts';
+import { readRaster } from '../../src/utils/raster.util.ts';
 import { deleteFile } from '../../src/contracts/files/file.contract.ts';
 import { createImportSilo } from '../../src/contracts/siloes/import.contract.ts';
 import { getPurge, setSiloesEnabled, type SiloView } from '../../src/contracts/siloes/siloes.contract.ts';
@@ -122,6 +124,20 @@ describe('elevation', () => {
     assert.ok(Math.abs(out.profile!.climb - (demAt(b.easting, b.northing) - demAt(a.easting, a.northing))) < 0.05);
     await assert.rejects(gateway.call(readMediaItemElevation, { params: params('rgb-4326.tif'), body: { points: [{ lon: -1.44, lat: 52.55 }] } }, rc.cell.as(rc.root)),
       { code: 'import.raster_not_elevation' });
+  });
+
+  test('a copy in another format (D354): NITF from a GeoTIFF, kept in Files as a new file and read back as a raster; a raster is not a map', async () => {
+    await tiled('rgb-4326.tif');
+    const out = await gateway.call(exportMediaItem, { params: params('rgb-4326.tif'), body: { format: 'nitf' } }, rc.keyed(rc.root));
+    assert.deepEqual([out.file.name, out.note], ['rgb-4326.ntf', null]);
+    const { rows } = await inTx(rc.cell.app, { orgId: rc.cell.org }, () => rc.cell.app.query(
+      `select f.object_store_key, f.content_type, p.source_kind from files.files f join files.file_provenance p on p.file_id = f.id where f.id = $1`, [out.file.id]));
+    assert.deepEqual([rows[0].content_type, rows[0].source_kind], ['application/vnd.nitf', 'file_conversion']);
+    const copy = await readRaster(await store.get('files', rows[0].object_store_key));
+    const original = await readRaster(fixture('rgb-4326.tif'));
+    assert.deepEqual([copy.format, copy.width, copy.height, copy.rgb], ['nitf', original.width, original.height, true]);
+    assert.deepEqual(Array.from(copy.bands[1]!).slice(0, 50), Array.from(original.bands[1]!).slice(0, 50));
+    await assert.rejects(gateway.call(exportMediaItem, { params: params('rgb-4326.tif'), body: { format: 'geojson' } }, rc.keyed(rc.root)), { code: 'convert.not_geographic' });
   });
 
   test('nothing for someone the set is not shared with', async () => {

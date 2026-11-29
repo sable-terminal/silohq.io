@@ -223,6 +223,7 @@ export const ROUTES = {
   exportAppPackage: { method: 'POST', path: '/api/v1/studio/apps/:appId/packages', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportCanvasView: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportLineageGraph: { method: 'POST', path: '/api/v1/lineage/review/exports', keyed: true, session: 'complete', access: { permission: 'lineage.read' }, writes: true },
+  exportMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/conversions', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportProcess: { method: 'POST', path: '/api/v1/processes/:processId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportReport: { method: 'POST', path: '/api/v1/reports/:reportId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
@@ -1030,6 +1031,7 @@ export interface Routes {
   exportAppPackage: typeof m33.exportAppPackage;
   exportCanvasView: typeof m8.exportCanvasView;
   exportLineageGraph: typeof m15.exportLineageGraph;
+  exportMediaItem: typeof m13.exportMediaItem;
   exportNotebook: typeof m37.exportNotebook;
   exportProcess: typeof m37.exportProcess;
   exportReport: typeof m37.exportReport;
