@@ -27,6 +27,7 @@ import type { Dialect, RenderedSql } from '../../../../utils/sqlBuilder.util.ts'
 import { checkDeadline, classify, SourceError, type ErrorInput, type ReadContext } from '../../engine.service.ts';
 import { httpStandard } from '../rest/rest.protocol.ts';
 import { sqlStandard } from './sql.protocol.ts';
+import { TypedValue } from './write.protocol.ts';
 
 type Rows = Record<string, unknown>[];
 type Json = Record<string, unknown>;
@@ -80,11 +81,25 @@ async function call(ctx: ReadContext, request: PreparedRequest): Promise<{ respo
   }
 }
 
+/** A statement's rows, and the rows a DML statement changed where the API reports it. */
+interface Ran { rows: Rows; affected: number | null }
+
 const json = (body: unknown): Json => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Json : {});
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** A bound value's type and text: text, a whole number, a real or a boolean. */
-function bound(value: unknown): { kind: 'text' | 'integer' | 'real' | 'boolean'; text: string | null } {
+type Kind = 'text' | 'integer' | 'real' | 'boolean' | 'date' | 'timestamp';
+/** A written field's declared type as a bound value's kind (D349). */
+const KIND_OF: Readonly<Record<string, Kind>> = { string: 'text', integer: 'integer', number: 'real', boolean: 'boolean', date: 'date', 'date-time': 'timestamp' };
+
+/** A bound value's type and text: text, a whole number, a real, a boolean, or (written, typed) a date or an instant. */
+function bound(value: unknown): { kind: Kind; text: string | null } {
+  if (value instanceof TypedValue) {
+    const kind = KIND_OF[value.type] ?? 'text';
+    const inner = value.value;
+    if (inner === null || inner === undefined) return { kind, text: null };
+    if (kind === 'timestamp') return { kind, text: inner instanceof Date ? inner.toISOString() : String(inner) };
+    return { kind, text: typeof inner === 'object' ? JSON.stringify(inner) : String(inner) };
+  }
   if (value === null || value === undefined) return { kind: 'text', text: null };
   if (typeof value === 'boolean') return { kind: 'boolean', text: String(value) };
   if (typeof value === 'number') return { kind: Number.isInteger(value) ? 'integer' : 'real', text: String(value) };
@@ -146,13 +161,13 @@ function snowflakeValue(value: unknown, type: { type?: unknown; scale?: unknown 
   }
 }
 
-async function snowflake(ctx: ReadContext, statement: RenderedSql, maxRows: number): Promise<Rows> {
+async function snowflake(ctx: ReadContext, statement: RenderedSql, maxRows: number): Promise<Ran> {
   const tokenType = snowflakeTokenType(ctx.manifest.auth.strategy);
   const headers: Record<string, string> = { accept: 'application/json', ...(tokenType === undefined ? {} : { 'x-snowflake-authorization-token-type': tokenType }) };
   const context = Object.fromEntries(['database', 'schema', 'warehouse', 'role'].flatMap((k) => (ctx.params[k] ? [[k, ctx.params[k]!]] : [])));
   const bindings = Object.fromEntries(statement.values.map((v, i) => {
     const b = bound(v);
-    return [String(i + 1), { type: { text: 'TEXT', integer: 'FIXED', real: 'REAL', boolean: 'BOOLEAN' }[b.kind], value: b.text }];
+    return [String(i + 1), { type: { text: 'TEXT', integer: 'FIXED', real: 'REAL', boolean: 'BOOLEAN', date: 'TEXT', timestamp: 'TEXT' }[b.kind], value: b.text }];
   }));
   // A request id makes a retried submission the same statement, not a second one.
   let { response, body } = await call(ctx, {
@@ -169,6 +184,9 @@ async function snowflake(ctx: ReadContext, statement: RenderedSql, maxRows: numb
     ({ response, body } = await call(ctx, { method: 'GET', path: `/api/v2/statements/${encodeURIComponent(handle)}`, query: {}, headers }));
   }
   if (response.status !== 200) return failure(ctx, response, body, text(json(body)['sqlState']));
+  // A DML statement's counts (D349): the result's stats, rows inserted, updated and deleted.
+  const stats = json(json(body)['stats']);
+  const counted = ['numRowsInserted', 'numRowsUpdated', 'numRowsDeleted'].map((k) => Number(stats[k] ?? Number.NaN)).filter(Number.isFinite);
   const meta = json(json(body)['resultSetMetaData']);
   const rowType = (Array.isArray(meta['rowType']) ? meta['rowType'] : []) as { name?: unknown; type?: unknown; scale?: unknown }[];
   const partitions = Array.isArray(meta['partitionInfo']) ? meta['partitionInfo'].length : 1;
@@ -185,7 +203,7 @@ async function snowflake(ctx: ReadContext, statement: RenderedSql, maxRows: numb
     if (page.response.status !== 200) return failure(ctx, page.response, page.body, text(json(page.body)['sqlState']));
     take(json(page.body)['data']);
   }
-  return rows;
+  return { rows, affected: counted.length === 0 ? null : counted.reduce((a, b) => a + b, 0) };
 }
 
 // ----------------------------------------------------------------------------- Databricks's statement execution API
@@ -204,13 +222,13 @@ function databricksValue(value: unknown, typeName: string): unknown {
 /** A failed statement's SQLSTATE, where Databricks names it in its message ("[SQLSTATE: 42P01]"). */
 const databricksSqlState = (error: Json): string => text(error['sql_state']) || (/SQLSTATE:\s*([0-9A-Z]{5})/.exec(text(error['message']))?.[1] ?? '');
 
-async function databricks(ctx: ReadContext, statement: RenderedSql, maxRows: number): Promise<Rows> {
+async function databricks(ctx: ReadContext, statement: RenderedSql, maxRows: number): Promise<Ran> {
   const warehouse = ctx.params['warehouse_id'];
   if (!warehouse) throw new AppError('validation', 'the connection names no SQL warehouse (its warehouse_id parameter)', { code: 'connection.parameter_missing', details: { parameter: 'warehouse_id' } });
   const headers = { accept: 'application/json' };
   const parameters = statement.values.map((v, i) => {
     const b = bound(v);
-    return { name: `p${i + 1}`, type: { text: 'STRING', integer: 'BIGINT', real: 'DOUBLE', boolean: 'BOOLEAN' }[b.kind], ...(b.text === null ? {} : { value: b.text }) };
+    return { name: `p${i + 1}`, type: { text: 'STRING', integer: 'BIGINT', real: 'DOUBLE', boolean: 'BOOLEAN', date: 'DATE', timestamp: 'TIMESTAMP' }[b.kind], ...(b.text === null ? {} : { value: b.text }) };
   });
   let { response, body } = await call(ctx, {
     method: 'POST', path: '/api/2.0/sql/statements', query: {}, headers,
@@ -239,13 +257,18 @@ async function databricks(ctx: ReadContext, statement: RenderedSql, maxRows: num
   const columns = (json(json(json(body)['manifest'])['schema'])['columns'] ?? []) as { name?: unknown; type_name?: unknown }[];
   const rows: Rows = [];
   let result = json(json(body)['result']);
+  // A DML statement answers one row of counts (D349): num_affected_rows.
+  const done = (): Ran => {
+    const affected = Number(rows[0]?.['num_affected_rows'] ?? Number.NaN);
+    return { rows, affected: Number.isFinite(affected) ? affected : null };
+  };
   for (;;) {
     for (const record of (Array.isArray(result['data_array']) ? result['data_array'] : []) as unknown[][]) {
-      if (rows.length >= maxRows) return rows;
+      if (rows.length >= maxRows) return done();
       rows.push(Object.fromEntries(columns.map((c, i) => [String(c.name), databricksValue(record[i], String(c.type_name ?? ''))])));
     }
     const next = result['next_chunk_index'];
-    if (typeof next !== 'number' || rows.length >= maxRows) return rows;
+    if (typeof next !== 'number' || rows.length >= maxRows) return done();
     const page = await call(ctx, { method: 'GET', path: `/api/2.0/sql/statements/${encodeURIComponent(id)}/result/chunks/${next}`, query: {}, headers });
     if (page.response.status !== 200) return failure(ctx, page.response, page.body, '');
     result = json(page.body);
@@ -280,7 +303,7 @@ function bigQueryValue(cell: unknown, field: BigQueryField): unknown {
 /** A BigQuery failure's meaning from its reason, where the HTTP status alone does not say. */
 const BIGQUERY_REASONS: Readonly<Record<string, string>> = { notFound: '42S02', accessDenied: '42501', invalidQuery: '42000', invalid: '22000' };
 
-async function bigquery(ctx: ReadContext, statement: RenderedSql, maxRows: number): Promise<Rows> {
+async function bigquery(ctx: ReadContext, statement: RenderedSql, maxRows: number): Promise<Ran> {
   const project = ctx.params['project'];
   if (!project) throw new AppError('validation', 'the connection names no Google Cloud project (its project parameter)', { code: 'connection.parameter_missing', details: { parameter: 'project' } });
   const headers = { accept: 'application/json' };
@@ -288,7 +311,7 @@ async function bigquery(ctx: ReadContext, statement: RenderedSql, maxRows: numbe
   const queryParameters = statement.values.map((v, i) => {
     const b = bound(v);
     return {
-      name: `p${i + 1}`, parameterType: { type: { text: 'STRING', integer: 'INT64', real: 'FLOAT64', boolean: 'BOOL' }[b.kind] },
+      name: `p${i + 1}`, parameterType: { type: { text: 'STRING', integer: 'INT64', real: 'FLOAT64', boolean: 'BOOL', date: 'DATE', timestamp: 'TIMESTAMP' }[b.kind] },
       parameterValue: b.text === null ? {} : { value: b.text },
     };
   });
@@ -328,27 +351,39 @@ async function bigquery(ctx: ReadContext, statement: RenderedSql, maxRows: numbe
     if (r.response.status !== 200) return fail(r);
   }
   const fields = (json(json(r.body)['schema'])['fields'] ?? []) as BigQueryField[];
+  // A DML statement's count (D349): numDmlAffectedRows, on the completed job.
+  const dml = Number(json(r.body)['numDmlAffectedRows'] ?? Number.NaN);
   const rows: Rows = [];
+  const done = (): Ran => ({ rows, affected: Number.isFinite(dml) ? dml : null });
   for (;;) {
     for (const row of (Array.isArray(json(r.body)['rows']) ? json(r.body)['rows'] : []) as unknown[]) {
-      if (rows.length >= maxRows) return rows;
+      if (rows.length >= maxRows) return done();
       const cells = Array.isArray(json(row)['f']) ? json(row)['f'] as unknown[] : [];
       rows.push(Object.fromEntries(fields.map((f, i) => [String(f.name), bigQueryValue(cells[i], f)])));
     }
     const token = text(json(r.body)['pageToken']);
-    if (token === '' || rows.length >= maxRows) return rows;
+    if (token === '' || rows.length >= maxRows) return done();
     r = await page(token);
     if (r.response.status !== 200) return fail(r);
   }
 }
 
-/** The statement's rows from a cloud warehouse, by its dialect's API. */
-export async function statementRows(ctx: ReadContext, dialect: Dialect, statement: RenderedSql, maxRows: number): Promise<{ rows: Rows }> {
+function run(ctx: ReadContext, dialect: Dialect, statement: RenderedSql, maxRows: number): Promise<Ran> {
   switch (dialect) {
-    case 'snowflake': return { rows: await snowflake(ctx, statement, maxRows) };
-    case 'databricks': return { rows: await databricks(ctx, statement, maxRows) };
-    case 'bigquery': return { rows: await bigquery(ctx, statement, maxRows) };
+    case 'snowflake': return snowflake(ctx, statement, maxRows);
+    case 'databricks': return databricks(ctx, statement, maxRows);
+    case 'bigquery': return bigquery(ctx, statement, maxRows);
     default:
       throw new AppError('integrity', 'this dialect is reached through the Silo Agent, not a statement API', { code: 'manifest.dialect_transport' });
   }
+}
+
+/** The statement's rows from a cloud warehouse, by its dialect's API. */
+export async function statementRows(ctx: ReadContext, dialect: Dialect, statement: RenderedSql, maxRows: number): Promise<{ rows: Rows }> {
+  return { rows: (await run(ctx, dialect, statement, maxRows)).rows };
+}
+
+/** A write statement run in a cloud warehouse (D349): the rows it changed, where the API says. */
+export async function statementExecute(ctx: ReadContext, dialect: Dialect, statement: RenderedSql): Promise<{ affected: number | null }> {
+  return { affected: (await run(ctx, dialect, statement, 1)).affected };
 }

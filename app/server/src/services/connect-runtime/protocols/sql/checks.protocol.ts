@@ -7,11 +7,13 @@ import { DIALECTS, ident, render, sql, STATEMENT_API_DIALECTS, type Dialect } fr
 import type { ProtocolIssue } from '../checks.protocol.ts';
 
 export const isDialect = (value: string): value is Dialect => (DIALECTS as readonly string[]).includes(value);
+/** A cloud warehouse, written and read from the cell over its statement API (D349). */
+export const isStatementApiDialect = (value: string): value is Dialect => (STATEMENT_API_DIALECTS as readonly string[]).includes(value);
 
 /**
  * Where a SQL connection runs: a customer's database through the Silo Agent, which holds its
  * login; a cloud warehouse (Snowflake, Databricks, BigQuery) from the cell over its statement API,
- * read and never written in this release.
+ * read and (D349) written.
  */
 export function sqlTransportIssues(protocol: Manifest['protocol'], transport: Manifest['transport'], writes: boolean, prefix = ''): ProtocolIssue[] {
   if (protocol.kind !== 'sql' || transport.store !== undefined) return [];
@@ -22,9 +24,6 @@ export function sqlTransportIssues(protocol: Manifest['protocol'], transport: Ma
   }
   if (transport.viaAgent && statementApi) {
     issues.push({ path: `${prefix}transport.viaAgent`, code: 'manifest.sql_statement_api', message: 'a cloud warehouse is reached from the cell over its statement API, not through an agent' });
-  }
-  if (statementApi && writes) {
-    issues.push({ path: `${prefix}objects`, code: 'manifest.sql_statement_api_writes', message: 'a cloud warehouse is read, not written, in this release' });
   }
   return issues;
 }

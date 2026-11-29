@@ -40,9 +40,10 @@ import { RowCountMismatch, SourceSqlError, withLogin } from './agent.service.ts'
 import { applyResidual, classify, SourceError, type ReadContext, type Row } from './engine.service.ts';
 import { ENGINES } from './protocols/index.protocol.ts';
 import { restWrite } from './protocols/rest/write.protocol.ts';
-import { isDialect } from './protocols/sql/checks.protocol.ts';
+import { isDialect, isStatementApiDialect } from './protocols/sql/checks.protocol.ts';
 import { sqlStandard } from './protocols/sql/sql.protocol.ts';
-import { writeStatement } from './protocols/sql/write.protocol.ts';
+import { typedBinder, writeStatement } from './protocols/sql/write.protocol.ts';
+import { statementExecute } from './protocols/sql/statementApi.protocol.ts';
 import type { RuntimeDeps } from './read.service.ts';
 import type { SignedExecutionGrant } from '../../contracts/actions/grant.contract.ts';
 import { statementsDigest, verifyExecutionGrant } from '../actions/grants.service.ts';
@@ -265,6 +266,8 @@ export async function prepareWrites(deps: RuntimeDeps, caller: Caller, input: Wr
     return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
   }
   if (manifest.protocol.kind !== 'sql') return { grantRequired: false };
+  // A cloud warehouse is written from the cell over its statement API (D349): no agent, so no grant.
+  if (isStatementApiDialect(manifest.protocol.dialect)) return { grantRequired: false };
   const { statements } = sqlStatements(ctx, object, input.operations);
   return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
 }
@@ -286,7 +289,7 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
         results: input.operations.map((op) => failed.has(op.key)
           ? { key: op.key, outcome: 'failed' as const, identifier: op.identifier ?? null, error: { meaning: 'value_check' as const, code: 'write.value_check' } }
           : { key: op.key, outcome: 'not_attempted' as const, identifier: op.identifier ?? null, error: null }),
-        transactional: manifest.protocol.kind === 'sql', connectorVersion: manifest.identity.version,
+        transactional: manifest.protocol.kind === 'sql' && !isStatementApiDialect(manifest.protocol.dialect), connectorVersion: manifest.identity.version,
       };
     }
   }
@@ -329,13 +332,15 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
     results = await restWrite(ctx, object, input.operations.map((op) => ({
       key: op.key, operation: op.operation, identifier: op.identifier, values: op.values, customAction: op.customAction,
     })));
+  } else if (manifest.protocol.kind === 'sql' && isStatementApiDialect(manifest.protocol.dialect)) {
+    results = await warehouseWrite(ctx, object, idField, manifest.protocol.dialect, input.operations);
   } else {
     results = await sqlPlan(deps, ctx, object, idField, input.operations, input.grant);
   }
   if (!firstUsed && results.some((r) => r.outcome === 'applied')) {
     await inTransaction(deps.databases.pool('control'), caller.request, (db) => connectorManifestRepo.markFirstUsed(db, manifestRowId));
   }
-  return { results, transactional: manifest.protocol.kind === 'sql', connectorVersion: manifest.identity.version };
+  return { results, transactional: manifest.protocol.kind === 'sql' && !isStatementApiDialect(manifest.protocol.dialect), connectorVersion: manifest.identity.version };
 }
 
 /** The plan's moment: what a statement computed for its grant is computed at again when it is sent. */
@@ -358,6 +363,45 @@ function sqlStatements(ctx: ReadContext, object: ManifestObject, operations: Wri
   const rendered = operations.map((op) => writeStatement(dialect, object, { operation: op.operation, identifier: op.identifier, values: op.values, prior: op.prior }));
   const statements = rendered.map((r) => ({ text: r.text, values: r.values, ...(r.expectRows === undefined ? {} : { expectRows: r.expectRows }) }));
   return { dialect, rendered, statements };
+}
+
+/**
+ * A cloud warehouse's writes (D349): each record by one generated statement over the warehouse's
+ * statement API, every value bound with its field's type, an update or delete guarded by the
+ * record's prior state and required to change exactly the one row it names. The statement APIs
+ * give a transaction only to requests that cannot bind values (Snowflake's multi-statement
+ * requests), or do not document binding inside one, so the plan is not one transaction: each
+ * record reports its own outcome, as REST's do, and the undo statement says so. A record changed
+ * since it was read matches nothing and fails as a conflict; the others stand.
+ */
+export async function warehouseWrite(ctx: ReadContext, object: ManifestObject, idField: string, dialect: Parameters<typeof writeStatement>[0],
+  operations: WriteInput['operations']): Promise<WriteResult[]> {
+  const results: WriteResult[] = [];
+  for (const op of operations) {
+    const identifier = op.operation === 'create' ? (op.values[idField] === undefined ? null : String(op.values[idField])) : op.identifier ?? null;
+    try {
+      const statement = writeStatement(dialect, object, { operation: op.operation, identifier: op.identifier, values: op.values, prior: op.prior }, typedBinder);
+      const { affected } = await statementExecute(ctx, dialect, statement);
+      if (statement.expectRows !== undefined && affected !== null && affected !== statement.expectRows) {
+        // Matched nothing: gone, or (guarded) no longer as it was read. More than one: the identifier is not unique in the table.
+        const meaning = affected === 0 ? (statement.guarded === true ? 'conflict' as const : 'not_found' as const) : 'row_count' as const;
+        results.push({ key: op.key, outcome: 'failed', identifier, error: { meaning, code: affected === 0 && statement.guarded === true ? 'write.prior_changed' : `write.${meaning}` } });
+        continue;
+      }
+      results.push({ key: op.key, outcome: 'applied', identifier, error: null });
+    } catch (error) {
+      if (error instanceof SourceError) {
+        results.push({ key: op.key, outcome: 'failed', identifier, error: { meaning: error.meaning, code: `write.${error.meaning}` } });
+        continue;
+      }
+      if (error instanceof AppError && error.category === 'validation') {
+        results.push({ key: op.key, outcome: 'failed', identifier, error: { meaning: 'validation', code: error.code } });
+        continue;
+      }
+      throw error;
+    }
+  }
+  return results;
 }
 
 async function sqlPlan(deps: RuntimeDeps, ctx: ReadContext, object: ManifestObject, idField: string, operations: WriteInput['operations'],

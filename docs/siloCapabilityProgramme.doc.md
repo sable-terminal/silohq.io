@@ -242,25 +242,26 @@ Recordings and scans are not re-encoded, and an original file is never changed (
 Each item is one decision, built and tested in order, committed on its own and recorded in
 `siloDatabaseDesign.doc.md`. Nothing here is claimed to a customer until its item is done.
 
-28. **D347 Undo, said before it runs.** Every write, from every writer, says in its preview, its
+28. **D347 Undo, said before it runs** (done). Every write, from every writer, says in its preview, its
     approval, its receipt and its revert screen whether it can be undone: yes, only partly, or
     no, with the reason in words (the Action type is not revertible; a message once sent cannot
     be recalled; a command has no inverse; a delete cannot be recreated; a file may already have
     been taken; the receipt's values are past retention). A write that cannot be undone needs the
     person running or approving it to confirm, in so many words, that they understand; an
     unattended Cron is refused one unless its standing approval names it.
-29. **D348 Actions write through every engine.** GraphQL, SOAP, OData (and so SAP) and HL7 v2 have
+29. **D348 Actions write through every engine** (done). GraphQL, SOAP, OData (and so SAP) and HL7 v2 have
     write engines, tested through conformance, but the gate an Action passes allowed only REST,
     SQL, OPC UA and MQTT, so no person could write to them. Action types and proposals reach all
     of them; an HL7 v2 message is verified by its acknowledgement and undone only by an inverse
     message, as a command is.
-30. **D349 Writes to the cloud warehouses.** Snowflake, Databricks and BigQuery written through
-    their statement APIs as the other databases are: generated statements, every value bound,
-    each update and delete changing exactly the one row it names, checked afterwards, and undone
-    three-way. One transaction where the warehouse gives one (Snowflake and BigQuery
-    multi-statement transactions); where it does not, each table's writes as one statement, and
-    the undo statement says what is not atomic. A warehouse marked as a copy of another system
-    warns that the next load may overwrite the write.
+30. **D349 Writes to the cloud warehouses** (done). Snowflake, Databricks and BigQuery written through
+    their statement APIs as the other databases are: generated statements, every value bound
+    and typed, each update and delete guarded by its prior state and changing exactly the one
+    row it names, checked afterwards, and undone three-way. Not one transaction: the APIs give a
+    transaction only without bound values (Snowflake) or do not document binding inside one, so
+    each record reports its own outcome and the undo statement says so. A warehouse table marked
+    as a copy of another system warns that the next load may overwrite the write. Tested against
+    stand-ins of the documented APIs, not yet against live accounts.
 31. **D350 Files written to SFTP and file shares.** A write puts a file in a folder: records
     written in the connection's format, read back to verify (size and hash). Undo removes the
     file while it is still there and unchanged; once it has gone or changed, the undo is

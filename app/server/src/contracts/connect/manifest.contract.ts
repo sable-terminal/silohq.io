@@ -372,6 +372,12 @@ export const sqlSource = z.strictObject({
   table: z.string().min(1).max(128),
   /** A column every read must filter, for a table that refuses an unfiltered scan: read from the start of time. */
   partitionColumn: z.string().min(1).max(128).optional(),
+  /**
+   * Where the table is a copy loaded from another system (D349: a warehouse fed by a pipeline),
+   * that system's name: a write here may be overwritten by the next load, and the undo statement
+   * says so.
+   */
+  loadedFrom: z.string().trim().min(1).max(200).optional(),
 });
 export type SqlSource = z.infer<typeof sqlSource>;
 

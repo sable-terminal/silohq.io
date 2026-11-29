@@ -154,6 +154,31 @@ export function undoOf(input: UndoInput): UndoStatement {
   }
   for (const c of counts.values()) add(c.code, c.level, c.text(c.n), c.n);
 
+  // A cloud warehouse (D349): each record written on its own; and a table that is a copy of another system.
+  for (const [connectionId, manifest] of input.manifests) {
+    // A SQL connection reached from the cell, not through the agent, is a cloud warehouse over its statement API.
+    if (manifest.protocol.kind !== 'sql' || manifest.transport.viaAgent || manifest.transport.store !== undefined) continue;
+    const here = input.targets.filter((t) => t.connectionId === connectionId);
+    if (here.length === 0) continue;
+    // Named as its manifest names it: the actions service never tells warehouses apart.
+    const warehouse = manifest.identity.name;
+    if (here.length > 1) {
+      reasons.push({
+        code: 'warehouse_not_atomic', level: 'partial',
+        text: `${warehouse} takes each record as its own statement: if one fails, the others stay written, and an undo restores those that were.`,
+      });
+    }
+    for (const name of new Set(here.map((t) => t.sourceObject))) {
+      const object = manifest.objects.find((o) => o.name === name);
+      const from = object?.source.kind === 'sql' ? object.source.loadedFrom : undefined;
+      if (from === undefined) continue;
+      reasons.push({
+        code: 'warehouse_copy', level: 'partial',
+        text: `${object?.label ?? name} in ${warehouse} is a copy loaded from ${from}: the next load may overwrite what this writes, and an undo with it.`,
+      });
+    }
+  }
+
   if (input.physicalSetpoints) {
     reasons.push({ code: 'physical_effect', level: 'partial', text: 'Undo restores the setpoint values; whatever the equipment did in between cannot be undone.' });
   }

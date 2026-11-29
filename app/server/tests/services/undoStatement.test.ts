@@ -8,7 +8,7 @@ import { undoNow, undoOf, type UndoInput, type UndoTarget } from '../../src/serv
 
 const W = { request: { method: 'POST', path: '/x' } };
 const manifestOf = (kind: string, writes: Record<string, unknown>, name = 'orders'): Manifest => ({
-  protocol: { kind }, objects: [{ name, label: 'Orders', writes: { custom: [], ...writes } }],
+  protocol: { kind }, transport: { viaAgent: true }, objects: [{ name, label: 'Orders', writes: { custom: [], ...writes } }],
 } as never);
 const input = (targets: UndoTarget[], manifest: Manifest, extra: Partial<UndoInput> = {}): UndoInput => ({
   revertBehaviour: 'three_way', compensatingAction: null, dryRun: false, targets, manifests: new Map([['c1', manifest]]),
@@ -83,6 +83,21 @@ describe('undo statement (D347)', () => {
     assert.equal(u.status, 'partial');
     assert.deepEqual(u.reasons.map((r) => r.code), ['fields_not_restored', 'side_effects']);
     assert.match(u.reasons[0]!.text, /updated_at/);
+  });
+
+  test('a cloud warehouse: each record on its own is said, and a table loaded from elsewhere warns of the next load (D349)', () => {
+    const warehouse = (loadedFrom?: string): Manifest => ({
+      protocol: { kind: 'sql', dialect: 'snowflake' }, transport: { viaAgent: false }, identity: { name: 'Finance warehouse' },
+      objects: [{ name: 'orders', label: 'Orders', source: { kind: 'sql', table: 'orders', ...(loadedFrom === undefined ? {} : { loadedFrom }) }, writes: { update: W, custom: [] } }],
+    } as never);
+    const one = undoOf(input([t('update_partial')], warehouse()));
+    assert.equal(one.status, 'possible', 'one record: nothing to say');
+    const two = undoOf(input([t('update_partial'), t('update_partial')], warehouse('the ERP')));
+    assert.equal(two.status, 'partial');
+    assert.equal(two.confirm, false);
+    assert.deepEqual(two.reasons.map((r) => r.code), ['warehouse_not_atomic', 'warehouse_copy']);
+    assert.match(two.reasons[0]!.text, /^Finance warehouse takes each record as its own statement/);
+    assert.match(two.reasons[1]!.text, /Orders in Finance warehouse is a copy loaded from the ERP: the next load may overwrite/);
   });
 
   test('a dry run writes nothing, so there is nothing to undo', () => {
