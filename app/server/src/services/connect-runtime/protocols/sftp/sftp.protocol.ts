@@ -10,11 +10,15 @@
 // - CSV: the header row names the columns; each field's path (its name by default) names its
 //   column; an empty cell is null. JSON Lines: one JSON object a line, read by the fields'
 //   paths. A line that is not an object is refused with its file and line.
+// - EDI (D352): an X12 or EDIFACT interchange a file, a record each transaction or each line
+//   segment the source names, by position (utils/edi.util.ts); one that does not hold together is
+//   refused with its file.
 // - Files are read whole: there is no native pushdown, so the step's filters, sort and limit
 //   are applied after the source (engine.service residual).
 
 import type { FileShareSource, ManifestField, ManifestObject, SftpSource } from '../../../../contracts/connect/manifest.contract.ts';
 import { parseDelimited } from '../../../../utils/delimited.util.ts';
+import { ediRows, EdiError, parseEdi } from '../../../../utils/edi.util.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
 import { coerce, getPath, rowsBound, type ProtocolEngine, type ReadContext, type Row } from '../../engine.service.ts';
 
@@ -26,6 +30,17 @@ export function patternMatcher(pattern: string): (name: string) => boolean {
 }
 
 function recordsOf(source: SftpSource | FileShareSource, name: string, bytes: Buffer): Record<string, unknown>[] {
+  // D352: an X12 or EDIFACT interchange: a record a transaction, or a line (source.line) with its transaction's fields.
+  if (source.format === 'x12' || source.format === 'edifact') {
+    try {
+      const interchange = parseEdi(bytes.toString('latin1'));
+      if (interchange.standard !== source.format) throw new EdiError(`${name} is not ${source.format === 'x12' ? 'an X12' : 'an EDIFACT'} interchange`, 'edi.standard_mismatch');
+      return ediRows(interchange, source.line);
+    } catch (error) {
+      if (!(error instanceof EdiError)) throw error;
+      throw new AppError('validation', `${name}: ${error.message}`, { code: error.code, details: { file: name.slice(0, 200) } });
+    }
+  }
   if (source.format === 'csv') {
     return parseDelimited(bytes, source.delimiter).rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v === '' ? null : v])));
   }

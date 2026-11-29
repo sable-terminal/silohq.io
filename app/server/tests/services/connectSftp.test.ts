@@ -33,9 +33,11 @@ const FILES: Record<string, string> = {
   '/exports/daily/orders-2026-11-02.csv': 'order_id,customer,total,placed_on\nO-3,Brill,7.25,2026-11-02\n',
   '/exports/daily/orders-2026-11-01.csv': 'order_id,customer,total,placed_on\nO-1,"Acme, Ltd",12.50,2026-11-01\nO-2,,30,2026-11-01\n',
   '/exports/daily/notes.txt': 'not an order',
+  // D352: an X12 purchase order, read a line (PO1) a record.
+  '/exports/edi/po-1001.x12': 'ISA*00*          *00*          *ZZ*BUYERCO        *ZZ*SUPPLIERCO     *261201*0930*U*00401*000000042*0*P*>~\nGS*PO*BUYERCO*SUPPLIERCO*20261201*0930*42*X*004010~\nST*850*0001~\nBEG*00*SA*PO-1001**20261201~\nPO1*1*10*EA*4.50**VP*PART-A~\nPO1*2*3*EA*12.00**VP*PART-B~\nCTT*2~\nSE*6*0001~\nGE*1*42~\nIEA*1*000000042~\n',
   '/exports/feed/events.jsonl': '{"id":"e1","kind":"start","at":{"t":"2026-11-03T09:00:00Z"}}\n\n{"id":"e2","kind":"stop","at":{"t":"2026-11-03T10:00:00Z"}}\n',
 };
-const DIRECTORIES = new Set(['/exports/daily', '/exports/feed']);
+const DIRECTORIES = new Set(['/exports/daily', '/exports/feed', '/exports/edi']);
 
 function serveSftp(client: Connection): void {
   client.on('authentication', (ctx) => {
@@ -159,6 +161,21 @@ function manifest(options: { login?: keyof typeof LOGIN; maxFiles?: number; pin?
         ...(options.writes ? { writes: { create: {}, delete: {}, file: { name: 'orders-{date}-{key}.csv' }, bounds: { maxRows: 50 } } } : {}),
       },
       {
+        name: 'po_lines', identifier: ['line'],
+        fields: [
+          { name: 'line', type: 'string', path: '_line' }, { name: 'po', type: 'string', path: 'BEG03' }, { name: 'quantity', type: 'integer', path: 'PO102' },
+          { name: 'price', type: 'number', path: 'PO104' }, { name: 'part', type: 'string', path: 'PO107' },
+        ],
+        source: { kind: 'sftp', directory: 'edi', pattern: '*.x12', format: 'x12', line: 'PO1' },
+        ...(options.writes ? { writes: {
+          create: {}, delete: {}, file: { name: 'po-{key}.x12' }, bounds: { maxRows: 50 },
+          edi: {
+            sender: { id: 'SILO' }, receiver: { id: 'SUPPLIERCO' }, type: '850', version: '004010', functional: 'PO',
+            segments: { jsonata: '[["BEG", "00", "SA", po, "", "20261201"], ["PO1", line, quantity, "EA", price, "", "VP", part], ["CTT", "1"]]' },
+          },
+        } } : {}),
+      },
+      {
         name: 'events', identifier: ['id'],
         fields: [{ name: 'id', type: 'string' }, { name: 'kind', type: 'string' }, { name: 'at', type: 'date-time', path: 'at.t' }],
         source: { kind: 'sftp', directory: 'feed', pattern: '*.jsonl', format: 'jsonl' },
@@ -234,6 +251,24 @@ describe('the SFTP engine (spec 14.4)', () => {
     writes.objects[0]!['writes'] = { create: {}, delete: {}, update: {}, file: { name: 'x.csv' }, bounds: { maxRows: 5 } };
     await assert.rejects(save(writes as unknown as Record<string, never>), { category: 'validation' }, 'a dropped file is not edited');
     await save(manifest({ writes: true }));
+  });
+
+  test('EDI (D352): an X12 purchase order read a line a record, the order\'s fields beside each; and one dropped, read back the same', async () => {
+    const id = await connection(manifest({ writes: true }), { username: 'silo', password: 'sftp-secret' });
+    assert.deepEqual((await read(id, 'po_lines')).rows, [
+      { line: '1', po: 'PO-1001', quantity: 10, price: 4.5, part: 'PART-A' }, { line: '2', po: 'PO-1001', quantity: 3, price: 12, part: 'PART-B' },
+    ]);
+    const out = await cell.client('conformance').call(writeRecords, {
+      body: { connectionId: id, object: 'po_lines', sandbox: true, at: '2026-12-01T09:30:00.000Z', operations: [
+        { key: 'e1:t1', operation: 'create', values: { line: '1', po: 'PO-9', quantity: 4, price: 2.25, part: 'PART-C' }, prior: null },
+      ] as never },
+    }, cell.as(root));
+    assert.equal(out.results[0]!.outcome, 'applied', JSON.stringify(out.results[0]));
+    const text = FILES[`/exports/edi/${out.results[0]!.file!.name}`]!;
+    assert.match(text, /^ISA\*00\*/);
+    assert.match(text, /\nST\*850\*0001~\nBEG\*00\*SA\*PO-9\*\*20261201~\nPO1\*1\*4\*EA\*2.25\*\*VP\*PART-C~\nCTT\*1~\nSE\*5\*0001~/);
+    // Read back as any order in the folder is.
+    assert.ok((await read(id, 'po_lines')).rows.some((r) => r['po'] === 'PO-9' && r['part'] === 'PART-C'));
   });
 
   test('a file dropped (D350): the records in the source\'s format, never over another file, read back by its SHA-256; withdrawn only while unchanged', async () => {

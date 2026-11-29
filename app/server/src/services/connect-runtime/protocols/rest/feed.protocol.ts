@@ -24,6 +24,7 @@ import { parseDelimitedRecords } from '../../../../utils/delimited.util.ts';
 import { zipContents, zipEntries } from '../../../../utils/zip.util.ts';
 import { SourceError } from '../../engine.service.ts';
 import { patternMatcher } from '../sftp/sftp.protocol.ts';
+import { EdiError, parseEdi } from '../../../../utils/edi.util.ts';
 
 const gunzipAsync = promisify(gunzip);
 
@@ -118,6 +119,18 @@ export async function decodeFeed(source: RestSource, body: Buffer): Promise<unkn
         const cell = line.slice(c.start - 1, c.start - 1 + c.width).trim();
         return [c.name, cell === '' ? null : cell];
       })));
+    }
+    case 'x12':
+    case 'edifact': {
+      // D352: the interchange's tree, for the records expression (transactions, their segments and fields).
+      try {
+        const interchange = parseEdi(text);
+        if (interchange.standard !== source.format) throw refuse('feed_edi_standard');
+        return interchange;
+      } catch (error) {
+        if (error instanceof EdiError) throw refuse('feed_edi_invalid', { edi: error.code });
+        throw error;
+      }
     }
     case 'xml': {
       if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw refuse('feed_xml_doctype');

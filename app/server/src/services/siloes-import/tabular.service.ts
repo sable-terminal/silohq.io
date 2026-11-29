@@ -3,7 +3,7 @@
 //
 // Tabular: CSV and TSV (RFC 4180 quoting; the delimiter is whichever of tab or comma the
 // header line holds more of), fixed-width records (fixedWidth.service.ts), and Excel workbooks
-// (read in workbook.service.ts). A structured or prose document is a PDF, plain text or an image; which of the two
+// (read in workbook.service.ts), and (D352) X12 and EDIFACT interchanges. A structured or prose document is a PDF, plain text or an image; which of the two
 // it is follows from the definition its source uses.
 
 import { AppError } from '../../utils/errors.util.ts';
@@ -11,6 +11,7 @@ import { parseDelimited } from '../../utils/delimited.util.ts';
 import { decoded, fixedWidthSpans, type Encoding } from './fixedWidth.service.ts';
 import { geographicType, type GeoContentType } from './geographic.service.ts';
 import { columnarType, type ColumnarContentType } from './columnar.service.ts';
+import { ediRows, EdiError, ediStandardOf, parseEdi } from '../../utils/edi.util.ts';
 export { parseDelimited };
 
 export type Sniffed =
@@ -23,7 +24,9 @@ export type Sniffed =
   /** GeoJSON, KML, KMZ, GPX, a zipped Shapefile or a GeoPackage, read as a table (geographic.service.ts, D310). */
   | { kind: 'geographic'; contentType: GeoContentType }
   /** Avro, Parquet, or an Iceberg table zipped, read as a table (columnar.service.ts, D317). */
-  | { kind: 'columnar'; contentType: ColumnarContentType };
+  | { kind: 'columnar'; contentType: ColumnarContentType }
+  /** An X12 or EDIFACT interchange (D352), read as a table: a row a transaction, its fields by position. */
+  | { kind: 'edi'; contentType: 'application/EDI-X12' | 'application/EDIFACT' };
 
 const starts = (bytes: Buffer, magic: number[]) => magic.every((b, i) => bytes[i] === b);
 
@@ -49,6 +52,9 @@ export function sniff(bytes: Buffer, filename: string): Sniffed {
     }
     return { kind: 'other', contentType: 'application/octet-stream' };
   }
+  // D352: an interchange begins with its envelope.
+  const standard = ediStandardOf(text);
+  if (standard !== undefined) return { kind: 'edi', contentType: standard === 'x12' ? 'application/EDI-X12' : 'application/EDIFACT' };
   const header = text.split(/\r?\n/, 1)[0] ?? '';
   const tabs = header.split('\t').length - 1;
   const commas = header.split(',').length - 1;
@@ -145,4 +151,24 @@ export function draftTabular(name: string, header: readonly string[], rows: read
     return values.every((v) => v.length > 0) && new Set(values).size === values.length;
   })());
   return { name, ...(identifier === undefined ? {} : { identifier: identifier.name }), fields };
+}
+
+/**
+ * D352: an interchange as a table: a row a transaction (message), its fields by position (BEG03,
+ * N1[ST]02, NAD[SU]02-1) and the interchange's sender, receiver and control beside them; the
+ * header every field any transaction has, in the order they first appear. One that does not hold
+ * together is refused, never guessed past.
+ */
+export function ediTable(bytes: Buffer): { header: string[]; rows: Record<string, string>[] } {
+  let rows: Record<string, string>[];
+  try {
+    rows = ediRows(parseEdi(bytes.toString('latin1')));
+  } catch (error) {
+    if (error instanceof EdiError) throw new AppError('validation', `the interchange does not hold together: ${error.message}`, { code: 'import.edi_invalid' });
+    throw error;
+  }
+  const header: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) for (const key of Object.keys(row)) if (!seen.has(key)) { seen.add(key); header.push(key); }
+  return { header, rows };
 }

@@ -28,7 +28,7 @@ import type { Context } from '../siloes-capture/deps.service.ts';
 import { recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { extractionBinding, storeFile, type ImportDeps } from './import.service.ts';
 import { decoded, linesOf, positionedValue, recordsOf, textAt } from './fixedWidth.service.ts';
-import { cellValue, parseDelimited, sniff } from './tabular.service.ts';
+import { cellValue, ediTable, parseDelimited, sniff } from './tabular.service.ts';
 import { columnarTable, columnValue, isColumnar, type ColumnarContentType } from './columnar.service.ts';
 import { fromSerial, parseWorkbook } from './workbook.service.ts';
 import { GeoFileError } from '../../utils/geoFiles.util.ts';
@@ -118,7 +118,9 @@ function tabularRows(bytes: Buffer, contentType: string, doc: DefinitionDocument
   if (columned.length > 0 && sniffed.kind !== 'fixed_width' && contentType !== 'text/plain') {
     // An Excel workbook's first sheet reads like a CSV; its numbers in date fields are serial dates.
     const workbook = sniffed.kind === 'workbook' ? parseWorkbook(bytes) : undefined;
-    const { header, rows } = geographic ?? workbook ?? parseDelimited(bytes, contentType === 'text/tab-separated-values' ? '\t' : ',');
+    // D352: an interchange reads as a table, a row a transaction.
+    const edi = sniffed.kind === 'edi' ? ediTable(bytes) : undefined;
+    const { header, rows } = geographic ?? edi ?? workbook ?? parseDelimited(bytes, contentType === 'text/tab-separated-values' ? '\t' : ',');
     const typed = (text: string, type: Field['type']) => (workbook !== undefined && (type === 'date' || type === 'timestamp')
       ? fromSerial(text, workbook.dateSystem, type) ?? cellValue(text, type) : cellValue(text, type));
     for (const o of columned) {

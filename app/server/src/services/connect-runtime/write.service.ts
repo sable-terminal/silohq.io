@@ -277,7 +277,7 @@ export async function prepareWrites(deps: RuntimeDeps, caller: Caller, input: Wr
   }
   if (throughAgent(manifest)) {
     // Files dropped through the agent (D350): exactly the statements sent are what the grant covers.
-    const { statements } = filePlan(object, singleIdentifier(object), input.operations, momentOf(input, ctx));
+    const { statements } = await filePlan(object, singleIdentifier(object), input.operations, momentOf(input, ctx));
     return { grantRequired: true, statements: statements.length, payloadSha256: statementsDigest(statements) };
   }
   if (manifest.protocol.kind !== 'sql') return { grantRequired: false };
@@ -388,7 +388,7 @@ const throughAgent = (manifest: Manifest): boolean => manifest.protocol.kind ===
  */
 async function agentFileWrite(deps: RuntimeDeps, ctx: ReadContext, connection: Connection, manifest: Manifest, object: ManifestObject, idField: string,
   input: WriteInput): Promise<WriteResult[]> {
-  const plan = filePlan(object, idField, input.operations, momentOf(input, ctx));
+  const plan = await filePlan(object, idField, input.operations, momentOf(input, ctx));
   const answers = new Map<string, FileAnswer>();
   if (plan.statements.length > 0) {
     if (deps.grantKey !== undefined) {

@@ -346,9 +346,10 @@ export const restSource = z.strictObject({
   paging: z.strictObject({ next: celExpression, maxPages: z.int().min(1).max(10_000) }).optional(),
   /**
    * D306: the body is JSON from an API (the default), or a published file: NDJSON, CSV (or any
-   * delimiter), XML, or fixed-width text (feed.protocol.ts decodes it for the records expression).
+   * delimiter), XML, or fixed-width text (feed.protocol.ts decodes it for the records expression);
+   * or (D352) an X12 or EDIFACT interchange, decoded as utils/edi.util.ts's tree.
    */
-  format: z.enum(['json', 'ndjson', 'csv', 'xml', 'fixed_width']).default('json'),
+  format: z.enum(['json', 'ndjson', 'csv', 'xml', 'fixed_width', 'x12', 'edifact']).default('json'),
   /** D306: the text's encoding. */
   encoding: z.enum(['utf-8', 'latin1', 'utf-16le']).default('utf-8'),
   /** D306, csv: the delimiter, lines to skip before the header (a title above it), and whether there is a header (else c1, c2…). */
@@ -497,9 +498,16 @@ export const sftpSource = z.strictObject({
   /** Under the connection's base path: relative segments, never "..". */
   directory: z.string().min(1).max(500).regex(/^(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*$/, 'relative path segments, never ".."'),
   pattern: z.string().min(1).max(200).regex(/^[A-Za-z0-9._*?-]+$/, 'a file name pattern of letters, digits, ., _, -, * and ?'),
-  format: z.enum(['csv', 'jsonl']),
+  /** CSV, JSON Lines, or (D352) an X12 or EDIFACT interchange a file. */
+  format: z.enum(['csv', 'jsonl', 'x12', 'edifact']),
   /** CSV only. */
   delimiter: z.enum([',', '\t', ';', '|']).default(','),
+  /**
+   * EDI only (D352): the segment that starts each record, a line such as PO1 or LIN, with the
+   * transaction's fields beside it; absent, a record a transaction. Fields by position: BEG03,
+   * N1[ST]02 for a qualified segment, PO107-1 a component.
+   */
+  line: z.string().regex(/^[A-Z][A-Z0-9]{1,2}$/).optional(),
   maxFiles: z.int().min(1).max(1_000).default(100),
   maxFileBytes: z.int().min(1).max(100 * 1024 * 1024).default(10 * 1024 * 1024),
 });
@@ -766,6 +774,22 @@ const writes = z.strictObject({
   file: z.strictObject({
     name: z.string().min(1).max(200).regex(/^(?:[A-Za-z0-9._-]|\{(?:date|time|key)\})+$/, 'letters, digits, ., _ and -, with {date}, {time} and {key}'),
   }).optional(),
+  /**
+   * D352: a dropped file in X12 or EDIFACT: the interchange's parties, the transaction or message
+   * type and version (X12's functional group too), and segments, JSONata over each created record
+   * giving its transaction's segments ([id, element, ...]); the envelope and its control numbers
+   * are Silo's.
+   */
+  edi: z.strictObject({
+    sender: z.strictObject({ qualifier: z.string().regex(/^[A-Z0-9]{1,4}$/).default('ZZ'), id: z.string().min(1).max(35) }),
+    receiver: z.strictObject({ qualifier: z.string().regex(/^[A-Z0-9]{1,4}$/).default('ZZ'), id: z.string().min(1).max(35) }),
+    type: z.string().regex(/^[A-Z0-9]{3,6}$/),
+    version: z.string().min(3).max(20).regex(/^[A-Z0-9:]+$/),
+    functional: z.string().regex(/^[A-Z]{2}$/).optional(),
+    syntax: z.string().regex(/^UNO[A-Z]:[1-4]$/).optional(),
+    usage: z.enum(['P', 'T']).default('P'),
+    segments: jsonataExpression,
+  }).optional(),
   /** physical: a write that moves something in the world (spec 47.7). */
   risk: z.enum(['standard', 'physical']).default('standard'),
   bounds: z.strictObject({
@@ -957,11 +981,21 @@ const conformance = z.strictObject({
  * D350: an SFTP or file share object writes by dropping a file: create (the file) and delete
  * (withdrawing it), with the file's name; nothing else, since a file once dropped is not edited.
  */
-function fileWriteIssues(o: { writes?: { file?: unknown; create?: unknown; delete?: unknown; update?: unknown; updateFull?: unknown; upsert?: unknown; custom: unknown[] } | undefined },
-  i: number, ctx: z.RefinementCtx): void {
+function fileWriteIssues(o: {
+  source: { kind: string; format?: string; line?: string | undefined };
+  writes?: { file?: unknown; edi?: { functional?: string | undefined } | undefined; create?: unknown; delete?: unknown; update?: unknown; updateFull?: unknown; upsert?: unknown; custom: unknown[] } | undefined;
+}, i: number, ctx: z.RefinementCtx): void {
+  // D352: an EDI file's records start at a line segment; only EDI names one.
+  const edi = o.source.format === 'x12' || o.source.format === 'edifact';
+  if (o.source.line !== undefined && !edi) ctx.addIssue({ code: 'custom', path: ['objects', i, 'source', 'line'], message: 'only an EDI file names a line segment' });
   const w = o.writes;
   if (w === undefined) return;
   const at = ['objects', i, 'writes'];
+  if (edi && w.edi === undefined) ctx.addIssue({ code: 'custom', path: [...at, 'edi'], message: 'an EDI file write names its interchange: parties, type, version and segments' });
+  if (!edi && w.edi !== undefined) ctx.addIssue({ code: 'custom', path: [...at, 'edi'], message: 'only an X12 or EDIFACT file writes EDI' });
+  if (o.source.format === 'x12' && w.edi !== undefined && w.edi.functional === undefined) {
+    ctx.addIssue({ code: 'custom', path: [...at, 'edi', 'functional'], message: 'an X12 interchange names its functional group (PO for an 850)' });
+  }
   if (w.file === undefined) ctx.addIssue({ code: 'custom', path: [...at, 'file'], message: 'a file write names its file (writes.file.name)' });
   if (w.create === undefined || w.delete === undefined) {
     ctx.addIssue({ code: 'custom', path: at, message: 'a file write declares create (the file dropped) and delete (withdrawing it)' });
@@ -1186,6 +1220,9 @@ export const manifestSchema = z.strictObject({
     (o.uniqueKeys ?? []).forEach((key, j) => key.forEach((f) => {
       if (!fields.has(f)) ctx.addIssue({ code: 'custom', path: at('uniqueKeys', j), message: `${f} is not a field` });
     }));
+    if (o.writes?.edi !== undefined && m.protocol.kind !== 'sftp' && m.protocol.kind !== 'file_share') {
+      ctx.addIssue({ code: 'custom', path: at('writes', 'edi'), message: 'only an SFTP or file share connection drops EDI files' });
+    }
     if (o.writes?.file !== undefined && m.protocol.kind !== 'sftp' && m.protocol.kind !== 'file_share') {
       ctx.addIssue({ code: 'custom', path: at('writes', 'file'), message: 'only an SFTP or file share connection drops files' });
     }

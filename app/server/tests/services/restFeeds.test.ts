@@ -171,6 +171,16 @@ describe('files over HTTPS (D306)', () => {
     assert.deepEqual(await decodeFeed(latin, Buffer.from([0x6e, 0x0a, 0x4a, 0x6f, 0x73, 0xe9, 0x0a])), [{ n: 'José' }], 'Latin-1 text');
   });
 
+  test('EDI (D352): an X12 or EDIFACT file decoded as its interchange, for the records expression; one that does not hold together is refused', async () => {
+    const x12 = restSource.parse({ kind: 'rest', request: { method: 'GET', path: '/x' }, records: { jsonata: 'transactions.fields' }, format: 'x12' });
+    const body = 'ISA*00*          *00*          *ZZ*BUYERCO        *ZZ*SUPPLIERCO     *261201*0930*U*00401*000000042*0*P*>~GS*PO*B*S*20261201*0930*42*X*004010~ST*850*0001~BEG*00*SA*PO-1001**20261201~SE*3*0001~GE*1*42~IEA*1*000000042~';
+    const tree = await decodeFeed(x12, Buffer.from(body)) as { sender: { id: string }; transactions: { type: string; fields: Record<string, string> }[] };
+    assert.deepEqual([tree.sender.id, tree.transactions[0]!.type, tree.transactions[0]!.fields['BEG03']], ['BUYERCO', '850', 'PO-1001']);
+    await assert.rejects(decodeFeed(x12, Buffer.from(body.replace('SE*3', 'SE*4'))), (e: { details?: { reason?: string } }) => e.details?.reason === 'feed_edi_invalid');
+    const edifact = restSource.parse({ kind: 'rest', request: { method: 'GET', path: '/x' }, records: { jsonata: '$' }, format: 'edifact' });
+    await assert.rejects(decodeFeed(edifact, Buffer.from(body)), (e: { details?: { reason?: string } }) => e.details?.reason === 'feed_edi_standard');
+  });
+
   test('read through the connection: CSV under a title line, XML with its entities, gzipped NDJSON, fixed width and a zip\'s member', async () => {
     const id = await connection();
     assert.deepEqual((await read(id, 'designations')).rows, [

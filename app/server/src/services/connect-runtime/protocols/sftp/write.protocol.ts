@@ -3,6 +3,8 @@
 // any file; and that file withdrawn again, by an undo, while it still holds exactly what was
 // written. For SFTP and a file share alike, through the channel their files are read through.
 //
+// - EDI (D352): an X12 or EDIFACT interchange holding a transaction for each record, its segments
+//   from writes.edi.segments and its envelope Silo's (utils/edi.util.ts).
 // - The file: CSV with a header of the fields' paths in the order the manifest declares them
 //   (RFC 4180 quoting, the source's delimiter, CRLF line ends, null an empty cell), or JSON Lines,
 //   one object a record with each field at its path. Its name from writes.file.name, whose {date}
@@ -19,6 +21,8 @@ import type { WriteResult } from '../../../../contracts/connect-runtime/write.co
 import type { FileShareSource, ManifestObject, SftpSource } from '../../../../contracts/connect/manifest.contract.ts';
 import { SFTP_MAX_WRITE_BYTES } from '../../../../contracts/credential/connectionCredential.contract.ts';
 import { AppError } from '../../../../utils/errors.util.ts';
+import { EdiError, writeEdi } from '../../../../utils/edi.util.ts';
+import { compileExpression } from '../../../expression-evaluator/evaluator.service.ts';
 import { SourceError, type ReadContext } from '../../engine.service.ts';
 
 export interface FileWrite {
@@ -99,8 +103,39 @@ export interface FilePlan {
   refused: Map<string, WriteResult>;
 }
 
+/**
+ * D352: an EDI file's bytes: each record's segments from the manifest's expression, wrapped in the
+ * interchange's envelope with control numbers from the write's keys.
+ */
+async function ediContent(object: ManifestObject, records: readonly Record<string, unknown>[], keys: readonly string[], at: Date): Promise<Buffer> {
+  const source = object.source as SftpSource | FileShareSource;
+  const spec = object.writes?.edi;
+  if (spec === undefined || (source.format !== 'x12' && source.format !== 'edifact')) {
+    throw new AppError('validation', `the manifest names no interchange for ${object.name}`, { code: 'write.edi_undeclared' });
+  }
+  const expression = compileExpression('write.body', 'jsonata', spec.segments.jsonata);
+  const transactions: unknown[][][] = [];
+  for (const record of records) {
+    const segments = await expression.evaluate({ input: record, identifier: null, params: {} }, at);
+    if (!Array.isArray(segments) || !segments.every((seg) => Array.isArray(seg))) {
+      throw new AppError('validation', 'the segments expression gives a list of segments, each [id, element, ...]', { code: 'write.edi_segments' });
+    }
+    transactions.push(segments as unknown[][]);
+  }
+  try {
+    const text = writeEdi({
+      standard: source.format, sender: spec.sender, receiver: spec.receiver, type: spec.type, version: spec.version, functional: spec.functional,
+      syntax: spec.syntax, usage: spec.usage,
+    }, transactions, [...keys].sort().join('\n'), at);
+    return Buffer.from(text, 'latin1');
+  } catch (error) {
+    if (error instanceof EdiError) throw new AppError('validation', error.message, { code: error.code });
+    throw error;
+  }
+}
+
 /** The statements a plan sends, the same for the same plan (its moment and keys), as an agent's grant covers them. */
-export function filePlan(object: ManifestObject, idField: string, operations: readonly FileWrite[], at: Date): FilePlan {
+export async function filePlan(object: ManifestObject, idField: string, operations: readonly FileWrite[], at: Date): Promise<FilePlan> {
   const source = object.source as SftpSource | FileShareSource;
   const template = object.writes?.file?.name;
   if (template === undefined) throw new AppError('validation', `the manifest names no file for ${object.name} to drop`, { code: 'write.file_undeclared' });
@@ -111,8 +146,18 @@ export function filePlan(object: ManifestObject, idField: string, operations: re
   }
   const creates = operations.filter((op) => op.operation === 'create');
   if (creates.length > 0) {
-    const content = fileContent(object, creates.map((op) => op.values));
-    if (content.length > SFTP_MAX_WRITE_BYTES) {
+    const edi = source.format === 'x12' || source.format === 'edifact';
+    let content: Buffer;
+    try {
+      content = edi ? await ediContent(object, creates.map((op) => op.values), creates.map((op) => op.key), at) : fileContent(object, creates.map((op) => op.values));
+    } catch (error) {
+      if (!(error instanceof AppError) || error.category !== 'validation') throw error;
+      for (const op of creates) plan.refused.set(op.key, failed(op, 'validation', error.code, identifierOf(op)));
+      content = Buffer.alloc(0);
+    }
+    if (plan.refused.has(creates[0]!.key)) {
+      // Refused before anything is sent.
+    } else if (content.length > SFTP_MAX_WRITE_BYTES) {
       for (const op of creates) plan.refused.set(op.key, failed(op, 'bounds', 'write.file_too_large', identifierOf(op)));
     } else {
       plan.statements.push({
@@ -176,7 +221,7 @@ export function fileError(error: unknown): FileAnswer {
 
 /** Through the credential service (SFTP from the cell): each statement in turn. */
 export async function fileWrite(ctx: ReadContext, object: ManifestObject, idField: string, operations: readonly FileWrite[], at: Date): Promise<WriteResult[]> {
-  const plan = filePlan(object, idField, operations, at);
+  const plan = await filePlan(object, idField, operations, at);
   const answers = new Map<string, FileAnswer>();
   for (const st of plan.statements) {
     try {

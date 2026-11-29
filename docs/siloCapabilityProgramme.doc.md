@@ -268,10 +268,11 @@ Each item is one decision, built and tested in order, committed on its own and r
     impossible and says so.
 32. **D351 Email sent** (done). An email connection sends messages to the addresses its manifest names,
     built from records, through the cell's mail route. Undo is always impossible, and says so.
-33. **D352 EDI.** X12 and EDIFACT read (files over SFTP, file shares and HTTPS, and imports) into
-    records by segment and element, and written: documents built from records, sent by any file
-    or HTTPS writer, each interchange numbered so a repeat is recognised. A sent document cannot be
-    recalled; where a standard cancellation exists the undo sends it and says the original stands.
+33. **D352 EDI** (done). X12 and EDIFACT read (REST file feeds, SFTP and file shares, and imports)
+    into records by segment and element, and written as file drops: documents built from records,
+    each interchange numbered from the write's keys so a repeat is recognised; undone as a file
+    drop is, while the file is still there. Not in it: AS2, and a cancellation document sent by
+    an undo (a customer defines an Action type that sends one).
 34. **D353 Tables written in every format.** Results, object sets and saved views written as CSV,
     TSV, fixed-width, JSON, NDJSON, XML, Excel, Parquet, Avro and Iceberg (a zipped table), and PDF.
 35. **D354 Maps written.** Layers and object sets with geometry written as GeoJSON, KML, KMZ, GPX,
