@@ -107,7 +107,7 @@ function Rules({ type, propose: proposeAtOnce = false }: { type: ObjectType; pro
   return (
     <div className={styles.stack} data-grow-host="">
       <Section title="In force" actions={<Button icon="plus" blocked={blocked} onClick={() => setProposing(true)}>{current === undefined ? 'Propose a rule' : 'Propose a new version'}</Button>}>
-        {current === undefined ? <Tutorial of="clones.states" icon="success" title="No rule in force">Its clones show unknown until a rule is confirmed.</Tutorial> : (
+        {current === undefined ? <Tutorial of="clones.states" icon="success" title="No rule in force" action={<Button size="sm" variant="primary" icon="plus" blocked={blocked} onClick={() => setProposing(true)}>Propose a rule</Button>}>Its clones show unknown until a rule is confirmed.</Tutorial> : (
           <Panel>
             <div className={styles.stack} data-grow-host="">
               <Properties columns={3} items={[

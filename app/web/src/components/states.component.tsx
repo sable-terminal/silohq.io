@@ -129,7 +129,7 @@ export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?:
 /** The faint outline of what a place will hold, behind its empty state (D340). */
 export type GhostShape = 'table' | 'cards' | 'list' | 'none';
 
-function Ghost({ shape }: { shape: GhostShape }) {
+export function Ghost({ shape }: { shape: GhostShape }) {
   if (shape === 'none') return null;
   if (shape === 'cards') {
     return (

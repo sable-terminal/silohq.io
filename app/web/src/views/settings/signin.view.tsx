@@ -53,7 +53,7 @@ export function SingleSignOn() {
         </div>
       }>
       <QueryView query={providers} what="Identity providers" isEmpty={(d) => d.providers.length === 0}
-        empty={<Tutorial of="settings.sso" icon="lock" title="No identity provider">Members sign in with a password and a second factor.</Tutorial>}>
+        empty={<Tutorial of="settings.sso" icon="lock" title="No identity provider" action={<Button size="sm" variant="primary" onClick={() => setMaking('oidc')}>Add an OpenID Connect provider</Button>}>Members sign in with a password and a second factor.</Tutorial>}>
         {(d) => (
           <DataTable label="Identity providers" rows={d.providers} rowKey={(p) => p.providerId} rowHref={(p) => hrefWith('/settings/sso/', { provider: p.providerId })} columns={[
             { id: 'issuer', header: 'Provider', primary: true, cell: (p) => <span className={styles.mono}>{p.issuer}</span> },

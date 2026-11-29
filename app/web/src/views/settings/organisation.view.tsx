@@ -127,7 +127,7 @@ export function Domains() {
   return (
     <Page title="Domains" description="Email domains your organisation owns. A verified domain lets people with its addresses join and sign in with your single sign-on." crumbs={crumbs}>
       <div className={styles.stack} data-grow-host="">
-        <form className={styles.rowEnd} aria-label="Add a domain" onSubmit={async (e) => {
+        <form className={styles.rowEnd} aria-label="Add a domain" data-setup-keep="" onSubmit={async (e) => {
           e.preventDefault();
           const r = await add.run({ body: { domain: domain.trim().toLowerCase() } });
           if (r.ok) {

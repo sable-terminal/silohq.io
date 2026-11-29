@@ -20,7 +20,6 @@ import { Button, IconButton, LinkButton } from '../../components/button.componen
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, TextField } from '../../components/field.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
-import { Intro } from '../../components/intro.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { Popover } from '../../components/popover.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -42,6 +41,7 @@ import {
 import { formatValue, stateText, type ValueState } from '../../utils/value.util.ts';
 import { ObjectPanel } from './object.view.tsx';
 import styles from './types.view.module.css';
+import { Tutorial } from '../tutorial.view.tsx';
 
 type Result = Extract<Output<'runStructuredPlan'>, { outcome: 'answer' }>['result'];
 type ResultObject = Result['page']['objects'][number];
@@ -147,60 +147,12 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
   );
 }
 
-/** What a type opened here gives, once there is one. */
-const THEN: readonly { icon: IconName; title: string; copy: string }[] = [
-  { icon: 'table', title: 'Browse and filter', copy: 'Every object in one table, filtered by any property.' },
-  { icon: 'panelRight', title: 'Preview in place', copy: 'Each object’s values, and the system each came from.' },
-  { icon: 'star', title: 'Save and analyse', copy: 'Keep a filtered set to reopen, share or chart.' },
-  { icon: 'play', title: 'Act on it', copy: 'Propose changes back, approved as your rules require.' },
-];
-
-/** No type the person may see yet: the way to the first ones, each step said as it stands. */
-export function Start({ title = 'Set up your first object types', lead }: { title?: string; lead?: string }) {
-  const canConnect = usePermit('createConnection').allowed;
-  const canPropose = usePermit('startOntologyDerivation').allowed;
-  const connections = useQuery('listConnections', canConnect === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
-  const held = connections.data?.connections ?? [];
-  const live = held.filter((c) => c.status === 'active').length;
-  const usable = held.filter((c) => c.status === 'active' || c.status === 'verified').length;
-  const connected = connections.data !== undefined && usable > 0;
-  const proposeNote = canPropose === false ? 'Needs permission to propose ontology changes' : undefined;
+/** No type the person may see yet: the page is its setup screen. */
+export function Start({ title = 'No object types yet', lead }: { title?: string; lead?: string }) {
   return (
-    <Intro id="types-start" icon="object" title={title}
-      lead={lead ?? 'An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card, counted, ready to browse, filter and act on.'}
-      steps={[
-        {
-          icon: 'plug', title: 'Connect a system', done: live > 0,
-          copy: 'Connect the databases, files and applications that hold your data. Silo reads them where they are.',
-          details: ['SQL databases and warehouses', 'Files over SFTP', 'APIs and industrial devices'],
-          state: canConnect === false ? 'Done by someone who may add connections'
-            : connections.data === undefined ? (connections.status === 'error' ? 'Connections could not be read' : 'Checking…')
-              : live > 0 ? `${plural(live, 'connection')} live` : held.length > 0 ? `${plural(held.length, 'connection')}, none live yet` : 'No connection yet',
-          action: canConnect === false ? null : live > 0
-            ? <LinkButton href="/connect/connections/" size="sm">Your connections</LinkButton>
-            : (
-              <LinkButton href={held.length > 0 ? '/connect/connections/' : '/connect/connections/?new=1'} size="sm" variant="primary" icon={held.length > 0 ? undefined : 'plus'}>
-                {held.length > 0 ? 'Finish setting up' : 'Add a connection'}
-              </LinkButton>
-            ),
-        },
-        {
-          icon: 'sparkle', title: 'Derive the types',
-          copy: 'Silo drafts types, their properties and links from what a connection holds. You confirm each before it is used.',
-          details: ['Profiles each field', 'Proposes types and links', 'You confirm each'],
-          state: proposeNote ?? (connected ? 'Ready to derive' : 'After a connection is set up'),
-          action: canPropose === false ? null : <LinkButton href="/ontology/derive/" size="sm" variant={connected ? 'primary' : 'secondary'} icon="sparkle">Derive the ontology</LinkButton>,
-        },
-        {
-          icon: 'ontology', title: 'Or define one yourself',
-          copy: 'Name a type, its properties and the system each one is read from, as a proposal to the ontology.',
-          details: ['Properties and their kinds', 'Where each is read from', 'Reviewed before it is live'],
-          state: proposeNote ?? 'Any time',
-          action: canPropose === false ? null : <LinkButton href="/ontology/model/" size="sm">Open the ontology</LinkButton>,
-        },
-      ]}
-      then={{ title: 'Once a type is here', items: THEN }}
-      foot={{ icon: 'lock', text: 'Types your organisation has already but you may not see are not listed: an administrator can give you access.' }} />
+    <Tutorial of="explorer.types" icon="object" title={title} ghost="cards">
+      {lead ?? 'An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card, counted, ready to browse, filter and act on.'}
+    </Tutorial>
   );
 }
 

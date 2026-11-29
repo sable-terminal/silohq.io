@@ -1,20 +1,24 @@
 'use client';
 
-// A page with nothing in it yet (D341, Tommy chose "Tutorial when not set up"): what the place is,
-// then numbered steps to the first thing in it, each saying where it stands, the page's own
-// button in the head. Nothing found for a search or a filter, and a small list inside a page,
-// stay a plain empty state or note. One panel (`Intro`) for every such page; the steps are here,
-// each from what its page does (the navigation catalogue's own words), and the steps every page
+// A page not set up yet (D341, D342): the page becomes its setup screen. Tommy preferred the
+// "Nothing here yet" card to a panel of steps, and wanted it to take the whole page and guide the
+// person to set the thing up, not leave them on an empty page: so over a faint outline of what
+// the page will hold, a raised card says what the place is and lists the steps to its first
+// thing, each done step ticked with where it stands, the next one highlighted with its button,
+// the rest greyed. Everything else in the page's body (other cards, filters, searches, toolbars)
+// is hidden while it shows (globals.css); its tabs and any form that makes the first thing stay
+// (marked data-setup-keep). The steps are here, each from what its page does; the steps a page
 // may need first (object types, a connected system, Siloes on, a Silo Agent) say live whether
 // they are done.
 
 import type { ReactNode } from 'react';
 import { LinkButton } from '../components/button.component.tsx';
-import type { IconName } from '../components/icon.component.tsx';
-import { Intro, type IntroStep } from '../components/intro.component.tsx';
+import { Icon, type IconName } from '../components/icon.component.tsx';
+import { Ghost, type GhostShape } from '../components/states.component.tsx';
 import { usePermit, useQuery } from '../data/query.data.ts';
 import { useVocabulary } from '../hooks/vocabulary.hook.ts';
 import { plural } from '../utils/format.util.ts';
+import styles from './tutorial.view.module.css';
 
 /** What a page may need before its first thing can exist. */
 type Need = 'types' | 'connection' | 'siloes' | 'agent';
@@ -37,6 +41,10 @@ const NEW_SILO = { label: 'New Silo', href: '/siloes/overview/?new=1' };
 /** Every page's way to its first thing. Two or three of its own steps; with its needs, four at most. */
 export const TUTORIALS = {
   // Explorer
+  'explorer.types': { need: ['connection'], steps: [
+    { icon: 'sparkle', title: 'Derive the types', copy: 'Silo drafts types, their properties and links from what a connection holds; you confirm each.', link: { label: 'Derive the ontology', href: '/ontology/derive/' } },
+    { icon: 'ontology', title: 'Or define one yourself', copy: 'Name a type, its properties and the system each is read from, as a proposal.', link: { label: 'Open the ontology', href: '/ontology/model/' } },
+  ] },
   'explorer.sets': { need: ['types'], steps: [
     { icon: 'filter', title: 'Narrow a type', copy: 'In Object types, filter a type down to the objects you want.', link: { label: 'Object types', href: '/explorer/types/' } },
     { icon: 'star', title: 'Save it as a set', copy: 'The set keeps the filters and is read again whenever it is opened, in views, apps and Crons.' },
@@ -155,11 +163,6 @@ export const TUTORIALS = {
     { icon: 'shield', title: 'Request a declassification', copy: 'Removing a marking, as an approved change.' },
     { icon: 'undo', title: 'Review and revert', copy: 'Every declassification is listed here.' },
   ] },
-  'governance.staff': { steps: [
-    { icon: 'lock', title: 'Silo staff ask', copy: 'A break-glass request, when support needs access.' },
-    { icon: 'check', title: 'You decide', copy: 'Approve or refuse it; revoke a session at any time.' },
-    { icon: 'eye', title: 'See what it did', copy: 'Every request a staff session made is listed here.' },
-  ] },
   // Connect
   'connect.connections': { steps: [
     { icon: 'plug', title: 'Add from the catalogue', copy: 'Choose the system; sign in with OAuth or give its credentials.' },
@@ -250,7 +253,7 @@ export const TUTORIALS = {
     { icon: 'link', title: 'Link items to objects', copy: 'By hand, or by a link rule.' },
   ] },
   // Siloes
-  'siloes.overview': { steps: [
+  'siloes.overview': { need: ['siloes'], steps: [
     { icon: 'plus', title: 'Make a Silo', copy: 'Capture, Import, Object Index or Series; the Warehouse on its own page.' },
     { icon: 'key', title: 'Say why and how long', copy: 'Each Silo has a stated purpose and a retention window.' },
     { icon: 'trash', title: 'Wipe it at any time', copy: 'Everything a Silo keeps can be purged, with a receipt.' },
@@ -330,8 +333,20 @@ export const TUTORIALS = {
 
 export type TutorialKey = keyof typeof TUTORIALS;
 
+/** One line of the setup list. */
+interface Row {
+  icon: IconName;
+  title: string;
+  copy: string;
+  /** Done: ticked, with where it stands. */
+  done: boolean;
+  state?: string | undefined;
+  /** Its button, shown while it is the next step. */
+  action?: ReactNode;
+}
+
 /** The steps a page may need first, each saying live whether it is done. */
-function useNeeds(needs: readonly Need[]): { steps: IntroStep[]; done: boolean } {
+function useNeeds(needs: readonly Need[], overrides: Partial<Record<Need, ReactNode>>): { steps: Row[]; done: boolean } {
   const { data: vocabulary } = useVocabulary();
   const canConnect = usePermit('listConnections').allowed;
   const canSiloes = usePermit('getSiloesSetting').allowed;
@@ -339,7 +354,7 @@ function useNeeds(needs: readonly Need[]): { steps: IntroStep[]; done: boolean }
   const connections = useQuery('listConnections', needs.includes('connection') && canConnect === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
   const siloes = useQuery('getSiloesSetting', needs.includes('siloes') && canSiloes === true ? {} : null, { staleMs: 60_000 });
   const pools = useQuery('listAgentPools', needs.includes('agent') && canAgents === true ? {} : null, { staleMs: 60_000 });
-  const steps: IntroStep[] = [];
+  const steps: Row[] = [];
   let done = true;
   for (const need of needs) {
     if (need === 'types') {
@@ -348,7 +363,7 @@ function useNeeds(needs: readonly Need[]): { steps: IntroStep[]; done: boolean }
       done &&= ok;
       steps.push({ icon: 'object', title: 'Have object types', copy: 'The kinds of thing your systems hold, which everything here is over.', done: ok,
         state: n === undefined ? 'Checking…' : ok ? `${plural(n, 'type')} you may see` : 'None yet',
-        action: ok ? undefined : <LinkButton href="/explorer/types/" size="sm" variant="primary">Set up object types</LinkButton> });
+        action: overrides.types ?? <LinkButton href="/explorer/types/" size="sm" variant="primary">Set up object types</LinkButton> });
     }
     if (need === 'connection') {
       const live = connections.data?.connections.filter((c) => c.status === 'active').length;
@@ -356,14 +371,14 @@ function useNeeds(needs: readonly Need[]): { steps: IntroStep[]; done: boolean }
       done &&= ok;
       steps.push({ icon: 'plug', title: 'Connect a system', copy: 'The system this reads; Silo reads it where it is.', done: ok,
         state: canConnect === false ? 'Done by someone who may add connections' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'connection')} live` : 'None live yet',
-        action: ok || canConnect === false ? undefined : <LinkButton href="/connect/connections/?new=1" size="sm" variant="primary" icon="plus">Add a connection</LinkButton> });
+        action: canConnect === false ? undefined : overrides.connection ?? <LinkButton href="/connect/connections/?new=1" size="sm" variant="primary" icon="plus">Add a connection</LinkButton> });
     }
     if (need === 'siloes') {
       const ok = siloes.data?.enabled === true;
       done &&= ok;
       steps.push({ icon: 'siloes', title: 'Turn Siloes on', copy: 'What Silo keeps for you is kept in Siloes, only once they are on.', done: ok,
         state: canSiloes === false ? 'Done by an administrator' : siloes.data === undefined ? 'Checking…' : ok ? 'On' : 'Off',
-        action: ok || canSiloes === false ? undefined : <LinkButton href="/siloes/overview/" size="sm" variant="primary">Siloes</LinkButton> });
+        action: canSiloes === false ? undefined : overrides.siloes ?? <LinkButton href="/siloes/overview/" size="sm" variant="primary">Turn Siloes on</LinkButton> });
     }
     if (need === 'agent') {
       const live = pools.data?.pools.filter((p) => p.status === 'active').reduce((n, p) => n + p.agents.length, 0);
@@ -371,23 +386,58 @@ function useNeeds(needs: readonly Need[]): { steps: IntroStep[]; done: boolean }
       done &&= ok;
       steps.push({ icon: 'agent', title: 'Enrol a Silo Agent', copy: 'Inside your network, for the systems Silo cannot reach from outside.', done: ok,
         state: canAgents === false ? 'Done by someone who manages agents' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'agent')} enrolled` : 'None yet',
-        action: ok || canAgents === false ? undefined : <LinkButton href="/connect/agents/" size="sm" variant="primary">Agents</LinkButton> });
+        action: canAgents === false ? undefined : overrides.agent ?? <LinkButton href="/connect/agents/" size="sm" variant="primary">Enrol an agent</LinkButton> });
     }
   }
   return { steps, done };
 }
 
-/** A page with nothing in it yet: what it is, the steps to its first thing, and its own button. */
-export function Tutorial({ of, icon, title, children, action }: { of: TutorialKey; icon?: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
+/**
+ * A page not set up yet: its setup screen, over a faint outline of what it will hold. `action` is
+ * the page's own button, the next step's once what it needs first is done; `needAction` puts a
+ * page's own control on one of those first steps (Siloes' "Turn Siloes on" on its own page).
+ */
+export function Tutorial({ of, icon, title, children, action, needAction = {}, ghost = 'table' }: {
+  of: TutorialKey; icon?: IconName; title: string; children?: ReactNode; action?: ReactNode;
+  needAction?: Partial<Record<Need, ReactNode>>; ghost?: GhostShape;
+}) {
   const tutorial: Tutorial = TUTORIALS[of];
-  const needs = useNeeds(tutorial.need ?? []);
-  const own: IntroStep[] = tutorial.steps.map((s, i) => ({
-    icon: s.icon, title: s.title, copy: s.copy,
-    ...(i === 0 ? { state: needs.done ? 'Start here' : 'After the steps before' } : {}),
-    ...(s.link !== undefined ? { action: <LinkButton href={s.link.href} size="sm" iconEnd="arrowRight">{s.link.label}</LinkButton> } : {}),
+  const needs = useNeeds(tutorial.need ?? [], needAction);
+  const own: Row[] = tutorial.steps.map((s, i) => ({
+    icon: s.icon, title: s.title, copy: s.copy, done: false,
+    action: i === 0 && action !== undefined ? action
+      : s.link !== undefined ? <LinkButton href={s.link.href} size="sm" variant={i === 0 ? 'primary' : 'secondary'} iconEnd="arrowRight">{s.link.label}</LinkButton> : undefined,
   }));
+  const rows = [...needs.steps, ...own];
+  const next = rows.findIndex((r) => !r.done);
   return (
-    <Intro id={`tutorial-${of.replace('.', '-')}`} icon={icon ?? tutorial.steps[0]!.icon} title={title} lead={children ?? ''} action={action}
-      steps={[...needs.steps, ...own].slice(0, 4)} />
+    <section className={styles.setup} aria-labelledby={`setup-${of.replace('.', '-')}`} data-grow="empty" data-setup="">
+      <Ghost shape={ghost} />
+      <div className={styles.card} data-empty-part="card">
+        <span className={styles.icon} aria-hidden="true" data-empty-part="icon"><Icon name={icon ?? tutorial.steps[0]!.icon} size={22} /></span>
+        <h2 id={`setup-${of.replace('.', '-')}`} className={styles.title} data-empty-part="title">{title}</h2>
+        {children !== undefined ? <p className={styles.lead} data-empty-part="detail">{children}</p> : null}
+        <h3 className={styles.label}>To set it up</h3>
+        <ol className={styles.steps}>
+          {rows.map((r, i) => {
+            const state = r.done ? 'done' : i === next ? 'next' : 'later';
+            return (
+              <li key={r.title} className={styles.step} data-state={state}>
+                <span className={styles.mark} aria-hidden="true">{r.done ? <Icon name="check" size={14} /> : i + 1}</span>
+                <span className={styles.text}>
+                  <span className={styles.name}>{r.title}{state === 'done' ? <span className="visually-hidden"> (done)</span> : state === 'next' ? <span className="visually-hidden"> (next)</span> : null}</span>
+                  <span className={styles.copy}>{r.copy}</span>
+                </span>
+                <span className={styles.end}>
+                  {r.done ? <span className={styles.state}>{r.state}</span>
+                    : state === 'next' ? (r.action ?? (r.state !== undefined ? <span className={styles.state}>{r.state}</span> : null))
+                      : r.state !== undefined && i < needs.steps.length ? <span className={styles.state}>{r.state}</span> : null}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
   );
 }

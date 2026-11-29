@@ -144,7 +144,8 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
   test('an endpoint told of governed changes, its signing secret shown once', async () => {
     await page.goto(`${origin}/connect/?tab=webhooks`);
     await page.waitForURL(`${origin}/connect/webhooks/`);
-    await page.getByRole('button', { name: 'Add an endpoint' }).click();
+    // D342: none yet, so the page is its setup screen, its next step the button.
+    await page.getByRole('region', { name: 'No endpoint yet' }).getByRole('button', { name: 'Add an endpoint' }).click();
     const dialog = page.getByRole('dialog', { name: 'Send governed changes to an endpoint' });
     await dialog.getByLabel('Endpoint (https)').fill('https://hooks.example.test/silo');
     await dialog.getByLabel('Physical').check();

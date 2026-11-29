@@ -1,0 +1,171 @@
+/* A page's setup screen (tutorial.view.tsx, D342): the "Nothing here yet" panel, a faint outline
+   of what the page will hold behind a raised card; in the card, what the place is and the steps
+   to set it up, done ones ticked, the next one highlighted with its button, the rest greyed. */
+
+.setup {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 420px;
+  padding: 32px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 640px);
+  padding: 28px 28px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  box-shadow: 0 10px 30px rgb(16 16 24 / 8%), 0 1px 2px rgb(16 16 24 / 6%);
+  text-align: center;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+  line-height: 26px;
+}
+
+.lead {
+  max-width: 500px;
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 22px;
+}
+
+.label {
+  align-self: stretch;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+
+.step[data-state="next"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.step[data-state="later"] {
+  opacity: 0.6;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.step[data-state="done"] .mark {
+  border-color: transparent;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.step[data-state="next"] .mark {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  font-weight: var(--weight-strong);
+}
+
+.step[data-state="done"] .name {
+  color: var(--text-muted);
+}
+
+.copy {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+
+.end {
+  display: inline-flex;
+  justify-content: flex-end;
+}
+
+.state {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .step {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+
+  .end {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+}

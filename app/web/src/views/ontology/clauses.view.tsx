@@ -129,7 +129,7 @@ export function ClauseLibraries() {
         <QueryView query={list} what="Clause libraries" isEmpty={(d) => d.libraries.length === 0}
           empty={archived
             ? <EmptyState icon="document" title="None archived">Archived libraries are kept here.</EmptyState>
-            : <Tutorial of="ontology.clauses" icon="document" title="No clause library yet">Make one for each kind of contract you check, then switch clause comparison on for the type the contracts are linked to.</Tutorial>}>
+            : <Tutorial of="ontology.clauses" icon="document" title="No clause library yet" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>New clause library</Button>}>Make one for each kind of contract you check, then switch clause comparison on for the type the contracts are linked to.</Tutorial>}>
           {(d) => (
             <DataTable label="Clause libraries" rows={d.libraries} rowKey={(l) => l.id} columns={[
               { id: 'name', header: 'Library', primary: true, cell: (l) => <span className={styles.stackTight}>{l.name}<span className={styles.muted}>{l.documentKind}</span></span> },

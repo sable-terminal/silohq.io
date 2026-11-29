@@ -387,9 +387,42 @@ textarea {
 }
 
 /* In a card or a panel, an empty state or an error is not framed again. */
-:is([data-section], [data-grow="panel"]) [data-grow="empty"] {
+:is([data-section], [data-grow="panel"]) [data-grow="empty"]:not([data-setup]) {
   min-height: 160px;
   padding: 16px;
   border: 0;
   background: none;
+}
+
+/* A page not set up yet is its setup screen (D342): while one shows, the rest of the page's
+   body is hidden (other cards, filters, searches, toolbars, explanations), leaving the way to
+   the setup screen; tabs and a form that makes the first thing stay (data-setup-keep), and so
+   do dialogs. A card or panel it sits in loses its frame and head, so it takes the page. */
+[data-page-body]:has([data-setup]) > :not([data-setup], :has([data-setup]), [data-setup-keep], :has([data-setup-keep]), dialog, [popover]),
+[data-page-body] :has([data-setup]) > :not([data-setup], :has([data-setup]), [data-setup-keep], :has([data-setup-keep]), dialog, [popover]) {
+  display: none !important;
+}
+
+[data-page-body] :is([data-section], [data-grow="panel"]):has([data-setup]) {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+[data-page-body] [data-section]:has([data-setup]) > [data-grow-host] {
+  padding: 0;
+}
+
+/* Every wrapper between the page and its setup screen holds only it (and what is kept), so each
+   stretches, and the setup screen reaches the page's bottom. */
+[data-page-body] :has([data-setup]) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The setup screen stretches even with hidden parts of the page after it. */
+[data-page-body] [data-setup] {
+  flex: 1 0 auto;
 }

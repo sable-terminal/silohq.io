@@ -132,7 +132,12 @@ export function Directory<T, R extends Row>({ title, description, what, icon, fi
       <TabPanel id={filter}>
         <QueryView query={query} what={title} isEmpty={(d) => rows(d).length === 0}
           empty={filter === 'mine' && tutorial !== undefined
-            ? <Tutorial of={tutorial} icon={icon} title={`No ${title.toLowerCase()} yet`}>{emptyMine}</Tutorial>
+            ? (
+              <Tutorial of={tutorial} icon={icon} title={`No ${title.toLowerCase()} yet`}
+                action={<Button size="sm" variant="primary" icon="plus" blocked={createBlocked} onClick={() => set({ new: '1' })}>New {what}</Button>}>
+                {emptyMine}
+              </Tutorial>
+            )
             : (
               <EmptyState icon={icon} title={filter === 'mine' ? `No ${title.toLowerCase()} yet` : 'None here'}>
                 {filter === 'mine' ? emptyMine : filter === 'shared' ? `No one has shared a ${what} with you.` : `No archived ${title.toLowerCase()}.`}

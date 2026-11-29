@@ -57,7 +57,7 @@ export function ApprovalRouting() {
           <Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New policy</Button>
         </div>
       }>
-      <QueryView query={policies} what="Approval policies" isEmpty={() => live.length === 0} empty={<Tutorial of="settings.routing" icon="check" title="No routing policies">Changes are approved as their Action type says.</Tutorial>}>
+      <QueryView query={policies} what="Approval policies" isEmpty={() => live.length === 0} empty={<Tutorial of="settings.routing" icon="check" title="No routing policies" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>New policy</Button>}>Changes are approved as their Action type says.</Tutorial>}>
         {() => (
           <DataTable label="Approval policies" rows={live} rowKey={(p) => p.id} columns={[
             { id: 'where', header: 'For', primary: true, cell: (p) => `${connectionName(p.connectionId)}${p.scopeId !== null ? `, in ${people.scopeName(p.scopeId)}` : ''}` },

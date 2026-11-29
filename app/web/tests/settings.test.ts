@@ -93,7 +93,8 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
 
   test('a purpose marking; a purpose that opens it; everyone in a scope made eligible to declare it', async () => {
     await nav().getByRole('link', { name: 'Markings and clearances' }).click();
-    await page.getByRole('button', { name: 'New marking' }).click();
+    // D342: none yet, so the page is its setup screen, its next step the button.
+    await page.getByRole('region', { name: 'No markings' }).getByRole('button', { name: 'New marking' }).click();
     const making = page.getByRole('dialog', { name: 'New marking' });
     await making.getByLabel('Name').fill('Payroll');
     await making.getByLabel('Kind').selectOption('purpose');

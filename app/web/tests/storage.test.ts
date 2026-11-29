@@ -102,8 +102,9 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
   const toast = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text }).first();
 
   test('Siloes turned on, saying what that keeps; a Capture Silo keeps suppliers\' ratings; a purge previewed with what stops working', async () => {
-    await page.getByRole('button', { name: 'Turn Siloes on' }).click();
-    await page.getByRole('button', { name: 'New Silo' }).click();
+    // D342: off, the page is its setup screen; on, its next step is making the first Silo.
+    await page.getByRole('region', { name: 'Siloes are off' }).getByRole('button', { name: 'Turn Siloes on' }).click();
+    await page.getByRole('region', { name: 'No Silo yet' }).getByRole('button', { name: 'New Silo' }).click();
     const create = page.getByRole('dialog', { name: 'New Silo' });
     await create.getByLabel('Name', { exact: true }).fill('Supplier history');
     await create.getByLabel('What it is for').fill('How ratings change over time');

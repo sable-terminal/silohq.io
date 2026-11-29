@@ -187,7 +187,7 @@ export function Scopes() {
           {() => tree(null)}
         </QueryView>
         <Section title="New scope">
-          <form className={styles.rowEnd} aria-label="New scope" onSubmit={async (e) => {
+          <form className={styles.rowEnd} aria-label="New scope" data-setup-keep="" onSubmit={async (e) => {
             e.preventDefault();
             const r = await create.run({ body: { name: name.trim(), scopeTypeId: typeId, ...(parentId === '' ? {} : { parentScopeId: parentId }) } });
             if (r.ok) {
@@ -324,7 +324,7 @@ export function ServicePrincipals() {
           </Banner>
         ) : null}
         {error !== undefined ? <ErrorMessage error={error} /> : null}
-        <QueryView query={principals} what="Service principals" isEmpty={(d) => d.servicePrincipals.length === 0} empty={<Tutorial of="settings.principals" icon="agent" title="None yet">An API client or an automation acts with roles you give it.</Tutorial>}>
+        <QueryView query={principals} what="Service principals" isEmpty={(d) => d.servicePrincipals.length === 0} empty={<Tutorial of="settings.principals" icon="agent" title="No service principals yet" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New principal</Button>}>An API client or an automation acts with roles you give it.</Tutorial>}>
           {(d) => (
             <DataTable label="Service principals" rows={d.servicePrincipals} rowKey={(p) => p.id} columns={[
               { id: 'name', header: 'Name', primary: true, cell: (p) => <span className={styles.row}>{p.name}{p.revokedAt !== null ? <Badge>Revoked</Badge> : null}</span> },

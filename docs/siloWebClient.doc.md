@@ -693,3 +693,21 @@ Each stage ends with the web suite and, where the server changed, the server sui
   declassifiers, field policies, purposes, scopes, service principals, approval routing and
   exports. Nothing found for a search or a filter, a tab other than the person's own, a list
   inside a page, and a caught-up inbox stay the plain ghost card or dashed note.
+- **A page not set up is its setup screen (D342, 29 November 2026).** Tommy: "i prefered the
+  nothing here yet to the other one leses looks really weird. when a thing hasnt been setup the
+  nothing here needs to take up the full screen and guide the user to set it up, not let them
+  dick around on an empty page". The step panels are gone (`Intro` removed). A page not set up
+  yet shows the "Nothing here yet" panel, a faint outline of what it will hold behind a raised
+  card, and the card guides the setup: what the place is, then "To set it up", a short list of
+  steps, done ones ticked with where they stand ("2 connections live"), the next one
+  highlighted with its button, the rest greyed. While it shows it takes the page: everything
+  else in the body (other cards, filters, searches, toolbars, explanations) is hidden by one rule
+  in `globals.css`, and a card it sits in loses its frame and head; the page's title and header
+  buttons stay, and so do tabs and a form that makes the first thing (marked `data-setup-keep`:
+  a domain, a scope). Every setup screen was checked to have a way on: its next step's button,
+  a kept form, or the header's (a page whose create button sat in a hidden card head now has it
+  on the step: webhooks, markings, state rules, folders, clause libraries, routing, sign-on,
+  field policies, purposes, declassifiers, service principals, measurements, pipelines). Object
+  types, Search and Analysis with no type, and Siloes while off ("Turn Siloes on" its first
+  step), use the same screen. Staff access with none is not something to set up, and is a plain
+  card again.

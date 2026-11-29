@@ -236,7 +236,7 @@ export function Folders() {
     <Page title="Folders" description="Keep files together. A folder's files open in All files." crumbs={[{ label: 'Files', href: '/files/all/' }]}
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setDialog({ kind: 'new', parentId: undefined })}>New folder</Button>}>
       <QueryView query={folders} what="Folders" isEmpty={(d) => d.folders.length === 0}
-        empty={<Tutorial of="files.folders" icon="folder" title="No folders yet">Folders keep exports and uploads together.</Tutorial>}>
+        empty={<Tutorial of="files.folders" icon="folder" title="No folders yet" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setDialog({ kind: 'new', parentId: undefined })}>New folder</Button>}>Folders keep exports and uploads together.</Tutorial>}>
         {() => tree(null)}
       </QueryView>
       <NameDialog key={dialog?.kind === 'new' ? `new:${dialog.parentId ?? ''}` : 'new'} open={dialog?.kind === 'new'} title="New folder" initial="" action="Make the folder" pending={create.pending} error={create.error}

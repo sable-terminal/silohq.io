@@ -158,12 +158,15 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
       await route.fulfill({ response, json: { ...body, objectTypes: [], linkTypes: [], interfaces: [] } });
     });
     await page.goto(`${origin}/explorer/types/`);
-    const start = page.getByRole('region', { name: 'Set up your first object types' });
+    // D342: the page is its setup screen; the connection step is done here, so deriving is next.
+    const start = page.getByRole('region', { name: 'No object types yet' });
     await start.waitFor();
-    assert.equal(await start.getByRole('heading', { level: 3 }).count(), 4, 'three steps and what follows');
-    await start.getByText(/connections? live|none live yet|No connection yet/).waitFor();
-    await start.getByRole('link', { name: 'Derive the ontology' }).waitFor();
-    await start.getByRole('link', { name: 'Open the ontology' }).waitFor();
+    const steps = start.getByRole('listitem');
+    assert.equal(await steps.count(), 3, 'connect, derive, or define');
+    await steps.nth(0).getByText(/\d+ connections? live/).waitFor();
+    assert.match(await steps.nth(0).innerText(), /\(done\)/);
+    await steps.nth(1).getByRole('link', { name: 'Derive the ontology' }).waitFor();
+    assert.equal(await start.getByRole('link', { name: 'Open the ontology' }).count(), 0, 'only the next step offers its button');
     assert.equal(await page.getByRole('searchbox', { name: 'Find a type' }).count(), 0, 'no search over nothing');
     await shot(page, 'explorer-types-start');
     await page.unroute('**/api/v1/vocabulary');

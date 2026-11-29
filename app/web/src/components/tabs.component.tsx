@@ -40,7 +40,7 @@ export function Tabs<K extends string>({ tabs, current, onChange, label, group =
     list.current?.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus();
   };
   return (
-    <div ref={list} role="tablist" aria-label={label} className={styles.tabs} onKeyDown={onKeyDown}>
+    <div ref={list} role="tablist" aria-label={label} className={styles.tabs} onKeyDown={onKeyDown} data-setup-keep="">
       {tabs.map((tab) => (
         <button key={tab.id} type="button" role="tab" id={`tab-${group}${tab.id}`} data-tab={tab.id} aria-selected={tab.id === current}
           aria-controls={tab.id === current ? `panel-${group}${tab.id}` : undefined} tabIndex={tab.id === current ? 0 : -1} aria-disabled={tab.disabled !== undefined || undefined}

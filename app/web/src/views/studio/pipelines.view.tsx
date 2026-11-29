@@ -97,7 +97,7 @@ function PipelineDirectory() {
       <TabPanel id={tab}>
         <QueryView query={list} what="Pipelines" isEmpty={(d) => d.pipelines.length === 0}
           empty={tab === 'active'
-            ? <Tutorial of="studio.pipelines" icon="arrowRight" title="No pipelines yet">A pipeline reads object sets, transforms them and writes the result into an Import Silo, by hand or on a schedule.</Tutorial>
+            ? <Tutorial of="studio.pipelines" icon="arrowRight" title="No pipelines yet" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New pipeline</Button>}>A pipeline reads object sets, transforms them and writes the result into an Import Silo, by hand or on a schedule.</Tutorial>
             : <EmptyState icon="arrowRight" title="None archived">Archived pipelines stay here, their schedules stopped.</EmptyState>}>
           {(d) => (
             <DataTable label="Pipelines" rows={d.pipelines} rowKey={(p) => p.id} rowHref={(p) => pipelineHref(p.id)} columns={[

@@ -62,7 +62,7 @@ function MarkingList() {
   const [description, setDescription] = useState('');
   return (
     <Section title="Markings" actions={<Button icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New marking</Button>}>
-      <QueryView query={markings} what="Markings" isEmpty={(d) => d.markings.length === 0} empty={<Tutorial of="settings.markings" icon="shield" title="No markings">Mark what only some may see.</Tutorial>}>
+      <QueryView query={markings} what="Markings" isEmpty={(d) => d.markings.length === 0} empty={<Tutorial of="settings.markings" icon="shield" title="No markings" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New marking</Button>}>Mark what only some may see.</Tutorial>}>
         {(d) => (
           <DataTable label="Markings" rows={d.markings} rowKey={(m) => m.id} columns={[
             { id: 'name', header: 'Marking', primary: true, cell: (m) => <span className={styles.row}>{m.name}{m.retiredAt !== null ? <Badge>Retired</Badge> : null}</span> },
@@ -226,7 +226,7 @@ export function Declassifiers() {
       actions={<Button variant="primary" icon="plus" blocked={grant.blocked} onClick={() => setMaking(true)}>New declassifier</Button>}>
       <div className={styles.stack} data-grow-host="">
         {error !== undefined ? <ErrorMessage error={error} /> : null}
-        <QueryView query={list} what="Declassifiers" isEmpty={(d) => d.declassifiers.length === 0} empty={<Tutorial of="settings.declassifiers" icon="key" title="No declassifiers">No one may remove a marking yet.</Tutorial>}>
+        <QueryView query={list} what="Declassifiers" isEmpty={(d) => d.declassifiers.length === 0} empty={<Tutorial of="settings.declassifiers" icon="key" title="No declassifiers" action={<Button size="sm" variant="primary" icon="plus" blocked={grant.blocked} onClick={() => setMaking(true)}>New declassifier</Button>}>No one may remove a marking yet.</Tutorial>}>
           {(d) => (
             <DataTable label="Declassifiers" rows={d.declassifiers} rowKey={(x) => x.id} columns={[
               { id: 'who', header: 'Who', primary: true, cell: (x) => (x.grantee.kind === 'membership' ? people.nameOf(x.grantee.id) : `Everyone in ${people.scopeName(x.grantee.id)}`) },
@@ -296,7 +296,7 @@ export function FieldPolicies() {
   return (
     <Page title="Field policies" description="Hide (deny), mask or redact a field for some people, whatever else they may see." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New policy</Button>}>
-      <QueryView query={list} what="Field policies" isEmpty={(d) => d.fieldPolicies.filter((p) => p.retiredAt === null).length === 0} empty={<Tutorial of="settings.fieldPolicies" icon="eye" title="No field policies">Every field is shown to whoever may see its object.</Tutorial>}>
+      <QueryView query={list} what="Field policies" isEmpty={(d) => d.fieldPolicies.filter((p) => p.retiredAt === null).length === 0} empty={<Tutorial of="settings.fieldPolicies" icon="eye" title="No field policies" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New policy</Button>}>Every field is shown to whoever may see its object.</Tutorial>}>
         {(d) => (
           <DataTable label="Field policies" rows={d.fieldPolicies.filter((p) => p.retiredAt === null)} rowKey={(p) => p.id} columns={[
             { id: 'field', header: 'Field', primary: true, cell: (p) => (p.propertyId !== null ? lookup?.propertyName(p.propertyId) ?? '…' : <span className={styles.mono}>{p.fieldPath}</span>) },
@@ -364,7 +364,7 @@ export function PurposeDefinitions() {
   return (
     <Page title="Purposes" description="Data marked for a purpose is used only once a person declares it, for as long as the purpose allows." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New purpose</Button>}>
-      <QueryView query={list} what="Purposes" isEmpty={(d) => d.purposeDefinitions.length === 0} empty={<Tutorial of="settings.purposes" icon="document" title="No purposes">Define the purposes people may declare.</Tutorial>}>
+      <QueryView query={list} what="Purposes" isEmpty={(d) => d.purposeDefinitions.length === 0} empty={<Tutorial of="settings.purposes" icon="document" title="No purposes" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New purpose</Button>}>Define the purposes people may declare.</Tutorial>}>
         {(d) => (
           <DataTable label="Purposes" rows={d.purposeDefinitions} rowKey={(p) => p.id} rowHref={(p) => `/settings/purposes/?purpose=${p.id}`} columns={[
             { id: 'name', header: 'Purpose', primary: true, cell: (p) => p.name },
