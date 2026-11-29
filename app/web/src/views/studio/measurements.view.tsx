@@ -15,7 +15,7 @@ import { FormActions, SelectField, TextField } from '../../components/field.comp
 import { ObjectPicker, type PickedObject } from '../../components/objectPicker.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -307,7 +307,7 @@ function RunDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
 function Runs({ plan }: { plan: Plan }) {
   const runs = useQuery('listMeasurementRuns', { params: { planId: plan.id } });
   return (
-    <QueryView query={runs} what="Its runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>Not run yet.</p>}>
+    <QueryView query={runs} what="Its runs" isEmpty={(d) => d.runs.length === 0} empty={<EmptyNote>Not run yet.</EmptyNote>}>
       {(d) => (
         <DataTable label={`Runs of ${plan.name}`} dense rows={d.runs.slice(0, 20)} rowKey={(r) => r.id} columns={[
           { id: 'at', header: 'Run', primary: true, cell: (r) => <Time value={r.startedAt} /> },

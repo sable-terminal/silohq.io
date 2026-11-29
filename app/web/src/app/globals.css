@@ -328,8 +328,10 @@ textarea {
 /* An empty state that stretches (not one inside a card) grows its icon and words with the
    window; by the window's height, never its own, so its content always sets its size. */
 @media (min-height: 760px) {
-  :is([data-page-body], [data-grow-host]) > [data-grow="empty"]:not(:has(~ :not(dialog, .visually-hidden, :empty))):not(:is([data-section], [data-grow="panel"]) *) {
+  :is([data-page-body], [data-grow-host]) > [data-grow="empty"]:not(:has(~ :not(dialog, .visually-hidden, :empty))):not(:is([data-section], [data-grow="panel"]) *) [data-empty-part="card"] {
     gap: 10px;
+    width: min(100%, 600px);
+    padding: 32px 36px;
   }
 
   :is([data-page-body], [data-grow-host]) > [data-grow="empty"]:not(:has(~ :not(dialog, .visually-hidden, :empty))):not(:is([data-section], [data-grow="panel"]) *) [data-empty-part="icon"] {

@@ -17,7 +17,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ShareDialog } from '../../components/share.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -195,7 +195,7 @@ export function Lenses() {
         </QueryView>
       </Section>
       <Section title="Shared with you">
-        <QueryView query={shared} what="Lenses shared with you" isEmpty={(d) => d.lenses.length === 0} empty={<p className={styles.muted}>None shared with you yet.</p>}>
+        <QueryView query={shared} what="Lenses shared with you" isEmpty={(d) => d.lenses.length === 0} empty={<EmptyNote>None shared with you yet.</EmptyNote>}>
           {(d) => <DataTable label="Lenses shared with you" rows={d.lenses as Lens[]} rowKey={(l) => l.id} columns={columns(true)} rowHref={(l) => hrefWith('/explorer/lenses/', { lens: l.id })} />}
         </QueryView>
       </Section>

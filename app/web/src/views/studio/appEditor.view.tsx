@@ -21,7 +21,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ShareDialog } from '../../components/share.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -331,7 +331,7 @@ function Versions({ app }: { app: App }) {
         }} />
       <Dialog open={comparing !== undefined} onClose={() => setComparing(undefined)} drawer title={comparing === undefined ? 'Compare' : `Version ${comparing.to} against ${comparing.from}`}>
         <QueryView query={compare} what="The comparison">
-          {(c) => c.changes.length === 0 ? <p className={styles.muted}>No differences.</p> : (
+          {(c) => c.changes.length === 0 ? <EmptyNote>No differences.</EmptyNote> : (
             <ul className={styles.plainList}>{c.changes.map((x) => <li key={x.path}><span className={styles.mono}>{x.path}</span> <Badge tone={x.change === 'removed' ? 'danger' : x.change === 'added' ? 'ok' : 'info'}>{x.change}</Badge></li>)}</ul>
           )}
         </QueryView>
@@ -382,7 +382,7 @@ function Branches({ appId, published, working, onWork }: {
         <p className={styles.row}>Working on <strong>{working === undefined ? 'main' : list.data?.branches.find((b) => b.id === working)?.name ?? 'a branch'}</strong>
           {working !== undefined ? <Button size="sm" variant="ghost" onClick={() => onWork(undefined, true)}>Work on main</Button> : null}</p>
         {merge.error !== undefined ? <ErrorMessage error={merge.error} /> : null}
-        <QueryView query={list} what="Branches" isEmpty={(d) => d.branches.length === 0} empty={<p className={styles.muted}>No branches yet.</p>}>
+        <QueryView query={list} what="Branches" isEmpty={(d) => d.branches.length === 0} empty={<EmptyNote>No branches yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="Branches" rows={d.branches} rowKey={(b) => b.id} columns={[
               { id: 'name', header: 'Branch', primary: true, cell: (b) => <span className={styles.mono}>{b.name}</span> },
@@ -490,7 +490,7 @@ function Release({ app }: { app: App }) {
   return (
     <div className={styles.stack} data-grow-host="">
       <Section title="Rollout" description="A version approved in stages reaches each stage's scopes when its stage is released; everyone else keeps the version before.">
-        <QueryView query={releases} what="Releases" isEmpty={(d) => d.releases.length === 0} empty={<p className={styles.muted}>No staged release yet: an approval in stages starts one.</p>}>
+        <QueryView query={releases} what="Releases" isEmpty={(d) => d.releases.length === 0} empty={<EmptyNote>No staged release yet: an approval in stages starts one.</EmptyNote>}>
           {() => rolling !== undefined ? (
             <Panel>
               <div className={styles.stack} data-grow-host="">
@@ -517,7 +517,7 @@ function Release({ app }: { app: App }) {
       </Section>
       <Section title="Published to scopes" description="Everyone in a scope, and the scopes within it, can open the published version from their directory.">
         <div className={styles.stack} data-grow-host="">
-          <QueryView query={publications} what="Publications" isEmpty={(d) => d.publications.length === 0} empty={<p className={styles.muted}>Not published to any scope.</p>}>
+          <QueryView query={publications} what="Publications" isEmpty={(d) => d.publications.length === 0} empty={<EmptyNote>Not published to any scope.</EmptyNote>}>
             {(d) => (
               <DataTable label="Publications" rows={d.publications} rowKey={(p) => p.id} columns={[
                 { id: 'scope', header: 'Scope', primary: true, cell: (p) => nameOf(p.scopeId) },

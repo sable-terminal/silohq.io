@@ -17,7 +17,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -166,7 +166,7 @@ function AuthorisationDetail({ authorisation, onClose }: { authorisation: Author
         </div>
         {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
         <Section title="Runs">
-          <QueryView query={runs} what="Its runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>No scan has run under it.</p>}>
+          <QueryView query={runs} what="Its runs" isEmpty={(d) => d.runs.length === 0} empty={<EmptyNote>No scan has run under it.</EmptyNote>}>
             {(d) => (
               <DataTable label="Scan runs" rows={d.runs} rowKey={(r) => r.id} columns={[
                 { id: 'started', header: 'Started', primary: true, cell: (r) => <Time value={r.startedAt} exact /> },

@@ -18,7 +18,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
@@ -78,7 +78,7 @@ function Directory() {
           ) : <Banner tone="ok" title="That layout applies">It validates against the ontology as it is now.</Banner>
       ) : null}
       <Section title="In force" description="The custom layout each type opens with, and those an ontology change broke.">
-        <QueryView query={inForce} what="Layouts" isEmpty={(d) => d.layouts.length === 0} empty={<p className={styles.muted}>No custom layouts: every type opens with its generated layout.</p>}>
+        <QueryView query={inForce} what="Layouts" isEmpty={(d) => d.layouts.length === 0} empty={<EmptyNote>No custom layouts: every type opens with its generated layout.</EmptyNote>}>
           {(d) => (
             <DataTable label="Layouts in force" rows={d.layouts} rowKey={(l) => l.id} rowHref={(l) => editorHref(l.appId)} columns={[
               { id: 'type', header: 'Type', primary: true, cell: (l) => lookup?.typeName(l.objectTypeId) ?? '…' },
@@ -91,7 +91,7 @@ function Directory() {
         </QueryView>
       </Section>
       <Section title="Your layouts" description="Layouts you made, with their drafts.">
-        <QueryView query={mine} what="Your layouts" isEmpty={() => drafts.length === 0} empty={<p className={styles.muted}>None yet.</p>}>
+        <QueryView query={mine} what="Your layouts" isEmpty={() => drafts.length === 0} empty={<EmptyNote>None yet.</EmptyNote>}>
           {() => (
             <DataTable label="Your layouts" rows={drafts} rowKey={(a) => a.id} rowHref={(a) => editorHref(a.id)} columns={[
               { id: 'name', header: 'Layout', primary: true, cell: (a) => a.name },

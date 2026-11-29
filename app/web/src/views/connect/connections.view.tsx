@@ -13,7 +13,7 @@ import { SelectField } from '../../components/field.component.tsx';
 import { Page, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
-import { EmptyState } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useBlocked, useQuery } from '../../data/query.data.ts';
@@ -101,7 +101,7 @@ function ConnectionList() {
           action={create === undefined ? <LinkButton href="/connect/connections/?new=1" variant="primary">Connect a system</LinkButton> : undefined}>
           Connect a system from the catalogue: Silo reads it where it is, without copying it.
         </EmptyState>}>
-        {() => (rows.length === 0 ? <p className={styles.muted}>No connection matches.</p> : (
+        {() => (rows.length === 0 ? <EmptyNote>No connection matches.</EmptyNote> : (
           <DataTable label="Connections" rows={rows} rowKey={(c) => c.id} rowHref={(c) => connectionHref(c.id)} columns={[
             { id: 'name', header: 'Connection', primary: true, sortValue: (c) => c.name, cell: (c) => c.name },
             { id: 'system', header: 'System', sortValue: (c) => c.provider, cell: (c) => (

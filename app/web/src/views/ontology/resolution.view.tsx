@@ -17,7 +17,7 @@ import { Checkbox, FormActions, SelectField, TextArea, TextField } from '../../c
 import { ObjectPicker, type PickedObject } from '../../components/objectPicker.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -247,7 +247,7 @@ function Authorities({ type }: { type: ObjectType }) {
     <Section title="Which system wins" description="Where systems hold a property differently, a declared authority decides it instead of showing the disagreement."
       actions={<Button blocked={declare.blocked} onClick={() => setDeclaring(true)}>Declare one</Button>}>
       <QueryView query={list} what="Field authorities" isEmpty={(d) => d.authorities.filter((a) => a.revokedAt === null).length === 0}
-        empty={<p className={styles.muted}>None: where systems disagree, the disagreement is shown, never resolved.</p>}>
+        empty={<EmptyNote>None: where systems disagree, the disagreement is shown, never resolved.</EmptyNote>}>
         {(d) => (
           <DataTable label="Field authorities" rows={d.authorities.filter((a) => a.revokedAt === null)} rowKey={(a) => a.id} columns={[
             { id: 'prop', header: 'Property', primary: true, cell: (a) => propName(a.propertyIdentityId) },

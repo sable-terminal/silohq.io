@@ -18,7 +18,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ShareDialog } from '../../components/share.component.tsx';
-import { ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { useTab } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -177,7 +177,7 @@ function ModelEditor({ mlModelId }: { mlModelId: string }) {
         {train.error !== undefined ? <ErrorMessage error={train.error} /> : null}
         {publish.error !== undefined ? <ErrorMessage error={publish.error} /> : null}
         <Section title="Versions" description="Each scored on a fifth of the objects, held out from what it learnt from.">
-          <QueryView query={versions} what="Versions" isEmpty={(d) => d.versions.length === 0} empty={<p className={styles.muted}>Not trained yet.</p>}>
+          <QueryView query={versions} what="Versions" isEmpty={(d) => d.versions.length === 0} empty={<EmptyNote>Not trained yet.</EmptyNote>}>
             {(d) => (
               <DataTable label="Versions" rows={d.versions} rowKey={(v) => v.id} columns={[
                 { id: 'version', header: 'Version', width: 'sm', primary: true, cell: (v) => (

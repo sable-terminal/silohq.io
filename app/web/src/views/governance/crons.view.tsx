@@ -18,7 +18,7 @@ import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextArea, T
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -375,7 +375,7 @@ function Runs({ cron }: { cron: Cron }) {
   const ack = useMutation('acknowledgeCronEscalation', { invalidates: ['listCronRuns'] });
   return (
     <Section title="Runs">
-      <QueryView query={runs} what="Its runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>It has not run yet.</p>}>
+      <QueryView query={runs} what="Its runs" isEmpty={(d) => d.runs.length === 0} empty={<EmptyNote>It has not run yet.</EmptyNote>}>
         {(d) => (
           <div className={styles.stack} data-grow-host="">
             {d.runs.map((r) => (
@@ -429,7 +429,7 @@ function Shares({ cron }: { cron: Cron }) {
   const who = (g: Output<'listCronShares'>['shares'][number]['grantee']) => (g.kind === 'organisation' ? 'Everyone in the organisation' : g.kind === 'scope' ? people.scopeName(g.scopeId) : people.nameOf(g.membershipId));
   return (
     <Section title="Shared with" description="People it is shared with see it and its runs; it still runs as its owner's principal.">
-      <QueryView query={shares} what="Its shares" isEmpty={(d) => d.shares.filter((s) => s.state === 'live').length === 0} empty={<p className={styles.muted}>Not shared.</p>}>
+      <QueryView query={shares} what="Its shares" isEmpty={(d) => d.shares.filter((s) => s.state === 'live').length === 0} empty={<EmptyNote>Not shared.</EmptyNote>}>
         {(d) => (
           <ul className={styles.plainList}>{d.shares.filter((s) => s.state === 'live').map((s) => (
             <li key={s.id}>{who(s.grantee)} <span className={styles.muted}>since <Time value={s.sharedAt} /></span>{' '}

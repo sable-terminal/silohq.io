@@ -20,7 +20,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -539,7 +539,7 @@ function Editor({ connectorId }: { connectorId: string }) {
             </>
           ) : null}
           <Section title="Versions">
-            <QueryView query={versions} what="Versions" isEmpty={(d) => d.versions.length === 0} empty={<p className={styles.muted}>None yet.</p>}>
+            <QueryView query={versions} what="Versions" isEmpty={(d) => d.versions.length === 0} empty={<EmptyNote>None yet.</EmptyNote>}>
               {(d) => (
                 <DataTable label="Versions" rows={d.versions} rowKey={(v) => v.id} dense columns={[
                   { id: 'version', header: 'Version', primary: true, cell: (v) => v.version },

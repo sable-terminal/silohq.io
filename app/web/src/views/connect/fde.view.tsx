@@ -20,7 +20,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { IconButton } from '../../components/button.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -372,7 +372,7 @@ function Systems({ engagement }: { engagement: Engagement }) {
         {withdraw.error !== undefined ? <ErrorMessage error={withdraw.error} /> : null}
       </Section>
       <Section title="Tasks" description="What its principals have done and are doing: structure, counts and cost, never values.">
-        <QueryView query={tasks} what="Tasks" isEmpty={(d) => d.tasks.length === 0} empty={<p className={styles.muted}>No task yet.</p>}>
+        <QueryView query={tasks} what="Tasks" isEmpty={(d) => d.tasks.length === 0} empty={<EmptyNote>No task yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="Tasks" rows={d.tasks} rowKey={(t) => t.id} dense columns={[
               { id: 'kind', header: 'Task', primary: true, cell: (t) => <span className={styles.stackTight}>{t.kind.replaceAll('_', ' ')}<span className={styles.muted}>Stage {t.stageNumber}, {t.role}</span></span> },
@@ -549,7 +549,7 @@ function Sessions({ engagement }: { engagement: Engagement }) {
   return (
     <Section title="Confirmation sessions" description="Work through a stage's waiting proposals in order: object types before links, links before resolution, each group by confidence."
       actions={<Button icon="play" blocked={start.blocked} onClick={() => setStarting(true)}>Start a session</Button>}>
-      <QueryView query={list} what="Sessions" isEmpty={(d) => d.sessions.length === 0} empty={<p className={styles.muted}>No session yet.</p>}>
+      <QueryView query={list} what="Sessions" isEmpty={(d) => d.sessions.length === 0} empty={<EmptyNote>No session yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Sessions" rows={d.sessions} rowKey={(s) => s.id} columns={[
             { id: 'started', header: 'Started', primary: true, cell: (s) => (s.startedAt === null ? 'Scheduled' : <Time value={s.startedAt} exact />) },
@@ -614,7 +614,7 @@ function Escalations({ engagement }: { engagement: Engagement }) {
   const [note, setNote] = useState('');
   return (
     <Section title="Escalations" description="What it cannot settle itself, and to whom it went." actions={<Button blocked={raise.blocked} onClick={() => setRaising(true)}>Raise one</Button>}>
-      <QueryView query={list} what="Escalations" isEmpty={(d) => d.escalations.length === 0} empty={<p className={styles.muted}>None.</p>}>
+      <QueryView query={list} what="Escalations" isEmpty={(d) => d.escalations.length === 0} empty={<EmptyNote>None.</EmptyNote>}>
         {(d) => (
           <DataTable label="Escalations" rows={d.escalations} rowKey={(x) => x.id} columns={[
             { id: 'cause', header: 'Cause', primary: true, cell: (x) => CAUSE[x.cause] },

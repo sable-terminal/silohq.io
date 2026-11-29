@@ -15,7 +15,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -132,7 +132,7 @@ function Clearances() {
         <Button type="submit" pending={grant.pending} blocked={grant.blocked} disabled={holder === '' || markingId === ''}>Grant</Button>
       </form>
       {grant.error !== undefined ? <ErrorMessage error={grant.error} /> : null}
-      <QueryView query={clearances} what="Clearances" isEmpty={(d) => d.clearances.filter((c) => c.revokedAt === null).length === 0} empty={<p className={styles.muted}>No one is cleared yet.</p>}>
+      <QueryView query={clearances} what="Clearances" isEmpty={(d) => d.clearances.filter((c) => c.revokedAt === null).length === 0} empty={<EmptyNote>No one is cleared yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Clearances" rows={d.clearances.filter((c) => c.revokedAt === null)} rowKey={(c) => c.id} columns={[
             { id: 'who', header: 'Cleared', primary: true, cell: (c) => (c.membershipId !== null ? people.nameOf(c.membershipId) : principalName(c.servicePrincipalId ?? '')) },
@@ -443,7 +443,7 @@ function PurposeDrawer({ purpose, onClose }: { purpose: Purpose | undefined; onC
           </div>
         ) : null}
         <Section title="Who may declare it">
-          <QueryView query={eligibility} what="Who may declare it" isEmpty={(d) => d.eligibility.filter((x) => x.revokedAt === null).length === 0} empty={<p className={styles.muted}>No one yet.</p>}>
+          <QueryView query={eligibility} what="Who may declare it" isEmpty={(d) => d.eligibility.filter((x) => x.revokedAt === null).length === 0} empty={<EmptyNote>No one yet.</EmptyNote>}>
             {(d) => (
               <DataTable label="Eligible" rows={d.eligibility.filter((x) => x.revokedAt === null)} rowKey={(x) => x.id} columns={[
                 { id: 'who', header: 'Who', primary: true, cell: (x) => (x.granteeMembershipId !== null ? people.nameOf(x.granteeMembershipId) : x.granteeRoleId !== null ? `Holders of ${roleName(x.granteeRoleId)}`

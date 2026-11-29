@@ -17,7 +17,7 @@ import type { State } from '../../canvas/lod.canvas.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { SelectField, TextField } from '../../components/field.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { scenarioHref } from '../../navigation/links.navigation.ts';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
@@ -227,7 +227,7 @@ export function ScenarioControl({ w }: { w: Of<'scenarioControl'> }) {
         <div className={styles.stackTight}>
           <p className={styles.row}><strong>{branch.label}</strong><Badge tone="info">Staged, not executed</Badge></p>
           <p className={styles.muted}>{formatNumber(branch.counts.clean)} clean, {formatNumber(branch.counts.conflicted)} conflicted, {formatNumber(branch.counts.promoted)} promoted.</p>
-          {branch.stagedActions.length === 0 ? <p className={styles.muted}>Nothing staged on this branch.</p> : (
+          {branch.stagedActions.length === 0 ? <EmptyNote>Nothing staged on this branch.</EmptyNote> : (
             <ul className={styles.plainList}>{branch.stagedActions.map((a) => (
               <li key={a.id}>{humanise(a.operation)} on {plural(a.targets, 'object')}: {a.properties.join(', ') || 'no properties'} <span className={styles.muted}>({humanise(a.staleness).toLowerCase()})</span>{a.statement !== null ? `: ${a.statement}` : ''}</li>
             ))}</ul>

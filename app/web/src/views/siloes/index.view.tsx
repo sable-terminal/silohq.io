@@ -15,7 +15,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ScheduleField } from '../../components/schedule.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -59,7 +59,7 @@ function IndexSilo({ silo }: { silo: Silo }) {
         <div className={styles.stack} data-grow-host="">
           <p className={styles.muted}>{ix.purpose} Kept in {ix.location}, dataset <span className={styles.mono}>{ix.dataset}</span>.</p>
           <Section title="Types it holds" actions={<Button size="sm" icon="plus" onClick={() => setDialog({ kind: 'add' })}>Add a type</Button>}>
-            {ix.definitions.filter((d) => d.removedAt === null).length === 0 ? <p className={styles.muted}>Nothing yet: add a type and the properties to search by.</p> : (
+            {ix.definitions.filter((d) => d.removedAt === null).length === 0 ? <EmptyNote>Nothing yet: add a type and the properties to search by.</EmptyNote> : (
               <DataTable label="Types indexed" rows={ix.definitions.filter((d) => d.removedAt === null)} rowKey={(d) => d.id} columns={[
                 { id: 'type', header: 'Type', primary: true, cell: (d) => lookup?.typeName(d.objectTypeId, true) ?? '…' },
                 { id: 'properties', header: 'Properties', cell: (d) => d.properties.join(', ') },

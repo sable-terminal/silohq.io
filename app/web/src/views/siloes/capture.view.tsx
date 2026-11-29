@@ -17,7 +17,7 @@ import { Checkbox, FormActions, RadioGroup, SelectField } from '../../components
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { PagesView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -62,7 +62,7 @@ function CaptureSilo({ silo }: { silo: Silo }) {
     <div className={styles.stack} data-grow-host="">
       <p className={styles.muted}>{silo.disclosure}</p>
       <Section title="What it keeps history of" actions={<Button size="sm" icon="plus" onClick={() => setDialog({ kind: 'add' })}>Add a type</Button>}>
-        {silo.objectTypes.length === 0 ? <p className={styles.muted}>Nothing yet: add a type and the properties whose changes to keep.</p> : (
+        {silo.objectTypes.length === 0 ? <EmptyNote>Nothing yet: add a type and the properties whose changes to keep.</EmptyNote> : (
           <DataTable label="Types kept" rows={silo.objectTypes} rowKey={(t) => t.objectTypeId} columns={[
             { id: 'type', header: 'Type', primary: true, cell: (t) => lookup?.typeName(t.objectTypeId, true) ?? '…' },
             { id: 'properties', header: 'Properties', cell: (t) => t.properties.map((p) => lookup?.types.get(t.objectTypeId)?.properties.find((x) => x.apiName === p)?.displayName ?? p).join(', ') },
@@ -189,7 +189,7 @@ function Ledger({ siloId }: { siloId: string }) {
   const withheld = pages.pages.reduce((n, p) => n + p.withheld, 0);
   return (
     <div className={styles.stackTight}>
-      <PagesView pages={pages} what="The ledger" isEmpty={(all) => all.flatMap((p) => p.rows).length === 0} empty={<p className={styles.muted}>No change recorded yet.</p>}>
+      <PagesView pages={pages} what="The ledger" isEmpty={(all) => all.flatMap((p) => p.rows).length === 0} empty={<EmptyNote>No change recorded yet.</EmptyNote>}>
         {(all) => (
           <DataTable label="Action ledger" rows={all.flatMap((p) => p.rows)} rowKey={(r) => r.ledgerId} columns={[
             { id: 'when', header: 'Executed', primary: true, cell: (r) => <Time value={r.executedAt} exact /> },

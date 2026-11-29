@@ -13,7 +13,7 @@ import { Button } from '../../components/button.component.tsx';
 import { Checkbox, FormActions, SelectField } from '../../components/field.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -53,7 +53,7 @@ export function Derive() {
               }}>Profile it</Button> : undefined}>
               {profile.data !== undefined && profile.data.failed.length > 0 ? <Banner tone="warn">Not read: {profile.data.failed.map((f) => `${f.object} (${f.code})`).join(', ')}.</Banner> : null}
               {profile.error !== undefined ? <ErrorMessage error={profile.error} /> : null}
-              <QueryView query={profiles} what="Profiles" isEmpty={(d) => d.profiles.length === 0} empty={<p className={styles.muted}>Not profiled yet.</p>}>
+              <QueryView query={profiles} what="Profiles" isEmpty={(d) => d.profiles.length === 0} empty={<EmptyNote>Not profiled yet.</EmptyNote>}>
                 {(d) => (
                   <>
                     <p className={styles.muted}>{plural(objects.length, 'object')}, {plural(d.profiles.length, 'field')}.</p>

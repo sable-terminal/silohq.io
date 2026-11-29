@@ -14,7 +14,7 @@ import { Button } from '../../components/button.component.tsx';
 import { SelectField } from '../../components/field.component.tsx';
 import { Figures, Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -106,7 +106,7 @@ function Snapshots() {
         </div>
         {take.error !== undefined ? <ErrorMessage error={take.error} /> : null}
       </Panel>
-      <QueryView query={list} what="Snapshots" isEmpty={(d) => d.snapshots.length === 0} empty={<p className={styles.muted}>No snapshot yet.</p>}>
+      <QueryView query={list} what="Snapshots" isEmpty={(d) => d.snapshots.length === 0} empty={<EmptyNote>No snapshot yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Snapshots" rows={d.snapshots} rowKey={(x) => x.id} dense columns={[
             { id: 'at', header: 'Taken', primary: true, cell: (x) => <Time value={x.takenAt} exact /> },

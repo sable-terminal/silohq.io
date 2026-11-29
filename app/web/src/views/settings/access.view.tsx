@@ -18,7 +18,7 @@ import { Checkbox, FormActions, SelectField, TextField } from '../../components/
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -70,7 +70,7 @@ export function Roles() {
           )}
         </QueryView>
         <Section title="Grants without authority" description="Grants whose issuer has since lost the right to make them. Review each: revoke it, or grant it again yourself.">
-          <QueryView query={orphans} what="Grants without authority" isEmpty={(d) => d.assignments.length === 0} empty={<p className={styles.muted}>None.</p>}>
+          <QueryView query={orphans} what="Grants without authority" isEmpty={(d) => d.assignments.length === 0} empty={<EmptyNote>None.</EmptyNote>}>
             {(d) => (
               <DataTable label="Grants without authority" rows={d.assignments} rowKey={(a) => a.id} columns={[
                 { id: 'who', header: 'Held by', primary: true, cell: (a) => people.nameOf(a.membershipId) },
@@ -256,7 +256,7 @@ function ScopeDrawer({ scope, all, onClose }: { scope: Scope | undefined; all: r
           </FormActions>
         </form>
         <Section title="Members">
-          <QueryView query={members} what="Its members" isEmpty={(d) => d.members.length === 0} empty={<p className={styles.muted}>No one is in it directly.</p>}>
+          <QueryView query={members} what="Its members" isEmpty={(d) => d.members.length === 0} empty={<EmptyNote>No one is in it directly.</EmptyNote>}>
             {(d) => (
               <DataTable label="Scope members" rows={d.members} rowKey={(m) => m.id} columns={[
                 { id: 'who', header: 'Member', primary: true, cell: (m) => <span className={styles.row}>{people.nameOf(m.membershipId)}{m.isPrimary ? <Badge>Primary</Badge> : null}</span> },
@@ -411,7 +411,7 @@ export function Scim() {
               <span className={styles.mono}>{issue.data.token}</span>
             </Banner>
           ) : null}
-          <QueryView query={tokens} what="Tokens" isEmpty={(d) => d.tokens.length === 0} empty={<p className={styles.muted}>No token yet.</p>}>
+          <QueryView query={tokens} what="Tokens" isEmpty={(d) => d.tokens.length === 0} empty={<EmptyNote>No token yet.</EmptyNote>}>
             {(d) => (
               <DataTable label="SCIM tokens" rows={d.tokens} rowKey={(t) => t.tokenId} columns={[
                 { id: 'made', header: 'Issued', primary: true, cell: (t) => <span><Time value={t.createdAt} /> by {people.nameOf(t.createdBy)}</span> },
@@ -425,7 +425,7 @@ export function Scim() {
         <Section title="Groups" description="Groups your identity provider sends. A mapping grants its members a role in a scope, and takes it away when they leave the group.">
           {map.error !== undefined ? <ErrorMessage error={map.error} /> : null}
           {unmap.error !== undefined ? <ErrorMessage error={unmap.error} /> : null}
-          <QueryView query={groups} what="Groups" isEmpty={(d) => d.groups.length === 0} empty={<p className={styles.muted}>Your identity provider has sent no group yet.</p>}>
+          <QueryView query={groups} what="Groups" isEmpty={(d) => d.groups.length === 0} empty={<EmptyNote>Your identity provider has sent no group yet.</EmptyNote>}>
             {(d) => (
               <DataTable label="SCIM groups" rows={d.groups} rowKey={(g) => g.id} columns={[
                 { id: 'group', header: 'Group', primary: true, cell: (g) => g.displayName },

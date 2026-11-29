@@ -17,7 +17,7 @@ import { FormActions, RadioGroup, SelectField, TextArea, TextField } from '../..
 import { ObjectPicker, type PickedObject } from '../../components/objectPicker.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -200,7 +200,7 @@ export function Spatial() {
               ]} />
             </Section>
             <Section title="Anchors">
-              {d.anchors.length === 0 ? <p className={styles.muted}>Nothing anchored yet.</p> : (
+              {d.anchors.length === 0 ? <EmptyNote>Nothing anchored yet.</EmptyNote> : (
                 <DataTable label="Anchors" rows={d.anchors} rowKey={(a) => a.id} dense columns={[
                   { id: 'on', header: 'On', primary: true, cell: (a) => anchorName(a, d) },
                   { id: 'what', header: 'What', cell: (a) => (a.matchRule !== null ? <span>Every {lookup?.typeName(a.objectTypeId).toLowerCase() ?? 'object'} where <span className={styles.mono}>{a.matchRule}</span></span> : `One ${lookup?.typeName(a.objectTypeId).toLowerCase() ?? 'object'}`) },

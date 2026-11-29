@@ -137,10 +137,11 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
         </section>
       ))}
       {groups.length === 0 ? (
-        <div className={styles.noMatch}>
-          <p className={styles.noMatchTitle}>No type matches “{filter}”</p>
-          <p className={styles.muted}>Try another word, or <Link href={hrefWith('/explorer/search/', { q: filter }) as never}>search every object</Link> for it.</p>
-        </div>
+        <EmptyState kind="none" ghost="cards" icon="search" title={`No type matches “${filter}”`}
+          action={<Button size="sm" onClick={() => setFilter('')}>Clear the search</Button>}
+          secondary={<LinkButton size="sm" variant="ghost" href={hrefWith('/explorer/search/', { q: filter })} icon="search">Search every object</LinkButton>}>
+          Try another word, or search every object for it instead.
+        </EmptyState>
       ) : null}
     </div>
   );

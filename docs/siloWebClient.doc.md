@@ -660,3 +660,17 @@ Each stage ends with the web suite and, where the server changed, the server sui
     button to ask. A question is a record value the thread keeps sealed and never sends back, so
     the bubble shows the questions asked in this session only, held in memory and never stored;
     an earlier turn says only whether its question was kept.
+- **Empty states with a ghost preview (D340, 29 November 2026).** Tommy: "we need some better
+  styling when nothings found or somthing hasnt been set up yet"; offered three directions, he
+  chose the ghost preview. `EmptyState` draws a faint outline of what the place will hold
+  (table rows by default, or cards or a list, fading away from the middle; none where the page
+  only asks the person to choose something) and over it a raised card: the icon tile, the title,
+  what to do, the main button and an optional second one. `kind="none"` is nothing found for a
+  search or filter: a neutral icon and a dimmer outline (Object types' "No type matches" offers
+  to clear the search or search every object). A part of Silo switched off is shown the same
+  way; an error keeps the card without an outline. Stretched, the card widens and its icon and
+  words grow with the window. Small lists that were a grey sentence ("None yet.", "No change
+  yet.", 76 of them) are an `EmptyNote`: a slim dashed line with an icon, which fills the space
+  when it is the last thing on the page. The Settings and Account frame is now the window's
+  height, its menu and its page scrolling apart, so a page fills the window rather than the
+  length of the menu (an empty state there had been centred below the fold).

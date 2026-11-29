@@ -16,6 +16,7 @@ import { PLACES, placeOf, trailOf } from '../navigation/places.navigation.ts';
 import { useWorkspace } from './context.shell.tsx';
 import { SHORTCUTS } from './shortcuts.shell.ts';
 import styles from './help.shell.module.css';
+import { EmptyNote } from '../components/states.component.tsx';
 
 export function HelpPanel() {
   const workspace = useWorkspace();
@@ -52,7 +53,7 @@ export function HelpPanel() {
       <SearchInput label="Search help" placeholder="What do you want to do?" value={query} onChange={setQuery} delayMs={100} />
       {query !== '' ? (
         <section aria-label="Results">
-          {matches.length === 0 ? <p className={styles.muted}>Nothing matches. Try other words, or contact support.</p> : (
+          {matches.length === 0 ? <EmptyNote>Nothing matches. Try other words, or contact support.</EmptyNote> : (
             <ul className={styles.results}>
               {matches.map((m) => (
                 <li key={m.key}>

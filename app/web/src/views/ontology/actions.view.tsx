@@ -15,7 +15,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, SelectField, Switch, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -195,7 +195,7 @@ function ActionDetail({ actionId, onClose }: { actionId: string; onClose: () => 
           {a.status === 'proposed' ? <Button variant="ghost" blocked={reject.blocked} onClick={() => setRejecting(true)}>Reject</Button> : null}
           {a.status === 'confirmed' && !a.isSystem ? <Button variant="ghost" blocked={retire.blocked} onClick={() => setRetiring(true)}>Retire</Button> : null}
         </div>
-        {c === null ? <p className={styles.muted}>No version yet: it does nothing until one is published.</p> : (
+        {c === null ? <EmptyNote>No version yet: it does nothing until one is published.</EmptyNote> : (
           <>
             <Properties columns={1} items={[
               ['On', lookup?.typeName(c.objectTypeId, true) ?? 'objects'],
@@ -208,7 +208,7 @@ function ActionDetail({ actionId, onClose }: { actionId: string; onClose: () => 
             ]} />
             {c.description !== null ? <p>{c.description}</p> : null}
             <Section title="What a person gives it">
-              {c.parameters.length === 0 ? <p className={styles.muted}>Nothing.</p> : (
+              {c.parameters.length === 0 ? <EmptyNote>Nothing.</EmptyNote> : (
                 <DataTable label="Parameters" rows={c.parameters} rowKey={(p) => p.name} dense columns={[
                   { id: 'name', header: 'Parameter', primary: true, cell: (p) => p.name },
                   { id: 'type', header: 'Type', width: 'md', cell: (p) => `${p.type.replaceAll('_', ' ')}${p.enumValues !== undefined ? `: ${p.enumValues.join(', ')}` : ''}` },

@@ -10,7 +10,7 @@ import { useData } from '../../data/query.data.ts';
 import { base64Of, ONE_REQUEST, sendSigned } from './transfer.view.ts';
 import { Button } from '../../components/button.component.tsx';
 import { FileField, SelectField } from '../../components/field.component.tsx';
-import { ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { Thumb, Viewer, type Item } from './media.view.tsx';
@@ -23,7 +23,7 @@ export function MediaSection({ objectTypeId, objectId, className, titleClassName
     <section className={className} aria-labelledby="media-title">
       <h2 id="media-title" className={titleClassName}>Media</h2>
       {items.data === undefined ? (items.status === 'error' ? <ErrorMessage error={items.error} onRetry={items.refetch} /> : <Loading label="Reading its media" block={false} />)
-        : items.data.items.length === 0 ? <p className={styles.muted}>No media you may see is linked to this object.</p> : (
+        : items.data.items.length === 0 ? <EmptyNote>No media you may see is linked to this object.</EmptyNote> : (
           <ul className={styles.grid} aria-label="Linked media">
             {items.data.items.map((item) => (
               <li key={item.id}>

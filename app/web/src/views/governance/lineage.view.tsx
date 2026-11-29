@@ -16,7 +16,7 @@ import { Button } from '../../components/button.component.tsx';
 import { SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -159,7 +159,7 @@ export function Lineage() {
     <Page title="Lineage" description="Where anything came from and what depends on it, with the markings each part carries. What you may not see is counted, never shown."
       crumbs={[{ label: 'Governance' }]}>
       <RootPicker key={kind} kind={kind} refId={refId} onPick={(k, r) => set({ kind: k, ref: r, version: undefined })} />
-      {root === null ? <EmptyState icon="branch" title="Choose where to start">Pick a connection, a type, a saved view or anything else, or open Lineage from its own page.</EmptyState> : (
+      {root === null ? <EmptyState icon="branch" ghost="none" title="Choose where to start">Pick a connection, a type, a saved view or anything else, or open Lineage from its own page.</EmptyState> : (
         <>
           <Tabs label="Lineage" tabs={tabs} current={tab} onChange={setTab} />
           <TabPanel id={tab}>
@@ -167,7 +167,7 @@ export function Lineage() {
             {tab === 'upstream' ? <QueryView query={upstream} what="What it is built from">{(g) => <GraphTable graph={g} label="Built from" />}</QueryView> : null}
             {tab === 'downstream' ? <QueryView query={downstream} what="What is built on it">{(g) => <GraphTable graph={g} label="Built on it" />}</QueryView> : null}
             {tab === 'markings' ? (
-              <QueryView query={markings} what="Its markings" isEmpty={(m) => m.markings.length === 0} empty={<p className={styles.muted}>It carries no marking.</p>}>
+              <QueryView query={markings} what="Its markings" isEmpty={(m) => m.markings.length === 0} empty={<EmptyNote>It carries no marking.</EmptyNote>}>
                 {(m) => (
                   <ul className={styles.plainList}>{m.markings.map((x) => (
                     <li key={x.markingId}><Badge icon="shield">{markingName(x.markingId)}</Badge>{' '}

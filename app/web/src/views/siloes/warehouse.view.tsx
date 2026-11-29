@@ -18,7 +18,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -147,7 +147,7 @@ function WarehouseBody({ w }: { w: Warehouse }) {
         </Panel>
       ) : null}
       <Section title="Tables">
-        {w.tables.length === 0 ? <p className={styles.muted}>No tables yet.</p> : (
+        {w.tables.length === 0 ? <EmptyNote>No tables yet.</EmptyNote> : (
           <DataTable label="Warehouse tables" rows={w.tables} rowKey={(t) => t.id} columns={[
             { id: 'table', header: 'Table', primary: true, cell: (t) => <span className={styles.mono}>{t.tableName}</span> },
             { id: 'kind', header: 'Holds', width: 'sm', cell: (t) => humanise(t.kind) },
@@ -175,7 +175,7 @@ function SqlAccess({ warehouseId }: { warehouseId: string }) {
   return (
     <Section title="SQL access" description="Named Google identities that query the dataset directly. A grant ends by itself for anyone whose marked data it would show.">
       <div className={styles.stack} data-grow-host="">
-        <QueryView query={grants} what="SQL access" isEmpty={(d) => d.grants.length === 0} empty={<p className={styles.muted}>No one queries it directly yet.</p>}>
+        <QueryView query={grants} what="SQL access" isEmpty={(d) => d.grants.length === 0} empty={<EmptyNote>No one queries it directly yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="SQL access" rows={d.grants} rowKey={(g) => g.id} columns={[
               { id: 'who', header: 'Google identity', primary: true, cell: (g) => <span className={styles.mono}>{g.googleIdentity}</span> },

@@ -16,7 +16,7 @@ import { FormActions, SelectField, TextField } from '../../components/field.comp
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { type TabDef, TabPanel, Tabs, useTab } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -130,7 +130,7 @@ function MemberDrawer({ membershipId, member, onClose }: { membershipId: string;
   return (
     <Dialog open onClose={onClose} drawer title={member?.displayName ?? 'Member'} description={member?.email}>
       <div className={styles.stack} data-grow-host="">
-        <QueryView query={assignments} what="Their roles" isEmpty={(d) => d.assignments.filter((a) => a.revokedAt === null).length === 0} empty={<p className={styles.muted}>No roles.</p>}>
+        <QueryView query={assignments} what="Their roles" isEmpty={(d) => d.assignments.filter((a) => a.revokedAt === null).length === 0} empty={<EmptyNote>No roles.</EmptyNote>}>
           {(d) => (
             <DataTable label="Their roles" rows={d.assignments.filter((a) => a.revokedAt === null)} rowKey={(a) => a.id} columns={[
               { id: 'role', header: 'Role', primary: true, cell: (a) => roleName(a.roleId) },

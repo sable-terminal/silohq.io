@@ -76,7 +76,7 @@ export function NotificationsPanel({ page = false }: { page?: boolean } = {}) {
         {acknowledge.error !== undefined ? <ErrorMessage error={acknowledge.error} /> : null}
         <div className={styles.list} data-grow-host="">
           <PagesView pages={pages} what="Notifications" isEmpty={(p) => p.every((page) => page.notifications.length === 0)}
-            empty={<EmptyState icon="bell" title={tab === 'unread' ? 'You are up to date' : 'Nothing yet'}>Silo tells you here when something needs you.</EmptyState>}>
+            empty={<EmptyState icon="bell" ghost="list" title={tab === 'unread' ? 'You are up to date' : 'Nothing yet'}>Silo tells you here when something needs you.</EmptyState>}>
             {(list) => (
               <ul className={styles.items}>
                 {list.flatMap((page) => page.notifications).map((n) => {

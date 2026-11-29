@@ -18,7 +18,7 @@ import { ConfirmDialog } from '../../components/dialog.component.tsx';
 import { Checkbox, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -184,7 +184,7 @@ function Review({ proposalId }: { proposalId: string }) {
         </Section>
       ) : null}
       <Section title="Changes">
-        {p.changes.length === 0 ? <p className={styles.muted}>No change yet.</p> : (
+        {p.changes.length === 0 ? <EmptyNote>No change yet.</EmptyNote> : (
           <DataTable label="Changes" rows={p.changes} rowKey={(c) => `${c.kind}:${c.id}`} columns={[
             { id: 'el', header: 'Element', primary: true, cell: (c) => <span className={styles.stackTight}><Link href={hrefWith('/ontology/model/', { branch: p.branchId, element: c.id }) as never}>{c.apiName}</Link><span className={styles.muted}>{KIND[c.kind].one}</span></span> },
             { id: 'op', header: 'Change', width: 'sm', cell: (c) => OPERATION[c.operation] },

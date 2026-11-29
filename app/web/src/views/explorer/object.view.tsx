@@ -19,7 +19,7 @@ import { Button } from '../../components/button.component.tsx';
 import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { RefusalNotice } from '../../components/refusal.component.tsx';
-import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 
 import { useMutation, useQuery, type Blocked } from '../../data/query.data.ts';
@@ -247,7 +247,7 @@ function Findings({ view }: { view: View }) {
   if (findings.data === undefined) return <Loading label="Reading its findings" block={false} />;
   return (
     <>
-      {findings.data.findings.length === 0 ? <p className={styles.muted}>No findings name this object.</p> : (
+      {findings.data.findings.length === 0 ? <EmptyNote>No findings name this object.</EmptyNote> : (
         <ul className={styles.list}>
           {findings.data.findings.map((f) => (
             <li key={f.id}>
@@ -344,7 +344,7 @@ function ObjectBody({ view }: { view: View }) {
       <SeriesSection view={view} />
       <section id="links" className={styles.block} aria-labelledby="links-title">
         <h2 id="links-title" className={styles.blockTitle}>Links</h2>
-        {view.links.length === 0 ? <p className={styles.muted}>No links you may see.</p> : (
+        {view.links.length === 0 ? <EmptyNote>No links you may see.</EmptyNote> : (
           <ul className={styles.links}>
             {view.links.map((l) => (
               <li key={`${l.linkTypeId}:${l.direction}`}>
@@ -430,7 +430,7 @@ export function ObjectPage() {
   const typeName = lookup?.typeName(address.objectTypeId) ?? 'Object';
   if (read.status === 'error' && read.data === undefined) return <Page title={typeName}><ErrorState error={read.error} what="The object" onRetry={read.refetch} /></Page>;
   if (read.data === undefined) return <Page title={typeName}><Loading label="Reading the object from its systems" /></Page>;
-  if (read.data.outcome === 'not_found') return <Page title={typeName}><EmptyState icon="object" title="No such object, or none you may see" /></Page>;
+  if (read.data.outcome === 'not_found') return <Page title={typeName}><EmptyState icon="object" kind="none" title="No such object, or none you may see" /></Page>;
   if (read.data.outcome === 'refusal') return <Page title={typeName}><RefusalNotice refusal={read.data.refusal} /></Page>;
   return <ObjectBody view={read.data.view} />;
 }

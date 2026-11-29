@@ -57,7 +57,7 @@ export function HelpCentre() {
         </Section>
       ) : null}
       <Section title="Where everything is">
-        {places.length === 0 ? <EmptyState title="Nothing matches">Try other words, or contact support.</EmptyState> : (
+        {places.length === 0 ? <EmptyState kind="none" title="Nothing matches">Try other words, or contact support.</EmptyState> : (
           <ul className={styles.list}>
             {places.map((w) => (
               <li key={w.place.href} className={styles.place}>

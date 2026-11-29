@@ -15,7 +15,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -217,7 +217,7 @@ export function ChangePolicy() {
               {c.updatedAt !== null ? <p className={styles.muted}>Last changed <Time value={c.updatedAt} />.</p> : null}
             </Section>
             <Section title="Freezes">
-              {c.freezes.length === 0 ? <p className={styles.muted}>No freezes.</p> : (
+              {c.freezes.length === 0 ? <EmptyNote>No freezes.</EmptyNote> : (
                 <DataTable label="Freezes" rows={c.freezes} rowKey={(x) => x.id} columns={[
                   { id: 'when', header: 'When', primary: true, cell: (x) => <span><Time value={x.startsAt} exact /> to <Time value={x.endsAt} exact /></span> },
                   { id: 'why', header: 'Why', cell: (x) => x.reason },

@@ -22,6 +22,7 @@ import { cellAt, clamp, metricsOf, nextRow, place, type Rect } from './gridLayou
 import type { AppDefinition, AppWidget, Variable } from './runtime.view.ts';
 import { KINDS, kindLabel, sizeOf, summaryOf, type Kind } from './widgetKinds.view.ts';
 import styles from './studio.view.module.css';
+import { EmptyNote } from '../../components/states.component.tsx';
 
 type Page = AppDefinition['pages'][number];
 
@@ -211,7 +212,7 @@ export function DefinitionEditor({ appId, version, def, saved, onChange, readOnl
                       </ul>
                     </Section>
                     <Section title="On this page">
-                      {p.widgets.length === 0 ? <p className={styles.muted}>Nothing yet.</p> : (
+                      {p.widgets.length === 0 ? <EmptyNote>Nothing yet.</EmptyNote> : (
                         <ul className={styles.outline}>
                           {p.widgets.map((w) => (
                             <li key={w.id}>

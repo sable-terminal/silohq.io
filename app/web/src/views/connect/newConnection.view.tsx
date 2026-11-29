@@ -46,7 +46,7 @@ function Catalogue({ onChoose }: { onChoose: (connectorId: string) => void }) {
           options={[{ value: 'certified', label: TIER.certified }, { value: 'private', label: TIER.private }]} />
       </Toolbar>
       <QueryView query={catalogue} what="The catalogue" isEmpty={() => usable.length === 0}
-        empty={<EmptyState icon="search" title="No connector matches"
+        empty={<EmptyState icon="search" kind="none" title="No connector matches"
           action={<span className={styles.row}><LinkButton href="/connect/builder/?new=1">Build one</LinkButton><LinkButton href="/connect/fde/?new=1">Ask the AI FDE</LinkButton></span>}>
           Build a connector from the system's documentation, or let the AI forward-deployed engineer onboard it.
         </EmptyState>}>

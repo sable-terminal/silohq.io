@@ -16,7 +16,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, RadioGroup, SelectField, Switch, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { PagesView, QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -71,7 +71,7 @@ export function Billing() {
             {b.pilot !== null ? <PilotSection pilot={b.pilot} onChoosePlan={() => setChanging(true)} /> : null}
             <Section title="Plan">
               <Panel>
-                {b.subscription === null ? <p className={styles.muted}>No subscription: your organisation is billed under a contract or sovereign terms.</p> : (
+                {b.subscription === null ? <EmptyNote>No subscription: your organisation is billed under a contract or sovereign terms.</EmptyNote> : (
                   <Properties columns={3} items={[
                     ['Plan', humanise(b.subscription.plan)],
                     ['State', <Badge key="s" tone={STATUS[b.billingStatus].tone}>{STATUS[b.billingStatus].label}</Badge>],
@@ -104,7 +104,7 @@ export function Billing() {
               </Section>
             ) : null}
             <Section title="Invoices">
-              {b.invoices.length === 0 ? <p className={styles.muted}>No invoices yet.</p> : (
+              {b.invoices.length === 0 ? <EmptyNote>No invoices yet.</EmptyNote> : (
                 <DataTable label="Invoices" rows={b.invoices} rowKey={(i) => i.id} columns={[
                   { id: 'period', header: 'For', primary: true, cell: (i) => i.periodCovered },
                   { id: 'amount', header: 'Amount', align: 'end', cell: (i) => money(i.amount, i.currency), sortValue: (i) => Number(i.amount) },

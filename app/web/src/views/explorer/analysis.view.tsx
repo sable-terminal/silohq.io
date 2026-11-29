@@ -17,7 +17,7 @@ import { Checkbox, FormActions, SelectField, TextField } from '../../components/
 import { Menu, type MenuEntry } from '../../components/menu.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { Page } from '../../components/page.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
@@ -319,7 +319,7 @@ export function Analyses() {
                       <Banner tone="warn" title={`Refused at step ${position}`}>
                         {outcome.refusal.reason}{outcome.refusal.remedy !== undefined ? ` (${outcome.refusal.remedy}.)` : ''} The steps before it stand; nothing after it ran.
                       </Banner>
-                    ) : outcome.outcome === 'not_run' ? <p className={styles.muted}>Not run: an earlier step was refused.</p> : (
+                    ) : outcome.outcome === 'not_run' ? <EmptyNote>Not run: an earlier step was refused.</EmptyNote> : (
                       <div className={outcome.results.length > 1 ? styles.pair : undefined}>
                         {outcome.results.map((r, k) => (
                           <div key={r.queryId}>

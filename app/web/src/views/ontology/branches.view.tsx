@@ -16,7 +16,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, RadioGroup, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -129,7 +129,7 @@ function BranchDetail({ branchId, onClose }: { branchId: string; onClose: () => 
           </div>
         ) : null}
         <Section title="Its changes">
-          <QueryView query={changes} what="Its changes" isEmpty={(d) => d.changes.length === 0} empty={<p className={styles.muted}>No change yet.</p>}>
+          <QueryView query={changes} what="Its changes" isEmpty={(d) => d.changes.length === 0} empty={<EmptyNote>No change yet.</EmptyNote>}>
             {(d) => (
               <DataTable label="Changes" rows={d.changes} rowKey={(c) => `${c.kind}:${c.id}`} columns={[
                 { id: 'el', header: 'Element', primary: true, cell: (c) => <span className={styles.stackTight}><Link href={hrefWith('/ontology/model/', { branch: b.id, element: c.id }) as never}>{c.apiName}</Link><span className={styles.muted}>{KIND[c.kind].one}</span></span> },

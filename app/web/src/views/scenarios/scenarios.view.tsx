@@ -20,7 +20,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ShareDialog, sharesFor } from '../../components/share.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { type TabDef, TabPanel, Tabs, useTab } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -179,7 +179,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
           <fieldset className={styles.fieldset}>
             <legend>Which (up to 100)</legend>
             {refusal !== undefined ? <p className={styles.muted}>{refusal}</p> : read.error !== undefined ? <ErrorMessage error={read.error} onRetry={read.refetch} />
-              : candidates === undefined ? <Loading label="Reading its objects" block={false} /> : candidates.length === 0 ? <p className={styles.muted}>No objects you may see.</p> : (
+              : candidates === undefined ? <Loading label="Reading its objects" block={false} /> : candidates.length === 0 ? <EmptyNote>No objects you may see.</EmptyNote> : (
                 <div className={styles.checks}>{candidates.map((c) => (
                   <Checkbox key={c.id} label={c.title} checked={chosen.includes(c.id)} disabled={!chosen.includes(c.id) && chosen.length >= 100}
                     onChange={(e) => setChosen(e.target.checked ? [...chosen, c.id].slice(0, 100) : chosen.filter((x) => x !== c.id))} />
@@ -280,7 +280,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
           : latest.status === 'loading' || shown.status === 'loading' ? <Loading label="Reading its run" />
             : <EmptyState icon="play" title="Not run yet">{canRun ? 'Run it to see what is reached.' : 'Its owner, or someone it is shared with to run, runs it.'}</EmptyState>}
         <Section title="Runs" description="Any two compare; like for like only where the graph did not change between them.">
-          <QueryView query={runs} what="Runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>No runs yet.</p>}>
+          <QueryView query={runs} what="Runs" isEmpty={(d) => d.runs.length === 0} empty={<EmptyNote>No runs yet.</EmptyNote>}>
             {(d) => (
               <div className={styles.stack} data-grow-host="">
                 <DataTable label="Runs" rows={d.runs} rowKey={(r) => r.runId} rowHref={(r) => hrefWith('/scenarios/list/', { scenario: scenarioId, run: r.runId })} columns={[
@@ -314,7 +314,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
         </Section>
         <Section title="Branches" description="In a branch, Actions are staged against the record now and simulated over the graph. Nothing is written until they are promoted, as proposals, through approval."
           actions={<Button size="sm" icon="plus" blocked={create.blocked} onClick={() => setDialog('branch')}>Open a branch</Button>}>
-          <QueryView query={branches} what="Branches" isEmpty={(d) => d.branches.length === 0} empty={<p className={styles.muted}>No branches yet.</p>}>
+          <QueryView query={branches} what="Branches" isEmpty={(d) => d.branches.length === 0} empty={<EmptyNote>No branches yet.</EmptyNote>}>
             {(d) => (
               <DataTable label="Branches" rows={d.branches} rowKey={(b) => b.id} rowHref={(b) => branchHref(b.id)} columns={[
                 { id: 'name', header: 'Branch', primary: true, cell: (b) => b.name },

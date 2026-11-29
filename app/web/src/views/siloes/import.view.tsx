@@ -16,7 +16,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { FileField, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -166,7 +166,7 @@ function Sources({ silo }: { silo: Silo }) {
   const defName = (id: string | null) => (id === null ? 'None' : `Version ${definitions.data?.definitions.find((d) => d.id === id)?.version ?? '?'}`);
   return (
     <Section title="Sources" description="Where files come in, and the definition that reads them." actions={<Button icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New source</Button>}>
-      <QueryView query={sources} what="Sources" isEmpty={(d) => d.sources.length === 0} empty={<p className={styles.muted}>No sources yet.</p>}>
+      <QueryView query={sources} what="Sources" isEmpty={(d) => d.sources.length === 0} empty={<EmptyNote>No sources yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Sources" rows={d.sources} rowKey={(s: Source) => s.id} columns={[
             { id: 'kind', header: 'Kind', primary: true, cell: (s: Source) => (s.kind === 'upload' ? 'Upload point' : `Watched, every ${plural(s.pollIntervalMinutes ?? 0, 'minute')}`) },
@@ -225,7 +225,7 @@ function Definitions({ silo }: { silo: Silo }) {
             <Button variant="primary" icon="sparkle" onClick={() => setDialog('draft')}>Draft from a file</Button>
           </div>
         }>
-        <QueryView query={definitions} what="Definitions" isEmpty={(d) => d.definitions.length === 0} empty={<p className={styles.muted}>No definition yet: files are kept but not read.</p>}>
+        <QueryView query={definitions} what="Definitions" isEmpty={(d) => d.definitions.length === 0} empty={<EmptyNote>No definition yet: files are kept but not read.</EmptyNote>}>
           {(d) => (
             <DataTable label="Definitions" rows={d.definitions} rowKey={(x) => x.id} columns={[
               { id: 'version', header: 'Version', width: 'sm', primary: true, cell: (x) => String(x.version) },
@@ -263,7 +263,7 @@ function Definitions({ silo }: { silo: Silo }) {
         </form>
       </Dialog>
       <Dialog open={dialog === 'prebuilt'} onClose={() => setDialog(undefined)} title="From the catalogue" size="md">
-        <QueryView query={prebuilt} what="The catalogue" isEmpty={(d) => d.definitions.length === 0} empty={<p className={styles.muted}>The catalogue is empty.</p>}>
+        <QueryView query={prebuilt} what="The catalogue" isEmpty={(d) => d.definitions.length === 0} empty={<EmptyNote>The catalogue is empty.</EmptyNote>}>
           {(d) => (
             <ul className={styles.plainList}>{d.definitions.map((x) => (
               <li key={x.key} className={styles.stackTight}>

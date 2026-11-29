@@ -15,7 +15,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { PagesView, QueryView } from '../../components/query.component.tsx';
-import { EmptyState } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -76,7 +76,7 @@ function Events() {
           options={people.members.map((m) => ({ value: m.membershipId, label: m.displayName }))} />
         <TextField label="Resource id" value={resource} onChange={(e) => set({ resource: e.target.value.trim() })} spellCheck={false} />
       </Toolbar>
-      <PagesView pages={pages} what="Events" isEmpty={(p) => p.every((x) => x.events.length === 0)} empty={<EmptyState icon="document" title="No event matches" />}>
+      <PagesView pages={pages} what="Events" isEmpty={(p) => p.every((x) => x.events.length === 0)} empty={<EmptyState icon="document" kind="none" title="No event matches" />}>
         {(p) => (
           <DataTable label="Audit events" rows={p.flatMap((x) => x.events)} rowKey={(e) => e.id} dense columns={[
             { id: 'when', header: 'When', primary: true, cell: (e) => <Button variant="link" size="sm" onClick={() => setOpen(e)}><Time value={e.occurredAt} exact /></Button> },
@@ -96,7 +96,7 @@ function SignIns() {
   const pages = usePages('listAuthEvents', (cursor) => ({ query: { limit: 100, ...(cursor !== undefined ? { cursor } : {}) } }), (p) => p.nextCursor, []);
   return (
     <Section title="Sign-ins" description="Signing in, second factors, single sign-on and sessions ending.">
-      <PagesView pages={pages} what="Sign-in events" isEmpty={(p) => p.every((x) => x.events.length === 0)} empty={<p className={styles.muted}>None.</p>}>
+      <PagesView pages={pages} what="Sign-in events" isEmpty={(p) => p.every((x) => x.events.length === 0)} empty={<EmptyNote>None.</EmptyNote>}>
         {(p) => (
           <DataTable label="Sign-in events" rows={p.flatMap((x) => x.events)} rowKey={(e) => e.id} dense columns={[
             { id: 'when', header: 'When', primary: true, cell: (e) => <Time value={e.occurredAt} exact /> },
@@ -122,7 +122,7 @@ function Unwraps() {
           'query', 'mutation', 'probe', 'connect', 'refresh', 'rotation', 'change_stream', 'webhook', 'action_event', 'read_back', 'idp', 'mfa_verify', 'sso_assert',
         ].map((r) => ({ value: r, label: humanise(r) }))} />
       </Toolbar>
-      <PagesView pages={pages} what="Secrets opened" isEmpty={(p) => p.every((x) => x.unwraps.length === 0)} empty={<p className={styles.muted}>None.</p>}>
+      <PagesView pages={pages} what="Secrets opened" isEmpty={(p) => p.every((x) => x.unwraps.length === 0)} empty={<EmptyNote>None.</EmptyNote>}>
         {(p) => (
           <DataTable label="Secrets opened" rows={p.flatMap((x) => x.unwraps)} rowKey={(u) => u.id} dense columns={[
             { id: 'when', header: 'When', primary: true, cell: (u) => <Time value={u.occurredAt} exact /> },
@@ -155,7 +155,7 @@ function Integrity() {
         </QueryView>
       </Section>
       <Section title="Daily heads" description="Each day's last hash, closed and published, so the chain can be checked against it later.">
-        <QueryView query={heads} what="Daily heads" isEmpty={(h) => h.heads.length === 0} empty={<p className={styles.muted}>None yet.</p>}>
+        <QueryView query={heads} what="Daily heads" isEmpty={(h) => h.heads.length === 0} empty={<EmptyNote>None yet.</EmptyNote>}>
           {(h) => (
             <DataTable label="Daily heads" rows={h.heads} rowKey={(x) => x.id} dense columns={[
               { id: 'day', header: 'Day', primary: true, cell: (x) => x.headDate },
@@ -167,7 +167,7 @@ function Integrity() {
         </QueryView>
       </Section>
       <Section title="Sealed partitions" description="Old months of the ledgers, sealed with their running hash before they were dropped under retention.">
-        <QueryView query={seals} what="Seals" isEmpty={(s) => s.seals.length === 0} empty={<p className={styles.muted}>Nothing sealed yet.</p>}>
+        <QueryView query={seals} what="Seals" isEmpty={(s) => s.seals.length === 0} empty={<EmptyNote>Nothing sealed yet.</EmptyNote>}>
           {(s) => (
             <DataTable label="Sealed partitions" rows={s.seals} rowKey={(x) => x.id} dense columns={[
               { id: 'ledger', header: 'Ledger', primary: true, cell: (x) => x.ledger },

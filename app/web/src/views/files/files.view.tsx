@@ -16,7 +16,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable, type Column } from '../../components/table.component.tsx';
 import { type TabDef, TabPanel, Tabs, useTab } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -281,12 +281,12 @@ export function SharedFiles() {
     <Page title="Shared" description="Files others shared with you. Sharing grants no marking: you open only what you are cleared for." crumbs={[{ label: 'Files', href: '/files/all/' }]}>
       <div className={styles.stack} data-grow-host="">
         <Section title="Shared with you">
-          <QueryView query={list} what="Shared files" isEmpty={(d) => d.files.length === 0} empty={<p className={styles.muted}>Nothing is shared with you yet.</p>}>
+          <QueryView query={list} what="Shared files" isEmpty={(d) => d.files.length === 0} empty={<EmptyNote>Nothing is shared with you yet.</EmptyNote>}>
             {(d) => <DataTable label="Shared with you" rows={d.files} rowKey={(f) => f.id} rowHref={(f) => hrefWith('/files/shared/', { file: f.id })} columns={columns} />}
           </QueryView>
         </Section>
         <Section title="Yours to share" description="Open one of your files to share it, see who it is shared with, and stop sharing it.">
-          <QueryView query={mine} what="Your files" isEmpty={(d) => d.files.length === 0} empty={<p className={styles.muted}>You have no files yet.</p>}>
+          <QueryView query={mine} what="Your files" isEmpty={(d) => d.files.length === 0} empty={<EmptyNote>You have no files yet.</EmptyNote>}>
             {(d) => <DataTable label="Your files" rows={d.files} rowKey={(f) => f.id} rowHref={(f) => hrefWith('/files/shared/', { file: f.id })} columns={columns} />}
           </QueryView>
         </Section>

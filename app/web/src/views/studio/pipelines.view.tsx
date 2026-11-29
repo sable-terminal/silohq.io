@@ -20,7 +20,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ScheduleField } from '../../components/schedule.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -500,7 +500,7 @@ function Runs({ pipelineId, siloId }: { pipelineId: string; siloId: string | und
   useRefreshWhile((runs.data?.runs ?? []).some((r) => r.status === 'running'), runs.refetch);
   const named = params.get('run');
   return (
-    <QueryView query={runs} what="Runs" isEmpty={(d) => d.runs.length === 0} empty={<p className={styles.muted}>Not run yet.</p>}>
+    <QueryView query={runs} what="Runs" isEmpty={(d) => d.runs.length === 0} empty={<EmptyNote>Not run yet.</EmptyNote>}>
       {(d) => (
         <div className={styles.stack} data-grow-host="">
           {d.runs.filter((r) => r.id === named && r.status === 'failed').map((r) => <Banner key={r.id} tone="danger" title="This run failed">{r.failure}</Banner>)}

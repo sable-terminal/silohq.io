@@ -54,21 +54,43 @@
   font-size: var(--text-xs);
 }
 
-/* Nothing here yet (D338): a panel in the style of the new pages, an accent icon tile over the
-   title, what the place is for and how to fill it. As a page's last part it stretches to the
-   bottom, and its icon and words grow with the window (globals.css). */
+/* Nothing here (D338; D340, Tommy chose "Ghost preview"): a panel holding a faint outline of
+   what the place will hold (rows, cards or a list), fading away from the middle, and over it a
+   raised card: an icon tile, the title, what to do and the buttons. As a page's last part it
+   stretches to the bottom, the card's icon and words growing with the window (globals.css). */
 .block {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 220px;
-  padding: 28px 24px;
+  min-height: 260px;
+  padding: 32px 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius-large);
   background: var(--surface-raised);
+  overflow: hidden;
   text-align: center;
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 520px);
+  padding: 24px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  box-shadow: 0 10px 30px rgb(16 16 24 / 8%), 0 1px 2px rgb(16 16 24 / 6%);
+}
+
+.block[data-kind="error"] .card {
+  box-shadow: none;
+  border-color: transparent;
 }
 
 .blockIcon {
@@ -83,6 +105,11 @@
   color: var(--accent);
 }
 
+.blockIconQuiet {
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
 .blockIconDanger {
   background: var(--danger-soft);
   color: var(--danger);
@@ -95,9 +122,175 @@
 }
 
 .blockDetail {
-  max-width: 520px;
+  max-width: 420px;
   color: var(--text-muted);
   line-height: 22px;
+}
+
+/* The outline: the shape of what will be here, never content. */
+.ghost {
+  position: absolute;
+  inset: 0;
+  padding: 16px;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse 70% 80% at 50% 40%, rgb(0 0 0 / 55%) 0%, rgb(0 0 0 / 90%) 45%, transparent 100%);
+}
+
+.block[data-kind="none"] .ghost {
+  opacity: 0.55;
+}
+
+.ghostTable {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.ghostHead,
+.ghostRow {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1.2fr 0.8fr;
+  align-items: center;
+  gap: 24px;
+  height: 36px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ghostHead {
+  height: 32px;
+  background: var(--surface);
+}
+
+.ghostHead i,
+.ghostRow i {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+}
+
+.ghostHead i {
+  width: 50%;
+  height: 6px;
+  background: var(--border);
+}
+
+.ghostRow i:nth-child(1) {
+  width: 72%;
+  background: var(--accent-soft);
+}
+
+.ghostRow i:nth-child(2) {
+  width: 58%;
+}
+
+.ghostRow i:nth-child(3) {
+  width: 40%;
+}
+
+.ghostRow i:nth-child(4) {
+  width: 66%;
+}
+
+.ghostRow i:nth-child(5) {
+  width: 30%;
+}
+
+.ghostRow:nth-child(3n) i:nth-child(1) {
+  width: 54%;
+}
+
+.ghostRow:nth-child(3n + 1) i:nth-child(2) {
+  width: 76%;
+}
+
+.ghostRow:nth-child(4n) i:nth-child(4) {
+  width: 44%;
+}
+
+.ghostRow:nth-child(5n + 2) i:nth-child(1) {
+  width: 84%;
+}
+
+.ghostCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.ghostCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 120px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+}
+
+.ghostCard i {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+}
+
+.ghostCard i:nth-child(1) {
+  width: 55%;
+  height: 10px;
+  background: var(--accent-soft);
+}
+
+.ghostCard i:nth-child(2) {
+  width: 85%;
+}
+
+.ghostCard i:nth-child(3) {
+  width: 40%;
+  margin-top: auto;
+}
+
+.ghostList {
+  display: flex;
+  flex-direction: column;
+}
+
+.ghostItem {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 12px;
+  row-gap: 6px;
+  align-items: center;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ghostItem b {
+  grid-row: span 2;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.ghostItem i {
+  display: block;
+  width: 60%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+}
+
+.ghostItem i:nth-of-type(2) {
+  width: 35%;
+}
+
+.ghostItem:nth-child(2n) i:nth-of-type(1) {
+  width: 45%;
 }
 
 .actions {
@@ -150,4 +343,24 @@
   50% {
     opacity: 0.5;
   }
+}
+
+/* Nothing in a small list (D340). */
+.note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.noteIcon {
+  flex: none;
 }

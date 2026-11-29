@@ -61,7 +61,7 @@ export function TicketList({ onOpen, onNew, current }: { onOpen: (ticketId: stri
       <Tabs label="Tickets" tabs={tabs} current={state} onChange={setState} />
       <TabPanel id={state}>
         <PagesView pages={pages} what="Your tickets" isEmpty={(p) => p.every((x) => x.tickets.length === 0)}
-          empty={<EmptyState icon="ticket" title={state === 'open' ? 'No open tickets' : 'Nothing resolved yet'}>Raise one whenever something is not as it should be.</EmptyState>}>
+          empty={<EmptyState icon="ticket" ghost="list" title={state === 'open' ? 'No open tickets' : 'Nothing resolved yet'}>Raise one whenever something is not as it should be.</EmptyState>}>
           {(list) => (
             <ul className={styles.items}>
               {list.flatMap((p) => p.tickets).map((t) => (

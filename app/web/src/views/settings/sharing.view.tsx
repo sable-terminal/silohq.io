@@ -15,7 +15,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, Switch, TextArea } from '../../components/field.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -65,7 +65,7 @@ export function SharingPolicy() {
               <span className={styles.muted}>For you, where you work now: {LEVELS[p.effective.viewSharingPolicy].toLowerCase()}{p.effective.orgWideSharingPermitted ? ', and with everyone at once' : ''}.</span>
             </Panel>
             <Section title="Narrower in scopes">
-              {p.scopes.length === 0 ? <p className={styles.muted}>No scope narrows it.</p> : (
+              {p.scopes.length === 0 ? <EmptyNote>No scope narrows it.</EmptyNote> : (
                 <DataTable label="Scope sharing policies" rows={p.scopes} rowKey={(s) => s.scopeId} columns={[
                   { id: 'scope', header: 'Scope', primary: true, cell: (s) => people.scopeName(s.scopeId) },
                   { id: 'level', header: 'Sharing', cell: (s) => LEVELS[s.viewSharingPolicy] },
@@ -126,7 +126,7 @@ export function AskWeb() {
                 onChange={(on) => void set.run({ body: { enabled: on } }).then((r) => r.ok && say(r.data.enabled ? 'Ask may search the web' : 'Ask will not search the web'))} />
             </Panel>
             <Section title="In scopes" description="Off in any scope a member sits in or under turns it off for them.">
-              {p.scopes.length === 0 ? <p className={styles.muted}>No scope sets its own.</p> : (
+              {p.scopes.length === 0 ? <EmptyNote>No scope sets its own.</EmptyNote> : (
                 <DataTable label="Web context in scopes" rows={p.scopes} rowKey={(s) => s.scopeId} columns={[
                   { id: 'scope', header: 'Scope', primary: true, cell: (s) => people.scopeName(s.scopeId) },
                   { id: 'on', header: 'Web search', width: 'sm', cell: (s) => (s.enabled ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>) },

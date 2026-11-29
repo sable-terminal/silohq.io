@@ -16,6 +16,7 @@ import { Button, IconButton } from '../../components/button.component.tsx';
 import { Checkbox, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { columnsThrough, type Columns } from './stepColumns.view.ts';
 import styles from './studio.view.module.css';
+import { EmptyNote } from '../../components/states.component.tsx';
 
 export type Step = Output<'getPipeline'>['document']['steps'][number];
 
@@ -93,7 +94,7 @@ export function ColumnChecks({ legend, chosen, columns, onChange, hint }: {
   return (
     <fieldset className={styles.fieldset}>
       <legend>{legend}</legend>
-      {columns.length === 0 ? <p className={styles.muted}>No columns at this step.</p> : (
+      {columns.length === 0 ? <EmptyNote>No columns at this step.</EmptyNote> : (
         <div className={styles.checks}>{columns.map((c) => (
           <Checkbox key={c} label={c} checked={chosen.includes(c)} onChange={(e) => onChange(e.target.checked ? [...chosen, c] : chosen.filter((x) => x !== c))} />
         ))}</div>

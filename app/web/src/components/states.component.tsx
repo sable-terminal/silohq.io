@@ -73,11 +73,14 @@ export function explain(error: unknown): Explained {
 /** A part of Silo the organisation has switched off: what it is, and where to switch it on. */
 function SettingState({ said, setting }: { said: Explained; setting: { href: string; label: string } }) {
   return (
-    <div className={styles.block} role="status" data-grow="empty">
-      <span className={styles.blockIcon} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
-      <h2 className={styles.blockTitle} data-empty-part="title">{said.title}</h2>
-      <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
-      <div className={styles.actions}><LinkButton href={setting.href} icon="settings">{setting.label}</LinkButton></div>
+    <div className={styles.block} role="status" data-grow="empty" data-kind="none">
+      <Ghost shape="table" />
+      <div className={styles.card} data-empty-part="card">
+        <span className={[styles.blockIcon, styles.blockIconQuiet].join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
+        <h2 className={styles.blockTitle} data-empty-part="title">{said.title}</h2>
+        <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
+        <div className={styles.actions}><LinkButton href={setting.href} icon="settings">{setting.label}</LinkButton></div>
+      </div>
     </div>
   );
 }
@@ -108,27 +111,88 @@ export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?:
   const ref = error instanceof ApiError ? error.correlationId : undefined;
   const route = error instanceof ApiError ? error.route : undefined;
   return (
-    <div className={styles.block} role="alert" data-grow="empty">
-      <span className={[styles.blockIcon, styles.blockIconDanger].join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
-      <h2 className={styles.blockTitle} data-empty-part="title">{what !== undefined && said.retry ? `${what} could not be loaded` : said.title}</h2>
-      <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
-      {ref !== undefined ? <p className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></p> : null}
-      <div className={styles.actions}>
-        {onRetry !== undefined && said.retry ? <Button onClick={onRetry} icon="refresh">Try again</Button> : null}
-        {said.support ? <Button variant="ghost" icon="ticket" onClick={() => contactSupport({ correlationId: ref, route })}>Contact support</Button> : null}
+    <div className={styles.block} role="alert" data-grow="empty" data-kind="error">
+      <div className={styles.card} data-empty-part="card">
+        <span className={[styles.blockIcon, styles.blockIconDanger].join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
+        <h2 className={styles.blockTitle} data-empty-part="title">{what !== undefined && said.retry ? `${what} could not be loaded` : said.title}</h2>
+        <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
+        {ref !== undefined ? <p className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></p> : null}
+        <div className={styles.actions}>
+          {onRetry !== undefined && said.retry ? <Button onClick={onRetry} icon="refresh">Try again</Button> : null}
+          {said.support ? <Button variant="ghost" icon="ticket" onClick={() => contactSupport({ correlationId: ref, route })}>Contact support</Button> : null}
+        </div>
       </div>
     </div>
   );
 }
 
-/** Nothing here yet: what this place is for, and how to fill it. */
-export function EmptyState({ icon = 'info', title, children, action }: { icon?: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
+/** The faint outline of what a place will hold, behind its empty state (D340). */
+export type GhostShape = 'table' | 'cards' | 'list' | 'none';
+
+function Ghost({ shape }: { shape: GhostShape }) {
+  if (shape === 'none') return null;
+  if (shape === 'cards') {
+    return (
+      <div className={styles.ghost} aria-hidden="true">
+        <div className={styles.ghostCards}>{Array.from({ length: 12 }, (_, i) => <span key={i} className={styles.ghostCard}><i /><i /><i /></span>)}</div>
+      </div>
+    );
+  }
+  if (shape === 'list') {
+    return (
+      <div className={styles.ghost} aria-hidden="true">
+        <div className={styles.ghostList}>{Array.from({ length: 12 }, (_, i) => <span key={i} className={styles.ghostItem}><b /><i /><i /></span>)}</div>
+      </div>
+    );
+  }
   return (
-    <div className={styles.block} data-grow="empty">
-      <span className={styles.blockIcon} aria-hidden="true" data-empty-part="icon"><Icon name={icon} size={22} /></span>
-      <h2 className={styles.blockTitle} data-empty-part="title">{title}</h2>
-      {children !== undefined ? <div className={styles.blockDetail} data-empty-part="detail">{children}</div> : null}
-      {action !== undefined ? <div className={styles.actions}>{action}</div> : null}
+    <div className={styles.ghost} aria-hidden="true">
+      <div className={styles.ghostTable}>
+        <span className={styles.ghostHead}><i /><i /><i /><i /><i /></span>
+        {Array.from({ length: 16 }, (_, i) => <span key={i} className={styles.ghostRow}><i /><i /><i /><i /><i /></span>)}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Nothing here (D340, Tommy chose "Ghost preview"): over a faint outline of what the place will
+ * hold, a card with what it is for and how to fill it. kind "start" is a place not yet set up
+ * (an accent icon); "none" is nothing found for a search or filter (quieter, the outline dimmer).
+ */
+export function EmptyState({ icon = 'info', title, children, action, secondary, kind = 'start', ghost = 'table' }: {
+  icon?: IconName;
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  /** A second, lesser action beside the first: a link to learn more, or another way in. */
+  secondary?: ReactNode;
+  kind?: 'start' | 'none';
+  /** What the place will hold, drawn faintly behind: rows, cards or a list. */
+  ghost?: GhostShape;
+}) {
+  return (
+    <div className={styles.block} data-grow="empty" data-kind={kind}>
+      <Ghost shape={ghost} />
+      <div className={styles.card} data-empty-part="card">
+        <span className={[styles.blockIcon, kind === 'none' ? styles.blockIconQuiet : ''].filter(Boolean).join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={icon} size={22} /></span>
+        <h2 className={styles.blockTitle} data-empty-part="title">{title}</h2>
+        {children !== undefined ? <div className={styles.blockDetail} data-empty-part="detail">{children}</div> : null}
+        {action !== undefined || secondary !== undefined ? <div className={styles.actions}>{action}{secondary}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Nothing in a small list (D340): a slim dashed line, an icon and the sentence. As the last part
+ * of what stretches to the page's bottom it fills that space, its words in the middle.
+ */
+export function EmptyNote({ icon = 'info', children }: { icon?: IconName; children: ReactNode }) {
+  return (
+    <div className={styles.note} data-grow="note">
+      <Icon name={icon} size={15} className={styles.noteIcon} />
+      <span>{children}</span>
     </div>
   );
 }

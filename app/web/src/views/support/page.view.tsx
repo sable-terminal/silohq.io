@@ -23,7 +23,7 @@ export function SupportPage() {
         <div className={styles.detail} data-grow-host="">
           {making ? <NewTicket onRaised={(id) => set({ ticket: id, new: undefined })} onCancel={() => set({ new: undefined })} />
             : ticketId !== undefined ? <TicketView key={ticketId} ticketId={ticketId} />
-            : <EmptyState icon="ticket" title="Choose a ticket">Or raise a new one.</EmptyState>}
+            : <EmptyState icon="ticket" ghost="none" title="Choose a ticket">Or raise a new one.</EmptyState>}
         </div>
       </div>
     </Page>

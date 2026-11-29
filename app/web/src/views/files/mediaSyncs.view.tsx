@@ -12,7 +12,7 @@ import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Section } from '../../components/page.component.tsx';
-import { ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
@@ -82,7 +82,7 @@ export function MediaSyncs({ mediaSetId, adds, onRan }: { mediaSetId: string; ad
   if (!adds && list.length === 0) return null;
   return (
     <Section title="Folders kept in step" description="Files from an SFTP server or a file share, added as they arrive or change.">
-      {list.length === 0 ? <p className={styles.muted}>None yet.</p> : (
+      {list.length === 0 ? <EmptyNote>None yet.</EmptyNote> : (
         <ul className={styles.plainList}>
           {list.map((s) => (
             <li key={s.id} className={styles.rowBetween}>

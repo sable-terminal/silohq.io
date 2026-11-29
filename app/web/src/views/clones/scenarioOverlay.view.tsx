@@ -14,7 +14,7 @@ import type { Output } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { SelectField } from '../../components/field.component.tsx';
-import { ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import styles from './clones.view.module.css';
 
@@ -89,7 +89,7 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
       {chosen !== '' && latest.data !== undefined ? (
         <div className={styles.scenario}>
           <p><strong>{label}</strong>: simulated, not current; nothing here writes.</p>
-          {run === null ? <p className={styles.muted}>Not run yet.</p> : (
+          {run === null ? <EmptyNote>Not run yet.</EmptyNote> : (
             <>
               <p className={styles.muted}>
                 {reachedHere.length} of this set affected ({reachedHere.filter((r) => !r.viaSoftEdge).length} by hard-only paths, {reachedHere.filter((r) => r.viaSoftEdge).length} through a soft edge)

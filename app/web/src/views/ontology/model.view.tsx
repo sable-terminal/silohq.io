@@ -18,7 +18,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
-import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -103,7 +103,7 @@ function ObjectTypeView({ type, manifest }: { type: ObjectType; manifest: Manife
         </Section>
       ) : null}
       <Section title="Action types" actions={<LinkButton href="/ontology/actions/" size="sm">Action types</LinkButton>}>
-        {actions.data === undefined ? <Loading label="Reading" block={false} /> : actions.data.actionTypes.length === 0 ? <p className={styles.muted}>No Action type targets it.</p> : (
+        {actions.data === undefined ? <Loading label="Reading" block={false} /> : actions.data.actionTypes.length === 0 ? <EmptyNote>No Action type targets it.</EmptyNote> : (
           <ul className={styles.plainList}>{actions.data.actionTypes.map((a) => <li key={a.id}><Link href={hrefWith('/ontology/actions/', { action: a.id })}>{a.displayName}</Link> <span className={styles.muted}>{a.status}</span></li>)}</ul>
         )}
       </Section>
@@ -703,7 +703,7 @@ export function Model() {
           ) : null}
         </nav>
         <div className={styles.main} data-grow-host="">
-          {chosen === undefined ? <EmptyState icon="ontology" title="Choose an element">Every object type, link type, shared property, interface and function in {branchId === undefined ? 'main' : 'the branch'}.</EmptyState> : (
+          {chosen === undefined ? <EmptyState icon="ontology" ghost="none" title="Choose an element">Every object type, link type, shared property, interface and function in {branchId === undefined ? 'main' : 'the branch'}.</EmptyState> : (
             <Section title={<span className={styles.row}>{chosen.name}<Badge tone={ELEMENT_STATUS[chosen.status].tone}>{ELEMENT_STATUS[chosen.status].label}</Badge></span>}
               description={<>{KIND[chosen.kind].one}, <span className={styles.mono}>{chosen.apiName}</span></>}
               actions={onBranch ? <Button icon="edit" onClick={() => set({ edit: '1' })}>Edit</Button> : branchId === undefined && chosen.status !== 'retired' ? (

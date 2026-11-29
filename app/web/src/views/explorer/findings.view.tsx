@@ -21,7 +21,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -348,7 +348,7 @@ function Outcomes() {
         </form>
         {designate.error !== undefined ? <ErrorMessage error={designate.error} /> : null}
       </Panel>
-      <QueryView query={outcomes} what="Outcomes" isEmpty={(d) => d.outcomes.length === 0} empty={<p className={styles.muted}>No outcomes designated{type === '' ? '' : ' on this type'}.</p>}>
+      <QueryView query={outcomes} what="Outcomes" isEmpty={(d) => d.outcomes.length === 0} empty={<EmptyNote>No outcomes designated{type === '' ? '' : ' on this type'}.</EmptyNote>}>
         {(d) => (
           <DataTable label="Outcomes" rows={d.outcomes} rowKey={(o) => o.id} columns={[
             { id: 'type', header: 'Type', cell: (o) => lookup?.typeName(o.objectTypeId) ?? '' },

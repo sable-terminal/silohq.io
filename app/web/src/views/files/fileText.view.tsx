@@ -75,7 +75,7 @@ export function FileTextResults({ q }: { q: string }) {
   const found = useQuery('searchFileText', { query: { q, match: 'all', limit: 20 } }, { keepPrevious: true });
   return (
     <QueryView query={found} what="The search" isEmpty={(d) => d.results.length === 0}
-      empty={<EmptyState icon="search" title={found.data?.terms === 0 ? 'Nothing to search for' : 'No file you can open says that'}>
+      empty={<EmptyState icon="search" kind="none" title={found.data?.terms === 0 ? 'Nothing to search for' : 'No file you can open says that'}>
         {found.data?.terms === 0 ? 'Search for words of two letters or more.' : 'Every word must be in the file. Files whose text is still being read are found once it is.'}
       </EmptyState>}>
       {(d) => (

@@ -19,7 +19,7 @@ import { FormActions, RadioGroup, SelectField } from '../../components/field.com
 import { ObjectPicker, type PickedObject } from '../../components/objectPicker.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -93,7 +93,7 @@ export function ChangePreview({ mutation: m }: { mutation: Mutation }) {
 function Deliveries({ mutationId }: { mutationId: string }) {
   const list = useQuery('listWebhookDeliveries', { params: { mutationId } });
   return (
-    <QueryView query={list} what="Webhook deliveries" isEmpty={(d) => d.deliveries.length === 0} empty={<p className={styles.muted}>It called no webhook.</p>}>
+    <QueryView query={list} what="Webhook deliveries" isEmpty={(d) => d.deliveries.length === 0} empty={<EmptyNote>It called no webhook.</EmptyNote>}>
       {(d) => (
         <DataTable label="Webhook deliveries" rows={d.deliveries} rowKey={(x) => x.id} dense columns={[
           { id: 'status', header: 'Delivery', primary: true, cell: (x) => <Status tone={x.status === 'delivered' ? 'ok' : x.status === 'failed' ? 'danger' : 'info'}>{x.status}</Status> },
@@ -118,7 +118,7 @@ function RevertPanel({ revertId }: { revertId: string }) {
   return (
     <Section title="Reverting it" description={`${r.scope === 'full' ? 'The whole change' : 'Part of it'}; ${plural(r.alreadyReverted, 'record')} already put back.`}
       actions={<LinkButton href={hrefWith('/governance/changes/', { change: r.newMutationId })} size="sm">The revert's own change</LinkButton>}>
-      {r.conflicts.length === 0 ? <p className={styles.muted}>Nothing moved on since: it puts every record back.</p> : (
+      {r.conflicts.length === 0 ? <EmptyNote>Nothing moved on since: it puts every record back.</EmptyNote> : (
         <div className={styles.stack} data-grow-host="">
           {open.length > 0 ? <Banner tone="warn" title={plural(open.length, 'record') + ' moved on since'}>Decide each: put back what was there before the change, keep what is there now, or leave the record out.</Banner> : null}
           <DataTable label="Conflicts" rows={r.conflicts} rowKey={(c) => c.id} dense columns={[
@@ -296,7 +296,7 @@ function Commits() {
     <Section title="An object's changes" description="Every governed change that touched one object, newest first.">
       <ObjectPicker label="Object" value={object} onChange={setObject} />
       {object !== undefined ? (
-        <QueryView query={commits} what="Its changes" isEmpty={(d) => d.commits.length === 0} empty={<p className={styles.muted}>No governed change has touched it.</p>}>
+        <QueryView query={commits} what="Its changes" isEmpty={(d) => d.commits.length === 0} empty={<EmptyNote>No governed change has touched it.</EmptyNote>}>
           {(d) => (
             <DataTable label="Commits" rows={d.commits} rowKey={(c) => c.id} columns={[
               { id: 'when', header: 'When', primary: true, cell: (c) => <Button variant="link" size="sm" onClick={() => set({ change: c.mutationId })}><Time value={c.committedAt} exact /></Button> },

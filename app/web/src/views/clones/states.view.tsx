@@ -16,7 +16,7 @@ import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -120,7 +120,7 @@ function Rules({ type, propose: proposeAtOnce = false }: { type: ObjectType; pro
         )}
       </Section>
       <Section title="Every version">
-        <QueryView query={list} what="State rules" isEmpty={(d) => d.rules.length === 0} empty={<p className={styles.muted}>None yet.</p>}>
+        <QueryView query={list} what="State rules" isEmpty={(d) => d.rules.length === 0} empty={<EmptyNote>None yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="State rules" rows={d.rules} rowKey={(r) => r.id} columns={[
               { id: 'v', header: 'Version', primary: true, sortValue: (r) => r.version, cell: (r) => String(r.version) },
@@ -165,7 +165,7 @@ function Staleness() {
   return (
     <Section title="When a value is stale" description="Per connection, and per type it feeds: how old a value may be before its clone shows stale. Looser than the connector's cadence is allowed, and marked.">
       <Toolbar><SelectField label="Connection" value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={live.map((c) => ({ value: c.id, label: c.name }))} /></Toolbar>
-      <QueryView query={list} what="Thresholds" isEmpty={(d) => d.thresholds.length === 0} empty={<p className={styles.muted}>The defaults apply.</p>}>
+      <QueryView query={list} what="Thresholds" isEmpty={(d) => d.thresholds.length === 0} empty={<EmptyNote>The defaults apply.</EmptyNote>}>
         {(d) => (
           <DataTable label="Staleness thresholds" rows={d.thresholds} rowKey={(t) => t.id} columns={[
             { id: 'type', header: 'For', primary: true, cell: (t) => (t.objectTypeId === null ? 'Everything it feeds' : lookup?.typeName(t.objectTypeId, true) ?? 'a type') },

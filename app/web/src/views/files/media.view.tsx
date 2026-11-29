@@ -22,7 +22,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Properties, Section } from '../../components/page.component.tsx';
 import { PagesView } from '../../components/query.component.tsx';
 import { ShareDialog, type Grantee, type Share } from '../../components/share.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { type TabDef, TabPanel, Tabs, useTab } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -392,7 +392,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
           </Section>
         ) : null}
         <Section title="Linked to">
-          {item.links.length === 0 ? <p className={styles.muted}>No object yet. Link it on an object&apos;s page, or by the set&apos;s rule.</p> : (
+          {item.links.length === 0 ? <EmptyNote>No object yet. Link it on an object&apos;s page, or by the set&apos;s rule.</EmptyNote> : (
             <ul className={styles.plainList} aria-label="Linked to">{item.links.map((l) => (
               <li key={l.id} className={styles.row}>
                 <Link href={objectHref({ objectTypeId: l.objectTypeId, objectId: l.objectId }) as never}>{lookup?.typeName(l.objectTypeId) ?? 'An object'} {l.objectId.slice(0, 8)}</Link>

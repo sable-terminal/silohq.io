@@ -20,7 +20,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { ObjectPicker, type PickedObject } from '../../components/objectPicker.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -263,7 +263,7 @@ function StageDialog({ branchId, onClose, onStaged }: { branchId: string; onClos
         {picked !== undefined ? (
           view.data === undefined ? (view.status === 'error' ? <ErrorMessage error={view.error} onRetry={view.refetch} /> : <Loading label="Reading its Actions" block={false} />)
             : view.data.outcome !== 'object' ? <p className={styles.muted}>{view.data.outcome === 'refusal' ? view.data.refusal.reason : 'There is no such object, or none you may see.'}</p>
-              : actions.length === 0 ? <p className={styles.muted}>No Actions you may take on this object.</p> : (
+              : actions.length === 0 ? <EmptyNote>No Actions you may take on this object.</EmptyNote> : (
                 <SelectField label="Action" value={actionTypeId} placeholder="Choose an Action" onChange={(e) => setActionTypeId(e.target.value)}
                   options={actions.map((a) => ({ value: a.actionTypeId, label: a.displayName }))} />
               )

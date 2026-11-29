@@ -11,7 +11,7 @@ import { useMemo, useState } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Segmented } from '../../components/field.component.tsx';
 import { RefusalNotice } from '../../components/refusal.component.tsx';
-import { ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyNote, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import styles from './object.view.module.css';
@@ -54,7 +54,7 @@ function Chart({ series, label }: { series: Series; label: string }) {
       : `every point (${plural(series.points?.length ?? 0, 'point')})`;
   return (
     <figure className={styles.seriesFigure}>
-      {drawn.empty ? <p className={styles.muted}>No points in this range.</p> : (
+      {drawn.empty ? <EmptyNote>No points in this range.</EmptyNote> : (
         <svg viewBox={`0 0 ${W} ${H}`} className={styles.seriesSvg} role="img" aria-label={`${label}${unit}, ${how}`}>
           <line x1={PAD.l} y1={H - PAD.b} x2={W - PAD.r} y2={H - PAD.b} className={styles.seriesAxis} />
           <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={H - PAD.b} className={styles.seriesAxis} />
