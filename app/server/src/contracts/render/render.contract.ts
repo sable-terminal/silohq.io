@@ -10,7 +10,8 @@
 // markings (invariant 7), at the head of the document.
 //
 // Formats: CSV, a spreadsheet (.xlsx) and a PDF, each printing the same head and table
-// (services/render/document.service.ts). The workbook and the PDF are written by Silo's own
+// (services/render/document.service.ts); and (D353) TSV, fixed-width, JSON, NDJSON, XML,
+// Parquet, Avro and Iceberg, each carrying the same head (formats.service.ts). The workbook and the PDF are written by Silo's own
 // code, with no library and nothing fetched or parsed (standard PDF fonts, no embedding), so
 // rendering needs no sandbox beyond the service's own: it reads nothing but the answer.
 
@@ -18,7 +19,11 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { exportSource, fileView } from '../files/file.contract.ts';
 
-export const RENDER_FORMATS = ['csv', 'xlsx', 'pdf'] as const;
+/**
+ * CSV, a spreadsheet and a PDF; and (D353) every format a table is read in: TSV, fixed-width text,
+ * JSON, NDJSON, XML, Parquet, Avro and an Iceberg table, zipped (services/render/formats.service.ts).
+ */
+export const RENDER_FORMATS = ['csv', 'xlsx', 'pdf', 'tsv', 'fixed_width', 'json', 'ndjson', 'xml', 'parquet', 'avro', 'iceberg'] as const;
 export type RenderFormat = (typeof RENDER_FORMATS)[number];
 
 /** Each format's file extension and media type. */
@@ -26,6 +31,14 @@ export const FORMAT_FILES: Readonly<Record<RenderFormat, { extension: string; co
   csv: { extension: 'csv', contentType: 'text/csv' },
   xlsx: { extension: 'xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
   pdf: { extension: 'pdf', contentType: 'application/pdf' },
+  tsv: { extension: 'tsv', contentType: 'text/tab-separated-values' },
+  fixed_width: { extension: 'txt', contentType: 'text/plain' },
+  json: { extension: 'json', contentType: 'application/json' },
+  ndjson: { extension: 'ndjson', contentType: 'application/x-ndjson' },
+  xml: { extension: 'xml', contentType: 'application/xml' },
+  parquet: { extension: 'parquet', contentType: 'application/vnd.apache.parquet' },
+  avro: { extension: 'avro', contentType: 'application/avro' },
+  iceberg: { extension: 'iceberg.zip', contentType: 'application/zip' },
 };
 
 export const renderExport = defineContract({

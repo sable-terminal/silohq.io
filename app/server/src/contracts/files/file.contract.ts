@@ -151,7 +151,9 @@ export const createExport = defineContract({
   body: z.strictObject({
     name,
     contentType: z.enum(['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/pdf', 'image/png',
-      'application/json']),
+      'application/json',
+      // D353: every format a table is written in.
+      'text/tab-separated-values', 'text/plain', 'application/x-ndjson', 'application/xml', 'application/vnd.apache.parquet', 'application/avro', 'application/zip']),
     /** The rendered document: record values. */
     content: recordValue(z.base64().max(MAX_EXPORT_BASE64)),
     source: storedExportSource,

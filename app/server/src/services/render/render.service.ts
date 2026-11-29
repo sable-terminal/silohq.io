@@ -20,11 +20,12 @@ import type { renderExport } from '../../contracts/render/render.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
-import { FORMAT_FILES } from '../../contracts/render/render.contract.ts';
+import { FORMAT_FILES, type RenderFormat } from '../../contracts/render/render.contract.ts';
 import { renderCsv } from './csv.service.ts';
 import { exportDocument } from './document.service.ts';
 import { renderPdf } from './pdf.service.ts';
 import { renderXlsx } from './xlsx.service.ts';
+import { renderAvro, renderFixedWidth, renderIceberg, renderJson, renderNdjson, renderParquet, renderTsv, renderXml } from './formats.service.ts';
 
 export interface RenderDeps {
   services: ServiceClient;
@@ -73,8 +74,7 @@ export async function render(deps: RenderDeps, ctx: Context, input: Input): Prom
   const { markings } = await deps.services.call(previewExportMarkings, { body: { inputs } }, options);
 
   const parts = { name: input.name, markings: markings.map((m) => m.name), plan: stored.plan, result, rows };
-  const bytes = input.format === 'xlsx' ? renderXlsx(exportDocument(parts)) : input.format === 'pdf' ? renderPdf(exportDocument(parts))
-    : Buffer.from(renderCsv(parts), 'utf8');
+  const bytes = renderAs(input.format, parts);
   const kind = FORMAT_FILES[input.format];
   const file = await deps.services.call(createExport, {
     body: {
@@ -86,6 +86,24 @@ export async function render(deps: RenderDeps, ctx: Context, input: Input): Prom
     },
   }, { ...options, idempotencyKey: `render.${ctx.idempotencyKey ?? result.queryId}`, timeoutMs: 60_000 });
   return { outcome: 'exported', file, rows: rows.length };
+}
+
+/** The document in its format: every one prints, or keeps, the same head with the table. */
+function renderAs(format: RenderFormat, parts: Parameters<typeof exportDocument>[0]): Buffer {
+  if (format === 'csv') return Buffer.from(renderCsv(parts), 'utf8');
+  const doc = exportDocument(parts);
+  switch (format) {
+    case 'xlsx': return renderXlsx(doc);
+    case 'pdf': return renderPdf(doc);
+    case 'tsv': return renderTsv(doc);
+    case 'fixed_width': return renderFixedWidth(doc);
+    case 'json': return renderJson(doc);
+    case 'ndjson': return renderNdjson(doc);
+    case 'xml': return renderXml(doc);
+    case 'parquet': return renderParquet(doc);
+    case 'avro': return renderAvro(doc);
+    case 'iceberg': return renderIceberg(doc, new Date());
+  }
 }
 
 /** A keyed retry: the file the first request made, as its maker sees it. */

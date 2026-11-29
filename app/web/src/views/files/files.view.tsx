@@ -158,13 +158,21 @@ function UploadDialog({ folderId, onClose }: { folderId: string | undefined; onC
   );
 }
 
+/** Every format a table is exported in (D353), as a person picks one. */
+export const EXPORT_FORMATS = [
+  { value: 'csv', label: 'CSV' }, { value: 'xlsx', label: 'Excel' }, { value: 'pdf', label: 'PDF' }, { value: 'tsv', label: 'TSV' },
+  { value: 'fixed_width', label: 'Fixed-width text' }, { value: 'json', label: 'JSON' }, { value: 'ndjson', label: 'NDJSON (JSON lines)' },
+  { value: 'xml', label: 'XML' }, { value: 'parquet', label: 'Parquet' }, { value: 'avro', label: 'Avro' }, { value: 'iceberg', label: 'Iceberg table (zip)' },
+] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number]['value'];
+
 /** A saved view's result, run for the person now, kept as a file. */
 function ExportDialog({ folderId, onClose }: { folderId: string | undefined; onClose: () => void }) {
   const say = useToast();
   const views = useQuery('listWorkspaceViews', { query: {} });
   const exportIt = useMutation('exportToFiles', { invalidates: ['listFiles'] });
   const [viewId, setViewId] = useState('');
-  const [format, setFormat] = useState<'csv' | 'xlsx' | 'pdf'>('csv');
+  const [format, setFormat] = useState<ExportFormat>('csv');
   const [name, setName] = useState('');
   const exportable = (views.data?.views ?? []).filter((v) => v.manifestId !== null && v.archivedAt === null);
   const chosen = exportable.find((v) => v.id === viewId);
@@ -186,8 +194,7 @@ function ExportDialog({ folderId, onClose }: { folderId: string | undefined; onC
         }} options={exportable.map((v) => ({ value: v.id, label: v.name }))}
           hint={views.data !== undefined && exportable.length === 0 ? 'Save a question or an object set as a view first.' : undefined} />
         <div className={styles.fields}>
-          <SelectField label="As" value={format} onChange={(e) => setFormat(e.target.value as typeof format)}
-            options={[{ value: 'csv', label: 'CSV' }, { value: 'xlsx', label: 'Excel' }, { value: 'pdf', label: 'PDF' }]} />
+          <SelectField label="As" value={format} onChange={(e) => setFormat(e.target.value as typeof format)} options={[...EXPORT_FORMATS]} />
           <TextField label="Name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
         </div>
         {refused !== undefined ? <ErrorMessage error={new Error(refused.reason)} /> : null}

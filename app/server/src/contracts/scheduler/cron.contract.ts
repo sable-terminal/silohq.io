@@ -33,6 +33,7 @@ import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { WINDOW_FUNCTIONS } from '../../utils/timeSeries.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
+import { RENDER_FORMATS } from '../render/render.contract.ts';
 import { shareGrantee, viewShareView } from '../workspace/sharing.contract.ts';
 
 /** What a Cron's principal is granted beyond its connections: what its actions need (report exports). */
@@ -158,7 +159,8 @@ export const actionInput = z.discriminatedUnion('kind', [
   /** A Home item for the owner and the named members: the Cron, the condition and counts, never values (spec 40.4). */
   z.strictObject({ kind: z.literal('notify'), recipients: z.array(z.uuid()).max(20).default([]) }),
   /** An export placed in Files, under the Cron's access at run time, frozen. */
-  z.strictObject({ kind: z.literal('report'), format: z.enum(['csv', 'xlsx', 'pdf']).default('csv'), folderId: z.uuid().optional() }),
+  // D353: any format an export is rendered in.
+  z.strictObject({ kind: z.literal('report'), format: z.enum(RENDER_FORMATS).default('csv'), folderId: z.uuid().optional() }),
   /** Raised to one membership or one scope for a decision; stays open until acknowledged. */
   z.strictObject({
     kind: z.literal('escalate'), membershipId: z.uuid().optional(), scopeId: z.uuid().optional(),

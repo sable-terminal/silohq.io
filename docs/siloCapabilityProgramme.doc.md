@@ -273,7 +273,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     each interchange numbered from the write's keys so a repeat is recognised; undone as a file
     drop is, while the file is still there. Not in it: AS2, and a cancellation document sent by
     an undo (a customer defines an Action type that sends one).
-34. **D353 Tables written in every format.** Results, object sets and saved views written as CSV,
+34. **D353 Tables written in every format** (done). Results, object sets and saved views written as CSV,
     TSV, fixed-width, JSON, NDJSON, XML, Excel, Parquet, Avro and Iceberg (a zipped table), and PDF.
 35. **D354 Maps written.** Layers and object sets with geometry written as GeoJSON, KML, KMZ, GPX,
     Shapefile (zipped), GeoPackage, and rasters as GeoTIFF and NITF.

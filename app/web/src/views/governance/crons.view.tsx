@@ -32,6 +32,7 @@ import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { EXPORT_FORMATS, type ExportFormat } from '../files/files.view.tsx';
 
 type Cron = Output<'readCron'>;
 type Body = Input<'createCron'>['body'];
@@ -120,7 +121,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const [notify, setNotify] = useState(true);
   const [recipients, setRecipients] = useState<Set<string>>(new Set());
   const [report, setReport] = useState(false);
-  const [format, setFormat] = useState<'csv' | 'xlsx' | 'pdf'>('csv');
+  const [format, setFormat] = useState<ExportFormat>('csv');
   const [escalate, setEscalate] = useState('');
   const [mutateId, setMutateId] = useState('');
   // A standing approval (D304): the Cron carries the Action out unattended within these bounds.
@@ -326,7 +327,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           ) : null}
           <div className={styles.split}>
             <Checkbox label="File a report in Files" checked={report} onChange={() => setReport(!report)} />
-            {report ? <SelectField label="As" value={format} onChange={(e) => setFormat(e.target.value as typeof format)} options={[{ value: 'csv', label: 'CSV' }, { value: 'xlsx', label: 'Excel' }, { value: 'pdf', label: 'PDF' }]} /> : null}
+            {report ? <SelectField label="As" value={format} onChange={(e) => setFormat(e.target.value as typeof format)} options={[...EXPORT_FORMATS]} /> : null}
           </div>
           <SelectField label="Escalate for a decision to" value={escalate} onChange={(e) => setEscalate(e.target.value)} placeholder="Nobody" options={[
             ...people.members.filter((m) => m.status === 'active').map((m) => ({ value: m.membershipId, label: m.displayName })),
