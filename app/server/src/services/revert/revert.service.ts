@@ -29,7 +29,7 @@
 import type { Preview, PreviewRow } from '../../contracts/actions/mutation.contract.ts';
 import { requestApproval } from '../../contracts/approvals/approval.contract.ts';
 import { undoOf } from '../actions/undo.service.ts';
-import { MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
+import { FILE_PROTOCOLS, MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
 import { readRecords } from '../../contracts/connect-runtime/write.contract.ts';
 import type { RevertView } from '../../contracts/revert/revert.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -172,7 +172,9 @@ export function createReverts(deps: WriteBackDeps) {
         const message = (MESSAGE_PROTOCOLS as readonly string[]).includes(found.manifest.protocol.kind);
         const command = (o: ReceiptDocument['objects'][number]) => o.operation === 'custom'
           && (found.manifest.protocol.kind === 'opc_ua' || found.manifest.protocol.kind === 'mqtt' || message);
-        const stated = here.filter((o) => !command(o));
+        // A file dropped (D350) is withdrawn by its name and SHA-256 from the receipt; its records are not read.
+        const filed = (FILE_PROTOCOLS as readonly string[]).includes(found.manifest.protocol.kind);
+        const stated = here.filter((o) => !command(o) && !filed);
         const read = stated.length === 0 ? { records: [], connectorVersion: found.manifest.identity.version } : await deps.services.call(readRecords, {
           body: { connectionId, object: sourceObject, identifiers: stated.map((o) => referenceOf(o)!), fields: allFields, reason: 'read_back' },
         }, callOptions(ctx));
@@ -180,6 +182,19 @@ export function createReverts(deps: WriteBackDeps) {
           const reference = referenceOf(o)!;
           const base = { objectId: o.objectId, connectionId, sourceObject, connectorVersion: read.connectorVersion, idempotencyKey: '' };
           const targetId = uuidv7();
+          if (filed) {
+            const dropped = doc.verifications.find((v) => v.targetId === o.targetId && v.outcome === 'verified'
+              && typeof (v.observed as { file?: unknown } | null)?.file === 'string' && (v.observed as { removed?: unknown }).removed !== true);
+            if (o.operation !== 'create' || dropped === undefined) {
+              throw new AppError('conflict', 'only a file it dropped is withdrawn by an undo, and this receipt names none', { code: 'revert.file_unknown', details: { connectionId } });
+            }
+            const observed = dropped.observed as { file: string; sha256: string };
+            targets.push({
+              ...base, id: targetId, entityReference: reference, operation: 'delete', fields: [], properties: [], newValues: {},
+              prior: { file: observed.file, sha256: observed.sha256 }, idempotencyKey: `${id}:${targetId}`,
+            });
+            return;
+          }
           if (command(o)) {
             // Its inverse (47.6), the compensating custom action, with no inputs: there is no prior state to send.
             const undo = object.writes?.custom.find((c) => c.name === version.compensatingAction);

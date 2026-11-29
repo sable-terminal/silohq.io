@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import ssh2, { type Connection, type ParsedKey, type Server } from 'ssh2';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
+import { writeRecords } from '../../src/contracts/connect-runtime/write.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
@@ -78,7 +79,31 @@ function serveSftp(client: Connection): void {
         sftp.on('STAT', stat);
         sftp.on('LSTAT', stat);
         sftp.on('FSTAT', (reqid, h) => stat(reqid, handles.get(h.toString())?.path ?? ''));
-        sftp.on('OPEN', (reqid, filename) => (FILES[filename] === undefined ? sftp.status(reqid, STATUS_CODE.NO_SUCH_FILE) : sftp.handle(reqid, handle(filename))));
+        // D350: opened to write, created, refused where it exists and must not (EXCL).
+        const { OPEN_MODE } = utils.sftp;
+        sftp.on('OPEN', (reqid, filename, flags) => {
+          if ((flags & OPEN_MODE.WRITE) !== 0) {
+            if (FILES[filename] !== undefined && (flags & OPEN_MODE.EXCL) !== 0) return sftp.status(reqid, STATUS_CODE.FAILURE);
+            if (FILES[filename] === undefined && (flags & OPEN_MODE.CREAT) === 0) return sftp.status(reqid, STATUS_CODE.NO_SUCH_FILE);
+            FILES[filename] = FILES[filename] ?? '';
+            return sftp.handle(reqid, handle(filename));
+          }
+          return FILES[filename] === undefined ? sftp.status(reqid, STATUS_CODE.NO_SUCH_FILE) : sftp.handle(reqid, handle(filename));
+        });
+        sftp.on('WRITE', (reqid, h, offset, data) => {
+          const path = handles.get(h.toString())?.path ?? '';
+          const held = Buffer.from(FILES[path] ?? '');
+          const grown = Buffer.alloc(Math.max(held.length, offset + data.length));
+          held.copy(grown);
+          data.copy(grown, offset);
+          FILES[path] = grown.toString('utf8');
+          return sftp.status(reqid, STATUS_CODE.OK);
+        });
+        sftp.on('REMOVE', (reqid, path) => {
+          if (FILES[path] === undefined) return sftp.status(reqid, STATUS_CODE.NO_SUCH_FILE);
+          delete FILES[path];
+          return sftp.status(reqid, STATUS_CODE.OK);
+        });
         sftp.on('READ', (reqid, h, offset, length) => {
           const content = Buffer.from(FILES[handles.get(h.toString())?.path ?? ''] ?? '');
           if (offset >= content.length) return sftp.status(reqid, STATUS_CODE.EOF);
@@ -115,7 +140,7 @@ const LOGIN = {
   key: { strategy: 'ssh_key', fields: [{ name: 'username', kind: 'public', label: 'User', role: 'username' }, { name: 'private_key', kind: 'secret', label: 'Key', role: 'private_key' }] },
 };
 
-function manifest(options: { login?: keyof typeof LOGIN; maxFiles?: number; pin?: boolean } = {}) {
+function manifest(options: { login?: keyof typeof LOGIN; maxFiles?: number; pin?: boolean; writes?: boolean } = {}) {
   return doc({
     schemaVersion: '1',
     identity: { name: 'Nightly exports', provider: 'Example ERP', version: '1.0.0' },
@@ -131,6 +156,7 @@ function manifest(options: { login?: keyof typeof LOGIN; maxFiles?: number; pin?
           { name: 'placed_on', type: 'date' },
         ],
         source: { kind: 'sftp', directory: 'daily', pattern: 'orders-*.csv', format: 'csv', ...(options.maxFiles === undefined ? {} : { maxFiles: options.maxFiles }) },
+        ...(options.writes ? { writes: { create: {}, delete: {}, file: { name: 'orders-{date}-{key}.csv' }, bounds: { maxRows: 50 } } } : {}),
       },
       {
         name: 'events', identifier: ['id'],
@@ -197,13 +223,49 @@ describe('the SFTP engine (spec 14.4)', () => {
     await assert.rejects(read(wrong, 'orders'), { code: 'source.auth' });
   });
 
-  test('an SFTP manifest pins its server and logs in as SSH does; it writes nothing', async () => {
+  test('an SFTP manifest pins its server and logs in as SSH does; a file write names its file, and only drops and withdraws it', async () => {
     const keyed = () => ({ ...cell.as(root), idempotencyKey: uuidv7() });
     const connector = await gateway.call(createConnector, { body: { slug: `sftp-${uuidv7().slice(-12)}`, name: 'Exports', provider: 'Example ERP', sourceRoute: 'visual' } }, keyed());
     const save = (document: Record<string, never>) => gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document } }, keyed());
     await assert.rejects(save(manifest({ pin: false })), { category: 'validation' });
     const writes = manifest() as unknown as { objects: Record<string, unknown>[] };
-    writes.objects[0]!['writes'] = { create: { request: { method: 'POST', path: '/x' } } };
-    await assert.rejects(save(writes as unknown as Record<string, never>), { category: 'validation' });
+    writes.objects[0]!['writes'] = { create: {}, delete: {}, bounds: { maxRows: 5 } };
+    await assert.rejects(save(writes as unknown as Record<string, never>), { category: 'validation' }, 'no file named');
+    writes.objects[0]!['writes'] = { create: {}, delete: {}, update: {}, file: { name: 'x.csv' }, bounds: { maxRows: 5 } };
+    await assert.rejects(save(writes as unknown as Record<string, never>), { category: 'validation' }, 'a dropped file is not edited');
+    await save(manifest({ writes: true }));
+  });
+
+  test('a file dropped (D350): the records in the source\'s format, never over another file, read back by its SHA-256; withdrawn only while unchanged', async () => {
+    const id = await connection(manifest({ writes: true }), { username: 'silo', password: 'sftp-secret' });
+    const write = (operations: unknown[], at = '2026-12-01T09:30:00.000Z') => cell.client('conformance').call(writeRecords, {
+      body: { connectionId: id, object: 'orders', sandbox: true, at, operations: operations as never },
+    }, cell.as(root));
+    const creates = [
+      { key: 'm1:t1', operation: 'create', values: { id: 'O-9', customer: 'Brill, Co', total: 1.5, placed_on: '2026-12-01' }, prior: null },
+      { key: 'm1:t2', operation: 'create', values: { id: 'O-10', customer: null, total: 2, placed_on: '2026-12-02' }, prior: null },
+    ];
+    const dropped = await write(creates);
+    assert.deepEqual(dropped.results.map((r) => [r.outcome, r.identifier]), [['applied', 'O-9'], ['applied', 'O-10']]);
+    const file = dropped.results[0]!.file!;
+    assert.match(file.name, /^orders-20261201-[0-9a-f]{12}\.csv$/);
+    assert.equal(FILES[`/exports/daily/${file.name}`], 'order_id,customer,total,placed_on\r\nO-9,"Brill, Co",1.5,2026-12-01\r\nO-10,,2,2026-12-02\r\n');
+    // Read back as any file in the folder is.
+    assert.ok((await read(id, 'orders')).rows.some((r) => r['id'] === 'O-9' && r['customer'] === 'Brill, Co'));
+    // The same write again finds its own file: applied, not written twice.
+    const again = await write(creates);
+    assert.deepEqual([again.results[0]!.outcome, again.results[0]!.file!.name], ['applied', file.name]);
+    // Withdrawn while unchanged; then it is gone, and a changed file is never removed.
+    const withdraw = (sha256: string) => write([{ key: 'r1:t1', operation: 'delete', identifier: 'O-9', values: {}, prior: { file: file.name, sha256 } }]);
+    assert.equal((await withdraw(file.sha256)).results[0]!.outcome, 'applied');
+    assert.equal(FILES[`/exports/daily/${file.name}`], undefined);
+    assert.equal((await withdraw(file.sha256)).results[0]!.error?.code, 'write.file_taken');
+    const other = (await write([{ ...creates[0], key: 'm2:t1' }], '2026-12-02T09:30:00.000Z')).results[0]!.file!;
+    FILES[`/exports/daily/${other.name}`] += 'O-11,Edited,3,2026-12-03\r\n';
+    const changed = await cell.client('conformance').call(writeRecords, {
+      body: { connectionId: id, object: 'orders', sandbox: true, operations: [{ key: 'r2:t1', operation: 'delete', identifier: 'O-9', values: {}, prior: { file: other.name, sha256: other.sha256 } }] as never },
+    }, cell.as(root));
+    assert.equal(changed.results[0]!.error?.code, 'write.file_changed');
+    assert.ok(FILES[`/exports/daily/${other.name}`] !== undefined, 'a changed file is left as it is');
   });
 });

@@ -51,6 +51,9 @@ export const NOT_REVERTIBLE_STATEMENT = 'This Action sends a command to physical
 /** What a command's receipt says of its verification (47.6). */
 export const COMMAND_ACKNOWLEDGEMENT = 'A command is verified by acknowledgement. Acknowledgement does not confirm the physical outcome.';
 
+/** What a dropped file's receipt says of its verification (D350). */
+export const FILE_VERIFICATION = 'A file is verified by reading the server\'s copy back and matching what was written. That does not confirm the receiving system has taken it.';
+
 /** What a message's receipt says of its verification (D348). */
 export const MESSAGE_ACKNOWLEDGEMENT = 'A message is verified by the receiving system\'s acknowledgement. Acknowledgement does not confirm what that system then did with it.';
 

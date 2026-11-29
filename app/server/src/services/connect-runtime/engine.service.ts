@@ -97,6 +97,7 @@ export function filesFor(input: {
   const throughAgent = manifest.protocol.kind === 'file_share' || (manifest.protocol.kind === 'sftp' && manifest.transport.viaAgent);
   if (!throughAgent) return input.sftp;
   return async (operation) => {
+    if (operation.kind === 'write' || operation.kind === 'remove') return agentFileWrite(input, operation);
     const { agentPoolId } = input.connection;
     const timeoutMs = Math.max(1_000, Math.floor(input.deadline - performance.now()));
     if (agentPoolId === null) throw new AppError('source_unreachable', 'this connection is read by its Silo Agent, and none is set', { code: 'agent.unavailable' });
@@ -120,6 +121,11 @@ export function filesFor(input: {
       hostKeySha256: pinned, operation, timeoutMs, signal: input.signal,
     });
   };
+}
+
+/** A file written or removed through the connection's Silo Agent (D350): its own operations, on a signed grant. */
+async function agentFileWrite(_input: Parameters<typeof filesFor>[0], _operation: Extract<FileOperation, { kind: 'write' | 'remove' }>): Promise<FileAnswer> {
+  throw new AppError('source_unreachable', 'files are written through the Silo Agent only once the agent takes file writes', { code: 'agent.file_writes_unsupported' });
 }
 
 // ----------------------------------------------------------------------------- errors

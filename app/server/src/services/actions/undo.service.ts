@@ -22,7 +22,7 @@
 // Each reason is in words for the person deciding, naming objects and fields, never a value. A
 // reason at level impossible needs a person to confirm they understand before the write runs.
 
-import { MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
+import { FILE_PROTOCOLS, MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
 import type { Manifest } from '../../contracts/connect/manifest.contract.ts';
 import type { UndoStatement } from '../../contracts/actions/mutation.contract.ts';
 import type { Operation } from './store.service.ts';
@@ -119,6 +119,12 @@ export function undoOf(input: UndoInput): UndoStatement {
     }
 
     const created = t.operation === 'create' || (t.operation === 'upsert' && t.prior === null);
+    // A file dropped (D350): withdrawn by an undo only while it is still there, unchanged.
+    if (created && (FILE_PROTOCOLS as readonly string[]).includes(kind)) {
+      count(`file_taken:${t.connectionId}:${t.sourceObject}`, 'file_taken', 'partial',
+        () => `Undo withdraws the file it drops for ${name} only while that file is still there unchanged; once the system that reads the folder has taken or changed it, it cannot be undone.`);
+      continue;
+    }
     if (created) {
       if (writes?.delete === undefined) {
         count(`no_delete:${t.connectionId}:${t.sourceObject}`, 'no_delete', 'impossible',

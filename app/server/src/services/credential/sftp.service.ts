@@ -21,7 +21,7 @@ import ssh2, { type SFTPWrapper } from 'ssh2';
 import type { z } from 'zod';
 import { SFTP_HOST_KEY_PARAMETER } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
-import { SFTP_MAX_LIST_ENTRIES, type sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
+import { SFTP_MAX_LIST_ENTRIES, SFTP_MAX_WRITE_BYTES, type sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { TcpEgress } from '../../infra/egress.infra.ts';
 import { zeroise } from '../../utils/crypto.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -120,6 +120,8 @@ export function createSftpMediator(deps: { credentials: ConnectionCredentials; t
               return { kind: 'list' as const, entries: files.map((e) => ({ name: e.filename, size: e.attrs.size, modifiedAt: new Date(e.attrs.mtime * 1000).toISOString() })) };
             }
             const path = `${directory}/${operation.name}`;
+            if (operation.kind === 'write') return writeFile(sftp, path, Buffer.from(operation.contentBase64, 'base64'));
+            if (operation.kind === 'remove') return removeFile(sftp, path, operation.sha256, operation.maxBytes);
             const size = await new Promise<number>((resolve, reject) =>
               sftp.stat(path, (error, attrs) => (error ? reject(new AppError('not_found', 'the file is not on the server', { code: 'source.not_found' })) : resolve(attrs.size))));
             if (size > operation.maxBytes) {
@@ -152,6 +154,65 @@ export function createSftpMediator(deps: { credentials: ConnectionCredentials; t
       });
     },
   };
+}
+
+type Sftp = SFTPWrapper;
+
+/** A file's bytes, to the bound and refused past it; undefined where it is not there. */
+async function bytesOf(sftp: Sftp, path: string, maxBytes: number): Promise<Buffer | undefined> {
+  const size = await new Promise<number | undefined>((resolve) => sftp.stat(path, (error, attrs) => resolve(error ? undefined : attrs.size)));
+  if (size === undefined) return undefined;
+  if (size > maxBytes) throw new AppError('bounds', `the file is larger than ${maxBytes} bytes`, { code: 'sftp.file_too_large', details: { limit: maxBytes } });
+  const chunks: Buffer[] = [];
+  let read = 0;
+  await new Promise<void>((resolve, reject) => {
+    const stream = sftp.createReadStream(path);
+    stream.on('data', (chunk: Buffer) => {
+      read += chunk.length;
+      if (read > maxBytes) {
+        stream.destroy();
+        reject(new AppError('bounds', `the file is larger than ${maxBytes} bytes`, { code: 'sftp.file_too_large', details: { limit: maxBytes } }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    stream.once('end', () => resolve());
+    stream.once('error', () => reject(sourceError('the file could not be read', 'sftp.read_failed', true)));
+  });
+  return Buffer.concat(chunks);
+}
+
+const sha256Hex = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * D350: a new file, created whole and never over another; then read back, so what is reported is
+ * what the server holds. A file of the same name already holding exactly these bytes is this
+ * write, retried; any other is refused.
+ */
+async function writeFile(sftp: Sftp, path: string, content: Buffer) {
+  const created = await new Promise<boolean>((resolve, reject) => {
+    const stream = sftp.createWriteStream(path, { flags: 'wx' });
+    let opened = false;
+    stream.once('open', () => { opened = true; });
+    stream.once('error', () => (opened ? reject(sourceError('the file could not be written', 'sftp.write_failed', true)) : resolve(false)));
+    stream.once('close', () => resolve(true));
+    stream.end(content);
+  });
+  const held = await bytesOf(sftp, path, SFTP_MAX_WRITE_BYTES);
+  if (held === undefined) throw sourceError('the file written could not be read back', 'sftp.write_unconfirmed', true);
+  if (!created && sha256Hex(held) !== sha256Hex(content)) {
+    throw new AppError('conflict', 'a different file of that name is there already: nothing is written over it', { code: 'sftp.file_exists' });
+  }
+  return { kind: 'write' as const, size: held.length, sha256: sha256Hex(held), existed: !created };
+}
+
+/** D350: removed only while it still holds exactly the bytes written; gone or changed is said, and nothing removed. */
+async function removeFile(sftp: Sftp, path: string, sha256: string, maxBytes: number) {
+  const held = await bytesOf(sftp, path, maxBytes);
+  if (held === undefined) return { kind: 'remove' as const, outcome: 'gone' as const };
+  if (sha256Hex(held) !== sha256) return { kind: 'remove' as const, outcome: 'changed' as const };
+  await new Promise<void>((resolve, reject) => sftp.unlink(path, (error) => (error ? reject(sourceError('the file could not be removed', 'sftp.remove_failed', true)) : resolve())));
+  return { kind: 'remove' as const, outcome: 'removed' as const };
 }
 
 export type SftpMediator = ReturnType<typeof createSftpMediator>;

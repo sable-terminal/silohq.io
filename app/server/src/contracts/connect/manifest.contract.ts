@@ -742,6 +742,15 @@ const writes = z.strictObject({
   /** Creates the record its identifier names, or updates it (48.1: MERGE on SQL). */
   upsert: restWrite.optional(),
   custom: z.array(customAction).max(20).default([]),
+  /**
+   * SFTP and file share (D350): the file a write drops in the source's directory, in its format,
+   * holding the records created; its name from a template whose {date} (YYYYMMDD), {time}
+   * (HHMMSS, UTC) and {key} (the write's own, the same on a retry) are filled in. A delete
+   * withdraws that file while it still holds exactly what was written.
+   */
+  file: z.strictObject({
+    name: z.string().min(1).max(200).regex(/^(?:[A-Za-z0-9._-]|\{(?:date|time|key)\})+$/, 'letters, digits, ., _ and -, with {date}, {time} and {key}'),
+  }).optional(),
   /** physical: a write that moves something in the world (spec 47.7). */
   risk: z.enum(['standard', 'physical']).default('standard'),
   bounds: z.strictObject({
@@ -929,6 +938,24 @@ const conformance = z.strictObject({
   notApplicable: z.array(z.string().max(100)),
 });
 
+/**
+ * D350: an SFTP or file share object writes by dropping a file: create (the file) and delete
+ * (withdrawing it), with the file's name; nothing else, since a file once dropped is not edited.
+ */
+function fileWriteIssues(o: { writes?: { file?: unknown; create?: unknown; delete?: unknown; update?: unknown; updateFull?: unknown; upsert?: unknown; custom: unknown[] } | undefined },
+  i: number, ctx: z.RefinementCtx): void {
+  const w = o.writes;
+  if (w === undefined) return;
+  const at = ['objects', i, 'writes'];
+  if (w.file === undefined) ctx.addIssue({ code: 'custom', path: [...at, 'file'], message: 'a file write names its file (writes.file.name)' });
+  if (w.create === undefined || w.delete === undefined) {
+    ctx.addIssue({ code: 'custom', path: at, message: 'a file write declares create (the file dropped) and delete (withdrawing it)' });
+  }
+  if (w.update !== undefined || w.updateFull !== undefined || w.upsert !== undefined || w.custom.length > 0) {
+    ctx.addIssue({ code: 'custom', path: at, message: 'a dropped file is not edited: only create and delete' });
+  }
+}
+
 export const manifestSchema = z.strictObject({
   schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
   identity,
@@ -943,7 +970,7 @@ export const manifestSchema = z.strictObject({
   conformance: conformance.optional(),
   changeStream: changeStream.optional(),
 }).superRefine((m, ctx) => {
-  // SFTP: an sftp host, a pinned host key, a username with a password or a private key; files are read, never written here.
+  // SFTP: an sftp host, a pinned host key, a username with a password or a private key; files read, and (D350) dropped.
   const sftp = m.protocol.kind === 'sftp';
   if (m.transport.baseUrl !== undefined && m.transport.baseUrl.startsWith('sftp://') !== sftp) {
     ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: sftp ? 'an SFTP connection names an sftp:// host' : 'only an SFTP connection names an sftp:// host' });
@@ -958,7 +985,7 @@ export const manifestSchema = z.strictObject({
       : m.auth.strategy === 'ssh_key' ? roles.has('username') && roles.has('private_key') : false;
     if (!login) ctx.addIssue({ code: 'custom', path: ['auth'], message: 'SFTP logs in with a username and a password (username_password) or a private key (ssh_key)' });
     m.objects.forEach((o, i) => {
-      if (o.writes !== undefined) ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes'], message: 'SFTP files are read, never written, in this release' });
+      fileWriteIssues(o, i, ctx);
       if (o.pushdown.filters.length > 0 || o.pushdown.sort.length > 0) {
         ctx.addIssue({ code: 'custom', path: ['objects', i, 'pushdown'], message: 'files are read whole: filters and sorts are applied after the source' });
       }
@@ -966,7 +993,7 @@ export const manifestSchema = z.strictObject({
   } else if (m.auth.strategy === 'ssh_key') {
     ctx.addIssue({ code: 'custom', path: ['auth', 'strategy'], message: 'a private key logs in to SFTP only' });
   }
-  // A file share: the agent's host, a file:/// root, no login; files are read, never written here.
+  // A file share: the agent's host, a file:/// root, no login; files read, and (D350) dropped.
   const share = m.protocol.kind === 'file_share';
   if (m.transport.baseUrl !== undefined && m.transport.baseUrl.startsWith('file:///') !== share) {
     ctx.addIssue({ code: 'custom', path: ['transport', 'baseUrl'], message: share ? 'a file share names its root as file:///' : 'only a file share names a file:/// root' });
@@ -976,7 +1003,7 @@ export const manifestSchema = z.strictObject({
     if (!m.transport.viaAgent) ctx.addIssue({ code: 'custom', path: ['transport', 'viaAgent'], message: 'a file share is read by the Silo Agent on its host' });
     if (m.auth.strategy !== 'none') ctx.addIssue({ code: 'custom', path: ['auth', 'strategy'], message: 'a file share has no login: the agent\'s host and its owner\'s roots decide' });
     m.objects.forEach((o, i) => {
-      if (o.writes !== undefined) ctx.addIssue({ code: 'custom', path: ['objects', i, 'writes'], message: 'files are read, never written, in this release' });
+      fileWriteIssues(o, i, ctx);
       if (o.pushdown.filters.length > 0 || o.pushdown.sort.length > 0) {
         ctx.addIssue({ code: 'custom', path: ['objects', i, 'pushdown'], message: 'files are read whole: filters and sorts are applied after the source' });
       }
@@ -1144,6 +1171,9 @@ export const manifestSchema = z.strictObject({
     (o.uniqueKeys ?? []).forEach((key, j) => key.forEach((f) => {
       if (!fields.has(f)) ctx.addIssue({ code: 'custom', path: at('uniqueKeys', j), message: `${f} is not a field` });
     }));
+    if (o.writes?.file !== undefined && m.protocol.kind !== 'sftp' && m.protocol.kind !== 'file_share') {
+      ctx.addIssue({ code: 'custom', path: at('writes', 'file'), message: 'only an SFTP or file share connection drops files' });
+    }
     if (m.protocol.kind === 'email' && o.writes !== undefined) {
       ctx.addIssue({ code: 'custom', path: at('writes'), message: 'an email connection takes notifications; it writes nothing' });
     }

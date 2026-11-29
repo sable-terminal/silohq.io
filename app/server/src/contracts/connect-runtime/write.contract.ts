@@ -69,6 +69,11 @@ export const writeResult = z.object({
   }).optional(),
   /** An HL7 v2 message (D308): the receiver's acknowledgement, and its error code from HL7's table 0357 (never its text). */
   acknowledgement: z.object({ code: z.enum(['AA', 'AE', 'AR', 'CA', 'CE', 'CR']), errorCode: z.string().max(20).optional() }).optional(),
+  /**
+   * A file dropped, or withdrawn (D350): its name, and (dropped) its size and the SHA-256 the
+   * server's copy was read back with, which matched what was written. A withdrawal: removed.
+   */
+  file: z.object({ name: z.string().max(255), sha256: z.string(), size: z.int().min(0), removed: z.boolean().optional() }).optional(),
 });
 export type WriteResult = z.infer<typeof writeResult>;
 

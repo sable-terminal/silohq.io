@@ -20,7 +20,7 @@ import { soapWrite } from './protocols/soap/write.protocol.ts';
 import { odataWrite } from './protocols/odata/write.protocol.ts';
 import { graphqlWrite } from './protocols/graphql/write.protocol.ts';
 import type { EgressResponse, PreparedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
-import { sendAuthorisedRequest } from '../../contracts/credential/connectionCredential.contract.ts';
+import { sendAuthorisedRequest, sendSftpRequest } from '../../contracts/credential/connectionCredential.contract.ts';
 import type { WriteOperation, WriteResult } from '../../contracts/connect-runtime/write.contract.ts';
 import { manifestSchema, type Manifest, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf } from '../../contracts/connect/parameters.contract.ts';
@@ -37,12 +37,13 @@ import { AppError } from '../../utils/errors.util.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { objectOf, splitPushdown } from '../pushdown-compiler/compile.service.ts';
 import { RowCountMismatch, SourceSqlError, withLogin } from './agent.service.ts';
-import { applyResidual, classify, SourceError, type ReadContext, type Row } from './engine.service.ts';
+import { applyResidual, classify, filesFor, SourceError, type ReadContext, type Row } from './engine.service.ts';
 import { ENGINES } from './protocols/index.protocol.ts';
 import { restWrite } from './protocols/rest/write.protocol.ts';
 import { isDialect, isStatementApiDialect } from './protocols/sql/checks.protocol.ts';
 import { sqlStandard } from './protocols/sql/sql.protocol.ts';
 import { typedBinder, writeStatement } from './protocols/sql/write.protocol.ts';
+import { fileWrite } from './protocols/sftp/write.protocol.ts';
 import { statementExecute } from './protocols/sql/statementApi.protocol.ts';
 import type { RuntimeDeps } from './read.service.ts';
 import type { SignedExecutionGrant } from '../../contracts/actions/grant.contract.ts';
@@ -103,7 +104,13 @@ function contextFor(deps: RuntimeDeps, caller: Caller, connection: Connection, m
     send: (request: PreparedRequest): Promise<EgressResponse> => deps.services.call(sendAuthorisedRequest, {
       body: { connectionId: connection.id, reason, request },
     }, { ...options, signal: caller.signal }),
-    files: () => Promise.reject(new AppError('validation', 'files are read, never written, in this release', { code: 'sftp.not_writable' })),
+    // D350: files dropped and withdrawn through the same channel files are read through.
+    files: filesFor({
+      manifest, connection: { id: connection.id, organisationId: connection.organisationId, agentPoolId: connection.agentPoolId, parameters: parametersOf(connection.parameters) },
+      agent: withLogin(deps.agent, { reason, request: caller.request, correlationId: caller.correlationId }), deadline: performance.now() + deps.bounds.wallTimeMs,
+      signal: AbortSignal.any([caller.signal, timeout]),
+      sftp: (operation) => deps.services.call(sendSftpRequest, { body: { connectionId: connection.id, reason: reason === 'read_back' ? 'query' : reason, operation } }, { ...options, signal: caller.signal }),
+    }),
     refresh: async () => {
       await deps.services.call(refreshConnectionToken, { body: { connectionId: connection.id } }, options);
     },
@@ -332,6 +339,9 @@ export async function writeRecords(deps: RuntimeDeps, caller: Caller, input: Wri
     results = await restWrite(ctx, object, input.operations.map((op) => ({
       key: op.key, operation: op.operation, identifier: op.identifier, values: op.values, customAction: op.customAction,
     })));
+  } else if (manifest.protocol.kind === 'sftp' || manifest.protocol.kind === 'file_share') {
+    // D350: a file dropped, or withdrawn, through the channel the folder is read through.
+    results = await fileWrite(ctx, object, idField, input.operations, momentOf(input, ctx));
   } else if (manifest.protocol.kind === 'sql' && isStatementApiDialect(manifest.protocol.dialect)) {
     results = await warehouseWrite(ctx, object, idField, manifest.protocol.dialect, input.operations);
   } else {

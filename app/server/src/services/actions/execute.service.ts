@@ -79,7 +79,7 @@ import {
   bindings, loadMutation, mutationView, objectIdentity, openManifestValues, openPreview, openPriorStates,
 } from './store.service.ts';
 import { permittedOperationsOf } from './genericEdit.service.ts';
-import { COMMAND_ACKNOWLEDGEMENT, MESSAGE_ACKNOWLEDGEMENT, logPhysicalWrites, queuePhysicalWebhook, recordPhysicalExecuted } from './physical.service.ts';
+import { COMMAND_ACKNOWLEDGEMENT, FILE_VERIFICATION, MESSAGE_ACKNOWLEDGEMENT, logPhysicalWrites, queuePhysicalWebhook, recordPhysicalExecuted } from './physical.service.ts';
 
 /** The default receipt retention (spec 46: an open decision, stated at enable time): two years. */
 export const RECEIPT_RETENTION_DAYS = 730;
@@ -356,8 +356,22 @@ export function createExecution(deps: WriteBackDeps) {
         });
         outcomes.set(target.id, accepted ? 'verified' : 'failed');
       }
+      // A file dropped or withdrawn (D350) is verified by the writer, which read the server's copy back by its SHA-256;
+      // its records are never looked up, since the system that takes the file may already have.
+      const filed = (target: MutationTarget) => byKey.get(target.idempotencyKey)?.file !== undefined;
+      for (const { target, values: v } of applied.filter(({ target }) => filed(target))) {
+        const file = byKey.get(target.idempotencyKey)!.file!;
+        verifications.push({
+          id: uuidv7(), executionId: execution.id, target, entityReference: target.entityReference ?? file.name, field: null,
+          intended: file.removed === true ? { withdraw: file.name } : { file: file.name, values: v },
+          observed: { file: file.name, sha256: file.sha256, size: file.size, ...(file.removed === true ? { removed: true } : {}) },
+          outcome: 'verified', reason: file.removed === true ? 'withdrawn' : 'written',
+        });
+        outcomes.set(target.id, 'verified');
+      }
       // A physical command (47.6) is verified by acknowledgement, never read back: a good status is verified; no answer is not.
       const commanded = (target: MutationTarget) => target.operation === 'custom' && (byKey.get(target.idempotencyKey)?.physical !== undefined || messaged(target));
+      const unread = (target: MutationTarget) => commanded(target) || filed(target);
       for (const { target, values: v } of applied.filter(({ target }) => commanded(target) && !messaged(target))) {
         const statuses = byKey.get(target.idempotencyKey)!.physical!.nodes.map((n) => n.status);
         const acknowledged = statuses.length > 0 && statuses.every((s) => s === 'good');
@@ -369,7 +383,7 @@ export function createExecution(deps: WriteBackDeps) {
         outcomes.set(target.id, acknowledged ? 'verified' : 'failed');
       }
       // Read back what applied.
-      const readable = applied.filter(({ target }) => !commanded(target) && (target.operation !== 'create' || assigned.has(target.id)));
+      const readable = applied.filter(({ target }) => !unread(target) && (target.operation !== 'create' || assigned.has(target.id)));
       if (readable.length > 0) {
         const fields = [...new Set(readable.flatMap(({ target, values: v }) => target.operation === 'delete' ? Object.keys(prior.get(target.id) ?? {})
           : target.operation === 'custom' ? target.fields : Object.keys(v)))];
@@ -549,7 +563,9 @@ export function createExecution(deps: WriteBackDeps) {
       ...(mutation.riskClass === 'physical' && all.some((t) => t.operation === 'custom') ? { acknowledgement: COMMAND_ACKNOWLEDGEMENT }
         // A message's, likewise, which does not confirm what the receiving system did with it (D348).
         : verifications.some((v) => v.reason === 'acknowledged' && (v.intended as { message?: unknown } | null)?.message !== undefined)
-          ? { acknowledgement: MESSAGE_ACKNOWLEDGEMENT } : {}),
+          ? { acknowledgement: MESSAGE_ACKNOWLEDGEMENT }
+          // A file's, by its read-back (D350), which does not confirm it was taken.
+          : verifications.some((v) => v.reason === 'written') ? { acknowledgement: FILE_VERIFICATION } : {}),
       commits: commits.map((c) => ({ id: c.id, objectId: c.objectId, revertsCommitId: c.revertsCommitId })),
       revert: revert === undefined ? null : {
         revertId: revert.row.id, revertsReceiptId: revert.row.revertedReceiptId,

@@ -100,6 +100,14 @@ describe('undo statement (D347)', () => {
     assert.match(two.reasons[1]!.text, /Orders in Finance warehouse is a copy loaded from the ERP: the next load may overwrite/);
   });
 
+  test('a file dropped on SFTP or a file share can be withdrawn only while it is still there unchanged (D350)', () => {
+    const u = undoOf(input([t('create')], manifestOf('sftp', { create: W, delete: W })));
+    assert.equal(u.status, 'partial');
+    assert.equal(u.confirm, false);
+    assert.deepEqual(u.reasons.map((r) => r.code), ['file_taken']);
+    assert.match(u.reasons[0]!.text, /only while that file is still there unchanged/);
+  });
+
   test('a dry run writes nothing, so there is nothing to undo', () => {
     assert.equal(undoOf(input([t('create')], manifestOf('opc_ua', {}), { dryRun: true })).status, 'possible');
   });

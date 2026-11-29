@@ -125,30 +125,38 @@ export const sealAgentCredentials = defineContract({
  * returns a directory's file names or one file's bytes; the cell parses them. The server is
  * the manifest's sftp host, pinned by the connection's host_key_sha256: a server presenting
  * any other key is refused before the login is sent. Bounded: a file over maxBytes is refused,
- * never truncated.
+ * never truncated. Writes (D350): a file created whole and never over another (the same bytes
+ * already there are the same write, retried), read back for its SHA-256; and a file removed only
+ * while it still holds exactly the bytes written, by their SHA-256 (gone or changed is said).
  */
 export const SFTP_MAX_LIST_ENTRIES = 10_000;
+/** The largest file a write drops (D350): 10 MiB. */
+export const SFTP_MAX_WRITE_BYTES = 10 * 1024 * 1024;
+const sftpDirectory = z.string().min(1).max(500).regex(/^(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*$/);
+const sftpName = z.string().min(1).max(255).regex(/^[^/\\\u0000]+$/).refine((n) => n !== '.' && n !== '..');
 export const sendSftpRequest = defineContract({
   service: 'credential', name: 'sendSftpRequest', method: 'POST', path: '/v1/sftp-requests',
   callers: ['connect-runtime'],
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({
     connectionId: z.uuid(),
-    reason: z.enum(['connect', 'query', 'probe', 'change_stream']),
+    reason: z.enum(['connect', 'query', 'probe', 'change_stream', 'mutation']),
     operation: z.discriminatedUnion('kind', [
       /** Under the connection's base path; relative segments, never "..". */
-      z.strictObject({ kind: z.literal('list'), directory: z.string().min(1).max(500).regex(/^(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*$/) }),
-      z.strictObject({
-        kind: z.literal('read'),
-        directory: z.string().min(1).max(500).regex(/^(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*$/),
-        name: z.string().min(1).max(255).regex(/^[^/\\\u0000]+$/).refine((n) => n !== '.' && n !== '..'),
-        maxBytes: z.int().min(1).max(100 * 1024 * 1024),
-      }),
+      z.strictObject({ kind: z.literal('list'), directory: sftpDirectory }),
+      z.strictObject({ kind: z.literal('read'), directory: sftpDirectory, name: sftpName, maxBytes: z.int().min(1).max(100 * 1024 * 1024) }),
+      /** D350: a new file, whole; never over another file. */
+      z.strictObject({ kind: z.literal('write'), directory: sftpDirectory, name: sftpName, contentBase64: z.base64().max(Math.ceil(SFTP_MAX_WRITE_BYTES / 3) * 4) }),
+      /** D350: a file removed only while it holds exactly the bytes whose SHA-256 is given. */
+      z.strictObject({ kind: z.literal('remove'), directory: sftpDirectory, name: sftpName, sha256: z.string().regex(/^[0-9a-f]{64}$/), maxBytes: z.int().min(1).max(100 * 1024 * 1024) }),
     ]),
   }),
   response: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('list'), entries: z.array(z.object({ name: z.string(), size: z.int().min(0), modifiedAt: z.string() })).max(SFTP_MAX_LIST_ENTRIES) }),
     z.object({ kind: z.literal('read'), size: z.int().min(0), contentBase64: z.string() }),
+    /** As read back from the server once written; existed: the same bytes were there already (a retried write). */
+    z.object({ kind: z.literal('write'), size: z.int().min(0), sha256: z.string(), existed: z.boolean() }),
+    z.object({ kind: z.literal('remove'), outcome: z.enum(['removed', 'gone', 'changed']) }),
   ]),
-  maxBodyBytes: 4 * 1024,
+  maxBodyBytes: 15 * 1024 * 1024,
 });
