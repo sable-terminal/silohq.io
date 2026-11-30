@@ -288,7 +288,7 @@ Each item is one decision, built and tested in order, committed on its own and r
 40. **D359 DICOM** (done). Medical images read (the Part 10 file, its tags indexed with the identifying
     ones marked, its frames shown) and written as de-identified copies (the standard's Basic
     Profile). Silo shows and indexes images; it is never a diagnostic tool, and says so.
-41. **D360 DWG, AutoCAD 2004 to 2018.** Silo's own reader: the file's sections, decompressed, and
+41. **D360 DWG, AutoCAD 2004 to 2018** (done). Silo's own reader: the file's sections, decompressed, and
     its objects (lines, arcs, circles, polylines, text, blocks, layers) read into the same drawing
     as DXF, so a DWG becomes a site plan like any other.
 42. **D361 DWG, AutoCAD 2000 and 2007.** The two layouts that differ from the rest.

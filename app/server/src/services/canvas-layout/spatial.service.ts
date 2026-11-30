@@ -43,6 +43,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { checkGlb, fitGeoreference, rasterSize, readPosition } from '../../utils/spatialAsset.util.ts';
 import { DxfError, flattenDrawing, isDxf, readDxf, type Drawing } from '../../utils/dxf.util.ts';
+import { DwgError, dwgVersionOf, readDwg } from '../../utils/dwg.util.ts';
 import { IfcError, ifcMeshes, isIfc, readIfc } from '../../utils/ifc.util.ts';
 import { writeGlb } from '../../utils/glbWrite.util.ts';
 import { augmentIfc, writeIfc, type IfcAdditions } from '../../utils/ifcWrite.util.ts';
@@ -136,15 +137,21 @@ interface StoredEntity {
   attributes: Record<string, string>; x: number; y: number; drawingX: number; drawingY: number;
 }
 
-/** A DXF drawing read and drawn as a plan's image, with its entities and summary (D355). */
+/** A drawing, DXF (D355) or DWG (D360), read as one model. */
+export function readDrawing(bytes: Buffer): { drawing: Drawing; format: 'dxf' | 'dwg' } {
+  return dwgVersionOf(bytes) !== undefined ? { drawing: readDwg(bytes), format: 'dwg' } : { drawing: readDxf(bytes), format: 'dxf' };
+}
+
+/** A DXF or DWG drawing read and drawn as a plan's image, with its entities and summary (D355, D360). */
 function drawPlan(bytes: Buffer): { png: Buffer; transform: PlanTransform; entities: StoredEntity[]; summary: DrawingSummary } {
   let drawing: Drawing;
+  let format: 'dxf' | 'dwg';
   let flat: ReturnType<typeof flattenDrawing>;
   try {
-    drawing = readDxf(bytes);
+    ({ drawing, format } = readDrawing(bytes));
     flat = flattenDrawing(drawing);
   } catch (error) {
-    if (error instanceof DxfError) throw refused(`the drawing cannot be read: ${error.message}`, 'spatial_plan.drawing_unreadable');
+    if (error instanceof DxfError || error instanceof DwgError) throw refused(`the drawing cannot be read: ${error.message}`, 'spatial_plan.drawing_unreadable');
     throw error;
   }
   if (flat.extent === null) throw refused('the drawing has nothing in model space to draw', 'spatial_plan.drawing_empty');
@@ -158,7 +165,7 @@ function drawPlan(bytes: Buffer): { png: Buffer; transform: PlanTransform; entit
   return {
     png: rasteriseDrawing(flat, transform), transform, entities,
     summary: {
-      format: 'dxf', version: drawing.version, units: drawing.units,
+      format, version: drawing.version, units: drawing.units,
       transform: { scale: transform.scale, minX: transform.minX, maxY: transform.maxY, margin: transform.margin },
       layers: [...drawing.layers.values()].map((l) => ({ name: l.name, colour: l.colour, visible: l.visible, frozen: l.frozen, entities: perLayer.get(l.name) ?? 0 })),
       entities: drawing.entities.length, blocks: drawing.blocks.size, notDrawn: drawing.skipped, paperSpace: drawing.paperSpace, missingBlocks: flat.missingBlocks,
@@ -176,15 +183,15 @@ export async function registerPlan(deps: SpatialDeps, ctx: Context, input: {
   const bytes = await store.get('siloes', file.objectStoreKey as ObjectKey);
   const id = uuidv7();
   const raster = rasterSize(bytes);
-  let size: { format: 'png' | 'jpeg' | 'dxf'; width: number; height: number };
+  let size: { format: 'png' | 'jpeg' | 'dxf' | 'dwg'; width: number; height: number };
   let served: { image: string; drawingRef: string | null; drawing: DrawingSummary | null; entities: number };
   if (raster !== undefined) {
     size = raster;
     served = { image: file.objectStoreKey, drawingRef: null, drawing: null, entities: 0 };
-  } else if (isDxf(bytes)) {
-    // A drawing (D355): drawn as the plan's image, its entities kept to anchor by, both beside its file in the same Silo.
+  } else if (isDxf(bytes) || dwgVersionOf(bytes) !== undefined) {
+    // A drawing (D355, D360): drawn as the plan's image, its entities kept to anchor by, both beside its file in the same Silo.
     const drawn = drawPlan(bytes);
-    size = { format: 'dxf', width: drawn.transform.width, height: drawn.transform.height };
+    size = { format: drawn.summary.format, width: drawn.transform.width, height: drawn.transform.height };
     served = {
       image: objectKey.organisation(who.organisationId, 'silo', silo.id, 'site-plans', `${id}.png`),
       drawingRef: objectKey.organisation(who.organisationId, 'silo', silo.id, 'site-plans', `${id}.entities`), drawing: drawn.summary, entities: drawn.entities.length,
@@ -193,7 +200,7 @@ export async function registerPlan(deps: SpatialDeps, ctx: Context, input: {
     await store.put('siloes', served.drawingRef as ObjectKey, gzipSync(JSON.stringify({ entities: drawn.entities })), 'application/gzip');
   } else {
     // SVG and PDF are rasterised by the render service and never served as they are (29.4, 41).
-    throw new AppError('conflict', 'only a PNG, JPEG or DXF plan is served; an SVG or PDF waits for the render service to rasterise it', {
+    throw new AppError('conflict', 'only a PNG, JPEG, DXF or DWG plan is served; an SVG or PDF waits for the render service to rasterise it', {
       code: 'spatial_plan.raster_unavailable', details: { contentType: file.contentType },
     });
   }
@@ -207,7 +214,7 @@ export async function registerPlan(deps: SpatialDeps, ctx: Context, input: {
       const row = await spatialPlanRepo.insert(db, {
         id, organisationId: who.organisationId, siloId: silo.id, siloFileId: file.id, rasterTilesetRef: served.image, name: input.name,
         widthPx: size.width, heightPx: size.height, controlPoints: (input.controlPoints ?? null) as never, markingIds, uploadedBy: who.membershipId,
-        sourceFormat: size.format === 'dxf' ? 'dxf' : 'raster', drawingRef: served.drawingRef, drawing: served.drawing as never,
+        sourceFormat: size.format === 'dxf' || size.format === 'dwg' ? size.format : 'raster', drawingRef: served.drawingRef, drawing: served.drawing as never,
       });
       await recordEvent(db, who, ctx.correlationId, {
         event: 'spatial_plan_uploaded', resource: { type: 'spatial_plan', id: row.id },
@@ -861,12 +868,12 @@ export async function anchorModelNodes(deps: SpatialDeps, ctx: Context, assetMod
  * the transform from its coordinates to the plan's pixels.
  */
 export async function planDrawing(deps: SpatialDeps, ctx: Context, plan: SpatialPlan): Promise<{ drawing: Drawing; transform: PlanTransform } | undefined> {
-  if (plan.sourceFormat !== 'dxf' || plan.drawing === null) return undefined;
+  if (plan.sourceFormat === 'raster' || plan.drawing === null) return undefined;
   const file = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloFileRepo.findById(db, plan.siloFileId), { readOnly: true });
   if (file === undefined || file.status === 'purged') return undefined;
   const summary = plan.drawing as DrawingSummary;
   return {
-    drawing: readDxf(await storeOf(deps).get('siloes', file.objectStoreKey as ObjectKey)),
+    drawing: readDrawing(await storeOf(deps).get('siloes', file.objectStoreKey as ObjectKey)).drawing,
     transform: { ...summary.transform, width: plan.widthPx, height: plan.heightPx },
   };
 }

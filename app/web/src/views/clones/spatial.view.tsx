@@ -2,7 +2,7 @@
 
 // Site plans and models (spec 29.4, 29.5): drawings and 3D models of where things stand, kept in
 // an Import Silo, that canvases lay clones on. A plan is registered from an image file or a DXF
-// drawing (D355), with control points (pixel to latitude and longitude) where it should line up
+// or DWG drawing (D355, D360), with control points (pixel to latitude and longitude) where it should line up
 // with a map; a model from a glTF binary, its named parts what clones stand on. Anchors say where:
 // an object at a point of a plan or on a part of a model, or every object a rule matches; on a
 // drawing, every object whose property names an insert's tag, a text or a block, where the drawing
@@ -74,7 +74,7 @@ function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open:
   };
   return (
     <Dialog open={open} onClose={onClose} title={kind === 'plan' ? 'Register a site plan' : 'Register a 3D model'} size="md" busy={plan.pending || model.pending}
-      description={kind === 'plan' ? 'An image (PNG or JPEG) or a DXF drawing of a floor or a site, kept in an Import Silo. A drawing is drawn as the plan, and its entities are kept to anchor objects by.' : 'A glTF binary (.glb) or an IFC building model, checked and kept in an Import Silo; its named parts are what clones stand on (an IFC model\'s parts are its elements, named by their GlobalIds).'}>
+      description={kind === 'plan' ? 'An image (PNG or JPEG) or a DXF or DWG (AutoCAD 2004 to 2018) drawing of a floor or a site, kept in an Import Silo. A drawing is drawn as the plan, and its entities are kept to anchor objects by.' : 'A glTF binary (.glb) or an IFC building model, checked and kept in an Import Silo; its named parts are what clones stand on (an IFC model\'s parts are its elements, named by their GlobalIds).'}>
       <form className={styles.form} onSubmit={submit}>
         {siloFiles.imports.length === 0 ? <p className={styles.muted}>There is no Import Silo yet. <Link href="/siloes/import/?new=1">Make one</Link> and upload the file to it.</p> : (
           <>
@@ -284,7 +284,7 @@ export function Spatial() {
             <Section title="Site plans">
               <DataTable label="Site plans" rows={d.plans} rowKey={(p) => p.id} columns={[
                 { id: 'name', header: 'Plan', primary: true, cell: (p) => p.name },
-                { id: 'from', header: 'From', width: 'md', cell: (p) => (p.drawing === null ? 'Image' : `DXF, ${plural(p.drawing.entities, 'entity', 'entities')}, ${p.drawing.units.name}`) },
+                { id: 'from', header: 'From', width: 'md', cell: (p) => (p.drawing === null ? 'Image' : `${p.drawing.format.toUpperCase()}, ${plural(p.drawing.entities, 'entity', 'entities')}, ${p.drawing.units.name}`) },
                 { id: 'size', header: 'Size', width: 'md', cell: (p) => `${p.widthPx} × ${p.heightPx} px` },
                 { id: 'geo', header: 'On a map', width: 'sm', cell: (p) => (p.controlPoints === null ? 'No' : `Yes, ${p.controlPoints.length} points`) },
                 { id: 'anchors', header: 'Anchors', width: 'sm', align: 'end', cell: (p) => String(d.anchors.filter((a) => a.planId === p.id).length) },

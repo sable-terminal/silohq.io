@@ -24,7 +24,7 @@ const columns = {
   uploadedBy: column.uuid(),
   uploadedAt: column.timestamptz(),
   purgedAt: column.timestamptz().nullable(),
-  sourceFormat: z.enum(['raster', 'dxf']),
+  sourceFormat: z.enum(['raster', 'dxf', 'dwg']),
   drawingRef: column.text().nullable(),
   drawing: column.json({ type: 'object' }).nullable(),
 };

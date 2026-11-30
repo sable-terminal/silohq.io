@@ -9362,7 +9362,7 @@ create table clone.spatial_plans (
   uploaded_by        uuid not null,
   uploaded_at        timestamptz not null default now(),
   purged_at          timestamptz,
-  source_format      text not null default 'raster' check (source_format in ('raster', 'dxf')),
+  source_format      text not null default 'raster' check (source_format in ('raster', 'dxf', 'dwg')),
   drawing_ref        text,
   drawing            jsonb check (drawing is null or jsonb_typeof(drawing) = 'object'),
   unique (organisation_id, id),
@@ -9374,7 +9374,7 @@ comment on table clone.spatial_plans is
   'An uploaded floor or site plan held in a Silo, rasterised for the canvas. Purge keeps the row.';
 comment on column clone.spatial_plans.raster_tileset_ref is
   'Storage key inside the Silo: the Silo file itself for a PNG or JPEG, the image drawn from it for a drawing (D355).';
-comment on column clone.spatial_plans.source_format is 'What the plan was registered from: an image, or a DXF drawing (D355).';
+comment on column clone.spatial_plans.source_format is 'What the plan was registered from: an image, or a DXF (D355) or DWG (D360) drawing.';
 comment on column clone.spatial_plans.drawing_ref is 'A drawing''s entities, as the plan lists them, at this storage key inside the Silo (D355).';
 comment on column clone.spatial_plans.drawing is
   'A drawing''s summary (D355): version, units, the transform from drawing to plan pixels, layers, counts, what was not drawn.';

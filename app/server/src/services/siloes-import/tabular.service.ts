@@ -14,6 +14,7 @@ import { geographicType, type GeoContentType } from './geographic.service.ts';
 import { columnarType, type ColumnarContentType } from './columnar.service.ts';
 import { ediRows, EdiError, ediStandardOf, parseEdi } from '../../utils/edi.util.ts';
 import { isDxf } from '../../utils/dxf.util.ts';
+import { dwgVersionOf } from '../../utils/dwg.util.ts';
 import { IfcError, ifcTable, isIfc, readIfc } from '../../utils/ifc.util.ts';
 export { parseDelimited };
 
@@ -30,8 +31,8 @@ export type Sniffed =
   | { kind: 'columnar'; contentType: ColumnarContentType }
   /** An X12 or EDIFACT interchange (D352), read as a table: a row a transaction, its fields by position. */
   | { kind: 'edi'; contentType: 'application/EDI-X12' | 'application/EDIFACT' }
-  /** A DXF drawing (D355): a site plan, registered for the canvas. */
-  | { kind: 'drawing'; contentType: 'image/vnd.dxf' }
+  /** A DXF (D355) or DWG (D360) drawing: a site plan, registered for the canvas. */
+  | { kind: 'drawing'; contentType: 'image/vnd.dxf' | 'image/vnd.dwg' }
   /** An IFC building model (D356), read as a table: a row an element, its properties as columns. */
   | { kind: 'building'; contentType: 'application/x-step' };
 
@@ -45,6 +46,7 @@ export function sniff(bytes: Buffer, filename: string): Sniffed {
   if (geographic !== undefined) return { kind: 'geographic', contentType: geographic };
   if (starts(bytes, [0x25, 0x50, 0x44, 0x46])) return { kind: 'document', contentType: 'application/pdf' };
   if (isDxf(bytes)) return { kind: 'drawing', contentType: 'image/vnd.dxf' };
+  if (dwgVersionOf(bytes) !== undefined) return { kind: 'drawing', contentType: 'image/vnd.dwg' };
   if (isIfc(bytes)) return { kind: 'building', contentType: 'application/x-step' };
   if (starts(bytes, [0x89, 0x50, 0x4e, 0x47])) return { kind: 'document', contentType: 'image/png' };
   if (starts(bytes, [0xff, 0xd8, 0xff])) return { kind: 'document', contentType: 'image/jpeg' };

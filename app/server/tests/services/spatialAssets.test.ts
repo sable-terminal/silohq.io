@@ -123,6 +123,7 @@ describe('spatial plans, models and anchors (spec 29.4, 29.5; D208)', () => {
   let modelId = '';
   let modelViewId = '';
   let drawingPlanId = '';
+  let dwgPlanId = '';
 
   test('registered from imported files by a holder of asset.upload; a rejected model is recorded and nothing kept', async () => {
     const planFile = await upload('ground-floor.png', 'site_plan', png(800, 600));
@@ -257,6 +258,15 @@ describe('spatial plans, models and anchors (spec 29.4, 29.5; D208)', () => {
     assert.deepEqual(placed.notPlaced.map((n) => n.ref), [other]);
     assert.equal((await events('spatial_plan_uploaded')).find((e) => e.resource === plan.id)?.detail['format'], 'dxf');
 
+    // A DWG of the same plan (D360), read by Silo's own reader: the same entities, to anchor by.
+    const dwgFile = (await wb.gateway.call(uploadFile, { params: { siloId, sourceId }, body: { filename: 'site.dwg', contentBase64: readFileSync(new URL('../fixtures/drawings/site-r2018.dwg', import.meta.url)).toString('base64') } }, keyed())).id;
+    const dwgPlan = await wb.gateway.call(registerSpatialPlan, { body: { siloFileId: dwgFile, name: 'Pump house DWG' } }, keyed());
+    dwgPlanId = dwgPlan.id;
+    assert.deepEqual([dwgPlan.source, dwgPlan.drawing?.format, dwgPlan.drawing?.version, dwgPlan.widthPx, dwgPlan.heightPx], ['dwg', 'dwg', 'AC1032', plan.widthPx, plan.heightPx]);
+    const dwgInserts = await wb.gateway.call(listSpatialPlanEntities, { params: { planId: dwgPlan.id }, query: { kind: 'insert' } }, wb.cell.as(wb.root));
+    assert.deepEqual(dwgInserts.entities.map((e) => [e.attributes['TAG'], e.x, e.y]), inserts.entities.map((e) => [e.attributes['TAG'], e.x, e.y]));
+    await wb.gateway.call(purgeSpatialPlan, { params: { planId: dwgPlan.id } }, wb.cell.as(wb.root));
+
     // Purged: its image and its entities go with it.
     const served = () => [...store.objects.keys()].filter((k) => k.includes(`/site-plans/${plan.id}.`));
     assert.equal(served().length, 2);
@@ -388,7 +398,7 @@ describe('spatial plans, models and anchors (spec 29.4, 29.5; D208)', () => {
     const reopened = await wb.gateway.call(openCanvasView, { params: { canvasViewId: view.id } }, wb.cell.as(wb.root));
     assert.deepEqual([reopened.view.planId, reopened.statement], [null, 'The site plan was purged, so the map is shown instead.']);
     assert.ok(plan.purgedAt);
-    assert.deepEqual((await events('spatial_plan_purged')).map((e) => e.resource), [drawingPlanId, planId]);
+    assert.deepEqual((await events('spatial_plan_purged')).map((e) => e.resource), [dwgPlanId, drawingPlanId, planId]);
     await assert.rejects(wb.gateway.call(readSpatialPlanImage, { params: { planId } }, wb.cell.as(wb.root)), { code: 'spatial.purged' });
     const listed = await wb.gateway.call(listSpatialAssets, { query: {} }, wb.cell.as(wb.root));
     assert.deepEqual([listed.plans.length, listed.models.length, listed.anchors.length], [0, 0, 0]);

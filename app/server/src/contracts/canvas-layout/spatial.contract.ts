@@ -30,7 +30,8 @@ const controlPoint = z.strictObject({
 
 /** A drawing a plan was registered from (D355): what it is, how it maps to the plan, and what was not drawn. */
 export const drawingSummary = z.object({
-  format: z.literal('dxf'),
+  /** A DXF drawing (D355), or a DWG read by Silo's own reader (D360). */
+  format: z.enum(['dxf', 'dwg']),
   /** $ACADVER: AC1009 (R12) to AC1032 (2018). */
   version: z.string(),
   units: z.object({ code: z.int(), name: z.string(), metres: z.number().nullable() }),
@@ -47,8 +48,8 @@ export type DrawingSummary = z.infer<typeof drawingSummary>;
 export const spatialPlanView = z.object({
   id, siloId: id, siloFileId: id, name: z.string(), widthPx: z.int(), heightPx: z.int(),
   controlPoints: z.array(controlPoint).nullable(), markingIds: z.array(id), uploadedBy: id, uploadedAt: instant, purgedAt: instant.nullable(),
-  /** An image, or a DXF drawing drawn as one (D355). */
-  source: z.enum(['raster', 'dxf']),
+  /** An image, or a DXF (D355) or DWG (D360) drawing drawn as one. */
+  source: z.enum(['raster', 'dxf', 'dwg']),
   drawing: drawingSummary.nullable(),
 });
 export type SpatialPlanView = z.infer<typeof spatialPlanView>;

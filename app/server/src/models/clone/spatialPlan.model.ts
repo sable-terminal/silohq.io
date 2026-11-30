@@ -24,8 +24,8 @@ export interface SpatialPlan {
   uploadedBy: string;
   uploadedAt: string;
   purgedAt: string | null;
-  /** What the plan was registered from: an image, or a DXF drawing (D355). */
-  sourceFormat: 'raster' | 'dxf';
+  /** What the plan was registered from: an image, or a DXF (D355) or DWG (D360) drawing. */
+  sourceFormat: 'raster' | 'dxf' | 'dwg';
   /** A drawing's entities, as the plan lists them, at this storage key inside the Silo (D355). */
   drawingRef: string | null;
   /**
@@ -50,7 +50,7 @@ export interface NewSpatialPlan {
   uploadedBy: string;
   uploadedAt?: string;
   purgedAt?: string | null;
-  sourceFormat?: 'raster' | 'dxf';
+  sourceFormat?: 'raster' | 'dxf' | 'dwg';
   drawingRef?: string | null;
   drawing?: JsonValue | null;
 }
