@@ -108,6 +108,8 @@ export function vocabularyView(access: ReaderAccess): z.output<typeof getVocabul
           description: p.property.description ?? null, effect: p.effect, isTimeField: times.has(p.property.identityId),
         })),
         defaultTimeField: fallback !== null && t.properties.has(fallback) ? fallback : null,
+        // The connections it reads from, by id only: so Ask can say which connected systems nothing reads yet.
+        connections: [...new Set((t.type.contributingObjects ?? []).map((c) => c.connectionId))],
       };
     }),
     linkTypes: [...access.links.values()].map((l) => ({

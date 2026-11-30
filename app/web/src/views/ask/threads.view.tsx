@@ -25,6 +25,7 @@ import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
+import { AskReadiness } from './readiness.view.tsx';
 import styles from './ask.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
@@ -149,9 +150,8 @@ export function Threads() {
                   </li>
                 ))}
               </ul>
-            ) : vocabulary !== undefined ? (
-              <p className={styles.helloNote}>There is nothing to ask about yet: <Link href="/explorer/types/">set up your first object types</Link>, and Ask answers over them.</p>
             ) : null}
+            <AskReadiness />
           </div>
         ) : (
           <>

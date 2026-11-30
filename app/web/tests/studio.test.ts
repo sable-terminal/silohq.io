@@ -20,6 +20,7 @@
 // how many by region (37.8).
 
 import assert from 'node:assert/strict';
+import { createConnection, getConnection } from '../../server/src/contracts/connect-registry/connection.contract.ts';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
 import { service as canvasLayoutService } from '../../server/src/routes/canvas-layout/index.route.ts';
@@ -620,7 +621,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     const thread = await r.gateway.call(createThread, { body: {} }, r.keyed(r.root));
     await page.goto(`${origin}/ask/threads/?thread=${thread.id}`);
     await page.getByLabel('Your question').fill('How many suppliers are in each region, step by step?');
-    await page.getByLabel('A harder question').check();
+    await page.getByLabel('Work it out in steps').check();
     // D344: the answer held back a moment, so the page shows what Ask did, stage by stage, as recorded.
     await page.route('**/api/v1/ask/threads/*/turns', async (route) => {
       const response = await route.fetch();
@@ -668,6 +669,20 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await section('Your layouts').getByRole('link', { name: /Supplier/ }).first().waitFor();
     await section('What a type opens with').getByLabel('Type').selectOption({ label: 'Supplier' });
     await page.getByText('Generated', { exact: true }).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('D374: Ask names what it cannot answer about yet: a system still being connected, with the way to finish it', async () => {
+    // Last in this file: a connection of the organisation's own connector needs the plan gate lifted, as Enterprise has it.
+    await r.cell.migrate.query('delete from billing.entitlements where organisation_id = $1', [r.cell.org]);
+    const crm = await r.gateway.call(getConnection, { params: { connectionId: r.crm } }, r.cell.as(r.root));
+    const ledger = await r.gateway.call(createConnection, { body: { connectorId: crm.connectorId, name: 'Ledger', owningScopeId: crm.owningScopeId } }, r.keyed(r.root));
+    await page.goto(`${origin}/ask/threads/`);
+    const notice = page.getByText('What Ask cannot answer about yet');
+    await notice.waitFor();
+    const item = page.getByRole('listitem').filter({ hasText: 'Ledger is still being connected.' });
+    assert.equal(await item.getByRole('link', { name: 'Finish connecting it' }).getAttribute('href'), `/connect/connections/?connection=${ledger.id}`);
+    assert.equal(await page.getByRole('listitem').filter({ hasText: 'crm is connected, but nothing reads it yet' }).count(), 0, 'a system its types read is not named');
     assert.deepEqual(problems, []);
   });
 });

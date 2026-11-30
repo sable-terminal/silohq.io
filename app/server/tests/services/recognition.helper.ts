@@ -213,12 +213,14 @@ export async function startRecognitionCell(services: {
     ],
     title: 'name', matchKeys: [{ property: 'registration', normalisation: 'value.trim()' }],
   });
-  for (const [apiName, object, extra] of [['order', 'orders', 'supplier_id'], ['delivery', 'deliveries', 'order_id'], ['note', 'notes', 'order_id']] as const) {
+  // Named as people call them (Delivery, Deliveries; Supplier for supplier_id), as the derivation names what it proposes.
+  for (const [apiName, object, extra, display, plural, extraName] of [['order', 'orders', 'supplier_id', 'Order', 'Orders', 'Supplier'],
+    ['delivery', 'deliveries', 'order_id', 'Delivery', 'Deliveries', 'Order'], ['note', 'notes', 'order_id', 'Note', 'Notes', 'Order']] as const) {
     await put(apiName, {
-      displayName: apiName, pluralName: `${apiName}s`, contributingObjects: [{ connectionId: crm, sourceObject: object, identifierFieldPath: 'id' }],
+      displayName: display, pluralName: plural, contributingObjects: [{ connectionId: crm, sourceObject: object, identifierFieldPath: 'id' }],
       properties: [
-        { apiName: `${apiName}_id`, displayName: 'Id', dataType: 'string', mappings: [m(crm, object, 'id')] },
-        { apiName: extra, displayName: extra, dataType: 'string', mappings: [m(crm, object, extra)] },
+        { apiName: `${apiName}_id`, displayName: 'Reference', dataType: 'string', mappings: [m(crm, object, 'id')] },
+        { apiName: extra, displayName: extraName, dataType: 'string', mappings: [m(crm, object, extra)] },
         ...(apiName === 'order' ? [{ apiName: 'units', displayName: 'Units', dataType: 'integer', mappings: [m(crm, 'orders', 'units')] }] : []),
       ],
       primaryKey: `${apiName}_id`, title: `${apiName}_id`,

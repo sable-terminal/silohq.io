@@ -317,9 +317,10 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
             }
           }} />
         <div className={styles.boxBar}>
-          <label className={styles.toggle} data-on={advanced ? '' : undefined} title="Silo may answer it in steps, as an analysis: an advanced compile (3 tokens)">
+          <label className={styles.toggle} data-on={advanced ? '' : undefined}
+            title="For a question with several parts: Silo may answer it step by step, as an analysis you can follow and change. Uses 3 tokens.">
             <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
-            A harder question
+            Work it out in steps
           </label>
           <span className={styles.boxEnd}>
             {preview ? <Button size="sm" variant="ghost" disabled={question.trim() === ''} onClick={() => setChecking(true)}>Check how it would be read</Button> : null}
@@ -400,6 +401,8 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
   const tool = agent.data !== undefined && !agent.data.tools.includes('answer') ? agent.data.tools[0] as AskBody['tool'] : undefined;
   const data = useData();
   const [pending, setPending] = useState<{ question: string; progressId: string; advanced: boolean } | undefined>();
+  // A question asked as the thread was made that did not go through: back in the box, never lost.
+  const [unasked, setUnasked] = useState<string | undefined>(undefined);
   const send = async (body: AskBody) => {
     const progressId = crypto.randomUUID();
     const started = Date.now();
@@ -418,7 +421,9 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
     const body = queued.get(threadId);
     if (body === undefined) return;
     queued.delete(threadId);
-    void send(body);
+    void send(body).then((ok) => {
+      if (!ok) setUnasked(body.question);
+    });
   }, [threadId]);
 
   return (
@@ -447,7 +452,7 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
           </ol>
           <div className={styles.dock}>
             {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
-              <Composer onAsk={send} pending={ask.pending} blocked={ask.blocked} error={ask.error} tool={tool} preview={!compact} />
+              <Composer key={unasked ?? ''} initial={unasked} onAsk={send} pending={ask.pending} blocked={ask.blocked} error={ask.error} tool={tool} preview={!compact} />
             ) : t.thread.archivedAt !== null ? <p className={styles.muted}>This thread is archived: it takes no new question.</p> : null}
             {!compact ? <p className={styles.dockNote}>Silo reads only what you may see, and says where every figure came from.</p> : null}
           </div>

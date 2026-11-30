@@ -193,7 +193,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await page.getByRole('menuitem', { name: 'Follow a link' }).click();
     await page.getByRole('button', { name: 'Add a step' }).click();
     await page.getByRole('menuitem', { name: 'Group' }).click();
-    await step(3).getByLabel('By').selectOption({ label: 'supplier_id' });
+    await step(3).getByLabel('By').selectOption({ label: 'Supplier' });
     await step(3).getByLabel('Measure').selectOption('sum');
     await step(3).getByLabel('Of').selectOption({ label: 'Units' });
     await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -201,7 +201,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     // Units by supplier: a ranking; the bar for s01 followed back to its orders.
     await step(3).getByRole('button', { name: /^s01: 7$/ }).click();
     await step(3).getByRole('button', { name: 'Continue with the objects behind it' }).click();
-    await step(4).getByText(/^The orders behind supplier_id s01 in step 3$/).waitFor();
+    await step(4).getByText(/^The orders behind supplier s01 in step 3$/i).waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await step(4).getByText(/^2 orders match\.$/).waitFor();
 
@@ -231,7 +231,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await steps.getByRole('listitem', { name: 'Step 2' }).waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^1 order matches\.$/).waitFor();
-    await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/^2 deliverys? match\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/^2 deliver(y|ies) match\.$/).waitFor();
     assert.deepEqual(problems, []);
   });
 

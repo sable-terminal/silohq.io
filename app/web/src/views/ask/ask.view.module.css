@@ -863,3 +863,11 @@
   padding: 8px 12px;
   border-left: 2px solid var(--border);
 }
+
+.readiness {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}

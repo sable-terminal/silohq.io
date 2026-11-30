@@ -324,6 +324,8 @@ export const getVocabulary = defineContract({
         isTimeField: z.boolean(),
       })),
       defaultTimeField: z.uuid().nullable(),
+      /** The connections it reads from (its contributing objects'), by id: which connected systems a question can reach. */
+      connections: z.array(z.uuid()),
     })),
     linkTypes: z.array(z.object({
       id: z.uuid(),
