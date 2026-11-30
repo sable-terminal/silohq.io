@@ -118,7 +118,7 @@ function InferPanel({ connectionId }: { connectionId: string }) {
   const infer = useMutation('inferConnection');
   const out = infer.data;
   return (
-    <Section title="What the sandbox holds" description="Silo reads a sample of each object and works out its fields, identifier, paging and relationships, to help you write them.">
+    <Section title="What the test connection holds" description="Silo reads a sample of each object and works out its fields, identifier, paging and relationships, to help you write them.">
       <Toolbar end={<Button icon="search" pending={infer.pending} blocked={infer.blocked} onClick={() => void infer.run({ params: { connectionId }, body: {} }, { timeoutMs: 120_000 })}>Work it out</Button>} />
       {infer.error !== undefined ? <ErrorMessage error={infer.error} /> : null}
       {out !== undefined ? (
@@ -155,7 +155,7 @@ function Editor({ connectorId }: { connectorId: string }) {
   const connector = useQuery('getConnector', { params: { connectorId } });
   const versions = useQuery('listConnectorVersions', { params: { connectorId } });
   const connections = useQuery('listConnections', { query: { limit: 500 } });
-  const owning = useOwningScope({ label: 'Team that owns its sandbox' });
+  const owning = useOwningScope({ label: 'Team that owns its test connection' });
   const sandboxes =(connections.data?.connections ?? []).filter((c) => c.connectorId === connectorId && c.status !== 'revoked');
   const sandboxId = params.get('connection') ?? sandboxes[0]?.id;
   const latest = versions.data?.versions[0];
@@ -215,7 +215,7 @@ function Editor({ connectorId }: { connectorId: string }) {
     if (sandboxId === undefined && scope === undefined) return;
     const r = await attempt.run({
       body: { connectorId, document: doc as never, object, limit: 10, ...(sandboxId !== undefined ? { connectionId: sandboxId }
-        : { connection: { name: `${connector.data?.name ?? 'Connector'} (sandbox)`, owningScopeId: scope! } }) },
+        : { connection: { name: `${connector.data?.name ?? 'Connector'} (test)`, owningScopeId: scope! } }) },
     }, { timeoutMs: 120_000 });
     if (r.ok && sandboxId === undefined) set({ connection: r.data.connection.id });
   };
@@ -262,9 +262,9 @@ function Editor({ connectorId }: { connectorId: string }) {
           {error !== undefined ? <ErrorMessage error={error} /> : null}
         </Section>
         <div className={styles.stack} data-grow-host="">
-          <Section title="Try it" description="Saves a draft version, moves the sandbox to it and reads one object. The rows are shown to you and kept nowhere.">
+          <Section title="Try it" description="Saves a draft version, moves the test connection to it and reads one object. The rows are shown to you and kept nowhere.">
             <div className={styles.form}>
-              <SelectField label="Sandbox connection" value={sandboxId ?? ''} onChange={(e) => set({ connection: e.target.value })}
+              <SelectField label="Test connection" value={sandboxId ?? ''} onChange={(e) => set({ connection: e.target.value })}
                 placeholder={sandboxes.length === 0 ? 'Made on the first try' : undefined} options={sandboxes.map((c) => ({ value: c.id, label: `${c.name} (${c.status})` }))} />
               {sandboxId === undefined ? owning.field : null}
               <SelectField label="Object" value={object} onChange={(e) => setObject(e.target.value)} placeholder={objects.length === 0 ? 'Check the manifest to list its objects' : 'Choose an object'}
@@ -286,11 +286,11 @@ function Editor({ connectorId }: { connectorId: string }) {
           </Section>
           {sandboxId !== undefined ? (
             <>
-              <Section title="Sandbox credentials"><SandboxSecrets connectionId={sandboxId} fields={authFields}
+              <Section title="Test connection's credentials"><SandboxSecrets connectionId={sandboxId} fields={authFields}
                 strategy={String((parsed?.['auth'] as { strategy?: unknown } | undefined)?.strategy ?? 'none')}
                 provider={String((parsed?.['identity'] as { provider?: unknown } | undefined)?.provider ?? 'the provider')} /></Section>
               <InferPanel connectionId={sandboxId} />
-              <p className={styles.muted}><Link href={connectionHref(sandboxId)}>Open the sandbox connection</Link></p>
+              <p className={styles.muted}><Link href={connectionHref(sandboxId)}>Open the test connection</Link></p>
             </>
           ) : null}
           <Section title="Versions">

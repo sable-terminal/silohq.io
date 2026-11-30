@@ -108,17 +108,17 @@ function NewSubscriptionDialog({ open, onClose }: { open: boolean; onClose: () =
     onClose();
   };
   return (
-    <Dialog open={open} onClose={close} title="Send governed changes to an endpoint" size="lg" busy={create.pending}
+    <Dialog open={open} onClose={close} title="Send governed changes to another system" size="lg" busy={create.pending}
       description="Each change is posted as it completes, signed with a secret only you and Silo hold. Choose nothing below to send every change.">
       {done !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Subscribed">Give the receiver the signing secret. It is shown only now.</Banner>
-          {done.secret !== null ? <SecretOnce label="Signing secret" value={done.secret} /> : <p className={styles.muted}>It signs with the endpoint's existing secret.</p>}
+          {done.secret !== null ? <SecretOnce label="Signing secret" value={done.secret} /> : <p className={styles.muted}>It signs with that destination's existing secret.</p>}
           <FormActions><Button variant="primary" onClick={close}>Done</Button></FormActions>
         </div>
       ) : (
         <form onSubmit={submit} className={styles.form}>
-          <TextField label="Endpoint (https)" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" pattern="https://.+"
+          <TextField label="Destination address (https)" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" pattern="https://.+"
             data-autofocus error={fieldError(create.error, 'endpointUrl')} />
           <div className={styles.split}>
             <Choices legend="Risk" options={(Object.keys(RISK) as (keyof typeof RISK)[]).map((v) => ({ value: v, label: RISK[v] }))} chosen={risks} onChange={setRisks} />
@@ -159,12 +159,12 @@ function EventsOut() {
     if (r.ok) say(to === 'paused' ? 'Paused: changes are not sent to it' : 'Resumed: new changes are sent to it');
   };
   return (
-    <Section title="Events out" description="Governed changes sent, as each completes, to the endpoints that subscribe to them."
-      actions={<Button variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>Add an endpoint</Button>}>
-      <QueryView query={list} what="Endpoints" isEmpty={(d) => d.subscriptions.length === 0}
-        empty={<Tutorial of="connect.webhooks" icon="send" title="No endpoint yet" action={<Button size="sm" variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>Add an endpoint</Button>}>Add one to tell another system of each governed change as it completes.</Tutorial>}>
+    <Section title="Events out" description="Governed changes sent, as each completes, to the systems you choose: each gets a signed message it can check came from Silo."
+      actions={<Button variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>Add a destination</Button>}>
+      <QueryView query={list} what="Destinations" isEmpty={(d) => d.subscriptions.length === 0}
+        empty={<Tutorial of="connect.webhooks" icon="send" title="No destination yet" action={<Button size="sm" variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>Add a destination</Button>}>Add one to tell another system of each governed change as it completes.</Tutorial>}>
         {(d) => (
-          <DataTable label="Endpoints" rows={d.subscriptions} rowKey={(s) => s.id} columns={[
+          <DataTable label="Destinations" rows={d.subscriptions} rowKey={(s) => s.id} columns={[
             { id: 'url', header: 'Endpoint', primary: true, sortValue: (s) => s.endpointUrl, cell: (s) => <span className={styles.mono}>{s.endpointUrl}</span> },
             { id: 'filter', header: 'Sent', cell: (s) => <span className={styles.muted}>{filterText(s.filter, typeName, actionName)}</span> },
             { id: 'state', header: 'State', width: 'md', sortValue: (s) => s.status, cell: (s) => (s.status === 'active' ? <Badge tone="ok">Active</Badge>

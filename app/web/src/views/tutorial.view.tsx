@@ -173,9 +173,9 @@ export const TUTORIALS = {
   ] },
   // Connect
   'connect.connections': { steps: [
-    { icon: 'plug', title: 'Add from the catalogue', copy: 'Choose the system; sign in with OAuth or give its credentials.' },
-    { icon: 'check', title: 'Test it', copy: 'It is tested before it goes live; its health is watched from then on.' },
-    { icon: 'object', title: 'Derive its types', copy: 'Draft object types from what it holds.', link: { label: 'Derive', href: '/ontology/derive/' } },
+    { icon: 'plug', title: 'Pick the system', copy: 'From the catalogue; or, if it is not there, give the address of its API documentation and Silo writes its connector.' },
+    { icon: 'check', title: 'Sign in and test it', copy: 'Its page takes you through signing in, a test read and going live, one step at a time.' },
+    { icon: 'object', title: 'Turn it into object types', copy: 'So people can find, query and ask about what it holds.', link: { label: 'Object types', href: '/ontology/derive/' } },
   ] },
   'connect.agents': { steps: [
     { icon: 'agent', title: 'Create an agent pool', copy: 'And an enrolment token for it.' },
@@ -183,20 +183,20 @@ export const TUTORIALS = {
     { icon: 'plug', title: 'Connect through it', copy: 'Connections to systems on your network run through the pool.' },
   ] },
   'connect.builder': { steps: [
-    { icon: 'document', title: 'Describe the system', copy: 'From its documentation, an OpenAPI, WSDL, GraphQL or OData description, or a connection.' },
-    { icon: 'play', title: 'Try and validate it', copy: 'Probe it, and preview what it reads.' },
-    { icon: 'check', title: 'Publish a version', copy: 'Confirm and publish it, to connect with.' },
+    { icon: 'document', title: 'Describe the system', copy: 'From its documentation or a description file; or write the connector yourself.' },
+    { icon: 'play', title: 'Try it', copy: 'Read a little from the system and look at what comes back.' },
+    { icon: 'check', title: 'Publish it', copy: 'Its tests run; then anyone may connect with it.' },
   ] },
   'connect.industrial': { need: ['agent'], steps: [
     { icon: 'building', title: 'Add an endpoint', copy: 'An OPC UA or MQTT plant system; verify it.' },
     { icon: 'shield', title: 'Declare writable points', copy: 'Their risk and test-safe values; actuation needs an allow-list entry, requested and decided.' },
   ] },
   'connect.oauthApps': { steps: [
-    { icon: 'search', title: 'Discover a provider', copy: 'Find how it signs in.' },
-    { icon: 'key', title: 'Register your own client', copy: 'Silo uses it to sign in to that provider; revoke it at any time.' },
+    { icon: 'key', title: 'Make an app at the provider', copy: 'A connection\'s page shows the steps, written from the provider\'s own pages.' },
+    { icon: 'check', title: 'Register it here', copy: 'Its client ID and secret; Silo signs in through it, and you can revoke it at any time.' },
   ] },
   'connect.webhooks': { steps: [
-    { icon: 'send', title: 'Add an endpoint', copy: 'Where signed events are sent.' },
+    { icon: 'send', title: 'Add a destination', copy: 'The address of the system to tell.' },
     { icon: 'play', title: 'Changes are sent', copy: 'Governed changes go to it as signed events.' },
     { icon: 'pause', title: 'Pause and resume', copy: 'At any time.' },
   ] },

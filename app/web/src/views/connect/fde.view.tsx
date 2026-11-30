@@ -147,7 +147,7 @@ function LimitsDialog({ engagement, open, onClose }: { engagement: Engagement; o
       tokenBudget: Number(tokens), providerCostBudget: cost.trim(), rateLimits: Object.fromEntries(Object.entries(limits).map(([k, v]) => [k, Number(v)])) as Limits,
     } });
     if (r.ok) {
-      say('Limits saved: every principal works within them from its next call');
+      say('Limits saved: every AI worker keeps within them from its next step');
       onClose();
     }
   };
@@ -225,7 +225,7 @@ function Overview({ engagement }: { engagement: Engagement }) {
   const waiting = engagement.stages.filter((s) => s.status === 'awaiting_confirmation');
   return (
     <div className={styles.stack} data-grow-host="">
-      {engagement.status === 'stopped' ? <Banner tone="danger" title="Stopped">{engagement.stopReason ?? 'Every principal was revoked.'} <Time value={engagement.stoppedAt} /></Banner> : null}
+      {engagement.status === 'stopped' ? <Banner tone="danger" title="Stopped">{engagement.stopReason ?? 'Every AI worker was stopped.'} <Time value={engagement.stoppedAt} /></Banner> : null}
       {engagement.openEscalations > 0 ? <Banner tone="warn" title={plural(engagement.openEscalations, 'escalation')} >Open: see Escalations.</Banner> : null}
       <Properties columns={3} items={[
         ['Stage', `${engagement.currentStage} of 9`],
@@ -276,8 +276,8 @@ function Overview({ engagement }: { engagement: Engagement }) {
         {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
         {waiting.length > 0 && !owner ? <p className={styles.muted}>{people.nameOf(engagement.ownerMembershipId)} confirms it.</p> : null}
       </Section>
-      <Section title="Its principals" description="One service principal per role, each with only its tools. They execute; they never authorise.">
-        <DataTable label="Principals" rows={engagement.principals} rowKey={(p) => p.id} dense columns={[
+      <Section title="Its AI workers" description="One per role, each with only the tools that role needs. They do the work; only your people approve it.">
+        <DataTable label="AI workers" rows={engagement.principals} rowKey={(p) => p.id} dense columns={[
           { id: 'role', header: 'Role', primary: true, cell: (p) => p.role },
           { id: 'tools', header: 'Tools', cell: (p) => <span className={styles.muted}>{p.toolPermissions.join(', ')}</span> },
           { id: 'state', header: 'State', width: 'sm', cell: (p) => (p.revokedAt === null ? <Badge tone="ok">Active</Badge> : <Badge>Revoked</Badge>) },
@@ -309,7 +309,7 @@ function AddSystemDialog({ engagement, open, onClose }: { engagement: Engagement
       documentation, owningScopeId: scope, ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}),
     } });
     if (r.ok) {
-      say('Listed: its Integration principal drafts a connector for it');
+      say('Listed: its integration worker writes a connector for it');
       onClose();
     }
   };
@@ -372,7 +372,7 @@ function Systems({ engagement }: { engagement: Engagement }) {
         </QueryView>
         {withdraw.error !== undefined ? <ErrorMessage error={withdraw.error} /> : null}
       </Section>
-      <Section title="Tasks" description="What its principals have done and are doing: structure, counts and cost, never values.">
+      <Section title="Tasks" description="What its AI workers have done and are doing: what each worked on, how much and at what cost, never your data.">
         <QueryView query={tasks} what="Tasks" isEmpty={(d) => d.tasks.length === 0} empty={<EmptyNote>No task yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="Tasks" rows={d.tasks} rowKey={(t) => t.id} dense columns={[
@@ -738,7 +738,7 @@ function Handover({ engagement }: { engagement: Engagement }) {
                   if (r.ok) say(r.data.successorEngagementId !== null ? 'Handed over: Reliability carries on under its own budget' : 'Handed over');
                 }}>
                   <Checkbox label="Keep Reliability watching the systems" checked={keep} onChange={() => setKeep(!keep)}
-                    hint="Every other principal is revoked; Reliability carries on under a successor engagement with its own budget." />
+                    hint="Every other AI worker stops; the Reliability worker carries on in a new engagement with its own budget." />
                   {keep ? (
                     <div className={styles.split}>
                       <TextField label="Its token budget" type="number" min={1} value={tokens} onChange={(e) => setTokens(e.target.value)} />
@@ -829,10 +829,10 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
       <ConfirmDialog open={stopping} onClose={() => setStopping(false)} title={`Stop ${e.name}?`} confirmLabel="Stop it now" tone="danger" typeToConfirm="stop"
         onConfirm={async () => {
           const r = await stop.run({ params: { engagementId } });
-          if (r.ok) say('Stopped: every principal is revoked');
+          if (r.ok) say('Stopped: every AI worker has been stopped');
           return r;
         }}>
-        <p>Every principal is revoked on its next call, its waiting proposals are withdrawn and its tasks cancelled. It cannot be resumed; what people already confirmed stays.</p>
+        <p>Every AI worker stops at its next step, its waiting proposals are withdrawn and its tasks cancelled. It cannot be resumed; what people already confirmed stays.</p>
       </ConfirmDialog>
       <ConfirmDialog open={closing} onClose={() => setClosing(false)} title={`Close ${e.name}?`} confirmLabel="Close it" tone="danger"
         onConfirm={async () => {
@@ -840,7 +840,7 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
           if (r.ok) say('Closed');
           return r;
         }}>
-        <p>It ends without a hand-over: its principals are revoked and nothing further is proposed. To keep Reliability watching, accept the hand-over instead.</p>
+        <p>It ends without a hand-over: its AI workers stop and nothing further is proposed. To keep Reliability watching, accept the hand-over instead.</p>
       </ConfirmDialog>
     </Page>
   );

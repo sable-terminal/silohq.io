@@ -168,7 +168,7 @@ function Conformance({ connection }: { connection: Connection }) {
   const running = (runs.data?.runs ?? []).some((r) => r.status === 'running');
   useRefreshWhile(running, runs.refetch);
   return (
-    <Section title="Conformance tests" description="Each run checks the connection reads, pages, filters and fails as its connector says it does. A connection is verified on a passed run."
+    <Section title="Tests" description="Each run checks Silo reads the system correctly: a sample, every page, filters, and the system's errors. Nothing in the system changes. A connection can be confirmed once a run passes."
       actions={connection.status === 'revoked' ? undefined : <Button icon="play" onClick={() => setStarting(true)}>Run the tests</Button>}>
       <QueryView query={runs} what="Its tests" isEmpty={(d) => d.runs.length === 0}
         empty={<EmptyState icon="success" title="Not tested yet">Run the tests once its settings and credentials are in.</EmptyState>}>
@@ -212,7 +212,7 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
       write.reset();
       onClose();
     }} title="Run the write test" size="lg" busy={write.pending}
-      description="Silo writes through the connector in a sandbox, checks what it wrote, then undoes it. The values are yours: give ones the system will accept for a test record.">
+      description="Silo writes a test record through the connector, checks what it wrote, then undoes it. The values are yours: give ones the system will accept for a test record.">
       {result !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone={result.passed ? 'ok' : 'warn'} title={result.passed ? 'Passed' : 'Did not pass'}>

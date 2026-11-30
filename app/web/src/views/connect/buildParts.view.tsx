@@ -50,7 +50,7 @@ export function SandboxSecrets({ connectionId, fields, strategy, provider }: {
       </div>
     );
   }
-  if (fields.length === 0) return <p className={styles.muted}>Its manifest declares no credentials.</p>;
+  if (fields.length === 0) return <p className={styles.muted}>It needs no credentials.</p>;
   return (
     <form className={styles.form} autoComplete="off" onSubmit={async (event) => {
       event.preventDefault();

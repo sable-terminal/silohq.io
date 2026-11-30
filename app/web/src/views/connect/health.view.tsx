@@ -120,7 +120,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
           <Section title="What changed in the system"><DriftList drift={p.drift} /></Section>
           {p.disposition === 'awaiting_review' ? (
             <>
-              {p.sandbox.status === 'failed' ? <Banner tone="warn">It failed its tests in the sandbox: applying it may leave the connection unable to read.</Banner> : null}
+              {p.sandbox.status === 'failed' ? <Banner tone="warn">It failed its tests on the test copy: applying it may leave the connection unable to read.</Banner> : null}
               {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
               <div className={styles.row}>
                 <Button variant="primary" pending={decide.pending} blocked={decide.blocked} onClick={() => void accept()}>Apply the repair</Button>
@@ -174,7 +174,7 @@ export function Health({ connection }: { connection: Connection }) {
         </div>
         {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
       </Panel>
-      <Section title="Repairs" description="When the system's shape changes, Silo proposes how the connector should read it now, and tries the repair in a sandbox first.">
+      <Section title="Repairs" description="When the system changes how it sends its records, Silo proposes how the connector should read them now, and tries the repair on a test copy first.">
         {reviewBlocked !== undefined ? <p className={styles.muted}>{reviewBlocked.message}</p> : (
           <QueryView query={proposals} what="Repairs" isEmpty={(d) => d.proposals.length === 0}
             empty={<EmptyState icon="success" title="No repairs proposed">The system's shape has matched its connector at every re-check.</EmptyState>}>

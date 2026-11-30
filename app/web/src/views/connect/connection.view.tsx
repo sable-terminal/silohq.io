@@ -11,7 +11,7 @@ import { useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button, IconButton } from '../../components/button.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { fieldError, FormActions, TextArea, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
@@ -118,11 +118,30 @@ function RenameDialog({ connection, open, onClose }: { connection: Connection; o
   );
 }
 
+/** A live connection: what it is for now, and the next useful thing, never a dangerous button. */
+function Live({ connection }: { connection: Connection }) {
+  return (
+    <Panel>
+      <div className={styles.next}>
+        <div>
+          <h2 className={styles.subheading}>Live</h2>
+          <p className={styles.muted}>
+            People can query {connection.name} now. To let them find its records by name and ask questions about them, turn what it reads into object types.
+          </p>
+        </div>
+        <span className={styles.row}>
+          <LinkButton href="/ask/">Ask about it</LinkButton>
+          <LinkButton variant="primary" href={`/ontology/derive/?connection=${connection.id}`}>Turn it into object types</LinkButton>
+        </span>
+      </div>
+    </Panel>
+  );
+}
+
 function Overview({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
   const people = useDirectory();
   const move = useMove(connection);
   const next = NEXT[connection.status];
-  const [halting, setHalting] = useState(false);
   return (
     <div className={styles.stack} data-grow-host="">
       {connection.status === 'halted' ? (
@@ -133,16 +152,14 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       {connection.status === 'revoked' ? (
         <Banner tone="danger" title="Revoked">Its credentials were destroyed and it serves nothing. Its history stays.</Banner>
       ) : null}
-      {settingUp(connection) ? <SetupSteps connection={connection} setup={setup} /> : next !== undefined ? (
+      {settingUp(connection) ? <SetupSteps connection={connection} setup={setup} /> : connection.status === 'active' ? <Live connection={connection} /> : next !== undefined && next.move !== 'halt' ? (
         <Panel>
           <div className={styles.next}>
             <div>
               <h2 className={styles.subheading}>What happens next</h2>
               <p className={styles.muted}>{next.hint}</p>
             </div>
-            {next.move === 'halt'
-              ? <Button variant="danger" icon="pause" blocked={move.blocked} onClick={() => setHalting(true)}>Halt</Button>
-              : <Button variant="primary" pending={move.pending} blocked={move.blocked} onClick={() => void move.run(next.move)}>{next.label}</Button>}
+            <Button variant="primary" pending={move.pending} blocked={move.blocked} onClick={() => void move.run(next.move)}>{next.label}</Button>
           </div>
           {move.error !== undefined ? <ErrorMessage error={move.error} /> : null}
         </Panel>
@@ -163,12 +180,11 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
         ]} />
       </Section>
       {setup !== undefined && setup.objects.length > 0 && !settingUp(connection) ? (
-        <Section title="What it reads" description="The objects its connector declares. Map them to types in the ontology to query them as objects.">
+        <Section title="What it reads" description="What it reads from the system. Turn them into object types so people can find, query and ask about them.">
           <ul className={styles.chips}>{setup.objects.map((o) => <li key={o.name}>{o.label ?? o.name}</li>)}</ul>
-          <p className={styles.muted}><Link href={`/ontology/derive/?connection=${connection.id}`}>Derive types from it</Link></p>
+          <p className={styles.muted}><Link href={`/ontology/derive/?connection=${connection.id}`}>Turn them into object types</Link></p>
         </Section>
       ) : null}
-      <HaltDialog connection={connection} open={halting} onClose={() => setHalting(false)} />
     </div>
   );
 }
@@ -273,6 +289,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
   const waiting = useQuery('listHealProposals', { query: { connectionId, disposition: 'awaiting_review' } }, { staleMs: 60_000 });
   const [renaming, setRenaming] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  const [halting, setHalting] = useState(false);
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connection?.name ?? 'a connection' });
 
   const revoked = connection?.status === 'revoked';
@@ -309,6 +326,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
       actions={revoked ? undefined : (
         <Menu label="More for this connection" items={[
           { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(true), blocked: permits('renameConnection') },
+          ...(connection.status === 'active' ? [{ label: 'Halt…', icon: 'pause' as const, description: 'Stop every read and write until it is resumed', onSelect: () => setHalting(true), blocked: permits('changeConnectionStatus') }] : []),
           { separator: true },
           { label: 'Revoke…', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(true), blocked: permits('changeConnectionStatus') },
         ]} renderTrigger={(p) => <IconButton {...p} label="More for this connection" icon="more" />} />
@@ -330,6 +348,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
         {tab === 'access' ? <Access connection={connection} /> : null}
       </TabPanel>
       {renaming ? <RenameDialog connection={connection} open onClose={() => setRenaming(false)} /> : null}
+      <HaltDialog connection={connection} open={halting} onClose={() => setHalting(false)} />
       <RevokeDialog connection={connection} open={revoking} onClose={() => setRevoking(false)} />
     </Page>
   );

@@ -66,8 +66,8 @@ function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void 
     onClose();
   };
   return (
-    <Dialog open={open} onClose={close} title="Register your own OAuth client" size="md" busy={register.pending}
-      description="Use your organisation's own application with the provider, rather than Silo's. Connections sign in with it from now on.">
+    <Dialog open={open} onClose={close} title="Register an app you made at a provider" size="md" busy={register.pending}
+      description="Give Silo the client ID and secret of the app your organisation made at the provider. Connections that sign in there use it from now on.">
       {done !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Registered">The provider must allow this redirect address for the application, or sign-ins will be refused.</Banner>
@@ -163,17 +163,17 @@ export function OAuthApps() {
   const usedFor = (c: Client) => (c.connectorId === null ? c.tokenOrigin ?? '' : connectors.nameOf(c.connectorId));
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'OAuth apps' });
   return (
-    <Page title="OAuth apps" description="The applications Silo signs in to providers with. Your own come first for a connector; otherwise Silo registers one for you or uses its own."
+    <Page title="OAuth apps" description="The apps your organisation made at providers such as Google or Microsoft, which Silo signs in through. Silo uses its own only for connectors in its catalogue."
       crumbs={[{ label: 'Connect' }]}
       actions={<>
-        <Button icon="search" blocked={discoverBlocked} onClick={() => set({ discover: '1' })}>Discover a provider</Button>
-        <Button variant="primary" icon="plus" blocked={registerBlocked} onClick={() => set({ new: '1' })}>Register a client</Button>
+        <Button icon="search" blocked={discoverBlocked} onClick={() => set({ discover: '1' })}>Look up a provider</Button>
+        <Button variant="primary" icon="plus" blocked={registerBlocked} onClick={() => set({ new: '1' })}>Register an app</Button>
       </>}>
       <Toolbar>
-        <Checkbox label="Show revoked clients" checked={ended} onChange={() => set({ ended: ended ? undefined : '1' })} />
+        <Checkbox label="Show revoked apps" checked={ended} onChange={() => set({ ended: ended ? undefined : '1' })} />
       </Toolbar>
       <QueryView query={clients} what="OAuth clients" isEmpty={(d) => d.clients.length === 0}
-        empty={<Tutorial of="connect.oauthApps" icon="key" title="No clients of your own">Connections sign in with a client Silo registers for you, or with Silo's own. Register yours to use your organisation's application.</Tutorial>}>
+        empty={<Tutorial of="connect.oauthApps" icon="key" title="No apps registered yet">A connection that signs in at a provider (Google, Microsoft, Salesforce…) needs an app your organisation makes there. Each connection's page shows how, step by step, and registers it for you; you can also register one here.</Tutorial>}>
         {(d) => (
           <DataTable label="OAuth clients" rows={d.clients} rowKey={(c) => c.id} columns={[
             { id: 'connector', header: 'Used for', primary: true, sortValue: (c) => usedFor(c), cell: (c) => (c.connectorId === null
@@ -190,13 +190,13 @@ export function OAuthApps() {
       </QueryView>
       {params.get('new') !== null ? <RegisterDialog open onClose={() => set({ new: undefined })} /> : null}
       {params.get('discover') !== null ? <DiscoverDialog open onClose={() => set({ discover: undefined })} /> : null}
-      <ConfirmDialog open={revoking !== undefined} onClose={() => setRevoking(undefined)} title="Revoke this client?" confirmLabel="Revoke" tone="danger"
+      <ConfirmDialog open={revoking !== undefined} onClose={() => setRevoking(undefined)} title="Revoke this app?" confirmLabel="Revoke" tone="danger"
         onConfirm={async () => {
           const r = await revoke.run({ params: { clientId: revoking!.id } });
-          if (r.ok) say('Client revoked: its secret is shredded');
+          if (r.ok) say('App revoked: its secret is destroyed');
           return r;
         }}>
-        <p>No new sign-in uses it, and its secret is shredded. Connections already signed in keep their tokens until they expire; new sign-ins use the next client for the connector.</p>
+        <p>No new sign-in uses it, and its secret is destroyed. Connections already signed in keep working until their sign-in expires; after that they need another app registered for the provider.</p>
       </ConfirmDialog>
     </Page>
   );

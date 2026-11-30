@@ -219,7 +219,7 @@ function DeclarePointDialog({ connection, open, onClose }: { connection: Connect
         </div>
         <Checkbox label="Physical: it drives equipment" checked={physical} onChange={() => setPhysical(!physical)}
           hint="MQTT and OPC UA points are physical whatever is chosen; a risk class can be raised later, never lowered." />
-        <Checkbox label="Safe for conformance writes" checked={testSafe} onChange={() => setTestSafe(!testSafe)} hint="Silo's tests may write test values to it." />
+        <Checkbox label="Safe to write to in tests" checked={testSafe} onChange={() => setTestSafe(!testSafe)} hint="Silo's tests may write test values to it." />
         {declare.error !== undefined && ['address', 'valueCheck.cel', 'feedbackAddress', 'settleSeconds'].every((f) => fieldError(declare.error, f) === undefined) ? <ErrorMessage error={declare.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={declare.pending}>Cancel</Button>

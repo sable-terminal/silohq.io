@@ -28,7 +28,7 @@ type Grant = Output<'listConnectionGrants'>['grants'][number];
 type GranteeKind = Input<'grantConnection'>['body']['grantee']['kind'];
 type Authority = Connection['policyAuthority'];
 
-const KIND: Record<GranteeKind, string> = { membership: 'A person', scope: 'A scope', role: 'A role', service_principal: 'A service principal' };
+const KIND: Record<GranteeKind, string> = { membership: 'A person', scope: 'A team (scope)', role: 'A role', service_principal: 'An automation' };
 
 const AUTHORITY: Record<Authority, { label: string; hint: string }> = {
   owner_set: { label: 'Its owner', hint: 'The connection\'s owner sets who approves writes through it.' },
@@ -53,7 +53,7 @@ function useGranteeNames() {
       if (g.granteeMembershipId !== null) return { kind: 'Person', name: people.nameOf(g.granteeMembershipId) };
       if (g.granteeScopeId !== null) return { kind: 'Scope', name: people.scopeName(g.granteeScopeId) };
       if (g.granteeRoleId !== null) return { kind: 'Role', name: roles.data?.roles.find((r) => r.id === g.granteeRoleId)?.name ?? 'a role' };
-      return { kind: 'Service principal', name: principals.data?.servicePrincipals.find((p) => p.id === g.granteeServicePrincipalId)?.name ?? 'a service principal' };
+      return { kind: 'Automation', name: principals.data?.servicePrincipals.find((p) => p.id === g.granteeServicePrincipalId)?.name ?? 'an automation' };
     },
   }), [people, roles.data, principals.data, rolesPermit.blocked, principalsPermit.blocked]);
 }
@@ -128,7 +128,7 @@ function Grants({ connection }: { connection: Connection }) {
         <Checkbox label="Show ended grants" checked={ended === '1'} onChange={() => setEnded(ended === '1' ? undefined : '1')} />
       </Toolbar>
       <QueryView query={grants} what="Its grants" isEmpty={(d) => d.grants.length === 0}
-        empty={<EmptyState icon="people" title="No grants">Only its owner and admins of the scope that owns it may use it.</EmptyState>}>
+        empty={<EmptyState icon="people" title="Nobody else yet">Only its owner and the admins of the team that owns it may use it. Grant access to let other people, teams or roles read through it.</EmptyState>}>
         {(d) => (
           <DataTable label="Grants" rows={d.grants} rowKey={(g) => g.id} columns={[
             { id: 'who', header: 'Who', primary: true, sortValue: (g) => names.nameOf(g).name, cell: (g) => names.nameOf(g).name },

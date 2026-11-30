@@ -269,7 +269,7 @@ export function Agents() {
   const openId = params.get('pool');
   const open = active.find((p) => p.id === openId);
   return (
-    <Page title="Agents" description="The Silo Agent runs inside your network and reaches systems Silo cannot reach from outside. It only ever connects out, to this cell."
+    <Page title="Agents" description="The Silo Agent runs inside your network and reaches systems Silo cannot reach from outside. It only ever connects out, to Silo: nothing reaches into your network."
       crumbs={[{ label: 'Connect' }]}
       actions={<Button variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>New pool</Button>}>
       <QueryView query={pools} what="Agent pools" isEmpty={() => active.length === 0}

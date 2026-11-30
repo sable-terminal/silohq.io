@@ -316,7 +316,7 @@ function StreamTestDialog({ connection, object, open, onClose }: { connection: C
   const run = start.data;
   return (
     <Dialog open={open} onClose={close} title={`Test ${object.object}'s change stream`} size="lg" busy={start.pending}
-      description="Silo creates a test record in a sandbox, changes it twice and deletes it, and watches the stream: changes must arrive, in order, once each, resumably, with the delete. Passing makes the object subscribable.">
+      description="Silo creates a test record, changes it twice and deletes it, and watches the stream: changes must arrive, in order, once each, resumably, with the delete. Passing makes the object subscribable.">
       {run !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone={run.gate.verified ? 'ok' : 'warn'} title={run.gate.verified ? 'Passed' : 'Did not pass'}>
