@@ -10,6 +10,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useId, useMemo, useState } from 'react';
+import { DocumentExportDialog } from '../../components/documentExport.component.tsx';
 import type { Output } from '../../api/client.api.ts';
 import { layout } from '../../canvas/layouts.canvas.ts';
 import { Badge } from '../../components/badge.component.tsx';
@@ -174,7 +175,7 @@ function ProcessEditor({ processId }: { processId: string }) {
   const shares = useQuery('listProcessShares', read.data?.access === 'owner' ? { params: { processId } } : null);
   const share = useMutation('shareProcess', { invalidates: ['listProcessShares', 'getProcess'] });
   const revoke = useMutation('revokeProcessShare', { invalidates: ['listProcessShares', 'getProcess'] });
-  const [dialog, setDialog] = useState<'share' | 'copy' | 'archive' | 'rename' | 'setup' | undefined>();
+  const [dialog, setDialog] = useState<'share' | 'copy' | 'archive' | 'rename' | 'setup' | 'export' | undefined>();
   const p = read.data;
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: p?.name ?? 'an analysis' });
   if (p === undefined) {
@@ -193,8 +194,7 @@ function ProcessEditor({ processId }: { processId: string }) {
           <Menu label="More" items={[
             { label: 'Rename', icon: 'edit', disabled: !editable, onSelect: () => setDialog('rename') },
             { label: 'Make a copy', icon: 'copy', disabled: !(owner || p.access === 'copy'), blocked: copy.blocked, onSelect: () => setDialog('copy') },
-            { label: 'Export as PDF to Files', icon: 'download', blocked: exportIt.blocked,
-              onSelect: () => void exportIt.run({ params: { processId }, body: {} }).then((r) => r.ok && say(`Saved to Files as ${r.data.file.name}`)) },
+            { label: 'Export to Files', icon: 'download', blocked: exportIt.blocked, onSelect: () => setDialog('export') },
             { label: 'Read the events again', icon: 'refresh', onSelect: analysis.refetch },
             { separator: true },
             { label: 'Archive', icon: 'trash', tone: 'danger', disabled: !owner || archived, blocked: archive.blocked, onSelect: () => setDialog('archive') },
@@ -230,6 +230,8 @@ function ProcessEditor({ processId }: { processId: string }) {
           setDialog(undefined);
           router.push(processHref(r.data.id) as never);
         })} />
+      {dialog === 'export' ? <DocumentExportDialog what="the analysis" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setDialog(undefined)}
+        onExport={async (format) => { const r = await exportIt.run({ params: { processId }, body: { format } }); if (r.ok) say(`Saved to Files as ${r.data.file.name}`); return r.ok; }} /> : null}
       <ConfirmDialog open={dialog === 'archive'} onClose={() => setDialog(undefined)} title={`Archive ${p.name}?`} confirmLabel="Archive" tone="danger"
         onConfirm={async () => {
           const r = await archive.run({ params: { processId } });

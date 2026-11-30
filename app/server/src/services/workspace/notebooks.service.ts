@@ -199,7 +199,7 @@ export async function ask(deps: WorkspaceDeps, ctx: Keyed, id: string, input: {
 const cellOf = (v: unknown): Cell => (v === null || v === undefined ? null : typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : JSON.stringify(v));
 
 /** An answer as a table: a group's keys and measures, or each object's values in the order the answer names its columns. */
-function answerTable(result: QueryResult, objects: ResultObject[]): { table: Table; withheld: number } {
+export function answerTable(result: QueryResult, objects: ResultObject[]): { table: Table; withheld: number } {
   if (result.kind === 'groups') {
     const first = result.page.groups[0];
     const keys = first === undefined ? [] : Object.keys(first.key);

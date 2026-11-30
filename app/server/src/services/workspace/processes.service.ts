@@ -18,7 +18,8 @@ import type { ProcessAnalysis } from '../../models/workspace/processAnalysis.mod
 import { processAnalysisRepo, viewShareRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { PDF_CONTENT_TYPE, renderReportPdf, type ReportBlock } from '../render/pdf.service.ts';
+import type { ReportBlock } from '../render/pdf.service.ts';
+import { DOCUMENT_FILES, renderDocument, type DocumentFormat } from '../render/documents.service.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
 import { documentShares, heldOn, revokeDocumentShare, shareDocument, type DocumentHeld, type DocumentKind, type SharedDocument } from './documentShares.service.ts';
 import { eventsFromTransitions, mine, type Mined, type ProcessEvent } from './processMining.service.ts';
@@ -224,7 +225,7 @@ const duration = (s: number | null): string => {
   return `${Math.round(s / 86_400)}d`;
 };
 
-export async function exportProcess(deps: WorkspaceDeps, ctx: Keyed, id: string, folderId: string | undefined): Promise<{ file: FileView }> {
+export async function exportProcess(deps: WorkspaceDeps, ctx: Keyed, id: string, folderId: string | undefined, format: DocumentFormat = 'pdf'): Promise<{ file: FileView }> {
   const me = member(ctx);
   const { p } = await readable(deps, me, id);
   const doc = documentOf(p);
@@ -248,15 +249,16 @@ export async function exportProcess(deps: WorkspaceDeps, ctx: Keyed, id: string,
       { kind: 'table' as const, caption: undefined, header: ['Step not in the model', 'Cases'], rows: a.conformance.deviations.map((d) => [`${d.from} > ${d.to}`, String(d.cases)]), note: undefined },
     ]),
   ];
-  const bytes = renderReportPdf({ name: p.name, markings: markings.map((m) => m.name), computedAt: new Date().toISOString(), blocks });
+  // D358: in the format asked for, each carrying the markings.
+  const bytes = renderDocument(format, { name: p.name, markings: markings.map((m) => m.name), computedAt: new Date().toISOString(), blocks });
   const file = await deps.services.call(createExport, {
     body: {
-      name: `${p.name.slice(0, 190)}.pdf`, contentType: PDF_CONTENT_TYPE as 'application/pdf', content: bytes.toString('base64'), source: { kind: 'process_analysis', processAnalysisId: p.id },
+      name: `${p.name.slice(0, 190)}.${DOCUMENT_FILES[format].extension}`, contentType: DOCUMENT_FILES[format].contentType as 'application/pdf', content: bytes.toString('base64'), source: { kind: 'process_analysis', processAnalysisId: p.id },
       ...(folderId === undefined ? {} : { folderId }), inputs, printedMarkingIds: markings.map((m) => m.id), fieldPolicies: [], connectionIds: [],
     },
   }, { ...options, idempotencyKey: `process.${ctx.idempotencyKey ?? p.id}` });
   await inTransaction(deps.databases.pool('control'), me.request, (db: Queryable) => recordEvent(db, me, ctx.correlationId, {
-    event: 'process_analysis_exported', resource: { type: 'process_analysis', id: p.id }, detail: { file_id: file.id, cases: a.cases, markings: markings.length },
+    event: 'process_analysis_exported', resource: { type: 'process_analysis', id: p.id }, detail: { file_id: file.id, cases: a.cases, markings: markings.length, format },
   }));
   return { file };
 }

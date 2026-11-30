@@ -5,6 +5,7 @@
 // open or to copy; only the owner edits. Exported into Files as a PDF of what the exporter sees,
 // carrying the markings of what its blocks read.
 
+import { documentExportBody } from './documentExport.contract.ts';
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
@@ -121,6 +122,6 @@ export const listReportShares = defineContract({
 /** Into Files as a PDF of what the exporter sees now, with the markings of what its blocks read. */
 export const exportReport = defineContract({
   service: 'workspace', name: 'exportReport', method: 'POST', path: '/v1/reports/:reportId/exports', callers: CALLERS,
-  shed: 'export_render', context: 'organisation', idempotency: 'keyed', params, body: z.strictObject({ folderId: z.uuid().optional() }),
+  shed: 'export_render', context: 'organisation', idempotency: 'keyed', params, body: documentExportBody,
   response: z.object({ file: fileView }), status: 201,
 });

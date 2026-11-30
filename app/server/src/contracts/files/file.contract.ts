@@ -62,6 +62,8 @@ export const storedExportSource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('notebook'), notebookId: z.uuid() }),
   /** A stored map or raster file in another format (D354): only from Files' own conversion. */
   z.strictObject({ kind: z.literal('file_conversion'), fileId: z.uuid() }),
+  /** A person's dashboard as a document (D358): only from workspace, for the exporter's own dashboard. */
+  z.strictObject({ kind: z.literal('dashboard'), membershipId: z.uuid() }),
 ]);
 
 /**
@@ -160,7 +162,10 @@ export const createExport = defineContract({
       'application/geo+json', 'application/vnd.google-earth.kml+xml', 'application/vnd.google-earth.kmz', 'application/gpx+xml', 'application/geopackage+sqlite3',
       'image/tiff', 'application/vnd.nitf',
       // D355: drawings; D356: building models; D357: models and point clouds.
-      'image/vnd.dxf', 'application/x-step', 'model/gltf-binary', 'application/x-ply', 'application/vnd.las', 'application/vnd.laszip', 'model/e57']),
+      'image/vnd.dxf', 'application/x-step', 'model/gltf-binary', 'application/x-ply', 'application/vnd.las', 'application/vnd.laszip', 'model/e57',
+      // D358: documents.
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      'text/html', 'application/rtf', 'message/rfc822']),
     /** The rendered document: record values. */
     content: recordValue(z.base64().max(MAX_EXPORT_BASE64)),
     source: storedExportSource,

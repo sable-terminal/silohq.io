@@ -7,6 +7,7 @@
 // reference model the owner writes, conformance. Nothing read is stored. Shared like a workbook;
 // exported into Files as a PDF.
 
+import { documentExportBody } from './documentExport.contract.ts';
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
@@ -133,6 +134,6 @@ export const listProcessShares = defineContract({
 
 export const exportProcess = defineContract({
   service: 'workspace', name: 'exportProcess', method: 'POST', path: '/v1/processes/:processId/exports', callers: CALLERS,
-  shed: 'export_render', context: 'organisation', idempotency: 'keyed', params, body: z.strictObject({ folderId: z.uuid().optional() }),
+  shed: 'export_render', context: 'organisation', idempotency: 'keyed', params, body: documentExportBody,
   response: z.object({ file: fileView }), status: 201,
 });

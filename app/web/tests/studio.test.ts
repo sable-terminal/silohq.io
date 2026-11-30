@@ -463,8 +463,12 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.equal(await five.getByRole('row').count(), 6, 'a header and five suppliers');
     await shot(page, 'report');
 
-    await menu('More', 'Export as PDF to Files');
-    await toast('Saved to Files as Supplier review.pdf').waitFor();
+    // D358: the format asked for; PDF first.
+    await menu('More', 'Export to Files');
+    const exporting = page.getByRole('dialog', { name: 'Export the report to Files' });
+    await exporting.getByLabel('As').selectOption('docx');
+    await exporting.getByRole('button', { name: 'Export' }).click();
+    await toast('Saved to Files as Supplier review.docx').waitFor();
     assert.deepEqual(problems, []);
   });
 

@@ -23,7 +23,8 @@ const columns = {
   sourceProcessAnalysisId: column.uuid().nullable(),
   sourceNotebookId: column.uuid().nullable(),
   sourceFileId: column.uuid().nullable(),
-  sourceKind: z.enum(['view', 'finding', 'ranking', 'receipt', 'scenario_run', 'cron_report', 'canvas_view', 'lineage', 'app_package', 'workbook', 'report', 'process_analysis', 'notebook', 'file_conversion']),
+  sourceDashboardMembershipId: column.uuid().nullable(),
+  sourceKind: z.enum(['view', 'finding', 'ranking', 'receipt', 'scenario_run', 'cron_report', 'canvas_view', 'lineage', 'app_package', 'workbook', 'report', 'process_analysis', 'notebook', 'file_conversion', 'dashboard']),
   runReference: column.uuid().nullable(),
   producedAt: column.timestamptz(),
 };
@@ -49,6 +50,7 @@ export const newFileProvenanceSchema = z.strictObject({
   sourceProcessAnalysisId: columns.sourceProcessAnalysisId.exactOptional(),
   sourceNotebookId: columns.sourceNotebookId.exactOptional(),
   sourceFileId: columns.sourceFileId.exactOptional(),
+  sourceDashboardMembershipId: columns.sourceDashboardMembershipId.exactOptional(),
   runReference: columns.runReference.exactOptional(),
   producedAt: columns.producedAt,
 }) satisfies z.ZodType<NewFileProvenance>;

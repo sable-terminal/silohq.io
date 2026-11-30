@@ -1,7 +1,8 @@
 // Reports (D233): headings, text and live blocks (an object set's objects; a workbook's computed
 // cells) read for whoever opens the report, as them, never stored; each block checked against what
 // the owner may see when saved; shared to open; exported into Files as a PDF of what the exporter
-// sees, carrying the markings of what its blocks read. Real processes: the files cell.
+// sees, carrying the markings of what its blocks read; and (D358) as Word, PowerPoint, HTML, RTF,
+// text or an email, as can a process analysis and a person's dashboard. Real processes: the files cell.
 
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
@@ -11,6 +12,7 @@ import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.t
 import { applyMarking, createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import { createReport, exportReport, getReport, readReportBlocks, saveReport, shareReport, type ReportDocument } from '../../src/contracts/workspace/report.contract.ts';
 import { createWorkbook, saveWorkbook } from '../../src/contracts/workspace/workbook.contract.ts';
+import { exportDashboard, favouriteView, saveView } from '../../src/contracts/workspace/view.contract.ts';
 import { createFilesCell, invoiceType, type FilesCell } from './scheduler.helper.ts';
 
 let f: FilesCell;
@@ -101,5 +103,29 @@ describe('reports (D233)', () => {
     for (const expected of ['Markings: Receivables', 'Month-end receivables', 'Open invoices and what the workbook makes of them.', 'Figures', 'Measure', 'The first three invoices', 'Customer']) {
       assert.ok(text.includes(expected), `${expected} in the PDF`);
     }
+  });
+
+  test('and in Word, PowerPoint, HTML, RTF, text and as an email (D358), each carrying the markings', async () => {
+    for (const [format, extension, contentType] of [
+      ['docx', 'docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], ['pptx', 'pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+      ['html', 'html', 'text/html'], ['rtf', 'rtf', 'application/rtf'], ['txt', 'txt', 'text/plain'], ['eml', 'eml', 'message/rfc822'],
+    ] as const) {
+      const { file } = await f.gateway.call(exportReport, { params: { reportId }, body: { format } }, f.keyed(f.member));
+      assert.deepEqual([file.name, file.contentType, file.provenance?.sourceKind, file.markings.map((m) => m.name)], [`Month end.${extension}`, contentType, 'report', ['Receivables']], format);
+      const bytes = Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: file.id } }, f.cell.as(f.member))).content, 'base64');
+      if (format === 'html' || format === 'rtf' || format === 'txt') assert.ok(bytes.toString('utf8').includes('Markings: Receivables'), `${format} prints its markings`);
+      if (format === 'eml') assert.ok(bytes.toString('latin1').includes('Subject: [Receivables] Month end'), 'the subject led by the markings');
+      if (format === 'docx' || format === 'pptx') assert.equal(bytes.toString('latin1', 0, 2), 'PK');
+    }
+  });
+
+  test('a person\'s dashboard as a document (D358): each tile run as them, the markings of what it read, sourced to their dashboard', async () => {
+    const view = await f.gateway.call(saveView, { body: { kind: 'object_set', name: 'Invoices to chase', objectSetId: setId } }, f.keyed(f.member));
+    await f.gateway.call(favouriteView, { params: { viewId: view.id }, body: {} }, f.cell.as(f.member));
+    const { file } = await f.gateway.call(exportDashboard, { body: { format: 'html' } }, f.keyed(f.member));
+    assert.deepEqual([file.name, file.contentType, file.provenance?.sourceKind, file.provenance?.sourceId, file.markings.map((m) => m.name)],
+      ['Dashboard.html', 'text/html', 'dashboard', f.member.membershipId, ['Receivables']]);
+    const html = Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: file.id } }, f.cell.as(f.member))).content, 'base64').toString('utf8');
+    assert.ok(html.includes('<h3>Invoices to chase</h3>') && html.includes('<th>Customer</th>') && html.includes('Markings: Receivables'), html.slice(0, 600));
   });
 });

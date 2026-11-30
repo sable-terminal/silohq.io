@@ -88,5 +88,10 @@ describe('process analyses (D234)', () => {
     assert.deepEqual([file.name, file.provenance?.sourceKind], ['Order flow.pdf', 'process_analysis']);
     const text = pdfText(Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: file.id } }, f.cell.as(f.member))).content, 'base64'));
     for (const expected of ['Activities', 'Variants', 'Conformance', 'received > approved > shipped', '2 cases fit the reference model; 1 deviate.']) assert.ok(text.includes(expected), expected);
+    // D358: as plain text too, the same analysis.
+    const asText = (await f.gateway.call(exportProcess, { params: { processId }, body: { format: 'txt' } }, f.keyed(f.member))).file;
+    assert.deepEqual([asText.name, asText.contentType], ['Order flow.txt', 'text/plain']);
+    const plain = Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: asText.id } }, f.cell.as(f.member))).content, 'base64').toString('utf8');
+    for (const expected of ['Markings:', 'Activities', 'received > approved > shipped', '2 cases fit the reference model; 1 deviate.']) assert.ok(plain.includes(expected), expected);
   });
 });

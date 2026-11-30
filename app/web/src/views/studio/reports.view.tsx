@@ -7,6 +7,7 @@
 // see; a copy share copies.
 
 import { useRouter } from 'next/navigation';
+import { DocumentExportDialog } from '../../components/documentExport.component.tsx';
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
@@ -98,7 +99,7 @@ function ReportEditor({ reportId }: { reportId: string }) {
   const shares = useQuery('listReportShares', read.data?.access === 'owner' ? { params: { reportId } } : null);
   const share = useMutation('shareReport', { invalidates: ['listReportShares', 'getReport'] });
   const revoke = useMutation('revokeReportShare', { invalidates: ['listReportShares', 'getReport'] });
-  const [dialog, setDialog] = useState<'share' | 'copy' | 'archive' | 'rename' | undefined>();
+  const [dialog, setDialog] = useState<'share' | 'copy' | 'archive' | 'rename' | 'export' | undefined>();
   const r = read.data;
   const draft = useDraft<Doc>(r);
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: r?.name ?? 'a report' });
@@ -138,8 +139,7 @@ function ReportEditor({ reportId }: { reportId: string }) {
           <Menu label="More" items={[
             { label: 'Rename', icon: 'edit', disabled: !editable, onSelect: () => setDialog('rename') },
             { label: 'Make a copy', icon: 'copy', disabled: !(owner || r.access === 'copy'), blocked: copy.blocked, onSelect: () => setDialog('copy') },
-            { label: 'Export as PDF to Files', icon: 'download', blocked: draft.edited ? 'Save it first' : exportIt.blocked,
-              onSelect: () => void exportIt.run({ params: { reportId }, body: {} }).then((x) => x.ok && say(`Saved to Files as ${x.data.file.name}`)) },
+            { label: 'Export to Files', icon: 'download', blocked: draft.edited ? 'Save it first' : exportIt.blocked, onSelect: () => setDialog('export') },
             { label: 'Read the figures again', icon: 'refresh', onSelect: blocksRead.refetch },
             { separator: true },
             { label: 'Archive', icon: 'trash', tone: 'danger', disabled: !owner || archived, blocked: archive.blocked, onSelect: () => setDialog('archive') },
@@ -185,6 +185,8 @@ function ReportEditor({ reportId }: { reportId: string }) {
           setDialog(undefined);
           router.push(reportHref(x.data.id) as never);
         })} />
+      {dialog === 'export' ? <DocumentExportDialog what="the report" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setDialog(undefined)}
+        onExport={async (format) => { const x = await exportIt.run({ params: { reportId }, body: { format } }); if (x.ok) say(`Saved to Files as ${x.data.file.name}`); return x.ok; }} /> : null}
       <ConfirmDialog open={dialog === 'archive'} onClose={() => setDialog(undefined)} title={`Archive ${r.name}?`} confirmLabel="Archive" tone="danger"
         onConfirm={async () => {
           const x = await archive.run({ params: { reportId } });

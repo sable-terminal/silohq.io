@@ -1,5 +1,6 @@
 // The workspace's endpoints: contracts to the services, nothing more.
 
+import * as dashboardExport from '../../services/workspace/dashboardExport.service.ts';
 import type { recordWorkspaceInteraction } from '../../contracts/workspace/interaction.contract.ts';
 import * as interactions from '../../services/workspace/interaction.service.ts';
 
@@ -12,7 +13,7 @@ import type {
 } from '../../contracts/workspace/sharing.contract.ts';
 import type { listInheritedViews, reviewInheritedView, transferViews } from '../../contracts/workspace/transfer.contract.ts';
 import type {
-  archiveView, copyView, favouriteView, getDashboard, listViews, moveTile, openView, renameView, runView, saveView, unfavouriteView,
+  archiveView, copyView, exportDashboard, favouriteView, getDashboard, listViews, moveTile, openView, renameView, runView, saveView, unfavouriteView,
 } from '../../contracts/workspace/view.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { WorkspaceDeps } from '../../services/workspace/deps.service.ts';
@@ -134,7 +135,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     revokeProcessShare: { handle: (input, ctx) => processes.revoke(deps, ctx, input.params.processId, input.params.shareId) } satisfies RouteHandlers<typeof pr.revokeProcessShare>,
     listProcessShares: { handle: (input, ctx) => processes.shares(deps, ctx, input.params.processId) } satisfies RouteHandlers<typeof pr.listProcessShares>,
     exportProcess: {
-      handle: (input, ctx) => processes.exportProcess(deps, ctx, input.params.processId, input.body.folderId),
+      handle: (input, ctx) => processes.exportProcess(deps, ctx, input.params.processId, input.body.folderId, input.body.format),
       resultRef: (out) => out.file.id,
       replay: async (ref, ctx) => ({ file: await deps.services.call(getExport, { params: { fileId: ref! } }, { request: ctx.request, correlationId: ctx.correlationId }) }),
     } satisfies RouteHandlers<typeof pr.exportProcess>,
@@ -150,7 +151,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     revokeReportShare: { handle: (input, ctx) => reports.revoke(deps, ctx, input.params.reportId, input.params.shareId) } satisfies RouteHandlers<typeof rp.revokeReportShare>,
     listReportShares: { handle: (input, ctx) => reports.shares(deps, ctx, input.params.reportId) } satisfies RouteHandlers<typeof rp.listReportShares>,
     exportReport: {
-      handle: (input, ctx) => reports.exportReport(deps, ctx, input.params.reportId, input.body.folderId),
+      handle: (input, ctx) => reports.exportReport(deps, ctx, input.params.reportId, input.body.folderId, input.body.format),
       resultRef: (out) => out.file.id,
       replay: async (ref, ctx) => ({ file: await deps.services.call(getExport, { params: { fileId: ref! } }, { request: ctx.request, correlationId: ctx.correlationId }) }),
     } satisfies RouteHandlers<typeof rp.exportReport>,
@@ -208,6 +209,11 @@ export function workspaceController(deps: WorkspaceDeps) {
       replay: (ref, ctx) => views.read(deps, ctx, ref!),
     } satisfies RouteHandlers<typeof copyView>,
     getDashboard: { handle: async (_input, ctx) => ({ tiles: await views.dashboard(deps, ctx) }) } satisfies RouteHandlers<typeof getDashboard>,
+    exportDashboard: {
+      handle: (input, ctx) => dashboardExport.exportDashboard(deps, ctx, input.body),
+      resultRef: (out) => out.file.id,
+      replay: async (ref, ctx) => ({ file: await deps.services.call(getExport, { params: { fileId: ref! } }, { request: ctx.request, correlationId: ctx.correlationId }) }),
+    } satisfies RouteHandlers<typeof exportDashboard>,
     moveTile: { handle: (input, ctx) => views.moveTile(deps, ctx, input.params.tileId, input.body.grid) } satisfies RouteHandlers<typeof moveTile>,
 
     shareView: { handle: (input, ctx) => sharing.share(deps, ctx, input.params.viewId, input.body) } satisfies RouteHandlers<typeof shareView>,

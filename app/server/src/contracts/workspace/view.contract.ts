@@ -12,6 +12,8 @@
 // its last result), run (re-execute against live data) or copy (duplicate into one's own
 // views); each level includes the ones before it.
 
+import { documentExportBody } from './documentExport.contract.ts';
+import { fileView } from '../files/file.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
@@ -163,6 +165,17 @@ export const getDashboard = defineContract({
   service: 'workspace', name: 'getDashboard', method: 'GET', path: '/v1/workspace/dashboard', callers: CALLERS,
   context: 'organisation', idempotency: 'none',
   response: z.object({ tiles: z.array(dashboardTileView) }),
+});
+
+/**
+ * The person's dashboard as a document (D358): each tile's view run now as them (an object set read
+ * as a report reads one, a question answered as a notebook answers it), in any document format, filed
+ * in Files with the markings of what it read.
+ */
+export const exportDashboard = defineContract({
+  service: 'workspace', name: 'exportDashboard', method: 'POST', path: '/v1/workspace/dashboard/exports', callers: CALLERS,
+  shed: 'export_render', context: 'organisation', idempotency: 'keyed', body: documentExportBody,
+  response: z.object({ file: fileView }), status: 201,
 });
 
 export const moveTile = defineContract({

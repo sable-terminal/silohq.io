@@ -127,6 +127,13 @@ export const readDashboard = definePublicRoute({
   call: () => ({}), reply: (output) => output,
 });
 
+// The person's dashboard as a document (D358): file.export; each tile is run as them.
+export const exportDashboard = definePublicRoute({
+  name: 'exportDashboard', method: 'POST', path: '/workspace/dashboard/exports', session: 'complete', permission: { permission: 'file.export' },
+  body: vw.exportDashboard.body, response: vw.exportDashboard.response, status: 201, forwards: vw.exportDashboard,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 export const moveDashboardTile = definePublicRoute({
   name: 'moveDashboardTile', method: 'PUT', path: '/workspace/dashboard/tiles/:tileId', session: 'complete', ownRecords: true,
   params: vw.moveTile.params, body: vw.moveTile.body, response: vw.moveTile.response, forwards: vw.moveTile,
@@ -775,7 +782,7 @@ export const WORKSPACE_ROUTES = [
   archiveMlModel, shareMlModel, revokeMlModelShare, listMlModelShares,
   readRail, readBriefing, followResource, unfollowResource, listFollows,
   saveWorkspaceView, listWorkspaceViews, openWorkspaceView, renameWorkspaceView, archiveWorkspaceView, favouriteWorkspaceView,
-  unfavouriteWorkspaceView, runWorkspaceView, copyWorkspaceView, readDashboard, moveDashboardTile, shareWorkspaceView,
+  unfavouriteWorkspaceView, runWorkspaceView, copyWorkspaceView, readDashboard, exportDashboard, moveDashboardTile, shareWorkspaceView,
   revokeWorkspaceViewShare, listWorkspaceViewShares, readSharingPolicy, setOrganisationSharingPolicy, setScopeSharingPolicy,
   listInheritedViews, reviewInheritedView, readPreferences, updatePreferences, markHomeSeen, listFavourites, addFavourite,
   removeFavourite, listShortcuts, addShortcut, updateShortcut, removeShortcut, listTerminologySkins, setTerminologySkin, supersedeTerminologySkin,

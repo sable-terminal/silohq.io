@@ -28,7 +28,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Your favourited views as tiles.',
         does: ['See every favourited view at once', 'Arrange tiles'],
         keywords: ['tiles', 'kpi'],
-        routes: ['readDashboard', 'moveDashboardTile'],
+        routes: ['readDashboard', 'moveDashboardTile', 'exportDashboard'],
       },
     ],
   },

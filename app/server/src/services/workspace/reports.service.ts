@@ -17,7 +17,8 @@ import type { Report } from '../../models/workspace/report.model.ts';
 import { reportRepo, viewShareRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { PDF_CONTENT_TYPE, renderReportPdf, type ReportBlock } from '../render/pdf.service.ts';
+import type { ReportBlock } from '../render/pdf.service.ts';
+import { DOCUMENT_FILES, renderDocument, type DocumentFormat } from '../render/documents.service.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
 import { documentShares, heldOn, revokeDocumentShare, shareDocument, type DocumentHeld, type DocumentKind, type SharedDocument } from './documentShares.service.ts';
 import { parseCell } from './formula.service.ts';
@@ -210,7 +211,7 @@ export async function shares(deps: WorkspaceDeps, ctx: Context, id: string) {
 
 const cellText = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, folderId: string | undefined): Promise<{ file: FileView }> {
+export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, folderId: string | undefined, format: DocumentFormat = 'pdf'): Promise<{ file: FileView }> {
   const me = member(ctx);
   const { r } = await readable(deps, me, id);
   const doc = documentOf(r);
@@ -230,15 +231,16 @@ export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, 
       : [got.truncated && got.total !== null ? `The first ${got.rows.length} of ${got.total} objects.` : '', got.withheld > 0 ? `${got.withheld} column${got.withheld === 1 ? '' : 's'} withheld from you.` : ''].filter(Boolean).join(' ') || undefined;
     return { kind: 'table', caption: b.caption, header: got.header, rows: got.rows.map((row) => row.map(cellText)), note };
   });
-  const bytes = renderReportPdf({ name: r.name, markings: markings.map((m) => m.name), computedAt, blocks: pdfBlocks });
+  // D358: in the format asked for, each carrying the markings.
+  const bytes = renderDocument(format, { name: r.name, markings: markings.map((m) => m.name), computedAt, blocks: pdfBlocks });
   const file = await deps.services.call(createExport, {
     body: {
-      name: `${r.name.slice(0, 190)}.pdf`, contentType: PDF_CONTENT_TYPE as 'application/pdf', content: bytes.toString('base64'), source: { kind: 'report', reportId: r.id },
+      name: `${r.name.slice(0, 190)}.${DOCUMENT_FILES[format].extension}`, contentType: DOCUMENT_FILES[format].contentType as 'application/pdf', content: bytes.toString('base64'), source: { kind: 'report', reportId: r.id },
       ...(folderId === undefined ? {} : { folderId }), inputs, printedMarkingIds: markings.map((m) => m.id), fieldPolicies: [], connectionIds: [],
     },
   }, { ...options, idempotencyKey: `report.${ctx.idempotencyKey ?? r.id}` });
   await inTransaction(deps.databases.pool('control'), me.request, (db) => recordEvent(db, me, ctx.correlationId, {
-    event: 'report_exported', resource: { type: 'report', id: r.id }, detail: { file_id: file.id, blocks: doc.blocks.length, markings: markings.length },
+    event: 'report_exported', resource: { type: 'report', id: r.id }, detail: { file_id: file.id, blocks: doc.blocks.length, markings: markings.length, format },
   }));
   return { file };
 }

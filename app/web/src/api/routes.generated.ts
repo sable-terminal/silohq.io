@@ -224,6 +224,7 @@ export const ROUTES = {
   explainScreeningFinding: { method: 'GET', path: '/api/v1/recognition/findings/:findingId/screening', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   exportAppPackage: { method: 'POST', path: '/api/v1/studio/apps/:appId/packages', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportCanvasView: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
+  exportDashboard: { method: 'POST', path: '/api/v1/workspace/dashboard/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportLineageGraph: { method: 'POST', path: '/api/v1/lineage/review/exports', keyed: true, session: 'complete', access: { permission: 'lineage.read' }, writes: true },
   exportMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/conversions', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   exportNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/exports', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
@@ -1035,6 +1036,7 @@ export interface Routes {
   explainScreeningFinding: typeof m22.explainScreeningFinding;
   exportAppPackage: typeof m33.exportAppPackage;
   exportCanvasView: typeof m8.exportCanvasView;
+  exportDashboard: typeof m37.exportDashboard;
   exportLineageGraph: typeof m15.exportLineageGraph;
   exportMediaItem: typeof m13.exportMediaItem;
   exportNotebook: typeof m37.exportNotebook;

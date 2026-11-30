@@ -283,7 +283,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     geometry as a model for the canvas; and written from the canvas's site model.
 38. **D357 3D and point clouds written** (done). Models as GLB; point clouds as PLY, XYZ, PTS, LAS, LAZ and
     E57.
-39. **D358 Documents written.** Reports and dashboards as Word, PowerPoint, HTML, RTF, plain text
+39. **D358 Documents written** (done). Reports and dashboards as Word, PowerPoint, HTML, RTF, plain text
     and email (EML), beside PDF.
 40. **D359 DICOM.** Medical images read (the Part 10 file, its tags indexed with the identifying
     ones marked, its frames shown) and written as de-identified copies (the standard's Basic

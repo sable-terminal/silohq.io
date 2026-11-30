@@ -13,6 +13,8 @@ export const WORKSPACE_EVENTS = [
   'workbook_created', 'workbook_saved', 'workbook_archived', 'workbook_shared', 'workbook_share_revoked', 'workbook_exported',
   // Reports (D233, beyond the spec)
   'report_created', 'report_saved', 'report_archived', 'report_shared', 'report_share_revoked', 'report_exported',
+  // A person's dashboard exported as a document (D358)
+  'dashboard_exported',
   // Process analyses (D234, beyond the spec)
   'process_analysis_created', 'process_analysis_saved', 'process_analysis_archived', 'process_shared', 'process_share_revoked',
   'process_analysis_exported',

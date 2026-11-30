@@ -9,7 +9,10 @@
 
 import Link from 'next/link';
 import type { Output } from '../../api/client.api.ts';
-import { IconButton } from '../../components/button.component.tsx';
+import { useState } from 'react';
+import { Button, IconButton } from '../../components/button.component.tsx';
+import { DocumentExportDialog } from '../../components/documentExport.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
@@ -54,6 +57,9 @@ export function Dashboard() {
   const dashboard = useQuery('readDashboard', {});
   const move = useMutation('moveDashboardTile');
   const remove = useMutation('unfavouriteWorkspaceView', { invalidates: ['readDashboard'] });
+  const exportIt = useMutation('exportDashboard');
+  const say = useToast();
+  const [exporting, setExporting] = useState(false);
   usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'your dashboard' });
 
   const shift = (t: Tile, dc: number, dr: number) => {
@@ -63,7 +69,10 @@ export function Dashboard() {
   };
 
   return (
-    <Page title="Dashboard" description="Your favourited saved views, run again each time you open them. A dashboard is yours; one for a team is a Studio app." width="full">
+    <Page title="Dashboard" description="Your favourited saved views, run again each time you open them. A dashboard is yours; one for a team is a Studio app." width="full"
+      actions={<Button icon="download" blocked={exportIt.blocked} disabled={(dashboard.data?.tiles.length ?? 0) === 0} onClick={() => setExporting(true)}>Export</Button>}>
+      {exporting ? <DocumentExportDialog what="your dashboard" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setExporting(false)}
+        onExport={async (format) => { const r = await exportIt.run({ body: { format } }); if (r.ok) say(`Saved to Files as ${r.data.file.name}`); return r.ok; }} /> : null}
       {move.error !== undefined ? <ErrorMessage error={move.error} /> : null}
       {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
       <QueryView query={dashboard} what="Your dashboard" isEmpty={(d) => d.tiles.length === 0}
