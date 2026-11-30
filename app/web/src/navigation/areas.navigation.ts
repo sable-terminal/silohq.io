@@ -328,7 +328,7 @@ export const AREAS: readonly Area[] = [
           'Heal proposals and rechecks', 'Earn and enable writes', 'Who may use a connection', 'Rename a connection'],
         keywords: ['integrations', 'sources', 'systems', 'credentials', 'oauth', 'change stream', 'cdc'],
         routes: ['listConnections', 'getConnection', 'createConnection', 'renameConnection', 'changeConnectionStatus', 'setConnectionParameters', 'setConnectionSecrets',
-          'setConnectionPolicyAuthority', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'startConformanceRun', 'listConformanceRuns',
+          'setConnectionPolicyAuthority', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'getOAuthReadiness', 'startConformanceRun', 'listConformanceRuns',
           'getConformanceRun', 'listHealProposals', 'getHealProposal', 'decideHealProposal', 'listRechecks', 'getRecheck', 'requestRecheck', 'readStream', 'enableStream',
           'disableStream', 'pauseStream', 'resumeStream', 'setChangeCapture', 'dropChangeCapture', 'setPollingFallback', 'rotateWebhookSecret', 'startChangeStreamClass',
           'grantConnection', 'listConnectionGrants', 'revokeConnectionGrant', 'listPrivateLinks', 'runWriteClass', 'getWriteClassStatus', 'setConnectionWrites'],
@@ -338,7 +338,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Build a connector for a system the catalogue does not have.',
         does: ['Draft one from documentation, an OpenAPI, WSDL, GraphQL or OData description', 'Infer one from a connection; try, probe and validate', 'Preview, confirm and publish a version'],
         keywords: ['custom connector', 'manifest', 'openapi', 'api'],
-        routes: ['draftConnector', 'importDraft', 'convertDraft', 'tryDraft', 'validateDraft', 'publishDraft', 'inferConnection', 'previewBuild', 'probeBuild', 'getBuild',
+        routes: ['draftConnector', 'startConnectorDraft', 'getConnectorDraft', 'importDraft', 'convertDraft', 'tryDraft', 'validateDraft', 'publishDraft', 'inferConnection', 'previewBuild', 'probeBuild', 'getBuild',
           'confirmBuild', 'setBuildSecrets', 'createConnector', 'createManifestVersion', 'listConnectors', 'getConnector', 'listConnectorVersions', 'getConnectorDocument'],
       },
       {

@@ -11,7 +11,7 @@ import { useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button, IconButton } from '../../components/button.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { fieldError, FormActions, TextArea, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
@@ -30,6 +30,8 @@ import { Stream } from './stream.view.tsx';
 import { Tests } from './tests.view.tsx';
 import { NEXT, STATUS, type Connection, type Move } from './words.view.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
+import { hrefWith } from '../../utils/href.util.ts';
+import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import styles from './connect.view.module.css';
 
 type Setup = Output<'getConnectorSetup'>;
@@ -116,11 +118,15 @@ function RenameDialog({ connection, open, onClose }: { connection: Connection; o
   );
 }
 
-function Overview({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
+function Overview({ connection, setup, onTests }: { connection: Connection; setup: Setup | undefined; onTests: () => void }) {
   const people = useDirectory();
   const move = useMove(connection);
   const next = NEXT[connection.status];
   const [halting, setHalting] = useState(false);
+  // The sandbox of a connector the AI builder is writing: its next steps (probe, what it read,
+  // object types, tests) are the build's, so this page sends the person there.
+  const building = setup !== undefined && /-draft\.\d+$/.test(setup.version) && (connection.status === 'draft' || connection.status === 'probing');
+  const build = useQuery('getBuild', building ? { params: { connectionId: connection.id } } : null);
   return (
     <div className={styles.stack} data-grow-host="">
       {connection.status === 'halted' ? (
@@ -131,7 +137,20 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       {connection.status === 'revoked' ? (
         <Banner tone="danger" title="Revoked">Its credentials were destroyed and it serves nothing. Its history stays.</Banner>
       ) : null}
-      {next !== undefined ? (
+      {build.data !== undefined ? (
+        <Panel>
+          <div className={styles.next}>
+            <div>
+              <h2 className={styles.subheading}>Still being built</h2>
+              <p className={styles.muted}>
+                Its connector is a draft written from {connection.provider}'s documentation. Carry on in the builder: probe it, check what it read, and confirm its
+                object types. That runs its tests and confirms the connection.
+              </p>
+            </div>
+            <LinkButton variant="primary" href={hrefWith('/connect/builder/', { build: connection.id })}>Continue in the builder</LinkButton>
+          </div>
+        </Panel>
+      ) : next !== undefined ? (
         <Panel>
           <div className={styles.next}>
             <div>
@@ -140,7 +159,12 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
             </div>
             {next.move === 'halt'
               ? <Button variant="danger" icon="pause" blocked={move.blocked} onClick={() => setHalting(true)}>Halt</Button>
-              : <Button variant="primary" pending={move.pending} blocked={move.blocked} onClick={() => void move.run(next.move)}>{next.label}</Button>}
+              : next.move === 'confirm' ? (
+                <span className={styles.row}>
+                  <Button pending={move.pending} blocked={move.blocked} onClick={() => void move.run('confirm')}>{next.label}</Button>
+                  <Button variant="primary" icon="play" onClick={onTests}>Run its tests</Button>
+                </span>
+              ) : <Button variant="primary" pending={move.pending} blocked={move.blocked} onClick={() => void move.run(next.move)}>{next.label}</Button>}
           </div>
           {move.error !== undefined ? <ErrorMessage error={move.error} /> : null}
         </Panel>
@@ -228,7 +252,7 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
   };
   const signIn = async () => {
     const r = await oauth.run({ body: { connectionId: connection.id } });
-    if (r.ok) window.location.assign(r.data.authorisationUrl);
+    if (r.ok) goToSignIn(r.data.authorisationUrl);
   };
   return (
     <Section title="Credentials" description={`${AUTH[setup.auth.strategy]}. Sealed when saved: Silo shows only the last four characters of a secret, never the secret.`}>
@@ -313,7 +337,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
       )}>
       <Tabs label="Connection" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
-        {tab === 'overview' ? <Overview connection={connection} setup={setup.data} /> : null}
+        {tab === 'overview' ? <Overview connection={connection} setup={setup.data} onTests={() => setTab('tests')} /> : null}
         {tab === 'setup' ? (setup.data === undefined
           ? (setup.status === 'error' ? <ErrorMessage error={setup.error} onRetry={setup.refetch} /> : <Loading label="Reading its connector" />)
           : (

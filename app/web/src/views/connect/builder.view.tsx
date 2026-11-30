@@ -33,6 +33,7 @@ import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import { useOwningScope } from './owningScope.view.tsx';
+import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -109,7 +110,7 @@ function SandboxSecrets({ connectionId, fields, strategy, provider }: {
         <p className={styles.muted}>You are sent to {provider} to allow access, then brought back. Silo keeps the token it is given, sealed.</p>
         <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={async () => {
           const r = await oauth.run({ body: { connectionId } });
-          if (r.ok) window.location.assign(r.data.authorisationUrl);
+          if (r.ok) goToSignIn(r.data.authorisationUrl);
         }}>Sign in to {provider}</Button>
         {oauth.error !== undefined ? <ErrorMessage error={oauth.error} /> : null}
       </div>

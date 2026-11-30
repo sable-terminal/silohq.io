@@ -2,21 +2,27 @@
 
 // The return from a provider's sign-in (spec 15.3): the cell's one OAuth callback. The state and
 // code are handed to Silo once (the state is single use, so a reload never sends them again),
-// then removed from the address, and the person is told what was granted, or why it was not,
-// with the way back to the connection.
+// then removed from the address. Signed in, the person is taken back to the page the sign-in
+// started from (the connector builder's build, or the connection), told what was granted; or,
+// where that is not known, shown it here with the way to the connection. A refusal stays here.
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { LinkButton } from '../../components/button.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { EmptyState, ErrorState, Loading } from '../../components/states.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { takeSignInReturn } from '../../utils/signInReturn.util.ts';
 
 type Outcome = { ok: true; data: Output<'completeOAuthFlow'> } | { ok: false; error: unknown } | { ok: false; missing: true };
 
 export function OAuthReturn() {
   const { api } = useData();
+  const router = useRouter();
+  const say = useToast();
   const [outcome, setOutcome] = useState<Outcome | undefined>(undefined);
   const sent = useRef(false);
 
@@ -33,11 +39,19 @@ export function OAuthReturn() {
       setOutcome({ ok: false, missing: true });
       return;
     }
+    const back = takeSignInReturn();
     api.call('completeOAuthFlow', { body: { state, ...(code === null ? {} : { code }), ...(error === null ? {} : { error: error.slice(0, 200) }) } }).then(
-      (data) => setOutcome({ ok: true, data }),
+      (data) => {
+        if (back === undefined) {
+          setOutcome({ ok: true, data });
+          return;
+        }
+        say(data.grantedScopes.length > 0 ? `Signed in. It allowed: ${data.grantedScopes.join(', ')}` : 'Signed in: the system allowed access');
+        router.replace(back as never);
+      },
       (e: unknown) => setOutcome({ ok: false, error: e }),
     );
-  }, [api]);
+  }, [api, router, say]);
 
   return (
     <Page title="Signing in to the system" crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
