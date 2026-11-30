@@ -238,6 +238,10 @@ describe('the authorisation code flow (spec 15.3)', () => {
     const fields = await liveFields(connectionId);
     assert.deepEqual(fields.map((f) => f.field_name), ['access_token', 'refresh_token']);
     assert.ok(fields[0]!.expires_at !== null);
+    // D369: readiness says what it holds now, for the connection's setup steps: counts and times, never a value.
+    const held = (await gateway.call(getOAuthReadiness, { params: { connectionId } }, cell.as(root))).credentials;
+    assert.deepEqual({ fields: held.fields, refreshFailures: held.refreshFailures }, { fields: 2, refreshFailures: 0 });
+    assert.ok(held.expiresAt !== null && !Number.isNaN(Date.parse(held.expiresAt)));
     assert.deepEqual(fields[0]!.granted_scopes, ['contacts.read', 'contacts.write']);
     await assert.rejects(callback(state, code), { code: 'oauth.state_invalid' });
   });
@@ -370,7 +374,8 @@ describe('clients by sign-in server (D365)', () => {
       baseUrl, auth: { strategy: 'oauth2_code_pkce', fields: [], scopes: ['contacts.read'], endpoints: { authorise: 'https://idp.example/authorize', token: 'https://unregistered.example/token' } },
     }));
     assert.deepEqual(await gateway.call(getOAuthReadiness, { params: { connectionId: fresh.connectionId } }, cell.as(root)),
-      { signsIn: true, client: 'none', redirectUri: 'https://cell.example/oauth/callback', tokenOrigin: 'https://unregistered.example' });
+      { signsIn: true, client: 'none', redirectUri: 'https://cell.example/oauth/callback', tokenOrigin: 'https://unregistered.example',
+        credentials: { fields: 0, expiresAt: null, refreshFailures: 0 } });
     const atTheirs = await draftConnection(atServer());
     assert.equal((await gateway.call(getOAuthReadiness, { params: { connectionId: atTheirs.connectionId } }, cell.as(root))).client, 'server');
     await register(atTheirs.connectorId);

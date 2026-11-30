@@ -301,6 +301,8 @@ async function expandRecords(ctx: ReadContext, steps: readonly EachStep[], recor
   const width = Math.max(1, Math.min(ctx.manifest.limits.maxConcurrent ?? 4, 8));
   const out: unknown[] = [];
   for (let i = 0; i < records.length;) {
+    // A page of many records is checked against the read's wall time between its batches, not only between pages.
+    checkDeadline(ctx);
     // No more records than the rows still wanted: a record gives at least one, or is dropped.
     const take = wanted === null ? width : Math.max(1, Math.min(width, wanted - out.length));
     let batch: unknown[] = records.slice(i, i + take);

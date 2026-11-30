@@ -65,7 +65,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   return (
     <dialog
       ref={ref}
-      className={[styles.dialog, drawer ? styles.drawer : styles[size]].join(' ')}
+      className={[styles.dialog, drawer ? styles.drawer : styles[size], drawer && (size === 'lg' || size === 'xl') ? styles.drawerWide : ''].join(' ')}
       // Named by its title while it is open; closed, it holds nothing to name.
       aria-labelledby={open ? titleId : undefined}
       aria-describedby={open && description !== undefined ? descriptionId : undefined}

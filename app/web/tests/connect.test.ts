@@ -15,6 +15,7 @@ import { service as catalogueService } from '../../server/src/routes/catalogue/i
 import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
 import { createConnectRuntimeService } from '../../server/src/routes/connect-runtime/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
+import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
 import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
@@ -46,6 +47,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     cell = await createConnectCell();
     await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
     await cell.start(conformanceService, 'conformance', 'test_app');
+    await cell.start(createOAuthService(), 'oauth', 'test_app', { OAUTH_REDIRECT_URI: 'http://127.0.0.1/connect/oauth/' });
     await cell.start(catalogueService, 'catalogue', 'test_app', { CATALOGUE_DATABASE_URL: cell.h.url('test_migrate') });
     await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app');
     await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app',
@@ -102,10 +104,19 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     assert.equal(await token.inputValue(), '', 'the field is emptied once sealed');
     await shot(page, 'connect-connection');
 
+    // Its setting up, step by step: what is done, and the next step's one action.
     await page.getByRole('tab', { name: 'Overview' }).click();
-    await page.getByRole('button', { name: 'Test it' }).click();
-    await page.getByRole('button', { name: 'Confirm it' }).waitFor();
+    const steps = page.getByRole('list', { name: 'Setting up Sales CRM' });
+    await steps.getByText('1 credential sealed.').waitFor();
+    assert.equal(await steps.locator('[aria-current="step"]').getByText('Tests', { exact: true }).count(), 1, 'the tests are the next step');
+    await shot(page, 'connect-setup-steps');
+    await steps.getByRole('button', { name: 'Run its tests' }).click();
+    // The run opens as it starts, its results appearing as each test finishes.
+    const run = page.getByRole('dialog', { name: 'Test run' });
+    await run.getByRole('table', { name: 'Tests in this run' }).getByRole('row').filter({ hasText: 'A wrong sign-in is refused' }).waitFor();
+    await shot(page, 'connect-test-run');
     assert.match(await page.locator('header').filter({ has: page.getByRole('heading', { level: 1 }) }).innerText(), /Being tested/);
+    await run.getByRole('button', { name: /close/i }).first().click();
     assert.deepEqual(problems, []);
   });
 

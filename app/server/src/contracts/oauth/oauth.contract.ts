@@ -22,6 +22,8 @@ export const getOAuthReadiness = defineContract({
     client: z.enum(['connector', 'server', 'silo', 'dynamic', 'none']),
     redirectUri: z.string(),
     tokenOrigin: z.string().nullable(),
+    /** What the connection holds now, never a value: live credential fields, the access token's lapse, failed refreshes. */
+    credentials: z.object({ fields: z.int().min(0), expiresAt: z.string().nullable(), refreshFailures: z.int().min(0) }),
   }),
 });
 

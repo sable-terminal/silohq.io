@@ -71,6 +71,13 @@ before(async () => {
     // Who the connection is, then its tenant on every request.
     if (p === '/me') return reply(res, 200, { tenants: [{ id: 't-9', name: 'Acme Trading' }] });
     if (p === '/invoices') return req.headers['tenant-id'] === 't-9' ? reply(res, 200, { invoices: [{ id: 'i1', total: 120 }] }) : reply(res, 403, {});
+    // D369: a list whose every record's details are slow: more than one read's wall time in all.
+    if (p === '/slow') return reply(res, 200, { items: Array.from({ length: 40 }, (_, i) => ({ id: `s${i}` })) });
+    const slow = /^\/slow\/([^/]+)$/.exec(p);
+    if (slow) {
+      setTimeout(() => reply(res, 200, { id: slow[1] }), 1_000);
+      return;
+    }
     // D363: records packed as base64url JSON in one field, a shape no expression unpacks.
     if (p === '/packed') return reply(res, 200, { data: Buffer.from(JSON.stringify([{ sku: 'A-1', qty: 3 }, { sku: 'B-2', qty: 0 }])).toString('base64url') });
     return reply(res, 404, {});
@@ -78,7 +85,8 @@ before(async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   cell = await createConnectCell();
-  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+  // A read's wall time short enough to outlast: the slow details below take ten seconds in all.
+  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app', { EXECUTOR_WALL_TIME_MS: '6000' });
   gateway = cell.client('gateway');
   root = await cell.signIn('root@acme.example');
 });
@@ -164,6 +172,12 @@ const mail = { kind: 'rest', request: { method: 'GET', path: '/mail/messages' },
   paging: { next: { cel: 'has(response.body.nextPageToken) ? {"query": {"pageToken": response.body.nextPageToken}} : stop()' }, maxPages: 10 } };
 const idOnly = [{ name: 'id', type: 'string' }];
 
+/** D369: forty records whose details take a second each, four at a time: ten seconds, past the read's six. */
+const SLOW = [{
+  name: 'slow_details', identifier: ['id'], fields: idOnly,
+  source: { kind: 'rest', request: { method: 'GET', path: '/slow' }, records: { jsonata: 'items' }, each: [{ request: { method: 'GET', path: '/slow/{record.id}' }, merge: { jsonata: '$' } }] },
+}];
+
 const CODED = [
   { name: 'coded_messages', identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'subject', type: 'string' }], source: { ...mail, code: code(DETAILS_IN_CODE) } },
   {
@@ -185,7 +199,7 @@ async function connection(): Promise<string> {
   const connector = await gateway.call(createConnector, { body: { slug: `chains-${uuidv7().slice(-12)}`, name: 'Chained API', provider: 'Example', sourceRoute: 'visual' } }, keyed());
   await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
     schemaVersion: '1', identity: { name: 'Chained API', provider: 'Example', version: '1.0.0' },
-    transport: { viaAgent: false, baseUrl: base }, protocol: { kind: 'rest' }, params: [], auth: { strategy: 'none', fields: [] }, objects: [...OBJECTS, ...CODED],
+    transport: { viaAgent: false, baseUrl: base }, protocol: { kind: 'rest' }, params: [], auth: { strategy: 'none', fields: [] }, objects: [...OBJECTS, ...CODED, ...SLOW],
   }) } }, keyed());
   const created = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Chained API', owningScopeId: cell.scopes['engineering']! } }, keyed());
   await gateway.call(changeConnectionStatus, { params: { connectionId: created.id }, body: { move: 'probe', version: created.version } }, cell.as(root));
@@ -263,6 +277,13 @@ describe('request chains (D362)', () => {
   test('a tenant found first, sent as a header on the request after it and read into the records', async () => {
     const id = await connection();
     assert.deepEqual((await read(id, 'invoices')).rows, [{ id: 'i1', total: 120, tenant: 'Acme Trading' }]);
+  });
+
+  test('D369: records whose details outlast the read stop at its wall time, said as that bound, never as a request timing out', async () => {
+    const id = await connection();
+    const started = Date.now();
+    await assert.rejects(read(id, 'slow_details'), { code: 'connect.wall_time' });
+    assert.ok(Date.now() - started < 9_000, 'stopped at the bound, not after every record');
   });
 });
 

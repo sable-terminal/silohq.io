@@ -29,7 +29,7 @@ import { objectOf, splitPushdown, withoutFailing } from '../pushdown-compiler/co
 import { withLogin, type AgentChannel } from './agent.service.ts';
 import type { SiloStoreChannel } from './siloStore.service.ts';
 import type { SeriesStoreChannel } from './seriesStore.service.ts';
-import { applyResidual, filesFor, SourceError, type FeedValidators, type ReadContext, type ReadStats, type Row } from './engine.service.ts';
+import { applyResidual, checkDeadline, filesFor, SourceError, type FeedValidators, type ReadContext, type ReadStats, type Row } from './engine.service.ts';
 import { ENGINES } from './protocols/index.protocol.ts';
 
 export interface RuntimeDeps {
@@ -137,9 +137,10 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
     deadline: performance.now() + deps.bounds.wallTimeMs,
     signal: AbortSignal.any([caller.signal, timeout]),
     maxRows: deps.bounds.maxRowsPerSourceStep,
+    // A request ends with the read: none outlives its wall time.
     send: (request: PreparedRequest): Promise<EgressResponse> => deps.services.call(sendAuthorisedRequest, {
       body: { connectionId: connection.id, reason: input.reason, request, ...(invalid ? { invalidCredentials: true as const } : {}) },
-    }, { ...options, signal: caller.signal }),
+    }, { ...options, signal: AbortSignal.any([caller.signal, timeout]) }),
     files: filesFor({
       manifest, connection: { id: connection.id, organisationId: connection.organisationId, agentPoolId: connection.agentPoolId, parameters: parametersOf(connection.parameters) },
       // The agent with the login this read may have sealed to it (SFTP through the agent).
@@ -173,6 +174,8 @@ export async function readObject(deps: RuntimeDeps, caller: Caller, input: ReadI
   } catch (error) {
     // The server stopped trusting the endpoint's application certificate (20.3): untrusted until verified again.
     if (industrial !== undefined && isAppError(error) && error.code === 'industrial.endpoint_untrusted') await markUntrusted(deps, caller, industrial);
+    // Its own wall time ended it (a request cut short, or a wait refused): said as that bound, never as the request's timeout.
+    if (timeout.aborted && !caller.signal.aborted) checkDeadline({ ...ctx, deadline: 0 });
     throw error;
   }
   let rows = applyResidual(sourced, split.residual);

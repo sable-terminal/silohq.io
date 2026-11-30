@@ -187,16 +187,27 @@ async function mayConnect(deps: OAuthDeps, ctx: Context, connection: Connection)
   }
 }
 
-/** D367: the client a sign-in would use, found as resolveClient finds it, with nothing registered or started. */
+/**
+ * D367: the client a sign-in would use, found as resolveClient finds it, with nothing registered
+ * or started; and what the connection holds now (how many credentials, when its access token
+ * lapses, whether refreshing it has failed), never a value, for the connection's setup steps.
+ */
 export async function readiness(deps: OAuthDeps, ctx: Context, connectionId: string)
-  : Promise<{ signsIn: boolean; client: 'connector' | 'server' | 'silo' | 'dynamic' | 'none'; redirectUri: string; tokenOrigin: string | null }> {
+  : Promise<{ signsIn: boolean; client: 'connector' | 'server' | 'silo' | 'dynamic' | 'none'; redirectUri: string; tokenOrigin: string | null;
+    credentials: { fields: number; expiresAt: string | null; refreshFailures: number } }> {
   const { connection, manifest } = await loadConnection(deps, ctx.request, connectionId);
   await mayConnect(deps, ctx, connection);
   const { auth } = manifest;
   const origin = tokenOriginOf(auth);
-  const base = { redirectUri: redirectUri(deps), tokenOrigin: origin ?? null };
-  if (auth.strategy !== 'oauth2_code' && auth.strategy !== 'oauth2_code_pkce') return { signsIn: false, client: 'none', ...base };
   const control = deps.databases.pool('control');
+  const held = await inTransaction(control, ctx.request, (db) => connectionCredentialRepo.liveMetadata(db, connectionId), { readOnly: true });
+  const access = held.find((m) => m.fieldName === 'access_token');
+  const credentials = {
+    fields: held.length, expiresAt: access?.expiresAt == null ? null : iso(access.expiresAt),
+    refreshFailures: Math.max(0, ...held.map((m) => m.refreshFailureCount ?? 0)),
+  };
+  const base = { redirectUri: redirectUri(deps), tokenOrigin: origin ?? null, credentials };
+  if (auth.strategy !== 'oauth2_code' && auth.strategy !== 'oauth2_code_pkce') return { signsIn: false, client: 'none', ...base };
   const own = await inTransaction(control, ctx.request, async (db) => {
     if (await oauthClientRepo.activeForConnector(db, connection.connectorId)) return 'connector' as const;
     return origin !== undefined && await oauthClientRepo.activeForTokenOrigin(db, origin) ? 'server' as const : undefined;

@@ -100,7 +100,12 @@ function unknownIdentifier(object: ManifestObject): string | number | undefined 
   return undefined;
 }
 
-export async function runSuite(manifest: Manifest, classes: readonly RunnableClass[], read: Reader, signal: AbortSignal): Promise<ConformanceTest[]> {
+/**
+ * The suite's tests in order. onTest, where given, hears the tests so far after each one, so a
+ * run shows its progress while it reads; a failure to record it never fails a test.
+ */
+export async function runSuite(manifest: Manifest, classes: readonly RunnableClass[], read: Reader, signal: AbortSignal,
+  onTest?: (tests: readonly ConformanceTest[]) => Promise<void>): Promise<ConformanceTest[]> {
   const tests: ConformanceTest[] = [];
   const on = new Set(classes);
   async function test(id: string, cls: RunnableClass, object: string | null, operator: ConformanceTest['operator'],
@@ -118,6 +123,11 @@ export async function runSuite(manifest: Manifest, classes: readonly RunnableCla
       reason = `error:${codeOf(error)}`.slice(0, 200);
     }
     tests.push({ id, class: cls, object, outcome, durationMs: Math.round(performance.now() - started), reason, operator });
+    try {
+      await onTest?.(tests);
+    } catch {
+      // Progress only: the run's results are recorded whole when it completes.
+    }
   }
   const na = (reason: string) => ({ outcome: 'not_applicable' as const, reason });
 
@@ -163,7 +173,8 @@ export async function runSuite(manifest: Manifest, classes: readonly RunnableCla
         wholeError = codeOf(error);
       }
     }
-    const tooLarge = wholeError === 'connect.rows_per_source_step' || wholeError === 'connect.wall_time';
+    // Larger than one read may take: the runtime's bounds, or (as a last resort) the call's own timeout.
+    const tooLarge = wholeError === 'connect.rows_per_source_step' || wholeError === 'connect.wall_time' || wholeError === 'request.timeout';
 
     if (on.has('read')) {
       await test(at('read', 'list'), 'read', name, null, async () =>

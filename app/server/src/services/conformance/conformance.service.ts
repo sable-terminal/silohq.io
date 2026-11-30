@@ -195,7 +195,14 @@ export function createConformance(deps: ConformanceDeps) {
       }, { request: ctx.request, correlationId: ctx.correlationId, signal: abort.signal, timeoutMs: deps.readTimeoutMs ?? READ_TIMEOUT_MS });
       return { rows: out.rows as Row[], stats: out.stats };
     };
-    executeWith(ctx, run, abort, async () => ({ tests: await runSuite(manifest, classes, read, abort.signal) }));
+    // Each test's result as it lands, so the run's page shows it working, not only its end.
+    const progress = async (tests: readonly ConformanceTest[]) => {
+      if (abort.signal.aborted) return;
+      await inTransaction(control, ctx.request, (db) => conformanceRunRepo.update(db, run.id, {
+        results: tests as never, passedCount: tests.filter((t) => t.outcome === 'passed').length, failedCount: tests.filter((t) => t.outcome === 'failed').length,
+      }));
+    };
+    executeWith(ctx, run, abort, async () => ({ tests: await runSuite(manifest, classes, read, abort.signal, progress) }));
   }
 
   return {

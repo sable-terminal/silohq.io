@@ -25,6 +25,7 @@ import { useParam } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { formatDuration, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { sayReason, testName } from './testReasons.view.ts';
 import { TEST_CLASS, TRIGGER, type Connection, type TestClass } from './words.view.ts';
 import styles from './connect.view.module.css';
 
@@ -51,13 +52,38 @@ const OUTCOME: Record<TestRow['outcome'], { label: string; tone: 'ok' | 'danger'
 export function TestTable({ tests, label }: { tests: readonly TestRow[]; label: string }) {
   return (
     <DataTable label={label} rows={tests} rowKey={(t) => t.id} dense columns={[
-      { id: 'test', header: 'Test', primary: true, sortValue: (t) => t.id, cell: (t) => <span className={styles.mono}>{t.id}</span> },
+      { id: 'test', header: 'Test', primary: true, sortValue: (t) => t.id, cell: (t) => <span title={t.id}>{testName(t.id)}</span> },
       { id: 'class', header: 'Checks', width: 'md', sortValue: (t) => t.class, cell: (t) => TEST_CLASS[t.class] },
       { id: 'object', header: 'Object', width: 'md', cell: (t) => t.object ?? '—' },
       { id: 'outcome', header: 'Outcome', width: 'sm', sortValue: (t) => t.outcome, cell: (t) => <Status tone={OUTCOME[t.outcome].tone}>{OUTCOME[t.outcome].label}</Status> },
-      { id: 'why', header: 'Why', cell: (t) => (t.reason === null ? '' : <span className={styles.muted}>{t.reason.replaceAll('_', ' ')}{t.operator !== null ? ` (${t.operator.field} ${t.operator.op})` : ''}</span>) },
+      { id: 'why', header: 'What happened', cell: (t) => (t.reason === null ? '' : (
+        <span className={styles.muted} title={t.reason}>{sayReason(t.outcome, t.reason).says}{t.operator !== null ? ` (${t.operator.field} ${t.operator.op})` : ''}</span>
+      )) },
       { id: 'took', header: 'Took', width: 'xs', align: 'end', cell: (t) => formatDuration(t.durationMs) },
     ]} />
+  );
+}
+
+/** A failed run's fixes, each once, with the objects it was seen on. */
+function WhatToDo({ tests }: { tests: readonly TestRow[] }) {
+  const fixes = new Map<string, { says: string; fix: string; objects: Set<string> }>();
+  for (const t of tests) {
+    if (t.outcome !== 'failed') continue;
+    const said = sayReason(t.outcome, t.reason);
+    if (said.fix === undefined) continue;
+    const seen = fixes.get(said.fix) ?? { says: said.says, fix: said.fix, objects: new Set<string>() };
+    if (t.object !== null) seen.objects.add(t.object);
+    fixes.set(said.fix, seen);
+  }
+  if (fixes.size === 0) return null;
+  return (
+    <Banner tone="warn" title="What to do">
+      <ul className={styles.fixes}>
+        {[...fixes.values()].map((f) => (
+          <li key={f.fix}><strong>{f.says}{f.objects.size > 0 ? ` (${[...f.objects].join(', ')})` : ''}.</strong> {f.fix}</li>
+        ))}
+      </ul>
+    </Banner>
   );
 }
 
@@ -67,7 +93,7 @@ function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
   useRefreshWhile(r?.status === 'running', run.refetch);
   const result = r === undefined ? undefined : outcome(r);
   return (
-    <Dialog open onClose={onClose} drawer title="Test run" description={r === undefined ? undefined : <>Started <Time value={r.startedAt} /></>}>
+    <Dialog open onClose={onClose} drawer size="lg" title="Test run" description={r === undefined ? undefined : <>Started <Time value={r.startedAt} /></>}>
       {r === undefined ? (run.status === 'error' ? <ErrorMessage error={run.error} onRetry={run.refetch} /> : <Loading label="Reading the run" />) : (
         <div className={styles.stack} data-grow-host="">
           <Properties columns={2} items={[
@@ -80,13 +106,19 @@ function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
             ['Finished', r.completedAt === null ? 'Still running' : <Time key="f" value={r.completedAt} />],
             ['Checked', r.classesRun.map((c) => TEST_CLASS[c]).join(', ')],
           ]} />
-          {r.gate.failedClasses.length > 0 ? (
+          {r.status === 'running' ? (
+            <Banner tone="info" title={`Running: ${plural(r.tests.length, 'test')} done so far`}>
+              Each object is read a little, then whole for the paging and filtering tests: that can take up to a minute an object. Results appear here as each test finishes.
+            </Banner>
+          ) : null}
+          {r.status !== 'running' ? <WhatToDo tests={r.tests} /> : null}
+          {r.status !== 'running' && r.gate.failedClasses.length > 0 ? (
             <Banner tone="warn" title="What kept it from passing">
               {r.gate.failedClasses.map((c) => TEST_CLASS[c]).join(', ')}
               {r.gate.failingOperators.length > 0 ? `. Filters the source refused: ${r.gate.failingOperators.map((o) => `${o.object}.${o.field} ${o.op}`).join(', ')}` : ''}.
             </Banner>
           ) : null}
-          <TestTable tests={r.tests} label="Tests in this run" />
+          {r.status === 'running' && r.tests.length === 0 ? null : <TestTable tests={r.tests} label="Tests in this run" />}
         </div>
       )}
     </Dialog>
@@ -102,7 +134,7 @@ function StartRunDialog({ connection, open, onClose }: { connection: Connection;
     event.preventDefault();
     const r = await start.run({ body: { connectionId: connection.id, classes: STARTABLE.filter((c) => classes.has(c)), trigger: 'manual' } });
     if (r.ok) {
-      say('Tests started');
+      say('Tests started: results appear as each one finishes');
       onClose();
       setRun(r.data.id);
     }

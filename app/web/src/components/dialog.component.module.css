@@ -37,6 +37,11 @@
   border-radius: 0;
 }
 
+/* A drawer for a wide table: a large drawer. */
+.drawerWide {
+  width: min(840px, 100vw);
+}
+
 .frame {
   display: flex;
   flex-direction: column;

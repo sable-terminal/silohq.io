@@ -1,0 +1,137 @@
+// A conformance test's reason in the person's words (spec 17): what happened, and, where it is
+// theirs or the connector's to put right, what to do. The suite gives reasons as codes and
+// counts (never values: rows:14, error:request.timeout, duplicates:3); each is said here once,
+// so a run's page reads as sentences and its failures as a short list of fixes.
+
+export interface SaidReason {
+  /** What happened, in a phrase. */
+  says: string;
+  /** What to do about it, where anything can be done. */
+  fix?: string;
+}
+
+const BUILDER = 'Correct the connector in the connector builder, then run the tests again.';
+
+/** Errors a read can end with, by the code after "error:" (or "classified:"). */
+const ERRORS: Readonly<Record<string, SaidReason>> = {
+  'request.timeout': {
+    says: 'Reading it took longer than a read may',
+    fix: 'Each read has about a minute. A connector that fetches every record\'s details one request at a time, or waits on a rate limit the system\'s documentation does not state, reads slowly: ask for fewer records a page, or remove the guessed rate limit. ' + BUILDER,
+  },
+  'connect.wall_time': {
+    says: 'Reading it took longer than a read may',
+    fix: 'Each read has about a minute. A connector that fetches every record\'s details one request at a time, or waits on a rate limit the system\'s documentation does not state, reads slowly: ask for fewer records a page, or remove the guessed rate limit. ' + BUILDER,
+  },
+  'connect.rows_per_source_step': { says: 'It returned more records than one read may hold' },
+  'connect.max_pages': {
+    says: 'Its paging did not stop within the pages the connector allows',
+    fix: 'The connector\'s rule for the next page never says there are no more. ' + BUILDER,
+  },
+  'source.auth': {
+    says: 'The system refused the sign-in',
+    fix: 'Sign in again, or give its credentials again, in Settings and credentials.',
+  },
+  'source.not_found': {
+    says: 'The system said the address it was asked for does not exist',
+    fix: 'The connector asks for this object at the wrong path. ' + BUILDER,
+  },
+  'source.rate_limit': {
+    says: 'The system kept saying to slow down',
+    fix: 'Run the tests again in a few minutes. If it happens every time, the system allows fewer requests than the connector makes.',
+  },
+  'source.upstream': {
+    says: 'The system answered with an error of its own',
+    fix: 'Run the tests again. If it keeps failing, the system itself is unwell, or the connector sends it a request it does not accept.',
+  },
+  'source.bounds': { says: 'The system said the request was too large' },
+  'source.validation': {
+    says: 'The system refused the request as malformed',
+    fix: 'The connector sends a parameter the system does not accept. ' + BUILDER,
+  },
+  'source_unreachable': { says: 'The system could not be reached', fix: 'Check its address, and that it is up, then run the tests again.' },
+};
+
+function said(code: string): SaidReason {
+  const known = ERRORS[code];
+  if (known !== undefined) return known;
+  if (code.startsWith('credential.') || code.startsWith('oauth.')) {
+    return { says: 'It has no usable sign-in', fix: 'Sign in, or give its credentials, in Settings and credentials.' };
+  }
+  if (code.startsWith('connect.expression') || code.startsWith('expression.')) {
+    return { says: 'One of the connector\'s expressions failed on what the system sent', fix: BUILDER };
+  }
+  return { says: `It failed (${code.replaceAll('_', ' ')})` };
+}
+
+const NOT_APPLICABLE: Readonly<Record<string, string>> = {
+  no_identifier_filter: 'The connector declares no way to fetch one record by its identifier',
+  no_paging: 'It comes in one page',
+  no_source_count: 'The system gives no count to check against',
+  not_provoked: 'Silo never provokes a system\'s rate limit',
+  source_larger_than_one_read: 'It is larger than one read may take, so it was not read whole: its paging is checked as far as one read goes',
+  no_value_to_test: 'No record had a value to test with',
+  no_timestamp_field: 'It has no date or time field',
+  no_numeric_field: 'It has no numeric field',
+  no_credentials: 'It needs no sign-in',
+  agent_custody: 'Its login is kept on the Silo Agent\'s host',
+  read_by_node: 'It is read by node and range, never whole',
+};
+
+/** A test's reason, said. */
+export function sayReason(outcome: 'passed' | 'failed' | 'not_applicable', reason: string | null): SaidReason {
+  if (reason === null) return { says: '' };
+  const [kind, ...rest] = reason.split(':');
+  const value = rest.join(':');
+  switch (kind) {
+    case 'rows': return { says: `Read ${value} ${value === '1' ? 'record' : 'records'}` };
+    case 'pages': return { says: outcome === 'not_applicable' ? `Only ${value} ${value === '1' ? 'page' : 'pages'}: too few to check paging across pages` : `Read ${value} pages` };
+    case 'error': return said(value);
+    case 'classified': return {
+      says: `A wrong sign-in was refused, but as ${said(value).says.toLowerCase()} rather than as a sign-in failure`,
+      fix: 'Tell the connector which of the system\'s answers means the sign-in failed (its errors). ' + BUILDER,
+    };
+    case 'duplicates': return { says: `${value} records came back on more than one page`, fix: 'The connector\'s paging overlaps: it should continue from where the last page ended. ' + BUILDER };
+    case 'type_mismatches': return { says: `${value} values did not match the types the connector declares`, fix: 'Probe it in the connector builder: it proposes the types the system really sends.' };
+    case 'count': return { says: 'The system\'s own count differs from the records read', fix: 'Silo counts in memory instead of asking the system.' };
+    case 'order_differs': return { says: 'The system\'s own sorting differs from Silo\'s', fix: 'Silo sorts in memory instead of asking the system.' };
+    case 'windows_differ': return { says: 'The system\'s own time windows differ from Silo\'s', fix: 'Silo works them out in memory instead of asking the system.' };
+    case 'value_differs': return { says: 'The system\'s own filter gave a different answer from Silo\'s', fix: 'Silo filters in memory instead of asking the system.' };
+    case 'wrong_credentials_accepted': return {
+      says: 'The system accepted a deliberately wrong sign-in',
+      fix: 'Either it needs no sign-in for what the connector reads, or the connector sends the sign-in where the system ignores it. ' + BUILDER,
+    };
+    case 'max_pages': return said('connect.max_pages');
+    case 'extra_fields': return { says: 'Asked for one field, it returned others too' };
+    case 'empty': return { says: 'It returned no records', fix: 'If the system has records of this kind, the connector reads the wrong place. ' + BUILDER };
+    case 'abandoned': return { says: 'The run stopped before it finished (Silo restarted, or it was stopped)', fix: 'Run the tests again.' };
+    default: {
+      const na = NOT_APPLICABLE[reason];
+      return { says: na ?? reason.replaceAll('_', ' ') };
+    }
+  }
+}
+
+/** What each test checks, in a phrase, by its kind (the code's first two parts); the code stays for support. */
+const TEST_NAME: Readonly<Record<string, string>> = {
+  'error.invalid_credential': 'A wrong sign-in is refused',
+  'read.list': 'Reads a sample',
+  'read.field_selection': 'Reads only the fields asked for',
+  'read.types': 'Values are the types declared',
+  'read.identifier_unique': 'Identifiers are unique',
+  'read.get': 'Fetches one record by its identifier',
+  'pagination.terminates': 'Paging comes to an end',
+  'pagination.traverse': 'Pages through three pages or more',
+  'pagination.no_duplicates': 'No record on two pages',
+  'pagination.no_gap': 'No record missed between pages',
+  'filter_pushdown.filter': 'The system\'s filter matches Silo\'s',
+  'filter_pushdown.sort': 'The system\'s sorting matches Silo\'s',
+  'filter_pushdown.aggregate': 'The system\'s totals match Silo\'s',
+  'error.not_found': 'An unknown identifier is said as not found',
+  'error.rate_limit': 'Being told to slow down is understood',
+  'suite.completed': 'The run finished',
+};
+
+/** A test's name in the person's words, or its code where it has none. */
+export function testName(id: string): string {
+  return TEST_NAME[id.split('.').slice(0, 2).join('.')] ?? id;
+}
