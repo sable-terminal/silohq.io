@@ -6,18 +6,33 @@
 // tests/tryAccounts.local.json (not committed), are made afresh each run as Enterprise
 // organisations of their own (tryAccounts.helper.ts).
 //
-// Not here: a language model (Ask and typed questions are refused, as in a cell with none
+// Connecting real systems (D366): the connector builder, OAuth sign-in (the provider sends the
+// person back to http://localhost:4000/connect/oauth/), schema inference and conformance run, with
+// requests going out to the internet as a cell's do. The builder's model is a stand-in unless a
+// Vertex AI project is named: SILO_TRY_VERTEX_PROJECT (and SILO_TRY_VERTEX_REGION, default
+// europe-west2, as this cell is UK resident and refuses a route elsewhere; SILO_TRY_VERTEX_MODEL,
+// default gemini-2.5-flash, the strongest served in London), signed in as gcloud is on this
+// machine, its token handed to the gateway by a stand-in for the metadata server a cell has.
+//
+// Not here: a language model for Ask (Ask and typed questions are refused, as in a cell with none
 // configured), live change streams, and the services of audit, billing, discovery, the FDE,
 // exports, migrations and warehouses: their pages say they could not load. Without billing, a
 // sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
 // (`npm run db:up` and `npm run infra:up` in app/server).
 
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { saveObjectSet } from '../../server/src/contracts/ontology/objectSet.contract.ts';
 import { createAdminPortalService } from '../../server/src/routes/admin-portal/index.route.ts';
 import { service as approvalsService } from '../../server/src/routes/approvals/index.route.ts';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
+import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
+import { service as builderService } from '../../server/src/routes/connector-builder/index.route.ts';
+import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
+import { service as inferenceService } from '../../server/src/routes/schema-inference/index.route.ts';
 import { service as canvasLayoutService } from '../../server/src/routes/canvas-layout/index.route.ts';
 import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
 import { service as recognitionService } from '../../server/src/routes/recognition/index.route.ts';
@@ -53,6 +68,31 @@ const silo = { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE
 // Storage that signs no reads, as S3 here: an imported item opens in the reply, shown from a blob.
 const unsigned = () => { const { signRead: _never, ...rest } = createMemoryStore(); return rest; };
 
+// D366: the builder's model on Vertex AI, when a project is named; its access token from gcloud,
+// served as a cell's metadata server serves its own (fetched again before it expires).
+const vertexProject = process.env['SILO_TRY_VERTEX_PROJECT'];
+const vertexRegion = process.env['SILO_TRY_VERTEX_REGION'] ?? 'europe-west2';
+let metadataHost: string | undefined;
+if (vertexProject !== undefined) {
+  const run = promisify(execFile);
+  const metadata = createServer((req, res) => {
+    if (req.url !== '/computeMetadata/v1/instance/service-accounts/default/token' || req.headers['metadata-flavor'] !== 'Google') {
+      res.writeHead(404).end();
+      return;
+    }
+    run('gcloud', ['auth', 'print-access-token']).then(({ stdout }) => {
+      res.writeHead(200, { 'content-type': 'application/json', 'metadata-flavor': 'Google' }).end(JSON.stringify({ access_token: stdout.trim(), expires_in: 1800, token_type: 'Bearer' }));
+    }, () => res.writeHead(503).end());
+  });
+  await new Promise<void>((resolve) => metadata.listen(0, '127.0.0.1', resolve));
+  metadataHost = `127.0.0.1:${(metadata.address() as { port: number }).port}`;
+  metadata.unref();
+}
+const builderModel = vertexProject === undefined ? [] : [{
+  role: 'connector_generation', provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
+  model: process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash', zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs: 240_000, maxOutputTokens: 65_535,
+}];
+
 console.log('Building the web client…');
 await buildExport();
 console.log('Starting the cell…');
@@ -73,6 +113,11 @@ const r = await startRecognitionCell([
   { definition: createWorkspaceService(), name: 'workspace' },
   { definition: canvasLayoutService, name: 'canvas-layout', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   { definition: createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), name: 'ask' },
+  // D366: connecting real systems: OAuth sign-in, schema inference and conformance, then the builder, which calls them.
+  { definition: createOAuthService(), name: 'oauth', env: { OAUTH_REDIRECT_URI: `${origin}/connect/oauth/` } },
+  { definition: inferenceService, name: 'schema-inference' },
+  { definition: conformanceService, name: 'conformance' },
+  { definition: builderService, name: 'connector-builder', env: { HTTP_REQUEST_TIMEOUT_MS: '300000' } },
   // Support tickets, staff access and Enterprise enquiries; no member of staff signs in here.
   {
     definition: createAdminPortalService({ sweep: false }), name: 'admin-portal', env: {
@@ -91,7 +136,10 @@ const r = await startRecognitionCell([
       GATEWAY_REQUESTS_PER_SESSION: '100000',
     },
   },
-]);
+], {
+  extraRoutes: builderModel,
+  ...(metadataHost === undefined ? {} : { modelGatewayEnv: { GCE_METADATA_HOST: metadataHost, HTTP_REQUEST_TIMEOUT_MS: '300000' } }),
+});
 
 // One saved set to start from, as an analyst would have made.
 const region = r.prop('supplier', 'region');
@@ -116,6 +164,7 @@ Silo is running at ${origin}/  (open it in Chrome)
                 editor@acme.example   (Super admin)
                 viewer@acme.example   (Member)
 ${own}
+${vertexProject === undefined ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n' : `  The connector builder writes with ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
 Ctrl-C stops it and throws its data away.`);
 
 let stopping = false;

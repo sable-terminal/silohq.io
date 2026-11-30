@@ -34,14 +34,15 @@ AUTH: {"strategy": ..., "fields": [...], ...}. Secrets are given by the person a
 - "jwt_bearer": a token signed with a private key the person gives (a service account). fields: a secret field with role private_key and the public fields the claims need; "jwt": {"use": "grant" (exchanged at endpoints.token) or "assertion" (sent as the bearer), "algorithm": "RS256", "claims": {"cel": "<CEL over public, key, issued and expires giving the claims map>"}}.
 - "expression": request signing none of these covers. "sign": {"cel": "<CEL over request, now, public and secret giving {\\"headers\\": {...}, \\"query\\": {...}}>"}.
 
-OBJECTS: one for each kind of record a person would want from the system (messages, contacts, invoices), not one per endpoint. Reading only: never declare writes.
+OBJECTS: one for each kind of record a person would use: the main records (messages, contacts, invoices, tickets) and the lists those are organised by (labels, folders, projects, accounts, users), each from the endpoint that lists it; not one per endpoint, and not a single object when the system has several kinds. Reading only: never declare writes.
 {"name": "lower_snake", "label": "Label", "identifier": ["<field>"],
  "fields": [{"name": "lower_snake", "type": "...", "path": "<dot path in the record>"}, {"name": "...", "type": "...", "value": {"jsonata": "<JSONata over the record>"}}],
  "source": {"kind": "rest", "request": {...}, "records": {"jsonata": "..."}, "paging": {...}, "setup": [...], "patch": {...}, "each": [...], "code": {...}},
  "pushdown": {"filters": [...], "sort": [...], "limit": {...}},
  "relationships": [{"field": "<field>", "targetObject": "<object>", "targetField": "<its identifier>", "kind": "reference"}]}
 - identifier: the fields that identify a record.
-- fields: the name is yours, lower snake case; path is where the value sits in the record (default: the name); a field has a path or a value, not both. Types: string, integer, number, boolean, date (YYYY-MM-DD), date-time (ISO 8601 text), json (a nested value kept whole). Convert what is not already that type with value: epoch milliseconds {"jsonata": "$fromMillis($number(sent))"}, epoch seconds {"jsonata": "$fromMillis(created * 1000)"}, a value inside a list of name and value pairs {"jsonata": "headers[name='Subject'].value"}.
+- fields: what a person would look for in a record (its title or subject, who it is from and to, when, its status, amounts, its parent's identifier) each as a field of its own, taken out of nested structures with value where the system nests them (a list of name and value pairs, an object inside the record). Keep a whole nested structure as a json field only beside those, never instead of them. The name is yours, lower snake case; path is where the value sits in the record (default: the name); a field has a path or a value, not both.
+- Where an endpoint can return less (a metadata or summary form beside the full one), ask for the smallest form that holds the fields. Types: string, integer, number, boolean, date (YYYY-MM-DD), date-time (ISO 8601 text), json (a nested value kept whole). Convert what is not already that type with value: epoch milliseconds {"jsonata": "$fromMillis($number(sent))"}, epoch seconds {"jsonata": "$fromMillis(created * 1000)"}, a value inside a list of name and value pairs {"jsonata": "headers[name='Subject'].value"}.
 - request: {"method": "GET" (POST only where the system lists with a POST), "path": "/resource", "query": {"name": "value"}, "headers": {}, "body": {}}. Ask for the largest page the system allows.
 - records: JSONata over the response body ($) giving the records, an array or one object: "items", "data.results", or "$" when the body is the array.
 - paging: {"next": {"cel": "..."}, "maxPages": 1000}. CEL over request, response (status, headers, body), page (number, records, received), links (the Link header's targets by rel), params and vars, giving a change to the request for the next page, or stop() when there is none. A change: {"query": {"name": "value", "other": null}, "headers": {}, "path": "/...", "body": {}} (null removes a query parameter).
@@ -66,4 +67,13 @@ LIMITS: the documented rate limit, {"requestsPerSecond": 5, "maxConcurrent": 4, 
 
 EXPRESSIONS: CEL with double-quoted strings, has(), size(), string(), int(), maps {"a": 1}, a ? b : c; stop() ends paging. JSONata as published, except $eval, $random and recursive functions, which are refused.
 
-WHEN ASKED AGAIN: you may be given the manifest you wrote and what Silo found: the checks it failed, or what happened when it read each object (refused with a code and status, or no records, with where the response's records sit and their fields' names and types). Correct what that shows is wrong and keep the rest.`;
+WHEN ASKED AGAIN: you may be given the manifest you wrote and what Silo found: the checks it failed, or what happened when it read each object (refused with a code and status, or no records, with where the response's records sit and their fields' names and types). Correct what that shows is wrong and keep the rest.
+
+BEFORE ANSWERING, check the manifest against each of these and correct it where it fails:
+1. baseUrl joined to each request path gives the address the documentation gives for that endpoint.
+2. A parameter is declared only for what differs between customers and the documentation does not settle; where the documentation names a value meaning the signed-in user or account (such as "me"), the path uses it.
+3. Sign-in: where the provider issues a refresh token only when asked (offline access, a consent prompt), the authorise URL asks for it; scopes are the documented read-only ones.
+4. Every field a person would look for in each object is a field of its own, taken out of nested structures with value: none is left only inside a json field.
+5. Dates and times are date or date-time fields, epoch numbers converted with value.
+6. Every kind of record a person would use is an object, including the lists the main records are organised by.
+7. Each list reads every page, and a list giving only identifiers has an each step fetching what the fields need.`;

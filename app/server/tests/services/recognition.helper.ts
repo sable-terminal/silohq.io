@@ -85,7 +85,11 @@ export interface RecognitionCell {
 }
 
 export async function startRecognitionCell(services: { definition: ServiceDefinition; name: ServiceName; env?: Record<string, string> }[],
-  options: { siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel; executorEnv?: Record<string, string>; extraRoutes?: Record<string, unknown>[] } = {}): Promise<RecognitionCell> {
+  options: {
+    siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel; executorEnv?: Record<string, string>; extraRoutes?: Record<string, unknown>[];
+    /** The model gateway's own settings beside its routes: a metadata host for a Vertex AI route, a longer request bound (npm run try). */
+    modelGatewayEnv?: Record<string, string>;
+  } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://x');
@@ -136,7 +140,7 @@ export async function startRecognitionCell(services: { definition: ServiceDefini
     ...(options.siloStore === undefined ? {} : { siloStore: options.siloStore }), ...(options.seriesStore === undefined ? {} : { seriesStore: options.seriesStore }),
   }), 'connect-runtime', 'test_app', bounds);
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
-  await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: routesFile });
+  await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: routesFile, ...options.modelGatewayEnv });
   await cell.start(createMeteringService(), 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl });
   await cell.start(createNotifyService(), 'notify', 'test_app', { SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://app.test/' });
   // The executor resolves objects of a type held in two systems through the entity graph.

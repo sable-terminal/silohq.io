@@ -36,9 +36,10 @@ export const MAX_PAGES = 40;
 /** Text as pages of at most 20,000 characters, each titled, example values set aside. */
 export function pagesOf(title: string, text: string): Page[] {
   const clean = withoutValuePatterns(text).text;
+  const named = withoutValuePatterns(title.slice(0, 180)).text || 'Documentation';
   const pages: Page[] = [];
   for (let at = 0; at < clean.length; at += PAGE_CHARS) {
-    pages.push({ title: (at === 0 ? title : `${title} (continued)`).slice(0, 200), text: clean.slice(at, at + PAGE_CHARS) });
+    pages.push({ title: at === 0 ? named : `${named} (continued)`, text: clean.slice(at, at + PAGE_CHARS) });
   }
   return pages.filter((p) => p.text.trim() !== '');
 }
