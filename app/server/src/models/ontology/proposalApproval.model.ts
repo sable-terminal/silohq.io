@@ -3,7 +3,10 @@
 
 import type { TableSpec } from '../table.model.ts';
 
-/** One person's approval of a proposal, with the permission used. People only (spec 25.4). */
+/**
+ * One person's approval of a proposal, with the permission used; its author's too, unless its
+ * system needs a second person (spec 25.4 as amended, D375). People only.
+ */
 export interface ProposalApproval {
   id: string;
   organisationId: string;
