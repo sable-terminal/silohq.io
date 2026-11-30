@@ -532,7 +532,11 @@ export async function changeConnectionStatus(deps: RegistryDeps, ctx: Context, c
         (db) => conformanceRunRepo.latestCompleted(db, connection.id, connection.manifestId), { readOnly: true });
       const gate = run === undefined ? undefined : gateOf(run);
       if (gate === undefined || !gate.verified) {
-        throw new AppError('conflict', 'run the conformance suite and pass its read, pagination and error classes first', {
+        const CLASS_WORDS: Readonly<Record<string, string>> = { read: 'reading', pagination: 'paging', error: 'errors', filter_pushdown: 'filtering at the source' };
+        const failed = gate?.failedClasses.map((c) => CLASS_WORDS[c] ?? c).join(', ');
+        throw new AppError('conflict', run === undefined
+          ? 'its tests have not run yet: run them from Tests and writes, and confirm it once they pass'
+          : `its last tests did not pass (${failed}): Tests and writes says what to do; run them again, and confirm it once they pass`, {
           code: 'connection.conformance_required',
           details: { ...(run === undefined ? { run: 'none' } : { runId: run.id, failedClasses: gate!.failedClasses.join(',') }) },
         });
