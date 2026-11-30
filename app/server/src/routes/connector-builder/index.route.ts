@@ -4,7 +4,7 @@
 // connect.probe_runs; the person confirms, and a holder of connector.verify verifies.
 
 import {
-  confirmBuild, draftConnector, getBuild, previewBuild, probeBuild,
+  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, startConnectorDraft,
 } from '../../contracts/connector-builder/build.contract.ts';
 import { buildController } from '../../controllers/connector-builder/build.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -13,14 +13,15 @@ import { createConnectorBuilder } from '../../services/connector-builder/builder
 
 export const service = defineService({
   name: 'connector-builder',
-  // redis-data holds the idempotency keys of drafts, probes and confirmations.
+  // redis-data holds the idempotency keys of drafts, probes and confirmations, and (D368) drafts written in the background.
   needs: { postgres: ['control'], redis: ['data'] },
   create(deps) {
-    const builder = createConnectorBuilder({ databases: deps.databases, services: deps.services, logger: deps.logger });
+    const builder = createConnectorBuilder({ databases: deps.databases, services: deps.services, logger: deps.logger, data: deps.redis.data! });
     const c = buildController(builder);
     return {
       routes: [
-        route(draftConnector, c.draftConnector), route(probeBuild, c.probeBuild), route(getBuild, c.getBuild),
+        route(draftConnector, c.draftConnector), route(startConnectorDraft, c.startConnectorDraft), route(getConnectorDraft, c.getConnectorDraft),
+        route(probeBuild, c.probeBuild), route(getBuild, c.getBuild),
         route(previewBuild, c.previewBuild), route(confirmBuild, c.confirmBuild),
       ],
       close: () => builder.close(),

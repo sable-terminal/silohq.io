@@ -21,7 +21,7 @@ import { withTransaction } from '../../server/src/infra/postgres.infra.ts';
 import {
   contractRepo, entitlementRepo, seatRepo, simulationAllowanceRepo, tokenAllowanceRepo,
 } from '../../server/src/repos/billing/index.repo.ts';
-import { membershipRepo, scopeRepo, scopeTypeRepo, userRepo } from '../../server/src/repos/iam/index.repo.ts';
+import { membershipRepo, userRepo } from '../../server/src/repos/iam/index.repo.ts';
 import { operatorRepo } from '../../server/src/repos/platform/index.repo.ts';
 import { ENTERPRISE_CAPABILITIES } from '../../server/src/services/billing/plans.service.ts';
 import { uuidv7 } from '../../server/src/utils/id.util.ts';
@@ -108,11 +108,7 @@ export async function seedAccounts(r: Awaited<ReturnType<typeof startRecognition
           ...(n === 0 ? { membershipId: made.membershipId, status: 'assigned' as const } : {}),
         });
       }
-      // A scope to own connections and other work by: a new organisation has none until someone makes one.
-      const type = await scopeTypeRepo.insert(db, { id: uuidv7(), organisationId: made.organisationId, name: 'Department' });
-      await scopeRepo.insert(db, {
-        id: uuidv7(), organisationId: made.organisationId, scopeTypeId: type.id, name: 'Operations', parentScopeId: null, path: 'x', depth: 1, createdBy: made.membershipId,
-      });
+      // No scope: as a new organisation, its first is made where it is first needed.
       return made;
     });
 

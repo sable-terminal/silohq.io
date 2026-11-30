@@ -21,13 +21,17 @@ import { writtenManifest } from './writtenManifest.service.ts';
 export const writtenSchema = z.strictObject({
   /** The manifest, typed throughout (writtenManifest.service.ts), so nothing in it is escaped twice. */
   manifest: writtenManifest.nullable(),
+  // Lists and text Silo trims itself, rather than refusing an answer for one item or word too many
+  // (Vertex AI does not hold a model to a list's length: vertexSchema). Trimmed where used.
+  /** D368: the company that makes the system, as the documentation names it. */
+  maker: z.string().max(2_000).nullable(),
   /** D367: what the person does outside Silo first; its own key, typed, so it never unbalances the manifest's text. */
   connectGuide: z.strictObject({
-    steps: z.array(z.strictObject({ title: z.string().max(200), detail: z.string().max(2_000), url: z.string().max(2_000).nullable() })).max(12),
-    source: z.string().max(2_000).nullable(),
+    steps: z.array(z.strictObject({ title: z.string().max(2_000), detail: z.string().max(20_000), url: z.string().max(4_000).nullable() })),
+    source: z.string().max(4_000).nullable(),
   }).nullable(),
-  read: z.array(z.string().max(2_000)).max(8),
-  cannot: z.array(z.strictObject({ what: z.string().max(300), why: z.string().max(1_000) })).max(20),
+  read: z.array(z.string().max(4_000)),
+  cannot: z.array(z.strictObject({ what: z.string().max(2_000), why: z.string().max(8_000) })),
 });
 export type Written = z.infer<typeof writtenSchema>;
 
@@ -70,6 +74,11 @@ export async function writeManifest(services: ServiceClient, call: Call, input: 
       output: outputSpec('connector_manifest', writtenSchema),
     },
   }, { ...call, timeoutMs: 240_000 });
-  const written = parseOutput(writtenSchema, result.output);
+  const parsed = parseOutput(writtenSchema, result.output);
+  // Trimmed to what is used: eight pages a round, twenty things it cannot do, the maker as a name.
+  const written: Written = {
+    ...parsed, maker: parsed.maker === null ? null : parsed.maker.trim().slice(0, 200), read: parsed.read.slice(0, 8),
+    cannot: parsed.cannot.slice(0, 20).map((c) => ({ what: c.what.slice(0, 300), why: c.why.slice(0, 1_000) })),
+  };
   return { written, callId: result.callId, tokens: result.usage.inputTokens + result.usage.outputTokens };
 }

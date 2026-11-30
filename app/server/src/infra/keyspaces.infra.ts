@@ -200,6 +200,28 @@ export const resultHeadKeys = defineKeyspace({
 });
 
 /**
+ * D368: a connector draft written in the background: what it is doing, said as it goes (pages
+ * read, the model writing and correcting), and how it ended (the sandbox connection, or why it
+ * stopped). Addresses and counts, no record value. Written by connector-builder, read by whoever
+ * started it. Not in the design doc's tables.
+ */
+export const connectorDraftKeys = defineKeyspace({
+  pattern: 'cdraft:{org}:<draftId>',
+  instance: 'data',
+  kind: 'value',
+  values: false,
+  schema: z.object({
+    membershipId: z.string(),
+    status: z.enum(['writing', 'done', 'failed']),
+    lines: z.array(z.object({ at: z.string(), text: z.string().max(600) })).max(300),
+    connectionId: z.string().nullable(),
+    error: z.object({ code: z.string(), message: z.string().max(1_000) }).nullable(),
+  }),
+  ttlSeconds: { max: 6 * HOUR, default: 2 * HOUR },
+  maxBytes: 256 * KB,
+});
+
+/**
  * A keyed compile's whole outcome (the plan, its parameters, the answer's first page), so a
  * retry under the same Idempotency-Key gets the same reply without a second model call or
  * charge. Values, so it lives as long as a result page. Written by compile. Not in the

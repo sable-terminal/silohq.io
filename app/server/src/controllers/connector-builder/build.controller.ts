@@ -1,7 +1,7 @@
 // connector-builder's endpoints: parsed input to the AI builder and back.
 
 import type {
-  confirmBuild, draftConnector, getBuild, previewBuild, probeBuild,
+  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, startConnectorDraft,
 } from '../../contracts/connector-builder/build.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { ConnectorBuilder } from '../../services/connector-builder/builder.service.ts';
@@ -14,6 +14,15 @@ export function buildController(builder: ConnectorBuilder) {
       resultRef: (out) => out.connectionId,
       replay: (ref, ctx) => builder.get(ctx, ref!),
     } satisfies RouteHandlers<typeof draftConnector>,
+    startConnectorDraft: {
+      handle: ({ body }, ctx) => builder.startDraft(ctx, body),
+      // The draft identifies itself: a retry gets the same one back.
+      resultRef: (out) => out.draftId,
+      replay: async (ref) => ({ draftId: ref! }),
+    } satisfies RouteHandlers<typeof startConnectorDraft>,
+    getConnectorDraft: {
+      handle: ({ params }, ctx) => builder.getDraft(ctx, params.draftId),
+    } satisfies RouteHandlers<typeof getConnectorDraft>,
     probeBuild: {
       handle: ({ params }, ctx) => builder.probe(ctx, params.connectionId),
       resultRef: (out) => out.connectionId,

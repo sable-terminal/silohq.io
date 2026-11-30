@@ -24,7 +24,7 @@ import { after, before, describe, test } from 'node:test';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
 import { createConnection, getConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion, getConnectorSetup, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
-import { confirmBuild, draftConnector, getBuild, previewBuild, probeBuild, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
+import { confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, startConnectorDraft, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
 import { charge } from '../../src/contracts/metering/charge.contract.ts';
 import { route } from '../../src/infra/http.infra.ts';
@@ -89,6 +89,16 @@ const REFERENCE_PAGE = `<html><head><title>Tasks API reference</title></head><bo
 <h1>TASKS REFERENCE</h1><p>Responses are objects: items holds the records; page and total_pages say where you are.</p>
 <p>Tasks are listed at /api/tasks. Support: help@tasks.example</p></body></html>`;
 
+// D368: a documentation site: a first page linking, through its menu, to two more in its section and one outside it.
+const SITE: Record<string, string> = {
+  '/docs/site/': `<html><head><title>Tasks docs</title></head><body><nav><a href="/docs/site/projects">Projects</a> <a href="tasks">Tasks</a>
+<a href="/elsewhere/blog">Blog</a> <a href="https://other.example/x">Elsewhere</a></nav><main><h1>TASKS REFERENCE</h1><p>Every request carries your API key in X-Api-Key.</p></main></body></html>`,
+  '/docs/site/projects': '<html><head><title>Projects</title></head><body><main><h1>Projects</h1><p>GET /api/projects lists projects in items.</p></main></body></html>',
+  '/docs/site/tasks': '<html><head><title>Tasks</title></head><body><main><h1>Tasks</h1><p>GET /api/tasks lists tasks in items.</p><a href="/docs/site/projects">Projects</a></main></body></html>',
+  '/elsewhere/blog': '<html><head><title>Blog</title></head><body><main><p>Not documentation.</p></main></body></html>',
+};
+const siteRead: string[] = [];
+
 const PAGING = { next: { cel: 'response.body.page < response.body.total_pages ? {"query": {"page": string(int(response.body.page) + 1)}} : stop()' }, maxPages: 100 };
 const taskManifest = (o: { projectsRecords: string; tasksPath: string }) => manifestSchema.parse({
   schemaVersion: '1', identity: { name: 'Tasks', provider: 'Example', version: '0.1.0' },
@@ -124,12 +134,12 @@ const GUIDE = {
 
 /** The fake model's answer to a request, by what the request shows of the build so far. */
 function modelAnswer(body: string): unknown {
-  const answer = (manifest: unknown, connectGuide: unknown = null) => ({ manifest, connectGuide, read: [], cannot: [] });
+  const answer = (manifest: unknown, connectGuide: unknown = null) => ({ manifest, maker: 'Example Tasks Ltd', connectGuide, read: [], cannot: [] });
   if (body.includes('What Silo found when it read it')) return answer(FIXED);
   if (body.includes('The checks it failed')) return answer(WRONG, GUIDE);
   if (body.includes('TASKS REFERENCE')) return answer(INVALID);
-  if (body.includes('Nothing here can be connected')) return { manifest: null, connectGuide: null, read: [], cannot: [{ what: 'a streaming socket', why: 'its records arrive only over a WebSocket' }] };
-  return { manifest: null, connectGuide: null, read: [`${tasks.url}/docs/reference`], cannot: [] };
+  if (body.includes('Nothing here can be connected')) return { manifest: null, maker: null, connectGuide: null, read: [], cannot: [{ what: 'a streaming socket', why: 'its records arrive only over a WebSocket' }] };
+  return { manifest: null, maker: null, connectGuide: null, read: [`${tasks.url}/docs/reference`], cannot: [] };
 }
 
 let ledger: { server: Server; url: string };
@@ -157,6 +167,10 @@ before(async () => {
   tasks = await serve((req, url) => {
     // Its reference documentation, public.
     if (url.pathname === '/docs/reference') return [200, REFERENCE_PAGE, 'text/html'];
+    if (SITE[url.pathname] !== undefined) {
+      siteRead.push(url.pathname);
+      return [200, SITE[url.pathname]!, 'text/html'];
+    }
     if (req.headers['x-api-key'] !== 'key_tasks') return [401, { error: 'unauthorised' }];
     if (url.pathname === '/api/projects') return numberedPage(PROJECTS, url);
     if (url.pathname === '/api/tasks') return numberedPage(TASKS, url);
@@ -525,6 +539,31 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
   test('someone else\'s build is theirs: refused without connection.manage where it is owned', async () => {
     const other = await cell.member('other@acme.example', 'Member', 'sales');
     await assert.rejects(gateway().call(getBuild, { params: { connectionId: build.connectionId } }, cell.as(other)), { code: 'build.not_permitted' });
+  });
+
+  test('D368: from an address, every page of its section is read and the connector written in the background, each step said; the maker as the documentation names it', async () => {
+    const { draftId } = await gateway().call(startConnectorDraft, { body: {
+      name: 'Tasks', slug: 'tasks-site', baseUrl: tasks.url, documentation: { kind: 'url', url: `${tasks.url}/docs/site/` },
+      sandbox: { name: 'Tasks site sandbox', owningScopeId: cell.scopes['platform']! },
+    } }, { ...cell.as(member), idempotencyKey: uuidv7() });
+    let d = await gateway().call(getConnectorDraft, { params: { draftId } }, cell.as(member));
+    for (let i = 0; i < 600 && d.status === 'writing'; i++) {
+      await sleep(100);
+      d = await gateway().call(getConnectorDraft, { params: { draftId } }, cell.as(member));
+    }
+    assert.equal(d.status, 'done', JSON.stringify(d.error));
+    const said = d.lines.map((l) => l.text);
+    assert.ok(said.includes(`Its section, ${tasks.url}/docs/site/, links 2 more pages: reading every one`), said.join(' | '));
+    assert.ok(said.includes('Read 3 pages of its documentation'));
+    assert.ok(said.some((t) => t.startsWith('It fails a check; asking for a correction')), 'the correction is said as it happens');
+    assert.ok(said.some((t) => t.startsWith('Written: projects, tasks; it signs in by api key')));
+    assert.deepEqual([...new Set(siteRead)].sort(), ['/docs/site/', '/docs/site/projects', '/docs/site/tasks'], 'nothing outside the section is read');
+    const built = await gateway().call(getBuild, { params: { connectionId: d.connectionId! } }, cell.as(member));
+    const parse = built.stages[0]!.findings as { written: { section: unknown } };
+    assert.deepEqual(parse.written.section, { address: `${tasks.url}/docs/site/`, pages: 3, whole: true });
+    assert.equal((await currentManifest(d.connectionId!, member)).identity.provider, 'Example Tasks Ltd', 'no maker given: the documentation\'s');
+    const other = await cell.member('another@acme.example', 'Member', 'platform');
+    await assert.rejects(gateway().call(getConnectorDraft, { params: { draftId } }, cell.as(other)), { code: 'build.draft_not_found' });
   });
 });
 

@@ -252,6 +252,7 @@ export const ROUTES = {
   getConnection: { method: 'GET', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   getConnector: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   getConnectorDocument: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/versions/:versionId/document', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
+  getConnectorDraft: { method: 'GET', path: '/api/v1/connect/drafts/:draftId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getConnectorSetup: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/setup', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   getDiscoverySettings: { method: 'GET', path: '/api/v1/discovery/settings', keyed: false, session: 'complete', access: { permission: 'discovery.review' }, writes: false },
   getEngagement: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
@@ -804,6 +805,7 @@ export const ROUTES = {
   startChangeStreamClass: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/change-stream-class', keyed: true, session: 'complete', access: 'service', writes: true },
   startCheckout: { method: 'POST', path: '/api/v1/billing/checkout', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   startConformanceRun: { method: 'POST', path: '/api/v1/connect/conformance-runs', keyed: true, session: 'complete', access: 'service', writes: true },
+  startConnectorDraft: { method: 'POST', path: '/api/v1/connect/drafts', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startEngagement: { method: 'POST', path: '/api/v1/fde/engagements', keyed: true, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   startFdeSession: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/sessions', keyed: false, session: 'complete', access: 'service', writes: true },
   startOAuthFlow: { method: 'POST', path: '/api/v1/connect/oauth/flows', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1067,6 +1069,7 @@ export interface Routes {
   getConnection: typeof m10.getConnectionRoute;
   getConnector: typeof m10.getConnectorRoute;
   getConnectorDocument: typeof m7.getConnectorDocument;
+  getConnectorDraft: typeof m7.getConnectorDraft;
   getConnectorSetup: typeof m10.getConnectorSetupRoute;
   getDiscoverySettings: typeof m11.getDiscoverySettings;
   getEngagement: typeof m12.getEngagement;
@@ -1619,6 +1622,7 @@ export interface Routes {
   startChangeStreamClass: typeof m10.startChangeStreamClassRoute;
   startCheckout: typeof m6.startCheckout;
   startConformanceRun: typeof m10.startConformanceRunRoute;
+  startConnectorDraft: typeof m7.startConnectorDraft;
   startEngagement: typeof m12.startEngagement;
   startFdeSession: typeof m12.startFdeSession;
   startOAuthFlow: typeof m10.startOAuthFlowRoute;

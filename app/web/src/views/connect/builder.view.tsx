@@ -11,7 +11,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -138,17 +138,44 @@ function SandboxSecrets({ connectionId, fields, strategy, provider }: {
 
 // ----------------------------------------------------------------------------- new connector
 
+/** D368: a draft from documentation as it is written, each step said as it happens; the build opened when it is done. */
+function DraftProgress({ draftId, onDone }: { draftId: string; onDone: (connectionId: string) => void }) {
+  const progress = useQuery('getConnectorDraft', { params: { draftId } });
+  const d = progress.data;
+  useRefreshWhile(d === undefined || d.status === 'writing', progress.refetch, 1500);
+  useEffect(() => {
+    if (d?.status === 'done' && d.connectionId !== null) onDone(d.connectionId);
+  }, [d?.status, d?.connectionId, onDone]);
+  return (
+    <Panel>
+      <div className={styles.stack} data-grow-host="" aria-live="polite">
+        <span className={styles.row}>
+          <Badge tone={d?.status === 'failed' ? 'danger' : d?.status === 'done' ? 'ok' : 'info'}>{d?.status === 'failed' ? 'Stopped' : d?.status === 'done' ? 'Written' : 'Writing'}</Badge>
+          <span className={styles.muted}>It reads the documentation, writes the connector and checks it. This takes a minute or two.</span>
+        </span>
+        <ol className={styles.plainList} aria-label="What it is doing">
+          {(d?.lines ?? []).map((l, i) => <li key={i}><span className={styles.muted}><Time value={l.at} /></span> {l.text}</li>)}
+        </ol>
+        {d?.status === 'failed' && d.error !== null ? <Banner tone="danger" title="It could not write the connector">{d.error.message}</Banner> : null}
+        {progress.status === 'error' ? <ErrorMessage error={progress.error} onRetry={progress.refetch} /> : null}
+      </div>
+    </Panel>
+  );
+}
+
 function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const say = useToast();
   const [, set] = useParams();
   const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'connection.create' } });
   const draft = useMutation('draftConnector', { invalidates: ['listConnectors', 'listConnections'] });
+  const start = useMutation('startConnectorDraft');
   const create = useMutation('createConnector', { invalidates: ['listConnectors'] });
   const [route, setRoute] = useState<'ai' | 'visual'>('ai');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState<string | undefined>(undefined);
   const [provider, setProvider] = useState('');
-  const [kind, setKind] = useState<Documentation['kind']>('openapi');
+  const [kind, setKind] = useState<Documentation['kind']>('url');
+  const [draftId, setDraftId] = useState<string | undefined>(undefined);
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
@@ -165,45 +192,69 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
     }
   };
   const scope = scopeId || (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '');
-  const error = route === 'ai' ? draft.error : create.error;
-  const pending = draft.pending || create.pending;
+  // D368: documentation the model reads (an address, or pasted text) is drafted in the background, said as it goes.
+  const followed = route === 'ai' && (kind === 'url' || kind === 'text');
+  const error = route === 'ai' ? (followed ? start.error : draft.error) : create.error;
+  const pending = draft.pending || create.pending || start.pending || draftId !== undefined;
+  const opened = useCallback((connectionId: string) => {
+    say('Written: give the sandbox its credentials, then probe it');
+    set({ new: undefined, build: connectionId }, { push: true });
+  }, [say, set]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (route === 'ai') {
-      const r = await draft.run({
-        body: { name: name.trim(), slug: slugValue, provider: provider.trim(), documentation: documentation(), ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}),
-          sandbox: { name: `${name.trim()} (sandbox)`, owningScopeId: scope } },
-      }, { timeoutMs: 270_000 });
-      if (r.ok) {
-        say('Drafted: give the sandbox its credentials, then probe it');
-        set({ new: undefined, build: r.data.connectionId }, { push: true });
+      const body = {
+        name: name.trim(), slug: slugValue, ...(provider.trim() !== '' ? { provider: provider.trim() } : {}), documentation: documentation(),
+        ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}), sandbox: { name: `${name.trim()} (sandbox)`, owningScopeId: scope },
+      };
+      if (followed) {
+        const r = await start.run({ body });
+        if (r.ok) setDraftId(r.data.draftId);
+        return;
       }
+      const r = await draft.run({ body }, { timeoutMs: 270_000 });
+      if (r.ok) opened(r.data.connectionId);
     } else {
       const r = await create.run({ body: { name: name.trim(), slug: slugValue, provider: provider.trim(), sourceRoute: 'visual' } });
       if (r.ok) set({ new: undefined, edit: r.data.id }, { push: true });
     }
   };
   const needsText = kind === 'openapi' || kind === 'wsdl' || kind === 'graphql' || kind === 'odata' || kind === 'text' || kind === 'email';
+  const slugClash = fieldError(error, 'slug') !== undefined;
+  if (draftId !== undefined) {
+    return (
+      <Dialog open={open} onClose={onClose} title={`Writing ${name.trim()}`} size="lg">
+        <DraftProgress draftId={draftId} onDone={opened} />
+        <FormActions><Button onClick={() => setDraftId(undefined)}>Back</Button></FormActions>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open={open} onClose={onClose} title="New connector" size="lg" busy={pending}>
       <form onSubmit={submit} className={styles.form}>
         <RadioGroup name="route" label="How" value={route} onChange={setRoute} options={[
-          { value: 'ai', label: 'From its documentation', hint: 'Silo drafts the connector and a sandbox connection, reads the system, tests it and proposes object types for you to confirm.' },
+          { value: 'ai', label: 'From its documentation', hint: 'Silo reads the system\'s documentation, writes the connector and a sandbox connection, reads the system, tests it and proposes object types for you to confirm.' },
           { value: 'visual', label: 'By hand', hint: 'Write the manifest yourself, step by step, and try it against a sandbox as you go.' },
         ]} />
         <div className={styles.split}>
-          <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus error={fieldError(error, 'name')} />
-          <TextField label="System maker" required maxLength={200} value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="Acme Corp" error={fieldError(error, 'provider')} />
-          <TextField label="Short name" required value={slugValue} onChange={(e) => setSlug(e.target.value)} spellCheck={false}
-            hint="Lower-case letters, digits and hyphens." error={fieldError(error, 'slug')} />
+          <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus error={fieldError(error, 'name')}
+            placeholder="Gmail" hint="The system you are connecting, as people call it." />
+          {route === 'visual' ? (
+            <TextField label="Made by" required maxLength={200} value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="Google"
+              hint="The company that makes the system." error={fieldError(error, 'provider')} />
+          ) : null}
+          {route === 'visual' || slugClash ? (
+            <TextField label="Short name" required value={slugValue} onChange={(e) => setSlug(e.target.value)} spellCheck={false}
+              hint="How Silo names it in addresses: lower-case letters, digits and hyphens." error={fieldError(error, 'slug')} />
+          ) : null}
         </div>
         {route === 'ai' ? (
           <>
             <SelectField label="What you have" value={kind} onChange={(e) => setKind(e.target.value as Documentation['kind'])} options={[
-              { value: 'openapi', label: 'An OpenAPI description' }, { value: 'url', label: 'The address of its documentation or description' },
-              { value: 'text', label: 'Documentation, pasted' }, { value: 'wsdl', label: 'A WSDL (SOAP)' }, { value: 'graphql', label: 'A GraphQL schema' },
+              { value: 'url', label: 'The address of its documentation' }, { value: 'text', label: 'Documentation, pasted' },
+              { value: 'openapi', label: 'An OpenAPI description' }, { value: 'wsdl', label: 'A WSDL (SOAP)' }, { value: 'graphql', label: 'A GraphQL schema' },
               { value: 'odata', label: 'An OData $metadata document' }, { value: 'email', label: 'Sample emails (a system with no API)' }, { value: 'base_url', label: 'Only its address' },
-            ]} />
+            ]} hint={kind === 'url' ? 'Its API documentation\'s first page: Silo reads every page in that part of the site.' : undefined} />
             {kind === 'text' ? <TextField label="Documentation title" value={title} onChange={(e) => setTitle(e.target.value)} /> : null}
             {needsText ? (
               <TextArea label={kind === 'email' ? 'Sample emails, whole, separated by a line of ---' : 'Paste it here'} required rows={10} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false}
@@ -222,9 +273,9 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
         {error !== undefined && ['name', 'provider', 'slug', 'baseUrl', 'documentation.text', 'documentation.url'].every((f) => fieldError(error, f) === undefined) ? <ErrorMessage error={error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={pending}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? draft.blocked : create.blocked}
-            disabled={name.trim() === '' || provider.trim() === '' || (route === 'ai' && (scope === '' || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
-            {route === 'ai' ? 'Draft it' : 'Create and open the editor'}
+          <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? (followed ? start.blocked : draft.blocked) : create.blocked}
+            disabled={name.trim() === '' || (route === 'visual' && provider.trim() === '') || (route === 'ai' && (scope === '' || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
+            {route === 'ai' ? 'Write it' : 'Create and open the editor'}
           </Button>
         </FormActions>
       </form>
@@ -235,6 +286,7 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
 // ----------------------------------------------------------------------------- the AI route's build
 
 interface WrittenFindings {
+  section?: { address: string; pages: number; whole: boolean };
   read: { url: string; outcome: 'read' | 'absent' | 'refused' }[];
   checkRounds: number;
   cannot: { what: string; why: string }[];
@@ -252,6 +304,10 @@ function Written({ stages }: { stages: readonly Stage[] }) {
     <Section title="How it was written" description="Silo's model wrote this connector from the documentation. Check where it sends requests before you give it a credential.">
       <Properties columns={1} items={[
         ['Requests and sign-in go to', written.hosts.length === 0 ? '—' : <span className={styles.mono}>{written.hosts.join(', ')}</span>],
+        written.section !== undefined && ['Documentation read', (
+          <span>{written.section.pages} pages under <span className={styles.mono}>{written.section.address}</span>
+            {written.section.whole ? ', all given to the model' : ', the model given their contents and the pages it chose'}</span>
+        )],
         written.read.length > 0 && ['Further pages it read', (
           <ul className={styles.plainList}>{written.read.map((r) => <li key={r.url}><span className={styles.mono}>{r.url}</span> ({READ_OUTCOME[r.outcome]})</li>)}</ul>
         )],

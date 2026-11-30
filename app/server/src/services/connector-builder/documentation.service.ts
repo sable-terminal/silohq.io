@@ -43,3 +43,59 @@ export function recognise(text: string, contentType: string, url: string): { doc
 
 /** Whether a recognised document is a service's own description (what the base URL alone is looked for as). */
 export const isDescription = (d: { kind: string }): boolean => d.kind === 'openapi' || d.kind === 'wsdl' || d.kind === 'odata' || d.kind === 'graphql';
+
+// ----------------------------------------------------------------------------- D368: reading a documentation section
+
+/** D368: a documentation page as the builder reads it: its main content as text, its headings, and the pages it links to. */
+export interface ReadPage {
+  url: string;
+  title: string;
+  text: string;
+  headings: string[];
+  /** Absolute, on the page's own host, without query or fragment, each once. */
+  links: string[];
+}
+
+const ENTITIES: Readonly<Record<string, string>> = { '&nbsp;': ' ', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&amp;': '&' };
+const decode = (t: string): string => t.replace(/&(nbsp|lt|gt|quot|#39|apos|amp);/g, (m) => ENTITIES[m] ?? m);
+const asText = (html: string): string => decode(html.replace(/<(script|style|nav|footer|svg)[\s\S]*?<\/\1>/gi, ' ')
+  .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|pre|td|th|dt|dd)>/gi, '\n').replace(/<[^>]+>/g, ' '))
+  .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+
+/**
+ * A page's main content (its main or article element, where it has one, so a site's menus are
+ * not read as the page), its headings, and every link on the whole page (menus are where a
+ * documentation site lists its other pages).
+ */
+export function readPage(body: string, contentType: string, url: string): ReadPage {
+  const html = contentType.includes('html') || /<html/i.test(body.slice(0, 2_000));
+  if (!html) return { url, title: new URL(url).pathname, text: body.trim(), headings: [], links: [] };
+  const host = new URL(url).host;
+  const links = [...new Set([...body.matchAll(/<a\s[^>]*?href\s*=\s*["']([^"'#]+)/gi)].flatMap((m) => {
+    try {
+      const to = new URL(decode(m[1]!), url);
+      return to.host === host && (to.protocol === 'https:' || to.protocol === 'http:') ? [`${to.origin}${to.pathname}`] : [];
+    } catch {
+      return [];
+    }
+  }))];
+  const main = /<main[\s>][\s\S]*<\/main>/i.exec(body)?.[0] ?? /<article[\s>][\s\S]*<\/article>/i.exec(body)?.[0] ?? body;
+  const headings = [...main.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => asText(m[2]!).replace(/\s+/g, ' ')).filter((h) => h !== '').slice(0, 40);
+  const title = decode(/<title[^>]*>([^<]{1,200})<\/title>/i.exec(body)?.[1]?.trim() ?? '') || host;
+  return { url, title: title.slice(0, 200), text: asText(main), headings, links };
+}
+
+/**
+ * The section of a documentation site a page sits in: its host and the first three folders of
+ * its path, fewer for a shorter path (https://example.com/a/b/c/reference/rest is in
+ * https://example.com/a/b/c/). The builder reads every page under it.
+ */
+export function sectionOf(url: string): string {
+  const at = new URL(url);
+  const folders = at.pathname.split('/').filter((s) => s !== '');
+  // The last part is a page, unless the address ends with a slash: then it too is a folder.
+  const depth = at.pathname.endsWith('/') ? folders.length : folders.length - 1;
+  const kept = folders.slice(0, Math.min(3, Math.max(0, depth)));
+  return `${at.origin}/${kept.map((f) => `${f}/`).join('')}`;
+}
+

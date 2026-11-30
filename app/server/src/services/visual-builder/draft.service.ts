@@ -18,7 +18,7 @@ import { isAppError } from '../../utils/errors.util.ts';
 import { parameterIssues } from '../connect-registry/parameters.service.ts';
 import { protocolIssues } from '../connect-runtime/protocols/checks.protocol.ts';
 import { sqlTransportIssues } from '../connect-runtime/protocols/sql/checks.protocol.ts';
-import { checkManifestExpressions, compileExpression } from '../expression-evaluator/evaluator.service.ts';
+import { blockNames, checkManifestExpressions, compileExpression } from '../expression-evaluator/evaluator.service.ts';
 
 const MAX_ISSUES = 200;
 type Raw = Record<string, unknown>;
@@ -26,6 +26,12 @@ type Raw = Record<string, unknown>;
 const isObject = (v: unknown): v is Raw => v !== null && typeof v === 'object' && !Array.isArray(v);
 const at = (v: unknown, ...path: (string | number)[]): unknown =>
   path.reduce<unknown>((cur, key) => (cur !== null && typeof cur === 'object' ? (cur as Record<string | number, unknown>)[key] : undefined), v);
+
+/** What an expression in a block may read, said beside its refusal so the next attempt can use it. */
+const scopeNote = (block: ExpressionBlock): string => {
+  const names = blockNames(block);
+  return names.length === 0 ? '' : ` (it may read only ${names.join(', ')})`;
+};
 
 function zodIssues(error: z.ZodError, prefix: string): DraftIssue[] {
   return error.issues.slice(0, MAX_ISSUES).map((issue) => ({
@@ -39,7 +45,7 @@ export function fullIssues(document: unknown): { manifest: Manifest | undefined;
   if (!parsed.success) return { manifest: undefined, issues: zodIssues(parsed.error, 'document') };
   const issues: DraftIssue[] = [
     ...checkManifestExpressions(parsed.data).map((i) => ({
-      path: `document.${i.path}`, code: i.code, message: `the ${i.block} expression is refused: ${i.reason}`,
+      path: `document.${i.path}`, code: i.code, message: `the ${i.block} expression is refused: ${i.reason}${scopeNote(i.block)}`,
     })),
     ...protocolIssues(parsed.data).map((i) => ({ ...i, path: `document.${i.path}` })),
     ...parameterIssues(parsed.data),
@@ -96,7 +102,7 @@ function compileIssues(expressions: readonly RawExpression[]): DraftIssue[] {
     } catch (error) {
       if (!isAppError(error)) throw error;
       const reason = typeof error.details['reason'] === 'string' ? error.details['reason'] : error.code;
-      issues.push({ path: e.path, code: error.code, message: `the ${e.block} expression is refused: ${reason}` });
+      issues.push({ path: e.path, code: error.code, message: `the ${e.block} expression is refused: ${reason}${scopeNote(e.block)}` });
     }
   }
   return issues;

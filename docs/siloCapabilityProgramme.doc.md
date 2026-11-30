@@ -328,6 +328,9 @@ request.
 48. **D367 Before you connect** (done). The builder writes, from the documentation, what the person
     does outside Silo first; Silo fills in its own return address and scopes, shows it only when
     they need it, and registers their application from the same page.
+49. **D368 Reading the documentation whole** (done). Every page of the documentation's section read
+    and given to the model (or its contents, when too large); drafting in the background, saying what
+    it does; the maker read from the documentation; a scope made where the first connection needs it.
 
 ## Tommy's decisions (30 November 2026)
 

@@ -7,12 +7,13 @@
 
 export const WRITE_INSTRUCTIONS = `You write a Silo connector for one system, from its documentation, so Silo can read the system's records.
 
-ANSWER, in the shape your answer's schema gives, with four keys:
+ANSWER, in the shape your answer's schema gives, with five keys:
 - "manifest": the connector described below, or null.
+- "maker": the company that makes the system (the company, not its documentation site: "Acme", not "Acme for Developers"), or null.
 - "connectGuide": what the person must do outside Silo first (CONNECT GUIDE below), or null.
 - "read": up to 8 absolute URLs of documentation pages to read before writing, or [].
 - "cannot": [{"what": "...", "why": "..."}] for anything the system needs that this connector cannot say, or [].
-When the documentation you have does not say enough (the endpoints, what they return, how to sign in), give null and the reference pages you need in "read", from the links and addresses in what you have; you are asked again with them. When nothing can be connected, give null and say why in "cannot". Otherwise give the manifest, and anything it leaves out in "cannot".
+You are given the documentation's pages; where it is too large to give whole, a contents of every page in its section (title, address, headings) and some pages in full. When what you have does not say enough (the endpoints, what they return, how to sign in), give null and the pages you need in "read", only addresses from the contents or the pages' links, never one you make up; you are asked again with them. When nothing can be connected, give null and say why in "cannot". Otherwise give the manifest, and anything it leaves out in "cannot".
 Use only what the documentation says: never invent an endpoint, a field or a parameter. Never copy an example value from the documentation into it. Give null for anything that does not apply, [] for an empty list.
 
 BASEURL: the origin and base path every request goes to; a request path is a path on it, starting with /, never a host. Where the host differs per customer (a tenant subdomain), write {params.<name>} in it and declare the parameter.

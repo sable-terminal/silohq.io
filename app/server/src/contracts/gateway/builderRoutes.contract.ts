@@ -8,7 +8,8 @@
 // registry when the person confirms.
 
 import {
-  confirmBuild as confirm, draftConnector as draft, getBuild as get, previewBuild as preview, probeBuild as probe,
+  confirmBuild as confirm, draftConnector as draft, getBuild as get, getConnectorDraft as readDraft, previewBuild as preview, probeBuild as probe,
+  startConnectorDraft as startDraft,
 } from '../connector-builder/build.contract.ts';
 import { getOwnManifestDocument as ownDocument, listManifestVersions as versions } from '../connect-registry/connector.contract.ts';
 import { inferConnection as infer } from '../schema-inference/inference.contract.ts';
@@ -24,6 +25,19 @@ export const draftConnector = definePublicRoute({
   name: 'draftConnector', method: 'POST', path: '/connect/builds', session: 'complete', permission: build,
   body: draft.body, response: draft.response, status: 201,
   forwards: draft, call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+/** D368: a draft from documentation, written in the background; followed by getConnectorDraft. */
+export const startConnectorDraft = definePublicRoute({
+  name: 'startConnectorDraft', method: 'POST', path: '/connect/drafts', session: 'complete', permission: build,
+  body: startDraft.body, response: startDraft.response, status: 202,
+  forwards: startDraft, call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const getConnectorDraft = definePublicRoute({
+  name: 'getConnectorDraft', method: 'GET', path: '/connect/drafts/:draftId', session: 'complete', permission: build,
+  params: readDraft.params, response: readDraft.response,
+  forwards: readDraft, call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
 export const probeBuild = definePublicRoute({
@@ -107,6 +121,6 @@ export const getConnectorDocument = definePublicRoute({
 });
 
 export const BUILDER_ROUTES = [
-  draftConnector, probeBuild, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
+  draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
   inferConnection, listConnectorVersions, getConnectorDocument,
 ] as const;

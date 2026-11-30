@@ -139,6 +139,13 @@ export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
   'webhook.payload': { language: 'jsonata', bindings: [], result: z.json(), ...JSONATA_DEFAULT, maxOutputBytes: 256 * KB },
 };
 
+/** The names an expression in a block may read: a CEL block's inputs, or a JSONata block's $ and bindings. */
+export function blockNames(block: ExpressionBlock): string[] {
+  const spec = BLOCKS[block];
+  if (spec === undefined) return [];
+  return spec.language === 'cel' ? Object.keys(spec.inputs) : ['$', ...spec.bindings.map((b) => `$${b}`)];
+}
+
 export interface CompiledExpression {
   readonly block: ExpressionBlock;
   /**

@@ -108,7 +108,8 @@ export const draftConnector = defineContract({
   body: z.strictObject({
     name: z.string().trim().min(1).max(200),
     slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
-    provider: z.string().trim().min(1).max(200),
+    /** The company that makes the system; when absent, as the documentation names it (D368). */
+    provider: z.string().trim().min(1).max(200).optional(),
     documentation,
     /** The system's base URL, when the documentation does not give it or gives another. */
     baseUrl: z.string().max(500).regex(/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/).optional(),
@@ -123,6 +124,35 @@ export const draftConnector = defineContract({
   maxBodyBytes: 2 * 1024 * 1024 + 16_384,
   // D364: the model writes the manifest, reading further pages and correcting what fails its checks, in a few rounds.
   timeoutMs: 270_000,
+});
+
+/**
+ * D368: a draft written in the background, for documentation the model reads (a page's address,
+ * or pasted text): it answers at once, and the person follows it with getConnectorDraft, each
+ * step said as it happens, until it gives the sandbox connection or says why it stopped.
+ */
+export const startConnectorDraft = defineContract({
+  service: 'connector-builder', name: 'startConnectorDraft', method: 'POST', path: '/v1/connector-drafts', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed',
+  body: draftConnector.body,
+  response: z.object({ draftId: z.uuid() }),
+  status: 202,
+  maxBodyBytes: 2 * 1024 * 1024 + 16_384,
+});
+
+export const connectorDraftView = z.object({
+  draftId: z.uuid(),
+  status: z.enum(['writing', 'done', 'failed']),
+  lines: z.array(z.object({ at: z.string(), text: z.string() })),
+  connectionId: z.uuid().nullable(),
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+});
+
+export const getConnectorDraft = defineContract({
+  service: 'connector-builder', name: 'getConnectorDraft', method: 'GET', path: '/v1/connector-drafts/:draftId', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ draftId: z.uuid() }),
+  response: connectorDraftView,
 });
 
 const connectionId = z.strictObject({ connectionId: z.uuid() });
