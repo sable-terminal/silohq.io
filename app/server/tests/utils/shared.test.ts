@@ -9,7 +9,7 @@ import { emailRoutingInput, normaliseEmail } from '../../src/utils/email.util.ts
 import { AppError, describeError, fromDatabaseError, refuse } from '../../src/utils/errors.util.ts';
 import { isUuid, uuidv7 } from '../../src/utils/id.util.ts';
 import { containsRecordValue, recordValue, type RecordValue, type SafeString } from '../../src/utils/recordValue.util.ts';
-import { findValuePatterns, assertNoValuePatterns, isRedactedKey, redactKeys, REDACTED } from '../../src/utils/redaction.util.ts';
+import { findValuePatterns, assertNoValuePatterns, isRedactedKey, redactKeys, REDACTED, withoutValuePatterns } from '../../src/utils/redaction.util.ts';
 import { retry } from '../../src/utils/retry.util.ts';
 import { countsAsActivity, effectiveSessionTimeouts, sessionExpiresAt } from '../../src/utils/session.util.ts';
 import { canonicalTimestamp } from '../../src/utils/time.util.ts';
@@ -90,6 +90,15 @@ describe('audit hash chain', () => {
 });
 
 describe('redaction', () => {
+  test('documentation with its example values set aside (D364): each a word naming its kind; identifiers and short numbers kept', () => {
+    const page = 'Send to ada@acme.example with id 12345678901234, card 4111 1111 1111 1111, NI AB123456C, request 123e4567-e89b-12d3-a456-426614174000, page 42.';
+    const { text, removed } = withoutValuePatterns(page);
+    assert.equal(text, 'Send to ‹email› with id ‹number›, card ‹number›, NI ‹id›, request 123e4567-e89b-12d3-a456-426614174000, page 42.');
+    assert.equal(removed, 4);
+    assert.deepEqual(findValuePatterns(text), []);
+    assert.deepEqual(withoutValuePatterns('nothing to set aside'), { text: 'nothing to set aside', removed: 0 });
+  });
+
   test('finds value patterns (spec 7.8)', () => {
     assert.deepEqual(findValuePatterns('contact ada@acme.example now'), ['email']);
     assert.deepEqual(findValuePatterns('card 4111 1111 1111 1111'), ['card_number']);

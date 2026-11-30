@@ -32,7 +32,7 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
 import { createConnector, getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { getConformanceRun, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
-import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { chainPlaceholders, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
 } from '../../contracts/connector-builder/build.contract.ts';
@@ -53,7 +53,7 @@ import { rawObject } from '../schema-inference/probeManifest.service.ts';
 import { fullIssues } from '../visual-builder/draft.service.ts';
 import { derivedKey, sandboxOn, saveVersion, toProbing, type Call, type SandboxSpec } from '../visual-builder/versions.service.ts';
 import { compileDraft, draftSchema, type Draft } from './draft.service.ts';
-import { draftFromText } from './model.service.ts';
+import { pagesOf, writeManifest, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
 import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
 import { importOdataMetadata } from '../visual-builder/odataImport.service.ts';
@@ -86,16 +86,33 @@ interface ParseFindings {
   objects: number;
   fields: number;
   notes: string[];
-  /** A REST draft (OpenAPI or documentation); absent for a typed description, whose manifest is the record. */
+  /** A REST draft (OpenAPI); absent for a typed description or a written manifest, which is the record. */
   draft?: Draft | undefined;
-  /** Drafted from a typed description (WSDL, GraphQL, OData $metadata) or sample notifications. */
+  /** Drafted from a typed description (WSDL, GraphQL, OData $metadata) or sample notifications, or written by the model (D364). */
   described?: true;
   /** Email fallback: what the drafted rules extracted from the samples, as counts. */
   email?: EmailDraftCounts;
-  documentation?: { title: string; text: string } | undefined;
+  /** D364: the documentation the model wrote from, as it was sent (example values set aside), for its later rounds. */
+  documentation?: Page[] | undefined;
+  /** D364: written by the model: the pages it asked to read, its rounds, what it said cannot be connected, and where credentials will be sent. */
+  written?: WrittenFindings | undefined;
   /** Read from an address (16.3): the input it was, where it was found, and whether documentation was cut to the model's limit. */
   fetched?: { input: 'url' | 'base_url'; url: string; truncated: boolean } | undefined;
 }
+
+interface WrittenFindings {
+  read: { url: string; outcome: 'read' | 'absent' | 'refused' }[];
+  checkRounds: number;
+  cannot: Written['cannot'];
+  /** The origins requests and sign-in go to: what the person checks before giving a secret. */
+  hosts: string[];
+}
+
+/** D364: rounds of pages the model may ask to read, and of corrections to a manifest failing its checks. */
+const READ_ROUNDS = 2;
+const CHECK_ROUNDS = 2;
+/** D364: fields described to the model per object it is told about. */
+const FIELDS_TOLD = 80;
 
 const DESCRIBED = ['wsdl', 'graphql', 'odata', 'email'] as const;
 const isDescribed = (d: Documentation): d is Extract<Documentation, { kind: (typeof DESCRIBED)[number] }> => (DESCRIBED as readonly string[]).includes(d.kind);
@@ -143,7 +160,7 @@ function parseOf(rows: readonly ProbeRun[]): ParseFindings {
 
 export function createConnectorBuilder(deps: BuilderDeps) {
   const control = deps.databases.pool('control');
-  const maxRounds = deps.maxRounds ?? 1;
+  const maxRounds = deps.maxRounds ?? 2;
   const conformanceWaitMs = deps.conformanceWaitMs ?? 5 * 60_000;
   const running = new Map<string, { abort: AbortController; done: Promise<void> }>();
   const call = (ctx: Context | Call): Call => ({ request: ctx.request, correlationId: ctx.correlationId });
@@ -231,11 +248,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return;
       }
       if (parse.described === true) {
-        await describedPipeline(ctx, connectionId, key, signal, connection, current);
+        await describedPipeline(ctx, connectionId, key, signal, connection, current, parse);
         return;
       }
-      let draft = parse.draft!;
-      const connectorName = current.manifest.identity.name;
+      const draft = parse.draft!;
 
       // 1. Probe: each object read whole, through schema-inference.
       const rawProbe = async (forDraft: Draft, only: string[] | undefined, round: number) => {
@@ -249,33 +265,18 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         }, { ...ctx, timeoutMs: 120_000 });
         return { compiled, out };
       };
-      let { compiled, out } = await rawProbe(draft, undefined, 1);
+      const { compiled, out } = await rawProbe(draft, undefined, 1);
       if (out.schema.objects.length === 0) {
         await record(ctx, connectionId, current.id, 'probe', 'failed', { probeRunId: out.probeRunId }, { code: out.failures[0]?.code ?? 'build.probe_empty', failures: out.failures });
         return;
       }
       if (signal.aborted) return;
 
-      // 2. Reconcile, with one more model round for objects the source did not know.
+      // 2. Reconcile: what the specification documented against what the source returned.
       stage = 'reconcile';
       const observed = new Map<string, InferredObject>(out.schema.objects.map((o) => [o.object, o]));
-      let failures = out.failures;
-      let rounds = 0;
-      while (parse.model && parse.documentation !== undefined && rounds < maxRounds && failures.some((f) => f.code === 'source.not_found')) {
-        rounds += 1;
-        const missing = failures.filter((f) => f.code === 'source.not_found');
-        const again = await draftFromText(deps.services, ctx, connectorName, parse.documentation, {
-          failures: missing.map((f) => ({ object: f.object, code: f.code })),
-          observed: [...observed.values()].map((o) => ({ object: o.object, fields: o.fields.map((f) => ({ name: f.name, type: f.type })) })),
-        });
-        const replacements = new Map(compile(again.draft, current.manifest).names.flatMap((n, i) => (n === null ? [] : [[n, again.draft.objects[i]!] as const])));
-        draft = { ...draft, objects: draft.objects.map((o, i) => replacements.get(compiled.names[i] ?? '') ?? o) };
-        // Every object again, so relationships are inferred across all of them (counts only).
-        ({ compiled, out } = await rawProbe(draft, undefined, rounds + 1));
-        observed.clear();
-        for (const o of out.schema.objects) observed.set(o.object, o);
-        failures = out.failures;
-      }
+      const failures = out.failures;
+      const rounds = 0;
       const findings: ReconcileFindings[] = [];
       const dropped: { object: string; reason: string }[] = failures.map((f) => ({ object: f.object, reason: f.code }));
       const reconciled = draft.objects.flatMap((o, i) => {
@@ -359,29 +360,46 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * each was filled.
    */
   async function describedPipeline(ctx: Call, connectionId: string, key: string, signal: AbortSignal, connection: ConnectionView,
-    start: { id: string; version: string; manifest: Manifest }): Promise<void> {
+    start: { id: string; version: string; manifest: Manifest }, parse: ParseFindings): Promise<void> {
     let stage: BuildStage = 'probe';
     let current = start;
     try {
-      const observed: InferredObject[] = [];
-      const dropped: { object: string; reason: string }[] = [];
-      const probed: { object: string; sampled: number; filled: Record<string, number> }[] = [];
-      for (const o of current.manifest.objects) {
-        try {
-          const out = await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: SAMPLE } } }, ctx);
-          const filled = Object.fromEntries(o.fields.map((f) => [f.name, out.rows.filter((r) => r[f.name] !== null && r[f.name] !== undefined).length]));
-          probed.push({ object: o.name, sampled: out.rows.length, filled });
-          observed.push(asObserved(o, out.rows.length, filled));
-        } catch (error) {
-          if (!isAppError(error)) throw error;
-          dropped.push({ object: o.name, reason: error.code });
+      const readAll = async (manifest: Manifest) => {
+        const observed: InferredObject[] = [];
+        const dropped: { object: string; reason: string; status?: number }[] = [];
+        const probed: { object: string; sampled: number; filled: Record<string, number> }[] = [];
+        for (const o of manifest.objects) {
+          try {
+            const out = await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: SAMPLE } } }, ctx);
+            const filled = Object.fromEntries(o.fields.map((f) => [f.name, out.rows.filter((r) => r[f.name] !== null && r[f.name] !== undefined).length]));
+            probed.push({ object: o.name, sampled: out.rows.length, filled });
+            observed.push(asObserved(o, out.rows.length, filled));
+          } catch (error) {
+            if (!isAppError(error)) throw error;
+            const status = Number(error.details['status']);
+            dropped.push({ object: o.name, reason: error.code, ...(Number.isInteger(status) && status > 0 ? { status } : {}) });
+          }
         }
+        return { observed, dropped, probed };
+      };
+      let { observed, dropped, probed } = await readAll(current.manifest);
+      // D364: a manifest the model wrote is corrected from what reading it found, a few rounds at most.
+      let rounds = 0;
+      for (;;) {
+        const empty = probed.filter((p) => p.sampled === 0).map((p) => p.object);
+        if (parse.written === undefined || (dropped.length === 0 && empty.length === 0) || rounds >= maxRounds || signal.aborted) break;
+        await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, empty, described: true, round: rounds + 1, correcting: true }, null);
+        rounds += 1;
+        const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped, empty }, key, rounds);
+        if (corrected === undefined) break;
+        current = corrected;
+        ({ observed, dropped, probed } = await readAll(current.manifest));
       }
       if (probed.length === 0) {
-        await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, described: true }, { code: 'build.probe_empty', failures: dropped });
+        await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, described: true, rounds }, { code: 'build.probe_empty', failures: dropped });
         return;
       }
-      await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, described: true }, null);
+      await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, described: true, rounds }, null);
       if (signal.aborted) return;
 
       stage = 'reconcile';
@@ -392,7 +410,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           objects: current.manifest.objects.filter((o) => keep.has(o.name)).map((o) => ({ ...o, relationships: o.relationships.filter((r) => keep.has(r.targetObject)) })),
         }, derivedKey(key, 'readable'));
       }
-      await record(ctx, connectionId, current.id, 'reconcile', 'completed', { dropped, rounds: 0, described: true }, null);
+      await record(ctx, connectionId, current.id, 'reconcile', 'completed', { dropped, rounds, described: true }, null);
       if (signal.aborted) return;
 
       stage = 'conform';
@@ -495,6 +513,148 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D364: the model's manifest as Silo will hold it: the identity the person gave, their base URL
+   * where they gave one, and no writes (adding a write is a person's). Checked as the registry
+   * checks a save: the schema, every expression compiled for its block, the protocol's rules.
+   */
+  function prepare(text: string, input: { name: string; provider: string; baseUrl?: string | undefined }): { manifest: Manifest } | { issues: string[] } {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return { issues: ['the manifest is not JSON'] };
+    }
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { issues: ['the manifest is not a JSON object'] };
+    const doc = { ...(raw as Record<string, unknown>) };
+    doc['schemaVersion'] = MANIFEST_SCHEMA_VERSION;
+    doc['identity'] = { name: input.name, provider: input.provider, version: RELEASE };
+    if (input.baseUrl !== undefined) {
+      const transport = doc['transport'];
+      doc['transport'] = { ...(transport !== null && typeof transport === 'object' ? transport : { viaAgent: false }), baseUrl: input.baseUrl };
+    }
+    if (Array.isArray(doc['objects'])) {
+      doc['objects'] = (doc['objects'] as unknown[]).map((o) => {
+        if (o === null || typeof o !== 'object') return o;
+        const { writes: _writes, ...rest } = o as Record<string, unknown>;
+        return rest;
+      });
+    }
+    const { manifest, issues } = fullIssues(doc);
+    return manifest !== undefined ? { manifest } : { issues: issues.slice(0, 60).map((i) => `${i.path}: ${i.message}`) };
+  }
+
+  /**
+   * D364: a manifest from the model, checked; one that fails its checks goes back with them, at
+   * most CHECK_ROUNDS times. Undefined manifest: the model wrote none (it asks to read further
+   * pages, or says what cannot be connected).
+   */
+  async function writeChecked(ctx: Context | Call, input: { name: string; provider: string; baseUrl?: string | undefined }, documentation: readonly Page[], feedback?: Feedback)
+    : Promise<{ manifest: Manifest | undefined; written: Written; checkRounds: number }> {
+    let told = feedback;
+    for (let round = 0; ; round++) {
+      const { written } = await writeManifest(deps.services, call(ctx), { system: input.name, documentation, feedback: told });
+      if (written.manifest === null) return { manifest: undefined, written, checkRounds: round };
+      const prepared = prepare(written.manifest, input);
+      if ('manifest' in prepared) return { manifest: prepared.manifest, written, checkRounds: round };
+      if (round >= CHECK_ROUNDS) {
+        throw new ContractViolation('the written connector does not pass its checks', 'build.written_invalid',
+          prepared.issues.slice(0, 50).map((message) => ({ path: message.split(':')[0] ?? '', code: 'custom', message })));
+      }
+      told = { manifest: written.manifest, heading: 'The checks it failed', found: prepared.issues };
+    }
+  }
+
+  /** D364: the origins a manifest sends requests and sign-in to, for the person to check before giving a secret. */
+  const hostsOf = (manifest: Manifest): string[] => [...new Set([manifest.transport.baseUrl, ...Object.values(manifest.auth.endpoints ?? {})]
+    .flatMap((u) => { try { return u === undefined ? [] : [new URL(u.replaceAll(/\{params\.[a-z0-9_]+\}/g, 'tenant')).origin]; } catch { return []; } }))];
+
+  /**
+   * D364: the manifest written from documentation: the model asks for further pages when what
+   * it has does not say enough (read through the cell's egress, at most READ_ROUNDS times), then
+   * writes it. Nothing written, and nothing more to read: refused, saying what cannot be connected.
+   */
+  async function writeFromDocumentation(ctx: Context, input: { name: string; provider: string; baseUrl?: string | undefined }, first: { title: string; text: string })
+    : Promise<{ manifest: Manifest; documentation: Page[]; findings: WrittenFindings }> {
+    let documentation = pagesOf(first.title, first.text);
+    const read: WrittenFindings['read'] = [];
+    for (let reads = 0; ; reads++) {
+      const out = await writeChecked(ctx, input, documentation);
+      if (out.manifest !== undefined) {
+        return { manifest: out.manifest, documentation, findings: { read, checkRounds: out.checkRounds, cannot: out.written.cannot, hosts: hostsOf(out.manifest) } };
+      }
+      const asked = out.written.read.filter((url) => !read.some((r) => r.url === url));
+      if (asked.length === 0 || reads >= READ_ROUNDS || documentation.length >= MAX_PAGES) {
+        const cannot = out.written.cannot.map((c) => `${c.what}: ${c.why}`).join('; ');
+        throw new AppError('validation', cannot === '' ? 'no connector could be written from this documentation: give the system\'s API reference'
+          : `Silo cannot connect this system yet: ${cannot.slice(0, 600)}`, { code: 'build.cannot_connect', details: { stage: 'parse', cannot: cannot.slice(0, 1_000) } });
+      }
+      for (const url of asked) {
+        try {
+          const got = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+          if (got.outcome === 'absent') {
+            read.push({ url, outcome: 'absent' });
+            continue;
+          }
+          const found = recognise(got.text, got.contentType, got.url).documentation;
+          documentation = [...documentation, ...pagesOf(found.kind === 'text' ? found.title : got.url, found.text)].slice(0, MAX_PAGES);
+          read.push({ url, outcome: 'read' });
+        } catch (error) {
+          if (!isAppError(error)) throw error;
+          read.push({ url, outcome: 'refused' });
+        }
+      }
+    }
+  }
+
+  /**
+   * D364: a written manifest corrected from what reading it found: each object refused (its code
+   * and status) or empty, and, for those whose first request stands alone, where that response's
+   * records sit and their fields' names and types (a raw read through schema-inference, counts
+   * and names only). The sandbox is left on the corrected version, or put back on the one read.
+   */
+  async function repair(ctx: Call, connectionId: string, connection: ConnectionView, current: { id: string; version: string; manifest: Manifest },
+    parse: ParseFindings, read: { dropped: { object: string; reason: string; status?: number }[]; empty: string[] }, key: string, round: number)
+    : Promise<{ id: string; version: string; manifest: Manifest } | undefined> {
+    const told = new Set([...read.dropped.map((d) => d.object), ...read.empty]);
+    const found = [
+      ...read.dropped.map((d) => `${d.object}: refused, ${d.reason}${d.status === undefined ? '' : ` (HTTP ${d.status})`}`),
+      ...read.empty.map((o) => `${o}: read, and gave no records`),
+    ];
+    const alone = current.manifest.objects.filter((o) => told.has(o.name) && o.source.kind === 'rest' && o.source.setup.length === 0
+      && chainPlaceholders(o.source.request.path).length === 0);
+    try {
+      if (alone.length > 0) {
+        await saveAndFollow(ctx, connectionId, connection.connectorId, {
+          ...current.manifest,
+          objects: alone.map((o) => {
+            const request = (o.source as RestSource).request;
+            return rawObject(o.name, { method: request.method, path: request.path, query: request.query, headers: request.headers, ...(request.body === undefined ? {} : { body: request.body }) });
+          }),
+        }, derivedKey(key, `raw-r${round}`));
+        const out = await deps.services.call(inferConnection, { body: { connectionId, sampleSize: SAMPLE } }, { ...ctx, timeoutMs: 120_000 });
+        for (const o of out.schema.objects) {
+          const at = o.recordsPath === null || o.recordsPath === '' || o.recordsPath === '$' ? 'the body itself' : o.recordsPath;
+          found.push(`${o.object}: its first request's records sit at ${at}; their fields: ${o.fields.slice(0, FIELDS_TOLD).map((f) => `${f.path} (${f.type})`).join(', ')}`);
+        }
+        for (const f of out.failures) found.push(`${f.object}: its first request alone is refused, ${f.code}`);
+      }
+      const fixed = await writeChecked(ctx, { name: current.manifest.identity.name, provider: current.manifest.identity.provider },
+        parse.documentation ?? [], { manifest: JSON.stringify(current.manifest), heading: 'What Silo found when it read it', found });
+      if (fixed.manifest !== undefined) {
+        // A correction may change a base path or a scope, never where a secret goes: the hosts the person was shown stay.
+        const moved = hostsOf(fixed.manifest).some((h) => !hostsOf(current.manifest).includes(h));
+        const manifest = moved ? { ...fixed.manifest, transport: current.manifest.transport, auth: current.manifest.auth } : fixed.manifest;
+        return await saveAndFollow(ctx, connectionId, connection.connectorId, manifest, derivedKey(key, `repaired-r${round}`));
+      }
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      deps.logger.failure('a written connector could not be corrected', error, { event: 'build.repair_failed', resourceId: connectionId });
+    }
+    if (alone.length > 0) await saveAndFollow(ctx, connectionId, connection.connectorId, current.manifest, derivedKey(key, `restored-r${round}`));
+    return undefined;
+  }
+
+  /**
    * The document an address stands for (16.3): a URL's, recognised as what it is; or, for a base
    * URL alone, the first service description at one of its well-known addresses. A document
    * given as such is itself.
@@ -539,8 +699,14 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       let emailCounts: EmailDraftCounts | undefined;
       let notes: string[] = [];
       let document: { objects: unknown[] } & Record<string, unknown>;
+      let written: Awaited<ReturnType<typeof writeFromDocumentation>> | undefined;
       const model = documentation.kind === 'text';
-      if (isDescribed(documentation)) {
+      if (documentation.kind === 'text') {
+        // D364: documentation for people: the model writes the manifest itself.
+        written = await writeFromDocumentation(ctx, { name: input.name, provider: input.provider, baseUrl: input.baseUrl }, documentation);
+        document = written.manifest as never;
+        notes = written.findings.cannot.map((c) => `cannot:${c.what}`.slice(0, 300));
+      } else if (isDescribed(documentation)) {
         // A typed description: compiled as the visual builder imports it, with no model (spec 14.4's discovery models).
         const identity = { name: input.name, provider: input.provider };
         const d = documentation;
@@ -551,12 +717,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         notes = imported.notes;
         if ('counts' in imported) emailCounts = imported.counts as EmailDraftCounts;
       } else {
-        if (documentation.kind === 'openapi') {
-          ({ draft, notes } = draftFromOpenApi(parseOpenApi(documentation.text)));
-        } else {
-          draft = (await draftFromText(deps.services, call(ctx), input.name, documentation)).draft;
-        }
-        const compiled = compileDraft(draft!, { name: input.name, provider: input.provider, version: RELEASE }, input.baseUrl);
+        // An OpenAPI document: compiled without a model.
+        ({ draft, notes } = draftFromOpenApi(parseOpenApi(documentation.text)));
+        const compiled = compileDraft(draft, { name: input.name, provider: input.provider, version: RELEASE }, input.baseUrl);
         notes = [...notes, ...compiled.notes.map((n) => `${n.object}:${n.note}`)];
         document = compiled.document as never;
       }
@@ -587,7 +750,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         source: documentation.kind, model, charged, objects: manifest.objects.length,
         fields: manifest.objects.reduce((n, o) => n + o.fields.length, 0), notes: notes.slice(0, 100),
         ...(draft === undefined ? { described: true as const } : { draft }), ...(emailCounts === undefined ? {} : { email: emailCounts }),
-        ...(documentation.kind === 'text' ? { documentation: { title: documentation.title, text: documentation.text } } : {}),
+        ...(written === undefined ? {} : { documentation: written.documentation, written: written.findings }),
         ...(fetched === undefined ? {} : { fetched }),
       };
       await record(ctx, sandbox.id, saved.id, 'parse', 'completed', findings, null);

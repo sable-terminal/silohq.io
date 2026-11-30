@@ -316,7 +316,7 @@ request.
     responses into records and asks for further requests; the engine sends them, through the
     credential service, on the manifest's host, within its limits. No network or secret in the
     code; reads only.
-45. **D364 The builder writes the whole manifest.** The model writes any manifest the engine runs
+45. **D364 The builder writes the whole manifest** (done). The model writes any manifest the engine runs
     (OAuth, chains, expressions, code), each expression compiled for its block and the whole read
     against the live system before anyone uses it; what it cannot do it names.
 46. **D365 Gmail connected, unaided.** A local Silo with the OAuth and builder services and a real

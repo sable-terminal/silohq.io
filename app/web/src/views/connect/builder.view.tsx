@@ -18,7 +18,7 @@ import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
-import { Page, Panel, Section, Toolbar } from '../../components/page.component.tsx';
+import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
@@ -92,12 +92,27 @@ function Issues({ issues }: { issues: readonly Issue[] }) {
   );
 }
 
-/** A sandbox's credentials, as its manifest's auth declares them: sealed, never shown again. */
-function SandboxSecrets({ connectionId, fields }: { connectionId: string; fields: readonly { name: string; kind: string; label: string }[] }) {
+/** A sandbox's credentials, as its manifest's auth declares them: sealed, never shown again; or (D364) a sign-in at the provider. */
+function SandboxSecrets({ connectionId, fields, strategy, provider }: {
+  connectionId: string; fields: readonly { name: string; kind: string; label: string }[]; strategy: string; provider: string;
+}) {
   const say = useToast();
   const save = useMutation('setBuildSecrets');
+  const oauth = useMutation('startOAuthFlow');
   const [values, setValues] = useState<Record<string, string>>({});
   const given = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
+  if (strategy === 'oauth2_code' || strategy === 'oauth2_code_pkce') {
+    return (
+      <div className={styles.next}>
+        <p className={styles.muted}>You are sent to {provider} to allow access, then brought back. Silo keeps the token it is given, sealed.</p>
+        <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={async () => {
+          const r = await oauth.run({ body: { connectionId } });
+          if (r.ok) window.location.assign(r.data.authorisationUrl);
+        }}>Sign in to {provider}</Button>
+        {oauth.error !== undefined ? <ErrorMessage error={oauth.error} /> : null}
+      </div>
+    );
+  }
   if (fields.length === 0) return <p className={styles.muted}>Its manifest declares no credentials.</p>;
   return (
     <form className={styles.form} autoComplete="off" onSubmit={async (event) => {
@@ -156,7 +171,7 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
       const r = await draft.run({
         body: { name: name.trim(), slug: slugValue, provider: provider.trim(), documentation: documentation(), ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}),
           sandbox: { name: `${name.trim()} (sandbox)`, owningScopeId: scope } },
-      }, { timeoutMs: 180_000 });
+      }, { timeoutMs: 270_000 });
       if (r.ok) {
         say('Drafted: give the sandbox its credentials, then probe it');
         set({ new: undefined, build: r.data.connectionId }, { push: true });
@@ -216,6 +231,37 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
 
 // ----------------------------------------------------------------------------- the AI route's build
 
+interface WrittenFindings {
+  read: { url: string; outcome: 'read' | 'absent' | 'refused' }[];
+  checkRounds: number;
+  cannot: { what: string; why: string }[];
+  hosts: string[];
+}
+
+const READ_OUTCOME: Record<WrittenFindings['read'][number]['outcome'], string> = { read: 'read', absent: 'nothing there', refused: 'could not be read' };
+
+/** D364: how the model wrote the manifest: where requests and sign-in go (checked before a secret is given), the pages it read, and what it could not connect. */
+function Written({ stages }: { stages: readonly Stage[] }) {
+  const parse = stages.find((s) => s.stage === 'parse' && s.status === 'completed');
+  const written = (parse?.findings as { written?: WrittenFindings } | null | undefined)?.written;
+  if (written === undefined) return null;
+  return (
+    <Section title="How it was written" description="Silo's model wrote this connector from the documentation. Check where it sends requests before you give it a credential.">
+      <Properties columns={1} items={[
+        ['Requests and sign-in go to', written.hosts.length === 0 ? '—' : <span className={styles.mono}>{written.hosts.join(', ')}</span>],
+        written.read.length > 0 && ['Further pages it read', (
+          <ul className={styles.plainList}>{written.read.map((r) => <li key={r.url}><span className={styles.mono}>{r.url}</span> ({READ_OUTCOME[r.outcome]})</li>)}</ul>
+        )],
+      ]} />
+      {written.cannot.length > 0 ? (
+        <Banner tone="warn" title="What it could not connect">
+          <ul className={styles.plainList}>{written.cannot.map((c, i) => <li key={i}><strong>{c.what}</strong>: {c.why}</li>)}</ul>
+        </Banner>
+      ) : null}
+    </Section>
+  );
+}
+
 function BuildPage({ connectionId }: { connectionId: string }) {
   const say = useToast();
   const read = useQuery('getBuild', { params: { connectionId } });
@@ -257,8 +303,10 @@ function BuildPage({ connectionId }: { connectionId: string }) {
           ))}
         </ol>
       </Section>
+      <Written stages={b.stages} />
       <Section title="Sandbox credentials" description="Sealed for the sandbox connection the build reads through; the builder never keeps them.">
-        {setup.data === undefined ? <Loading label="Reading its sign-in" block={false} /> : <SandboxSecrets connectionId={connectionId} fields={setup.data.auth.fields} />}
+        {setup.data === undefined ? <Loading label="Reading its sign-in" block={false} />
+          : <SandboxSecrets connectionId={connectionId} fields={setup.data.auth.fields} strategy={setup.data.auth.strategy} provider={connector.data?.provider ?? 'the provider'} />}
       </Section>
       <Panel>
         <div className={styles.next}>
@@ -534,7 +582,9 @@ function Editor({ connectorId }: { connectorId: string }) {
           </Section>
           {sandboxId !== undefined ? (
             <>
-              <Section title="Sandbox credentials"><SandboxSecrets connectionId={sandboxId} fields={authFields} /></Section>
+              <Section title="Sandbox credentials"><SandboxSecrets connectionId={sandboxId} fields={authFields}
+                strategy={String((parsed?.['auth'] as { strategy?: unknown } | undefined)?.strategy ?? 'none')}
+                provider={String((parsed?.['identity'] as { provider?: unknown } | undefined)?.provider ?? 'the provider')} /></Section>
               <InferPanel connectionId={sandboxId} />
               <p className={styles.muted}><Link href={connectionHref(sandboxId)}>Open the sandbox connection</Link></p>
             </>

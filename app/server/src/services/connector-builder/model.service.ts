@@ -1,69 +1,67 @@
-// The model's part of parse (spec 16.3): pasted documentation to a build draft, through the
-// model gateway's connector_generation role.
+// The model's part of the builder (spec 16.3; D364): it writes the manifest itself, through the
+// model gateway's connector_generation role, from the system's documentation.
 //
-// The prompt is the documentation as written for the schema (spec 62.1), and on a second
-// round the source field names a probe observed and the objects the source did not know,
-// never a record value. Documentation that carries a value pattern (an address, a card or
-// a long number) is refused here, naming the kind, rather than sent and refused by the
-// gateway; the person removes it. The output must match the draft schema, checked by the
-// gateway and again here, and is refused, never repaired.
+// What it is given: the documentation, written for the system and never a record, with its
+// example values set aside (an address or long number becomes a word naming its kind); on a
+// later round the manifest it wrote and what Silo found: the checks it failed, or what each
+// object did when read (refused with a code and status, or no records, with where the
+// response's records sit and their fields' names and types), never a value. Its answer: the
+// manifest as JSON text, pages to read first, or what cannot be connected and why. The answer
+// is checked by the gateway and again here, and is refused, never repaired.
 
+import { z } from 'zod';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
-import { AppError } from '../../utils/errors.util.ts';
-import { findValuePatterns } from '../../utils/redaction.util.ts';
-import { draftSchema, type Draft } from './draft.service.ts';
+import { withoutValuePatterns } from '../../utils/redaction.util.ts';
 import type { Call } from '../visual-builder/versions.service.ts';
+import { WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
 
-const INSTRUCTIONS = [
-  'You draft a connector for an HTTP JSON API from its documentation.',
-  'List each endpoint that returns a list of records: its path on the base URL, where the records sit in the response body',
-  '(a dot path, or null for the body itself), each field with its dot path in a record and its type, and the field that',
-  'identifies a record. Name the paging style (none, cursor, page or offset), the query parameter it uses, where the next',
-  'cursor or the page count sits in the body, and the page size parameter. List query parameters that filter a field by',
-  'equality. Give the authentication: none, bearer, basic, or api_key with where the key goes and its name.',
-  'Use only what the documentation says. Never write an example value. Leave anything the documentation does not say null.',
-].join(' ');
+/** What the model answers. No defaults: an output schema may not carry one (spec 62.3). */
+export const writtenSchema = z.strictObject({
+  manifest: z.string().max(200_000).nullable(),
+  read: z.array(z.string().max(2_000)).max(8),
+  cannot: z.array(z.strictObject({ what: z.string().max(300), why: z.string().max(1_000) })).max(20),
+});
+export type Written = z.infer<typeof writtenSchema>;
 
-export interface Retry {
-  /** Objects the source did not know at their path, by name and code. */
-  failures: { object: string; code: string }[];
-  /** Field names a probe observed, per object: source field names (spec 62.1). */
-  observed: { object: string; fields: { name: string; type: string }[] }[];
-}
+export interface Page { title: string; text: string }
 
-export interface ModelDraft {
-  draft: Draft;
-  callId: string;
-  tokens: number;
-}
+/** What a later round adds: the manifest written last and what Silo found, as lines. */
+export interface Feedback { manifest: string; heading: 'The checks it failed' | 'What Silo found when it read it'; found: string[] }
 
-export async function draftFromText(services: ServiceClient, call: Call, connector: string, doc: { title: string; text: string },
-  retry?: Retry): Promise<ModelDraft> {
-  const kinds = [...new Set([...findValuePatterns(doc.title), ...findValuePatterns(doc.text)])];
-  if (kinds.length > 0) {
-    throw new AppError('validation', 'the documentation holds what looks like a record value; remove it and try again', {
-      code: 'build.documentation_values', details: { kinds: kinds.join(','), stage: 'parse' },
-    });
+const PAGE_CHARS = 20_000;
+/** Documentation the model is sent at most, in pages. */
+export const MAX_PAGES = 40;
+
+/** Text as pages of at most 20,000 characters, each titled, example values set aside. */
+export function pagesOf(title: string, text: string): Page[] {
+  const clean = withoutValuePatterns(text).text;
+  const pages: Page[] = [];
+  for (let at = 0; at < clean.length; at += PAGE_CHARS) {
+    pages.push({ title: (at === 0 ? title : `${title} (continued)`).slice(0, 200), text: clean.slice(at, at + PAGE_CHARS) });
   }
-  const question = retry === undefined ? undefined
-    : `The source answered not found for these objects at their paths: ${retry.failures.map((f) => `${f.object} (${f.code})`).join(', ')}. `
-      + 'Draft them again with the paths the documentation gives.';
+  return pages.filter((p) => p.text.trim() !== '');
+}
+
+export async function writeManifest(services: ServiceClient, call: Call, input: { system: string; documentation: readonly Page[]; feedback?: Feedback | undefined })
+  : Promise<{ written: Written; callId: string; tokens: number }> {
+  const feedback = input.feedback === undefined ? [] : [
+    ...pagesOf('The manifest you wrote', input.feedback.manifest),
+    ...pagesOf(input.feedback.heading, input.feedback.found.join('\n')),
+  ];
+  const question = input.feedback === undefined
+    ? `Write the manifest for ${input.system.slice(0, 200)}.`
+    : `Correct the manifest you wrote for ${input.system.slice(0, 200)}: ${input.feedback.heading.toLowerCase()} is given.`;
   const result = await services.call(callModel, {
     body: {
       role: 'connector_generation',
-      instructions: INSTRUCTIONS,
-      vocabulary: {
-        documentation: [{ title: doc.title, text: doc.text }],
-        ...(retry === undefined ? {} : {
-          sourceFields: retry.observed.flatMap((o) => o.fields.slice(0, 200).map((f) => ({ connection: connector, object: o.object, field: f.name, type: f.type }))),
-        }),
-      },
-      ...(question === undefined ? {} : { question: question.slice(0, 2_000) }),
-      output: outputSpec('connector_draft', draftSchema),
-      maxOutputTokens: 8_192,
+      instructions: WRITE_INSTRUCTIONS,
+      vocabulary: { documentation: [...input.documentation.slice(0, MAX_PAGES), ...feedback].slice(0, 100) },
+      question,
+      // No bound of its own: a manifest is as long as the system needs, up to the route's.
+      output: outputSpec('connector_manifest', writtenSchema),
     },
-  }, { ...call, timeoutMs: 60_000 });
-  const draft = parseOutput(draftSchema, result.output);
-  return { draft, callId: result.callId, tokens: result.usage.inputTokens + result.usage.outputTokens };
+  }, { ...call, timeoutMs: 240_000 });
+  const written = parseOutput(writtenSchema, result.output);
+  return { written, callId: result.callId, tokens: result.usage.inputTokens + result.usage.outputTokens };
 }

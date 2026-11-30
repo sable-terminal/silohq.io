@@ -55,12 +55,13 @@ const INVOICES = Array.from({ length: 9 }, (_, i) => ({
 const PROJECTS = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, name: `Apollo ${i + 1}`, archived: i === 6 }));
 const TASKS = Array.from({ length: 8 }, (_, i) => ({ id: 50 + i, project_id: (i % 7) + 1, title: `Task ${i + 1}`, done: i % 3 === 0, due: `2026-06-1${i}` }));
 
-function serve(handler: (req: IncomingMessage, url: URL) => [number, unknown]): Promise<{ server: Server; url: string }> {
+function serve(handler: (req: IncomingMessage, url: URL) => [number, unknown] | [number, string, string]): Promise<{ server: Server; url: string }> {
   const server = createServer((req, res) => {
-    const [status, body] = handler(req, new URL(req.url!, 'http://x'));
+    const [status, body, type] = handler(req, new URL(req.url!, 'http://x'));
     res.statusCode = status;
-    res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify(body));
+    // A page of documentation is text of its own type; everything else JSON.
+    res.setHeader('content-type', type ?? 'application/json');
+    res.end(type === undefined ? JSON.stringify(body) : body as string);
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })));
 }
@@ -79,25 +80,51 @@ const numberedPage = <T>(rows: readonly T[], url: URL): [number, unknown] => {
 
 // ----------------------------------------------------------------------------- the fake model
 
-const DRAFT_ONE = {
-  baseUrl: null, auth: { strategy: 'api_key', location: 'header', key: 'X-Api-Key', prefix: null },
+// D364: the model writes the manifest itself. The Tasks documentation the person pastes names its
+// endpoints but not their shape, so the fake model first asks to read the reference page; its
+// first manifest then fails a check, its second reads the projects' records from the wrong place
+// and the tasks from a path the source does not know, and what reading it found corrects both.
+const REFERENCE_PAGE = `<html><head><title>Tasks API reference</title></head><body>
+<h1>TASKS REFERENCE</h1><p>Responses are objects: items holds the records; page and total_pages say where you are.</p>
+<p>Tasks are listed at /api/tasks. Support: help@tasks.example</p></body></html>`;
+
+const PAGING = { next: { cel: 'response.body.page < response.body.total_pages ? {"query": {"page": string(int(response.body.page) + 1)}} : stop()' }, maxPages: 100 };
+const taskManifest = (o: { projectsRecords: string; tasksPath: string }) => ({
+  schemaVersion: '1', identity: { name: 'Tasks', provider: 'Example', version: '0.1.0' },
+  // The person gave the base URL; the model's own guess is replaced by it.
+  transport: { viaAgent: false, baseUrl: 'https://tasks.example' },
+  protocol: { kind: 'rest' },
+  auth: { strategy: 'api_key', fields: [{ name: 'api_key', kind: 'secret', label: 'API key', role: 'api_key', location: 'header', key: 'X-Api-Key' }] },
   objects: [
     {
-      name: 'projects', label: 'Projects', path: '/api/projects', recordsPath: 'data', identifier: 'id',
-      fields: [{ name: 'id', path: 'id', type: 'integer' }, { name: 'name', path: 'name', type: 'string' }, { name: 'archived', path: 'archived', type: 'boolean' }],
-      paging: { style: 'page', param: 'page', path: 'total_pages', sizeParam: 'per_page', size: 3 }, filters: [],
+      name: 'projects', identifier: ['id'], fields: [{ name: 'id', type: 'integer' }, { name: 'name', type: 'string' }, { name: 'archived', type: 'boolean' }],
+      source: { kind: 'rest', request: { method: 'GET', path: '/api/projects', query: { per_page: '3' } }, records: { jsonata: o.projectsRecords }, paging: PAGING },
     },
     {
-      name: 'tasks', label: 'Tasks', path: '/api/task-list', recordsPath: 'items', identifier: 'id',
+      name: 'tasks', identifier: ['id'],
       fields: [
-        { name: 'id', path: 'id', type: 'integer' }, { name: 'projectId', path: 'project_id', type: 'integer' }, { name: 'title', path: 'title', type: 'string' },
-        { name: 'done', path: 'done', type: 'boolean' }, { name: 'due', path: 'due', type: 'date' },
+        { name: 'id', type: 'integer' }, { name: 'project_id', type: 'integer' }, { name: 'title', type: 'string' }, { name: 'done', type: 'boolean' }, { name: 'due', type: 'date' },
       ],
-      paging: { style: 'page', param: 'page', path: 'total_pages', sizeParam: 'per_page', size: 3 }, filters: [],
+      source: { kind: 'rest', request: { method: 'GET', path: o.tasksPath, query: { per_page: '3' } }, records: { jsonata: 'items' }, paging: PAGING },
+      relationships: [{ field: 'project_id', targetObject: 'projects', targetField: 'id', kind: 'foreign_key' }],
+      // The model offered a write; adding a write is a person's, so it is taken out.
+      writes: { create: { request: { method: 'POST', path: '/api/tasks' } } },
     },
   ],
-};
-const DRAFT_TWO = { ...DRAFT_ONE, objects: [{ ...DRAFT_ONE.objects[1]!, path: '/api/tasks' }] };
+});
+const WRONG = taskManifest({ projectsRecords: 'data', tasksPath: '/api/task-list' });
+const INVALID = { ...WRONG, objects: [WRONG.objects[0], { ...WRONG.objects[1], source: { ...WRONG.objects[1]!.source, request: { method: 'GET', path: '/api/tasks/{vars.project}' } } }] };
+const FIXED = taskManifest({ projectsRecords: 'items', tasksPath: '/api/tasks' });
+
+/** The fake model's answer to a request, by what the request shows of the build so far. */
+function modelAnswer(body: string): unknown {
+  const answer = (manifest: unknown) => ({ manifest: JSON.stringify(manifest), read: [], cannot: [] });
+  if (body.includes('What Silo found when it read it')) return answer(FIXED);
+  if (body.includes('The checks it failed')) return answer(WRONG);
+  if (body.includes('TASKS REFERENCE')) return answer(INVALID);
+  if (body.includes('Nothing here can be connected')) return { manifest: null, read: [], cannot: [{ what: 'a streaming socket', why: 'its records arrive only over a WebSocket' }] };
+  return { manifest: null, read: [`${tasks.url}/docs/reference`], cannot: [] };
+}
 
 let ledger: { server: Server; url: string };
 let tasks: { server: Server; url: string };
@@ -122,6 +149,8 @@ before(async () => {
     return [404, { error: 'not found' }];
   });
   tasks = await serve((req, url) => {
+    // Its reference documentation, public.
+    if (url.pathname === '/docs/reference') return [200, REFERENCE_PAGE, 'text/html'];
     if (req.headers['x-api-key'] !== 'key_tasks') return [401, { error: 'unauthorised' }];
     if (url.pathname === '/api/projects') return numberedPage(PROJECTS, url);
     if (url.pathname === '/api/tasks') return numberedPage(TASKS, url);
@@ -133,10 +162,9 @@ before(async () => {
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString('utf8');
       modelRequests.push(body);
-      const draft = body.includes('not found for these objects') ? DRAFT_TWO : DRAFT_ONE;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({
-        model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(draft) }, finish_reason: 'stop' }],
+        model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(modelAnswer(body)) }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 400, completion_tokens: 300 },
       }));
     });
@@ -393,33 +421,39 @@ describe('from an OpenAPI document, without a model (Ledger)', () => {
   });
 });
 
-describe('from pasted documentation, through the model (Tasks)', () => {
+describe('from pasted documentation, the model writing the manifest (Tasks; D364)', () => {
   let member: Signed;
   let build: BuildView;
 
-  test('documentation holding what looks like a record value is refused at parse, and nothing is sent', async () => {
+  test('a system that cannot be connected is refused at parse, saying what it needs and why', async () => {
     member = await cell.member('builder@acme.example', 'Member', 'platform');
-    const before = modelRequests.length;
     await assert.rejects(gateway().call(draftConnector, {
       body: {
-        name: 'Tasks', slug: 'tasks-bad', provider: 'Example', baseUrl: tasks.url,
-        documentation: { kind: 'text', title: 'Tasks API', text: `${fixture('tasks.docs.md')}\nSupport: help@tasks.example` },
-        sandbox: { name: 'Tasks sandbox', owningScopeId: cell.scopes['platform']! },
+        name: 'Ticker', slug: 'ticker', provider: 'Example', baseUrl: tasks.url,
+        documentation: { kind: 'text', title: 'Ticker API', text: 'Nothing here can be connected: prices stream over a WebSocket.' },
+        sandbox: { name: 'Ticker sandbox', owningScopeId: cell.scopes['platform']! },
       },
-    }, { ...cell.as(member), idempotencyKey: uuidv7() }), { code: 'build.documentation_values' });
-    assert.equal(modelRequests.length, before);
+    }, { ...cell.as(member), idempotencyKey: uuidv7() }), (e: { code?: string; message?: string }) =>
+      e.code === 'build.cannot_connect' && (e.message ?? '').includes('a streaming socket'));
   });
 
-  test('the model drafts it, generation is charged once, and a retry neither calls the model nor charges again', async () => {
+  test('the model asks for the reference page, its manifest failing a check is corrected, and generation is charged once', async () => {
     const key = uuidv7();
     const body = {
       name: 'Tasks', slug: 'tasks', provider: 'Example', baseUrl: tasks.url,
-      documentation: { kind: 'text' as const, title: 'Tasks API', text: fixture('tasks.docs.md') },
+      documentation: { kind: 'text' as const, title: 'Tasks API', text: `${fixture('tasks.docs.md')}\nSupport: help@tasks.example` },
       sandbox: { name: 'Tasks sandbox', owningScopeId: cell.scopes['platform']! },
     };
+    const before = modelRequests.length;
     build = await gateway().call(draftConnector, { body }, { ...cell.as(member), idempotencyKey: key });
-    const parse = build.stages[0]!.findings as { model: boolean; charged: boolean };
+    const parse = build.stages[0]!.findings as { model: boolean; charged: boolean; written: { read: { url: string; outcome: string }[]; checkRounds: number; hosts: string[] } };
     assert.deepEqual([parse.model, parse.charged], [true, true]);
+    assert.deepEqual(parse.written.read, [{ url: `${tasks.url}/docs/reference`, outcome: 'read' }], 'the page the model asked for, read by the cell');
+    assert.equal(parse.written.checkRounds, 1, 'the manifest naming a value no step reads went back once');
+    assert.deepEqual(parse.written.hosts, [tasks.url], 'the person\'s base URL, not the model\'s guess');
+    assert.equal(modelRequests.length - before, 3, 'asked to read, then wrote, then corrected');
+    const manifest = await currentManifest(build.connectionId, member);
+    assert.equal(manifest.objects.some((o) => o.writes !== undefined), false, 'the write the model offered was taken out');
     assert.deepEqual(charges.map((c) => (c as { operation: string }).operation), ['connector_generation']);
     assert.equal((charges[0] as { connectorManifestId: string }).connectorManifestId, build.manifest.id, 'the charge names the manifest it bought');
     const requests = modelRequests.length;
@@ -429,17 +463,28 @@ describe('from pasted documentation, through the model (Tasks)', () => {
     assert.equal(charges.length, 1);
   });
 
-  test('the probe fixes where the records sit; one more model round fixes the path the source did not know', async () => {
+  test('example values in documentation are set aside: the model is sent a word for each, never the value', () => {
+    assert.equal(modelRequests.some((r) => r.includes('help@tasks.example')), false);
+    assert.ok(modelRequests.some((r) => r.includes('‹email›')));
+  });
+
+  test('reading it finds the records in the wrong place and a path the source does not know; one correction round fixes both', async () => {
     await gateway().call(setConnectionSecrets, { params: { connectionId: build.connectionId }, body: { values: { api_key: 'key_tasks' } } }, cell.as(member));
     await gateway().call(probeBuild, { params: { connectionId: build.connectionId } }, { ...cell.as(member), idempotencyKey: uuidv7() });
     build = await settled(build.connectionId, member);
     assert.deepEqual(build.stages.map((s) => `${s.stage}:${s.status}`), [
-      'parse:completed', 'probe:completed', 'probe:completed', 'reconcile:completed', 'conform:completed', 'propose_mapping:completed',
-    ], 'two probes: the first draft, then the redrafted one');
-    const reconcile = build.stages.find((s) => s.stage === 'reconcile')!.findings as { rounds: number; objects: { object: string; recordsPath: { documented: string; observed: string } }[] };
-    assert.equal(reconcile.rounds, 1);
-    assert.deepEqual(reconcile.objects.find((o) => o.object === 'projects')!.recordsPath, { documented: 'data', observed: 'items' });
-    assert.equal(charges.length, 1, 'the second round is the same generation');
+      'parse:completed', 'probe:completed', 'probe:completed', 'probe:completed', 'reconcile:completed', 'conform:completed', 'propose_mapping:completed',
+    ], 'three probes: the written manifest, the raw read of what failed, the corrected manifest');
+    const first = build.stages[1]!.findings as { empty: string[]; dropped: { object: string; reason: string; status?: number }[] };
+    assert.deepEqual(first.empty, ['projects']);
+    assert.deepEqual(first.dropped, [{ object: 'tasks', reason: 'source.not_found', status: 404 }]);
+    const raw = build.stages[2]!.findings as { objects: { object: string; recordsPath: string }[] };
+    assert.deepEqual(raw.objects.map((o) => [o.object, o.recordsPath]), [['projects', 'items']], 'the raw read finds where the records sit (the tasks path is still unknown)');
+    const told = modelRequests.find((r) => r.includes('What Silo found when it read it'))!;
+    assert.ok(told.includes('records sit at items'), 'the model is told where the records sit');
+    const reconcile = build.stages.find((s) => s.stage === 'reconcile')!.findings as { rounds: number; dropped: unknown[] };
+    assert.deepEqual([reconcile.rounds, reconcile.dropped], [1, []]);
+    assert.equal(charges.length, 1, 'the correction is the same generation');
     const result = await grade(await reference('tasks.reference.json', tasks.url, { api_key: 'key_tasks' }), build.connectionId, member);
     assert.deepEqual(result.mismatches, []);
     assert.deepEqual([result.matched, result.equalFields], [result.objects, result.fields]);

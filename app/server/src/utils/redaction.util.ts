@@ -64,6 +64,33 @@ export function assertNoValuePatterns(text: string, where: string): void {
   }
 }
 
+/**
+ * D364: documentation with its example values set aside, each replaced by a word naming its kind
+ * (‹email›, ‹number›, ‹id›, ‹token›), so a reference page's sample address or long identifier
+ * never reaches a model while what the page says about the system does. The result matches no
+ * value pattern; text that still would is empty. Only for documentation, which describes a
+ * system: a record is never sent at all, redacted or not.
+ */
+export function withoutValuePatterns(text: string): { text: string; removed: number } {
+  let removed = 0;
+  const swap = (pattern: RegExp, word: string, keep?: (match: string) => boolean) => (input: string) =>
+    input.replace(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`), (m) => {
+      if (keep?.(m) === true) return m;
+      removed += 1;
+      return word;
+    });
+  const uuids: string[] = [];
+  // UUIDs are identifiers, never values: kept, and kept out of the digit runs.
+  let out = text.replace(UUID, (m) => { uuids.push(m); return `\u0000${uuids.length - 1}\u0000`; });
+  out = swap(TOKEN_PATTERN, '‹token›')(out);
+  out = swap(EMAIL, '‹email›')(out);
+  out = swap(NINO, '‹id›')(out);
+  out = swap(CARD_CANDIDATE, '‹number›', (m) => { const d = m.replace(/[ -]/g, ''); return !(d.length >= 13 && d.length <= 19 && luhn(d)); })(out);
+  out = swap(LONG_DIGITS, '‹number›')(out);
+  out = out.replace(/\u0000(\d+)\u0000/g, (_, i: string) => uuids[Number(i)] ?? '');
+  return findValuePatterns(out).length === 0 ? { text: out, removed } : { text: '', removed: removed + 1 };
+}
+
 // Key words whose subtree is removed. A key is split into words (camelCase, snake_case,
 // kebab-case): it is redacted when any word is in ANY, or its last word is in LAST.
 // "rowCount" and "tokenHash" survive (a count, a hash); "newValue", "accessToken" and

@@ -121,6 +121,8 @@ export const draftConnector = defineContract({
   response: buildView,
   status: 201,
   maxBodyBytes: 2 * 1024 * 1024 + 16_384,
+  // D364: the model writes the manifest, reading further pages and correcting what fails its checks, in a few rounds.
+  timeoutMs: 270_000,
 });
 
 const connectionId = z.strictObject({ connectionId: z.uuid() });
