@@ -54,17 +54,17 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
   const toast = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text }).first();
 
   test('edges proposed from the model are never live until a person confirms one with a kind, a lead time and a reason', async () => {
-    await page.getByRole('button', { name: 'Propose edges from the model\'s links' }).click();
-    await toast(/^3 edges proposed from the model's links/).waitFor();
-    const edge = page.getByRole('list', { name: 'Edges' }).getByRole('listitem').filter({ hasText: /order depends on Supplier/ });
-    const confirm = edge.getByRole('form', { name: 'Confirm the edge' });
+    await page.getByRole('button', { name: 'Propose dependencies from the model\'s links' }).click();
+    await toast(/^3 dependencies proposed from the model's links/).waitFor();
+    const edge = page.getByRole('list', { name: 'Dependencies' }).getByRole('listitem').filter({ hasText: /order depends on Supplier/i });
+    const confirm = edge.getByRole('form', { name: 'Confirm the dependency' });
     await confirm.getByLabel('Lead time', { exact: true }).fill('5');
     await confirm.getByLabel('Why', { exact: true }).fill('as we run it');
     await confirm.getByRole('button', { name: 'Confirm' }).click();
     await toast('Confirmed: it is now walked.').waitFor();
     await page.getByRole('tab', { name: 'Confirmed' }).click();
     await page.getByText('Graph version 1.').waitFor();
-    await page.getByRole('list', { name: 'Edges' }).getByRole('listitem').filter({ hasText: /order depends on Supplier/ }).getByRole('button', { name: 'Revise' }).waitFor();
+    await page.getByRole('list', { name: 'Dependencies' }).getByRole('listitem').filter({ hasText: /order depends on Supplier/i }).getByRole('button', { name: 'Revise' }).waitFor();
     assert.deepEqual(problems, []);
   });
 
@@ -80,11 +80,11 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     await page.waitForURL(/\/scenarios\/list\/\?scenario=/);
     await page.getByRole('button', { name: 'Run it', exact: true }).click();
     const scenario = page.getByRole('article', { name: 'Suppliers fail' });
-    const reached = scenario.getByRole('table', { name: 'Reached through hard edges only' });
+    const reached = scenario.getByRole('table', { name: 'Reached through hard dependencies only' });
     await reached.waitFor();
-    assert.equal(await reached.getByRole('row').filter({ hasText: /^order/ }).count(), 4, 'every order of a failing supplier');
+    assert.equal(await reached.getByRole('row').filter({ hasText: /^order/i }).count(), 4, 'every order of a failing supplier');
     const stopped = scenario.getByRole('table', { name: 'Where the walk stopped' });
-    assert.ok(await stopped.getByRole('row').filter({ hasText: 'an edge on the path is not confirmed' }).count() >= 1, 'stopped and said so, never routed around');
+    assert.ok(await stopped.getByRole('row').filter({ hasText: 'a dependency on the path is not confirmed' }).count() >= 1, 'stopped and said so, never routed around');
     await scenario.getByRole('table', { name: 'Runs' }).getByRole('row').nth(1).waitFor();
     await shot(page, 'scenarios-run');
     assert.deepEqual(problems, []);

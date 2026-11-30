@@ -36,10 +36,10 @@ export function LeadTimes() {
   return (
     <Page title="Lead times" description="How long one thing waits on another, observed from the history Siloes Capture keeps. An observed lead time is proposed with its evidence; a person still confirms the edge."
       crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}>
-      <QueryView query={edges} what="Proposed edges" isEmpty={(d) => d.edges.length === 0}
-        empty={<Tutorial of="scenarios.leadTimes" icon="clock" title="No proposed edges">Propose edges on the dependency graph first; their lead times are observed here.</Tutorial>}>
+      <QueryView query={edges} what="Proposed dependencies" isEmpty={(d) => d.edges.length === 0}
+        empty={<Tutorial of="scenarios.leadTimes" icon="clock" title="No proposed dependencies">Propose dependencies on the dependency graph first; their lead times are observed here.</Tutorial>}>
         {(d) => (
-          <ul className={styles.stack} data-grow-host="" aria-label="Proposed edges">
+          <ul className={styles.stack} data-grow-host="" aria-label="Proposed dependencies">
             {d.edges.map((e) => <li key={e.id} className={styles.card}><Observe edge={e} typeName={typeName} /></li>)}
           </ul>
         )}
@@ -62,7 +62,7 @@ function Observe({ edge, typeName }: { edge: Edge; typeName: (id: string) => str
       <form className={styles.rowEnd} aria-label={`Observe ${typeName(edge.toObjectTypeId)} waiting on ${typeName(edge.fromObjectTypeId)}`} onSubmit={(e) => {
         e.preventDefault();
         void observe.run({ params: { edgeId: edge.id }, body: { upstreamProperty: upstream, downstreamProperty: downstream, version: edge.version } })
-          .then((r) => r.ok && say(r.data.state === 'observed' ? 'Observed: the edge is proposed with this lead time' : 'Not enough history yet'));
+          .then((r) => r.ok && say(r.data.state === 'observed' ? 'Observed: the dependency is proposed with this lead time' : 'Not enough history yet'));
       }}>
         <SelectField label={`When ${typeName(edge.fromObjectTypeId)} changes`} value={upstream} placeholder="Choose a property" onChange={(e) => setUpstream(e.target.value)} options={props(edge.fromObjectTypeId)} />
         <SelectField label={`Until ${typeName(edge.toObjectTypeId)} changes`} value={downstream} placeholder="Choose a property" onChange={(e) => setDownstream(e.target.value)} options={props(edge.toObjectTypeId)} />

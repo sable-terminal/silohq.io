@@ -35,7 +35,7 @@ export const EDGE_KIND: Record<'hard' | 'soft' | 'resource', string> = {
   hard: 'Hard: it cannot happen without it', soft: 'Soft: it proceeds, degraded', resource: 'Resource: they share its capacity',
 };
 export const STOP_REASON: Record<'unconfirmed_edge' | 'bounded_hop' | 'uncleared_object_type', string> = {
-  unconfirmed_edge: 'an edge on the path is not confirmed',
+  unconfirmed_edge: 'a dependency on the path is not confirmed',
   bounded_hop: 'the walk reached its bound at this hop',
   uncleared_object_type: 'the path crosses a type you may not see',
 };

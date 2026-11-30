@@ -41,8 +41,8 @@ export function RunView({ run }: { run: Run }) {
       {run.statement !== null ? <p className={styles.muted} role="note">{run.statement}</p> : null}
       {run.inferred && run.inferenceStatement !== null ? <p className={styles.muted} role="note">{run.inferenceStatement}</p> : null}
       {run.withheld > 0 ? <p className={styles.muted}>{plural(run.withheld, 'result')} of a type you may not see, so not shown.</p> : null}
-      {hard.length > 0 ? <Results caption="Reached through hard edges only" results={hard} typeName={typeName} /> : null}
-      {soft.length > 0 ? <Results caption="Reached through a soft edge: they continue, degraded" results={soft} typeName={typeName} /> : null}
+      {hard.length > 0 ? <Results caption="Reached through hard dependencies only" results={hard} typeName={typeName} /> : null}
+      {soft.length > 0 ? <Results caption="Reached through a soft dependency: they continue, degraded" results={soft} typeName={typeName} /> : null}
       {run.status === 'completed' && run.reached.length === 0 && run.stopped.length === 0 ? <p className={styles.muted}>Nothing downstream is reached through confirmed edges.</p> : null}
       {run.stopped.length > 0 ? (
         <DataTable label="Where the walk stopped" rows={run.stopped} rowKey={(s) => `${s.objectId ?? ''}:${s.stop?.edgeId ?? ''}:${s.stop?.hop ?? ''}:${pathOf(s)}`} columns={[

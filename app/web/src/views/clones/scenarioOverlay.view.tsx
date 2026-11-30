@@ -46,7 +46,7 @@ export function badgeOf(r: Run['reached'][number], label: string): string {
     : r.effect === 'constrained' ? `short ${Math.round((r.shortfall ?? 0) * 100)}% a ${r.period ?? 'period'}` : `late ${duration(r.delay)}`;
   const samples = r.path.map((p) => p.sampleSize).filter((n): n is number => n !== null);
   const odds = r.probability === null ? '' : `, ${Math.round(r.probability * 100)}%${samples.length > 0 ? ` (n=${Math.min(...samples)})` : ''}`;
-  return `${label}: ${effect}${odds}${r.viaSoftEdge ? ', via a soft edge' : ''}`;
+  return `${label}: ${effect}${odds}${r.viaSoftEdge ? ', via a soft dependency' : ''}`;
 }
 
 export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelOf, onChange }: {
@@ -93,12 +93,12 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
           {run === null ? <EmptyNote>Not run yet.</EmptyNote> : (
             <>
               <p className={styles.muted}>
-                {reachedHere.length} of this set affected ({reachedHere.filter((r) => !r.viaSoftEdge).length} by hard-only paths, {reachedHere.filter((r) => r.viaSoftEdge).length} through a soft edge)
+                {reachedHere.length} of this set affected ({reachedHere.filter((r) => !r.viaSoftEdge).length} by hard-only paths, {reachedHere.filter((r) => r.viaSoftEdge).length} through a soft dependency)
                 {run.reached.length > reachedHere.length ? `; ${run.reached.length - reachedHere.length} more outside it` : ''}.
               </p>
               {run.stopped.length > 0 ? (
                 <ul className={styles.plainList}>{run.stopped.map((s, i) => (
-                  <li key={i}>Stopped: {s.stop?.reason === 'unconfirmed_edge' ? 'at an unconfirmed edge' : s.stop?.reason === 'bounded_hop' ? `at the bound, hop ${s.stop.hop ?? '?'}` : 'at a type you are not cleared for'}</li>
+                  <li key={i}>Stopped: {s.stop?.reason === 'unconfirmed_edge' ? 'at an unconfirmed dependency' : s.stop?.reason === 'bounded_hop' ? `at the bound, hop ${s.stop.hop ?? '?'}` : 'at a type you are not cleared for'}</li>
                 ))}</ul>
               ) : null}
               {run.statement !== null ? <p className={styles.muted}>{run.statement}</p> : null}
@@ -125,10 +125,10 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
                     </span>
                   ))}
                   {c.refusal !== null ? <span className={styles.muted}>Not promotable: {c.refusal.reason}</span>
-                    : <Button size="sm" pending={promote.pending} blocked={promote.blocked} onClick={() => void promote.run({ params: { branchId: opened.branch.id }, body: { stagedActionIds: [c.stagedActionId], canvasViewId } })}>Promote into approval</Button>}
+                    : <Button size="sm" pending={promote.pending} blocked={promote.blocked} onClick={() => void promote.run({ params: { branchId: opened.branch.id }, body: { stagedActionIds: [c.stagedActionId], canvasViewId } })}>Propose it for approval</Button>}
                 </div>
               ))}
-              {promote.data !== undefined ? <p role="status">{promote.data.promoted.length > 0 ? 'Promoted: it enters approval as a proposal.' : `Not promoted${promote.data.notPromoted[0] !== undefined ? `: ${promote.data.notPromoted[0].statement}` : ''}.`}</p> : null}
+              {promote.data !== undefined ? <p role="status">{promote.data.promoted.length > 0 ? 'Proposed: it now waits for approval like any other change.' : `Not promoted${promote.data.notPromoted[0] !== undefined ? `: ${promote.data.notPromoted[0].statement}` : ''}.`}</p> : null}
             </>
           ) : null}
         </div>

@@ -107,13 +107,13 @@ function Directory() {
       <TabPanel id={filter}>
         <QueryView query={list} what="Scenarios" isEmpty={(d) => d.scenarios.length === 0}
           empty={filter === 'mine'
-            ? <Tutorial of="scenarios.list" icon="scenarios" title="No scenarios yet">Name what fails, and see what depends on it, through the edges your organisation has confirmed.</Tutorial>
+            ? <Tutorial of="scenarios.list" icon="scenarios" title="No scenarios yet">Name what fails, and see what depends on it, through the dependencies your organisation has confirmed.</Tutorial>
             : <EmptyState icon="scenarios" title="None shared with you">Scenarios others share with you appear here.</EmptyState>}>
           {(d) => (
             <DataTable label="Scenarios" rows={d.scenarios} rowKey={(s) => s.id} rowHref={(s) => scenarioHref(s.id)} columns={[
               { id: 'name', header: 'Scenario', primary: true, cell: (s) => s.name },
               { id: 'what', header: 'What it states', cell: (s) => (lookup === undefined ? '…' : stated(s as Scenario, lookup.typeName)) },
-              { id: 'mode', header: 'Mode', width: 'sm', cell: (s) => (s.mode === 'probabilistic' ? 'Probabilistic' : 'Deterministic') },
+              { id: 'mode', header: 'Mode', width: 'sm', cell: (s) => (s.mode === 'probabilistic' ? 'Many runs, with chance' : 'One run') },
               { id: 'held', header: 'Yours or shared', cell: (s) => HELD[s.access] ?? s.access },
               { id: 'made', header: 'Made', width: 'sm', sortValue: (s) => s.createdAt, cell: (s) => <Time value={s.createdAt} /> },
             ]} />
@@ -158,7 +158,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
   const d = { value: Number(amount), unit };
   return (
     <Dialog open onClose={onClose} title="New scenario" size="lg" busy={save.pending}
-      description="Name what fails and how; the walk follows confirmed edges only, and stops where an edge is not confirmed.">
+      description="Name what fails and how; the walk follows confirmed dependencies only, and stops where a dependency is not confirmed.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const r = await save.run({
@@ -201,7 +201,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
           ) : null}
           {form === 'reduced_capacity' ? <TextField label="Capacity left (%)" type="number" min={1} max={99} value={capacity} onChange={(e) => setCapacity(e.target.value)} /> : null}
           <SelectField label="Mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}
-            options={[{ value: 'deterministic', label: 'Deterministic' }, { value: 'probabilistic', label: 'Probabilistic (observed history)' }]} />
+            options={[{ value: 'deterministic', label: 'One run: what is reached, if it fails' }, { value: 'probabilistic', label: 'Many runs, with chance: how likely each thing is to be reached, from what happened before' }]} />
           <TextField label="Hops" type="number" min={1} max={8} value={hops} onChange={(e) => setHops(e.target.value)} hint="How far the walk goes, at most 8." />
         </div>
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
@@ -267,7 +267,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
         <Panel>
           <Properties items={[
             ['States', lookup === undefined ? '…' : stated(s, lookup.typeName)],
-            ['Mode', `${s.mode === 'probabilistic' ? 'Probabilistic' : 'Deterministic'}${s.bounds.iterations !== undefined ? `, ${formatNumber(s.bounds.iterations)} iterations` : ''}`],
+            ['Mode', `${s.mode === 'probabilistic' ? 'Many runs, with chance' : 'One run'}${s.bounds.iterations !== undefined ? `, ${formatNumber(s.bounds.iterations)} iterations` : ''}`],
             ['Bounds', `${plural(s.bounds.hops, 'hop')}, ${formatNumber(s.bounds.fanOut)} objects a hop`],
             ['Graph', `version ${s.graphVersion} when saved`],
           ]} />

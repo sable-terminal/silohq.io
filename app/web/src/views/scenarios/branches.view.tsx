@@ -127,7 +127,7 @@ function BranchPage({ branchId }: { branchId: string }) {
               if (!r.ok) return;
               setDialog('promoted');
               reopen();
-            })}>Promote the clean ones</Button>
+            })}>Turn the clean ones into proposals</Button>
           ) : null}
           <Menu label="More" items={[
             { label: 'Check against the record again', icon: 'refresh', disabled: open.pending, onSelect: reopen },
@@ -204,7 +204,7 @@ function StagedCard({ staged: s, check, open, onChanged }: { staged: Staged; che
         <span><strong>{humanise(s.operation)}</strong> on {plural(s.targets, lookup?.typeName(s.objectTypeId).toLowerCase() ?? 'record')} <span className={styles.muted}>({s.properties.join(', ') || 'whole records'})</span></span>
         <Badge tone={STALENESS[s.staleness].tone}>{STALENESS[s.staleness].label}</Badge>
         {s.physical ? <Badge tone="warn">Physical</Badge> : null}
-        {s.promotedAt !== null ? <Badge tone="ok">Promoted</Badge> : null}
+        {s.promotedAt !== null ? <Badge tone="ok">Proposed for real</Badge> : null}
         {open && s.promotedAt === null ? (
           <Button size="sm" variant="ghost" icon="refresh" pending={restage.pending} blocked={restage.blocked}
             onClick={() => void restage.run({ params: { stagedActionId: s.id } }).then((r) => {

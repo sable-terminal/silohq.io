@@ -78,7 +78,7 @@ export const TUTORIALS = {
   // Studio
   'studio.apps': { need: ['types'], steps: [
     { icon: 'studio', title: 'Start an app', copy: 'From a template bound to your own types, or a blank page of widgets over object sets.' },
-    { icon: 'share', title: 'Release and publish', copy: 'Branch, review and release; publish it to a scope for your teams.' },
+    { icon: 'share', title: 'Release and publish', copy: 'Have it reviewed and released, then publish it to the teams who use it.' },
   ] },
   'studio.layouts': { need: ['types'], steps: [
     { icon: 'panelRight', title: 'Design a layout', copy: 'For a type, starting from its generated layout.' },
@@ -131,15 +131,15 @@ export const TUTORIALS = {
   // Scenarios
   'scenarios.list': { need: ['types'], steps: [
     { icon: 'ontology', title: 'Map what depends on what', copy: 'Observed from history and stated by people.', link: { label: 'Dependency graph', href: '/scenarios/graph/' } },
-    { icon: 'play', title: 'Run a scenario', copy: 'Deterministic or Monte Carlo, over that graph; compare runs.' },
+    { icon: 'play', title: 'Run a scenario', copy: 'Once, or many times with chance, over those dependencies; compare runs.' },
   ] },
   'scenarios.branches': { need: ['types'], steps: [
     { icon: 'branch', title: 'Open a branch', copy: 'Stage Actions in it.' },
-    { icon: 'scenarios', title: 'Compare it', copy: 'See their effects before anything runs; resolve conflicts and promote.' },
+    { icon: 'scenarios', title: 'Compare it', copy: 'See their effects before anything runs; settle any clashes, then turn them into real proposals.' },
   ] },
   'scenarios.graph': { need: ['types'], steps: [
-    { icon: 'sparkle', title: 'Derive edges', copy: 'What depends on what, from history.' },
-    { icon: 'check', title: 'Confirm them', copy: 'Propose, revise, confirm and retire edges.' },
+    { icon: 'sparkle', title: 'Find dependencies', copy: 'What depends on what, from the model and from history.' },
+    { icon: 'check', title: 'Confirm them', copy: 'Propose, revise, confirm and retire dependencies.' },
   ] },
   'scenarios.leadTimes': { need: ['types', 'siloes'], steps: [
     { icon: 'clock', title: 'Keep the history', copy: 'Lead times are observed from the changes a Capture Silo keeps.', link: { label: 'Capture', href: '/siloes/capture/' } },

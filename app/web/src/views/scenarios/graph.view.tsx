@@ -56,29 +56,29 @@ export function Graph() {
   usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'The dependency graph' });
   const typeName = (id: string) => lookup?.typeName(id) ?? 'a type';
   return (
-    <Page title="Dependency graph" description="A link says one record points at another; it does not say one waits on the other. Each edge here is a person's statement of that, and only confirmed edges are walked."
+    <Page title="Dependency graph" description="A link says one record points at another; it does not say one waits on the other. Each dependency here is a person's statement of that, and only confirmed dependencies are walked."
       crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}
       meta={edges.data !== undefined ? <span className={styles.muted}>Graph version {edges.data.graphVersion}.</span> : undefined}
       actions={
         <div className={styles.row}>
           <Button icon="sparkle" pending={derive.pending} blocked={derive.blocked} onClick={() => void derive.run({ body: {} }).then((r) => {
             if (!r.ok) return;
-            say(`${plural(r.data.proposed.length, 'edge')} proposed from the model's links${r.data.alreadyPresent > 0 ? `; ${r.data.alreadyPresent} were already there` : ''}`);
+            say(`${plural(r.data.proposed.length, 'dependency', 'dependencies')} proposed from the model's links${r.data.alreadyPresent > 0 ? `; ${r.data.alreadyPresent} were already there` : ''}`);
             set({ status: undefined });
-          })}>Propose edges from the model&apos;s links</Button>
-          <Button variant="primary" icon="plus" onClick={() => setProposing(true)}>State an edge</Button>
+          })}>Propose dependencies from the model&apos;s links</Button>
+          <Button variant="primary" icon="plus" onClick={() => setProposing(true)}>State a dependency</Button>
         </div>
       }>
       <div className={styles.stack} data-grow-host="">
         {derive.error !== undefined ? <ErrorMessage error={derive.error} /> : null}
-        <Tabs label="Which edges" tabs={TABS} current={status} onChange={setStatus} />
+        <Tabs label="Which dependencies" tabs={TABS} current={status} onChange={setStatus} />
         <TabPanel id={status}>
           <QueryView query={edges} what="The graph" isEmpty={(d) => d.edges.length === 0}
             empty={status === 'proposed'
-              ? <Tutorial of="scenarios.graph" icon="ontology" title="No proposed edges">Propose edges from the model&apos;s links, or state one.</Tutorial>
-              : <EmptyState icon="ontology" title={`No ${status} edges`}>{status === 'confirmed' ? 'Confirm a proposed edge for a scenario to walk it.' : 'Retired edges stay here, with why.'}</EmptyState>}>
+              ? <Tutorial of="scenarios.graph" icon="ontology" title="No proposed dependencies">Propose dependencies from the model&apos;s links, or state one.</Tutorial>
+              : <EmptyState icon="ontology" title={`No ${status} dependencies`}>{status === 'confirmed' ? 'Confirm a proposed dependency for a scenario to walk it.' : 'Retired dependencies stay here, with why.'}</EmptyState>}>
             {(d) => (
-              <ul className={styles.stack} data-grow-host="" aria-label="Edges">
+              <ul className={styles.stack} data-grow-host="" aria-label="Dependencies">
                 {d.edges.map((e) => (
                   <li key={e.id} className={styles.card}>
                     <EdgeCard edge={e} typeName={typeName} />
@@ -123,13 +123,13 @@ function EdgeCard({ edge: e, typeName }: { edge: Edge; typeName: (id: string) =>
         {e.confirmedBy !== null && e.confirmedAt !== null ? <>; confirmed by {people.nameOf(e.confirmedBy)} <Time value={e.confirmedAt} /></> : null}
       </span>
       {e.status === 'proposed' ? (
-        <EdgeForm edge={e} label="Confirm the edge" action="Confirm" pending={confirm.pending} error={confirm.error} blocked={confirm.blocked}
+        <EdgeForm edge={e} label="Confirm the dependency" action="Confirm" pending={confirm.pending} error={confirm.error} blocked={confirm.blocked}
           onSubmit={(v) => void confirm.run({ params: { edgeId: e.id }, body: { kind: v.kind, leadTime: v.leadTime, buffer: v.buffer, reason: v.reason, version: e.version, ...(v.capacity === undefined ? {} : { capacity: v.capacity }) } })
             .then((r) => r.ok && say('Confirmed: it is now walked.'))} />
       ) : null}
-      <Dialog open={dialog === 'revise'} onClose={() => setDialog(undefined)} title="Revise the edge" size="md" busy={revise.pending}
+      <Dialog open={dialog === 'revise'} onClose={() => setDialog(undefined)} title="Revise the dependency" size="md" busy={revise.pending}
         description="A lead time true in March may not be true in September. The revision moves the graph's version; earlier runs keep what they walked.">
-        <EdgeForm edge={e} label="Revise the edge" action="Revise" pending={revise.pending} error={revise.error} blocked={revise.blocked}
+        <EdgeForm edge={e} label="Revise the dependency" action="Revise" pending={revise.pending} error={revise.error} blocked={revise.blocked}
           onSubmit={(v) => void revise.run({ params: { edgeId: e.id }, body: { kind: v.kind, leadTime: v.leadTime, buffer: v.buffer, reason: v.reason, version: e.version, ...(v.capacity === undefined ? {} : { capacity: v.capacity }) } })
             .then((r) => {
               if (!r.ok) return;
@@ -137,7 +137,7 @@ function EdgeCard({ edge: e, typeName }: { edge: Edge; typeName: (id: string) =>
               say(`Revised: the graph is at version ${r.data.graphVersion}`);
             })} />
       </Dialog>
-      <Dialog open={dialog === 'retire'} onClose={() => setDialog(undefined)} title="Retire the edge" size="sm" busy={retire.pending}>
+      <Dialog open={dialog === 'retire'} onClose={() => setDialog(undefined)} title="Retire the dependency" size="sm" busy={retire.pending}>
         <ReasonForm action="Retire" pending={retire.pending} error={retire.error} onClose={() => setDialog(undefined)}
           onSubmit={(reason) => void retire.run({ params: { edgeId: e.id }, body: { reason, version: e.version } }).then((r) => {
             if (!r.ok) return;
@@ -235,7 +235,7 @@ function ProposeDialog({ onClose }: { onClose: () => void }) {
   const from = link === undefined ? undefined : reversed ? link.toTypeId : link.fromTypeId;
   const to = link === undefined ? undefined : reversed ? link.fromTypeId : link.toTypeId;
   return (
-    <Dialog open onClose={onClose} title="State an edge" size="md" busy={propose.pending} description="It is proposed, not walked, until someone confirms it with a kind, a lead time and a reason.">
+    <Dialog open onClose={onClose} title="State a dependency" size="md" busy={propose.pending} description="It is proposed, not walked, until someone confirms it with a kind, a lead time and a reason.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         if (from === undefined || to === undefined) return;

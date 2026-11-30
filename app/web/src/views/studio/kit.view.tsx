@@ -21,6 +21,9 @@ import { useParams } from '../../hooks/params.hook.ts';
 import styles from './studio.view.module.css';
 import { Tutorial, type TutorialKey } from '../tutorial.view.tsx';
 
+/** A title in a sentence: lower case, but an acronym (ML, AI) kept as it is. */
+const lowerKeepingAcronyms = (title: string): string => title.split(' ').map((w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(' ');
+
 export type Filter = 'mine' | 'shared' | 'archived';
 
 export const FILTERS: readonly TabDef<Filter>[] = [
@@ -133,13 +136,13 @@ export function Directory<T, R extends Row>({ title, description, what, icon, fi
         <QueryView query={query} what={title} isEmpty={(d) => rows(d).length === 0}
           empty={filter === 'mine' && tutorial !== undefined
             ? (
-              <Tutorial of={tutorial} icon={icon} title={`No ${title.toLowerCase()} yet`}
+              <Tutorial of={tutorial} icon={icon} title={`No ${lowerKeepingAcronyms(title)} yet`}
                 action={<Button size="sm" variant="primary" icon="plus" blocked={createBlocked} onClick={() => set({ new: '1' })}>New {what}</Button>}>
                 {emptyMine}
               </Tutorial>
             )
             : (
-              <EmptyState icon={icon} title={filter === 'mine' ? `No ${title.toLowerCase()} yet` : 'None here'}>
+              <EmptyState icon={icon} title={filter === 'mine' ? `No ${lowerKeepingAcronyms(title)} yet` : 'None here'}>
                 {filter === 'mine' ? emptyMine : filter === 'shared' ? `No one has shared a ${what} with you.` : `No archived ${title.toLowerCase()}.`}
               </EmptyState>
             )}>
