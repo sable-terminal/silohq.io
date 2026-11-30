@@ -28,7 +28,7 @@ import { signatureRecord } from '../fleet-control/release.contract.ts';
 import { maintenanceStatus } from '../maintenance/status.contract.ts';
 import { engagementCost } from '../metering/ledger.contract.ts';
 import { getManifest } from '../ontology/manifest.contract.ts';
-import { registerSiloOAuthClient } from '../oauth/oauth.contract.ts';
+import { ONE_CLIENT_TARGET, oneClientTarget, registerSiloOAuthClient, siloClientFields } from '../oauth/oauth.contract.ts';
 import { measureBigQuery } from '../bigquery-metering/metering.contract.ts';
 import * as bc from '../billing/contract.contract.ts';
 import { addPrivateLink, listPrivateLinks, removePrivateLink } from '../connect-registry/privateLink.contract.ts';
@@ -422,7 +422,7 @@ const withoutOperator = <S extends z.ZodObject>(schema: S) => schema.omit({ oper
 
 export const addSiloOAuthClient = staffRoute({
   name: 'addSiloOAuthClient', method: 'POST', path: '/oauth/silo-clients', access: 'oauth.clients',
-  body: withoutOperator(registerSiloOAuthClient.body), response: registerSiloOAuthClient.response, status: 201, maxBodyBytes: 8_192,
+  body: withoutOperator(siloClientFields).refine(oneClientTarget, ONE_CLIENT_TARGET), response: registerSiloOAuthClient.response, status: 201, maxBodyBytes: 8_192,
 });
 
 // ----------------------------------------------------------------------------- fleet (11)

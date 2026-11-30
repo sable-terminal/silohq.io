@@ -319,7 +319,10 @@ request.
 45. **D364 The builder writes the whole manifest** (done). The model writes any manifest the engine runs
     (OAuth, chains, expressions, code), each expression compiled for its block and the whole read
     against the live system before anyone uses it; what it cannot do it names.
-46. **D365 Gmail connected, unaided.** A local Silo with the OAuth and builder services and a real
+46. **D365 OAuth clients by sign-in server** (done). One application registered with a provider serves
+    every connector that signs in there, built by hand or by the builder, Silo's own for every
+    organisation; a connector's own client still comes first.
+47. **D366 Gmail connected, unaided.** A local Silo with the OAuth and builder services and a real
     model; Silo's own Google app internal to silohq.io; the builder given Gmail's documentation and
     nothing else.
 

@@ -1,7 +1,8 @@
 'use client';
 
 // OAuth apps (spec 15.4–15.6): the OAuth clients Silo signs in to providers with, for this
-// organisation. Its own clients (bring your own) come first for a connector, then one Silo
+// organisation, each for one connector or (D365) for every connector signing in at a provider's
+// token address. Its own clients (bring your own) come first for a connector, then one Silo
 // registered for it automatically, then Silo's own. A client's secret is sealed when given and
 // shredded when the client is revoked; the redirect address shown at registration is the one
 // the provider must allow. A provider the catalogue does not know is discovered from its
@@ -14,7 +15,7 @@ import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, fieldError, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
@@ -46,12 +47,18 @@ function useConnectorNames() {
 function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const connectors = useConnectorNames();
   const register = useMutation('registerOAuthClient', { invalidates: ['listOAuthClients'] });
+  // D365: one connector's, or every connector's that signs in at a provider's token address.
+  const [scope, setScope] = useState<'server' | 'connector'>('server');
   const [connectorId, setConnectorId] = useState('');
+  const [tokenEndpoint, setTokenEndpoint] = useState('');
   const [clientId, setClientId] = useState('');
   const [secret, setSecret] = useState('');
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    await register.run({ body: { connectorId, clientId: clientId.trim(), ...(secret !== '' ? { clientSecret: secret } : {}) } });
+    await register.run({ body: {
+      ...(scope === 'connector' ? { connectorId } : { tokenEndpoint: tokenEndpoint.trim() }),
+      clientId: clientId.trim(), ...(secret !== '' ? { clientSecret: secret } : {}),
+    } });
   };
   const done = register.data;
   const close = () => {
@@ -60,7 +67,7 @@ function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void 
   };
   return (
     <Dialog open={open} onClose={close} title="Register your own OAuth client" size="md" busy={register.pending}
-      description="Use your organisation's own application with the provider, rather than Silo's. Connections made from this connector sign in with it from now on.">
+      description="Use your organisation's own application with the provider, rather than Silo's. Connections sign in with it from now on.">
       {done !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Registered">The provider must allow this redirect address for the application, or sign-ins will be refused.</Banner>
@@ -73,17 +80,28 @@ function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void 
         </div>
       ) : (
         <form onSubmit={submit} className={styles.form} autoComplete="off">
-          <SelectField label="Connector" required value={connectorId} onChange={(e) => setConnectorId(e.target.value)} placeholder="Choose a connector"
-            options={connectors.entries.filter((c) => c.status === 'active').map((c) => ({ value: c.id, label: `${c.name} (${c.provider})` }))}
-            error={fieldError(register.error, 'connectorId')} />
+          <RadioGroup name="for" label="Used for" value={scope} onChange={setScope} options={[
+            { value: 'server', label: 'Every connector that signs in at a provider', hint: 'Connectors built later for the same provider, by hand or by Silo\'s builder, sign in with it too.' },
+            { value: 'connector', label: 'One connector' },
+          ]} />
+          {scope === 'connector' ? (
+            <SelectField label="Connector" required value={connectorId} onChange={(e) => setConnectorId(e.target.value)} placeholder="Choose a connector"
+              options={connectors.entries.filter((c) => c.status === 'active').map((c) => ({ value: c.id, label: `${c.name} (${c.provider})` }))}
+              error={fieldError(register.error, 'connectorId')} />
+          ) : (
+            <TextField label="The provider's token address" type="url" required value={tokenEndpoint} onChange={(e) => setTokenEndpoint(e.target.value)} spellCheck={false}
+              placeholder="https://login.example.com/oauth2/token" hint="From the provider's OAuth documentation. Every connector whose token address is on this host uses the client."
+              error={fieldError(register.error, 'tokenEndpoint')} />
+          )}
           <TextField label="Client ID" required maxLength={500} value={clientId} onChange={(e) => setClientId(e.target.value)} spellCheck={false}
             error={fieldError(register.error, 'clientId')} />
           <TextField label="Client secret (optional)" type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)}
             hint="Leave empty for a public client, which signs in with PKCE. Sealed when saved; never shown again." error={fieldError(register.error, 'clientSecret')} />
-          {register.error !== undefined && ['connectorId', 'clientId', 'clientSecret'].every((f) => fieldError(register.error, f) === undefined) ? <ErrorMessage error={register.error} /> : null}
+          {register.error !== undefined && ['connectorId', 'tokenEndpoint', 'clientId', 'clientSecret'].every((f) => fieldError(register.error, f) === undefined) ? <ErrorMessage error={register.error} /> : null}
           <FormActions>
             <Button onClick={close} disabled={register.pending}>Cancel</Button>
-            <Button type="submit" variant="primary" pending={register.pending} blocked={register.blocked} disabled={connectorId === '' || clientId.trim() === ''}>Register</Button>
+            <Button type="submit" variant="primary" pending={register.pending} blocked={register.blocked}
+              disabled={(scope === 'connector' ? connectorId === '' : tokenEndpoint.trim() === '') || clientId.trim() === ''}>Register</Button>
           </FormActions>
         </form>
       )}
@@ -142,6 +160,7 @@ export function OAuthApps() {
   const registerBlocked = useBlocked('registerOAuthClient');
   const discoverBlocked = useBlocked('discoverOAuthProvider');
   const [revoking, setRevoking] = useState<Client | undefined>(undefined);
+  const usedFor = (c: Client) => (c.connectorId === null ? c.tokenOrigin ?? '' : connectors.nameOf(c.connectorId));
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'OAuth apps' });
   return (
     <Page title="OAuth apps" description="The applications Silo signs in to providers with. Your own come first for a connector; otherwise Silo registers one for you or uses its own."
@@ -157,7 +176,8 @@ export function OAuthApps() {
         empty={<Tutorial of="connect.oauthApps" icon="key" title="No clients of your own">Connections sign in with a client Silo registers for you, or with Silo's own. Register yours to use your organisation's application.</Tutorial>}>
         {(d) => (
           <DataTable label="OAuth clients" rows={d.clients} rowKey={(c) => c.id} columns={[
-            { id: 'connector', header: 'Connector', primary: true, sortValue: (c) => connectors.nameOf(c.connectorId), cell: (c) => connectors.nameOf(c.connectorId) },
+            { id: 'connector', header: 'Used for', primary: true, sortValue: (c) => usedFor(c), cell: (c) => (c.connectorId === null
+              ? <span>Sign-in at <span className={styles.mono}>{c.tokenOrigin}</span></span> : connectors.nameOf(c.connectorId)) },
             { id: 'client', header: 'Client ID', cell: (c) => <span className={styles.mono}>{c.clientId}</span> },
             { id: 'origin', header: 'Whose', width: 'md', cell: (c) => ORIGIN[c.origin] },
             { id: 'kind', header: 'Kind', width: 'sm', cell: (c) => (c.confidential ? 'Confidential' : 'Public (PKCE)') },

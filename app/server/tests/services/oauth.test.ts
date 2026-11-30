@@ -35,6 +35,8 @@ const CLIENT = { id: 'silo-client', secret: 'client-secret-xyz' };
 const SILO_CLIENT = { id: 'silo-registered-app', secret: 'silo-app-secret-0042' };
 /** What the fake provider issues to a client that registers itself (RFC 7591). */
 const DYNAMIC_CLIENT = { id: 'dyn-client-0007', secret: 'dyn-secret-0007', registration: 'reg-token-0007' };
+/** D365: an organisation's own application, registered for a sign-in server rather than one connector. */
+const SERVER_CLIENT = { id: 'org-server-app', secret: 'org-server-secret' };
 const registrations: Record<string, unknown>[] = [];
 let lastClient: string | undefined;
 const as = {
@@ -80,7 +82,7 @@ before(async () => {
           as.clientCredentialGrants += 1;
           return json(200, issue(false));
         }
-        if (![CLIENT, SILO_CLIENT, DYNAMIC_CLIENT].some((c) => c.id === id && c.secret === secret)) return json(401, { error: 'invalid_client' });
+        if (![CLIENT, SILO_CLIENT, DYNAMIC_CLIENT, SERVER_CLIENT].some((c) => c.id === id && c.secret === secret)) return json(401, { error: 'invalid_client' });
         lastClient = id;
         if (grant === 'authorization_code') {
           const code = as.codes.get(form.get('code') ?? '');
@@ -314,6 +316,57 @@ describe('Silo-registered clients (spec 15.4, 15.5)', () => {
       { ...cell.as(root), idempotencyKey: uuidv7() });
     const second = await consent(connection.id);
     assert.equal(second.url.searchParams.get('client_id'), CLIENT.id, 'bring your own comes before Silo\'s');
+  });
+});
+
+describe('clients by sign-in server (D365)', () => {
+  // The same provider reached as localhost: a sign-in server of its own, so these clients serve no other test's connectors.
+  const server = () => baseUrl.replace('127.0.0.1', 'localhost');
+  const atServer = () => restManifest({
+    baseUrl, auth: { strategy: 'oauth2_code_pkce', fields: [], scopes: ['contacts.read', 'contacts.write'], endpoints: { authorise: 'https://idp.example/authorize', token: `${server()}/token` } },
+  });
+
+  test('a client is registered for one connector or for a sign-in server, one of the two', async () => {
+    const { connectorId } = await draftConnection(atServer());
+    for (const body of [{ clientId: 'x' }, { connectorId, tokenEndpoint: `${server()}/token`, clientId: 'x' }]) {
+      await assert.rejects(gateway.call(registerOAuthClient, { body: body as never }, { ...cell.as(root), idempotencyKey: uuidv7() }), (e: { code?: string }) => e.code !== undefined);
+    }
+  });
+
+  test('Silo\'s client for a sign-in server serves a connector built by anyone; the organisation\'s own for the server comes first, and a connector\'s own before both', async () => {
+    await cell.client('admin-portal').call(registerSiloOAuthClient, {
+      body: { operatorId: uuidv7(), tokenEndpoint: `${server()}/oauth/v2/token`, clientId: SILO_CLIENT.id, clientSecret: SILO_CLIENT.secret },
+    });
+    // A connector the organisation built (by hand or by the AI builder): no client of its own, nor any Silo registered for it.
+    const built = await draftConnection(atServer());
+    const first = await consent(built.connectionId);
+    assert.equal(first.url.searchParams.get('client_id'), SILO_CLIENT.id, 'Silo\'s application for that server');
+    await callback(first.state, first.code);
+    assert.equal(lastClient, SILO_CLIENT.id, 'the code exchanged by the client that asked for it');
+    lastClient = undefined;
+    await runtime.call(refreshConnectionToken, { body: { connectionId: built.connectionId } }, cell.as(root));
+    assert.equal(lastClient, SILO_CLIENT.id, 'and refreshed by it');
+
+    const own = await gateway.call(registerOAuthClient, { body: { tokenEndpoint: `${server()}/token`, clientId: SERVER_CLIENT.id, clientSecret: SERVER_CLIENT.secret } },
+      { ...cell.as(root), idempotencyKey: uuidv7() });
+    assert.deepEqual([own.connectorId, own.tokenOrigin], [null, server()]);
+    const second = await consent(built.connectionId);
+    assert.equal(second.url.searchParams.get('client_id'), SERVER_CLIENT.id, 'the organisation\'s own, for the server, before Silo\'s');
+    await callback(second.state, second.code);
+    assert.equal(lastClient, SERVER_CLIENT.id);
+    const listed = (await gateway.call(listOAuthClients, { query: {} }, cell.as(root))).clients.find((c) => c.id === own.id)!;
+    assert.deepEqual([listed.connectorId, listed.tokenOrigin], [null, server()]);
+
+    await register(built.connectorId);
+    const third = await consent(built.connectionId);
+    assert.equal(third.url.searchParams.get('client_id'), CLIENT.id, 'one connector\'s own client before any other');
+  });
+
+  test('a connector at another sign-in server is not served by them', async () => {
+    const elsewhere = await draftConnection(restManifest({
+      baseUrl, auth: { strategy: 'oauth2_code_pkce', fields: [], scopes: ['contacts.read'], endpoints: { authorise: 'https://idp.example/authorize', token: 'https://other.example/token' } },
+    }));
+    await assert.rejects(gateway.call(startOAuthFlow, { body: { connectionId: elsewhere.connectionId } }, cell.as(root)), { code: 'oauth.client_missing' });
   });
 });
 

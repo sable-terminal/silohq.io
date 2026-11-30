@@ -5755,8 +5755,9 @@ grant select (state_hash, organisation_id, connection_id, connector_id, membersh
 create table connect.oauth_clients (
   id                                      uuid primary key,
   organisation_id                         uuid not null references iam.organisations (id),
-  connector_id                            uuid not null constraint oauth_clients_connector_fkey
+  connector_id                            uuid constraint oauth_clients_connector_fkey
                                             references connect.connectors (id),
+  token_origin                            text check (token_origin ~ '^https?://[^/?#[:space:]]+$'),
   origin                                  text not null
                                             check (origin in ('silo_registered', 'dynamic_registration', 'bring_your_own')),
   client_id                               text not null check (length(btrim(client_id)) > 0),
@@ -5776,19 +5777,27 @@ create table connect.oauth_clients (
     foreign key (organisation_id, registration_access_token_credential_id)
     references connect.connection_credentials (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
-  check (origin = 'silo_registered' or created_by is not null)
+  check (origin = 'silo_registered' or created_by is not null),
+  check ((connector_id is null) <> (token_origin is null))
 );
 comment on table connect.oauth_clients is
   'OAuth client used to authenticate to a provider; Silo-registered clients belong to the system organisation '
   '(spec 15.4, 15.5).';
 comment on column connect.oauth_clients.registration_access_token_credential_id is
   'RFC 7592 management token, sealed in connect.connection_credentials.';
+comment on column connect.oauth_clients.token_origin is
+  'D365: the client serves every connector whose token endpoint is at this origin (scheme and host), '
+  'not one connector: one application registered with a provider signs in for any connector built for it.';
 comment on constraint oauth_clients_connector_fkey on connect.oauth_clients is
   'lint:cross-tenant catalogue reference rule (connect): guarded by connect.assert_catalogue_visible()';
 
 create unique index oauth_clients_live_client on connect.oauth_clients (organisation_id, connector_id, client_id)
   where revoked_at is null;
 create index oauth_clients_connector on connect.oauth_clients (organisation_id, connector_id) where revoked_at is null;
+create unique index oauth_clients_live_origin_client on connect.oauth_clients (organisation_id, token_origin, client_id)
+  where revoked_at is null and token_origin is not null;
+create index oauth_clients_token_origin on connect.oauth_clients (organisation_id, token_origin)
+  where revoked_at is null and token_origin is not null;
 create index oauth_clients_client_secret on connect.oauth_clients (organisation_id, client_secret_credential_id)
   where client_secret_credential_id is not null;
 create index oauth_clients_registration_token

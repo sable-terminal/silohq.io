@@ -44,16 +44,39 @@ export const refreshConnectionToken = defineContract({
   maxBodyBytes: 1_024,
 });
 
+/** D365: a client is for one connector or for every connector signing in at a token endpoint's origin, one of the two. */
+export const oneClientTarget = (b: { connectorId?: string | undefined; tokenEndpoint?: string | undefined }): boolean =>
+  (b.connectorId === undefined) !== (b.tokenEndpoint === undefined);
+export const ONE_CLIENT_TARGET = 'a client is for one connector or for a sign-in server, one of the two';
+
+/** Silo's own client's fields, unrefined, so the staff API can leave the operator out before refining (D365). */
+export const siloClientFields = z.strictObject({
+  /** The Silo operator acting, as admin-portal authenticated them. */
+  operatorId: z.uuid(),
+  /** A catalogue connector's client; or (D365) tokenEndpoint: every connector, in any organisation, signing in at that endpoint's origin. */
+  connectorId: z.uuid().optional(),
+  tokenEndpoint: z.url({ protocol: /^https?$/ }).max(2_000).optional(),
+  clientId: z.string().min(1).max(500),
+  clientSecret: z.string().min(1).max(4_096).optional(),
+});
+
+/** A client as registered: for one connector, or (D365) for every connector signing in at a token endpoint's origin. */
+const registeredClient = z.object({
+  id: z.uuid(), connectorId: z.uuid().nullable(), tokenOrigin: z.string().nullable(), clientId: z.string(), origin: z.string(), redirectUri: z.string(),
+});
+
 export const registerOAuthClient = defineContract({
   service: 'oauth', name: 'registerOAuthClient', method: 'POST', path: '/v1/oauth/clients', callers: ['gateway'],
   context: 'organisation', idempotency: 'keyed',
   body: z.strictObject({
-    connectorId: z.uuid(),
+    /** One connector's client; or (D365) tokenEndpoint: every connector signing in at that endpoint's origin. */
+    connectorId: z.uuid().optional(),
+    tokenEndpoint: z.url({ protocol: /^https?$/ }).max(2_000).optional(),
     clientId: z.string().min(1).max(500),
     /** Absent for a public client. Sealed by the credential service. */
     clientSecret: z.string().min(1).max(4_096).optional(),
-  }),
-  response: z.object({ id: z.uuid(), connectorId: z.uuid(), clientId: z.string(), origin: z.string(), redirectUri: z.string() }),
+  }).refine(oneClientTarget, ONE_CLIENT_TARGET),
+  response: registeredClient,
   status: 201,
   maxBodyBytes: 8_192,
 });
@@ -72,7 +95,9 @@ export const discoverOAuthProvider = defineContract({
 /** A client as listed: whose it is and whether it holds a sealed secret, never the secret. */
 export const oauthClientView = z.object({
   id: z.uuid(),
-  connectorId: z.uuid(),
+  connectorId: z.uuid().nullable(),
+  /** D365: the sign-in server whose connectors it serves, when it is not one connector's. */
+  tokenOrigin: z.string().nullable(),
   origin: z.enum(['silo_registered', 'dynamic_registration', 'bring_your_own']),
   clientId: z.string(),
   /** A confidential client holds a sealed secret; a public one signs in with PKCE alone. */
@@ -110,14 +135,8 @@ export const registerSiloOAuthClient = defineContract({
   // 15.5). The client belongs to the cell's system organisation; any organisation without
   // its own client for that connector uses it.
   context: 'none', idempotency: 'none',
-  body: z.strictObject({
-    /** The Silo operator acting, as admin-portal authenticated them. */
-    operatorId: z.uuid(),
-    connectorId: z.uuid(),
-    clientId: z.string().min(1).max(500),
-    clientSecret: z.string().min(1).max(4_096).optional(),
-  }),
-  response: z.object({ id: z.uuid(), connectorId: z.uuid(), clientId: z.string(), origin: z.string(), redirectUri: z.string() }),
+  body: siloClientFields.refine(oneClientTarget, ONE_CLIENT_TARGET),
+  response: registeredClient,
   status: 201,
   maxBodyBytes: 8_192,
 });

@@ -77,27 +77,45 @@ async function systemOrganisation(deps: OAuthDeps): Promise<string | undefined> 
   return inTransaction(deps.databases.pool('control'), {}, (db) => organisationRepo.systemOrganisationId(db), { readOnly: true });
 }
 
+/** D365: the origin (scheme and host) of a manifest's token endpoint: the sign-in server a client is registered with. */
+export function tokenOriginOf(auth: Manifest['auth']): string | undefined {
+  try {
+    return auth.endpoints?.token === undefined ? undefined : new URL(auth.endpoints.token).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The organisation's own client for the connector, else the cell's Silo-registered one; for a
- * provider the catalogue does not know (15.4), its discovery document then dynamic registration
- * where it implements it, a fast path attempted and fallen back from: failing it, the
- * organisation brings its own client.
+ * The organisation's own client for the connector, then its own for the connector's sign-in
+ * server (D365: one application registered with a provider serves every connector built for it,
+ * by hand or by the AI builder), then the cell's Silo-registered one in the same order; for a
+ * provider none is registered with (15.4), its discovery document then dynamic registration where
+ * it implements it, a fast path attempted and fallen back from: failing it, the organisation
+ * brings its own client. Starting, completing and refreshing resolve alike, so a code is always
+ * exchanged, and a token refreshed, by the client that asked for it.
  */
-async function resolveClient(deps: OAuthDeps, request: RequestContext, connectorId: string,
-  dynamic?: { auth: Manifest['auth']; correlationId: string }): Promise<OAuthClientRef> {
+async function resolveClient(deps: OAuthDeps, request: RequestContext, connectorId: string, auth: Manifest['auth'],
+  dynamic?: { correlationId: string }): Promise<OAuthClientRef> {
   const control = deps.databases.pool('control');
-  const own = await inTransaction(control, request, (db) => oauthClientRepo.activeForConnector(db, connectorId), { readOnly: true });
+  const origin = tokenOriginOf(auth);
+  const own = await inTransaction(control, request, async (db) =>
+    await oauthClientRepo.activeForConnector(db, connectorId) ?? (origin === undefined ? undefined : await oauthClientRepo.activeForTokenOrigin(db, origin)), { readOnly: true });
   if (own) return clientRef(own);
   const system = await systemOrganisation(deps);
   const silo = system === undefined ? undefined
-    : await inTransaction(control, { organisationId: system }, (db) => oauthClientRepo.siloRegisteredForConnector(db, connectorId), { readOnly: true });
+    : await inTransaction(control, { organisationId: system }, async (db) =>
+      await oauthClientRepo.siloRegisteredForConnector(db, connectorId) ?? (origin === undefined ? undefined : await oauthClientRepo.siloRegisteredForTokenOrigin(db, origin)),
+    { readOnly: true });
   if (silo) return clientRef(silo);
-  const metadataUrl = dynamic?.auth.endpoints?.metadata;
-  if (metadataUrl !== undefined && request.membershipId !== undefined) {
-    const registered = await registerDynamically(deps, request, connectorId, metadataUrl, dynamic!.auth, dynamic!.correlationId);
+  const metadataUrl = auth.endpoints?.metadata;
+  if (dynamic !== undefined && metadataUrl !== undefined && request.membershipId !== undefined) {
+    const registered = await registerDynamically(deps, request, connectorId, metadataUrl, auth, dynamic.correlationId);
     if (registered !== undefined) return clientRef(registered);
   }
-  throw new AppError('configuration', 'no OAuth client is registered for this connector; register your own client first', { code: 'oauth.client_missing' });
+  throw new AppError('configuration', `no OAuth client is registered for this connector${origin === undefined ? '' : ` or for sign-in at ${origin}`}; register one under OAuth apps first`, {
+    code: 'oauth.client_missing', details: { ...(origin === undefined ? {} : { tokenOrigin: origin }) },
+  });
 }
 
 /** Discovery, then RFC 7591 registration, recorded; undefined where the provider does not register clients or refuses. */
@@ -178,7 +196,7 @@ export async function startFlow(deps: OAuthDeps, ctx: Context, connectionId: str
   if (!creating && connection.owningMembershipId !== membershipId && !await allowed(deps, ctx, 'connection.reconnect', connection.owningScopeId)) {
     throw new AppError('forbidden', 'you may not reconnect this connection', { code: 'connect.not_permitted', details: { permission: 'connection.reconnect' } });
   }
-  const client = await resolveClient(deps, ctx.request, connection.connectorId, { auth, correlationId: ctx.correlationId });
+  const client = await resolveClient(deps, ctx.request, connection.connectorId, auth, { correlationId: ctx.correlationId });
   const redirect = redirectUri(deps);
 
   const state = base64url(randomBytes(32));
@@ -235,7 +253,8 @@ export async function completeFlow(deps: OAuthDeps, ctx: Context, input: { state
     await event(deps, request, ctx.correlationId, 'oauth_flow_completed', 'connection', flow.connectionId, { outcome: 'provider_error', error });
     throw new AppError('forbidden', 'the provider did not authorise the connection', { code: 'oauth.provider_error', details: { error } });
   }
-  const client = await resolveClient(deps, request, flow.connectorId);
+  const { manifest } = await loadConnection(deps, request, flow.connectionId);
+  const client = await resolveClient(deps, request, flow.connectorId, manifest.auth);
   const result = await deps.services.call(exchangeAuthorisationCode, {
     body: {
       connectionId: flow.connectionId, code: input.code, redirectUri: redirectUri(deps), stateHash: stateHash.toString('hex'),
@@ -269,7 +288,7 @@ export async function refreshToken(deps: OAuthDeps, ctx: Context, connectionId: 
 
     // A connection's own credentials (client credentials, or a key that signs an assertion) need no registered client.
     const ownGrant = manifest.auth.strategy === 'oauth2_client_credentials' || manifest.auth.strategy === 'jwt_bearer';
-    const client = ownGrant ? null : await resolveClient(deps, ctx.request, connection.connectorId);
+    const client = ownGrant ? null : await resolveClient(deps, ctx.request, connection.connectorId, manifest.auth);
     try {
       const out = await deps.services.call(refreshAccessToken, { body: { connectionId, client } }, { request: ctx.request, correlationId: ctx.correlationId });
       await event(deps, ctx.request, ctx.correlationId, 'token_refreshed', 'connection', connectionId, { rotated: out.rotated });
@@ -285,24 +304,31 @@ export async function refreshToken(deps: OAuthDeps, ctx: Context, connectionId: 
   }
 }
 
-export async function registerClient(deps: OAuthDeps, ctx: Context, input: { connectorId: string; clientId: string; clientSecret?: string | undefined })
+/** D365: what a client is registered for: one connector, or every connector signing in at a token endpoint's origin. */
+type ClientFor = { connectorId?: string | undefined; tokenEndpoint?: string | undefined };
+
+const originOf = (tokenEndpoint: string): string => new URL(tokenEndpoint).origin;
+
+export async function registerClient(deps: OAuthDeps, ctx: Context, input: ClientFor & { clientId: string; clientSecret?: string | undefined })
   : Promise<OauthClient> {
   const membershipId = ctx.request.membershipId;
   if (membershipId === undefined || !await allowed(deps, ctx, 'oauth_client.manage')) {
     throw new AppError('forbidden', 'you may not register OAuth clients', { code: 'connect.not_permitted', details: { permission: 'oauth_client.manage' } });
   }
-  const connector = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => connectorRepo.findById(db, input.connectorId), { readOnly: true });
-  if (!connector) throw new AppError('not_found', 'no such connector', { code: 'connector.not_found' });
+  const connector = input.connectorId === undefined ? undefined
+    : await inTransaction(deps.databases.pool('control'), ctx.request, (db) => connectorRepo.findById(db, input.connectorId!), { readOnly: true });
+  if (input.connectorId !== undefined && !connector) throw new AppError('not_found', 'no such connector', { code: 'connector.not_found' });
+  const tokenOrigin = input.tokenEndpoint === undefined ? null : originOf(input.tokenEndpoint);
   const secretCredentialId = input.clientSecret === undefined ? null
     : (await deps.services.call(storeOAuthClientSecret, { body: { secret: input.clientSecret } }, { request: ctx.request, correlationId: ctx.correlationId })).credentialId;
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const row = await oauthClientRepo.insert(db, {
-      id: uuidv7(), organisationId: ctx.request.organisationId!, connectorId: connector.id, origin: 'bring_your_own', clientId: input.clientId,
+      id: uuidv7(), organisationId: ctx.request.organisationId!, connectorId: connector?.id ?? null, tokenOrigin, origin: 'bring_your_own', clientId: input.clientId,
       clientSecretCredentialId: secretCredentialId, redirectUri: redirectUri(deps), createdBy: membershipId,
     });
     await recordConnectEvent(db, { service: 'oauth',
       organisationId: row.organisationId, correlationId: ctx.correlationId, event: 'oauth_client_registered', membershipId, resourceType: 'oauth_client',
-      resourceId: row.id, detail: { connector_id: connector.id, origin: row.origin, confidential: secretCredentialId !== null },
+      resourceId: row.id, detail: { ...(connector === undefined ? { token_origin: tokenOrigin ?? '' } : { connector_id: connector.id }), origin: row.origin, confidential: secretCredentialId !== null },
     });
     return row;
   });
@@ -334,7 +360,7 @@ export async function revokeClient(deps: OAuthDeps, ctx: Context, id: string): P
     await oauthClientRepo.update(db, row.id, { revokedAt: new Date().toISOString() });
     await recordConnectEvent(db, { service: 'oauth',
       organisationId: row.organisationId, correlationId: ctx.correlationId, event: 'oauth_client_revoked', membershipId, resourceType: 'oauth_client',
-      resourceId: row.id, detail: { connector_id: row.connectorId, origin: row.origin },
+      resourceId: row.id, detail: { ...(row.connectorId === null ? { token_origin: row.tokenOrigin ?? '' } : { connector_id: row.connectorId }), origin: row.origin },
     });
   });
   return { revoked: true };
@@ -370,27 +396,31 @@ export async function getClient(deps: OAuthDeps, ctx: Context, id: string): Prom
  * Silo's own client for a catalogue connector (spec 15.4, 15.5), registered by a Silo operator
  * through admin-portal. It belongs to the system organisation, as does its sealed secret.
  */
-export async function registerSiloClient(deps: OAuthDeps, ctx: Pick<HandlerContext, 'correlationId'>, input: {
-  operatorId: string; connectorId: string; clientId: string; clientSecret?: string | undefined;
+export async function registerSiloClient(deps: OAuthDeps, ctx: Pick<HandlerContext, 'correlationId'>, input: ClientFor & {
+  operatorId: string; clientId: string; clientSecret?: string | undefined;
 }): Promise<OauthClient> {
   const system = await systemOrganisation(deps);
   if (system === undefined) throw new AppError('configuration', 'the cell has no system organisation', { code: 'oauth.system_organisation_missing' });
   const request: RequestContext = { organisationId: system };
   const control = deps.databases.pool('control');
-  const connector = await inTransaction(control, request, (db) => connectorRepo.findById(db, input.connectorId), { readOnly: true });
-  if (!connector || connector.organisationId !== null) {
+  const connector = input.connectorId === undefined ? undefined
+    : await inTransaction(control, request, (db) => connectorRepo.findById(db, input.connectorId!), { readOnly: true });
+  if (input.connectorId !== undefined && (!connector || connector.organisationId !== null)) {
     throw new AppError('not_found', 'Silo registers clients for catalogue connectors only', { code: 'oauth.catalogue_connector_required' });
   }
+  const tokenOrigin = input.tokenEndpoint === undefined ? null : originOf(input.tokenEndpoint);
   const secretCredentialId = input.clientSecret === undefined ? null
     : (await deps.services.call(storeOAuthClientSecret, { body: { secret: input.clientSecret } }, { request, correlationId: ctx.correlationId })).credentialId;
   return inTransaction(control, request, async (db) => {
     const row = await oauthClientRepo.insert(db, {
-      id: uuidv7(), organisationId: system, connectorId: connector.id, origin: 'silo_registered', clientId: input.clientId,
+      id: uuidv7(), organisationId: system, connectorId: connector?.id ?? null, tokenOrigin, origin: 'silo_registered', clientId: input.clientId,
       clientSecretCredentialId: secretCredentialId, redirectUri: redirectUri(deps),
     });
     await recordConnectEvent(db, {
       service: 'oauth', organisationId: system, correlationId: ctx.correlationId, event: 'oauth_client_registered', resourceType: 'oauth_client',
-      resourceId: row.id, detail: { connector_id: connector.id, origin: row.origin, confidential: secretCredentialId !== null, operator_id: input.operatorId },
+      resourceId: row.id, detail: {
+        ...(connector === undefined ? { token_origin: tokenOrigin ?? '' } : { connector_id: connector.id }), origin: row.origin, confidential: secretCredentialId !== null, operator_id: input.operatorId,
+      },
     });
     return row;
   });

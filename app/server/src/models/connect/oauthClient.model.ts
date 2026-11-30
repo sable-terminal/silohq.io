@@ -10,7 +10,13 @@ import type { TableSpec } from '../table.model.ts';
 export interface OauthClient {
   id: string;
   organisationId: string;
-  connectorId: string;
+  connectorId: string | null;
+  /**
+   * D365: the client serves every connector whose token endpoint is at this origin (scheme and
+   * host), not one connector: one application registered with a provider signs in for any connector
+   * built for it.
+   */
+  tokenOrigin: string | null;
   origin: 'silo_registered' | 'dynamic_registration' | 'bring_your_own';
   clientId: string;
   clientSecretCredentialId: string | null;
@@ -28,7 +34,8 @@ export interface OauthClient {
 export interface NewOauthClient {
   id: string;
   organisationId: string;
-  connectorId: string;
+  connectorId?: string | null;
+  tokenOrigin?: string | null;
   origin: 'silo_registered' | 'dynamic_registration' | 'bring_your_own';
   clientId: string;
   clientSecretCredentialId?: string | null;
@@ -44,6 +51,7 @@ export interface NewOauthClient {
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type OauthClientChanges = Partial<Pick<OauthClient,
   'connectorId'
+  | 'tokenOrigin'
   | 'origin'
   | 'clientId'
   | 'clientSecretCredentialId'
@@ -62,6 +70,7 @@ export const oauthClientTable: TableSpec<OauthClient> = {
     id: '"id"',
     organisationId: '"organisation_id"',
     connectorId: '"connector_id"',
+    tokenOrigin: '"token_origin"',
     origin: '"origin"',
     clientId: '"client_id"',
     clientSecretCredentialId: '"client_secret_credential_id"',
@@ -78,6 +87,7 @@ export const oauthClientTable: TableSpec<OauthClient> = {
     '"id"',
     '"organisation_id" as "organisationId"',
     '"connector_id" as "connectorId"',
+    '"token_origin" as "tokenOrigin"',
     '"origin"',
     '"client_id" as "clientId"',
     '"client_secret_credential_id" as "clientSecretCredentialId"',

@@ -51,4 +51,20 @@ export const oauthClientRepo = {
        where connector_id = $1 and revoked_at is null order by created_at desc, id desc limit 1`, [connectorId]);
     return rows[0] as OauthClient | undefined;
   },
+
+  /** D365: the organisation's live client for every connector signing in at a token endpoint's origin, newest first. */
+  async activeForTokenOrigin(db: Queryable, tokenOrigin: string): Promise<OauthClient | undefined> {
+    const { rows } = await db.query(
+      `select ${oauthClientTable.select} from connect.oauth_clients
+       where token_origin = $1 and revoked_at is null order by created_at desc, id desc limit 1`, [tokenOrigin]);
+    return rows[0] as OauthClient | undefined;
+  },
+
+  /** D365: the system organisation's live Silo-registered client for a token endpoint's origin (run with the system organisation's context). */
+  async siloRegisteredForTokenOrigin(db: Queryable, tokenOrigin: string): Promise<OauthClient | undefined> {
+    const { rows } = await db.query(
+      `select ${oauthClientTable.select} from connect.oauth_clients
+       where token_origin = $1 and origin = 'silo_registered' and revoked_at is null order by created_at desc, id desc limit 1`, [tokenOrigin]);
+    return rows[0] as OauthClient | undefined;
+  },
 };

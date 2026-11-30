@@ -13,7 +13,8 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
-  connectorId: column.uuid(),
+  connectorId: column.uuid().nullable(),
+  tokenOrigin: column.text().nullable(),
   origin: z.enum(['silo_registered', 'dynamic_registration', 'bring_your_own']),
   clientId: column.text({ nonBlank: true }),
   clientSecretCredentialId: column.uuid().nullable(),
@@ -33,7 +34,8 @@ export const oauthClientSchema = z.object(columns) satisfies z.ZodType<OauthClie
 export const newOauthClientSchema = z.strictObject({
   id: columns.id,
   organisationId: columns.organisationId,
-  connectorId: columns.connectorId,
+  connectorId: columns.connectorId.exactOptional(),
+  tokenOrigin: columns.tokenOrigin.exactOptional(),
   origin: columns.origin,
   clientId: columns.clientId,
   clientSecretCredentialId: columns.clientSecretCredentialId.exactOptional(),
@@ -49,6 +51,7 @@ export const newOauthClientSchema = z.strictObject({
 /** What a service may change. Unknown properties are refused. */
 export const oauthClientChangesSchema = z.strictObject({
   connectorId: columns.connectorId.exactOptional(),
+  tokenOrigin: columns.tokenOrigin.exactOptional(),
   origin: columns.origin.exactOptional(),
   clientId: columns.clientId.exactOptional(),
   clientSecretCredentialId: columns.clientSecretCredentialId.exactOptional(),
@@ -58,3 +61,6 @@ export const oauthClientChangesSchema = z.strictObject({
   createdBy: columns.createdBy.exactOptional(),
   revokedAt: columns.revokedAt.exactOptional(),
 }) satisfies z.ZodType<OauthClientChanges>;
+
+// Checked by the database only (no Zod translation):
+// - token_origin: CHECK ((token_origin ~ '^https?://[^/?#[:space:]]+$'::text))

@@ -8,9 +8,9 @@ import type { OauthClient } from '../../models/connect/oauthClient.model.ts';
 import * as oauth from '../../services/oauth/oauth.service.ts';
 import type { OAuthDeps } from '../../services/oauth/oauth.service.ts';
 
-const clientView = (row: OauthClient) => ({ id: row.id, connectorId: row.connectorId, clientId: row.clientId, origin: row.origin, redirectUri: row.redirectUri });
+const clientView = (row: OauthClient) => ({ id: row.id, connectorId: row.connectorId, tokenOrigin: row.tokenOrigin, clientId: row.clientId, origin: row.origin, redirectUri: row.redirectUri });
 const listedView = (row: OauthClient) => ({
-  id: row.id, connectorId: row.connectorId, origin: row.origin, clientId: row.clientId, confidential: row.clientSecretCredentialId !== null,
+  id: row.id, connectorId: row.connectorId, tokenOrigin: row.tokenOrigin, origin: row.origin, clientId: row.clientId, confidential: row.clientSecretCredentialId !== null,
   metadataUrl: row.metadataUrl, redirectUri: row.redirectUri, createdBy: row.createdBy, createdAt: row.createdAt, revokedAt: row.revokedAt,
 });
 
