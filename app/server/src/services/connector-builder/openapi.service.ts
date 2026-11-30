@@ -108,6 +108,20 @@ function authOf(root: Node): { auth: Draft['auth']; note: string | null } {
   if (scheme['type'] === 'apiKey' && (scheme['in'] === 'header' || scheme['in'] === 'query') && typeof scheme['name'] === 'string') {
     return { auth: { strategy: 'api_key', location: scheme['in'], key: scheme['name'], prefix: null }, note: null };
   }
+  // D372: OAuth, as its flows declare it: a person signing in (authorisation code), else a client of its own (client credentials).
+  if (scheme['type'] === 'oauth2' && isNode(scheme['flows'])) {
+    const flows = scheme['flows'] as Node;
+    const url = (v: unknown) => (typeof v === 'string' && URL.canParse(v) ? v.slice(0, 2_000) : null);
+    const scopesOf = (flow: Node) => (isNode(flow['scopes']) ? Object.keys(flow['scopes'] as Node).slice(0, 100).map((x) => x.slice(0, 200)) : []);
+    const code = flows['authorizationCode'];
+    if (isNode(code) && url(code['authorizationUrl']) !== null && url(code['tokenUrl']) !== null) {
+      return { auth: { ...none, strategy: 'oauth2_code_pkce', oauth: { authorise: url(code['authorizationUrl']), token: url(code['tokenUrl'])!, scopes: scopesOf(code) } }, note: null };
+    }
+    const client = flows['clientCredentials'];
+    if (isNode(client) && url(client['tokenUrl']) !== null) {
+      return { auth: { ...none, strategy: 'oauth2_client_credentials', oauth: { authorise: null, token: url(client['tokenUrl'])!, scopes: scopesOf(client) } }, note: null };
+    }
+  }
   return { auth: none, note: `auth_scheme_unsupported:${String(scheme['type']).slice(0, 40)}` };
 }
 

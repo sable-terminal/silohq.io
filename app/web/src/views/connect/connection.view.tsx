@@ -162,7 +162,7 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
           ['Created', <Time key="c" value={connection.createdAt} />],
         ]} />
       </Section>
-      {setup !== undefined && setup.objects.length > 0 ? (
+      {setup !== undefined && setup.objects.length > 0 && !settingUp(connection) ? (
         <Section title="What it reads" description="The objects its connector declares. Map them to types in the ontology to query them as objects.">
           <ul className={styles.chips}>{setup.objects.map((o) => <li key={o.name}>{o.label ?? o.name}</li>)}</ul>
           <p className={styles.muted}><Link href={`/ontology/derive/?connection=${connection.id}`}>Derive types from it</Link></p>

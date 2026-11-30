@@ -24,6 +24,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { NewConnectorDialog } from './newConnector.view.tsx';
 import { useOwningScope } from './owningScope.view.tsx';
 import styles from './connect.view.module.css';
 
@@ -41,15 +42,15 @@ function Catalogue({ onChoose }: { onChoose: (connectorId: string) => void }) {
   const usable = (catalogue.data?.connectors ?? []).filter((e) => e.current !== null && e.status === 'active');
   return (
     <>
-      <Toolbar end={<LinkButton href="/connect/builder/?new=1" icon="edit">Build a connector</LinkButton>}>
+      <Toolbar end={<Button icon="plus" onClick={() => set({ write: '1' })}>Not listed? Connect it from its documentation</Button>}>
         <SearchInput label="Find a system" placeholder="Salesforce, Postgres, SAP…" value={q} onChange={(v) => set({ q: v })} />
         <SelectField label="Made by" hideLabel value={tier} onChange={(e) => set({ tier: e.target.value })} placeholder="Every connector"
           options={[{ value: 'certified', label: TIER.certified }, { value: 'private', label: TIER.private }]} />
       </Toolbar>
       <QueryView query={catalogue} what="The catalogue" isEmpty={() => usable.length === 0}
-        empty={<EmptyState icon="search" kind="none" title="No connector matches"
-          action={<span className={styles.row}><LinkButton href="/connect/builder/?new=1">Build one</LinkButton><LinkButton href="/connect/fde/?new=1">Ask the AI FDE</LinkButton></span>}>
-          Build a connector from the system's documentation, or let the AI forward-deployed engineer onboard it.
+        empty={<EmptyState icon="search" kind="none" title={q.trim().length >= 2 ? `${q.trim()} is not in the catalogue yet` : 'No connector matches'}
+          action={<span className={styles.row}><Button variant="primary" onClick={() => set({ write: '1' })}>Connect it from its documentation</Button><LinkButton href="/connect/fde/?new=1">Ask the AI FDE</LinkButton></span>}>
+          Silo can connect most systems that have an API from their documentation: give it the address of the documentation, and it writes the connector and walks you through the rest.
         </EmptyState>}>
         {() => (
           <DataTable label="Connectors" rows={usable} rowKey={(e) => e.id} rowHref={(e) => hrefWith('/connect/connections/', { new: '1', connector: e.id })} columns={[
@@ -155,6 +156,7 @@ export function NewConnection() {
       description={connectorId === undefined ? 'Pick the system to connect. Silo reads it where it is, as the person asking, without copying it.' : undefined}
       crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
       {connectorId === undefined ? <Catalogue onChoose={(id) => set({ connector: id }, { push: true })} /> : <CreateForm connectorId={connectorId} defaultName={entry.data?.name} />}
+      {params.get('write') !== null ? <NewConnectorDialog open onClose={() => set({ write: undefined })} /> : null}
     </Page>
   );
 }

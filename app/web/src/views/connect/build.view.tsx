@@ -129,7 +129,8 @@ function AboutIt({ stages, objects }: { stages: readonly Stage[]; objects: reado
   );
 }
 
-export function BuildPage({ connectionId }: { connectionId: string }) {
+/** A connection's build as steps to live, with a look at what it reads and what was written: on its connection's page, and the builder's. */
+export function BuildSteps({ connectionId }: { connectionId: string }) {
   const say = useToast();
   const read = useQuery('getBuild', { params: { connectionId } });
   const b = read.data;
@@ -148,7 +149,6 @@ export function BuildPage({ connectionId }: { connectionId: string }) {
   const [object, setObject] = useState('');
   const name = connector.data?.name ?? 'the connector';
   const provider = connector.data?.provider ?? 'the system';
-  usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connector.data?.name ?? 'A connector build' });
 
   // A read that ends while the page is open says how it ended.
   const wasRunning = useRef<boolean | undefined>(undefined);
@@ -161,13 +161,7 @@ export function BuildPage({ connectionId }: { connectionId: string }) {
     wasRunning.current = b.running;
   }, [b, say]);
 
-  if (b === undefined) {
-    return (
-      <Page title="Connector build" crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}>
-        {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the build" />}
-      </Page>
-    );
-  }
+  if (b === undefined) return read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading where it stands" />;
 
   const s = setup.data;
   const r = readiness.data;
@@ -341,13 +335,9 @@ export function BuildPage({ connectionId }: { connectionId: string }) {
   const tone = live ? 'ok' : b.running || testing ? 'info' : next?.state === 'failed' ? 'danger' : 'warn';
   const said = live ? 'Live' : b.running || testing ? 'Working' : next?.state === 'failed' ? 'Needs attention' : 'Your move';
   return (
-    <Page title={name} crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}
-      meta={<span className={styles.row}><Badge tone={tone}>{said}</Badge><span>{provider}</span></span>}
-      actions={<>
-        <LinkButton href={connectionHref(connectionId)}>Its connection</LinkButton>
-        <LinkButton href={hrefWith('/connect/builder/', { edit: b.connectorId, connection: connectionId })} icon="edit">Edit the connector</LinkButton>
-      </>}>
-      <Section title="Connecting it" description={`From ${provider}'s documentation to live. The next step is marked; each says what it needs.`}>
+    <>
+      <Section title={`Connecting ${name}`} description={`From ${provider}'s documentation to live. The next step is marked, and says what it needs.`}
+        actions={<Badge tone={tone}>{said}</Badge>}>
         <Checklist label={`Connecting ${name}`} steps={steps} />
       </Section>
       {s !== undefined && s.objects.length > 0 && readRow !== undefined && readRow.status === 'completed' ? (
@@ -360,6 +350,22 @@ export function BuildPage({ connectionId }: { connectionId: string }) {
         </Section>
       ) : null}
       <AboutIt stages={b.stages} objects={s?.objects ?? []} />
+    </>
+  );
+}
+
+/** The builder's page for a build: its steps, and the way to its connection and to the connector by hand. */
+export function BuildPage({ connectionId }: { connectionId: string }) {
+  const read = useQuery('getBuild', { params: { connectionId } });
+  const connector = useQuery('getConnector', read.data === undefined ? null : { params: { connectorId: read.data.connectorId } });
+  usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connector.data?.name ?? 'A connector build' });
+  return (
+    <Page title={connector.data?.name ?? 'Connector build'} crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}
+      actions={read.data === undefined ? undefined : <>
+        <LinkButton href={connectionHref(connectionId)}>Its connection</LinkButton>
+        <LinkButton href={hrefWith('/connect/builder/', { edit: read.data.connectorId, connection: connectionId })} icon="edit">Edit the connector</LinkButton>
+      </>}>
+      <BuildSteps connectionId={connectionId} />
     </Page>
   );
 }

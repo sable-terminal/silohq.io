@@ -19,6 +19,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { BuildSteps } from './build.view.tsx';
 import { TEST_CLASS, type Connection } from './words.view.ts';
 
 type Setup = Output<'getConnectorSetup'>;
@@ -36,10 +37,11 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   const latest = runs.data?.runs[0];
   useRefreshWhile(latest?.status === 'running', runs.refetch);
   const draftConnector = setup !== undefined && /-draft\.\d+$/.test(setup.version);
-  const build = useQuery('getBuild', draftConnector && connection.status !== 'verified' ? { params: { connectionId: connection.id } } : null);
+  const build = useQuery('getBuild', draftConnector ? { params: { connectionId: connection.id } } : null);
   const change = useMutation('changeConnectionStatus', { invalidates: ['getConnection', 'listConnections'] });
   const start = useMutation('startConformanceRun', { invalidates: ['listConformanceRuns'] });
   const building = build.data !== undefined;
+  // D372: a connector Silo is still writing is finished here, on its connection's page: the build's own steps.
   const provider = connection.provider;
   const toTab = (tab: string, run?: string) => set({ tab, run: run ?? undefined });
   const toBuild = <LinkButton variant="primary" href={hrefWith('/connect/builder/', { build: connection.id })}>Continue in the builder</LinkButton>;
@@ -60,6 +62,8 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
       toTab('tests', r.data.id);
     }
   };
+
+  if (building) return <BuildSteps connectionId={connection.id} />;
 
   const steps: ChecklistStep[] = [];
   const mark = (step: ChecklistStep) => steps.push(step);

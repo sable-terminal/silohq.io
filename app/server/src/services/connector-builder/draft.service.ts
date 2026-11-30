@@ -18,11 +18,13 @@ const text = (max: number) => z.string().max(max);
 export const draftSchema = z.strictObject({
   baseUrl: text(500).nullable(),
   auth: z.strictObject({
-    strategy: z.enum(['none', 'bearer', 'api_key', 'basic']),
+    strategy: z.enum(['none', 'bearer', 'api_key', 'basic', 'oauth2_code_pkce', 'oauth2_client_credentials']),
     /** api_key: where the key goes, its header or query parameter name, and any prefix. */
     location: z.enum(['header', 'query']).nullable(),
     key: text(100).nullable(),
     prefix: text(40).nullable(),
+    /** D372: an OAuth sign-in, as a description declares it: where the person signs in, the token endpoint, and the scopes. */
+    oauth: z.strictObject({ authorise: text(2_000).nullable(), token: text(2_000), scopes: z.array(text(200)).max(100) }).nullable().optional(),
   }),
   objects: z.array(z.strictObject({
     name: text(100),
@@ -137,7 +139,14 @@ export function compileDraft(draft: Draft, identity: { name: string; provider: s
           name: 'api_key', kind: 'secret', label: 'API key', role: 'api_key', location: draft.auth.location ?? 'header',
           key: draft.auth.key ?? 'Authorization', ...(draft.auth.prefix ? { prefix: draft.auth.prefix } : {}),
         }] }
-        : { strategy: 'none' };
+        // D372: an OAuth sign-in: the person signs in at the provider; the token renewed with its refresh token.
+        : draft.auth.strategy === 'oauth2_code_pkce' && draft.auth.oauth != null && draft.auth.oauth.authorise !== null
+          ? { strategy: 'oauth2_code_pkce', fields: [], scopes: draft.auth.oauth.scopes, endpoints: { authorise: draft.auth.oauth.authorise, token: draft.auth.oauth.token },
+            refresh: { mode: 'refresh_token' } }
+          : draft.auth.strategy === 'oauth2_client_credentials' && draft.auth.oauth != null
+            ? { strategy: 'oauth2_client_credentials', scopes: draft.auth.oauth.scopes, endpoints: { token: draft.auth.oauth.token }, fields: [
+              { name: 'client_id', kind: 'public', label: 'Client ID', role: 'client_id' }, { name: 'client_secret', kind: 'secret', label: 'Client secret', role: 'client_secret' }] }
+            : { strategy: 'none' };
 
   const objectNames = new Set<string>();
   const objects: ManifestInput['objects'] = [];

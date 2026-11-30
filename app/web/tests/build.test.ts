@@ -36,6 +36,7 @@ let browser: Browser;
 let origin: string;
 let page: Page;
 let connectionId: string;
+let oauthConnectionId: string;
 const problems: string[] = [];
 
 describe('A connector build in a browser (D370)', { skip }, () => {
@@ -50,7 +51,20 @@ describe('A connector build in a browser (D370)', { skip }, () => {
         const from = Number(url.searchParams.get('cursor') ?? 0);
         return { data: rows.slice(from, from + size), meta: { next_cursor: from + size < rows.length ? String(from + size) : null } };
       };
-      if (req.headers.authorization !== 'Bearer tok_ledger') { res.statusCode = 401; res.end('{"error":"unauthorised"}'); return; }
+      // D372: the provider's sign-in: the person allows access at once and is sent back with a code, which the token endpoint exchanges.
+      if (url.pathname === '/oauth/authorize') {
+        const back = new URL(url.searchParams.get('redirect_uri')!);
+        back.searchParams.set('code', 'code-ledger');
+        back.searchParams.set('state', url.searchParams.get('state')!);
+        res.writeHead(302, { location: back.href }).end();
+        return;
+      }
+      if (url.pathname === '/oauth/token' && req.method === 'POST') {
+        req.resume();
+        res.end(JSON.stringify({ access_token: 'at-ledger', refresh_token: 'rt-ledger', expires_in: 3600, token_type: 'Bearer', scope: 'ledger.read' }));
+        return;
+      }
+      if (req.headers.authorization !== 'Bearer tok_ledger' && req.headers.authorization !== 'Bearer at-ledger') { res.statusCode = 401; res.end('{"error":"unauthorised"}'); return; }
       if (url.pathname === '/v2/customers') { res.end(JSON.stringify(page(CUSTOMERS, 5))); return; }
       if (url.pathname === '/v2/invoices') {
         const status = url.searchParams.get('status');
@@ -69,7 +83,7 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     await cell.start(inferenceService, 'schema-inference', 'test_app');
     await cell.start(builderService, 'connector-builder', 'test_app');
     await cell.start(visualBuilderService, 'visual-builder', 'test_app');
-    await cell.start(createOAuthService(), 'oauth', 'test_app', { OAUTH_REDIRECT_URI: 'http://127.0.0.1/connect/oauth/' });
+    await cell.start(createOAuthService(), 'oauth', 'test_app', { OAUTH_REDIRECT_URI: `${origin}/connect/oauth/` });
     await cell.start(catalogueService, 'catalogue', 'test_app', { CATALOGUE_DATABASE_URL: cell.h.url('test_migrate') });
     await cell.start(createActionsService({ sweep: false }), 'actions', 'test_app');
     await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app',
@@ -84,6 +98,18 @@ describe('A connector build in a browser (D370)', { skip }, () => {
       },
     }, { ...cell.as(root), idempotencyKey: uuidv7() });
     connectionId = drafted.connectionId;
+    // D372: the same system described with an OAuth sign-in, to be signed in to on its connection's own page.
+    const described = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, unknown> & { components?: Record<string, unknown> };
+    described.components = { ...(described.components ?? {}), securitySchemes: { o: { type: 'oauth2', flows: { authorizationCode: {
+      authorizationUrl: `${baseUrl}/oauth/authorize`, tokenUrl: `${baseUrl}/oauth/token`, scopes: { 'ledger.read': 'Read the ledger' },
+    } } } } };
+    described['security'] = [{ o: ['ledger.read'] }];
+    oauthConnectionId = (await cell.client('gateway').call(draftConnector, {
+      body: {
+        name: 'Ledger accounts', slug: 'ledger-accounts', provider: 'Example', baseUrl, documentation: { kind: 'openapi', text: JSON.stringify(described) },
+        sandbox: { name: 'Ledger accounts', owningScopeId: cell.scopes['engineering']! },
+      },
+    }, { ...cell.as(root), idempotencyKey: uuidv7() })).connectionId;
 
     browser = await launch();
     page = await open(browser, problems);
@@ -108,7 +134,7 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     const next = steps.locator('[aria-current="step"]');
     // Written; its credentials are next, their form in the step.
     await next.getByRole('button', { name: 'Save credentials' }).waitFor();
-    assert.match(await page.locator('header').filter({ has: page.getByRole('heading', { level: 1 }) }).innerText(), /Your move/);
+    await page.getByText('Your move', { exact: true }).waitFor();
     await shot(page, 'build-credentials');
     await next.getByLabel(/token/i).fill('tok_ledger');
     await next.getByRole('button', { name: 'Save credentials' }).click();
@@ -132,8 +158,27 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     await steps.getByRole('button', { name: 'Make it live' }).click();
     await page.getByText('Ledger is live').waitFor();
     await steps.getByText(/People can query its objects/).waitFor();
-    assert.match(await page.locator('header').filter({ has: page.getByRole('heading', { level: 1 }) }).innerText(), /Live/);
+    await page.getByText('Every step is done.').waitFor();
     await shot(page, 'build-live');
+    assert.deepEqual(problems, []);
+  });
+
+  test('D372: signed in at the provider on the connection\'s own page: its app registered in the step, the sign-in said and shown done, the next step marked', async () => {
+    await page.goto(`${origin}/connect/connections/?connection=${oauthConnectionId}`);
+    const steps = page.getByRole('list', { name: 'Connecting Ledger accounts' });
+    const next = steps.locator('[aria-current="step"]');
+    // The app at the provider: its guide, the values to paste and the form, in the step.
+    await next.getByLabel('Client ID').fill('silo-test-client');
+    await next.getByLabel('Client secret').fill('silo-test-secret');
+    await next.getByRole('button', { name: 'Register the application' }).click();
+    await page.getByText('Application registered: sign in when you are ready').waitFor();
+    // Signing in: off to the provider and straight back here, told what it allowed.
+    await next.getByRole('button', { name: 'Sign in to Example' }).click();
+    await page.getByText('Signed in. It allowed: ledger.read').waitFor();
+    assert.match(page.url(), /\/connect\/connections\/\?connection=/, 'back on the page the sign-in started from');
+    await steps.getByText('Silo keeps the sign-in sealed and renews it itself.').waitFor();
+    await next.getByRole('button', { name: 'Read Example' }).waitFor();
+    await shot(page, 'connection-signed-in');
     assert.deepEqual(problems, []);
   });
 });

@@ -1,0 +1,203 @@
+'use client';
+
+// Connecting a system the catalogue does not have (D372): from Connections, as anyone connects
+// anything, not from inside the builder. The person names the system, gives the address of its
+// API documentation and the team that owns it; other ways to describe it (pasted documentation,
+// a description file, sample emails, its address alone) are folded away. Silo writes the
+// connector in the background, saying each step as it goes, then opens the connection's own
+// page, where the steps to finish connecting it are. A failure says what to try instead. In
+// the connector builder the same dialog also offers writing a connector by hand.
+
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { Input } from '../../api/client.api.ts';
+import { Badge } from '../../components/badge.component.tsx';
+import { Banner } from '../../components/banner.component.tsx';
+import { Button } from '../../components/button.component.tsx';
+import { Dialog } from '../../components/dialog.component.tsx';
+import { fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { Panel } from '../../components/page.component.tsx';
+import { ErrorMessage } from '../../components/states.component.tsx';
+import { Time } from '../../components/time.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
+import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
+import { hrefWith } from '../../utils/href.util.ts';
+import { useOwningScope } from './owningScope.view.tsx';
+import styles from './connect.view.module.css';
+
+type Documentation = Input<'draftConnector'>['body']['documentation'];
+
+const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'connector';
+
+/** D368: a draft as it is written, each step said as it happens; what to try where it stops. */
+function DraftProgress({ draftId, onDone, onBack }: { draftId: string; onDone: (connectionId: string) => void; onBack: () => void }) {
+  const progress = useQuery('getConnectorDraft', { params: { draftId } });
+  const d = progress.data;
+  useRefreshWhile(d === undefined || d.status === 'writing', progress.refetch, 1500);
+  useEffect(() => {
+    if (d?.status === 'done' && d.connectionId !== null) onDone(d.connectionId);
+  }, [d?.status, d?.connectionId, onDone]);
+  return (
+    <div className={styles.stack} data-grow-host="">
+      <Panel>
+        <div className={styles.stack} data-grow-host="" aria-live="polite">
+          <span className={styles.row}>
+            <Badge tone={d?.status === 'failed' ? 'danger' : d?.status === 'done' ? 'ok' : 'info'}>{d?.status === 'failed' ? 'Stopped' : d?.status === 'done' ? 'Written' : 'Writing'}</Badge>
+            <span className={styles.muted}>Silo reads the documentation, writes the connector and checks it. This takes a minute or two; you can leave this open.</span>
+          </span>
+          <ol className={styles.plainList} aria-label="What it is doing">
+            {(d?.lines ?? []).map((l, i) => <li key={i}><span className={styles.muted}><Time value={l.at} /></span> {l.text}</li>)}
+          </ol>
+          {progress.status === 'error' ? <ErrorMessage error={progress.error} onRetry={progress.refetch} /> : null}
+        </div>
+      </Panel>
+      {d?.status === 'failed' && d.error !== null ? (
+        <Banner tone="danger" title="It could not write the connector">
+          {d.error.message} Try the address of its API reference (the pages listing what you can read), or go back and paste the documentation instead.
+        </Banner>
+      ) : null}
+      <FormActions><Button onClick={onBack}>{d?.status === 'failed' ? 'Back, to try again' : 'Back'}</Button></FormActions>
+    </div>
+  );
+}
+
+/**
+ * A connector for a system the catalogue does not have, from its documentation; with byHand, in
+ * the connector builder, also an empty one to write by hand (onByHand opens its editor).
+ */
+export function NewConnectorDialog({ open, onClose, byHand }: { open: boolean; onClose: () => void; byHand?: (connectorId: string) => void }) {
+  const say = useToast();
+  const router = useRouter();
+  const owning = useOwningScope();
+  const draft = useMutation('draftConnector', { invalidates: ['listConnectors', 'listConnections'] });
+  const start = useMutation('startConnectorDraft');
+  const create = useMutation('createConnector', { invalidates: ['listConnectors'] });
+  const [route, setRoute] = useState<'ai' | 'visual'>('ai');
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState<string | undefined>(undefined);
+  const [provider, setProvider] = useState('');
+  const [kind, setKind] = useState<Documentation['kind']>('url');
+  const [draftId, setDraftId] = useState<string | undefined>(undefined);
+  const [text, setText] = useState('');
+  const [url, setUrl] = useState('');
+  const [baseUrl, setBaseUrl] = useState('');
+  const slugValue = slug ?? slugOf(name);
+  const documentation = (): Documentation => {
+    switch (kind) {
+      case 'openapi': case 'wsdl': case 'graphql': case 'odata': return { kind, text };
+      case 'text': return { kind, title: name.trim(), text };
+      case 'email': return { kind, samples: text.split(/\n-{3,}\n/).map((s) => s.trim()).filter(Boolean) };
+      case 'url': return { kind, url: url.trim() };
+      case 'base_url': return { kind };
+    }
+  };
+  // D368: documentation the model reads (an address, or pasted text) is written in the background, said as it goes.
+  const followed = route === 'ai' && (kind === 'url' || kind === 'text');
+  const error = route === 'ai' ? (followed ? start.error : draft.error) : create.error;
+  const pending = draft.pending || create.pending || start.pending || owning.pending || draftId !== undefined;
+  const opened = useCallback((connectionId: string) => {
+    say(`${name.trim() || 'The'} connector is written: follow the steps on this page to finish connecting it`);
+    onClose();
+    router.push(hrefWith('/connect/connections/', { connection: connectionId }) as never);
+  }, [say, name, onClose, router]);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (route === 'ai') {
+      const scope = await owning.resolve();
+      if (scope === undefined) return;
+      const body = {
+        name: name.trim(), slug: slugValue, documentation: documentation(),
+        ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}), sandbox: { name: name.trim(), owningScopeId: scope },
+      };
+      if (followed) {
+        const r = await start.run({ body });
+        if (r.ok) setDraftId(r.data.draftId);
+        return;
+      }
+      const r = await draft.run({ body }, { timeoutMs: 270_000 });
+      if (r.ok) opened(r.data.connectionId);
+    } else {
+      const r = await create.run({ body: { name: name.trim(), slug: slugValue, provider: provider.trim(), sourceRoute: 'visual' } });
+      if (r.ok) {
+        say(`${r.data.name} created: write it in the editor`);
+        byHand?.(r.data.id);
+      }
+    }
+  };
+  const needsText = kind === 'openapi' || kind === 'wsdl' || kind === 'graphql' || kind === 'odata' || kind === 'text' || kind === 'email';
+  const slugClash = fieldError(error, 'slug') !== undefined;
+  if (draftId !== undefined) {
+    return (
+      <Dialog open={open} onClose={onClose} title={`Connecting ${name.trim()}`} size="lg">
+        <DraftProgress draftId={draftId} onDone={opened} onBack={() => setDraftId(undefined)} />
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog open={open} onClose={onClose} title={byHand === undefined ? 'Connect a system from its documentation' : 'New connector'} size="lg" busy={pending}
+      description={route === 'ai' ? 'Silo reads the system\'s API documentation and writes its connector. Then this connection\'s page walks you through signing in, a test read and going live.' : undefined}>
+      <form onSubmit={submit} className={styles.form}>
+        {byHand !== undefined ? (
+          <RadioGroup name="route" label="How" value={route} onChange={setRoute} options={[
+            { value: 'ai', label: 'From its documentation', hint: 'Silo reads the system\'s documentation and writes the connector; its connection\'s page takes you through the rest.' },
+            { value: 'visual', label: 'By hand', hint: 'Write the connector yourself in the editor, trying it as you go.' },
+          ]} />
+        ) : null}
+        <div className={styles.split}>
+          <TextField label="System" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus error={fieldError(error, 'name')}
+            placeholder="Gmail" hint="As people call it." />
+          {route === 'visual' ? (
+            <TextField label="Made by" required maxLength={200} value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="Google"
+              hint="The company that makes the system." error={fieldError(error, 'provider')} />
+          ) : null}
+          {route === 'visual' || slugClash ? (
+            <TextField label="Short name" required value={slugValue} onChange={(e) => setSlug(e.target.value)} spellCheck={false}
+              hint={slugClash ? 'Another connector has this one: change it.' : 'How Silo names it in addresses: lower-case letters, digits and hyphens.'} error={fieldError(error, 'slug')} />
+          ) : null}
+        </div>
+        {route === 'ai' ? (
+          <>
+            {kind === 'url' ? (
+              <TextField label="Its API documentation" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} error={fieldError(error, 'documentation.url')}
+                placeholder="https://developers.google.com/workspace/gmail/api/reference/rest"
+                hint="The address of its API documentation or reference, for developers. Silo reads every page in that part of the site." />
+            ) : null}
+            {needsText ? (
+              <TextArea label={kind === 'email' ? 'Sample emails, whole, separated by a line of ---' : kind === 'text' ? 'Its documentation, pasted' : 'Paste it here'} required rows={10}
+                value={text} onChange={(e) => setText(e.target.value)} spellCheck={false}
+                hint={kind === 'email' ? 'Read in your cell, never by a model; only counts are kept, never a sample.' : kind === 'text' ? 'Documentation written for people, never records.' : undefined}
+                error={fieldError(error, 'documentation.text')} />
+            ) : null}
+            {kind === 'base_url' || kind === 'graphql' || kind === 'odata' ? (
+              <TextField label="The system's address" required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com" error={fieldError(error, 'baseUrl')} />
+            ) : null}
+            {owning.field}
+            <details className={styles.disclosure}>
+              <summary>Another way to describe it</summary>
+              <div className={styles.stack} data-grow-host="">
+                <SelectField label="What you have" value={kind} onChange={(e) => setKind(e.target.value as Documentation['kind'])} options={[
+                  { value: 'url', label: 'The address of its documentation' }, { value: 'text', label: 'Its documentation, pasted' },
+                  { value: 'openapi', label: 'An OpenAPI description' }, { value: 'wsdl', label: 'A WSDL (SOAP)' }, { value: 'graphql', label: 'A GraphQL schema' },
+                  { value: 'odata', label: 'An OData $metadata document' }, { value: 'email', label: 'Sample emails (a system with no API)' }, { value: 'base_url', label: 'Only its address' },
+                ]} />
+                {kind !== 'base_url' && kind !== 'graphql' && kind !== 'odata' ? (
+                  <TextField label="The system's address, if the documentation gives none or another" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder="https://api.example.com" error={fieldError(error, 'baseUrl')} />
+                ) : null}
+              </div>
+            </details>
+          </>
+        ) : null}
+        {error !== undefined && ['name', 'provider', 'slug', 'baseUrl', 'documentation.text', 'documentation.url'].every((f) => fieldError(error, f) === undefined) ? <ErrorMessage error={error} /> : null}
+        <FormActions>
+          <Button onClick={onClose} disabled={pending}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? (followed ? start.blocked : draft.blocked) : create.blocked}
+            disabled={name.trim() === '' || (route === 'visual' && provider.trim() === '') || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
+            {route === 'ai' ? `Connect ${name.trim() || 'it'}` : 'Create and open the editor'}
+          </Button>
+        </FormActions>
+      </form>
+    </Dialog>
+  );
+}
