@@ -154,7 +154,7 @@ describe('association analysis (spec 38.6)', () => {
     assert.deepEqual([forward!.left.objectTypeId, forward!.left.detector, forward!.right.objectTypeId, forward!.right.detector, forward!.coOccurrence, forward!.sampleSize],
       [r.type('supplier').id, 'disagreement', r.type('order').id, 'duplicate_value', 1, SUPPLIERS.length]);
     assert.equal(forward!.linkTypeId, link.id);
-    assert.match(forward!.statement, new RegExp(`^Disagreement on Suppliers is linked through .+ to Duplicate value on orders in 1 of ${SUPPLIERS.length} Suppliers\\.$`));
+    assert.match(forward!.statement, new RegExp(`^Disagreement on Suppliers is linked through .+ to Duplicate value on Orders in 1 of ${SUPPLIERS.length} Suppliers\\.$`));
     assert.deepEqual([reverse!.left.detector, reverse!.coOccurrence, reverse!.sampleSize], ['duplicate_value', 2, 4]);
     assert.equal(reverse!.temporalOrder, null);
   });

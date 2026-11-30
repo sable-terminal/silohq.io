@@ -61,7 +61,7 @@ describe('the object view (spec 34.2, 34.3)', () => {
   });
 
   test('its links by type and direction, with counts and the first objects by title', async () => {
-    const orders = link(acme, 'supplier_orders');
+    const orders = link(acme, 'Orders');
     assert.deepEqual([orders.direction, orders.otherTypeId, orders.count, orders.refusal], ['forward', r.type('order').id, 2, null]);
     assert.deepEqual(orders.objects.map((o) => o.title).sort(), ['o1', 'o2']);
     assert.deepEqual(orders.objects[0]!.references.map((x) => x.connectionId), [r.crm]);
@@ -69,8 +69,8 @@ describe('the object view (spec 34.2, 34.3)', () => {
     const o1 = await viewOf(r.type('order').id, { connectionId: r.crm, reference: 'o1' });
     assert.deepEqual([o1.title, o1.binding.kind], ['o1', 'identifier']);
     assert.deepEqual(o1.links.map((l) => [l.name, l.direction, l.count]),
-      [['order_deliveries', 'forward', 2], ['order_notes', 'forward', 1], ['supplier_orders of', 'reverse', 1]]);
-    assert.equal(link(o1, 'supplier_orders of').objects[0]!.id, acme.id, 'the merged supplier, by the entity graph');
+      [['Deliveries', 'forward', 2], ['Notes', 'forward', 1], ['Supplier', 'reverse', 1]]);
+    assert.equal(link(o1, 'Supplier').objects[0]!.id, acme.id, 'the merged supplier, by the entity graph');
   });
 
   test('by Silo id alone the same object is found among the type\'s population; nothing there is not found', async () => {
@@ -105,7 +105,7 @@ describe('the object view (spec 34.2, 34.3)', () => {
       // crm's name alone cannot be trusted while erp might disagree (23.5): unchecked, its reading shown.
       const name = property(partial, 'name');
       assert.deepEqual([name.state, name.value, name.readings.map((x) => [x.connectionId, x.value])], ['unchecked', null, [[r.crm, 'Brill plc']]]);
-      assert.equal(link(partial, 'supplier_orders').count, 1, 'its links still followed');
+      assert.equal(link(partial, 'Orders').count, 1, 'its links still followed');
       // Opened by the record in the system not answering, there is nothing to show.
       const down = await open(r.type('supplier').id, { connectionId: r.erp, reference: 'V02' });
       assert.equal((down as { refusal: { code: string } }).refusal.code, 'query.source_unavailable');
@@ -115,9 +115,9 @@ describe('the object view (spec 34.2, 34.3)', () => {
     r.failing.add('/v1/deliveries');
     try {
       const o1 = await viewOf(r.type('order').id, { connectionId: r.crm, reference: 'o1' });
-      const deliveries = link(o1, 'order_deliveries');
+      const deliveries = link(o1, 'Deliveries');
       assert.deepEqual([deliveries.count, deliveries.objects, deliveries.refusal?.code], [null, [], 'query.source_unavailable']);
-      assert.equal(link(o1, 'order_notes').count, 1);
+      assert.equal(link(o1, 'Notes').count, 1);
     } finally {
       r.failing.delete('/v1/deliveries');
     }

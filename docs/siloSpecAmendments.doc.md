@@ -80,6 +80,12 @@ to the customer at once, and is never `tenant_act`.
 
 Short notes only; each has its decision and design entry.
 
+- **25.4 (who approves a model change).** The person who proposes a change to the ontology may
+  approve it, and confirm the decisions of a derivation they asked for; the approval names them as
+  its author. A super admin may require a second person for the object types drafted from a
+  connected system, on that connection: then its author neither confirms its decisions nor
+  approves it. Breaking changes still need ontology.manage. Decision 30 November 2026 (Tommy:
+  "lenient by default is better, it's a silly rule"); D375.
 - **6.4 (tenant migration).** The window is read-only for every write, not only Actions and Crons.
   From the window until the directory moves the organisation, every write is refused to people
   and API clients alike. SCIM changes are refused as temporarily unavailable. Scheduled
