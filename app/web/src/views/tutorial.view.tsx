@@ -149,7 +149,7 @@ export const TUTORIALS = {
   'governance.approvals': { steps: [
     { icon: 'check', title: 'Set approval routing', copy: 'Who approves which changes.', link: { label: 'Approval routing', href: '/settings/approval-routing/' } },
     { icon: 'play', title: 'A change is proposed', copy: 'An Action, a purge, a scan or a declassification that needs approval waits here.' },
-    { icon: 'eye', title: 'Decide', copy: 'See the diff and blast radius, then approve or reject.' },
+    { icon: 'eye', title: 'Decide', copy: 'See exactly what would change and what it affects, then approve or reject.' },
   ] },
   'governance.changes': { steps: [
     { icon: 'play', title: 'Propose an Action', copy: 'On an object, from Explorer.', link: { label: 'Object types', href: '/explorer/types/' } },

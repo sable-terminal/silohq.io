@@ -179,12 +179,12 @@ export function ChangePolicy() {
   const f = form ?? (p === undefined ? undefined : { timeZone: p.timeZone, windows: p.windows, authority: p.changeAuthorityMembershipId ?? '' });
   const error = end.error ?? except.error;
   return (
-    <Page title="Change policy and freezes" description="When a release may reach your dedicated cell, who may allow one in a freeze, and the freezes themselves." crumbs={crumbs} width="full"
+    <Page title="Change policy and freezes" description="When a new release of Silo may reach your dedicated Silo, who may allow one during a freeze, and the freezes themselves." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={freeze.blocked} onClick={() => setFreezing(true)}>Freeze changes</Button>}>
       <QueryView query={read} what="The change policy">
         {(c) => (
           <div className={styles.stack} data-grow-host="">
-            {!c.applies ? <Banner tone="info" title="Releases arrive as Silo ships them">A change policy applies to a dedicated cell; your organisation is on a shared cell.</Banner> : null}
+            {!c.applies ? <Banner tone="info" title="Releases arrive as Silo ships them">A change policy applies to a dedicated Silo; your organisation shares Silo with others, so releases arrive as Silo ships them.</Banner> : null}
             {error !== undefined ? <ErrorMessage error={error} /> : null}
             <Section title="Change windows" description="Releases reach the cell only inside these windows, in its time zone.">
               {f !== undefined ? (

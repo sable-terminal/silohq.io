@@ -76,7 +76,7 @@ export function InferenceSettings() {
   const read = useQuery('getInferenceSettings', {});
   const set = useMutation('setInferenceSettings', { invalidates: ['getInferenceSettings'] });
   return (
-    <Page title="Inference" description="Statistical inference Silo uses only where you opt in. Bands, canaries, tuning and intervals are always on; these four are your choice." crumbs={crumbs} width="narrow">
+    <Page title="Inference" description="Statistics Silo uses only where you choose. Some it always uses to keep itself honest (ranges around figures, trying a change on a sample first); these four go further, and are your choice." crumbs={crumbs} width="narrow">
       <QueryView query={read} what="Inference settings">
         {(s) => (
           <Panel>
@@ -238,7 +238,7 @@ function ExportDrawer({ exportId, saving, onSave, onClose }: { exportId: string;
 
 type Migration = Output<'listTenantMigrations'>['migrations'][number];
 const MIGRATION_REASON: Record<Migration['reason'], string> = {
-  residency_change: 'A change of residency', promotion_dedicated: 'To a dedicated cell', promotion_sovereign: 'To a sovereign cell', rebalancing: 'Rebalancing by Silo',
+  residency_change: 'A change of where its data lives', promotion_dedicated: 'To a dedicated Silo', promotion_sovereign: 'To a sovereign Silo', rebalancing: 'Rebalancing by Silo',
 };
 const LIVE: Migration['status'][] = ['requested', 'approved', 'scheduled', 'read_only', 'exporting', 'importing', 'verifying', 'reauthorising', 'directory_updated', 'source_read_only'];
 
@@ -257,7 +257,7 @@ export function CellMigration() {
   const [withdrawing, setWithdrawing] = useState<Migration | undefined>();
   const live = (list.data?.migrations ?? []).find((m) => m.side === 'source' && LIVE.includes(m.status));
   return (
-    <Page title="Cell migration" description="Moving your organisation to another cell: for a change of residency, or to a dedicated or sovereign cell under contract. Silo arranges each one with you; it is read-only while it moves, and is checked row for row." crumbs={crumbs} width="full"
+    <Page title="Move your organisation" description="Moving your organisation to another Silo: to change where its data lives, or to a dedicated or sovereign Silo under contract. Silo arranges each move with you; your organisation is read-only while it moves, and every row is checked." crumbs={crumbs} width="full"
       actions={<Button variant="primary" blocked={request.blocked ?? (live !== undefined ? 'A migration is already under way' : undefined)} onClick={() => setAsking(true)}>Request a migration</Button>}>
       <div className={styles.stack} data-grow-host="">
         {[respond.error, withdraw.error].map((e, i) => (e !== undefined ? <ErrorMessage key={i} error={e} /> : null))}

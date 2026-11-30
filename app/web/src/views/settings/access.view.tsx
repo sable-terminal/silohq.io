@@ -316,8 +316,8 @@ export function ServicePrincipals() {
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role';
   const error = grant.error ?? removeRole.error;
   return (
-    <Page title="Service principals" description="Identities for integrations and automations: each acts only with the roles it holds, never more than its owner." crumbs={crumbs} width="full"
-      actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New principal</Button>}>
+    <Page title="Automations" description="Accounts for integrations and automations (service principals) rather than people: each acts only with the roles it holds, never more than its owner." crumbs={crumbs} width="full"
+      actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New automation</Button>}>
       <div className={styles.stack} data-grow-host="">
         {secret !== undefined ? (
           <Banner tone="warn" title="Its secret, shown this once" action={<CopyButton value={secret} label="Copy the secret" />}>
@@ -325,9 +325,9 @@ export function ServicePrincipals() {
           </Banner>
         ) : null}
         {error !== undefined ? <ErrorMessage error={error} /> : null}
-        <QueryView query={principals} what="Service principals" isEmpty={(d) => d.servicePrincipals.length === 0} empty={<Tutorial of="settings.principals" icon="agent" title="No service principals yet" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New principal</Button>}>An API client or an automation acts with roles you give it.</Tutorial>}>
+        <QueryView query={principals} what="Automations" isEmpty={(d) => d.servicePrincipals.length === 0} empty={<Tutorial of="settings.principals" icon="agent" title="No automations yet" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New automation</Button>}>An API client or an automation acts with roles you give it.</Tutorial>}>
           {(d) => (
-            <DataTable label="Service principals" rows={d.servicePrincipals} rowKey={(p) => p.id} columns={[
+            <DataTable label="Automations" rows={d.servicePrincipals} rowKey={(p) => p.id} columns={[
               { id: 'name', header: 'Name', primary: true, cell: (p) => <span className={styles.row}>{p.name}{p.revokedAt !== null ? <Badge>Revoked</Badge> : null}</span> },
               { id: 'kind', header: 'Kind', width: 'sm', cell: (p) => humanise(p.kind) },
               { id: 'owner', header: 'Owner', cell: (p) => people.nameOf(p.ownerMembershipId) },
@@ -405,7 +405,7 @@ export function Scim() {
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role';
   const scopeName = (id: string | null) => (id === null ? 'everywhere' : `in ${scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a scope'}`);
   return (
-    <Page title="SCIM provisioning" description="Your identity provider adds, changes and removes people, and its groups grant roles in scopes." crumbs={crumbs} width="full">
+    <Page title="User provisioning (SCIM)" description="Your identity provider (such as Microsoft Entra or Okta) adds, changes and removes people here, and its groups give them roles in your teams." crumbs={crumbs} width="full">
       <div className={styles.stack} data-grow-host="">
         <Section title="Tokens" actions={<Button icon="plus" pending={issue.pending} blocked={issue.blocked} onClick={() => void issue.run({}).then((r) => r.ok && say('Issued: copy it into your identity provider now'))}>Issue a token</Button>}>
           {issue.data !== undefined ? (

@@ -52,12 +52,12 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['listScopes', 'createScope', 'updateScope', 'archiveScope', 'listScopeTypes', 'createScopeType', 'listScopeMembers', 'addScopeMember', 'removeScopeMember'],
       },
       {
-        id: 'principals', label: 'Service principals', href: '/settings/principals/', icon: 'agent', purpose: 'Non-human identities for integrations.',
+        id: 'principals', label: 'Automations', href: '/settings/principals/', icon: 'agent', purpose: 'Accounts for integrations and automations, not people.',
         does: ['Create and revoke service principals', 'Grant and remove their roles'], keywords: ['api clients', 'service accounts', 'machine'],
         routes: ['listServicePrincipals', 'createServicePrincipal', 'revokeServicePrincipal', 'grantPrincipalRole', 'removePrincipalRole'],
       },
       {
-        id: 'scim', label: 'SCIM provisioning', href: '/settings/scim/', icon: 'refresh', purpose: 'People and groups from your identity provider.',
+        id: 'scim', label: 'User provisioning (SCIM)', href: '/settings/scim/', icon: 'refresh', purpose: 'People and groups from your identity provider.',
         does: ['Issue and revoke SCIM tokens', 'Map groups to roles'], keywords: ['provisioning', 'okta', 'entra', 'groups'],
         routes: ['listScimTokens', 'issueScimToken', 'revokeScimToken', 'listScimGroups', 'createScimGroupMapping', 'removeScimGroupMapping'],
       },
@@ -112,7 +112,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['listApprovalPolicies', 'createApprovalPolicy', 'supersedeApprovalPolicy', 'setPolicyFloor'],
       },
       {
-        id: 'changepolicy', label: 'Change policy and freezes', href: '/settings/change-policy/', icon: 'calendar', purpose: 'When releases may reach a dedicated cell.',
+        id: 'changepolicy', label: 'Change policy and freezes', href: '/settings/change-policy/', icon: 'calendar', purpose: 'When releases may reach a dedicated Silo.',
         does: ['Set windows and freezes', 'Approve a security fix during a freeze'], keywords: ['maintenance window', 'freeze', 'release'],
         routes: ['getChangePolicy', 'setChangePolicy', 'setChangeFreeze', 'endChangeFreeze', 'approveFreezeException'],
       },
@@ -157,7 +157,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['requestOrgExport', 'listOrgExports', 'getOrgExport', 'downloadOrgExport'],
       },
       {
-        id: 'migration', label: 'Cell migration', href: '/settings/migration/', icon: 'arrowRight', purpose: 'Moving your organisation to another cell.',
+        id: 'migration', label: 'Move your organisation', href: '/settings/migration/', icon: 'arrowRight', purpose: 'Moving your organisation to another Silo.',
         does: ['Request or withdraw a migration', 'Respond to a rebalancing'], keywords: ['move region', 'residency'],
         routes: ['listTenantMigrations', 'getTenantMigration', 'requestTenantMigration', 'withdrawTenantMigration', 'respondToRebalancing'],
       },

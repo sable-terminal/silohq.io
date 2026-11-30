@@ -261,7 +261,7 @@ export const AREAS: readonly Area[] = [
       {
         id: 'approvals', label: 'Approvals', href: '/governance/approvals/', icon: 'check',
         purpose: 'Actions waiting for your decision.',
-        does: ['See the diff and blast radius', 'Approve or reject', 'Follow the approval chain'],
+        does: ['See exactly what would change and what it affects', 'Approve or reject', 'Follow who else must approve'],
         keywords: ['inbox', 'review', 'approve', 'reject'],
         routes: ['listApprovalInbox', 'decideApproval', 'getApprovalChain'],
       },

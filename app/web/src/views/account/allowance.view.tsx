@@ -39,7 +39,7 @@ export function Allowance() {
   const allowance = useQuery('readOwnAllowance', {}, { refreshMs: 60_000 });
   usePageContext({});
   return (
-    <Page title="Allowance" description="Ask, recognition and the AI features use model tokens. Your organisation sets how many you may use." width="narrow">
+    <Page title="Allowance" description="Ask, recognition and the other AI features use tokens, a measure of how much AI work is done. Your organisation sets how many you may use." width="narrow">
       <QueryView query={allowance} what="Your allowance">
         {(a) => (
           <>
