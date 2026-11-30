@@ -74,7 +74,7 @@ function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open:
   };
   return (
     <Dialog open={open} onClose={onClose} title={kind === 'plan' ? 'Register a site plan' : 'Register a 3D model'} size="md" busy={plan.pending || model.pending}
-      description={kind === 'plan' ? 'An image (PNG or JPEG) or a DXF or DWG (AutoCAD 2004 to 2018) drawing of a floor or a site, kept in an Import Silo. A drawing is drawn as the plan, and its entities are kept to anchor objects by.' : 'A glTF binary (.glb) or an IFC building model, checked and kept in an Import Silo; its named parts are what clones stand on (an IFC model\'s parts are its elements, named by their GlobalIds).'}>
+      description={kind === 'plan' ? 'An image (PNG or JPEG) or a DXF or DWG (AutoCAD 2000 to 2018) drawing of a floor or a site, kept in an Import Silo. A drawing is drawn as the plan, and its entities are kept to anchor objects by.' : 'A glTF binary (.glb) or an IFC building model, checked and kept in an Import Silo; its named parts are what clones stand on (an IFC model\'s parts are its elements, named by their GlobalIds).'}>
       <form className={styles.form} onSubmit={submit}>
         {siloFiles.imports.length === 0 ? <p className={styles.muted}>There is no Import Silo yet. <Link href="/siloes/import/?new=1">Make one</Link> and upload the file to it.</p> : (
           <>

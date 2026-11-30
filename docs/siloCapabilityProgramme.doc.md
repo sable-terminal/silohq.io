@@ -291,7 +291,7 @@ Each item is one decision, built and tested in order, committed on its own and r
 41. **D360 DWG, AutoCAD 2004 to 2018** (done). Silo's own reader: the file's sections, decompressed, and
     its objects (lines, arcs, circles, polylines, text, blocks, layers) read into the same drawing
     as DXF, so a DWG becomes a site plan like any other.
-42. **D361 DWG, AutoCAD 2000 and 2007.** The two layouts that differ from the rest.
+42. **D361 DWG, AutoCAD 2000 and 2007** (done). The two layouts that differ from the rest.
 
 ## Tommy's decisions (29 November 2026)
 

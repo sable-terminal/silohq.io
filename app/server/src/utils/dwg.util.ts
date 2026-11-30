@@ -1,12 +1,16 @@
-// DWG drawings read (D360): Silo's own reader of AutoCAD's binary drawing format, written from the
-// Open Design Alliance's published specification (no other DWG library is used), for the
-// files AutoCAD 2004 to 2018 save (AC1018, AC1024, AC1027, AC1032). It reads the file into the
-// same drawing a DXF is read into (dxf.util.ts), so a DWG becomes a site plan like any other, and
-// is written out as DXF. Pure: no I/O.
+// DWG drawings read (D360, D361): Silo's own reader of AutoCAD's binary drawing format, written
+// from the Open Design Alliance's published specification (no other DWG library is used), for the
+// files AutoCAD 2000 to 2018 save (AC1015, AC1018, AC1021, AC1024, AC1027, AC1032). It reads the
+// file into the same drawing a DXF is read into (dxf.util.ts), so a DWG becomes a site plan like any
+// other, and is written out as DXF. Pure: no I/O.
 //
-// The file: its header, the 2004 file header data decrypted from its fixed pseudo-random sequence,
-// the section page map and section map (system pages, compressed with the 2004 LZ77 variant), and
-// each data section rebuilt from its pages (each page's header decrypted, its data decompressed).
+// The file, by its layout: AutoCAD 2000's section locators and objects at their offsets in the
+// file; 2004, 2010, 2013 and 2018's file header data decrypted from its fixed pseudo-random
+// sequence, the section page map and section map (system pages, compressed with the 2004 LZ77
+// variant), and each data section rebuilt from its pages (each page's header decrypted, its data
+// decompressed); 2007's file header, pages map and sections map Reed-Solomon coded (255,239) and
+// compressed with the 2007 variant, its data pages coded (255,251) and compressed the same way
+// (an undamaged file is read; damage is not corrected).
 // Then the object map (handle to offset), and each object in AcDb:AcDbObjects read from its bit
 // stream: its type, its handle, its extended data, the data every entity or object shares, its own
 // data, and its handles from the handle stream; for 2007 and later its text from the string stream.
@@ -16,8 +20,8 @@
 // TEXT, ATTRIB, MTEXT, INSERT and MINSERT (attributes, scale, rotation, rows and columns), DIMENSION
 // (drawn from its block), ELLIPSE, SPLINE, SOLID, TRACE and 3DFACE. Everything else is counted by
 // type and not drawn, as with DXF; an object Silo cannot read is counted too, never guessed at.
-// Not read: the header variables (a DWG's units are left unitless), and AutoCAD 2000 and 2007
-// files, whose layouts differ (D361).
+// Not read: the header variables (a DWG's units are left unitless), and drawings older than
+// AutoCAD 2000 (R14 and before).
 
 import type { Drawing, DxfAttribute, DxfBlock, DxfEntity, DxfLayer, Point3 } from './dxf.util.ts';
 import { textValue, unitsOf } from './dxf.util.ts';
@@ -27,7 +31,7 @@ export class DwgError extends Error {}
 const VERSIONS: Readonly<Record<string, string>> = {
   AC1012: 'R13', AC1014: 'R14', AC1015: 'AutoCAD 2000', AC1018: 'AutoCAD 2004', AC1021: 'AutoCAD 2007', AC1024: 'AutoCAD 2010', AC1027: 'AutoCAD 2013', AC1032: 'AutoCAD 2018',
 };
-const READ = new Set(['AC1018', 'AC1024', 'AC1027', 'AC1032']);
+const READ = new Set(['AC1015', 'AC1018', 'AC1021', 'AC1024', 'AC1027', 'AC1032']);
 
 /** Whether the bytes are a DWG drawing, and which version. */
 export function dwgVersionOf(bytes: Buffer): string | undefined {
@@ -186,6 +190,243 @@ export function sections2004(bytes: Buffer): Map<string, Buffer> {
   return out;
 }
 
+/**
+ * AutoCAD 2000's layout (AC1015): section locators after the file header (number, seeker, size),
+ * the object map in locator 2, each object at its offset in the file itself.
+ */
+export function sections2000(bytes: Buffer): Map<string, Buffer> {
+  const count = bytes.readUInt32LE(0x15);
+  if (count > 16) throw new DwgError('the file header\'s section locators do not read');
+  const out = new Map<string, Buffer>([['AcDb:AcDbObjects', bytes]]);
+  for (let k = 0; k < count; k++) {
+    const at = 0x19 + k * 9;
+    const seeker = bytes.readUInt32LE(at + 1);
+    const size = bytes.readUInt32LE(at + 5);
+    if (bytes[at] === 2) {
+      if (seeker + size > bytes.length) throw new DwgError('the object map lies outside the file');
+      out.set('AcDb:Handles', bytes.subarray(seeker, seeker + size));
+    }
+  }
+  return out;
+}
+
+// ----------------------------------------------------------------------------- the 2007 container
+
+/**
+ * Reed-Solomon blocks interleaved: each block's data bytes, in order (an undamaged file needs no
+ * correction). System pages and the file header are (255,239); data pages (255,251).
+ */
+function rsData(buf: Buffer, blocks: number, k = 239): Buffer {
+  const out = Buffer.alloc(blocks * k);
+  for (let i = 0; i < blocks; i++) for (let j = 0; j < k; j++) out[i * k + j] = buf[j * blocks + i] ?? 0;
+  return out;
+}
+
+/** The 2007 compression (ODA specification 5.5): literal runs copied in its block order, and back references. */
+export function decompress2007(src: Buffer, size: number): Buffer {
+  const out = Buffer.alloc(size);
+  let o = 0;
+  let i = 0;
+  const byte = () => { if (i >= src.length) throw new DwgError('compressed data ends early'); return src[i++]!; };
+  const put = (n: number, from: number) => { if (o >= size) throw new DwgError('a literal run overruns the page'); out[o++] = src[from + n]!; };
+  /** A literal run of n bytes: copied from the end of each block of 32 first, as AutoCAD 2007 lays them out. */
+  const literal = (length: number) => {
+    if (i + length > src.length || o + length > size) throw new DwgError('a literal run overruns the page');
+    const at = i;
+    const c = (dst: number, s: number, n: number) => { for (let k = 0; k < n; k++) out[o + dst + k] = src[at + s + k]!; };
+    const c2 = (dst: number, s: number) => { out[o + dst] = src[at + s + 1]!; out[o + dst + 1] = src[at + s]!; };
+    const c3 = (dst: number, s: number) => { out[o + dst] = src[at + s + 2]!; out[o + dst + 1] = src[at + s + 1]!; out[o + dst + 2] = src[at + s]!; };
+    const c16 = (dst: number, s: number) => { c(dst, s + 8, 8); c(dst + 8, s, 8); };
+    let base = 0;
+    let n = length;
+    while (n >= 32) {
+      c16(base, base + 16); c16(base + 16, base);
+      base += 32; n -= 32;
+    }
+    const d = base;
+    switch (n) {
+      case 0: break;
+      case 1: c(d, d, 1); break;
+      case 2: c2(d, d); break;
+      case 3: c3(d, d); break;
+      case 4: c(d, d, 4); break;
+      case 5: c(d, d + 4, 1); c(d + 1, d, 4); break;
+      case 6: c(d, d + 5, 1); c(d + 1, d + 1, 4); c(d + 5, d, 1); break;
+      case 7: c2(d, d + 5); c(d + 2, d + 1, 4); c(d + 6, d, 1); break;
+      case 8: c(d, d, 8); break;
+      case 9: c(d, d + 8, 1); c(d + 1, d, 8); break;
+      case 10: c(d, d + 9, 1); c(d + 1, d + 1, 8); c(d + 9, d, 1); break;
+      case 11: c2(d, d + 9); c(d + 2, d + 1, 8); c(d + 10, d, 1); break;
+      case 12: c(d, d + 8, 4); c(d + 4, d, 8); break;
+      case 13: c(d, d + 12, 1); c(d + 1, d + 8, 4); c(d + 5, d, 8); break;
+      case 14: c(d, d + 13, 1); c(d + 1, d + 9, 4); c(d + 5, d + 1, 8); c(d + 13, d, 1); break;
+      case 15: c2(d, d + 13); c(d + 2, d + 9, 4); c(d + 6, d + 1, 8); c(d + 14, d, 1); break;
+      case 16: c16(d, d); break;
+      case 17: c(d, d + 9, 8); c(d + 8, d + 8, 1); c(d + 9, d, 8); break;
+      case 18: c(d, d + 17, 1); c16(d + 1, d + 1); c(d + 17, d, 1); break;
+      case 19: c3(d, d + 16); c16(d + 3, d); break;
+      case 20: c(d, d + 16, 4); c(d + 4, d + 8, 8); c(d + 12, d, 8); break;
+      case 21: c(d, d + 20, 1); c(d + 1, d + 16, 4); c(d + 5, d + 8, 8); c(d + 13, d, 8); break;
+      case 22: c2(d, d + 20); c(d + 2, d + 16, 4); c(d + 6, d + 8, 8); c(d + 14, d, 8); break;
+      case 23: c3(d, d + 20); c(d + 3, d + 16, 4); c(d + 7, d + 8, 8); c(d + 15, d, 8); break;
+      case 24: c(d, d + 16, 8); c16(d + 8, d); break;
+      case 25: c(d, d + 17, 8); c(d + 8, d + 16, 1); c16(d + 9, d); break;
+      case 26: c(d, d + 25, 1); c(d + 1, d + 17, 8); c(d + 9, d + 16, 1); c16(d + 10, d); break;
+      case 27: c2(d, d + 25); c(d + 2, d + 17, 8); c(d + 10, d + 16, 1); c16(d + 11, d); break;
+      case 28: c(d, d + 24, 4); c(d + 4, d + 16, 8); c(d + 12, d + 8, 8); c(d + 20, d, 8); break;
+      case 29: c(d, d + 28, 1); c(d + 1, d + 24, 4); c(d + 5, d + 16, 8); c(d + 13, d + 8, 8); c(d + 21, d, 8); break;
+      case 30: c2(d, d + 28); c(d + 2, d + 24, 4); c(d + 6, d + 16, 8); c(d + 14, d + 8, 8); c(d + 22, d, 8); break;
+      case 31: c(d, d + 30, 1); c(d + 1, d + 26, 4); c(d + 5, d + 18, 8); c(d + 13, d + 10, 8); c(d + 21, d + 2, 8); c2(d + 29, d); break;
+    }
+    i += length;
+    o += length;
+  };
+  void put;
+  const literalLength = (op: number): number => {
+    let length = op + 8;
+    if (length === 0x17) {
+      let n = byte();
+      length += n;
+      if (n === 0xff) {
+        do { n = byte(); n |= byte() << 8; length += n; } while (n === 0xffff);
+      }
+    }
+    return length;
+  };
+  let opcode = byte();
+  let length = 0;
+  let offset = 0;
+  if ((opcode & 0xf0) === 0x20) { i += 2; length = byte() & 0x07; }
+  const instructions = () => {
+    switch (opcode >> 4) {
+      case 0: {
+        length = (opcode & 0x0f) + 0x13;
+        offset = byte();
+        opcode = byte();
+        length = ((opcode >> 3) & 0x10) + length;
+        offset = ((opcode & 0x78) << 5) + 1 + offset;
+        break;
+      }
+      case 1: {
+        length = (opcode & 0x0f) + 3;
+        offset = byte();
+        opcode = byte();
+        offset = ((opcode & 0xf8) << 5) + 1 + offset;
+        break;
+      }
+      case 2: {
+        offset = byte();
+        offset = ((byte() << 8) & 0xff00) | offset;
+        length = opcode & 7;
+        if ((opcode & 8) === 0) {
+          opcode = byte();
+          length = (opcode & 0xf8) + length;
+        } else {
+          offset += 1;
+          length = (byte() << 3) + length;
+          opcode = byte();
+          length = ((opcode & 0xf8) << 8) + length + 0x100;
+        }
+        break;
+      }
+      default: {
+        length = opcode >> 4;
+        offset = opcode & 15;
+        opcode = byte();
+        offset = ((opcode & 0xf8) << 1) + offset + 1;
+      }
+    }
+  };
+  while (i < src.length) {
+    if (length === 0) length = literalLength(opcode);
+    literal(length);
+    length = 0;
+    if (i >= src.length) break;
+    opcode = byte();
+    instructions();
+    for (;;) {
+      const from = o - offset;
+      if (from < 0 || o + length > size) throw new DwgError('a back reference falls outside the page');
+      for (let k = 0; k < length; k++) out[o + k] = out[from + k]!;
+      o += length;
+      length = opcode & 7;
+      if (length !== 0 || i >= src.length) break;
+      opcode = byte();
+      if ((opcode >> 4) === 0) break;
+      if ((opcode >> 4) === 0x0f) opcode &= 0x0f;
+      instructions();
+    }
+  }
+  return out.subarray(0, o);
+}
+
+/** AutoCAD 2007's file header: Reed-Solomon coded at 0x80, then compressed. */
+export function header2007(bytes: Buffer): BigInt64Array {
+  const data = rsData(bytes.subarray(0x80, 0x80 + 3 * 255), 3);
+  const compressedSize = data.readInt32LE(24);
+  const body = compressedSize < 0 ? data.subarray(32, 32 - compressedSize) : decompress2007(data.subarray(32, 32 + compressedSize), 0x110);
+  const out = new BigInt64Array(34);
+  for (let k = 0; k < 34; k++) out[k] = body.length >= (k + 1) * 8 ? body.readBigInt64LE(k * 8) : 0n;
+  return out;
+}
+
+/** A 2007 system page: Reed-Solomon blocks interleaved, then compressed. */
+function systemPage2007(bytes: Buffer, address: number, compressed: number, size: number, correction: number): Buffer {
+  const encoded = ((compressed + 7) & ~7) * Math.max(1, correction);
+  const blocks = Math.ceil(encoded / 239);
+  const pageSize = (blocks * 255 + 7) & ~7;
+  if (address + pageSize > bytes.length + 8) throw new DwgError('a system page lies outside the file');
+  const data = rsData(bytes.subarray(address, address + pageSize), blocks);
+  return compressed < size ? decompress2007(data.subarray(0, compressed), size) : data.subarray(0, size);
+}
+
+/** AutoCAD 2007's layout (AC1021): its pages map and sections map, and each section rebuilt from its pages. */
+export function sections2007(bytes: Buffer): Map<string, Buffer> {
+  const h = header2007(bytes);
+  const n = (k: number) => Number(h[k]!);
+  if (n(0) !== 0x70) throw new DwgError('the 2007 file header does not decode');
+  const pageMap = systemPage2007(bytes, 0x480 + n(7), n(10), n(11), n(3));
+  const pages = new Map<number, { address: number; size: number }>();
+  let offset = 0;
+  for (let p = 0; p + 16 <= pageMap.length; p += 16) {
+    const size = Number(pageMap.readBigInt64LE(p));
+    const id = Number(pageMap.readBigInt64LE(p + 8));
+    if (id >= 0) pages.set(id, { address: 0x480 + offset, size });
+    offset += Math.abs(size);
+  }
+  const mapPage = pages.get(n(24));
+  if (mapPage === undefined) throw new DwgError('the sections map\'s page is not in the pages map');
+  const map = systemPage2007(bytes, mapPage.address, n(22), n(25), n(27));
+  const out = new Map<string, Buffer>();
+  for (let p = 0; p + 64 <= map.length;) {
+    const dataSize = Number(map.readBigInt64LE(p));
+    const maxSize = Number(map.readBigInt64LE(p + 8));
+    const nameLength = Number(map.readBigInt64LE(p + 32));
+    const encoding = Number(map.readBigInt64LE(p + 48));
+    const pageCount = Number(map.readBigInt64LE(p + 56));
+    p += 64;
+    const name = map.toString('utf16le', p, p + nameLength).replace(/\0.*$/s, '');
+    p += nameLength;
+    const data = Buffer.alloc(Math.max(0, dataSize));
+    for (let k = 0; k < pageCount; k++) {
+      const start = Number(map.readBigInt64LE(p));
+      const id = Number(map.readBigInt64LE(p + 16));
+      const size = Number(map.readBigInt64LE(p + 24));
+      const compressed = Number(map.readBigInt64LE(p + 32));
+      p += 56;
+      const page = pages.get(id);
+      if (page === undefined || dataSize === 0) continue;
+      const raw = bytes.subarray(page.address, page.address + page.size);
+      const decoded = encoding === 4 ? rsData(raw, Math.ceil(((compressed + 7) & ~7) / 251), 251) : raw;
+      const body = compressed < size ? decompress2007(decoded.subarray(0, compressed), size) : decoded.subarray(0, size);
+      body.copy(data, start, 0, Math.min(body.length, data.length - start));
+    }
+    void maxSize;
+    if (name !== '') out.set(name, data);
+  }
+  return out;
+}
+
 // ----------------------------------------------------------------------------- the bit stream
 
 class Bits {
@@ -311,7 +552,7 @@ function objectMap(data: Buffer): Map<number, number> {
 
 // ----------------------------------------------------------------------------- objects
 
-type Version = { code: string; r2007: boolean; r2010: boolean; r2013: boolean };
+type Version = { code: string; r2004: boolean; r2007: boolean; r2010: boolean; r2013: boolean };
 
 const TYPE_NAMES: Readonly<Record<number, string>> = {
   1: 'TEXT', 2: 'ATTRIB', 3: 'ATTDEF', 4: 'BLOCK', 5: 'ENDBLK', 6: 'SEQEND', 7: 'INSERT', 8: 'MINSERT', 10: 'VERTEX', 11: 'VERTEX', 12: 'VERTEX', 13: 'VERTEX', 14: 'VERTEX',
@@ -374,7 +615,8 @@ function openObject(objects: Buffer, offset: number, v: Version): Read {
 
 function objectCommon(bits: Bits, handles: Bits, own: number, v: Version): null {
   const reactors = bits.bl();
-  const xdicMissing = bits.b() === 1;
+  // Before 2004 the extension dictionary's handle is always there.
+  const xdicMissing = v.r2004 ? bits.b() === 1 : false;
   if (v.r2013) bits.b();
   handles.h(own);
   for (let k = 0; k < reactors; k++) handles.h(own);
@@ -386,11 +628,14 @@ function entityCommon(bits: Bits, handles: Bits, own: number, v: Version): NonNu
   if (bits.b() === 1) { const size = v.r2010 ? bits.bll() : bits.rl(); bits.pos += size * 8; }
   const entmode = bits.bb();
   const reactors = bits.bl();
-  const xdicMissing = bits.b() === 1;
+  const xdicMissing = v.r2004 ? bits.b() === 1 : false;
   if (v.r2013) bits.b();
+  // AutoCAD 2000 links each entity to the one before and after, unless it says it has no links.
+  const noLinks = v.r2004 ? true : bits.b() === 1;
+  // From 2004 a colour's high byte says what follows it (a true colour, a book colour, a transparency); before, it is the index alone.
   const colourWord = bits.bs();
-  const flags = colourWord >> 8;
-  const colour = colourWord & 0x1ff;
+  const flags = v.r2004 ? colourWord >> 8 : 0;
+  const colour = v.r2004 ? colourWord & 0x1ff : colourWord;
   const rgb = (flags & 0x80) !== 0 ? bits.bl() & 0xffffff : null;
   if ((flags & 0x20) !== 0) bits.bl();
   bits.bd();
@@ -406,6 +651,8 @@ function entityCommon(bits: Bits, handles: Bits, own: number, v: Version): NonNu
   for (let k = 0; k < reactors; k++) handles.h(own);
   if (!xdicMissing) handles.h(own);
   if ((flags & 0x40) !== 0) handles.h(own);
+  // AutoCAD 2000's links to the entities before and after come before the layer.
+  if (!noLinks) { handles.h(own); handles.h(own); }
   const layer = handles.h(own).value;
   if (ltypeFlags === 3) handles.h(own);
   if (v.r2007 && materialFlags === 3) handles.h(own);
@@ -428,9 +675,9 @@ function tableFlags(r: Read, v: Version): void {
 export function readDwg(bytes: Buffer): Drawing {
   const code = dwgVersionOf(bytes);
   if (code === undefined) throw new DwgError('not a DWG file: it does not begin with a version');
-  if (!READ.has(code)) throw new DwgError(`a ${VERSIONS[code] ?? code} drawing (${code}) is not one Silo reads yet: save it as AutoCAD 2004 to 2018, or as DXF`);
-  const v: Version = { code, r2007: code >= 'AC1021', r2010: code >= 'AC1024', r2013: code >= 'AC1027' };
-  const sections = sections2004(bytes);
+  if (!READ.has(code)) throw new DwgError(`a ${VERSIONS[code] ?? code} drawing (${code}) is not one Silo reads: save it as AutoCAD 2000 to 2018, or as DXF`);
+  const v: Version = { code, r2004: code >= 'AC1018', r2007: code >= 'AC1021', r2010: code >= 'AC1024', r2013: code >= 'AC1027' };
+  const sections = !v.r2004 ? sections2000(bytes) : code === 'AC1021' ? sections2007(bytes) : sections2004(bytes);
   const objects = sections.get('AcDb:AcDbObjects');
   const handlesSection = sections.get('AcDb:Handles');
   if (objects === undefined || handlesSection === undefined) throw new DwgError('the drawing has no objects section');
@@ -457,10 +704,10 @@ export function readDwg(bytes: Buffer): Drawing {
         const name = text(r, v);
         tableFlags(r, v);
         const flags = r.bits.bs();
-        // From 2004 a colour is its index, then its value: the high byte the method (0xC2 true colour, 0xC3 an index).
+        // From 2004 a colour is its index, then its value: the high byte the method (0xC2 true colour, 0xC3 an index); before, the index alone.
         const raw = r.bits.bs();
-        const value = r.bits.bl() >>> 0;
-        const colourFlags = r.bits.rc();
+        const value = v.r2004 ? r.bits.bl() >>> 0 : 0;
+        const colourFlags = v.r2004 ? r.bits.rc() : 0;
         if ((colourFlags & 1) !== 0) text(r, v);
         if ((colourFlags & 2) !== 0) text(r, v);
         const method = value >>> 24;
@@ -475,7 +722,7 @@ export function readDwg(bytes: Buffer): Drawing {
         const isXref = r.bits.b() === 1;
         const overlaid = r.bits.b() === 1;
         r.bits.b();
-        if (!isXref && !overlaid) r.bits.bl();
+        if (v.r2004 && !isXref && !overlaid) r.bits.bl();
         blockHeaders.set(handle, { name, base: r.bits.p3() });
       }
     } catch {
@@ -542,7 +789,7 @@ export function readDwg(bytes: Buffer): Drawing {
           const rotation = (b.bd() * 180) / Math.PI;
           const extrusion = b.p3();
           const hasAttribs = b.b() === 1;
-          const owned = hasAttribs ? b.bl() : 0;
+          const owned = hasAttribs && v.r2004 ? b.bl() : 0;
           let columns = 1; let rows = 1; let columnSpacing = 0; let rowSpacing = 0;
           if (r.type === 8) { columns = b.bs(); rows = b.bs(); columnSpacing = b.bd(); rowSpacing = b.bd(); }
           const block = r.handleBits.h(handle).value;
@@ -567,13 +814,13 @@ export function readDwg(bytes: Buffer): Drawing {
         }
         case 15: {
           const flags = b.bs(); b.bs(); b.bd(); b.bd(); b.bt();
-          const elevation = b.bd(); const extrusion = b.be(); const owned = b.bl();
+          const elevation = b.bd(); const extrusion = b.be(); const owned = v.r2004 ? b.bl() : 0;
           for (let k = 0; k < owned; k++) children.push(r.handleBits.h(handle).value);
           entity = { ...base, kind: 'polyline', vertices: [], closed: (flags & 1) === 1, is3d: false, elevation, extrusion };
           break;
         }
         case 16: {
-          b.rc(); const closed = (b.rc() & 1) === 1; const owned = b.bl();
+          b.rc(); const closed = (b.rc() & 1) === 1; const owned = v.r2004 ? b.bl() : 0;
           for (let k = 0; k < owned; k++) children.push(r.handleBits.h(handle).value);
           entity = { ...base, kind: 'polyline', vertices: [], closed, is3d: true, elevation: 0 };
           break;

@@ -1,8 +1,10 @@
-// DWG drawings read by Silo's own reader (D360). The fixtures were converted from site.dxf (written
-// by ezdxf; see dxf.test.ts) by LibreDWG 0.15's dxf2dwg, used only to make test files: the same
-// plan saved as AutoCAD 2004 (AC1018), 2010 (AC1024), 2013 (AC1027) and 2018 (AC1032), and as
-// AutoCAD 2000 and 2007, whose layouts Silo does not read yet (D361). Each DWG Silo reads must give
-// the drawing the DXF gives: the same layers, blocks and entities, drawn to the same places.
+// DWG drawings read by Silo's own reader (D360, D361). The fixtures were converted by LibreDWG
+// 0.15's dxf2dwg, used only to make test files: site.dxf (written by ezdxf; see dxf.test.ts) saved
+// as AutoCAD 2000 (AC1015), 2004 (AC1018), 2007 (AC1021), 2010 (AC1024), 2013 (AC1027) and 2018
+// (AC1032); stress.dxf (400 random lines, circles, arcs, polylines and texts of every length, from
+// ezdxf) as 2004 and 2007, so every literal run of the 2007 compression is met; and site-r12.dxf as
+// R14, which Silo does not read. Each DWG Silo reads must give the drawing its DXF gives: the same
+// layers, blocks and entities, drawn to the same places.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,7 +16,7 @@ const fixture = (name: string) => readFileSync(new URL(`../fixtures/drawings/${n
 const original = flattenDrawing(readDxf(fixture('site.dxf')));
 
 describe('DWG drawings read (D360)', () => {
-  for (const [version, code] of [['r2004', 'AC1018'], ['r2010', 'AC1024'], ['r2013', 'AC1027'], ['r2018', 'AC1032']] as const) {
+  for (const [version, code] of [['r2000', 'AC1015'], ['r2004', 'AC1018'], ['r2007', 'AC1021'], ['r2010', 'AC1024'], ['r2013', 'AC1027'], ['r2018', 'AC1032']] as const) {
     test(`AutoCAD ${version.slice(1)} (${code}): the drawing the DXF gives, entity by entity`, () => {
       const bytes = fixture(`site-${version}.dwg`);
       assert.equal(dwgVersionOf(bytes), code);
@@ -41,9 +43,21 @@ describe('DWG drawings read (D360)', () => {
     });
   }
 
-  test('AutoCAD 2000 and 2007 named and refused for now; anything that is not a DWG refused', () => {
-    assert.throws(() => readDwg(fixture('site-r2000.dwg')), (e: unknown) => e instanceof DwgError && /AutoCAD 2000 drawing \(AC1015\)/.test(e.message));
-    assert.throws(() => readDwg(fixture('site-r2007.dwg')), (e: unknown) => e instanceof DwgError && /AutoCAD 2007 drawing \(AC1021\)/.test(e.message));
+  test('400 entities of every kind and length, in 2004 and 2007: every one, and every point drawn, as the DXF has them', () => {
+    const dxf = flattenDrawing(readDxf(fixture('stress.dxf')));
+    for (const name of ['stress-r2004.dwg', 'stress-r2007.dwg']) {
+      const flat = flattenDrawing(readDwg(fixture(name)));
+      assert.deepEqual(flat.entities.map((e) => [e.kind, e.layer, e.text]), dxf.entities.map((e) => [e.kind, e.layer, e.text]), name);
+      const points = (f: typeof flat) => f.primitives.flatMap((p) => (p.kind === 'path' ? p.points : []));
+      const a = points(dxf);
+      const b = points(flat);
+      assert.equal(b.length, a.length);
+      assert.ok(b.every((p, k) => Math.abs(p[0] - a[k]![0]) < 1e-6 && Math.abs(p[1] - a[k]![1]) < 1e-6), name);
+    }
+  });
+
+  test('an older drawing named and refused; anything that is not a DWG refused', () => {
+    assert.throws(() => readDwg(fixture('site-r14.dwg')), (e: unknown) => e instanceof DwgError && /R14 drawing \(AC1014\)/.test(e.message));
     assert.throws(() => readDwg(Buffer.from('not a drawing')), DwgError);
     const broken = Buffer.from(fixture('site-r2004.dwg'));
     broken.fill(0, 0x80, 0xec);
