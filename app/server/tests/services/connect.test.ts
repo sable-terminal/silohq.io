@@ -142,6 +142,8 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
       connectorId, manifestId: v2.id, version: '1.1.0', protocol: 'rest', viaAgent: false, params: [],
       auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
       objects: [{ name: 'contacts', label: null }],
+      // D367: no sign-in at a provider, and no guide written for it.
+      signIn: null, guide: null,
     });
     assert.equal((await gateway.call(getConnectorSetup, { params: { connectorId }, query: { manifestId: v1.id } }, cell.as(member))).version, '1.0.0');
     await assert.rejects(gateway.call(getConnectorSetup, { params: { connectorId }, query: { manifestId: uuidv7() } }, cell.as(member)), { code: 'connector.no_version' });

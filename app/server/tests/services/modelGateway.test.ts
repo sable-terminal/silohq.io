@@ -21,6 +21,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { z } from 'zod';
+import { vertexSchema } from '../../src/infra/modelProvider.infra.ts';
 import { loadConfig, type Config } from '../../src/config/index.config.ts';
 import type { ServiceName } from '../../src/config/service.config.ts';
 import { callModel, outputSpec, parseOutput } from '../../src/contracts/model-gateway/call.contract.ts';
@@ -307,6 +308,16 @@ describe('a vocabulary call (spec 7.8, 62.1)', () => {
     assert.match(sent.body.systemInstruction.parts[0].text, /^Translate the question/);
     const user = sent.body.contents[0].parts[0].text as string;
     for (const expected of ['"Customer"', '"Invoice"', '"rowCount":120000', QUESTION, '2026-11-01']) assert.ok(user.includes(expected), expected);
+  });
+
+  test('Vertex AI is sent the schema without maxItems, which it refuses in a large schema; a property of that name is kept (D364)', () => {
+    assert.deepEqual(vertexSchema({
+      type: 'object', properties: { list: { type: 'array', maxItems: 3, items: { type: 'object', properties: { maxItems: { type: 'string' } } } } },
+      $defs: { x: { type: 'array', maxItems: 2, items: { type: 'string' } } },
+    }), {
+      type: 'object', properties: { list: { type: 'array', items: { type: 'object', properties: { maxItems: { type: 'string' } } } } },
+      $defs: { x: { type: 'array', items: { type: 'string' } } },
+    });
   });
 
   test('is recorded with tokens, route and outcome, and metered and audited through the outbox in the same transaction', async () => {

@@ -319,12 +319,15 @@ request.
 45. **D364 The builder writes the whole manifest** (done). The model writes any manifest the engine runs
     (OAuth, chains, expressions, code), each expression compiled for its block and the whole read
     against the live system before anyone uses it; what it cannot do it names.
-46. **D365 OAuth clients by sign-in server** (done). One application registered with a provider serves
-    every connector that signs in there, built by hand or by the builder, Silo's own for every
-    organisation; a connector's own client still comes first.
-47. **D366 Gmail connected, unaided.** A local Silo with the OAuth and builder services and a real
-    model; Silo's own Google app internal to silohq.io; the builder given Gmail's documentation and
-    nothing else.
+46. **D365 OAuth clients by sign-in server** (done). An organisation's own application with a
+    provider serves every connector of theirs that signs in there, built by hand or by the builder;
+    a connector's own client still comes first. Silo's own applications serve its catalogue only.
+47. **D366 Gmail connected, unaided** (draft proven; sign-in and probe to come). A local Silo with the OAuth and builder services and a real
+    model; an application internal to silohq.io registered as the organisation's own; the builder
+    given Gmail's documentation and nothing else.
+48. **D367 Before you connect** (done). The builder writes, from the documentation, what the person
+    does outside Silo first; Silo fills in its own return address and scopes, shows it only when
+    they need it, and registers their application from the same page.
 
 ## Tommy's decisions (30 November 2026)
 
@@ -332,6 +335,8 @@ request.
   common case made cheaper, or a bug.
 - Code a connection's reads use is approved by passing its test against the live system; anything
   that shapes a write still waits for a person.
-- Google's review: avoided for customers by domain-wide delegation or their own internal app; our
-  own testing on an app internal to silohq.io; the review itself only for self-serve one-click
-  Gmail, later.
+- OAuth applications: "the customer should always create their own oauth apps unless the apps are
+  in our catalogue, we are not a directory." Silo's own applications serve catalogue connectors
+  only; Google's review matters only if Gmail becomes one.
+- When connecting needs anything outside Silo, Silo gives the instructions, written from the
+  system's documentation, with the endpoints and return address the person needs.

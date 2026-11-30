@@ -1121,6 +1121,27 @@ function fileWriteIssues(o: {
   }
 }
 
+/** D367: the values only Silo knows, which a connect guide names rather than guesses. */
+export const GUIDE_PLACEHOLDERS = ['{silo.redirectUri}', '{silo.scopes}'] as const;
+
+/**
+ * D367: what a person does outside Silo before connecting, written from the system's
+ * documentation (by the builder, or by hand): where to register an application and what to
+ * enter, which API to enable, where to find a key. {silo.redirectUri} and {silo.scopes} stand for
+ * the cell's sign-in return address and the manifest's scopes, filled in where it is shown.
+ */
+const connectGuide = z.strictObject({
+  steps: z.array(z.strictObject({
+    title: z.string().trim().min(1).max(200),
+    detail: z.string().trim().min(1).max(2_000),
+    /** Where it is done: the provider's console or settings page. */
+    url: z.url({ protocol: /^https$/ }).max(2_000).optional(),
+  })).min(1).max(12),
+  /** The documentation page that says so. */
+  source: z.url({ protocol: /^https?$/ }).max(2_000).optional(),
+});
+export type ConnectGuide = z.infer<typeof connectGuide>;
+
 export const manifestSchema = z.strictObject({
   schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
   identity,
@@ -1134,6 +1155,8 @@ export const manifestSchema = z.strictObject({
   mapping: z.array(mapping).max(10_000).default([]),
   conformance: conformance.optional(),
   changeStream: changeStream.optional(),
+  /** D367: what the person does outside Silo before connecting. */
+  connectGuide: connectGuide.optional(),
 }).superRefine((m, ctx) => {
   // SFTP: an sftp host, a pinned host key, a username with a password or a private key; files read, and (D350) dropped.
   const sftp = m.protocol.kind === 'sftp';

@@ -15,10 +15,17 @@ import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { withoutValuePatterns } from '../../utils/redaction.util.ts';
 import type { Call } from '../visual-builder/versions.service.ts';
 import { WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
+import { writtenManifest } from './writtenManifest.service.ts';
 
 /** What the model answers. No defaults: an output schema may not carry one (spec 62.3). */
 export const writtenSchema = z.strictObject({
-  manifest: z.string().max(200_000).nullable(),
+  /** The manifest, typed throughout (writtenManifest.service.ts), so nothing in it is escaped twice. */
+  manifest: writtenManifest.nullable(),
+  /** D367: what the person does outside Silo first; its own key, typed, so it never unbalances the manifest's text. */
+  connectGuide: z.strictObject({
+    steps: z.array(z.strictObject({ title: z.string().max(200), detail: z.string().max(2_000), url: z.string().max(2_000).nullable() })).max(12),
+    source: z.string().max(2_000).nullable(),
+  }).nullable(),
   read: z.array(z.string().max(2_000)).max(8),
   cannot: z.array(z.strictObject({ what: z.string().max(300), why: z.string().max(1_000) })).max(20),
 });

@@ -7,6 +7,24 @@ import { oauthMetadata } from '../credential/oauthCredential.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
+/**
+ * D367: whether a connection can sign in at its provider yet, without starting anything: the
+ * client a sign-in would use (the connector's own, the organisation's for its sign-in server,
+ * Silo's, one Silo would register with a provider that offers it, or none), and the cell's
+ * return address the provider must allow. What the connect page shows before Sign in.
+ */
+export const getOAuthReadiness = defineContract({
+  service: 'oauth', name: 'getOAuthReadiness', method: 'GET', path: '/v1/oauth/readiness/:connectionId', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ connectionId: z.uuid() }),
+  response: z.object({
+    signsIn: z.boolean(),
+    client: z.enum(['connector', 'server', 'silo', 'dynamic', 'none']),
+    redirectUri: z.string(),
+    tokenOrigin: z.string().nullable(),
+  }),
+});
+
 export const startOAuthFlow = defineContract({
   service: 'oauth', name: 'startOAuthFlow', method: 'POST', path: '/v1/oauth/flows', callers: ['gateway'],
   // Each call starts a new flow with its own state; an abandoned one expires (spec 15.3).
@@ -48,17 +66,6 @@ export const refreshConnectionToken = defineContract({
 export const oneClientTarget = (b: { connectorId?: string | undefined; tokenEndpoint?: string | undefined }): boolean =>
   (b.connectorId === undefined) !== (b.tokenEndpoint === undefined);
 export const ONE_CLIENT_TARGET = 'a client is for one connector or for a sign-in server, one of the two';
-
-/** Silo's own client's fields, unrefined, so the staff API can leave the operator out before refining (D365). */
-export const siloClientFields = z.strictObject({
-  /** The Silo operator acting, as admin-portal authenticated them. */
-  operatorId: z.uuid(),
-  /** A catalogue connector's client; or (D365) tokenEndpoint: every connector, in any organisation, signing in at that endpoint's origin. */
-  connectorId: z.uuid().optional(),
-  tokenEndpoint: z.url({ protocol: /^https?$/ }).max(2_000).optional(),
-  clientId: z.string().min(1).max(500),
-  clientSecret: z.string().min(1).max(4_096).optional(),
-});
 
 /** A client as registered: for one connector, or (D365) for every connector signing in at a token endpoint's origin. */
 const registeredClient = z.object({
@@ -135,7 +142,14 @@ export const registerSiloOAuthClient = defineContract({
   // 15.5). The client belongs to the cell's system organisation; any organisation without
   // its own client for that connector uses it.
   context: 'none', idempotency: 'none',
-  body: siloClientFields.refine(oneClientTarget, ONE_CLIENT_TARGET),
+  body: z.strictObject({
+    /** The Silo operator acting, as admin-portal authenticated them. */
+    operatorId: z.uuid(),
+    /** A catalogue connector: Silo's own applications serve its catalogue only, never a connector an organisation built. */
+    connectorId: z.uuid(),
+    clientId: z.string().min(1).max(500),
+    clientSecret: z.string().min(1).max(4_096).optional(),
+  }),
   response: registeredClient,
   status: 201,
   maxBodyBytes: 8_192,

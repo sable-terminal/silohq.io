@@ -25,7 +25,7 @@ import { z } from 'zod';
 import type { ConnectionView, CONNECTION_MOVES } from '../../contracts/connect-registry/connection.contract.ts';
 import type { ConnectorSetupView, ConnectorView, ManifestVersionView } from '../../contracts/connect-registry/connector.contract.ts';
 import { gateOf } from '../../contracts/conformance/conformance.contract.ts';
-import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { manifestSchema, OAUTH_STRATEGIES, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { parametersOf, type ConnectionParameters } from '../../contracts/connect/parameters.contract.ts';
 import { revokeConnectionCredentials, storeConnectionCredentials } from '../../contracts/credential/connectionCredential.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -286,8 +286,22 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
       params: m.params.map((p) => ({ name: p.name, label: p.label, required: p.required, pattern: p.pattern ?? null })),
       auth: { strategy: m.auth.strategy, fields: m.auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
       objects: m.objects.map((o) => ({ name: o.name, label: o.label ?? null })),
+      signIn: tokenOrigin(m) === undefined ? null : { tokenOrigin: tokenOrigin(m)!, scopes: m.auth.scopes },
+      guide: m.connectGuide === undefined ? null : {
+        steps: m.connectGuide.steps.map((s) => ({ title: s.title, detail: s.detail, url: s.url ?? null })), source: m.connectGuide.source ?? null,
+      },
     };
   }, { readOnly: true });
+}
+
+/** D367: the origin of an OAuth manifest's token endpoint, the server an application is registered with. */
+function tokenOrigin(m: Manifest): string | undefined {
+  if (!(OAUTH_STRATEGIES as readonly string[]).includes(m.auth.strategy) || m.auth.endpoints?.token === undefined) return undefined;
+  try {
+    return new URL(m.auth.endpoints.token).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 // ----------------------------------------------------------------------------- connections

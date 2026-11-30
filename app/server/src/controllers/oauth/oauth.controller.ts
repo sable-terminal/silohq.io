@@ -1,7 +1,7 @@
 // The OAuth engine's endpoints.
 
 import type {
-  completeOAuthFlow, discoverOAuthProvider, listOAuthClients, refreshConnectionToken, registerOAuthClient, registerSiloOAuthClient, revokeOAuthClient, startOAuthFlow,
+  completeOAuthFlow, discoverOAuthProvider, getOAuthReadiness, listOAuthClients, refreshConnectionToken, registerOAuthClient, registerSiloOAuthClient, revokeOAuthClient, startOAuthFlow,
 } from '../../contracts/oauth/oauth.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { OauthClient } from '../../models/connect/oauthClient.model.ts';
@@ -17,6 +17,7 @@ const listedView = (row: OauthClient) => ({
 export function oauthController(deps: OAuthDeps) {
   return {
     start: { handle: ({ body }, ctx) => oauth.startFlow(deps, ctx, body.connectionId) } satisfies RouteHandlers<typeof startOAuthFlow>,
+    readiness: { handle: ({ params }, ctx) => oauth.readiness(deps, ctx, params.connectionId) } satisfies RouteHandlers<typeof getOAuthReadiness>,
     complete: { handle: ({ body }, ctx) => oauth.completeFlow(deps, ctx, body) } satisfies RouteHandlers<typeof completeOAuthFlow>,
     refresh: { handle: ({ body }, ctx) => oauth.refreshToken(deps, ctx, body.connectionId) } satisfies RouteHandlers<typeof refreshConnectionToken>,
     register: {

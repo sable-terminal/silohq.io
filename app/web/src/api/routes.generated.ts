@@ -273,6 +273,7 @@ export const ROUTES = {
   getMlModelVersion: { method: 'GET', path: '/api/v1/ml-models/:mlModelId/versions/:versionId', keyed: false, session: 'complete', access: 'own', writes: false },
   getMutation: { method: 'GET', path: '/api/v1/actions/mutations/:mutationId', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   getNotebook: { method: 'GET', path: '/api/v1/notebooks/:notebookId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getOAuthReadiness: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/oauth-readiness', keyed: false, session: 'complete', access: 'service', writes: false },
   getObjectIndex: { method: 'GET', path: '/api/v1/object-indexes/:siloId', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getObjectViewLayout: { method: 'GET', path: '/api/v1/studio/object-view-layouts/:objectTypeId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   getOperatorAccessPolicy: { method: 'GET', path: '/api/v1/operator-access/policy', keyed: false, session: 'complete', access: { permission: 'org.operator_access.view' }, writes: false },
@@ -1087,6 +1088,7 @@ export interface Routes {
   getMlModelVersion: typeof m37.getMlModelVersion;
   getMutation: typeof m2.getMutation;
   getNotebook: typeof m37.getNotebook;
+  getOAuthReadiness: typeof m10.getOAuthReadinessRoute;
   getObjectIndex: typeof m18.getObjectIndexRoute;
   getObjectViewLayout: typeof m33.getObjectViewLayout;
   getOperatorAccessPolicy: typeof m20.getOperatorAccessPolicy;

@@ -12,9 +12,9 @@ export interface OauthClient {
   organisationId: string;
   connectorId: string | null;
   /**
-   * D365: the client serves every connector whose token endpoint is at this origin (scheme and
-   * host), not one connector: one application registered with a provider signs in for any connector
-   * built for it.
+   * D365: the organisation's own client serves every connector of theirs whose token endpoint is at
+   * this origin (scheme and host), not one connector. Never a Silo-registered client, which serves
+   * a catalogue connector only.
    */
   tokenOrigin: string | null;
   origin: 'silo_registered' | 'dynamic_registration' | 'bring_your_own';

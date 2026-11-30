@@ -118,6 +118,13 @@ export const connectorSetupView = z.object({
     fields: z.array(z.object({ name: z.string(), kind: z.enum(['secret', 'public']), label: z.string(), role: z.string() })),
   }),
   objects: z.array(z.object({ name: z.string(), label: z.string().nullable() })),
+  /** D367: an OAuth sign-in's server (its token endpoint's origin) and scopes, for registering an application for it. */
+  signIn: z.object({ tokenOrigin: z.string(), scopes: z.array(z.string()) }).nullable(),
+  /** D367: what the person does outside Silo before connecting, from the documentation; its {silo.*} values filled in where shown. */
+  guide: z.object({
+    steps: z.array(z.object({ title: z.string(), detail: z.string(), url: z.string().nullable() })),
+    source: z.string().nullable(),
+  }).nullable(),
 });
 export type ConnectorSetupView = z.infer<typeof connectorSetupView>;
 

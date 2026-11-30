@@ -23,7 +23,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, describe, test } from 'node:test';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
 import { createConnection, getConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
-import { createConnector, createManifestVersion, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { createConnector, createManifestVersion, getConnectorSetup, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { confirmBuild, draftConnector, getBuild, previewBuild, probeBuild, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
 import { charge } from '../../src/contracts/metering/charge.contract.ts';
@@ -36,6 +36,7 @@ import { service as modelGatewayService } from '../../src/routes/model-gateway/i
 import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
 import { compileDraft, type Draft } from '../../src/services/connector-builder/draft.service.ts';
 import { draftFromOpenApi, parseOpenApi } from '../../src/services/connector-builder/openapi.service.ts';
+import { toWritten } from '../../src/services/connector-builder/writtenManifest.service.ts';
 import { fullIssues } from '../../src/services/visual-builder/draft.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -89,7 +90,7 @@ const REFERENCE_PAGE = `<html><head><title>Tasks API reference</title></head><bo
 <p>Tasks are listed at /api/tasks. Support: help@tasks.example</p></body></html>`;
 
 const PAGING = { next: { cel: 'response.body.page < response.body.total_pages ? {"query": {"page": string(int(response.body.page) + 1)}} : stop()' }, maxPages: 100 };
-const taskManifest = (o: { projectsRecords: string; tasksPath: string }) => ({
+const taskManifest = (o: { projectsRecords: string; tasksPath: string }) => manifestSchema.parse({
   schemaVersion: '1', identity: { name: 'Tasks', provider: 'Example', version: '0.1.0' },
   // The person gave the base URL; the model's own guess is replaced by it.
   transport: { viaAgent: false, baseUrl: 'https://tasks.example' },
@@ -107,23 +108,28 @@ const taskManifest = (o: { projectsRecords: string; tasksPath: string }) => ({
       ],
       source: { kind: 'rest', request: { method: 'GET', path: o.tasksPath, query: { per_page: '3' } }, records: { jsonata: 'items' }, paging: PAGING },
       relationships: [{ field: 'project_id', targetObject: 'projects', targetField: 'id', kind: 'foreign_key' }],
-      // The model offered a write; adding a write is a person's, so it is taken out.
-      writes: { create: { request: { method: 'POST', path: '/api/tasks' } } },
     },
   ],
 });
-const WRONG = taskManifest({ projectsRecords: 'data', tasksPath: '/api/task-list' });
-const INVALID = { ...WRONG, objects: [WRONG.objects[0], { ...WRONG.objects[1], source: { ...WRONG.objects[1]!.source, request: { method: 'GET', path: '/api/tasks/{vars.project}' } } }] };
-const FIXED = taskManifest({ projectsRecords: 'items', tasksPath: '/api/tasks' });
+// The model writes in its typed form (D364): what toWritten gives for a manifest.
+const WRONG = toWritten(taskManifest({ projectsRecords: 'data', tasksPath: '/api/task-list' }));
+const INVALID = { ...WRONG, objects: [WRONG.objects[0]!, { ...WRONG.objects[1]!, request: { ...WRONG.objects[1]!.request, path: '/api/tasks/{vars.project}' } }] };
+const FIXED = toWritten(taskManifest({ projectsRecords: 'items', tasksPath: '/api/tasks' }));
+/** D367: what the person does outside Silo first, as the model wrote it from the reference page. */
+const GUIDE = {
+  steps: [{ title: 'Create an API key', detail: 'In Settings, API, create a key with read access; Silo calls back at {silo.redirectUri}.', url: 'https://tasks.example/settings/api' },
+    { title: 'Copy the key', detail: 'Copy it and give it to Silo.', url: 'not a page' }],
+  source: null,
+};
 
 /** The fake model's answer to a request, by what the request shows of the build so far. */
 function modelAnswer(body: string): unknown {
-  const answer = (manifest: unknown) => ({ manifest: JSON.stringify(manifest), read: [], cannot: [] });
+  const answer = (manifest: unknown, connectGuide: unknown = null) => ({ manifest, connectGuide, read: [], cannot: [] });
   if (body.includes('What Silo found when it read it')) return answer(FIXED);
-  if (body.includes('The checks it failed')) return answer(WRONG);
+  if (body.includes('The checks it failed')) return answer(WRONG, GUIDE);
   if (body.includes('TASKS REFERENCE')) return answer(INVALID);
-  if (body.includes('Nothing here can be connected')) return { manifest: null, read: [], cannot: [{ what: 'a streaming socket', why: 'its records arrive only over a WebSocket' }] };
-  return { manifest: null, read: [`${tasks.url}/docs/reference`], cannot: [] };
+  if (body.includes('Nothing here can be connected')) return { manifest: null, connectGuide: null, read: [], cannot: [{ what: 'a streaming socket', why: 'its records arrive only over a WebSocket' }] };
+  return { manifest: null, connectGuide: null, read: [`${tasks.url}/docs/reference`], cannot: [] };
 }
 
 let ledger: { server: Server; url: string };
@@ -452,8 +458,15 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
     assert.equal(parse.written.checkRounds, 1, 'the manifest naming a value no step reads went back once');
     assert.deepEqual(parse.written.hosts, [tasks.url], 'the person\'s base URL, not the model\'s guess');
     assert.equal(modelRequests.length - before, 3, 'asked to read, then wrote, then corrected');
-    const manifest = await currentManifest(build.connectionId, member);
-    assert.equal(manifest.objects.some((o) => o.writes !== undefined), false, 'the write the model offered was taken out');
+    const setup = await gateway().call(getConnectorSetup, { params: { connectorId: build.connectorId }, query: { manifestId: build.manifest.id } }, cell.as(member));
+    assert.deepEqual(setup.guide, {
+      steps: [
+        { title: 'Create an API key', detail: 'In Settings, API, create a key with read access; Silo calls back at {silo.redirectUri}.', url: 'https://tasks.example/settings/api' },
+        { title: 'Copy the key', detail: 'Copy it and give it to Silo.', url: null },
+      ],
+      source: null,
+    }, 'the connect guide (D367), an address that is not a page left out');
+    assert.equal(setup.signIn, null, 'an API key: no application to register');
     assert.deepEqual(charges.map((c) => (c as { operation: string }).operation), ['connector_generation']);
     assert.equal((charges[0] as { connectorManifestId: string }).connectorManifestId, build.manifest.id, 'the charge names the manifest it bought');
     const requests = modelRequests.length;
@@ -484,6 +497,7 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
     assert.ok(told.includes('records sit at items'), 'the model is told where the records sit');
     const reconcile = build.stages.find((s) => s.stage === 'reconcile')!.findings as { rounds: number; dropped: unknown[] };
     assert.deepEqual([reconcile.rounds, reconcile.dropped], [1, []]);
+    assert.equal((await currentManifest(build.connectionId, member)).connectGuide?.steps.length, 2, 'the correction keeps the guide its answer did not repeat');
     assert.equal(charges.length, 1, 'the correction is the same generation');
     const result = await grade(await reference('tasks.reference.json', tasks.url, { api_key: 'key_tasks' }), build.connectionId, member);
     assert.deepEqual(result.mismatches, []);

@@ -31,6 +31,7 @@ import { connectionHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -304,6 +305,7 @@ function BuildPage({ connectionId }: { connectionId: string }) {
         </ol>
       </Section>
       <Written stages={b.stages} />
+      {setup.data !== undefined ? <BeforeYouConnect connectionId={connectionId} setup={setup.data} /> : null}
       <Section title="Sandbox credentials" description="Sealed for the sandbox connection the build reads through; the builder never keeps them.">
         {setup.data === undefined ? <Loading label="Reading its sign-in" block={false} />
           : <SandboxSecrets connectionId={connectionId} fields={setup.data.auth.fields} strategy={setup.data.auth.strategy} provider={connector.data?.provider ?? 'the provider'} />}

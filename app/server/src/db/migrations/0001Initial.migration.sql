@@ -5778,7 +5778,9 @@ create table connect.oauth_clients (
     references connect.connection_credentials (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   check (origin = 'silo_registered' or created_by is not null),
-  check ((connector_id is null) <> (token_origin is null))
+  check ((connector_id is null) <> (token_origin is null)),
+  -- Silo's own applications serve its catalogue connectors only: Silo is not a directory (2026-11-30).
+  check (origin <> 'silo_registered' or connector_id is not null)
 );
 comment on table connect.oauth_clients is
   'OAuth client used to authenticate to a provider; Silo-registered clients belong to the system organisation '
@@ -5786,8 +5788,8 @@ comment on table connect.oauth_clients is
 comment on column connect.oauth_clients.registration_access_token_credential_id is
   'RFC 7592 management token, sealed in connect.connection_credentials.';
 comment on column connect.oauth_clients.token_origin is
-  'D365: the client serves every connector whose token endpoint is at this origin (scheme and host), '
-  'not one connector: one application registered with a provider signs in for any connector built for it.';
+  'D365: the organisation''s own client serves every connector of theirs whose token endpoint is at this origin '
+  '(scheme and host), not one connector. Never a Silo-registered client, which serves a catalogue connector only.';
 comment on constraint oauth_clients_connector_fkey on connect.oauth_clients is
   'lint:cross-tenant catalogue reference rule (connect): guarded by connect.assert_catalogue_visible()';
 

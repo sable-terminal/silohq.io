@@ -24,7 +24,7 @@ import {
 } from '../connect-registry/connection.contract.ts';
 import { getConnector, getConnectorSetup, listConnectors } from '../connect-registry/connector.contract.ts';
 import { listPrivateLinks } from '../connect-registry/privateLink.contract.ts';
-import { completeOAuthFlow, startOAuthFlow } from '../oauth/oauth.contract.ts';
+import { completeOAuthFlow, getOAuthReadiness, startOAuthFlow } from '../oauth/oauth.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
 const OWNER_OR_MANAGE = 'connect-registry allows the connection\'s owner, or connection.manage at its owning scope';
@@ -245,6 +245,12 @@ export const startOAuthFlowRoute = definePublicRoute({
     body: startOAuthFlow.body, response: startOAuthFlow.response, forwards: startOAuthFlow, call: (i) => ({ body: i.body }), reply: (o) => o,
   });
 
+export const getOAuthReadinessRoute = definePublicRoute({
+    name: 'getOAuthReadiness', method: 'GET', path: '/connect/connections/:connectionId/oauth-readiness', session: 'complete',
+    decidedByService: 'oauth allows the creator of a draft connection, its owner, or connection.reconnect at its owning scope',
+    params: getOAuthReadiness.params, response: getOAuthReadiness.response, forwards: getOAuthReadiness, call: (i) => ({ params: i.params }), reply: (o) => o,
+  });
+
 export const completeOAuthFlowRoute = definePublicRoute({
     name: 'completeOAuthFlow', method: 'POST', path: '/connect/oauth/callback', session: 'complete',
     decidedByService: 'oauth completes a flow only in the session that started it, by its single-use state',
@@ -290,7 +296,7 @@ export const CONNECTION_ROUTES = [
   startChangeStreamClassRoute,
   getConformanceRunRoute,
   listConformanceRunsRoute,
-  startOAuthFlowRoute,
+  startOAuthFlowRoute, getOAuthReadinessRoute,
   completeOAuthFlowRoute,
   listPrivateLinksRoute,
 ] as const;

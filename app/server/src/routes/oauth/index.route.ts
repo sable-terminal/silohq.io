@@ -2,7 +2,7 @@
 // refresh, for every provider. Tokens are exchanged and sealed by the credential service.
 
 import {
-  completeOAuthFlow, discoverOAuthProvider, listOAuthClients, refreshConnectionToken, registerOAuthClient, registerSiloOAuthClient, revokeOAuthClient, startOAuthFlow,
+  completeOAuthFlow, discoverOAuthProvider, getOAuthReadiness, listOAuthClients, refreshConnectionToken, registerOAuthClient, registerSiloOAuthClient, revokeOAuthClient, startOAuthFlow,
 } from '../../contracts/oauth/oauth.contract.ts';
 import { oauthController } from '../../controllers/oauth/oauth.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -18,7 +18,7 @@ export const createOAuthService = (options: { sweepMs?: number } = {}): ServiceD
   create(deps) {
     const c = oauthController({ databases: deps.databases, services: deps.services, data: deps.redis.data!, config: deps.config.connect });
     return {
-      routes: [route(startOAuthFlow, c.start), route(completeOAuthFlow, c.complete), route(refreshConnectionToken, c.refresh), route(registerOAuthClient, c.register),
+      routes: [route(startOAuthFlow, c.start), route(getOAuthReadiness, c.readiness), route(completeOAuthFlow, c.complete), route(refreshConnectionToken, c.refresh), route(registerOAuthClient, c.register),
         route(registerSiloOAuthClient, c.registerSilo), route(revokeOAuthClient, c.revoke), route(discoverOAuthProvider, c.discover),
         route(listOAuthClients, c.list)],
       workers: [{

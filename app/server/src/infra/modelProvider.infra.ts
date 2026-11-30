@@ -207,6 +207,18 @@ function speechSegments(reply: z.infer<typeof speechReply>): { segments: TimedSe
   return { segments, language };
 }
 
+/**
+ * The output schema as Vertex AI takes it: without maxItems, which it refuses ("invalid argument")
+ * in a schema of a manifest's size (found 2026-11-30, D364). Nothing is lost: the gateway checks
+ * every reply against the caller's full schema, bounds and all, before anyone uses it.
+ */
+export function vertexSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(vertexSchema);
+  if (schema === null || typeof schema !== 'object') return schema;
+  return Object.fromEntries(Object.entries(schema).filter(([key]) => key !== 'maxItems').map(([key, value]) => [key, key === 'properties' || key === '$defs'
+    ? Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, s]) => [name, vertexSchema(s)])) : vertexSchema(value)]));
+}
+
 function vertexAi(route: ModelRoute, http: Http): ModelProvider {
   if (route.project === undefined) {
     throw new AppError('configuration', `model route ${route.name}: a Vertex AI route names its project`, { code: 'config.model.project' });
@@ -260,7 +272,7 @@ function vertexAi(route: ModelRoute, http: Http): ModelProvider {
           temperature: 0,
           maxOutputTokens: request.maxOutputTokens,
           responseMimeType: 'application/json',
-          responseJsonSchema: request.output.schema,
+          responseJsonSchema: vertexSchema(request.output.schema),
         },
       }, request.signal);
       const parsed = vertexReply.safeParse(reply.json);

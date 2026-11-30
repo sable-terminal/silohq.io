@@ -29,6 +29,7 @@ import { Health } from './health.view.tsx';
 import { Stream } from './stream.view.tsx';
 import { Tests } from './tests.view.tsx';
 import { NEXT, STATUS, type Connection, type Move } from './words.view.ts';
+import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import styles from './connect.view.module.css';
 
 type Setup = Output<'getConnectorSetup'>;
@@ -231,6 +232,7 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
   };
   return (
     <Section title="Credentials" description={`${AUTH[setup.auth.strategy]}. Sealed when saved: Silo shows only the last four characters of a secret, never the secret.`}>
+      <BeforeYouConnect connectionId={connection.id} setup={setup} />
       {OAUTH_SIGN_IN.has(setup.auth.strategy) ? (
         <Panel>
           <div className={styles.next}>

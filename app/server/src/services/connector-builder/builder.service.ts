@@ -54,6 +54,7 @@ import { fullIssues } from '../visual-builder/draft.service.ts';
 import { derivedKey, sandboxOn, saveVersion, toProbing, type Call, type SandboxSpec } from '../visual-builder/versions.service.ts';
 import { compileDraft, draftSchema, type Draft } from './draft.service.ts';
 import { pagesOf, writeManifest, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
+import { toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
 import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
 import { importOdataMetadata } from '../visual-builder/odataImport.service.ts';
@@ -387,10 +388,15 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       let rounds = 0;
       for (;;) {
         const empty = probed.filter((p) => p.sampled === 0).map((p) => p.object);
-        if (parse.written === undefined || (dropped.length === 0 && empty.length === 0) || rounds >= maxRounds || signal.aborted) break;
-        await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, empty, described: true, round: rounds + 1, correcting: true }, null);
+        // An object most of whose fields were empty in every record read is reading from the wrong place (a list of identifiers, say).
+        const sparse = probed.flatMap((p) => {
+          const unfilled = Object.entries(p.filled).filter(([, n]) => n === 0).map(([f]) => f);
+          return p.sampled > 0 && unfilled.length >= 2 && unfilled.length * 2 >= Object.keys(p.filled).length ? [{ object: p.object, sampled: p.sampled, unfilled }] : [];
+        });
+        if (parse.written === undefined || (dropped.length === 0 && empty.length === 0 && sparse.length === 0) || rounds >= maxRounds || signal.aborted) break;
+        await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, empty, sparse, described: true, round: rounds + 1, correcting: true }, null);
         rounds += 1;
-        const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped, empty }, key, rounds);
+        const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped, empty, sparse }, key, rounds);
         if (corrected === undefined) break;
         current = corrected;
         ({ observed, dropped, probed } = await readAll(current.manifest));
@@ -517,28 +523,15 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * where they gave one, and no writes (adding a write is a person's). Checked as the registry
    * checks a save: the schema, every expression compiled for its block, the protocol's rules.
    */
-  function prepare(text: string, input: { name: string; provider: string; baseUrl?: string | undefined }): { manifest: Manifest } | { issues: string[] } {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch {
-      return { issues: ['the manifest is not JSON'] };
-    }
-    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { issues: ['the manifest is not a JSON object'] };
-    const doc = { ...(raw as Record<string, unknown>) };
-    doc['schemaVersion'] = MANIFEST_SCHEMA_VERSION;
-    doc['identity'] = { name: input.name, provider: input.provider, version: RELEASE };
-    if (input.baseUrl !== undefined) {
-      const transport = doc['transport'];
-      doc['transport'] = { ...(transport !== null && typeof transport === 'object' ? transport : { viaAgent: false }), baseUrl: input.baseUrl };
-    }
-    if (Array.isArray(doc['objects'])) {
-      doc['objects'] = (doc['objects'] as unknown[]).map((o) => {
-        if (o === null || typeof o !== 'object') return o;
-        const { writes: _writes, ...rest } = o as Record<string, unknown>;
-        return rest;
-      });
-    }
+  function prepare(written: WrittenManifest, input: { name: string; provider: string; baseUrl?: string | undefined }, guide: Written['connectGuide'] = null)
+    : { manifest: Manifest } | { issues: string[] } {
+    const { document: doc, issues: shapeIssues } = toManifestDocument(written, { name: input.name, provider: input.provider, version: RELEASE });
+    if (shapeIssues.length > 0) return { issues: shapeIssues };
+    if (input.baseUrl !== undefined) doc['transport'] = { viaAgent: false, baseUrl: input.baseUrl };
+    // D367: the connect guide, its own key in the answer; a step's address kept only where it is an https page.
+    const steps = (guide?.steps ?? []).filter((g) => g.title.trim() !== '' && g.detail.trim() !== '').slice(0, 12)
+      .map((g) => ({ title: g.title.trim(), detail: g.detail.trim(), ...(g.url !== null && /^https:\/\/[^\s]+$/.test(g.url) && URL.canParse(g.url) ? { url: g.url } : {}) }));
+    if (steps.length > 0) doc['connectGuide'] = { steps, ...(guide?.source != null && URL.canParse(guide.source) ? { source: guide.source } : {}) };
     const { manifest, issues } = fullIssues(doc);
     return manifest !== undefined ? { manifest } : { issues: issues.slice(0, 60).map((i) => `${i.path}: ${i.message}`) };
   }
@@ -554,13 +547,15 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     for (let round = 0; ; round++) {
       const { written } = await writeManifest(deps.services, call(ctx), { system: input.name, documentation, feedback: told });
       if (written.manifest === null) return { manifest: undefined, written, checkRounds: round };
-      const prepared = prepare(written.manifest, input);
+      const prepared = prepare(written.manifest, input, written.connectGuide);
       if ('manifest' in prepared) return { manifest: prepared.manifest, written, checkRounds: round };
       if (round >= CHECK_ROUNDS) {
-        throw new ContractViolation('the written connector does not pass its checks', 'build.written_invalid',
-          prepared.issues.slice(0, 50).map((message) => ({ path: message.split(':')[0] ?? '', code: 'custom', message })));
+        // The checks it still fails, by manifest path: what the person, or the next build, needs to see. No value is in them.
+        throw new AppError('validation', `the written connector still fails ${prepared.issues.length === 1 ? 'a check' : `${prepared.issues.length} checks`}: ${prepared.issues.slice(0, 3).join('; ').slice(0, 600)}`, {
+          code: 'build.written_invalid', details: { stage: 'parse', issues: prepared.issues.length, failed: prepared.issues.slice(0, 10).join('\n').slice(0, 2_000) },
+        });
       }
-      told = { manifest: written.manifest, heading: 'The checks it failed', found: prepared.issues };
+      told = { manifest: JSON.stringify(written.manifest), heading: 'The checks it failed', found: prepared.issues };
     }
   }
 
@@ -613,12 +608,14 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * and names only). The sandbox is left on the corrected version, or put back on the one read.
    */
   async function repair(ctx: Call, connectionId: string, connection: ConnectionView, current: { id: string; version: string; manifest: Manifest },
-    parse: ParseFindings, read: { dropped: { object: string; reason: string; status?: number }[]; empty: string[] }, key: string, round: number)
+    parse: ParseFindings, read: { dropped: { object: string; reason: string; status?: number }[]; empty: string[]; sparse: { object: string; sampled: number; unfilled: string[] }[] },
+    key: string, round: number)
     : Promise<{ id: string; version: string; manifest: Manifest } | undefined> {
-    const told = new Set([...read.dropped.map((d) => d.object), ...read.empty]);
+    const told = new Set([...read.dropped.map((d) => d.object), ...read.empty, ...read.sparse.map((s) => s.object)]);
     const found = [
       ...read.dropped.map((d) => `${d.object}: refused, ${d.reason}${d.status === undefined ? '' : ` (HTTP ${d.status})`}`),
       ...read.empty.map((o) => `${o}: read, and gave no records`),
+      ...read.sparse.map((s) => `${s.object}: read ${s.sampled} records, and these fields were empty in every one: ${s.unfilled.slice(0, FIELDS_TOLD).join(', ')}`),
     ];
     const alone = current.manifest.objects.filter((o) => told.has(o.name) && o.source.kind === 'rest' && o.source.setup.length === 0
       && chainPlaceholders(o.source.request.path).length === 0);
@@ -639,11 +636,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         for (const f of out.failures) found.push(`${f.object}: its first request alone is refused, ${f.code}`);
       }
       const fixed = await writeChecked(ctx, { name: current.manifest.identity.name, provider: current.manifest.identity.provider },
-        parse.documentation ?? [], { manifest: JSON.stringify(current.manifest), heading: 'What Silo found when it read it', found });
+        parse.documentation ?? [], { manifest: JSON.stringify(toWritten(current.manifest)), heading: 'What Silo found when it read it', found });
       if (fixed.manifest !== undefined) {
         // A correction may change a base path or a scope, never where a secret goes: the hosts the person was shown stay.
         const moved = hostsOf(fixed.manifest).some((h) => !hostsOf(current.manifest).includes(h));
-        const manifest = moved ? { ...fixed.manifest, transport: current.manifest.transport, auth: current.manifest.auth } : fixed.manifest;
+        const kept = { ...fixed.manifest, ...(fixed.manifest.connectGuide === undefined && current.manifest.connectGuide !== undefined ? { connectGuide: current.manifest.connectGuide } : {}) };
+        const manifest = moved ? { ...kept, transport: current.manifest.transport, auth: current.manifest.auth } : kept;
         return await saveAndFollow(ctx, connectionId, connection.connectorId, manifest, derivedKey(key, `repaired-r${round}`));
       }
     } catch (error) {
