@@ -63,7 +63,7 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     assert.match(await name.innerText(), /suppliers\.name/);
     assert.match(await name.innerText(), /vendors\.vendor_name/);
     assert.match(await properties.getByRole('row').filter({ hasText: 'Registration' }).innerText(), /match key/i);
-    await page.getByText(/supplier_orders → order/i).waitFor();
+    await page.getByText(/Orders → Order/).waitFor();
     await shot(page, 'ontology-model');
     assert.deepEqual(problems, []);
   });
@@ -77,8 +77,8 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     assert.match(await changes.getByRole('row').filter({ hasText: 'sales_region' }).innerText(), /New[\s\S]*Adds only/);
     await page.getByRole('heading', { level: 2, name: 'Impact' }).waitFor();
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
-    await page.getByRole('button', { name: 'Merge into main' }).click();
-    await page.getByText(/^Merged: main is now version \d+/).waitFor();
+    await page.getByRole('button', { name: 'Apply to the model' }).click();
+    await page.getByText(/^Applied: the model is now version \d+, and people can use it/).waitFor();
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Versions', exact: true }).click();
     await page.getByRole('table', { name: 'Versions' }).getByRole('row').filter({ hasText: 'Current' }).filter({ hasText: 'A merged proposal' }).waitFor();
     assert.deepEqual(problems, []);

@@ -40,21 +40,21 @@ export function Derive() {
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Derive types' });
   const objects = [...new Set((profiles.data?.profiles ?? []).map((p) => p.sourceObject))];
   return (
-    <Page title="Derive" description="Draft object types and links from what a connected system holds. You decide each one in the proposal it makes."
+    <Page title="Turn a system into object types" description="Silo drafts object types (suppliers, orders, messages…) and how they link from what a connected system holds. Once someone has reviewed and applied them, people can find, query and ask about them."
       crumbs={[{ label: 'Ontology' }]}>
       <QueryView query={connections} what="Connections" isEmpty={() => usable.length === 0}
-        empty={<Tutorial of="ontology.derive" icon="plug" title="No active connection">Connect a system and activate it first; derivation reads its declared schema.</Tutorial>}>
+        empty={<Tutorial of="ontology.derive" icon="plug" title="No connected system yet">Connect a system first: Silo drafts object types from what it reads.</Tutorial>}>
         {() => (
           <div className={styles.stack} data-grow-host="">
-            <SelectField label="Connection" value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={usable.map((c) => ({ value: c.id, label: c.name }))} />
-            <Section title="Field profiles" description="The shape of each field, counts only: how many values, distinct, empty, and whether they fit their type."
+            <SelectField label="The system" value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={usable.map((c) => ({ value: c.id, label: c.name }))} />
+            <Section title="Its fields (optional)" description="Look at each field's shape first, counts only: how many values, how many different, how many empty. Silo uses this to name and type the drafts better."
               actions={connectionId !== undefined ? <Button icon="refresh" pending={profile.pending} blocked={profile.blocked} onClick={async () => {
                 const r = await profile.run({ params: { connectionId }, body: {} }, { timeoutMs: 120_000 });
-                if (r.ok) say(`${plural(r.data.profiled.length, 'object')} profiled${r.data.failed.length > 0 ? `; ${r.data.failed.length} could not be read` : ''}`);
-              }}>Profile it</Button> : undefined}>
+                if (r.ok) say(`Looked at the fields of ${plural(r.data.profiled.length, 'object')}${r.data.failed.length > 0 ? `; ${r.data.failed.length} could not be read` : ''}`);
+              }}>Look at its fields</Button> : undefined}>
               {profile.data !== undefined && profile.data.failed.length > 0 ? <Banner tone="warn">Not read: {profile.data.failed.map((f) => `${f.object} (${f.code})`).join(', ')}.</Banner> : null}
               {profile.error !== undefined ? <ErrorMessage error={profile.error} /> : null}
-              <QueryView query={profiles} what="Profiles" isEmpty={(d) => d.profiles.length === 0} empty={<EmptyNote>Not profiled yet.</EmptyNote>}>
+              <QueryView query={profiles} what="Profiles" isEmpty={(d) => d.profiles.length === 0} empty={<EmptyNote>Not looked at yet: Look at its fields, or go straight to drafting.</EmptyNote>}>
                 {(d) => (
                   <>
                     <p className={styles.muted}>{plural(objects.length, 'object')}, {plural(d.profiles.length, 'field')}.</p>
@@ -72,18 +72,19 @@ export function Derive() {
             </Section>
             <Panel>
               <div className={styles.stack} data-grow-host="">
-                <Checkbox label="Use the field profiles" checked={useProfiles} onChange={() => setUseProfiles(!useProfiles)} hint="Better names, types and identifiers from the fields' shapes." />
-                <Checkbox label="Look for overlap with types that exist" checked={overlap} onChange={() => setOverlap(!overlap)}
-                  hint="Compares a bounded sample of identifying values in memory, never stored, to propose that a system holds more of a type you have." />
+                <Checkbox label="Use what its fields look like" checked={useProfiles} onChange={() => setUseProfiles(!useProfiles)} hint="Better names, types and identifiers, from the shapes above." />
+                <Checkbox label="Check whether it holds more of a type you have" checked={overlap} onChange={() => setOverlap(!overlap)}
+                  hint="For example the same customers as another system: Silo compares a sample of identifiers in memory and stores none of them." />
+                <p className={styles.muted}>Drafting makes a proposal. Someone who may confirm model changes, other than you, then reviews each draft and applies them: Silo keeps proposing and approving apart.</p>
                 {derive.error !== undefined ? <ErrorMessage error={derive.error} /> : null}
                 <FormActions>
                   <Button variant="primary" icon="sparkle" pending={derive.pending} blocked={derive.blocked} disabled={connectionId === undefined} onClick={async () => {
                     const r = await derive.run({ body: { connectionId: connectionId!, profile: useProfiles, overlap } }, { timeoutMs: 180_000 });
                     if (r.ok) {
-                      say(`Derived: ${plural(r.data.decisions.length, 'decision')} for you to make`);
+                      say(`Drafted ${plural(r.data.decisions.length, 'object type or link', 'object types and links')}: now waiting for review`);
                       router.push(hrefWith('/ontology/proposals/', { proposal: r.data.id }) as never);
                     }
-                  }}>Derive types</Button>
+                  }}>Draft object types</Button>
                 </FormActions>
               </div>
             </Panel>

@@ -225,7 +225,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     // Order o1, as the CRM knows it, named exactly by its id: two deliveries.
     await page.goto(`${origin}/explorer/object/?type=${orderType}&connection=${r.crm}&ref=o1`);
     const links = page.getByRole('region', { name: 'Links' });
-    await links.getByRole('listitem').filter({ hasText: /^order_deliveries/ }).getByRole('link', { name: 'Analyse these' }).click();
+    await links.getByRole('listitem').filter({ hasText: /^Deliveries/ }).getByRole('link', { name: 'Analyse these' }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?/);
     const steps = page.getByRole('list', { name: 'Steps' });
     await steps.getByRole('listitem', { name: 'Step 2' }).waitFor();

@@ -420,10 +420,10 @@ export const AREAS: readonly Area[] = [
           'proposeResolutionSplit', 'confirmResolutionProposal', 'rejectResolutionProposal', 'declareFieldAuthority', 'listFieldAuthorities', 'revokeFieldAuthority'],
       },
       {
-        id: 'derive', label: 'Derive', href: '/ontology/derive/', icon: 'sparkle',
-        purpose: 'Draft types from what a connection holds.',
-        does: ['Derive types from a connection', 'Profile a connection\'s fields', 'Confirm the decisions'],
-        keywords: ['infer', 'generate types', 'profile'],
+        id: 'derive', label: 'From a system', href: '/ontology/derive/', icon: 'sparkle',
+        purpose: 'Turn a connected system into object types.',
+        does: ['Draft object types from a connected system', 'Look at its fields first', 'Review the drafts'],
+        keywords: ['derive', 'infer', 'generate types', 'profile', 'object types from'],
         routes: ['startOntologyDerivation', 'confirmOntologyDecisions', 'profileOntologyConnection'],
       },
       {

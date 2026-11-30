@@ -232,7 +232,7 @@ export const TUTORIALS = {
   ] },
   'ontology.branches': { need: ['types'], steps: [
     { icon: 'branch', title: 'Open a branch', copy: 'Change the model in it.' },
-    { icon: 'check', title: 'Propose it', copy: 'It is reviewed before it applies; rebase or abandon it.' },
+    { icon: 'check', title: 'Propose it', copy: 'Someone else reviews it before it applies; bring it up to date or abandon it at any time.' },
   ] },
   'ontology.resolution': { need: ['connection'], steps: [
     { icon: 'link', title: 'Run resolution', copy: 'Which records in different systems are the same thing: confirm or reject pairs and splits.' },

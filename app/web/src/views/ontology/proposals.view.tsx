@@ -28,7 +28,8 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
-import { CARDINALITY, CHANGE_CLASS, CONFIDENT, EFFECT, EVIDENCE, KIND, OPERATION, ORIGIN, PROPOSAL_STATUS, type Proposal } from './words.view.ts';
+import { CARDINALITY, CHANGE_CLASS, CONFIDENT, EFFECT, EVIDENCE, KIND, NEEDS, OPERATION, ORIGIN, PROPOSAL_STATUS, type Proposal } from './words.view.ts';
+import { CopyButton } from '../../components/copy.component.tsx';
 import styles from './ontology.view.module.css';
 
 type Decision = Proposal['decisions'][number];
@@ -147,22 +148,27 @@ function Review({ proposalId }: { proposalId: string }) {
           {p.status === 'approved'
             ? <Button variant="primary" pending={merge.pending} blocked={merge.blocked} onClick={async () => {
               const r = await merge.run({ params: { proposalId } });
-              if (r.ok) say(`Merged: main is now version ${r.data.version.sequence}`);
-            }}>Merge into main</Button>
-            : <Button variant="primary" pending={approve.pending} blocked={approve.blocked ?? (mine ? 'The author does not approve their own proposal' : undecided.length > 0 ? 'Decide every derivation decision first' : undefined)}
+              if (r.ok) say(`Applied: the model is now version ${r.data.version.sequence}, and people can use it`);
+            }}>Apply to the model</Button>
+            : <Button variant="primary" pending={approve.pending} blocked={approve.blocked ?? (mine ? 'You proposed this, so someone else approves it' : undecided.length > 0 ? 'Decide each drafted type first' : undefined)}
               onClick={async () => {
                 const r = await approve.run({ params: { proposalId }, body: { permission: p.requires.confirm && !approvedBy('ontology.confirm') ? 'ontology.confirm' : 'ontology.manage' } });
-                if (r.ok) say(r.data.status === 'approved' ? 'Approved: ready to merge' : 'Approved; it still needs ontology.manage for a breaking change');
+                if (r.ok) say(r.data.status === 'approved' ? 'Approved: ready to apply' : 'Approved; as it changes what exists, it also needs someone who may manage the model');
               }}>Approve</Button>}
           {mine ? <Button variant="ghost" blocked={withdraw.blocked} onClick={() => setWithdrawing(true)}>Withdraw</Button>
             : <Button variant="ghost" blocked={reject.blocked} onClick={() => setRejecting(true)}>Reject</Button>}
         </>
       ) : undefined}>
       {error !== undefined ? <ErrorMessage error={error} /> : null}
-      {p.status === 'merged' && p.mergedAt !== null ? <Banner tone="ok" title="Merged">By {people.nameOf(p.mergedBy)}, <Time value={p.mergedAt} />.</Banner> : null}
+      {p.status === 'merged' && p.mergedAt !== null ? <Banner tone="ok" title="Applied">By {people.nameOf(p.mergedBy)}, <Time value={p.mergedAt} />. People can now find, query and ask about what it added.</Banner> : null}
+      {mine && p.status === 'in_review' ? (
+        <Banner tone="info" title="Waiting for someone else">
+          You proposed this, so another person, {NEEDS[p.requires.manage && !p.requires.confirm ? 'ontology.manage' : 'ontology.confirm']}, {p.origin === 'derivation' ? 'decides each drafted type and approves it' : 'approves it'}. Silo keeps the two jobs apart. Send them this page: <CopyButton value={typeof window === 'undefined' ? '' : window.location.href} label="Copy the link to this page" />
+        </Banner>
+      ) : null}
       <Properties columns={3} items={[
-        ['Needs', [p.requires.confirm ? `ontology.confirm${approvedBy('ontology.confirm') ? ' (given)' : ''}` : '', p.requires.manage ? `ontology.manage${approvedBy('ontology.manage') ? ' (given)' : ''}` : ''].filter(Boolean).join(' and ') || 'Nothing more'],
-        ['Approvals', p.approvals.length === 0 ? 'None yet' : p.approvals.map((a) => `${people.nameOf(a.membershipId)} (${a.permission})`).join(', ')],
+        ['Needs', [p.requires.confirm ? `${NEEDS['ontology.confirm']}${approvedBy('ontology.confirm') ? ' (given)' : ''}` : '', p.requires.manage ? `${NEEDS['ontology.manage']}${approvedBy('ontology.manage') ? ' (given)' : ''}` : ''].filter(Boolean).join(', and ') || 'Nothing more'],
+        ['Approvals', p.approvals.length === 0 ? 'None yet' : p.approvals.map((a) => people.nameOf(a.membershipId)).join(', ')],
         ['Submitted', p.submittedAt === null ? 'Not yet' : <Time key="s" value={p.submittedAt} />],
       ]} />
       {p.decisions.length > 0 ? (
@@ -173,7 +179,7 @@ function Review({ proposalId }: { proposalId: string }) {
           ) : null}
           <div className={styles.stack} data-grow-host="">
             {p.decisions.map((d) => (
-              <DecisionRow key={d.id} decision={d} choice={choices[d.id]} editable={live} onChoose={(c) => {
+              <DecisionRow key={d.id} decision={d} choice={choices[d.id]} editable={live && !(mine && p.origin === 'derivation')} onChoose={(c) => {
                 const next = { ...choices };
                 if (c === undefined) delete next[d.id];
                 else next[d.id] = c;
@@ -236,11 +242,11 @@ export function Proposals() {
   const id = params.get('proposal');
   if (id !== null) return <Review key={id} proposalId={id} />;
   return (
-    <Page title="Proposals" description="Changes to the model waiting for review: each with its change class and its impact on what depends on it."
+    <Page title="Proposals" description="Changes to the model waiting for review: each says how big a change it is and what built on the model it affects."
       crumbs={[{ label: 'Ontology' }]} actions={<LinkButton href="/ontology/branches/?new=1" icon="branch">Open a branch</LinkButton>}>
       <Toolbar><Checkbox label="Show closed proposals" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Proposals" isEmpty={(d) => d.proposals.length === 0}
-        empty={<EmptyState icon="check" title="Nothing to review">Proposals appear here when someone proposes a branch, derives types or the AI FDE suggests them.</EmptyState>}>
+        empty={<EmptyState icon="check" title="Nothing to review">Proposals appear here when someone changes the model on a branch, drafts object types from a system, or the AI FDE suggests them.</EmptyState>}>
         {(d) => (
           <DataTable label="Proposals" rows={d.proposals} rowKey={(p) => p.id} rowHref={(p) => hrefWith('/ontology/proposals/', { proposal: p.id })} columns={[
             { id: 'title', header: 'Proposal', primary: true, sortValue: (p) => p.title, cell: (p) => p.title },

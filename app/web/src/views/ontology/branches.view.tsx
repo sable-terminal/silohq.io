@@ -71,7 +71,7 @@ function RebaseDialog({ branch, open, onClose }: { branch: Branch; open: boolean
     const r = await rebase.run({ params: { branchId: branch.id }, body: conflicts.length > 0 ? { resolutions: choices } : {} });
     if (!r.ok) return;
     if (r.data.rebased) {
-      say('Rebased onto main');
+      say('Brought up to date with the model');
       onClose();
     } else {
       setConflicts(r.data.conflicts);
@@ -79,8 +79,8 @@ function RebaseDialog({ branch, open, onClose }: { branch: Branch; open: boolean
     }
   };
   return (
-    <Dialog open={open} onClose={onClose} title="Rebase onto main" size="md" busy={rebase.pending}
-      description="Brings the branch up to main's head. Where the branch and main both changed an element, choose which to keep.">
+    <Dialog open={open} onClose={onClose} title="Bring the branch up to date" size="md" busy={rebase.pending}
+      description="Takes in what changed in the model since the branch was opened. Where both changed the same thing, choose which to keep.">
       <div className={styles.stack} data-grow-host="">
         {conflicts.length > 0 ? (
           <>
@@ -92,7 +92,7 @@ function RebaseDialog({ branch, open, onClose }: { branch: Branch; open: boolean
           </>
         ) : null}
         {rebase.error !== undefined ? <ErrorMessage error={rebase.error} /> : null}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button variant="primary" pending={rebase.pending} blocked={rebase.blocked} onClick={() => void run()}>{conflicts.length > 0 ? 'Rebase with these choices' : 'Rebase'}</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button variant="primary" pending={rebase.pending} blocked={rebase.blocked} onClick={() => void run()}>{conflicts.length > 0 ? 'Bring it up to date with these choices' : 'Bring it up to date'}</Button></FormActions>
       </div>
     </Dialog>
   );
@@ -114,7 +114,7 @@ function BranchDetail({ branchId, onClose }: { branchId: string; onClose: () => 
   return (
     <Dialog open onClose={onClose} drawer title={b.name} description={<span className={styles.row}><Badge tone={open ? 'info' : 'neutral'}>{b.status}</Badge>{BRANCH_KIND[b.kind]}</span>}>
       <div className={styles.stack} data-grow-host="">
-        {b.behindMain && open ? <Banner tone="warn" title="Behind main" action={<Button size="sm" onClick={() => setRebasing(true)}>Rebase</Button>}>Main has changed since this branch was opened. Rebase before proposing.</Banner> : null}
+        {b.behindMain && open ? <Banner tone="warn" title="Out of date" action={<Button size="sm" onClick={() => setRebasing(true)}>Bring it up to date</Button>}>Main has changed since this branch was opened. Rebase before proposing.</Banner> : null}
         <Properties items={[
           ['Opened by', b.ownerMembershipId === null ? 'Silo' : people.nameOf(b.ownerMembershipId)],
           ['Opened', <Time key="o" value={b.createdAt} />],
@@ -125,7 +125,7 @@ function BranchDetail({ branchId, onClose }: { branchId: string; onClose: () => 
           <div className={styles.row}>
             <LinkButton href={hrefWith('/ontology/model/', { branch: b.id })} icon="edit" variant="primary">Edit on this branch</LinkButton>
             <Button disabled={(changes.data?.changes.length ?? 0) === 0} onClick={() => setProposing(true)}>Propose</Button>
-            <Button variant="ghost" onClick={() => setRebasing(true)}>Rebase</Button>
+            <Button variant="ghost" onClick={() => setRebasing(true)}>Bring up to date</Button>
             <Button variant="ghost" blocked={abandon.blocked} onClick={() => setAbandoning(true)}>Abandon</Button>
           </div>
         ) : null}

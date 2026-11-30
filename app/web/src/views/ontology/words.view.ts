@@ -31,19 +31,22 @@ export const ELEMENT_STATUS: Record<'active' | 'deprecated' | 'proposed' | 'reti
 export const CHANGE_CLASS: Record<ChangeClass, { label: string; hint: string; tone: Tone }> = {
   additive: { label: 'Adds only', hint: 'Nothing that exists changes.', tone: 'ok' },
   compatible: { label: 'Compatible', hint: 'Results may differ for what depends on it.', tone: 'warn' },
-  breaking: { label: 'Breaking', hint: 'Some dependants will fail; merging also needs ontology.manage.', tone: 'danger' },
+  breaking: { label: 'Breaking', hint: 'Some things built on it will stop working; applying it also needs someone who may manage the model.', tone: 'danger' },
 };
 
 export const PROPOSAL_STATUS: Record<Proposal['status'], { label: string; tone: Tone }> = {
   draft: { label: 'Draft', tone: 'neutral' },
   in_review: { label: 'In review', tone: 'info' },
-  approved: { label: 'Approved: ready to merge', tone: 'ok' },
-  merged: { label: 'Merged', tone: 'ok' },
+  approved: { label: 'Approved: ready to apply', tone: 'ok' },
+  merged: { label: 'Applied', tone: 'ok' },
   rejected: { label: 'Rejected', tone: 'danger' },
   withdrawn: { label: 'Withdrawn', tone: 'neutral' },
 };
 
-export const ORIGIN: Record<Proposal['origin'], string> = { person: 'A person', derivation: 'Derivation', ai_fde: 'The AI FDE', rollback: 'A rollback' };
+export const ORIGIN: Record<Proposal['origin'], string> = { person: 'A person', derivation: 'Drafted from a system', ai_fde: 'The AI FDE', rollback: 'A rollback' };
+
+/** Who a proposal waits on, in words, by the permission it needs. */
+export const NEEDS: Record<'ontology.confirm' | 'ontology.manage', string> = { 'ontology.confirm': 'someone who may confirm model changes', 'ontology.manage': 'someone who may manage the model' };
 
 export const OPERATION: Record<'create' | 'change' | 'retire', string> = { create: 'New', change: 'Changed', retire: 'Retired' };
 

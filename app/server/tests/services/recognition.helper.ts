@@ -232,14 +232,15 @@ export async function startRecognitionCell(services: {
       { apiName: 'kind', displayName: 'Kind', dataType: 'string', mappings: [m(crm, 'events', 'kind')] }],
     primaryKey: 'event_id', title: 'event_id',
   });
-  const linkType = (apiName: string, from: string, to: string, sourceObject: string, fk: string) => gateway.call(putLinkType, {
+  // Named as people say them: a supplier's orders, an order's supplier.
+  const linkType = (apiName: string, from: string, to: string, sourceObject: string, fk: string, forwardName: string, reverseName: string) => gateway.call(putLinkType, {
     params: { branchId: branch.id, apiName },
-    body: { forwardName: apiName, reverseName: `${apiName} of`, from, to, cardinality: 'one_to_many',
+    body: { forwardName, reverseName, from, to, cardinality: 'one_to_many',
       routes: [{ connectionId: crm, sourceObject, foreignKeyField: fk, referencedField: 'id', origin: 'declared_fk' }], defaultRoute: 0 },
   }, keyed(editor));
-  await linkType('supplier_orders', 'supplier', 'order', 'orders', 'supplier_id');
-  await linkType('order_deliveries', 'order', 'delivery', 'deliveries', 'order_id');
-  await linkType('order_notes', 'order', 'note', 'notes', 'order_id');
+  await linkType('supplier_orders', 'supplier', 'order', 'orders', 'supplier_id', 'Orders', 'Supplier');
+  await linkType('order_deliveries', 'order', 'delivery', 'deliveries', 'order_id', 'Deliveries', 'Order');
+  await linkType('order_notes', 'order', 'note', 'notes', 'order_id', 'Notes', 'Order');
   const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Estate' } }, keyed(editor));
   await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
   await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));

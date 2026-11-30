@@ -153,11 +153,11 @@ function Run({ type }: { type: ObjectType }) {
   useRefreshWhile(run.data?.status === 'running', run.refetch, 3000);
   const r = run.data;
   return (
-    <Section title="Run resolution" description="Reads every contributing object's keys and identifiers, never other values, and writes which records are one object.">
+    <Section title="Run resolution" description="Reads the identifying values each system holds (never other values) and records which records are the same thing, as one object.">
       <Panel>
         <div className={styles.next}>
           <Checkbox label="Propose rules for what does not resolve" checked={analyse} onChange={() => setAnalyse(!analyse)}
-            hint="Deterministic normalisation first; then, for what is left, the model sees key shapes and counts, never a key." />
+            hint="Silo first tidies keys by rules (spaces, case, punctuation); for what is still left, the AI sees only their shapes and counts, never a key itself." />
           <Button variant="primary" icon="play" pending={start.pending} blocked={start.blocked} disabled={r?.status === 'running'} onClick={async () => {
             const out = await start.run({ body: { objectTypeId: type.id, analyse } });
             if (out.ok) {

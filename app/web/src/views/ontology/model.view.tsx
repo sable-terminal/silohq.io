@@ -659,7 +659,7 @@ export function Model() {
   const close = () => set({ new: undefined, edit: undefined });
   return (
     <Page title="Types and links" width="full" crumbs={[{ label: 'Ontology' }]}
-      description={branchId === undefined ? `Main, version ${manifest.version.sequence}: what every question, app and Action uses now.` : undefined}
+      description={branchId === undefined ? `The kinds of things your organisation works with, such as suppliers and orders, and how they link. Every question, app and Action uses this model (version ${manifest.version.sequence}).` : undefined}
       actions={onBranch ? (
         <>
           <LinkButton href={hrefWith('/ontology/branches/', { branch: branchId })}>The branch's changes</LinkButton>
