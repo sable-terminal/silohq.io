@@ -59,6 +59,24 @@ function objectExpressions(o: unknown, i: number): RawExpression[] {
   const jsonata = (block: ExpressionBlock, source: unknown, path: string) => { if (source !== undefined) out.push({ block, language: 'jsonata', source, path }); };
   jsonata('records', at(o, 'source', 'records', 'jsonata'), `${p}.source.records.jsonata`);
   cel('paging.next', at(o, 'source', 'paging', 'next', 'cel'), `${p}.source.paging.next.cel`);
+  // D362: the chain's steps.
+  cel('chain.patch', at(o, 'source', 'patch', 'cel'), `${p}.source.patch.cel`);
+  const setup = at(o, 'source', 'setup');
+  if (Array.isArray(setup)) {
+    setup.forEach((s, j) => {
+      cel('chain.patch', at(s, 'patch', 'cel'), `${p}.source.setup.${j}.patch.cel`);
+      jsonata('chain.value', at(s, 'value', 'jsonata'), `${p}.source.setup.${j}.value.jsonata`);
+      cel('chain.until', at(s, 'until', 'ready', 'cel'), `${p}.source.setup.${j}.until.ready.cel`);
+    });
+  }
+  const each = at(o, 'source', 'each');
+  if (Array.isArray(each)) {
+    each.forEach((e, j) => {
+      cel('chain.patch', at(e, 'patch', 'cel'), `${p}.source.each.${j}.patch.cel`);
+      cel('paging.next', at(e, 'paging', 'next', 'cel'), `${p}.source.each.${j}.paging.next.cel`);
+      jsonata('chain.merge', at(e, 'merge', 'jsonata'), `${p}.source.each.${j}.merge.jsonata`);
+    });
+  }
   const fields = at(o, 'fields');
   if (Array.isArray(fields)) fields.forEach((f, j) => jsonata('field', at(f, 'value', 'jsonata'), `${p}.fields.${j}.value.jsonata`));
   const filters = at(o, 'pushdown', 'filters');

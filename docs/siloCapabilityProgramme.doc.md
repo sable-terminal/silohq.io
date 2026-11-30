@@ -299,3 +299,36 @@ Each item is one decision, built and tested in order, committed on its own and r
 - DWG: Silo's own reader from the published specification; DWG written as DXF.
 - Every readable file format written where Silo has data that fits it; originals never changed;
   recordings and scans not re-encoded.
+
+## Connections connect themselves (from 30 November 2026)
+
+Tommy: "we cannot build explicitly for every single app that a user wants to connect. it needs to
+connect itself." Connecting Gmail showed two gaps: the engine could not say "list, then ask about
+each record", and the builder's model filled a small form (four paging styles; no OAuth) rather
+than writing the manifest. A system that will not connect is a gap in the engine or the manifest
+language, fixed once for every system; never a connector written for one app. Three layers:
+declarations, request chains, and sandboxed code as the last resort, the engine making every
+request.
+
+43. **D362 Request chains** (done). Setup steps (who the connection is, a tenant, an export polled
+    until ready) and each steps (a record's details, or its children over pages), in the manifest.
+44. **D363 Code in a connection.** Sandboxed TypeScript or Python (D323's sandbox) that turns
+    responses into records and asks for further requests; the engine sends them, through the
+    credential service, on the manifest's host, within its limits. No network or secret in the
+    code; reads only.
+45. **D364 The builder writes the whole manifest.** The model writes any manifest the engine runs
+    (OAuth, chains, expressions, code), each expression compiled for its block and the whole read
+    against the live system before anyone uses it; what it cannot do it names.
+46. **D365 Gmail connected, unaided.** A local Silo with the OAuth and builder services and a real
+    model; Silo's own Google app internal to silohq.io; the builder given Gmail's documentation and
+    nothing else.
+
+## Tommy's decisions (30 November 2026)
+
+- Connections connect themselves: no backend change for one app, only for a kind of protocol, a
+  common case made cheaper, or a bug.
+- Code a connection's reads use is approved by passing its test against the live system; anything
+  that shapes a write still waits for a person.
+- Google's review: avoided for customers by domain-wide delegation or their own internal app; our
+  own testing on an app internal to silohq.io; the review itself only for self-serve one-click
+  Gmail, later.

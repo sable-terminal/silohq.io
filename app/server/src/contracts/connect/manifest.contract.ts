@@ -336,6 +336,56 @@ const field = z.strictObject({
   provenance: z.enum(['observed', 'documented', 'both']).default('documented'),
 }).refine((f) => f.path === undefined || f.value === undefined, 'a field has a path or a value, not both');
 
+/**
+ * D362: a request path's placeholders other than a connection parameter: {vars.x} (a value a
+ * setup step gave, a dot path into it) and {record.x} (a dot path into the record an each step
+ * asks about). Each is replaced by one encoded segment.
+ */
+export function chainPlaceholders(path: string): { scope: 'vars' | 'record'; path: string }[] {
+  return [...path.matchAll(/\{(vars|record)\.([^{}]+)\}/g)].map((m) => ({ scope: m[1] as 'vars' | 'record', path: m[2]! }));
+}
+
+/**
+ * D362: a value a REST read gets before its records, for the requests after it: who the
+ * connection signs in as, the tenant or instance it reads, or an export the source prepares in
+ * its own time. Its path may carry {params.x} and an earlier step's {vars.x}; patch (CEL over
+ * params and vars) gives any other change. until asks again, waiting between, until the source
+ * says it is ready.
+ */
+export const setupStep = z.strictObject({
+  /** Later requests and expressions read it as vars.<name>. */
+  name,
+  request: requestTemplate,
+  patch: celExpression.optional(),
+  /** From the response to the value: $ the body, with $headers, $params and $vars. */
+  value: jsonataExpression,
+  until: z.strictObject({
+    /** CEL over response, attempt, params and vars: true once the source is ready. */
+    ready: celExpression,
+    intervalSeconds: z.int().min(1).max(300),
+    maxAttempts: z.int().min(1).max(1_000),
+  }).optional(),
+});
+export type SetupStep = z.infer<typeof setupStep>;
+
+/**
+ * D362: a request for each record a page gave: its details (a list that gives only
+ * identifiers), or its children (a parent's own list, over pages of its own). The path may
+ * carry {record.x}, {params.x} and {vars.x}; patch (CEL over record, params and vars) gives
+ * any other change. merge gives the record (an object), its records (an array: children, each
+ * a record of the object), or null (dropped).
+ */
+export const eachStep = z.strictObject({
+  request: requestTemplate.refine((r) => r.method === 'GET' || r.method === 'POST', 'a read is a GET or a POST'),
+  patch: celExpression.optional(),
+  paging: z.strictObject({ next: celExpression, maxPages: z.int().min(1).max(1_000) }).optional(),
+  /** $ the response body, with $record, $headers, $params and $vars. */
+  merge: jsonataExpression,
+  /** A record the source answers not found for (gone since the list): dropped, or the read fails. */
+  onMissing: z.enum(['drop', 'fail']).default('drop'),
+});
+export type EachStep = z.infer<typeof eachStep>;
+
 /** REST: how one object is read. */
 export const restSource = z.strictObject({
   kind: z.literal('rest'),
@@ -344,6 +394,12 @@ export const restSource = z.strictObject({
   records: jsonataExpression,
   /** Absent: one page. */
   paging: z.strictObject({ next: celExpression, maxPages: z.int().min(1).max(10_000) }).optional(),
+  /** D362: values read first, in order, each for the requests after it. */
+  setup: z.array(setupStep).max(10).default([]),
+  /** D362: CEL over params and vars (record null) giving a change to the first request: a header carrying a tenant a setup step found, say. */
+  patch: celExpression.optional(),
+  /** D362: requests made for each record, in order, after the records expression. */
+  each: z.array(eachStep).max(5).default([]),
   /**
    * D306: the body is JSON from an API (the default), or a published file: NDJSON, CSV (or any
    * delimiter), XML, or fixed-width text (feed.protocol.ts decodes it for the records expression);
@@ -363,7 +419,27 @@ export const restSource = z.strictObject({
     kind: z.enum(['gzip', 'zip']), member: z.string().min(1).max(200).regex(/^[A-Za-z0-9._*?-]+$/).optional(),
   }).refine((a) => a.kind === 'zip' || a.member === undefined, 'only a zip names a member').optional(),
 }).refine((s) => s.format === 'csv' || s.csv === undefined, { path: ['csv'], message: 'csv options go with format csv' })
-  .refine((s) => (s.format === 'fixed_width') === (s.columns !== undefined), { path: ['columns'], message: 'fixed_width names its columns, and nothing else does' });
+  .refine((s) => (s.format === 'fixed_width') === (s.columns !== undefined), { path: ['columns'], message: 'fixed_width names its columns, and nothing else does' })
+  .superRefine((s, ctx) => {
+    // D362: a value is read before it is used, and a record is named only where there is one.
+    const known = new Set<string>();
+    const check = (path: string, at: (string | number)[], record: boolean) => {
+      for (const p of chainPlaceholders(path)) {
+        if (p.scope === 'record' && !record) ctx.addIssue({ code: 'custom', path: at, message: `{record.${p.path}} is only in an each step's path` });
+        if (p.scope === 'vars' && !known.has(p.path.split('.')[0]!)) {
+          ctx.addIssue({ code: 'custom', path: at, message: `{vars.${p.path}} names no earlier setup step` });
+        }
+      }
+    };
+    s.setup.forEach((step, i) => {
+      check(step.request.path, ['setup', i, 'request', 'path'], false);
+      if (known.has(step.name)) ctx.addIssue({ code: 'custom', path: ['setup', i, 'name'], message: `two setup steps are named ${step.name}` });
+      known.add(step.name);
+    });
+    check(s.request.path, ['request', 'path'], false);
+    s.each.forEach((step, i) => check(step.request.path, ['each', i, 'request', 'path'], true));
+    if (s.each.length > 0 && s.format !== 'json') ctx.addIssue({ code: 'custom', path: ['each'], message: 'each step follows a JSON API\'s records, not a file\'s' });
+  });
 export type RestSource = z.infer<typeof restSource>;
 
 /** SQL: a table or view in the customer's database. The engine generates every statement. */
@@ -1495,6 +1571,8 @@ export const EXPRESSION_BLOCKS = [
   'source.decode',
   // An HL7 v2 message's view to its record or records (D308).
   'source.hl7',
+  // D362: a chained request's change, a setup step's value and readiness, and a record's merge.
+  'chain.patch', 'chain.value', 'chain.until', 'chain.merge',
 ] as const;
 export type ExpressionBlock = (typeof EXPRESSION_BLOCKS)[number];
 
@@ -1518,6 +1596,17 @@ export function manifestExpressions(m: Manifest): ManifestExpression[] {
     if (o.source.kind === 'rest') {
       jsonata('records', o.source.records, `${at}.source.records`);
       cel('paging.next', o.source.paging?.next, `${at}.source.paging.next`);
+      cel('chain.patch', o.source.patch, `${at}.source.patch`);
+      o.source.setup.forEach((s, j) => {
+        cel('chain.patch', s.patch, `${at}.source.setup.${j}.patch`);
+        jsonata('chain.value', s.value, `${at}.source.setup.${j}.value`);
+        cel('chain.until', s.until?.ready, `${at}.source.setup.${j}.until.ready`);
+      });
+      o.source.each.forEach((e, j) => {
+        cel('chain.patch', e.patch, `${at}.source.each.${j}.patch`);
+        cel('paging.next', e.paging?.next, `${at}.source.each.${j}.paging.next`);
+        jsonata('chain.merge', e.merge, `${at}.source.each.${j}.merge`);
+      });
     }
     if (o.source.kind === 'graphql' || o.source.kind === 'soap') cel('paging.next', o.source.paging?.next, `${at}.source.paging.next`);
     if (o.source.kind === 'mqtt') jsonata('source.decode', o.source.decode, `${at}.source.decode`);

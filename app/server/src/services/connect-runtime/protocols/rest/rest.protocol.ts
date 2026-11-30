@@ -10,12 +10,21 @@
 // Paging stops when the expression returns null, or refuses when it would go past the
 // manifest's page bound. Rows past the step's bound are refused, never truncated. A token
 // that expired is refreshed once, under the OAuth engine's lock, and the request retried.
+//
+// D362, request chains: one request may depend on another's answer. Setup steps run first and
+// keep a value each (who the connection is, its tenant, an export once it is ready) for the
+// requests after them; each steps ask about every record a page gave (its details, or its
+// children over pages of their own) and merge the answer in. Every request still goes through
+// the credential service, on the manifest's host only, within its rate limits.
 
 import { createHash } from 'node:crypto';
 import type { PreparedRequest } from '../../../../contracts/credential/connectionCredential.contract.ts';
-import type { ErrorMeaning, ManifestField, ManifestObject, RequestPatch, RestSource } from '../../../../contracts/connect/manifest.contract.ts';
+import type {
+  CelExpression, EachStep, ErrorMeaning, ManifestField, ManifestObject, RequestPatch, RequestTemplate, SetupStep,
+} from '../../../../contracts/connect/manifest.contract.ts';
 import type { PushdownSplit } from '../../../../contracts/connect/step.contract.ts';
 import { AppError, isAppError } from '../../../../utils/errors.util.ts';
+import { sleep } from '../../../../utils/time.util.ts';
 import { parseLinkHeader } from '../../../expression-evaluator/library.service.ts';
 import { compileExpression } from '../../../expression-evaluator/evaluator.service.ts';
 import { restPatches } from '../../../pushdown-compiler/compile.service.ts';
@@ -46,20 +55,32 @@ export interface Request {
   body: unknown;
 }
 
-export const expandPath = (path: string, params: Record<string, string>): string =>
+/** D362: what a chained request's path may also name: the setup steps' values, and the record an each step asks about. */
+export interface ChainScope { vars?: Record<string, unknown>; record?: unknown }
+
+export const expandPath = (path: string, params: Record<string, string>, chain?: ChainScope): string =>
   path.replace(/\{params\.([a-z][a-z0-9_]*)\}/g, (_, name: string) => {
     const value = params[name];
     if (value === undefined) {
       throw new AppError('validation', 'the connection is missing a parameter the request needs', { code: 'connection.parameter_missing', details: { parameter: name } });
     }
     return encodeURIComponent(value);
+  }).replace(/\{(vars|record)\.([^{}]+)\}/g, (whole, scope: 'vars' | 'record', at: string) => {
+    if (chain === undefined) return whole;
+    const value = getPath(scope === 'vars' ? chain.vars : chain.record, at);
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+      throw new AppError('validation', `the request needs ${scope}.${at}, which is missing or not a single value`, {
+        code: 'connect.chain_value_missing', details: { value: `${scope}.${at}` },
+      });
+    }
+    return encodeURIComponent(String(value));
   });
 
 const queryText = (value: string | number | boolean): string => String(value);
 
-export function applyPatch(request: Request, patch: RequestPatch, params: Record<string, string>): Request {
+export function applyPatch(request: Request, patch: RequestPatch, params: Record<string, string>, chain?: ChainScope): Request {
   const next: Request = { ...request, query: { ...request.query }, headers: { ...request.headers } };
-  if (patch.path !== undefined) next.path = expandPath(patch.path, params);
+  if (patch.path !== undefined) next.path = expandPath(patch.path, params, chain);
   for (const [key, value] of Object.entries(patch.query ?? {})) {
     if (value === null) delete next.query[key];
     else next.query[key] = queryText(value);
@@ -75,15 +96,145 @@ export function applyPatch(request: Request, patch: RequestPatch, params: Record
   return next;
 }
 
-function initial(source: RestSource, params: Record<string, string>): Request {
-  const { request } = source;
+function initial(request: RequestTemplate, params: Record<string, string>, chain?: ChainScope): Request {
   return {
     method: request.method,
-    path: expandPath(request.path, params),
+    path: expandPath(request.path, params, chain),
     query: Object.fromEntries(Object.entries(request.query).map(([k, v]) => [k, queryText(v)])),
     headers: Object.fromEntries(Object.entries(request.headers).map(([k, v]) => [k.toLowerCase(), v])),
     body: request.body,
   };
+}
+
+/** D362: a chained request from its template and its patch, the patch evaluated over params, vars and the record. */
+async function chained(ctx: ReadContext, template: RequestTemplate, patch: CelExpression | undefined, chain: ChainScope): Promise<Request> {
+  const request = initial(template, ctx.params, chain);
+  if (patch === undefined) return request;
+  const change = await compileExpression('chain.patch', 'cel', patch.cel)
+    .evaluate({ params: ctx.params, vars: chain.vars ?? {}, record: chain.record ?? null }, ctx.now) as RequestPatch;
+  return applyPatch(request, change, ctx.params, chain);
+}
+
+const responseView = (r: { status: number; headers: Record<string, string>; body: unknown }) => ({ status: r.status, headers: r.headers, body: r.body });
+const requestView = (r: Request) => ({ method: r.method, path: r.path, query: r.query, headers: r.headers, body: r.body ?? null });
+
+function tooManyPages(limit: number): AppError {
+  return new AppError('bounds', 'the source has more pages than the manifest allows one read; refused rather than returned in part', {
+    code: 'connect.max_pages', details: { bound: 'max_pages', limit },
+  });
+}
+
+/**
+ * D362: the setup steps in order, each value kept for the steps and requests after it. A step
+ * with until is asked again, waiting its interval, until the source says it is ready; one never
+ * ready within its attempts, or past the read's wall time, is refused.
+ */
+async function runSetup(ctx: ReadContext, steps: readonly SetupStep[]): Promise<Record<string, unknown>> {
+  const vars: Record<string, unknown> = {};
+  for (const step of steps) {
+    const request = await chained(ctx, step.request, step.patch, { vars });
+    const ask = async () => {
+      const r = await withRetries(ctx, () => sendOnce(ctx, request));
+      ctx.stats.pages += 1;
+      return r;
+    };
+    let response = await ask();
+    if (step.until !== undefined) {
+      const ready = compileExpression('chain.until', 'cel', step.until.ready.cel);
+      for (let attempt = 1; ; attempt++) {
+        if (await ready.evaluate({ response: responseView(response), attempt, params: ctx.params, vars }, ctx.now) === true) break;
+        if (attempt >= step.until.maxAttempts) {
+          throw new AppError('bounds', `the source was not ready after ${attempt} attempts`, {
+            code: 'connect.setup_not_ready', details: { step: step.name, attempts: attempt },
+          });
+        }
+        const wait = step.until.intervalSeconds * 1000;
+        if (performance.now() + wait >= ctx.deadline) checkDeadline({ ...ctx, deadline: 0 });
+        await sleep(wait, ctx.signal);
+        response = await ask();
+      }
+    }
+    vars[step.name] = await compileExpression('chain.value', 'jsonata', step.value.jsonata)
+      .evaluate({ input: response.body, headers: response.headers, params: ctx.params, vars }, ctx.now) ?? null;
+  }
+  return vars;
+}
+
+/** One record through an each step: its record (details merged), its records (children, over pages), or none. */
+async function eachRecord(ctx: ReadContext, step: EachStep, record: unknown, vars: Record<string, unknown>): Promise<unknown[]> {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) {
+    throw new AppError('validation', 'an each step asks about records that are objects', { code: 'connect.each_record_shape' });
+  }
+  const chain = { vars, record };
+  let request = await chained(ctx, step.request, step.patch, chain);
+  const merge = compileExpression('chain.merge', 'jsonata', step.merge.jsonata);
+  const next = step.paging === undefined ? undefined : compileExpression('paging.next', 'cel', step.paging.next.cel);
+  const out: unknown[] = [];
+  for (let page = 1; ; page++) {
+    let response;
+    try {
+      response = await withRetries(ctx, () => sendOnce(ctx, request));
+    } catch (error) {
+      // Gone between the list and this request: dropped, as the manifest says.
+      if (error instanceof SourceError && error.meaning === 'not_found' && step.onMissing === 'drop' && page === 1) return [];
+      throw error;
+    }
+    ctx.stats.pages += 1;
+    const merged = await merge.evaluate({ input: response.body, record, headers: response.headers, params: ctx.params, vars }, ctx.now);
+    const found = Array.isArray(merged) ? merged : merged === null ? [] : [merged];
+    out.push(...found);
+    if (out.length > ctx.maxRows) throw rowsBound(ctx);
+    if (next === undefined) return out;
+    const patch = await next.evaluate({
+      request: requestView(request), response: responseView(response),
+      page: { number: page, records: found.length, received: out.length },
+      links: response.headers['link'] === undefined ? {} : parseLinkHeader(response.headers['link']),
+      params: ctx.params, vars, record,
+    }, ctx.now) as RequestPatch | null;
+    if (patch === null) return out;
+    if (page >= step.paging!.maxPages) throw tooManyPages(step.paging!.maxPages);
+    request = applyPatch(request, patch, ctx.params, chain);
+  }
+}
+
+/** Items through fn, at most width at once, in order; after a failure no more are started. */
+async function mapBounded<T, R>(items: readonly T[], width: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let at = 0;
+  let failed = false;
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, async () => {
+    while (!failed && at < items.length) {
+      const i = at++;
+      try {
+        out[i] = await fn(items[i]!);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  }));
+  return out;
+}
+
+/**
+ * D362: a page's records through the each steps, a few records at a time (the manifest's
+ * concurrency, at most 8), stopping once the read has the rows it wants: a list of a thousand
+ * identifiers read with a limit of ten asks for ten records' details, not a thousand.
+ */
+async function expandRecords(ctx: ReadContext, steps: readonly EachStep[], records: readonly unknown[], vars: Record<string, unknown>, wanted: number | null): Promise<unknown[]> {
+  const width = Math.max(1, Math.min(ctx.manifest.limits.maxConcurrent ?? 4, 8));
+  const out: unknown[] = [];
+  for (let i = 0; i < records.length;) {
+    // No more records than the rows still wanted: a record gives at least one, or is dropped.
+    const take = wanted === null ? width : Math.max(1, Math.min(width, wanted - out.length));
+    let batch: unknown[] = records.slice(i, i + take);
+    i += take;
+    for (const step of steps) batch = (await mapBounded(batch, width, (record) => eachRecord(ctx, step, record, vars))).flat();
+    out.push(...batch);
+    if (out.length > ctx.maxRows) throw rowsBound(ctx);
+    if (wanted !== null && out.length >= wanted) break;
+  }
+  return out;
 }
 
 export async function sendOnce(ctx: ReadContext, request: Request, options: { file?: true; conditional?: true } = {})
@@ -154,8 +305,10 @@ export const restEngine: ProtocolEngine = {
   async read(ctx, object: ManifestObject, native: PushdownSplit['native'], fields) {
     if (object.source.kind !== 'rest') throw new AppError('integrity', 'a REST object has a REST source', { code: 'manifest.source_kind' });
     const source = object.source;
-    let request = initial(source, ctx.params);
-    for (const patch of await restPatches(object, native, ctx.params, ctx.now)) request = applyPatch(request, patch, ctx.params);
+    // D362: the values the read's requests need, read first.
+    const vars = source.setup.length === 0 ? {} : await runSetup(ctx, source.setup);
+    let request = await chained(ctx, source.request, source.patch, { vars });
+    for (const patch of await restPatches(object, native, ctx.params, ctx.now)) request = applyPatch(request, patch, ctx.params, { vars });
     const records = compileExpression('records', 'jsonata', source.records.jsonata);
     const next = source.paging === undefined ? undefined : compileExpression('paging.next', 'cel', source.paging.next.cel);
     const maxPages = source.paging?.maxPages ?? 1;
@@ -184,27 +337,24 @@ export const restEngine: ProtocolEngine = {
       }
       // A published file (D306): decoded into rows or a tree for the records expression.
       if (file) response.body = await decodeFeed(source, response.bytes ?? Buffer.alloc(0));
-      const found = await records.evaluate({ input: response.body, headers: response.headers, params: ctx.params }, ctx.now);
-      const list = Array.isArray(found) ? found : found === null ? [] : [found];
+      const found = await records.evaluate({ input: response.body, headers: response.headers, params: ctx.params, vars }, ctx.now);
+      const listed = Array.isArray(found) ? found : found === null ? [] : [found];
+      // D362: each record's details or children, asked for only as far as the read needs.
+      const list = source.each.length === 0 ? listed : await expandRecords(ctx, source.each, listed, vars, limit === null ? null : limit - rows.length);
       ctx.stats.sourceRows += list.length;
       rows.push(...await toRows(ctx, list, fields));
       if (limit !== null && rows.length >= limit) return rows.slice(0, limit);
       if (rows.length > ctx.maxRows) throw rowsBound(ctx);
       if (next === undefined) return rows;
       const patch = await next.evaluate({
-        request: { method: request.method, path: request.path, query: request.query, headers: request.headers, body: request.body ?? null },
-        response: { status: response.status, headers: response.headers, body: response.body },
-        page: { number: page, records: list.length, received: rows.length },
+        request: requestView(request), response: responseView(response),
+        page: { number: page, records: listed.length, received: rows.length },
         links: response.headers['link'] === undefined ? {} : parseLinkHeader(response.headers['link']),
-        params: ctx.params,
+        params: ctx.params, vars, record: null,
       }, ctx.now) as RequestPatch | null;
       if (patch === null) return rows;
-      if (page >= maxPages) {
-        throw new AppError('bounds', 'the source has more pages than the manifest allows one read; refused rather than returned in part', {
-          code: 'connect.max_pages', details: { bound: 'max_pages', limit: maxPages },
-        });
-      }
-      request = applyPatch(request, patch, ctx.params);
+      if (page >= maxPages) throw tooManyPages(maxPages);
+      request = applyPatch(request, patch, ctx.params, { vars });
     }
   },
 };

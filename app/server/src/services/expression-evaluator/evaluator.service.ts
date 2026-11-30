@@ -69,8 +69,20 @@ const signed = z.strictObject({
 // reshapes a whole page in one evaluation: 100,000 steps and 100 ms (this build's choice).
 export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
   'records': {
-    language: 'jsonata', bindings: ['headers', 'params'], result: z.union([z.array(z.json()), z.record(z.string(), z.json()), z.null()]),
+    language: 'jsonata', bindings: ['headers', 'params', 'vars'], result: z.union([z.array(z.json()), z.record(z.string(), z.json()), z.null()]),
     steps: 100_000, timeMs: 100, maxOutputBytes: 64 * KB * KB,
+  },
+  // D362: a chained request's change (record is null outside an each step).
+  'chain.patch': { language: 'cel', inputs: { params: 'dyn', vars: 'dyn', record: 'dyn' }, result: requestPatch, ...CEL_DEFAULT },
+  // D362: a setup step's response to its value.
+  'chain.value': { language: 'jsonata', bindings: ['headers', 'params', 'vars'], result: z.json(), steps: 100_000, timeMs: 100, maxOutputBytes: KB * KB },
+  // D362: whether a setup step's source is ready; attempt counts from 1.
+  'chain.until': { language: 'cel', inputs: { response: 'dyn', attempt: 'int', params: 'dyn', vars: 'dyn' }, result: z.boolean(), ...CEL_DEFAULT },
+  // D362: a record and its own response to the record, its records (children), or null to drop it.
+  'chain.merge': {
+    language: 'jsonata', bindings: ['record', 'headers', 'params', 'vars'],
+    result: z.union([z.record(z.string(), z.json()), z.array(z.record(z.string(), z.json())).max(10_000), z.null()]),
+    steps: 100_000, timeMs: 100, maxOutputBytes: 16 * KB * KB,
   },
   'field': { language: 'jsonata', bindings: ['params'], result: z.json(), ...JSONATA_DEFAULT, maxOutputBytes: 64 * KB },
   // An MQTT message (20.2) to its record, or null to skip it: one message an evaluation.
@@ -81,7 +93,7 @@ export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
     steps: 100_000, timeMs: 100, maxOutputBytes: KB * KB,
   },
   'paging.next': {
-    language: 'cel', inputs: { request: 'dyn', response: 'dyn', page: 'dyn', links: 'dyn', params: 'dyn' },
+    language: 'cel', inputs: { request: 'dyn', response: 'dyn', page: 'dyn', links: 'dyn', params: 'dyn', vars: 'dyn', record: 'dyn' },
     result: requestPatch.nullable(), ...CEL_DEFAULT,
   },
   'pushdown.filter': {
