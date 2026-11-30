@@ -84,7 +84,11 @@ export interface RecognitionCell {
   close(): Promise<void>;
 }
 
-export async function startRecognitionCell(services: { definition: ServiceDefinition; name: ServiceName; env?: Record<string, string> }[],
+export async function startRecognitionCell(services: {
+  definition: ServiceDefinition; name: ServiceName;
+  /** A service's settings; or, where they name the cell's own databases (a migration login), made from the cell as it starts. */
+  env?: Record<string, string> | ((cell: ConnectCell) => Record<string, string>);
+}[],
   options: {
     siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel; executorEnv?: Record<string, string>; extraRoutes?: Record<string, unknown>[];
     /** The model gateway's own settings beside its routes: a metadata host for a Vertex AI route, a longer request bound (npm run try). */
@@ -150,7 +154,7 @@ export async function startRecognitionCell(services: { definition: ServiceDefini
   await cell.start(plannerService, 'planner', 'test_app', bounds);
   // A service learns the addresses of those started before it: executorEnv names one started later.
   await cell.start(executorService, 'executor', 'test_app', { ...bounds, ...options.executorEnv });
-  for (const s of services) await cell.start(s.definition, s.name, 'test_app', s.env);
+  for (const s of services) await cell.start(s.definition, s.name, 'test_app', typeof s.env === 'function' ? s.env(cell) : s.env);
   const gateway = cell.client('gateway');
   const root = await cell.signIn('root@acme.example');
   const editor = await cell.member('editor@acme.example', 'Super admin');

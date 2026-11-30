@@ -32,6 +32,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
+import { NoScope } from './noScope.view.tsx';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -215,6 +216,7 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
               error={fieldError(error, 'baseUrl')} />
             <SelectField label="Sandbox owned by" required value={scope} onChange={(e) => setScopeId(e.target.value)} placeholder="Choose a scope"
               options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} hint="The sandbox connection the build reads through." />
+            <NoScope scopes={scopes.data?.scopes} />
           </>
         ) : null}
         {error !== undefined && ['name', 'provider', 'slug', 'baseUrl', 'documentation.text', 'documentation.url'].every((f) => fieldError(error, f) === undefined) ? <ErrorMessage error={error} /> : null}
@@ -566,6 +568,7 @@ function Editor({ connectorId }: { connectorId: string }) {
                 <SelectField label="Sandbox owned by" value={newScope || (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '')} onChange={(e) => setNewScope(e.target.value)}
                   placeholder="Choose a scope" options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
               ) : null}
+              <NoScope scopes={scopes.data?.scopes} />
               <SelectField label="Object" value={object} onChange={(e) => setObject(e.target.value)} placeholder={objects.length === 0 ? 'Check the manifest to list its objects' : 'Choose an object'}
                 options={objects.map((o) => ({ value: o, label: o }))} />
               <FormActions><Button variant="primary" icon="play" pending={attempt.pending} blocked={attempt.blocked} disabled={object === '' || yaml === undefined} onClick={() => void tryIt()}>Try it</Button></FormActions>

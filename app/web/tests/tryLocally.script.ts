@@ -21,7 +21,9 @@
 // (`npm run db:up` and `npm run infra:up` in app/server).
 
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -30,6 +32,7 @@ import { createAdminPortalService } from '../../server/src/routes/admin-portal/i
 import { service as approvalsService } from '../../server/src/routes/approvals/index.route.ts';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
 import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
+import { service as catalogueService } from '../../server/src/routes/catalogue/index.route.ts';
 import { service as builderService } from '../../server/src/routes/connector-builder/index.route.ts';
 import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
 import { service as inferenceService } from '../../server/src/routes/schema-inference/index.route.ts';
@@ -113,6 +116,15 @@ const r = await startRecognitionCell([
   { definition: createWorkspaceService(), name: 'workspace' },
   { definition: canvasLayoutService, name: 'canvas-layout', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   { definition: createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), name: 'ask' },
+  // The connector catalogue a connection is made from, and the connectors listed beside OAuth clients.
+  {
+    definition: catalogueService, name: 'catalogue', env: (cell) => {
+      // Releases signed by a key made for this run: none is installed here, but the service asks for one.
+      const dir = mkdtempSync(path.join(tmpdir(), 'silo-try-catalogue-'));
+      writeFileSync(path.join(dir, 'catalogue.pub'), generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }));
+      return { CATALOGUE_DATABASE_URL: cell.h.url('test_migrate'), CATALOGUE_RELEASE_PUBLIC_KEY_FILE: path.join(dir, 'catalogue.pub') };
+    },
+  },
   // D366: connecting real systems: OAuth sign-in, schema inference and conformance, then the builder, which calls them.
   { definition: createOAuthService(), name: 'oauth', env: { OAUTH_REDIRECT_URI: `${origin}/connect/oauth/` } },
   { definition: inferenceService, name: 'schema-inference' },

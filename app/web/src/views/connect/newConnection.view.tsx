@@ -24,6 +24,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { NoScope } from './noScope.view.tsx';
 import styles from './connect.view.module.css';
 
 type Entry = Output<'browseConnectorCatalogue'>['connectors'][number];
@@ -117,6 +118,7 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
         hint="Who may manage it follows the scope: its admins, and people granted it."
         placeholder={scopes.data === undefined ? 'Reading your scopes…' : scopes.data.scopes.length === 0 ? 'You may not create a connection in any scope' : 'Choose a scope'}
         options={(scopes.data?.scopes ?? []).map((sc) => ({ value: sc.id, label: `${'  '.repeat(Math.max(0, sc.depth - 1))}${sc.name}` }))} />
+      <NoScope scopes={scopes.data?.scopes} />
       {s.params.length > 0 ? (
         <Section title="Settings" description="As its connector declares them. You can change them later.">
           {s.params.map((p) => (
