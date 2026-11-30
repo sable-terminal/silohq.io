@@ -25,6 +25,7 @@ import { humanise, plural } from '../../utils/format.util.ts';
 import grid from '../studio/grid.view.module.css';
 import styles from './dashboard.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Tile = Output<'readDashboard'>['tiles'][number];
 
@@ -55,8 +56,8 @@ function TileBody({ viewId, kind, tile }: { viewId: string; kind: string; tile: 
 
 export function Dashboard() {
   const dashboard = useQuery('readDashboard', {});
-  const move = useMutation('moveDashboardTile');
-  const remove = useMutation('unfavouriteWorkspaceView', { invalidates: ['readDashboard'] });
+  const move = useAction('moveDashboardTile', { failures: 'toast' });
+  const remove = useAction('unfavouriteWorkspaceView', { failures: 'toast', said: 'Removed from your dashboard',  invalidates: ['readDashboard'] });
   const exportIt = useMutation('exportDashboard');
   const say = useToast();
   const [exporting, setExporting] = useState(false);

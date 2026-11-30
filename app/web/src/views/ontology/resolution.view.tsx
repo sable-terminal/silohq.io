@@ -32,6 +32,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import type { ObjectType } from './words.view.ts';
 import styles from './ontology.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type ResolutionProposal = Output<'readResolutionProposal'>;
 
@@ -52,7 +53,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
   const preview = useMutation('previewResolutionProposal');
   const confirm = useMutation('confirmResolutionProposal', { invalidates: ['listResolutionProposals'] });
   const reject = useMutation('rejectResolutionProposal', { invalidates: ['listResolutionProposals'] });
-  const split = useMutation('proposeResolutionSplit', { invalidates: ['listResolutionProposals'] });
+  const split = useAction('proposeResolutionSplit', { failures: 'toast',  invalidates: ['listResolutionProposals'] });
   const [rejecting, setRejecting] = useState(false);
   const p = read.data;
   if (p === undefined) return <Dialog open onClose={onClose} drawer title="Proposal">{read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the proposal" />}</Dialog>;
@@ -235,7 +236,7 @@ function Authorities({ type }: { type: ObjectType }) {
   const connections = useQuery('listConnections', { query: { limit: 500 } });
   const list = useQuery('listFieldAuthorities', { query: { objectTypeId: type.id } });
   const declare = useMutation('declareFieldAuthority', { invalidates: ['listFieldAuthorities'] });
-  const revoke = useMutation('revokeFieldAuthority', { invalidates: ['listFieldAuthorities'] });
+  const revoke = useAction('revokeFieldAuthority', { failures: 'toast',  invalidates: ['listFieldAuthorities'] });
   const [property, setProperty] = useState('');
   const [winner, setWinner] = useState('');
   const [condition, setCondition] = useState('');

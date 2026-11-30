@@ -14,6 +14,7 @@ import { Dialog } from './dialog.component.tsx';
 import { RadioGroup, SelectField } from './field.component.tsx';
 import { ErrorMessage } from './states.component.tsx';
 import { Time } from './time.component.tsx';
+import { useToast } from './toast.component.tsx';
 import { formatDate } from '../utils/format.util.ts';
 import styles from './share.component.module.css';
 
@@ -54,6 +55,7 @@ export function ShareDialog<A extends string>({ open, onClose, title, what, acce
   const [revoking, setRevoking] = useState<string | undefined>(undefined);
 
   const live = (shares ?? []).filter((s) => s.revokedAt === null || s.revokedAt === undefined);
+  const say = useToast();
   const describe = (g: Grantee) => (g.kind === 'membership' ? people.nameOf(g.membershipId) : g.kind === 'scope' ? `Everyone in ${people.scopeName(g.scopeId)}` : 'Everyone in the organisation');
   const accessLabel = (a: A) => access.find((x) => x.value === a)?.label ?? a;
   const members = useMemo(() => people.members.filter((m) => m.status === 'active').sort((a, b) => a.displayName.localeCompare(b.displayName)), [people.members]);
@@ -67,8 +69,10 @@ export function ShareDialog<A extends string>({ open, onClose, title, what, acce
     setError(undefined);
     const outcome = await onShare(grantee, level);
     setPending(false);
-    if (outcome.ok) setWho('');
-    else setError(outcome.error);
+    if (outcome.ok) {
+      setWho('');
+      say(`Shared with ${describe(grantee)}`);
+    } else setError(outcome.error);
   };
 
   return (
@@ -89,7 +93,8 @@ export function ShareDialog<A extends string>({ open, onClose, title, what, acce
                     setError(undefined);
                     void onRevoke(s.id).then((r) => {
                       setRevoking(undefined);
-                      if (!r.ok) setError(r.error);
+                      if (r.ok) say(`Stopped sharing with ${describe(s.grantee)}`);
+                      else setError(r.error);
                     });
                   }}>Stop sharing</Button>
                 </li>

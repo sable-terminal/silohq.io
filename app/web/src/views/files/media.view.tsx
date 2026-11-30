@@ -458,7 +458,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
         </div>
       </div>
       {reading ? <FileTextDialog source={{ mediaSetId: item.mediaSetId, itemId: item.id }} name={item.name} onClose={() => setReading(false)} /> : null}
-      <ConfirmDialog open={removing} onClose={() => setRemoving(false)} title={`Remove ${item.name} from the set?`} confirmLabel="Remove" tone="danger"
+      <ConfirmDialog done={`${item.name} removed from the set`} open={removing} onClose={() => setRemoving(false)} title={`Remove ${item.name} from the set?`} confirmLabel="Remove" tone="danger"
         onConfirm={() => remove.run({ params: { mediaSetId: item.mediaSetId, itemId: item.id } }).then((r) => {
           if (r.ok) onRemoved();
           return r;

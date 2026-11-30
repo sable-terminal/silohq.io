@@ -21,6 +21,7 @@ import { useMutation, useQuery } from '../data/query.data.ts';
 import { areaOf } from '../navigation/places.navigation.ts';
 import { openBeside } from './split.shell.tsx';
 import styles from './shortcutRail.shell.module.css';
+import { useAction } from '../hooks/action.hook.ts';
 
 type Shortcut = Output<'listShortcuts'>['shortcuts'][number];
 const OPEN_KEY = 'silo.shortcuts.open';
@@ -37,7 +38,7 @@ const iconOf = (href: string): IconName => areaOf(href.split('?')[0]!)?.icon ?? 
 
 /** Keep this page: a name for it, the page's own title to start with. */
 function AddShortcut({ href, close }: { href: string; close: () => void }) {
-  const add = useMutation('addShortcut', { invalidates: ['listShortcuts'] });
+  const add = useAction('addShortcut', { said: 'Kept as a shortcut in the rail',  invalidates: ['listShortcuts'] });
   const [label, setLabel] = useState(() => (typeof document === 'undefined' ? '' : document.title.replace(/ · Silo$/, '')).slice(0, 80));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -59,8 +60,8 @@ function AddShortcut({ href, close }: { href: string; close: () => void }) {
 
 /** One shortcut, opened: its name to open it, and to rename, move or remove it. */
 function Line({ shortcut, index, count, current }: { shortcut: Shortcut; index: number; count: number; current: boolean }) {
-  const update = useMutation('updateShortcut', { invalidates: ['listShortcuts'] });
-  const remove = useMutation('removeShortcut', { invalidates: ['listShortcuts'] });
+  const update = useAction('updateShortcut', { failures: 'toast',  invalidates: ['listShortcuts'] });
+  const remove = useAction('removeShortcut', { failures: 'toast', said: 'Shortcut removed',  invalidates: ['listShortcuts'] });
   const [renaming, setRenaming] = useState(false);
   const [label, setLabel] = useState(shortcut.label);
   if (renaming) {

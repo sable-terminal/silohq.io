@@ -262,13 +262,16 @@ export function Folders() {
       <NameDialog key={dialog?.kind === 'rename' ? `rename:${dialog.folder.id}` : 'rename'} open={dialog?.kind === 'rename'} title="Rename the folder"
         initial={dialog?.kind === 'rename' ? dialog.folder.name : ''} action="Rename" pending={update.pending} error={update.error}
         onClose={() => setDialog(undefined)}
-        onSave={(name) => dialog?.kind === 'rename' && void update.run({ params: { folderId: dialog.folder.id }, body: { name } }).then((r) => r.ok && setDialog(undefined))} />
+        onSave={(name) => dialog?.kind === 'rename' && void update.run({ params: { folderId: dialog.folder.id }, body: { name } }).then((r) => { if (r.ok) { say(`Renamed to ${name}`); setDialog(undefined); } })} />
       <Dialog open={dialog?.kind === 'move'} onClose={() => setDialog(undefined)} title="Move the folder" size="sm" busy={update.pending}>
         {dialog?.kind === 'move' ? (
           <form className={styles.form} onSubmit={async (e) => {
             e.preventDefault();
             const r = await update.run({ params: { folderId: dialog.folder.id }, body: { parentId: parentId === '' ? null : parentId } });
-            if (r.ok) setDialog(undefined);
+            if (r.ok) {
+              say('Folder moved');
+              setDialog(undefined);
+            }
           }}>
             <SelectField label="Into" value={parentId} onChange={(e) => setParentId(e.target.value)}
               options={[{ value: '', label: 'The top level' }, ...all.filter((f) => !within(dialog.folder.id).has(f.id)).map((f) => ({ value: f.id, label: f.name }))]} />

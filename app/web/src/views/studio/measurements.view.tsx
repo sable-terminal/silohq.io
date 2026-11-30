@@ -26,6 +26,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { DeviationView, type DeviationData } from './deviation.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Plan = Output<'listMeasurementPlans'>['plans'][number];
 type Doc = Input<'createMeasurementPlan'>['body']['document'];
@@ -327,7 +328,7 @@ function Runs({ plan }: { plan: Plan }) {
 export function Measurements() {
   const { lookup } = useVocabulary();
   const plans = useQuery('listMeasurementPlans', { query: {} });
-  const archive = useMutation('archiveMeasurementPlan', { invalidates: ['listMeasurementPlans'] });
+  const archive = useAction('archiveMeasurementPlan', { failures: 'toast', said: 'Measurement plan archived',  invalidates: ['listMeasurementPlans'] });
   const [editing, setEditing] = useState<Plan | 'new' | undefined>();
   const [running, setRunning] = useState<Plan | undefined>();
   const [open, setOpen] = useState<string | undefined>();

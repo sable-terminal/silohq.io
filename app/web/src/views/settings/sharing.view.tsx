@@ -22,6 +22,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import styles from './settings.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Level = Output<'readSharingPolicy'>['organisation']['viewSharingPolicy'];
 type WebScope = Output<'readAskWebPolicy'>['scopes'][number];
@@ -40,7 +41,7 @@ export function SharingPolicy() {
   const say = useToast();
   const people = useDirectory();
   const read = useQuery('readSharingPolicy', {});
-  const setOrg = useMutation('setOrganisationSharingPolicy', { invalidates: ['readSharingPolicy'], onSuccess: () => say('Saved') });
+  const setOrg = useAction('setOrganisationSharingPolicy', { said: 'Sharing policy saved',  invalidates: ['readSharingPolicy'], onSuccess: () => say('Saved') });
   const setScope = useMutation('setScopeSharingPolicy', { invalidates: ['readSharingPolicy'] });
   const narrowable = useQuery('listMyPermittedScopes', { query: { permission: 'scope.sharing.narrow' } });
   const [narrowing, setNarrowing] = useState<{ scopeId: string; level: Level } | undefined>();

@@ -18,6 +18,7 @@ import { hrefWith } from '../utils/href.util.ts';
 import { useStored } from '../hooks/storage.hook.ts';
 import { useWorkspace } from './context.shell.tsx';
 import styles from './notifications.shell.module.css';
+import { useAction } from '../hooks/action.hook.ts';
 
 type Notification = Output<'listNotifications'>['notifications'][number];
 
@@ -51,7 +52,7 @@ export function NotificationsPanel({ page = false }: { page?: boolean } = {}) {
   const pages = usePages('listNotifications', (cursor) => ({ query: { limit: 30, ...(tab === 'unread' ? { unread: 'true' } : {}), ...(cursor === undefined ? {} : { cursor }) } }),
     (page) => page.nextCursor, [tab]);
   const markRead = useMutation('markNotificationRead');
-  const acknowledge = useMutation('acknowledgeNotification');
+  const acknowledge = useAction('acknowledgeNotification', { failures: 'toast', said: 'Acknowledged' });
 
   const open = (n: Notification) => {
     workspace.closePanel();

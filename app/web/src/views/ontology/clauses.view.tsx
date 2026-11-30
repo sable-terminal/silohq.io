@@ -148,7 +148,7 @@ export function ClauseLibraries() {
       </div>
       {editing === 'new' ? <LibraryDialog library={undefined} onClose={() => setEditing(undefined)} /> : null}
       {editing !== undefined && editing !== 'new' ? <EditLibrary libraryId={editing.id} onClose={() => setEditing(undefined)} /> : null}
-      <ConfirmDialog open={archiving !== undefined} onClose={() => setArchiving(undefined)} title={`Archive ${archiving?.name ?? ''}?`} confirmLabel="Archive"
+      <ConfirmDialog done={`${archiving?.name ?? 'The library'} archived`} open={archiving !== undefined} onClose={() => setArchiving(undefined)} title={`Archive ${archiving?.name ?? ''}?`} confirmLabel="Archive"
         onConfirm={() => archive.run({ params: { libraryId: archiving!.id } })}>
         <p>Clause comparison stops comparing against it: a type configured with it is not configured until it names another. Its findings stay.</p>
       </ConfirmDialog>

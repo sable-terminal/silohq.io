@@ -30,6 +30,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { useWorkspace, usePageContext } from '../../shell/context.shell.tsx';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Connection = Output<'listConnections'>['connections'][number];
 type Endpoint = Output<'listIndustrialEndpoints'>['endpoints'][number];
@@ -236,7 +237,7 @@ function Points({ connection }: { connection: Connection }) {
   const retiredToo = params.get('retired') === '1';
   const list = useQuery('listWritablePoints', { params: { connectionId: connection.id }, query: retiredToo ? { includeRetired: 'true' } : {} });
   const raise = useMutation('raiseWritablePointRisk', { invalidates: ['listWritablePoints'] });
-  const safe = useMutation('setWritablePointTestSafe', { invalidates: ['listWritablePoints'] });
+  const safe = useAction('setWritablePointTestSafe', { failures: 'toast', said: (_, input) => (input.body.testSafe ? 'Marked test-safe' : 'No longer test-safe'),  invalidates: ['listWritablePoints'] });
   const retire = useMutation('retireWritablePoint', { invalidates: ['listWritablePoints'] });
   const blocked = useBlocked('declareWritablePoint');
   const [declaring, setDeclaring] = useState(false);

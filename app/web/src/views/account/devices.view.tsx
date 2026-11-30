@@ -19,6 +19,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { registration, useWebPush } from '../../hooks/webPush.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 export function Devices() {
   const say = useToast();
@@ -60,7 +61,7 @@ export function Devices() {
 function ThisBrowser() {
   const say = useToast();
   const key = useQuery('readWebPushKey', {});
-  const register = useMutation('registerPushDevice');
+  const register = useAction('registerPushDevice', { failures: 'toast' });
   const remove = useMutation('removePushDevice');
   const push = useWebPush();
   const [busy, setBusy] = useState(false);

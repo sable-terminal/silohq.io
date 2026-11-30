@@ -36,6 +36,7 @@ import { statementOf } from './findings.view.tsx';
 import { SeriesSection, seriesProperties } from './series.view.tsx';
 import { UndoConfirm, UndoNotice } from '../governance/undo.view.tsx';
 import styles from './object.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Read = Output<'readObjectView'>;
 type View = Extract<Read, { outcome: 'object' }>['view'];
@@ -312,8 +313,8 @@ function Scenarios({ view }: { view: View }) {
 
 function Favourite({ view }: { view: View }) {
   const favourites = useQuery('listFavourites', {});
-  const add = useMutation('addFavourite', { invalidates: ['listFavourites', 'readBriefing'] });
-  const remove = useMutation('removeFavourite', { invalidates: ['listFavourites', 'readBriefing'] });
+  const add = useAction('addFavourite', { failures: 'toast',  invalidates: ['listFavourites', 'readBriefing'] });
+  const remove = useAction('removeFavourite', { failures: 'toast',  invalidates: ['listFavourites', 'readBriefing'] });
   const mine = favourites.data?.favourites.find((f) => f.target.kind === 'object' && f.target.objectTypeId === view.objectTypeId && f.target.objectRef === view.id);
   if (favourites.data === undefined) return null;
   return mine === undefined

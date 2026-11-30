@@ -18,6 +18,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { plural } from '../../utils/format.util.ts';
 import styles from './files.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 const SCHEDULES = [
   { value: '0 * * * *', label: 'Every hour' }, { value: '*/15 * * * *', label: 'Every 15 minutes' }, { value: '0 */6 * * *', label: 'Every six hours' },
@@ -38,7 +39,7 @@ export function outcomeText(o: Outcome | null): string {
 
 function NewSync({ mediaSetId, onClose }: { mediaSetId: string; onClose: () => void }) {
   const connections = useQuery('listConnections', { query: { limit: 500 } }, { staleMs: 5 * 60_000 });
-  const set = useMutation('setMediaSync', { invalidates: ['listMediaSyncs'] });
+  const set = useAction('setMediaSync', { said: 'Sync saved',  invalidates: ['listMediaSyncs'] });
   const [connectionId, setConnectionId] = useState('');
   const [reads, setReads] = useState<'folder' | 'object'>('folder');
   const [folder, setFolder] = useState('');
@@ -76,7 +77,7 @@ export function MediaSyncs({ mediaSetId, adds, onRan }: { mediaSetId: string; ad
   const say = useToast();
   const syncs = useQuery('listMediaSyncs', { params: { mediaSetId } });
   const run = useMutation('runMediaSyncNow', { invalidates: ['listMediaSyncs', 'listMediaItems', 'getMediaSet'] });
-  const remove = useMutation('removeMediaSync', { invalidates: ['listMediaSyncs'] });
+  const remove = useAction('removeMediaSync', { failures: 'toast', said: 'Sync stopped',  invalidates: ['listMediaSyncs'] });
   const [adding, setAdding] = useState(false);
   const list = syncs.data?.syncs ?? [];
   if (!adds && list.length === 0) return null;

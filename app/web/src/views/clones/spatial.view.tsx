@@ -31,6 +31,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatBytes, plural } from '../../utils/format.util.ts';
 import styles from './clones.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Assets = Output<'listSpatialAssets'>;
 type Anchor = Assets['anchors'][number];
@@ -259,7 +260,7 @@ export function Spatial() {
   const { lookup } = useVocabulary();
   const [params, set] = useParams();
   const assets = useQuery('listSpatialAssets', {});
-  const removeAnchor = useMutation('removeSpatialAnchor', { invalidates: ['listSpatialAssets'] });
+  const removeAnchor = useAction('removeSpatialAnchor', { failures: 'toast',  invalidates: ['listSpatialAssets'] });
   const purgePlan = useMutation('purgeSpatialPlan', { invalidates: ['listSpatialAssets'] });
   const purgeModel = useMutation('purgeAssetModel', { invalidates: ['listSpatialAssets'] });
   const planBlocked = useBlocked('registerSpatialPlan');

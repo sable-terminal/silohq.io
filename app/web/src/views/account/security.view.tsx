@@ -19,6 +19,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { secretOf, SSO_FLOW_KEY } from '../entry/signIn.view.tsx';
 import styles from './account.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Enrolment = { factorId: string; otpauthUri: string };
 
@@ -33,7 +34,7 @@ export function Security() {
   const unlink = useMutation('unlinkIdentity');
   const startTotp = useMutation('startTotpEnrolment');
   const confirmTotp = useMutation('confirmTotpEnrolment');
-  const startKey = useMutation('startSecurityKeyRegistration');
+  const startKey = useAction('startSecurityKeyRegistration', { failures: 'toast' });
   const confirmKey = useMutation('confirmSecurityKeyRegistration');
   const link = useMutation('startSsoLink');
   const [enrolment, setEnrolment] = useState<Enrolment | undefined>(undefined);

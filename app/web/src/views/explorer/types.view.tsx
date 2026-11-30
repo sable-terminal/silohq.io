@@ -42,6 +42,7 @@ import { formatValue, stateText, type ValueState } from '../../utils/value.util.
 import { ObjectPanel } from './object.view.tsx';
 import styles from './types.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Result = Extract<Output<'runStructuredPlan'>, { outcome: 'answer' }>['result'];
 type ResultObject = Result['page']['objects'][number];
@@ -550,8 +551,8 @@ function SavedSet({ viewId, vocabulary }: { viewId: string; vocabulary: Vocabula
   const workspace = useWorkspace();
   const ran = useQuery('runWorkspaceView', { params: { viewId } }, { staleMs: 60_000 });
   const follows = useQuery('listFollows', {});
-  const follow = useMutation('followResource', { invalidates: ['listFollows'] });
-  const unfollow = useMutation('unfollowResource', { invalidates: ['listFollows'] });
+  const follow = useAction('followResource', { failures: 'toast',  invalidates: ['listFollows'] });
+  const unfollow = useAction('unfollowResource', { failures: 'toast',  invalidates: ['listFollows'] });
   const [index, setIndex] = useState(0);
   const run = ran.data?.run;
   const page = useQuery('readResultPage', run?.outcome === 'result' ? { params: { queryId: run.resultRef, page: index } } : null, { keepPrevious: true, staleMs: 10 * 60_000 });

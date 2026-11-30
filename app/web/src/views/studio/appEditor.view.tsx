@@ -454,7 +454,7 @@ function Branches({ appId, published, working, onWork }: {
           </div>
         ) : null}
       </Dialog>
-      <ConfirmDialog open={abandoning !== undefined} onClose={() => setAbandoning(undefined)} title={`Abandon ${abandoning?.name ?? 'the branch'}?`} confirmLabel="Abandon" tone="danger"
+      <ConfirmDialog done={`${abandoning?.name ?? 'The branch'} abandoned`} open={abandoning !== undefined} onClose={() => setAbandoning(undefined)} title={`Abandon ${abandoning?.name ?? 'the branch'}?`} confirmLabel="Abandon" tone="danger"
         onConfirm={async () => {
           const b = abandoning!;
           const r = await abandon.run({ params: { appId, branchId: b.id }, body: { lockVersion: b.lockVersion } });

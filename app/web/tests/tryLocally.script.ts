@@ -62,7 +62,8 @@ if (skip !== false && skip !== 'no Chrome here') {
   process.exit(1);
 }
 // Read before the build, so a mistake in the file is said at once.
-const accounts = readAccounts();
+// SILO_TRY_NO_ACCOUNTS=1: only the built-in organisations (acme), none from the accounts file (a second Silo for checking pages).
+const accounts = process.env['SILO_TRY_NO_ACCOUNTS'] === '1' ? [] : readAccounts();
 
 const port = Number(process.env['PORT'] ?? 4000);
 const origin = `http://localhost:${port}`;

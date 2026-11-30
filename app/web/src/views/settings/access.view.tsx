@@ -29,6 +29,7 @@ import { humanise, plural } from '../../utils/format.util.ts';
 import { idFrom } from '../studio/kit.view.tsx';
 import styles from './settings.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Role = Output<'listRoles'>['roles'][number];
 type Scope = Output<'listScopes'>['scopes'][number];
@@ -396,7 +397,7 @@ export function Scim() {
   const groups = useQuery('listScimGroups', {});
   const roles = useQuery('listRoles', {});
   const scopes = useQuery('listScopes', { query: {} });
-  const issue = useMutation('issueScimToken', { invalidates: ['listScimTokens'] });
+  const issue = useAction('issueScimToken', { failures: 'toast',  invalidates: ['listScimTokens'] });
   const revoke = useMutation('revokeScimToken', { invalidates: ['listScimTokens'] });
   const map = useMutation('createScimGroupMapping', { invalidates: ['listScimGroups'] });
   const unmap = useMutation('removeScimGroupMapping', { invalidates: ['listScimGroups'] });

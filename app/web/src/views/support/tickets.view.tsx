@@ -24,6 +24,7 @@ import { useDirectory } from '../../hooks/directory.hook.ts';
 import { placeOf, trailOf } from '../../navigation/places.navigation.ts';
 import { valueWarning } from '../../utils/values.util.ts';
 import styles from './tickets.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Ticket = Output<'listSupportTickets'>['tickets'][number];
 type Category = NonNullable<Input<'raiseSupportTicket'>['body']>['category'];
@@ -93,7 +94,7 @@ export function NewTicket({ correlationId, route, onRaised, onCancel }: {
 }) {
   const pathname = usePathname();
   const where = placeOf(pathname);
-  const raise = useMutation('raiseSupportTicket');
+  const raise = useAction('raiseSupportTicket', { said: 'Ticket raised' });
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState<Category>(correlationId === undefined ? 'question' : 'problem');
   const [severity, setSeverity] = useState<Severity>('normal');
@@ -146,7 +147,7 @@ export function NewTicket({ correlationId, route, onRaised, onCancel }: {
 
 export function TicketView({ ticketId, onBack }: { ticketId: string; onBack?: (() => void) | undefined }) {
   const ticket = useQuery('readSupportTicket', { params: { ticketId } }, { refreshMs: 60_000 });
-  const reply = useMutation('replyToSupportTicket');
+  const reply = useAction('replyToSupportTicket', { said: 'Reply sent' });
   const close = useMutation('closeSupportTicket');
   const people = useDirectory();
   const [text, setText] = useState('');
@@ -193,7 +194,7 @@ export function TicketView({ ticketId, onBack }: { ticketId: string; onBack?: ((
               </FormActions>
             </form>
           )}
-          <ConfirmDialog open={closing} onClose={() => setClosing(false)} title="Close this ticket?" confirmLabel="Close it"
+          <ConfirmDialog done="Ticket closed" open={closing} onClose={() => setClosing(false)} title="Close this ticket?" confirmLabel="Close it"
             onConfirm={() => close.run({ params: { ticketId }, body: { version: t.version } })}>
             <p>Closing it tells support you need nothing more. A closed ticket cannot be reopened; raise a new one if you do.</p>
           </ConfirmDialog>

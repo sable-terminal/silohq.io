@@ -34,6 +34,7 @@ import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './ask.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type View = Output<'listWorkspaceViews'>['views'][number];
 type Access = 'view' | 'run' | 'copy';
@@ -63,7 +64,7 @@ function ViewDetail({ viewId, onClose }: { viewId: string; onClose: () => void }
   const share = useMutation('shareWorkspaceView', { invalidates: ['listWorkspaceViewShares'] });
   const revoke = useMutation('revokeWorkspaceViewShare', { invalidates: ['listWorkspaceViewShares'] });
   const favourite = useMutation('favouriteWorkspaceView', { invalidates: ['listWorkspaceViews', 'readDashboard', 'openWorkspaceView'] });
-  const unfavourite = useMutation('unfavouriteWorkspaceView', { invalidates: ['listWorkspaceViews', 'readDashboard', 'openWorkspaceView'] });
+  const unfavourite = useAction('unfavouriteWorkspaceView', { failures: 'toast', said: 'Removed from your dashboard',  invalidates: ['listWorkspaceViews', 'readDashboard', 'openWorkspaceView'] });
   const [dialog, setDialog] = useState<'rename' | 'copy' | 'share' | 'archive' | undefined>(undefined);
   const [name, setName] = useState('');
   const v = opened.data?.view;

@@ -148,7 +148,7 @@ function LensDetail({ lensId, onClose }: { lensId: string; onClose: () => void }
                 shareBlocked={share.blocked} revokeBlocked={revoke.blocked}
                 onShare={async (grantee, access) => {
                   const r = await share.run({ params: { lensId }, body: { grantee, access } });
-                  if (r.ok) say(`Shared. Recipients see ${Math.round(r.data.coverage.lowest * 100)}% to ${Math.round(r.data.coverage.highest * 100)}% of it.`);
+                  if (r.ok) say(`They see ${Math.round(r.data.coverage.lowest * 100)}% to ${Math.round(r.data.coverage.highest * 100)}% of it, as far as their access goes.`);
                   return r;
                 }}
                 onRevoke={(shareId) => revoke.run({ params: { shareId } })} />

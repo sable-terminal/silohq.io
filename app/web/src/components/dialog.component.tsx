@@ -10,6 +10,7 @@ import { ApiError } from '../api/client.api.ts';
 import { Button } from './button.component.tsx';
 import { IconButton } from './button.component.tsx';
 import { ErrorMessage } from './states.component.tsx';
+import { useToast } from './toast.component.tsx';
 import styles from './dialog.component.module.css';
 
 export interface DialogProps {
@@ -93,7 +94,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
  * person types a word to confirm. The confirmation's own failure is shown inside, and the
  * dialog stays open so the person can read it.
  */
-export function ConfirmDialog({ open, onClose, title, children, confirmLabel, tone = 'primary', typeToConfirm, onConfirm }: {
+export function ConfirmDialog({ open, onClose, title, children, confirmLabel, tone = 'primary', typeToConfirm, onConfirm, done }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -104,7 +105,10 @@ export function ConfirmDialog({ open, onClose, title, children, confirmLabel, to
   typeToConfirm?: string | undefined;
   /** Resolves ok to close; a failure stays shown. */
   onConfirm: () => Promise<{ ok: boolean; error?: unknown }>;
+  /** What was done, said once it is (where onConfirm does not say so itself). */
+  done?: string | undefined;
 }) {
+  const say = useToast();
   const [typed, setTyped] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
@@ -123,8 +127,10 @@ export function ConfirmDialog({ open, onClose, title, children, confirmLabel, to
     setError(undefined);
     const outcome = await onConfirm();
     setPending(false);
-    if (outcome.ok) onClose();
-    else setError(outcome.error ?? new Error('it did not go through'));
+    if (outcome.ok) {
+      if (done !== undefined) say(done);
+      onClose();
+    } else setError(outcome.error ?? new Error('it did not go through'));
   };
   return (
     <Dialog open={open} onClose={onClose} title={title} size="sm" busy={pending}>

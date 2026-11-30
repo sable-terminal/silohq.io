@@ -17,6 +17,7 @@ import { SelectField } from '../../components/field.component.tsx';
 import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import styles from './clones.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Latest = Output<'readLatestSimulationRun'>;
 type Run = NonNullable<Latest['run']>;
@@ -58,7 +59,7 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
   const latest = useQuery('readLatestSimulationRun', chosen === '' ? null : { params: { scenarioId: chosen } });
   const branchesRead = useQuery('listSimulationBranches', chosen === '' ? null : { params: { scenarioId: chosen } });
   const branches = (branchesRead.data?.branches ?? []).filter((b) => b.status === 'open');
-  const rerun = useMutation('runSimulationScenario', { invalidates: ['readLatestSimulationRun'] });
+  const rerun = useAction('runSimulationScenario', { failures: 'toast', said: 'Running it again: the result shows here when it is done',  invalidates: ['readLatestSimulationRun'] });
   const openBranch = useMutation('openSimulationBranch');
   const promote = useMutation('promoteSimulationBranch', { invalidates: ['listMutations'] });
   const opened = openBranch.data;

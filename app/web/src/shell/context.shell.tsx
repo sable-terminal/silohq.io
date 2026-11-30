@@ -14,6 +14,7 @@ import type { Input, Output } from '../api/client.api.ts';
 import { useClientStatus, useData, useMutation, useQuery } from '../data/query.data.ts';
 import { readStored, writeStored } from '../hooks/storage.hook.ts';
 import { here, signInHref } from '../utils/href.util.ts';
+import { useAction } from '../hooks/action.hook.ts';
 
 export type AskScope = NonNullable<NonNullable<Input<'createAskThread'>['body']>['scope']>;
 
@@ -125,7 +126,7 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
   const signOutCall = useMutation('signOut', { refresh: false });
   const singleLogout = useMutation('signOutWithProvider', { refresh: false });
   const leaving = useRef(false);
-  const switchCall = useMutation('switchMembership');
+  const switchCall = useAction('switchMembership', { failures: 'toast' });
 
   const [page, setPageState] = useState<PageContext>({});
   const [panel, setPanel] = useState<PanelRequest | undefined>(undefined);

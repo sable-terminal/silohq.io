@@ -26,6 +26,7 @@ import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type UseCase = Output<'getUseCase'>;
 type Question = UseCase['questions'][number];
@@ -121,7 +122,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
   const say = useToast();
   const read = useQuery('getUseCase', { params: { useCaseId } });
   const build = useMutation('buildUseCase', { invalidates: ['getUseCase', 'listUseCases'] });
-  const abandon = useMutation('abandonUseCase', { invalidates: ['getUseCase', 'listUseCases'] });
+  const abandon = useAction('abandonUseCase', { failures: 'toast',  invalidates: ['getUseCase', 'listUseCases'] });
   useRefreshWhile(read.data !== undefined && WORKING.has(read.data.status), read.refetch, 4000);
   return (
     <QueryView query={read} what="The use case">

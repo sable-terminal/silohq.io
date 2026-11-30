@@ -30,6 +30,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { Canvas } from './canvas.view.tsx';
 import styles from './clones.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type View = Output<'listCanvasViews'>['views'][number];
 type Access = 'view' | 'run' | 'copy';
@@ -77,8 +78,8 @@ function CanvasTable({ views, label }: { views: readonly View[]; label: string }
   const say = useToast();
   const people = useDirectory();
   const permits = usePermits();
-  const favourite = useMutation('favouriteCanvasView', { invalidates: ['listCanvasViews'] });
-  const unfavourite = useMutation('unfavouriteCanvasView', { invalidates: ['listCanvasViews'] });
+  const favourite = useAction('favouriteCanvasView', { failures: 'toast', said: 'Added to your favourites',  invalidates: ['listCanvasViews'] });
+  const unfavourite = useAction('unfavouriteCanvasView', { failures: 'toast', said: 'Removed from your favourites',  invalidates: ['listCanvasViews'] });
   const archive = useMutation('archiveCanvasView', { invalidates: ['listCanvasViews'] });
   const share = useMutation('shareCanvasView', { invalidates: ['listCanvasViewShares'] });
   const revoke = useMutation('revokeCanvasViewShare', { invalidates: ['listCanvasViewShares'] });

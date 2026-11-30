@@ -26,6 +26,7 @@ import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
 import styles from './ask.view.module.css';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Scope = { kind: string; page?: string } | null;
 
@@ -198,7 +199,7 @@ function groupByAge<T extends ThreadRow>(threads: readonly T[]): { label: string
 
 function ThreadHeader({ threadId, title, scope, archived, onArchived }: { threadId: string; title: string | undefined; scope: Scope; archived: boolean; onArchived: () => void }) {
   const rename = useMutation('renameAskThread');
-  const rescope = useMutation('scopeAskThread');
+  const rescope = useAction('scopeAskThread', { failures: 'toast', said: 'This thread now asks about everything' });
   const archive = useMutation('archiveAskThread');
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);

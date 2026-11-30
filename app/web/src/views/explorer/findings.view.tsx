@@ -36,6 +36,7 @@ import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './explorer.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 
 type Finding = Output<'readRecognitionFinding'>;
 type Disposition = 'confirmed' | 'deferred' | 'dismissed';
@@ -328,7 +329,7 @@ function Outcomes() {
   const [property, setProperty] = useState('');
   const outcomes = useQuery('listRecognitionOutcomes', { query: type === '' ? {} : { objectTypeId: type } });
   const designate = useMutation('designateRecognitionOutcome', { invalidates: ['listRecognitionOutcomes'] });
-  const revoke = useMutation('revokeRecognitionOutcome', { invalidates: ['listRecognitionOutcomes'] });
+  const revoke = useAction('revokeRecognitionOutcome', { failures: 'toast', said: 'Revoked',  invalidates: ['listRecognitionOutcomes'] });
   const chosen = type === '' ? undefined : lookup?.types.get(type);
   return (
     <div className={styles.stack} data-grow-host="">
