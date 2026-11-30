@@ -37,7 +37,7 @@ type OpenedLens = Output<'openRecognitionLens'>;
 type Access = 'view' | 'use' | 'copy';
 
 const ACCESS: { value: Access; label: string; hint: string }[] = [
-  { value: 'view', label: 'View it', hint: 'See its working sets and dispositions' },
+  { value: 'view', label: 'View it', hint: 'See what is gathered and decided in it' },
   { value: 'use', label: 'Use it', hint: 'Apply it as their Lens' },
   { value: 'copy', label: 'Copy it', hint: 'Make their own copy to change' },
 ];
@@ -97,7 +97,7 @@ function LensDetail({ lensId, onClose }: { lensId: string; onClose: () => void }
   const [dialog, setDialog] = useState<'rename' | 'copy' | 'share' | undefined>(undefined);
   const [params, set] = useParams();
   return (
-    <Dialog open onClose={onClose} drawer title={lens.data?.name ?? 'Lens'} description="A private working layer over the shared ontology.">
+    <Dialog open onClose={onClose} drawer title={lens.data?.name ?? 'Lens'} description="Your own private workspace over the shared data.">
       <QueryView query={lens} what="The Lens">
         {(l) => {
           const owner = l.access === 'owner';
@@ -173,7 +173,7 @@ export function Lenses() {
   const columns = (sharedList: boolean) => [
     { id: 'name', header: 'Lens', primary: true, cell: (l: Lens) => <>{l.name} {workspace.lens?.id === l.id ? <Badge tone="ok">In use</Badge> : null}</> },
     { id: 'sets', header: 'Working sets', cell: (l: Lens) => String(l.workingSets.length) },
-    { id: 'dispositions', header: 'Dispositions', cell: (l: Lens) => counts(l) },
+    { id: 'dispositions', header: 'Decisions', cell: (l: Lens) => counts(l) },
     { id: 'made', header: sharedList ? 'Made' : 'Made', cell: (l: Lens) => <Time value={l.createdAt} /> },
     { id: 'use', header: <span className="visually-hidden">Use</span>, align: 'end' as const, cell: (l: Lens) => (
       <Menu label={`${l.name} actions`} items={[
@@ -184,7 +184,7 @@ export function Lenses() {
   ];
 
   return (
-    <Page title="Lenses" description="Your private working layers over the shared ontology: your dispositions, working sets and the links you rely on. One applies at a time, chosen here or from the Lens chip at the top."
+    <Page title="Lenses" description="Your own private workspaces over the shared data: what you decide about findings, the objects you gather and the links you rely on, kept apart from everyone else's. One is on at a time, chosen here or from the Lens chip at the top."
       crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]}
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New Lens</Button>}>
       <Section title="Yours">

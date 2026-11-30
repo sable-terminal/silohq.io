@@ -85,8 +85,8 @@ export const AREAS: readonly Area[] = [
       },
       {
         id: 'lenses', label: 'Lenses', href: '/explorer/lenses/', icon: 'lens',
-        purpose: 'Your private working layers over the shared ontology.',
-        does: ['Create, copy and share Lenses', 'Record dispositions in a Lens', 'Switch Lens from the header, on any page'],
+        purpose: 'Your own private workspaces over the shared data.',
+        does: ['Create, copy and share Lenses', 'Record your decisions on findings in a Lens', 'Switch Lens from the header, on any page'],
         keywords: ['lens', 'working layer', 'perspective'],
         routes: ['listRecognitionLenses', 'listSharedRecognitionLenses', 'createRecognitionLens', 'copyRecognitionLens', 'openRecognitionLens', 'updateRecognitionLens',
           'shareRecognitionLens', 'listRecognitionLensShares', 'revokeRecognitionLensShare', 'recordRecognitionLensDisposition'],

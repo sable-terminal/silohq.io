@@ -33,6 +33,7 @@ import { titleOf, useVocabulary, type ObjectType, type Property, type Vocabulary
 import { objectHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
+import { DATA_TYPE } from '../ontology/words.view.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import {
   columnsOf, countPlan, facetable, filtersFromParam, filtersToParam, LISTED, NUMERIC, objectsPlan, predicateOf, rangePlan, TEMPORAL, valuesPlan,
@@ -56,7 +57,7 @@ function useCount(type: ObjectType, ontologyVersionId: string): { n: number } | 
   if (read.data === undefined) return read.status === 'error' ? { why: 'Not counted: the count could not be read' } : undefined;
   if (read.data.outcome === 'refusal') {
     const bound = read.data.refusal.bound;
-    return { why: bound === undefined ? `Not counted: ${read.data.refusal.reason}` : `Not counted: counting would cross the bound of ${formatNumber(bound.limit)} (${humanise(bound.name).toLowerCase()})` };
+    return { why: bound === undefined ? `Not counted: ${read.data.refusal.reason}` : `Not counted: more than ${formatNumber(bound.limit)}, too many to count quickly` };
   }
   if (read.data.outcome !== 'answer') return { why: 'Not counted: a source did not answer' };
   const n = read.data.result.page.groups[0]?.measures['n'];
@@ -96,7 +97,7 @@ function TypeCard({ type, vocabulary }: { type: ObjectType; vocabulary: Vocabula
         {properties.length > 0 ? (
           <span className={styles.cardPropertyList}>
             {columnsOf(type).slice(0, 8).map((p) => (
-              <span key={p.identityId} className={styles.cardPropertyRow}><span>{p.displayName}</span><span className={styles.cardKind}>{p.dataType}</span></span>
+              <span key={p.identityId} className={styles.cardPropertyRow}><span>{p.displayName}</span><span className={styles.cardKind}>{DATA_TYPE[p.dataType]}</span></span>
             ))}
           </span>
         ) : null}

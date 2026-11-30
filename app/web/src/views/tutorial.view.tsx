@@ -50,8 +50,8 @@ export const TUTORIALS = {
     { icon: 'star', title: 'Save it as a set', copy: 'The set keeps the filters and is read again whenever it is opened, in views, apps and Crons.' },
   ] },
   'explorer.lenses': { need: ['types'], steps: [
-    { icon: 'lens', title: 'Create a Lens', copy: 'A private working layer over the shared ontology.' },
-    { icon: 'edit', title: 'Record dispositions', copy: 'Mark objects in your Lens without changing the shared ontology.' },
+    { icon: 'lens', title: 'Create a Lens', copy: 'Your own private workspace over the shared data.' },
+    { icon: 'edit', title: 'Record your decisions', copy: 'Confirm, dismiss or defer findings in your Lens without changing anyone else\'s.' },
     { icon: 'share', title: 'Switch or share it', copy: 'Switch Lens from the header on any page; copy or share one with others.' },
   ] },
   'explorer.findings': { need: ['types'], steps: [

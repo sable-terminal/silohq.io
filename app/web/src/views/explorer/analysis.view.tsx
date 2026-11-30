@@ -74,7 +74,7 @@ const valueOf = (text: string, dataType: string | undefined): Scalar => (dataTyp
 const CAN_ADD: readonly { op: Operation; icon: IconName; copy: string }[] = [
   { op: 'filter', icon: 'filter', copy: 'Keep the objects whose values match.' },
   { op: 'traverse', icon: 'link', copy: 'Go to the objects they link to.' },
-  { op: 'derive', icon: 'sparkle', copy: 'Values the engine computes for each.' },
+  { op: 'derive', icon: 'sparkle', copy: 'Values Silo works out for each.' },
   { op: 'group', icon: 'table', copy: 'Count, total or average by a value.' },
   { op: 'time_series', icon: 'chart', copy: 'Measures by day, week or month.' },
   { op: 'pivot', icon: 'points', copy: 'One value across, another down.' },
@@ -120,7 +120,7 @@ function Begin({ types, linkTypes, onStart }: { types: readonly ObjectType[]; li
       </div>
       <p className={styles.beginFoot}>
         <Icon name="shield" size={14} />
-        Each step is bounded: one over its bound is refused, naming the bound, and the steps before it stand. Built by hand, an analysis is never charged.
+        Each step has a size limit: one that goes over it is stopped and says which limit, and the steps before it stay. Built by hand, an analysis costs nothing.
       </p>
     </section>
   );
@@ -283,7 +283,7 @@ export function Analyses() {
 
   return (
     <Page title="Analysis" crumbs={crumbs} width="full"
-      description="A chain of steps over sets of objects. Each step is bounded and can be seen; built by hand, it is never charged."
+      description="Work something out step by step over your objects: start with a set, then filter, follow links, group and compare, seeing what each step gives. Built by hand, it costs nothing."
       actions={steps.length > 0 ? (
         <div className={styles.bar}>
           <Menu label="Add a step" items={menu} renderTrigger={(p) => <Button {...p} icon="plus">Add a step</Button>} />
@@ -359,7 +359,7 @@ export function Analyses() {
         ) : null}
       </div>
       <Dialog open={saving} onClose={() => setSaving(false)} title="Save as a view" size="sm" busy={save.pending}
-        description="The view keeps its own copy of the values, re-runs each step on opening, and is never charged.">
+        description="The view keeps its own copy of the values, works each step out again when opened, and costs nothing.">
         <form onSubmit={async (e) => {
           e.preventDefault();
           if (compiled === undefined || name.trim() === '') return;

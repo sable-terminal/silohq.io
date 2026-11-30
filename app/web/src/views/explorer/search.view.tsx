@@ -326,7 +326,7 @@ export function Search() {
   };
   const inexact = reply !== undefined && (reply.notSearched.length > 0 || reply.groups.some((g) => !g.exact));
 
-  const description = 'Find any object by its title, in every system at once. No model is called; nothing is metered.';
+  const description = 'Find any object by its title, in every system at once. No AI is used, and it costs nothing.';
   if (v !== undefined && v.objectTypes.length === 0) {
     return (
       <Page title="Search" description={description} crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]} width="full" fill>

@@ -195,7 +195,7 @@ export function SavedViews() {
   const viewId = params.get('view') ?? undefined;
   usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Saved views' });
   return (
-    <Page title="Saved views" description="Answers and object sets kept to run again: each runs again when opened, as whoever opens it, and is never charged."
+    <Page title="Saved views" description="Answers and object sets kept to run again: each runs again when opened, as whoever opens it, and costs nothing."
       crumbs={[{ label: 'Ask', href: '/ask/threads/' }]}
       actions={<Link href="/ask/threads/?new=1">Ask a question to save</Link>}>
       <Inherited />

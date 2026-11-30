@@ -201,7 +201,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               {f.usefulness !== null ? <p className={styles.muted}>{f.usefulness.statement}</p> : null}
               {f.detector === 'name_screening' ? <ScreeningExplanation findingId={f.id} /> : null}
               {f.detector === 'clause_comparison' ? <ClauseExplanation findingId={f.id} /> : null}
-              <Section title="In your Lens" description={lensId === undefined ? 'Choose a Lens from the Lens chip at the top to keep your own dispositions.' : `Only you see it so in ${workspace.lens!.name}: it still counts for Crons and for everyone else.`}>
+              <Section title="In your Lens" description={lensId === undefined ? 'Choose a Lens from the Lens chip at the top to keep your own decisions, apart from everyone else\'s.' : `Only you see it so in ${workspace.lens!.name}: it still counts for Crons and for everyone else.`}>
                 <div className={styles.row}>
                   {f.lensDisposition !== null ? <Badge tone={DISPOSITION[f.lensDisposition].tone}>{DISPOSITION[f.lensDisposition].label}</Badge> : null}
                   {(['confirmed', 'deferred', 'dismissed'] as const).map((d) => (
@@ -458,7 +458,7 @@ export function Findings() {
   return (
     <Page title="Findings" description="What Recognition noticed in your data, ranked by what matters. Each is a computed fact; you decide what it means."
       crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]}
-      meta={workspace.lens === undefined ? <span>No Lens applies: dispositions are the organisation's</span> : <span>Under your Lens {workspace.lens.name}</span>}
+      meta={workspace.lens === undefined ? <span>No Lens on: what you decide here is shared with your organisation</span> : <span>Under your Lens {workspace.lens.name}</span>}
       actions={<Button icon="search" blocked={blockedOf('investigateRecognition')} onClick={() => setInvestigating(true)}>Investigate a type</Button>}>
       <Tabs label="Findings" tabs={TABS} current={tab} onChange={setTab} />
       <TabPanel id={tab}>

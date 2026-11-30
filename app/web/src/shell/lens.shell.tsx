@@ -54,7 +54,7 @@ function LensList({ close }: { close: () => void }) {
   };
   return (
     <div className={styles.body}>
-      <p className={styles.intro}>A Lens is your private layer over the shared ontology: your dispositions, links and working sets.</p>
+      <p className={styles.intro}>A Lens is your own private workspace over the shared data: what you decide about findings, the objects you gather and the links you rely on.</p>
       <ul className={styles.list}>
         {option(undefined)}
         {mine.data?.lenses.map((lens) => option({ id: lens.id, name: lens.name }, 'Yours'))}
