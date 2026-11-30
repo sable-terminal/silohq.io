@@ -54,11 +54,15 @@ export interface ReadPage {
   headings: string[];
   /** Absolute, on the page's own host, without query or fragment, each once. */
   links: string[];
+  /** D371: links to other sites with their words ("Go to Branding", into a provider's console), https only, each once: where a setup step is done. */
+  away: { text: string; url: string }[];
 }
 
 const ENTITIES: Readonly<Record<string, string>> = { '&nbsp;': ' ', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&amp;': '&' };
 const decode = (t: string): string => t.replace(/&(nbsp|lt|gt|quot|#39|apos|amp);/g, (m) => ENTITIES[m] ?? m);
+// What is hidden from a screen reader is decoration (an icon font's ligature, "menu"), never the page's words.
 const asText = (html: string): string => decode(html.replace(/<(script|style|nav|footer|svg)[\s\S]*?<\/\1>/gi, ' ')
+  .replace(/<(span|i|em|div)\b[^>]*\baria-hidden\s*=\s*["']true["'][^>]*>[^<]*<\/\1>/gi, ' ')
   .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|pre|td|th|dt|dd)>/gi, '\n').replace(/<[^>]+>/g, ' '))
   .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 
@@ -69,7 +73,7 @@ const asText = (html: string): string => decode(html.replace(/<(script|style|nav
  */
 export function readPage(body: string, contentType: string, url: string): ReadPage {
   const html = contentType.includes('html') || /<html/i.test(body.slice(0, 2_000));
-  if (!html) return { url, title: new URL(url).pathname, text: body.trim(), headings: [], links: [] };
+  if (!html) return { url, title: new URL(url).pathname, text: body.trim(), headings: [], links: [], away: [] };
   const host = new URL(url).host;
   const links = [...new Set([...body.matchAll(/<a\s[^>]*?href\s*=\s*["']([^"'#]+)/gi)].flatMap((m) => {
     try {
@@ -80,9 +84,19 @@ export function readPage(body: string, contentType: string, url: string): ReadPa
     }
   }))];
   const main = /<main[\s>][\s\S]*<\/main>/i.exec(body)?.[0] ?? /<article[\s>][\s\S]*<\/article>/i.exec(body)?.[0] ?? body;
+  const away = new Map<string, string>();
+  for (const m of main.matchAll(/<a\s[^>]*?href\s*=\s*["'](https:\/\/[^"'#]+)["'][^>]*>([\s\S]{1,300}?)<\/a>/gi)) {
+    try {
+      const to = new URL(decode(m[1]!));
+      const text = asText(m[2]!).replace(/\s+/g, ' ').trim();
+      if (to.host !== host && text !== '' && text.length <= 80 && !away.has(to.href) && away.size < 40) away.set(to.href, text);
+    } catch {
+      // Not an address: not a link.
+    }
+  }
   const headings = [...main.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => asText(m[2]!).replace(/\s+/g, ' ')).filter((h) => h !== '').slice(0, 40);
   const title = decode(/<title[^>]*>([^<]{1,200})<\/title>/i.exec(body)?.[1]?.trim() ?? '') || host;
-  return { url, title: title.slice(0, 200), text: asText(main), headings, links };
+  return { url, title: title.slice(0, 200), text: asText(main), headings, links, away: [...away].map(([to, text]) => ({ text, url: to })) };
 }
 
 /**

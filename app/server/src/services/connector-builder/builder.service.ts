@@ -32,7 +32,7 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
 import { createConnector, getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { getConformanceRun, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
-import { chainPlaceholders, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
+import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
 } from '../../contracts/connector-builder/build.contract.ts';
@@ -55,7 +55,7 @@ import { rawObject } from '../schema-inference/probeManifest.service.ts';
 import { fullIssues } from '../visual-builder/draft.service.ts';
 import { derivedKey, sandboxOn, saveVersion, toProbing, type Call, type SandboxSpec } from '../visual-builder/versions.service.ts';
 import { compileDraft, draftSchema, type Draft } from './draft.service.ts';
-import { pagesOf, writeManifest, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
+import { pagesOf, writeGuide, writeManifest, MAX_PAGES, type Feedback, type Page, type Written } from './model.service.ts';
 import { toManifestDocument, toWritten, type WrittenManifest } from './writtenManifest.service.ts';
 import { draftFromOpenApi, parseOpenApi } from './openapi.service.ts';
 import { importGraphql, importWsdl } from '../visual-builder/import.service.ts';
@@ -154,6 +154,48 @@ const contents = (pages: readonly ReadPage[]): Page[] =>
   pagesOf('Contents of the documentation', pages.map((p) => `${p.title} | ${p.url} | ${p.headings.slice(0, 12).join('; ')}`).join('\n'));
 
 const charsOf = (pages: readonly Page[]): number => pages.reduce((n, p) => n + p.text.length, 0);
+
+/**
+ * D371: a page about setting up access, by its address: signing in, apps and clients,
+ * credentials and keys, consent, getting started. STRONG ones are surely so. A reference page is
+ * not one unless its address says so strongly.
+ */
+const SETUP_PATH = /(oauth|authori[sz]|authenticat|\/auth(\/|$|-)|credential|consent|api[-_]?keys?|access[-_]?tokens?|client[-_]?id|app[-_]?registration|register|quick[-_]?start|getting[-_]started|get[-_]started|set[-_]?up|enable[-_](the[-_])?apis?)/i;
+const STRONG_SETUP = /(oauth|consent|credential|api[-_]?keys?|client[-_]?id|app[-_]?registration)/i;
+/**
+ * D371: a manifest document without the optional parts its checks name (a pushdown filter, sort
+ * or aggregate; an error rule; a relationship), removed in place; how many were removed.
+ */
+export function withoutFailingOptions(doc: Record<string, unknown>, paths: readonly string[]): number {
+  const at = new Map<string, Set<number>>();
+  const mark = (list: string, index: number) => at.set(list, (at.get(list) ?? new Set()).add(index));
+  for (const path of paths) {
+    const option = /^(?:document\.)?objects\.(\d+)\.(pushdown\.(?:filters|sort|aggregates)|relationships)\.(\d+)/.exec(path);
+    if (option !== null) mark(`objects.${option[1]}.${option[2]}`, Number(option[3]));
+    const rule = /^(?:document\.)?errors\.classify\.(\d+)/.exec(path);
+    if (rule !== null) mark('errors.classify', Number(rule[1]));
+  }
+  let removed = 0;
+  for (const [list, indexes] of at) {
+    let holder: unknown = doc;
+    const keys = list.split('.');
+    for (const key of keys.slice(0, -1)) holder = Array.isArray(holder) ? holder[Number(key)] : (holder as Record<string, unknown> | undefined)?.[key];
+    const items = (holder as Record<string, unknown> | undefined)?.[keys.at(-1)!];
+    if (!Array.isArray(items)) continue;
+    for (const i of [...indexes].sort((a, b) => b - a)) {
+      if (i < items.length) {
+        items.splice(i, 1);
+        removed += 1;
+      }
+    }
+  }
+  return removed;
+}
+
+/** D371: setup pages read at most for a guide, the first found and those they link to; and what of them the model is given, the surest first. */
+const GUIDE_PAGES = 14;
+const GUIDE_CHARS = 300_000;
+const GUIDE_PAGE_CHARS = 40_000;
 const CHECK_ROUNDS = 2;
 /** D364: fields described to the model per object it is told about. */
 const FIELDS_TOLD = 80;
@@ -566,8 +608,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * where they gave one, and no writes (adding a write is a person's). Checked as the registry
    * checks a save: the schema, every expression compiled for its block, the protocol's rules.
    */
-  function prepare(written: WrittenManifest, input: { name: string; provider: string; baseUrl?: string | undefined }, guide: Written['connectGuide'] = null)
-    : { manifest: Manifest } | { issues: string[] } {
+  function prepare(written: WrittenManifest, input: { name: string; provider: string; baseUrl?: string | undefined }, guide: Written['connectGuide'] = null,
+    salvage = false)
+    : { manifest: Manifest; salvaged?: number } | { issues: string[] } {
     const { document: doc, issues: shapeIssues } = toManifestDocument(written, { name: input.name, provider: input.provider, version: RELEASE });
     if (shapeIssues.length > 0) return { issues: shapeIssues };
     if (input.baseUrl !== undefined) doc['transport'] = { viaAgent: false, baseUrl: input.baseUrl };
@@ -575,8 +618,18 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const steps = (guide?.steps ?? []).filter((g) => g.title.trim() !== '' && g.detail.trim() !== '').slice(0, 12)
       .map((g) => ({ title: g.title.trim().slice(0, 200), detail: g.detail.trim().slice(0, 2_000), ...(g.url !== null && /^https:\/\/[^\s]+$/.test(g.url) && URL.canParse(g.url) && g.url.length <= 2_000 ? { url: g.url } : {}) }));
     if (steps.length > 0) doc['connectGuide'] = { steps, ...(guide?.source != null && URL.canParse(guide.source) ? { source: guide.source } : {}) };
-    const { manifest, issues } = fullIssues(doc);
-    return manifest !== undefined ? { manifest } : { issues: issues.slice(0, 60).map((i) => `${i.path}: ${i.message}`) };
+    let { manifest, issues } = fullIssues(doc);
+    // D371: once its corrections are spent, what still fails in an optional part (a filter or sort
+    // the system would do, a rule naming an error, a link between objects) is left out, and the
+    // connector kept: Silo filters, sorts and classifies itself where the system does not.
+    let salvaged = 0;
+    for (let round = 0; salvage && manifest === undefined && round < 3; round++) {
+      const removed = withoutFailingOptions(doc, issues.map((i) => i.path));
+      if (removed === 0) break;
+      salvaged += removed;
+      ({ manifest, issues } = fullIssues(doc));
+    }
+    return manifest !== undefined ? { manifest, ...(salvaged > 0 ? { salvaged } : {}) } : { issues: issues.slice(0, 60).map((i) => `${i.path}: ${i.message}`) };
   }
 
   /**
@@ -604,6 +657,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       if ('manifest' in prepared) return { manifest: prepared.manifest, written, checkRounds: round };
       if (round < CHECK_ROUNDS) await say(`It fails ${prepared.issues.length === 1 ? 'a check' : `${prepared.issues.length} checks`}; asking for a correction (${prepared.issues[0]!.slice(0, 160)})`);
       if (round >= CHECK_ROUNDS) {
+        // D371: its optional parts that still fail are left out, rather than the connector refused.
+        const kept = prepare(written.manifest, { ...input, provider: input.provider ?? (written.maker?.trim() || input.name) }, written.connectGuide, true);
+        if ('manifest' in kept) {
+          await say(`Left out ${kept.salvaged === 1 ? 'a part' : `${kept.salvaged} parts`} it could not get right (filtering or error rules the system would do); Silo does those itself`);
+          return { manifest: kept.manifest, written, checkRounds: round };
+        }
         // The checks it still fails, by manifest path: what the person, or the next build, needs to see. No value is in them.
         throw new AppError('validation', `the written connector still fails ${prepared.issues.length === 1 ? 'a check' : `${prepared.issues.length} checks`}: ${prepared.issues.slice(0, 3).join('; ').slice(0, 600)}`, {
           code: 'build.written_invalid', details: { stage: 'parse', issues: prepared.issues.length, failed: prepared.issues.slice(0, 10).join('\n').slice(0, 2_000) },
@@ -665,6 +724,110 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * D371: the steps a person takes at the provider before connecting, written again from the
+   * provider's own setup pages: those the documentation read links to whose addresses are about
+   * signing in, apps, credentials, keys or consent (outside its section too: a provider keeps
+   * them apart from an API's reference), and the like pages they link to. The model writes from
+   * those pages only, citing one for each step; a step citing any other address keeps no
+   * address. Where none is found, or the model writes none, the guide written with the
+   * connector stays, and so does it on any failure here: a guide never stops a draft.
+   */
+  async function guideFromSetupPages(ctx: Context, system: string, manifest: Manifest, pages: readonly ReadPage[], say: Say): Promise<Manifest> {
+    if (manifest.auth.strategy === 'none' || manifest.transport.viaAgent) return manifest;
+    const byUrl = new Map(pages.map((p) => [p.url, p]));
+    const score = new Map<string, number>();
+    const consider = (url: string) => {
+      let at: URL;
+      try {
+        at = new URL(url);
+      } catch {
+        return;
+      }
+      const path = at.pathname;
+      if (!SETUP_PATH.test(path) || (/\/reference(\/|$)/i.test(path) && !STRONG_SETUP.test(path))) return;
+      score.set(url, (score.get(url) ?? 0) + 1 + (STRONG_SETUP.test(path) ? 2 : 0));
+    };
+    for (const p of pages) {
+      consider(p.url);
+      for (const link of p.links) consider(link);
+    }
+    if (score.size === 0) return manifest;
+    const provider = manifest.identity.provider;
+    const fetchPage = async (url: string): Promise<ReadPage | undefined> => {
+      const known = byUrl.get(url);
+      if (known !== undefined) return known;
+      try {
+        const r = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+        return r.outcome === 'fetched' ? readPage(r.text, r.contentType, r.url) : undefined;
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        return undefined;
+      }
+    };
+    const seen = new Set<string>();
+    const got: ReadPage[] = [];
+    const readAll = async (urls: readonly string[]) => {
+      for (let i = 0; i < urls.length && got.length < GUIDE_PAGES; i += SECTION_WIDTH) {
+        const batch = urls.slice(i, i + SECTION_WIDTH).filter((u) => !seen.has(u));
+        for (const u of batch) seen.add(u);
+        for (const page of await Promise.all(batch.map(fetchPage))) if (page !== undefined && got.length < GUIDE_PAGES) got.push(page);
+      }
+    };
+    const first = [...score].sort((a, b) => b[1] - a[1]).map(([u]) => u).slice(0, Math.ceil(GUIDE_PAGES / 2));
+    await say(`Reading ${provider}'s setup pages, to write what you do there before connecting`);
+    await readAll(first);
+    // The setup pages they lead on to (a page on credentials links to the one on the consent screen first, say), the surest first.
+    const onward = [...new Set(got.flatMap((p) => p.links))].filter((u) => !seen.has(u) && SETUP_PATH.test(new URL(u).pathname));
+    await readAll([...onward.filter((u) => STRONG_SETUP.test(new URL(u).pathname)), ...onward.filter((u) => !STRONG_SETUP.test(new URL(u).pathname))]);
+    if (got.length === 0) return manifest;
+    try {
+      const auth = manifest.auth;
+      const signsIn = [
+        `It signs in by ${auth.strategy.replaceAll('_', ' ')}.`,
+        auth.scopes !== undefined && auth.scopes.length > 0 ? `The scopes it asks for: ${auth.scopes.join(' ')}.` : '',
+        auth.endpoints?.authorise !== undefined ? `The person signs in at ${auth.endpoints.authorise}.` : '',
+        auth.fields.length > 0 ? `What the person gives Silo: ${auth.fields.map((f) => f.label).join(', ')}.` : '',
+      ].filter(Boolean).join('\n');
+      // Within the model gateway's request bound: the surest pages first, each cut to a length, until the budget is spent.
+      const given: ReadPage[] = [];
+      let budget = GUIDE_CHARS;
+      for (const p of [...got].sort((a, b) => Number(STRONG_SETUP.test(new URL(b.url).pathname)) - Number(STRONG_SETUP.test(new URL(a.url).pathname)))) {
+        // Its links to other sites, by their words: where a step is done (a provider's console page).
+        const away = p.away.length === 0 ? '' : `\n\nLinks on this page to where things are done: ${p.away.map((a) => `"${a.text}" ${a.url}`).join('; ')}`;
+        const room = Math.min(GUIDE_PAGE_CHARS, budget);
+        if (room < 500) break;
+        const text = (p.text.slice(0, room) + away).slice(0, room + 4_000);
+        given.push({ ...p, text });
+        budget -= text.length;
+      }
+      if (given.length === 0) return manifest;
+      const guide = await writeGuide(deps.services, call(ctx), { system, provider, signsIn, documentation: packed(given) });
+      // A step links to a page it was given, or to where one of them says the step is done.
+      const cited = new Set([...given.map((p) => p.url), ...given.flatMap((p) => p.away.map((a) => a.url))]);
+      const steps = guide.steps.filter((g) => g.title.trim() !== '' && g.detail.trim() !== '').slice(0, 12).map((g) => {
+        // As given (a console link keeps the query that names the API), else without its query.
+        const exact = g.url?.trim();
+        const url = exact !== undefined && cited.has(exact) ? exact : exact?.replace(/[?#].*$/, '');
+        return { title: g.title.trim().slice(0, 200), detail: g.detail.trim().slice(0, 2_000), ...(url !== undefined && cited.has(url) && url.startsWith('https://') ? { url } : {}) };
+      });
+      if (steps.length === 0) {
+        await say(`Its setup pages did not say what to do at ${provider}${guide.missing !== null ? ` (${guide.missing.slice(0, 200)})` : ''}; keeping the steps written with the connector`);
+        return manifest;
+      }
+      const source = guide.source?.replace(/[?#].*$/, '');
+      const parsed = connectGuide.safeParse({ steps, ...(source !== undefined && cited.has(source) ? { source } : {}) });
+      if (!parsed.success) return manifest;
+      await say(`Wrote ${steps.length === 1 ? 'the step' : `${steps.length} steps`} you take at ${provider}, each from its setup pages (${got.length} read)`);
+      return { ...manifest, connectGuide: parsed.data };
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      deps.logger.failure('the guide from setup pages was not written', error, { event: 'build.guide_failed' });
+      await say(`Could not write the steps from ${provider}'s setup pages; keeping the ones written with the connector`);
+      return manifest;
+    }
+  }
+
+  /**
    * D364: the manifest written from documentation. D368: a section read whole is given to the
    * model whole where it fits (WHOLE_CHARS), else its contents and the page given, and the pages
    * the model asks for from the contents; pasted text as it is. The model may ask for further
@@ -693,7 +856,8 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       await say(reads === 0 ? 'Writing the connector from the documentation' : 'Writing the connector with the pages it asked for');
       const out = await writeChecked(ctx, input, documentation, undefined, say);
       if (out.manifest !== undefined) {
-        const m = out.manifest;
+        // D371: what the person does at the provider first, from its own setup pages.
+        const m = 'section' in source ? await guideFromSetupPages(ctx, input.name, out.manifest, [...known.values()], say) : out.manifest;
         await say(`Written: ${m.objects.map((o) => o.name).join(', ')}; it signs in by ${m.auth.strategy.replaceAll('_', ' ')} at ${hostsOf(m).join(', ')}`);
         return {
           manifest: m, maker: m.identity.provider, documentation,

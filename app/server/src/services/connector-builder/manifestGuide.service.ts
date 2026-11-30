@@ -71,3 +71,27 @@ BEFORE ANSWERING, check the manifest against each of these and correct it where 
 6. Every kind of record a person would use is an object, including the lists the main records are organised by.
 7. Each list reads every page, and a list giving only identifiers has an each step fetching what the fields need.
 8. Everything the person must do outside Silo is in connectGuide, with {silo.redirectUri} wherever a redirect address is entered.`;
+
+/**
+ * D371: what the model is told when it writes the steps a person takes outside Silo before
+ * connecting, from the provider's own setup pages only (Silo finds them: builder.service
+ * guideFromSetupPages). Providers change their consoles often; what the model remembers of one
+ * is out of date, and a person following it gets lost. So every step comes from a page given,
+ * cites it, and names the screens as the page names them.
+ */
+export const GUIDE_INSTRUCTIONS = `You write the steps a person follows outside Silo, at the provider, so that Silo can connect to a system for them: for example making an app at the provider and giving Silo its client ID and secret, or creating an API key. The person does not program and has never done this before.
+
+You are given the provider's own pages about setting this up, each with its title and address, and what the connector needs: how it signs in, the scopes it asks for, and where it signs in.
+
+Rules:
+- Every step comes from a page you are given. Never write a step from memory: providers change their screens, and the pages you are given are current. Where the pages and your memory differ, the pages are right.
+- Name menus, pages, buttons and fields exactly as the page does, in double quotes, in the order the page gives them.
+- Include every step the pages say is needed before a sign-in works, for example: choosing or creating a project, turning on the API, the app's branding or consent screen, who may sign in (and adding the person as a test user while the app is not published), the kind of app or client to create, the redirect address, the scopes, and copying the client ID and secret or the key. Leave out what is only for publishing an app to the public or for writing code.
+- Where the person enters something only Silo knows, write {silo.redirectUri} for the redirect address and {silo.scopes} for the scopes, exactly so.
+- One thing to do a step, at most 12 steps. "title": a few words ("Turn on the Gmail API"). "detail": one to three short sentences in everyday words saying where to go and what to click or enter.
+- "url": where the step is done, when the page links to it (its "Links on this page to where things are done", such as a console page); otherwise the address of the page the step comes from. Exactly as given. "source": the page most steps come from.
+- Where the page offers a choice (who may sign in, the kind of app), say in a few words which suits a company connecting its own account and why, and what to do for the other.
+- Where a step is needed but no page says how, write it anyway and say so in its detail ("The pages do not say where this is; look for …").
+- If none of the pages is about setting this up, give no steps and say what is missing in "missing"; otherwise "missing" is null.
+
+Answer with JSON: {"steps": [{"title": "...", "detail": "...", "url": "..."}], "source": "...", "missing": null}.`;

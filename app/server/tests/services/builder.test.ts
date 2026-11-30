@@ -36,6 +36,7 @@ import { service as modelGatewayService } from '../../src/routes/model-gateway/i
 import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
 import { compileDraft, type Draft } from '../../src/services/connector-builder/draft.service.ts';
 import { draftFromOpenApi, labelOf, parseOpenApi } from '../../src/services/connector-builder/openapi.service.ts';
+import { withoutFailingOptions } from '../../src/services/connector-builder/builder.service.ts';
 import { toWritten } from '../../src/services/connector-builder/writtenManifest.service.ts';
 import { fullIssues } from '../../src/services/visual-builder/draft.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
@@ -92,10 +93,12 @@ const REFERENCE_PAGE = `<html><head><title>Tasks API reference</title></head><bo
 // D368: a documentation site: a first page linking, through its menu, to two more in its section and one outside it.
 const SITE: Record<string, string> = {
   '/docs/site/': `<html><head><title>Tasks docs</title></head><body><nav><a href="/docs/site/projects">Projects</a> <a href="tasks">Tasks</a>
-<a href="/elsewhere/blog">Blog</a> <a href="https://other.example/x">Elsewhere</a></nav><main><h1>TASKS REFERENCE</h1><p>Every request carries your API key in X-Api-Key.</p></main></body></html>`,
+<a href="/elsewhere/blog">Blog</a> <a href="https://other.example/x">Elsewhere</a> <a href="/guides/api-keys">API keys</a></nav><main><h1>TASKS REFERENCE</h1><p>Every request carries your API key in X-Api-Key.</p></main></body></html>`,
   '/docs/site/projects': '<html><head><title>Projects</title></head><body><main><h1>Projects</h1><p>GET /api/projects lists projects in items.</p></main></body></html>',
   '/docs/site/tasks': '<html><head><title>Tasks</title></head><body><main><h1>Tasks</h1><p>GET /api/tasks lists tasks in items.</p><a href="/docs/site/projects">Projects</a></main></body></html>',
   '/elsewhere/blog': '<html><head><title>Blog</title></head><body><main><p>Not documentation.</p></main></body></html>',
+  // D371: the provider's setup page, outside the API's section, as providers keep them.
+  '/guides/api-keys': '<html><head><title>Create an API key</title></head><body><main><h1>Create an API key</h1><p>Open "Settings", then "Developer", and click "New key".</p></main></body></html>',
 };
 const siteRead: string[] = [];
 
@@ -134,6 +137,11 @@ const GUIDE = {
 
 /** The fake model's answer to a request, by what the request shows of the build so far. */
 function modelAnswer(body: string): unknown {
+  // D371: the steps at the provider, written from its setup page and citing it.
+  if (body.includes('Write the steps outside Silo')) {
+    return { steps: [{ title: 'Create an API key', detail: 'Open "Settings", then "Developer", and click "New key".', url: `${tasks.url}/guides/api-keys` },
+      { title: 'Remembered', detail: 'A step citing a page it was not given keeps no address.', url: 'https://elsewhere.example/old-console' }], source: `${tasks.url}/guides/api-keys`, missing: null };
+  }
   const answer = (manifest: unknown, connectGuide: unknown = null) => ({ manifest, maker: 'Example Tasks Ltd', connectGuide, read: [], cannot: [] });
   if (body.includes('What Silo found when it read it')) return answer(FIXED);
   if (body.includes('The checks it failed')) return answer(WRONG, GUIDE);
@@ -311,6 +319,24 @@ const noValuesIn = async (connectionId: string, values: readonly string[]) => {
 // ----------------------------------------------------------------------------- tests
 
 describe('parse, in memory', () => {
+  test('D371: an optional part that still fails its checks is left out, not the connector; anything else is not touched', () => {
+    const doc = {
+      objects: [
+        { name: 'a', pushdown: { filters: [{ field: 'x' }, { field: 'gone' }], sort: [] }, relationships: [{ field: 'y' }] },
+        { name: 'b', pushdown: { filters: [{ field: 'z' }] }, relationships: [] },
+      ],
+      errors: { classify: [{ when: 'ok' }, { when: 'refused' }] },
+    };
+    const removed = withoutFailingOptions(doc, [
+      'document.objects.0.pushdown.filters.1.field', 'objects.0.relationships.0.targetObject', 'document.errors.classify.1.when', 'document.objects.1.source.request.path',
+    ]);
+    assert.equal(removed, 3);
+    assert.deepEqual(doc.objects[0]!.pushdown.filters, [{ field: 'x' }]);
+    assert.deepEqual(doc.objects[0]!.relationships, []);
+    assert.deepEqual(doc.errors.classify, [{ when: 'ok' }]);
+    assert.deepEqual(doc.objects[1]!.pushdown.filters, [{ field: 'z' }], 'a required part (its request) is never removed: that connector is refused');
+  });
+
   test('an object is labelled by what it lists, as people call it, not by its operation\'s summary (D370)', () => {
     assert.deepEqual(['List customers', 'Get all invoices', 'Retrieve a list of orders.', 'Customers', '', 7].map(labelOf),
       ['Customers', 'Invoices', 'Orders', 'Customers', null, null]);
@@ -562,7 +588,14 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
     assert.ok(said.includes('Read 3 pages of its documentation'));
     assert.ok(said.some((t) => t.startsWith('It fails a check; asking for a correction')), 'the correction is said as it happens');
     assert.ok(said.some((t) => t.startsWith('Written: projects, tasks; it signs in by api key')));
-    assert.deepEqual([...new Set(siteRead)].sort(), ['/docs/site/', '/docs/site/projects', '/docs/site/tasks'], 'nothing outside the section is read');
+    assert.deepEqual([...new Set(siteRead)].sort(), ['/docs/site/', '/docs/site/projects', '/docs/site/tasks', '/guides/api-keys'],
+      'its section, and its setup page outside it (D371); never the blog');
+    // D371: the steps at the provider are written from its setup page, each citing the page it comes from.
+    assert.ok(said.some((t) => t.startsWith('Wrote 2 steps you take at Example Tasks Ltd, each from its setup pages')), said.join(' | '));
+    const guide = (await currentManifest(d.connectionId!, member)).connectGuide!;
+    // A step keeps an address only of a page it was given, and only an https one (this stand-in is http, so neither does); the source is that page.
+    assert.deepEqual(guide.steps.map((g) => [g.title, g.url ?? null]), [['Create an API key', null], ['Remembered', null]]);
+    assert.equal(guide.source, `${tasks.url}/guides/api-keys`);
     const built = await gateway().call(getBuild, { params: { connectionId: d.connectionId! } }, cell.as(member));
     const parse = built.stages[0]!.findings as { written: { section: unknown } };
     assert.deepEqual(parse.written.section, { address: `${tasks.url}/docs/site/`, pages: 3, whole: true });

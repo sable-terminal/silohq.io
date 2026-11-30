@@ -1130,7 +1130,7 @@ export const GUIDE_PLACEHOLDERS = ['{silo.redirectUri}', '{silo.scopes}'] as con
  * enter, which API to enable, where to find a key. {silo.redirectUri} and {silo.scopes} stand for
  * the cell's sign-in return address and the manifest's scopes, filled in where it is shown.
  */
-const connectGuide = z.strictObject({
+export const connectGuide = z.strictObject({
   steps: z.array(z.strictObject({
     title: z.string().trim().min(1).max(200),
     detail: z.string().trim().min(1).max(2_000),

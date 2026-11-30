@@ -14,7 +14,7 @@ import { callModel, outputSpec, parseOutput } from '../../contracts/model-gatewa
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import { withoutValuePatterns } from '../../utils/redaction.util.ts';
 import type { Call } from '../visual-builder/versions.service.ts';
-import { WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
+import { GUIDE_INSTRUCTIONS, WRITE_INSTRUCTIONS } from './manifestGuide.service.ts';
 import { writtenManifest } from './writtenManifest.service.ts';
 
 /** What the model answers. No defaults: an output schema may not carry one (spec 62.3). */
@@ -81,4 +81,32 @@ export async function writeManifest(services: ServiceClient, call: Call, input: 
     cannot: parsed.cannot.slice(0, 20).map((c) => ({ what: c.what.slice(0, 200), why: c.why.slice(0, 400) })),
   };
   return { written, callId: result.callId, tokens: result.usage.inputTokens + result.usage.outputTokens };
+}
+
+/** D371: the steps outside Silo, as the model writes them from the provider's setup pages. No defaults (spec 62.3). */
+export const guideSchema = z.strictObject({
+  steps: z.array(z.strictObject({ title: z.string().max(2_000), detail: z.string().max(20_000), url: z.string().max(4_000).nullable() })),
+  source: z.string().max(4_000).nullable(),
+  missing: z.string().max(4_000).nullable(),
+});
+export type WrittenGuide = z.infer<typeof guideSchema>;
+
+/**
+ * D371: the steps a person takes at the provider before connecting, written from its own setup
+ * pages only, with what the connector needs (how it signs in, its scopes, where it signs in).
+ */
+export async function writeGuide(services: ServiceClient, call: Call, input: {
+  system: string; provider: string; signsIn: string; documentation: readonly Page[];
+}): Promise<WrittenGuide> {
+  const result = await services.call(callModel, {
+    body: {
+      role: 'connector_generation',
+      instructions: GUIDE_INSTRUCTIONS,
+      vocabulary: { documentation: [...input.documentation.slice(0, MAX_PAGES), ...pagesOf('What the connector needs', input.signsIn)].slice(0, 100) },
+      question: `Write the steps outside Silo that a person takes at ${input.provider.slice(0, 200)} so that Silo can connect to ${input.system.slice(0, 200)}, from the setup pages given.`,
+      output: outputSpec('connect_guide', guideSchema),
+    },
+  }, { ...call, timeoutMs: 120_000 });
+  const parsed = parseOutput(guideSchema, result.output);
+  return { ...parsed, steps: parsed.steps.slice(0, 12) };
 }
