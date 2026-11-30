@@ -71,6 +71,8 @@ before(async () => {
     // Who the connection is, then its tenant on every request.
     if (p === '/me') return reply(res, 200, { tenants: [{ id: 't-9', name: 'Acme Trading' }] });
     if (p === '/invoices') return req.headers['tenant-id'] === 't-9' ? reply(res, 200, { invoices: [{ id: 'i1', total: 120 }] }) : reply(res, 403, {});
+    // D363: records packed as base64url JSON in one field, a shape no expression unpacks.
+    if (p === '/packed') return reply(res, 200, { data: Buffer.from(JSON.stringify([{ sku: 'A-1', qty: 3 }, { sku: 'B-2', qty: 0 }])).toString('base64url') });
     return reply(res, 404, {});
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -136,12 +138,54 @@ const OBJECTS = [
   },
 ];
 
+// D363: the same list of identifiers, completed by code instead of an each step; a message gone is a 404 the code reads.
+const DETAILS_IN_CODE = `
+function main(input: { round: number; page: { records: { id: string }[] }; responses: { status: number; body: any }[] }) {
+  if (input.round === 1) {
+    return { requests: input.page.records.map((m) => ({ method: 'GET', path: '/mail/messages/' + encodeURIComponent(m.id), query: { format: 'metadata' } })) };
+  }
+  return {
+    records: input.responses.filter((r) => r.status === 200).map((r) => ({
+      id: r.body.id, subject: r.body.payload.headers.find((h: { name: string }) => h.name === 'Subject').value,
+    })),
+  };
+}`;
+
+const UNPACK_IN_PYTHON = `
+import base64, json
+
+def main(input):
+    data = input['page']['response']['body']['data']
+    return {'records': json.loads(base64.urlsafe_b64decode(data + '=' * (-len(data) % 4)))}
+`;
+
+const code = (source: string, language: 'typescript' | 'python' = 'typescript', extra: Record<string, unknown> = {}) => ({ language, source, ...extra });
+const mail = { kind: 'rest', request: { method: 'GET', path: '/mail/messages' }, records: { jsonata: 'messages' },
+  paging: { next: { cel: 'has(response.body.nextPageToken) ? {"query": {"pageToken": response.body.nextPageToken}} : stop()' }, maxPages: 10 } };
+const idOnly = [{ name: 'id', type: 'string' }];
+
+const CODED = [
+  { name: 'coded_messages', identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'subject', type: 'string' }], source: { ...mail, code: code(DETAILS_IN_CODE) } },
+  {
+    name: 'stock', identifier: ['sku'], fields: [{ name: 'sku', type: 'string' }, { name: 'qty', type: 'integer' }],
+    source: { kind: 'rest', request: { method: 'GET', path: '/packed' }, records: { jsonata: '$' }, code: code(UNPACK_IN_PYTHON, 'python') },
+  },
+  {
+    name: 'numbered', identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'page', type: 'integer' }],
+    source: { ...mail, code: code('function main(input: any) { const n = (input.state ?? 0) + 1; return { records: input.page.records.map((r: any) => ({ id: r.id, page: n })), state: n }; }') },
+  },
+  { name: 'code_throws', identifier: ['id'], fields: idOnly, source: { ...mail, code: code('function main(input: any) {\n  const x = input.nothing.here;\n  return { records: [] };\n}') } },
+  { name: 'code_loops', identifier: ['id'], fields: idOnly, source: { ...mail, code: code('function main() { for (;;) {} }') } },
+  { name: 'code_escapes', identifier: ['id'], fields: idOnly, source: { ...mail, code: code('function main() { return { requests: [{ method: "GET", path: "//elsewhere.test/steal" }] }; }') } },
+  { name: 'code_rounds', identifier: ['id'], fields: idOnly, source: { ...mail, code: code('function main() { return { requests: [{ method: "GET", path: "/me" }] }; }', 'typescript', { maxRounds: 2 }) } },
+];
+
 async function connection(): Promise<string> {
   const keyed = () => ({ ...cell.as(root), idempotencyKey: uuidv7() });
   const connector = await gateway.call(createConnector, { body: { slug: `chains-${uuidv7().slice(-12)}`, name: 'Chained API', provider: 'Example', sourceRoute: 'visual' } }, keyed());
   await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
     schemaVersion: '1', identity: { name: 'Chained API', provider: 'Example', version: '1.0.0' },
-    transport: { viaAgent: false, baseUrl: base }, protocol: { kind: 'rest' }, params: [], auth: { strategy: 'none', fields: [] }, objects: OBJECTS,
+    transport: { viaAgent: false, baseUrl: base }, protocol: { kind: 'rest' }, params: [], auth: { strategy: 'none', fields: [] }, objects: [...OBJECTS, ...CODED],
   }) } }, keyed());
   const created = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Chained API', owningScopeId: cell.scopes['engineering']! } }, keyed());
   await gateway.call(changeConnectionStatus, { params: { connectionId: created.id }, body: { move: 'probe', version: created.version } }, cell.as(root));
@@ -219,5 +263,46 @@ describe('request chains (D362)', () => {
   test('a tenant found first, sent as a header on the request after it and read into the records', async () => {
     const id = await connection();
     assert.deepEqual((await read(id, 'invoices')).rows, [{ id: 'i1', total: 120, tenant: 'Acme Trading' }]);
+  });
+});
+
+describe('code in a connection (D363)', () => {
+  const refused = (code: string, check: (details: Record<string, unknown>) => boolean = () => true) =>
+    (e: { code?: string; details?: Record<string, unknown> }) => e.code === code && check(e.details ?? {});
+
+  test('the manifest: code only after a JSON API\'s records, in TypeScript or Python', () => {
+    const base = { kind: 'rest', request: { method: 'GET', path: '/x' }, records: { jsonata: '$' } };
+    assert.equal(restSource.safeParse({ ...base, code: code('function main() { return {}; }') }).success, true);
+    assert.equal(restSource.safeParse({ ...base, code: code('x', 'ruby' as never) }).success, false);
+    assert.equal(restSource.safeParse({ ...base, format: 'csv', code: code('function main() { return {}; }') }).success, false);
+  });
+
+  test('a list of identifiers completed by code: it asks for each message\'s details and reads the answers, a 404 among them', async () => {
+    const id = await connection();
+    assert.deepEqual((await read(id, 'coded_messages')).rows, [
+      { id: 'm1', subject: 'Quarterly figures' }, { id: 'm2', subject: 'Site visit' }, { id: 'm3', subject: 'Invoice 42' }, { id: 'm4', subject: 'Re: Invoice 42' },
+    ]);
+  });
+
+  test('Python unpacks what no expression can: records packed as base64url JSON', async () => {
+    const id = await connection();
+    assert.deepEqual((await read(id, 'stock')).rows, [{ sku: 'A-1', qty: 3 }, { sku: 'B-2', qty: 0 }]);
+  });
+
+  test('its state is kept from one page to the next', async () => {
+    const id = await connection();
+    assert.deepEqual((await read(id, 'numbered')).rows.map((r) => [r['id'], r['page']]), [['m1', 1], ['m2', 1], ['m3', 1], ['m4', 2], ['gone', 2]]);
+  });
+
+  test('refused: code that fails names its line, not its message; code that never ends stops at its time', async () => {
+    const id = await connection();
+    await assert.rejects(read(id, 'code_throws'), refused('connect.code_failed', (d) => d['kind'] === 'runtime' && d['line'] === 2));
+    await assert.rejects(read(id, 'code_loops'), refused('connect.code_failed', (d) => d['kind'] === 'timeout'));
+  });
+
+  test('refused: a request to another host, and more rounds of requests than the manifest allows', async () => {
+    const id = await connection();
+    await assert.rejects(read(id, 'code_escapes'), refused('connect.code_output'));
+    await assert.rejects(read(id, 'code_rounds'), refused('connect.code_requests', (d) => d['bound'] === 'max_rounds'));
   });
 });

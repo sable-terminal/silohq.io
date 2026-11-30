@@ -16,14 +16,21 @@
 // requests after them; each steps ask about every record a page gave (its details, or its
 // children over pages of their own) and merge the answer in. Every request still goes through
 // the credential service, on the manifest's host only, within its rate limits.
+//
+// D363, code: for what neither says, sandboxed code turns a page's records into the object's
+// records and may ask for further requests, which the engine sends as it sends its own. The code
+// reaches nothing itself: no network, file, secret or clock but the read's.
 
 import { createHash } from 'node:crypto';
 import type { PreparedRequest } from '../../../../contracts/credential/connectionCredential.contract.ts';
-import type {
-  CelExpression, EachStep, ErrorMeaning, ManifestField, ManifestObject, RequestPatch, RequestTemplate, SetupStep,
+import type { z } from 'zod';
+import {
+  codeOutput, type CelExpression, type codeRequest, type EachStep, type ErrorMeaning, type ManifestField, type ManifestObject, type RequestPatch, type RequestTemplate,
+  type SetupStep, type SourceCode,
 } from '../../../../contracts/connect/manifest.contract.ts';
 import type { PushdownSplit } from '../../../../contracts/connect/step.contract.ts';
 import { AppError, isAppError } from '../../../../utils/errors.util.ts';
+import { runSandboxed } from '../../../../utils/sandbox.util.ts';
 import { sleep } from '../../../../utils/time.util.ts';
 import { parseLinkHeader } from '../../../expression-evaluator/library.service.ts';
 import { compileExpression } from '../../../expression-evaluator/evaluator.service.ts';
@@ -216,6 +223,75 @@ async function mapBounded<T, R>(items: readonly T[], width: number, fn: (item: T
   return out;
 }
 
+/** D363: a request the code asked for, sent as any other; a refusal the source gives is the code's to read, not the read's failure. */
+async function codeAsk(ctx: ReadContext, asked: z.output<typeof codeRequest>): Promise<{ request: ReturnType<typeof requestView>; status: number; headers: Record<string, string>; body: unknown }> {
+  const request: Request = {
+    method: asked.method, path: expandPath(asked.path, ctx.params),
+    query: Object.fromEntries(Object.entries(asked.query).map(([k, v]) => [k, queryText(v)])),
+    headers: Object.fromEntries(Object.entries(asked.headers).map(([k, v]) => [k.toLowerCase(), v])),
+    body: asked.body,
+  };
+  try {
+    const response = await withRetries(ctx, () => sendOnce(ctx, request));
+    ctx.stats.pages += 1;
+    return { request: requestView(request), ...responseView(response) };
+  } catch (error) {
+    if (error instanceof SourceError && CODE_READS.has(error.meaning)) {
+      ctx.stats.pages += 1;
+      return { request: requestView(request), status: Number(error.details['status'] ?? 0), headers: {}, body: null };
+    }
+    throw error;
+  }
+}
+
+// D363: what the code is told rather than the read refused: the source has no such record, refused one request, or found it in conflict.
+const CODE_READS = new Set<ErrorMeaning>(['not_found', 'validation', 'conflict', 'bounds']);
+
+/**
+ * D363: a page through the connection's code: called with the page's records, then again with
+ * the answers to the requests it asked for, until it asks for none; every round's records are
+ * the page's. Its state is kept across rounds and pages. Its failures name their kind and line,
+ * never its message, which could quote a value.
+ */
+async function throughCode(ctx: ReadContext, code: SourceCode, page: { request: Request; response: { status: number; headers: Record<string, string>; body: unknown }; records: unknown[] },
+  vars: Record<string, unknown>, memory: { state: unknown }): Promise<unknown[]> {
+  const width = Math.max(1, Math.min(ctx.manifest.limits.maxConcurrent ?? 4, 8));
+  const out: unknown[] = [];
+  let responses: unknown[] = [];
+  for (let round = 1; ; round++) {
+    checkDeadline(ctx);
+    const result = await runSandboxed(code.language, code.source, {
+      round, page: { request: requestView(page.request), response: responseView(page.response), records: page.records },
+      responses, state: memory.state, params: ctx.params, vars,
+    }, {
+      now: ctx.now.getTime(),
+      limits: { memoryBytes: 128 << 20, timeMs: Math.max(100, Math.min(5_000, Math.floor(ctx.deadline - performance.now()))), outputBytes: 32 << 20, logBytes: 16 << 10 },
+    });
+    if (!result.ok) {
+      throw new AppError('upstream', `the connection's code failed (${result.kind}${result.line === undefined ? '' : `, line ${result.line}`})`, {
+        code: 'connect.code_failed', details: { kind: result.kind, ...(result.line === undefined ? {} : { line: result.line }) },
+      });
+    }
+    const parsed = codeOutput.safeParse(result.value);
+    if (!parsed.success) {
+      throw new AppError('upstream', 'the connection\'s code returned the wrong shape', {
+        code: 'connect.code_output', details: { at: parsed.error.issues[0]?.path.join('.') ?? '', issue: parsed.error.issues[0]?.code ?? '' },
+      });
+    }
+    const { records, requests, state } = parsed.data;
+    if (state !== undefined) memory.state = state;
+    out.push(...records);
+    if (out.length > ctx.maxRows) throw rowsBound(ctx);
+    if (requests.length === 0) return out;
+    if (round >= code.maxRounds || requests.length > code.maxRequests) {
+      throw new AppError('bounds', 'the connection\'s code asked for more requests than its manifest allows', {
+        code: 'connect.code_requests', details: { bound: round >= code.maxRounds ? 'max_rounds' : 'max_requests', limit: round >= code.maxRounds ? code.maxRounds : code.maxRequests },
+      });
+    }
+    responses = await mapBounded(requests, width, (r) => codeAsk(ctx, r));
+  }
+}
+
 /**
  * D362: a page's records through the each steps, a few records at a time (the manifest's
  * concurrency, at most 8), stopping once the read has the rows it wants: a list of a thousand
@@ -307,6 +383,8 @@ export const restEngine: ProtocolEngine = {
     const source = object.source;
     // D362: the values the read's requests need, read first.
     const vars = source.setup.length === 0 ? {} : await runSetup(ctx, source.setup);
+    // D363: the code's state, across its rounds and the read's pages.
+    const memory = { state: null as unknown };
     let request = await chained(ctx, source.request, source.patch, { vars });
     for (const patch of await restPatches(object, native, ctx.params, ctx.now)) request = applyPatch(request, patch, ctx.params, { vars });
     const records = compileExpression('records', 'jsonata', source.records.jsonata);
@@ -340,7 +418,9 @@ export const restEngine: ProtocolEngine = {
       const found = await records.evaluate({ input: response.body, headers: response.headers, params: ctx.params, vars }, ctx.now);
       const listed = Array.isArray(found) ? found : found === null ? [] : [found];
       // D362: each record's details or children, asked for only as far as the read needs.
-      const list = source.each.length === 0 ? listed : await expandRecords(ctx, source.each, listed, vars, limit === null ? null : limit - rows.length);
+      const expanded = source.each.length === 0 ? listed : await expandRecords(ctx, source.each, listed, vars, limit === null ? null : limit - rows.length);
+      // D363: the connection's code, where declarations could not say it.
+      const list = source.code === undefined ? expanded : await throughCode(ctx, source.code, { request, response, records: expanded }, vars, memory);
       ctx.stats.sourceRows += list.length;
       rows.push(...await toRows(ctx, list, fields));
       if (limit !== null && rows.length >= limit) return rows.slice(0, limit);

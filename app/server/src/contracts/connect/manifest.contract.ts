@@ -386,6 +386,43 @@ export const eachStep = z.strictObject({
 });
 export type EachStep = z.infer<typeof eachStep>;
 
+/**
+ * D363: the last resort, for what declarations and chains cannot say: sandboxed code (D323:
+ * TypeScript or Python in WebAssembly, no network, file, secret or clock but the read's) that
+ * turns a page's records into the object's records, asking for further requests if it needs
+ * them. main(input) is given { round, page: { request, response, records }, responses, state,
+ * params, vars } and returns { records?, requests?, state? }. The engine sends the requests it
+ * asks for, through the credential service, on the manifest's host, within its limits, and
+ * calls it again with their responses (status, headers, body; a refusal the source gave is
+ * passed back, not thrown) until it asks for none; the records of every round are the page's.
+ * state is kept across rounds and pages.
+ */
+export const sourceCode = z.strictObject({
+  language: z.enum(['typescript', 'python']),
+  source: z.string().min(1).max(100_000),
+  /** Rounds of requests a page may take. */
+  maxRounds: z.int().min(1).max(100).default(10),
+  /** Requests one round may ask for. */
+  maxRequests: z.int().min(1).max(500).default(100),
+});
+export type SourceCode = z.infer<typeof sourceCode>;
+
+/** D363: a request the code asks for: a path on the manifest's host, never a host of its own. */
+export const codeRequest = z.strictObject({
+  method: z.enum(['GET', 'POST']),
+  path: pathTemplate,
+  query: z.record(z.string().min(1).max(200), queryValue).default({}),
+  headers: z.record(headerName, z.string().max(4_096)).default({}),
+  body: z.json().optional(),
+});
+
+/** D363: what the code returns each round. */
+export const codeOutput = z.strictObject({
+  records: z.array(z.record(z.string(), z.json())).max(100_000).default([]),
+  requests: z.array(codeRequest).default([]),
+  state: z.json().optional(),
+});
+
 /** REST: how one object is read. */
 export const restSource = z.strictObject({
   kind: z.literal('rest'),
@@ -400,6 +437,8 @@ export const restSource = z.strictObject({
   patch: celExpression.optional(),
   /** D362: requests made for each record, in order, after the records expression. */
   each: z.array(eachStep).max(5).default([]),
+  /** D363: sandboxed code after the records expression (and any each steps), for what neither says. */
+  code: sourceCode.optional(),
   /**
    * D306: the body is JSON from an API (the default), or a published file: NDJSON, CSV (or any
    * delimiter), XML, or fixed-width text (feed.protocol.ts decodes it for the records expression);
@@ -439,6 +478,7 @@ export const restSource = z.strictObject({
     check(s.request.path, ['request', 'path'], false);
     s.each.forEach((step, i) => check(step.request.path, ['each', i, 'request', 'path'], true));
     if (s.each.length > 0 && s.format !== 'json') ctx.addIssue({ code: 'custom', path: ['each'], message: 'each step follows a JSON API\'s records, not a file\'s' });
+    if (s.code !== undefined && s.format !== 'json') ctx.addIssue({ code: 'custom', path: ['code'], message: 'code follows a JSON API\'s records, not a file\'s' });
   });
 export type RestSource = z.infer<typeof restSource>;
 

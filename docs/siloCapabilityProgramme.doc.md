@@ -312,7 +312,7 @@ request.
 
 43. **D362 Request chains** (done). Setup steps (who the connection is, a tenant, an export polled
     until ready) and each steps (a record's details, or its children over pages), in the manifest.
-44. **D363 Code in a connection.** Sandboxed TypeScript or Python (D323's sandbox) that turns
+44. **D363 Code in a connection** (done). Sandboxed TypeScript or Python (D323's sandbox) that turns
     responses into records and asks for further requests; the engine sends them, through the
     credential service, on the manifest's host, within its limits. No network or secret in the
     code; reads only.
