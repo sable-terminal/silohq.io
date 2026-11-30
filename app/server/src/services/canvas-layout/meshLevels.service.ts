@@ -182,3 +182,42 @@ export async function modelTriangles(glb: Buffer): Promise<{ name: string; posit
   });
   return out;
 }
+
+/** Base colours by state, as the canvas draws them; a part with no object keeps its own. */
+const STATE_COLOUR: Readonly<Record<string, [number, number, number, number]>> = {
+  normal: [0.42, 0.45, 0.49, 1], warning: [0.8, 0.52, 0, 1], failed: [0.71, 0.14, 0.09, 1], unknown: [0.11, 0.12, 0.14, 1], stale: [0.62, 0.64, 0.67, 1],
+};
+const WORST = ['failed', 'warning', 'unknown', 'stale', 'normal'];
+
+/**
+ * A served model as a 3D canvas exports it (D357): every part that objects stand on tinted by the
+ * worst state among them and naming them in its extras; what must travel with it in the asset's
+ * extras (its markings first) and its copyright line. Compressed as it was served.
+ */
+export async function annotatedModel(glb: Buffer, input: { stamp: readonly string[]; parts: ReadonlyMap<string, { label: string; state: string }[]> }): Promise<Buffer> {
+  const io = await reader();
+  const doc = await io.readBinary(new Uint8Array(glb));
+  const asset = doc.getRoot().getAsset();
+  asset.copyright = input.stamp[0] ?? '';
+  asset.generator = 'Silo';
+  asset.extras = { silo: { stamp: [...input.stamp] } };
+  const materials = new Map<string, ReturnType<Document['createMaterial']>>();
+  const uses = new Map<object, number>();
+  for (const node of doc.getRoot().listNodes()) { const m = node.getMesh(); if (m !== null) uses.set(m, (uses.get(m) ?? 0) + 1); }
+  for (const node of doc.getRoot().listNodes()) {
+    const on = input.parts.get(node.getName());
+    let mesh = node.getMesh();
+    if (on === undefined || on.length === 0 || mesh === null) continue;
+    const state = WORST.find((s) => on.some((o) => o.state === s)) ?? 'normal';
+    node.setExtras({ ...node.getExtras(), siloObjects: on.map((o) => `${o.label} (${o.state})`), siloState: state });
+    // A mesh another part shares is copied, so only this part is tinted.
+    if ((uses.get(mesh) ?? 0) > 1) { mesh = mesh.clone(); node.setMesh(mesh); }
+    let material = materials.get(state);
+    if (material === undefined) {
+      material = doc.createMaterial(`state ${state}`).setBaseColorFactor(STATE_COLOUR[state]!).setMetallicFactor(0).setRoughnessFactor(0.9).setDoubleSided(true);
+      materials.set(state, material);
+    }
+    for (const p of mesh.listPrimitives()) p.setMaterial(material);
+  }
+  return Buffer.from(await io.writeBinary(doc));
+}

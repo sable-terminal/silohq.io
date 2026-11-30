@@ -48,7 +48,7 @@ import { writeGlb } from '../../utils/glbWrite.util.ts';
 import { augmentIfc, writeIfc, type IfcAdditions } from '../../utils/ifcWrite.util.ts';
 import { readStep } from '../../utils/step.util.ts';
 import { planTransform, rasteriseDrawing, toPlan, type PlanTransform } from '../../utils/drawingRaster.util.ts';
-import { modelLevels, modelTriangles, type ModelLevels } from './meshLevels.service.ts';
+import { annotatedModel, modelLevels, modelTriangles, type ModelLevels } from './meshLevels.service.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { access, demand, mainManifest, member, notFound, recordEvent, type Actor, type CanvasDeps, type Context } from './deps.service.ts';
 
@@ -887,4 +887,11 @@ export async function modelIfc(deps: SpatialDeps, ctx: Context, model: AssetMode
   if (served === undefined) throw new AppError('conflict', 'the model has nothing to serve', { code: 'asset_model.unavailable' });
   const parts = await modelTriangles(await storeOf(deps).get('siloes', served as ObjectKey));
   return Buffer.from(writeIfc({ name, parts: parts.map((p) => ({ ...p, globalId: /^[0-9A-Za-z_$]{22}$/.test(p.name) ? p.name : undefined })), additions, at }), 'latin1');
+}
+
+/** A model as a glTF binary, each part that objects stand on tinted by their worst state and naming them, the stamp in its asset (D357). */
+export async function modelGlb(deps: SpatialDeps, model: AssetModel, stamp: readonly string[], parts: ReadonlyMap<string, { label: string; state: string }[]>): Promise<Buffer> {
+  const served = model.lodRefs[0];
+  if (served === undefined) throw new AppError('conflict', 'the model has nothing to serve', { code: 'asset_model.unavailable' });
+  return annotatedModel(await storeOf(deps).get('siloes', served as ObjectKey), { stamp, parts });
 }

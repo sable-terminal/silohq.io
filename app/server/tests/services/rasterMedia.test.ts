@@ -22,6 +22,7 @@ import { createSiloesImportService } from '../../src/routes/siloes-import/index.
 import { createSiloStore } from '../../src/services/connect-runtime/siloStore.service.ts';
 import { fromBng } from '../../src/utils/crs.util.ts';
 import { tileOf } from '../../src/utils/rasterTiles.util.ts';
+import { readPointCloud } from '../../src/utils/pointCloud.util.ts';
 import { inTx } from '../db/harness.helper.ts';
 import { createMemoryStore } from './memoryStore.helper.ts';
 import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
@@ -35,6 +36,7 @@ let mediaSetId = '';
 const items = new Map<string, string>();
 const store = createMemoryStore();
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/rasters/${name}`, import.meta.url));
+const cloudFixture = readFileSync(new URL('../fixtures/pointClouds/plane.e57', import.meta.url));
 const demAt = (e: number, n: number) => 100 + 0.05 * (e - 400000) + 0.02 * (n - 300000);
 const params = (name: string) => ({ mediaSetId, itemId: items.get(name)! });
 
@@ -77,6 +79,9 @@ before(async () => {
     const item = await gateway.call(addMediaItem, { params: { mediaSetId }, body: { name, contentBase64: fixture(name).toString('base64') } }, rc.keyed(rc.root));
     items.set(name, item.id);
   }
+  // D357: a scan, to be saved in other point cloud formats.
+  const scan = await gateway.call(addMediaItem, { params: { mediaSetId }, body: { name: 'plane.e57', contentBase64: cloudFixture.toString('base64') } }, rc.keyed(rc.root));
+  items.set('plane.e57', scan.id);
 });
 
 after(async () => {
@@ -138,6 +143,20 @@ describe('elevation', () => {
     assert.deepEqual([copy.format, copy.width, copy.height, copy.rgb], ['nitf', original.width, original.height, true]);
     assert.deepEqual(Array.from(copy.bands[1]!).slice(0, 50), Array.from(original.bands[1]!).slice(0, 50));
     await assert.rejects(gateway.call(exportMediaItem, { params: params('rgb-4326.tif'), body: { format: 'geojson' } }, rc.keyed(rc.root)), { code: 'convert.not_geographic' });
+  });
+
+  test('a point cloud saved as LAZ and as a glTF binary (D357): every point, where it was; a raster is not a point cloud', async () => {
+    const original = await readPointCloud(cloudFixture, 'plane.e57');
+    const laz = await gateway.call(exportMediaItem, { params: params('plane.e57'), body: { format: 'laz' } }, rc.keyed(rc.root));
+    assert.equal(laz.file.name, 'plane.laz');
+    const { rows } = await inTx(rc.cell.app, { orgId: rc.cell.org }, () => rc.cell.app.query('select object_store_key, content_type from files.files where id = $1', [laz.file.id]));
+    assert.equal(rows[0].content_type, 'application/vnd.laszip');
+    const copy = await readPointCloud(await store.get('files', rows[0].object_store_key), 'plane.laz');
+    assert.deepEqual([copy.format, copy.count, Array.from(copy.positions)], ['laz', original.count, Array.from(original.positions)]);
+    assert.deepEqual(Array.from(copy.colors!), Array.from(original.colors!));
+    const glb = await gateway.call(exportMediaItem, { params: params('plane.e57'), body: { format: 'glb' } }, rc.keyed(rc.root));
+    assert.equal(glb.file.name, 'plane.glb');
+    await assert.rejects(gateway.call(exportMediaItem, { params: params('rgb-4326.tif'), body: { format: 'ply' } }, rc.keyed(rc.root)), { code: 'convert.not_point_cloud' });
   });
 
   test('nothing for someone the set is not shared with', async () => {

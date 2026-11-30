@@ -809,8 +809,8 @@ function ExportView({ canvasViewId, image, model }: {
     setOutcome({ text, ok });
     say(text, { tone: ok ? 'ok' : 'info' });
   };
-  /** A PDF, a DXF drawing a CAD program opens (D355), or a 3D canvas's model as IFC (D356): made on the server, kept in Files. */
-  async function exportDrawn(format: 'pdf' | 'dxf' | 'ifc') {
+  /** A PDF, a DXF drawing a CAD program opens (D355), or a 3D canvas's model as IFC (D356) or GLB (D357): made on the server, kept in Files. */
+  async function exportDrawn(format: 'pdf' | 'dxf' | 'ifc' | 'glb') {
     setBusy(true);
     try {
       const out = await api.call('exportCanvasView', { params: { canvasViewId }, body: { format } }, { idempotencyKey: crypto.randomUUID() });
@@ -860,7 +860,10 @@ function ExportView({ canvasViewId, image, model }: {
     <>
       <Button pending={busy} onClick={() => void exportDrawn('pdf')}>Export as PDF</Button>
       <Button disabled={busy} onClick={() => void exportPng()}>Export as PNG</Button>
-      {model ? <Button disabled={busy} onClick={() => void exportDrawn('ifc')}>Export as IFC</Button> : <Button disabled={busy} onClick={() => void exportDrawn('dxf')}>Export as DXF</Button>}
+      {model ? <>
+        <Button disabled={busy} onClick={() => void exportDrawn('ifc')}>Export as IFC</Button>
+        <Button disabled={busy} onClick={() => void exportDrawn('glb')}>Export as GLB</Button>
+      </> : <Button disabled={busy} onClick={() => void exportDrawn('dxf')}>Export as DXF</Button>}
       {outcome !== undefined ? <span role="status" className={css.muted}>{outcome.text}{outcome.ok ? <> <Link href="/files/all/">Open Files</Link></> : null}</span> : null}
     </>
   );

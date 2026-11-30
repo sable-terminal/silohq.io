@@ -134,7 +134,7 @@ describe('a canvas as a DXF drawing (D355)', () => {
   });
 });
 
-describe('a 3D canvas as IFC (D356)', () => {
+describe('a 3D canvas as IFC (D356) and GLB (D357)', () => {
   test('the IFC the model came from, unchanged, each part saying which objects stand on it, the stamp on the project, the model\'s marking on the file', async () => {
     const marking = await f.gateway.call(createMarking, { body: { name: 'Plant', kind: 'classification', rank: 1 } }, f.cell.as(f.root));
     for (const holder of [f.root, f.member]) {
@@ -164,6 +164,22 @@ describe('a 3D canvas as IFC (D356)', () => {
     const stamp = written.step.ofType('IFCPROPERTYSET').map((id) => written.step.get(id)!).find((p) => p.args[2] === 'Silo export')!;
     const firstLine = written.step.get((stamp.args[4] as { id: number }[])[0]!.id)!;
     assert.equal((firstLine.args[2] as { value: string }).value, 'Markings: Plant', 'the markings first');
+
+    // As a glTF binary (D357): the part the invoices stand on tinted by their state and naming them, the stamp in the asset.
+    const asGlb = await f.gateway.call(exportCanvasView, { params: { canvasViewId: viewId }, body: { format: 'glb' } }, f.keyed(f.member));
+    assert.equal(asGlb.outcome, 'exported', JSON.stringify(asGlb));
+    const glbFile = (asGlb as { file: FileView }).file;
+    assert.deepEqual([glbFile.name, glbFile.contentType, glbFile.markings.map((m) => m.name)], ['Pump house.glb', 'model/gltf-binary', ['Plant']]);
+    const glb = Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: glbFile.id } }, f.cell.as(f.member))).content, 'base64');
+    const gltf = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as {
+      asset: { copyright: string; extras: { silo: { stamp: string[] } } }; nodes: { name: string; mesh?: number; extras?: { siloObjects?: string[]; siloState?: string } }[];
+      meshes: { primitives: { material: number }[] }[]; materials: { name: string }[];
+    };
+    assert.deepEqual([gltf.asset.copyright, gltf.asset.extras.silo.stamp[0]], ['Markings: Plant', 'Markings: Plant']);
+    const pumpNode = gltf.nodes.find((n) => n.name === pump.globalId)!;
+    assert.deepEqual([pumpNode.extras?.siloObjects, pumpNode.extras?.siloState], [['i1 (normal)', 'i2 (normal)', 'i3 (normal)'], 'normal']);
+    assert.equal(gltf.materials[gltf.meshes[pumpNode.mesh!]!.primitives[0]!.material]!.name, 'state normal');
+    assert.ok(gltf.nodes.filter((n) => n.name !== pump.globalId).every((n) => n.extras?.siloObjects === undefined), 'only the pump names objects');
 
     const flat = await f.gateway.call(exportCanvasView, { params: { canvasViewId: await canvas('Invoices flat', 'graph_layered') }, body: { format: 'ifc' } }, f.keyed(f.member));
     assert.deepEqual([flat.outcome, (flat as { code: string }).code], ['refused', 'canvas.export_layout_unsupported']);

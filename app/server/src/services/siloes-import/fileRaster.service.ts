@@ -7,6 +7,9 @@
 // every marking on it held, now.
 
 import { createRequire } from 'node:module';
+import { MAX_EXPORT_BYTES } from '../../config/files.config.ts';
+import { MAX_POINTS, PointCloudError, readPointCloud, sniffCloud } from '../../utils/pointCloud.util.ts';
+import { CLOUD_WRITE_FORMATS, type CloudWriteFormat, writeCloudGlb, writeE57, writeLas, writeLaz, writePly, writePts, writeXyz } from '../../utils/pointCloudWrite.util.ts';
 import type { RasterView } from '../../contracts/siloes/fileRaster.contract.ts';
 import type { ObjectKey } from '../../infra/objectStorage.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -147,12 +150,18 @@ const CONVERTED: Readonly<Record<(typeof CONVERT_FORMATS)[number], { extension: 
   kmz: { extension: 'kmz', contentType: 'application/vnd.google-earth.kmz' }, gpx: { extension: 'gpx', contentType: 'application/gpx+xml' },
   shapefile: { extension: 'shp.zip', contentType: 'application/zip' }, geopackage: { extension: 'gpkg', contentType: 'application/geopackage+sqlite3' },
   geotiff: { extension: 'tif', contentType: 'image/tiff' }, nitf: { extension: 'ntf', contentType: 'application/vnd.nitf' },
+  ply: { extension: 'ply', contentType: 'application/x-ply' }, xyz: { extension: 'xyz', contentType: 'text/plain' }, pts: { extension: 'pts', contentType: 'text/plain' },
+  las: { extension: 'las', contentType: 'application/vnd.las' }, laz: { extension: 'laz', contentType: 'application/vnd.laszip' },
+  e57: { extension: 'e57', contentType: 'model/e57' }, glb: { extension: 'glb', contentType: 'model/gltf-binary' },
 };
+const isCloudTarget = (f: string): f is CloudWriteFormat => (CLOUD_WRITE_FORMATS as readonly string[]).includes(f);
 
 /**
  * D354: a stored map or raster file in another format, for a person who may open it now; the
  * original is left as it is. A geographic file to any geographic format, a raster to GeoTIFF or
- * NITF; anything else, or a file that does not read, is refused.
+ * NITF; D357: a point cloud to any point cloud format or a glTF binary, every point it holds (a
+ * cloud too large to read whole is refused, never thinned into a copy); anything else, or a file
+ * that does not read, is refused, as is a copy larger than an export may be.
  */
 export async function convertSiloFile(deps: ImportDeps, ctx: Context, siloFileId: string, format: (typeof CONVERT_FORMATS)[number]) {
   const { file } = await readable(deps, ctx, siloFileId);
@@ -162,7 +171,20 @@ export async function convertSiloFile(deps: ImportDeps, ctx: Context, siloFileId
   const refuse = (code: string, message: string): never => { throw new AppError('validation', message, { code }); };
   let out: Buffer;
   let note: string | null = null;
-  if (format === 'geotiff' || format === 'nitf') {
+  if (isCloudTarget(format)) {
+    if (sniffCloud(bytes, file.filename) === undefined) refuse('convert.not_point_cloud', 'only a point cloud (PLY, XYZ, PTS, LAS, LAZ, E57) is written as a point cloud');
+    let cloud;
+    try {
+      cloud = await readPointCloud(bytes, file.filename);
+    } catch (error) {
+      if (error instanceof PointCloudError) refuse('convert.unreadable', error.message);
+      throw error;
+    }
+    if (cloud!.thinnedBy > 1) refuse('convert.too_many_points', `the cloud holds ${cloud!.total} points, more than the ${MAX_POINTS} Silo converts whole`);
+    const c = cloud!;
+    out = format === 'ply' ? writePly(c) : format === 'xyz' ? writeXyz(c) : format === 'pts' ? writePts(c) : format === 'las' ? writeLas(c, new Date())
+      : format === 'laz' ? await writeLaz(c) : format === 'e57' ? writeE57(c, { name: base, description: `Converted by Silo from ${file.filename}` }) : await writeCloudGlb(c, base);
+  } else if (format === 'geotiff' || format === 'nitf') {
     if (sniffRaster(bytes) === undefined) refuse('convert.not_raster', 'only a raster (GeoTIFF or NITF) is written as a raster');
     let raster;
     try {
@@ -187,6 +209,9 @@ export async function convertSiloFile(deps: ImportDeps, ctx: Context, siloFileId
     }, new Date());
     out = written.bytes;
     note = written.note ?? null;
+  }
+  if (out.length > MAX_EXPORT_BYTES) {
+    refuse('convert.too_large', `the copy would be ${(out.length / 1_048_576).toFixed(1)} MB; Files keeps an export of up to ${(MAX_EXPORT_BYTES / 1_048_576).toFixed(0)} MB`);
   }
   return { name: `${base}.${target.extension}`, contentType: target.contentType, contentBase64: out.toString('base64'), note };
 }

@@ -62,14 +62,19 @@ const MAP_FORMATS = [
   { value: 'shapefile', label: 'Shapefile (zip)' }, { value: 'geopackage', label: 'GeoPackage' },
 ] as const;
 const RASTER_FORMATS = [{ value: 'geotiff', label: 'GeoTIFF' }, { value: 'nitf', label: 'NITF 2.1' }] as const;
+/** D357: a point cloud as any point cloud format, or a glTF binary of its points. */
+const CLOUD_FORMATS = [
+  { value: 'las', label: 'LAS 1.2' }, { value: 'laz', label: 'LAZ (compressed LAS)' }, { value: 'e57', label: 'E57' }, { value: 'ply', label: 'PLY' },
+  { value: 'xyz', label: 'XYZ (text)' }, { value: 'pts', label: 'PTS (text)' }, { value: 'glb', label: 'glTF binary (points)' },
+] as const;
 
 /**
  * D354: a copy of a map or raster in another format, kept as a new file in Files with every
- * marking the original carries; the original stays as it is.
+ * marking the original carries; the original stays as it is. D357: a point cloud likewise.
  */
-function SaveAs({ item, raster }: { item: Item; raster: boolean }) {
+function SaveAs({ item, as }: { item: Item; as: 'map' | 'raster' | 'cloud' }) {
   const say = useToast();
-  const options = raster ? RASTER_FORMATS : MAP_FORMATS;
+  const options = as === 'raster' ? RASTER_FORMATS : as === 'cloud' ? CLOUD_FORMATS : MAP_FORMATS;
   const [format, setFormat] = useState<string>(options[0].value);
   const convert = useMutation('exportMediaItem', { invalidates: ['listFiles'] });
   return (
@@ -418,7 +423,8 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
           ['Added', <span key="a"><Time value={item.addedAt} exact /> by {people.nameOf(item.addedBy)}</span>],
           item.markings.length > 0 ? ['Markings', <span key="m" className={styles.row}>{item.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)}</span>] : null,
         ]} />
-        {item.canOpen && (item.kind === 'raster' || GEOGRAPHIC.test(item.name)) ? <SaveAs item={item} raster={item.kind === 'raster'} /> : null}
+        {item.canOpen && (item.kind === 'raster' || item.kind === 'point_cloud' || GEOGRAPHIC.test(item.name))
+          ? <SaveAs item={item} as={item.kind === 'raster' ? 'raster' : item.kind === 'point_cloud' ? 'cloud' : 'map'} /> : null}
         {(item.kind === 'video' || item.kind === 'audio') && item.canOpen ? (
           <Section title="Transcript">
             <TranscriptPanel source={{ mediaSetId: item.mediaSetId, itemId: item.id }} onSeek={seek} />
