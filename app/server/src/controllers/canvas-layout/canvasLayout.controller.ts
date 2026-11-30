@@ -30,7 +30,7 @@ import * as staleness from '../../services/canvas-layout/staleness.service.ts';
 import * as rules from '../../services/canvas-layout/stateRules.service.ts';
 import { clonesAt } from '../../services/canvas-layout/time.service.ts';
 import type {
-  anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, readAssetModel, purgeSpatialPlan, readSpatialPlanImage, registerAssetModel, registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
+  anchorAssetModelNodes, anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, readAssetModel, purgeSpatialPlan, readSpatialPlanImage, registerAssetModel, registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
 } from '../../contracts/canvas-layout/spatial.contract.ts';
 import * as spatial from '../../services/canvas-layout/spatial.service.ts';
 import type { recordCanvasInteraction } from '../../contracts/canvas-layout/interaction.contract.ts';
@@ -62,6 +62,7 @@ export function canvasLayoutController(deps: spatial.SpatialDeps) {
     placeOnSpatialPlan: { handle: (input, ctx) => spatial.placeOnPlan(deps, ctx, input.params.planId, input.body) } satisfies RouteHandlers<typeof placeOnSpatialPlan>,
     listSpatialPlanEntities: { handle: (input, ctx) => spatial.listPlanEntities(deps, ctx, input.params.planId, input.query) } satisfies RouteHandlers<typeof listSpatialPlanEntities>,
     anchorSpatialPlanEntities: { handle: (input, ctx) => spatial.anchorPlanEntities(deps, ctx, input.params.planId, input.body) } satisfies RouteHandlers<typeof anchorSpatialPlanEntities>,
+    anchorAssetModelNodes: { handle: (input, ctx) => spatial.anchorModelNodes(deps, ctx, input.params.assetModelId, input.body) } satisfies RouteHandlers<typeof anchorAssetModelNodes>,
     readAssetModel: { handle: (input, ctx) => spatial.readModelPart(deps, ctx, input.params.assetModelId, input.query.offset, input.query.level) } satisfies RouteHandlers<typeof readAssetModel>,
     placeOnAssetModel: { handle: (input, ctx) => spatial.placeOnModel(deps, ctx, input.params.assetModelId, input.body) } satisfies RouteHandlers<typeof placeOnAssetModel>,
     recordCanvasInteraction: { handle: (input, ctx) => interactions.recordInteraction(deps, ctx, input.body) } satisfies RouteHandlers<typeof recordCanvasInteraction>,

@@ -41,7 +41,7 @@ import { nameTaken } from '../siloes-capture/siloes.service.ts';
 import { demand, recordEvent } from '../warehouse-schema/warehouse.service.ts';
 import { siloManifestOf, siloObjectNameOf } from './source.service.ts';
 import { decoded, draftFixedWidth, linesOf, positionedValue, recordsOf, textAt, type Encoding } from './fixedWidth.service.ts';
-import { cellValue, draftTabular, ediTable, parseDelimited, sniff } from './tabular.service.ts';
+import { buildingTable, cellValue, draftTabular, ediTable, parseDelimited, sniff } from './tabular.service.ts';
 import { fromSerial, parseWorkbook } from './workbook.service.ts';
 import { geographicTable } from './geographic.service.ts';
 import { GeoFileError } from '../../utils/geoFiles.util.ts';
@@ -288,7 +288,7 @@ export async function storeFile(deps: ImportDeps, ctx: Context, source: SiloSour
     // A drawing is a site plan (D355), registered for the canvas.
     ?? (sniffed.kind === 'drawing' ? 'site_plan' : undefined)
     ?? (sniffed.kind === 'tabular' || sniffed.kind === 'workbook' || sniffed.kind === 'fixed_width' || sniffed.kind === 'geographic' || sniffed.kind === 'columnar'
-      || sniffed.kind === 'edi' || byPosition ? 'tabular'
+      || sniffed.kind === 'edi' || sniffed.kind === 'building' || byPosition ? 'tabular'
       : doc?.objects.some((o) => o.fields.some((f) => f.extraction.kind === 'prose')) === true ? 'prose' : 'structured');
   const fileId = input.fileId ?? uuidv7();
   const key = objectKey.organisation(source.organisationId, 'silo', source.siloId, 'files', fileId);
@@ -386,7 +386,9 @@ export async function draftDefinition(deps: ImportDeps, ctx: Context, siloId: st
   const geographic = sniffed.kind === 'geographic' ? await geographicTable(bytes, file.filename).catch(geoRefusal) : undefined;
   // D352: an interchange reads as a table, a row a transaction.
   const edi = sniffed.kind === 'edi' ? ediTable(bytes) : undefined;
-  const { header, rows } = geographic ?? edi ?? workbook ?? parseDelimited(bytes, file.contentType === 'text/tab-separated-values' ? '\t' : ',');
+  // D356: an IFC model reads as a table, a row an element.
+  const building = sniffed.kind === 'building' ? buildingTable(bytes) : undefined;
+  const { header, rows } = geographic ?? edi ?? building ?? workbook ?? parseDelimited(bytes, file.contentType === 'text/tab-separated-values' ? '\t' : ',');
   const typed = (text: string, type: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp') => (workbook !== undefined && (type === 'date' || type === 'timestamp')
     ? fromSerial(text, workbook.dateSystem, type) ?? cellValue(text, type) : cellValue(text, type));
   const draft = draftTabular(objectNameOf(file.filename), header, rows, typed);

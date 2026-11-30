@@ -42,10 +42,10 @@ export const spatialAnchorRepo = {
     return rows as SpatialAnchor[];
   },
 
-  /** The anchors in place on one model for one object type, in the order they were set. */
+  /** The anchors in place on one model for one object type, in the order they were set (a model's parts anchor thousands, D356). */
   async liveOnModel(db: Queryable, assetModelId: string, objectTypeId: string): Promise<SpatialAnchor[]> {
     const { rows } = await db.query(
-      `select ${spatialAnchorTable.select} from clone.spatial_anchors where asset_model_id = $1 and object_type_id = $2 and removed_at is null order by created_at, id limit 5000`,
+      `select ${spatialAnchorTable.select} from clone.spatial_anchors where asset_model_id = $1 and object_type_id = $2 and removed_at is null order by created_at, id limit 20000`,
       [assetModelId, objectTypeId]);
     return rows as SpatialAnchor[];
   },

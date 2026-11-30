@@ -17,6 +17,10 @@
 // every marking on the plan; the values it sends to be placed are its own reading, used for
 // that answer and never kept.
 //
+// An IFC building model registered as a model (D356) is read and drawn here (ifc.util.ts): a node
+// an element, named by its GlobalId, written as the glTF binary that is checked and served like any
+// model; its report says what it held and what it could not draw.
+//
 // A DXF drawing registered as a plan (D355) is read and drawn here (dxf.util.ts,
 // drawingRaster.util.ts): the image and the drawing's entities are kept in the same Silo beside
 // its file, and go when the plan is purged. Objects are anchored where the drawing places them by
@@ -39,8 +43,12 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { checkGlb, fitGeoreference, rasterSize, readPosition } from '../../utils/spatialAsset.util.ts';
 import { DxfError, flattenDrawing, isDxf, readDxf, type Drawing } from '../../utils/dxf.util.ts';
+import { IfcError, ifcMeshes, isIfc, readIfc } from '../../utils/ifc.util.ts';
+import { writeGlb } from '../../utils/glbWrite.util.ts';
+import { augmentIfc, writeIfc, type IfcAdditions } from '../../utils/ifcWrite.util.ts';
+import { readStep } from '../../utils/step.util.ts';
 import { planTransform, rasteriseDrawing, toPlan, type PlanTransform } from '../../utils/drawingRaster.util.ts';
-import { modelLevels, type ModelLevels } from './meshLevels.service.ts';
+import { modelLevels, modelTriangles, type ModelLevels } from './meshLevels.service.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { access, demand, mainManifest, member, notFound, recordEvent, type Actor, type CanvasDeps, type Context } from './deps.service.ts';
 
@@ -66,7 +74,9 @@ function levelsOf(m: AssetModel): AssetModelView['levels'] {
 
 export function modelView(m: AssetModel): AssetModelView {
   const compression = (m.validationReport as { compression?: AssetModelView['compression'] }).compression ?? 'none';
+  const ifc = (m.validationReport as { ifc?: AssetModelView['ifc'] }).ifc ?? null;
   return {
+    source: ifc === null ? 'glb' : 'ifc', ifc,
     id: m.id, siloId: m.siloId, siloFileId: m.siloFileId, name: m.name, format: 'gltf2_glb', bytes: m.bytes, nodeNames: m.nodeNames,
     validationReport: m.validationReport as Record<string, never>, markingIds: m.markingIds, uploadedBy: m.uploadedBy, uploadedAt: m.uploadedAt, purgedAt: m.purgedAt,
     levels: levelsOf(m), compression,
@@ -221,8 +231,16 @@ export async function registerModel(deps: SpatialDeps, ctx: Context, input: { si
   await mayUpload(deps, ctx, markings, input.markingIds);
   const store = storeOf(deps);
   let checked: ReturnType<typeof checkGlb>;
+  let ifc: AssetModelView['ifc'] = null;
   try {
-    checked = checkGlb(await store.get('siloes', file.objectStoreKey as ObjectKey));
+    let bytes = await store.get('siloes', file.objectStoreKey as ObjectKey);
+    if (isIfc(bytes)) {
+      // An IFC model (D356): drawn as a glTF binary, a node an element named by its GlobalId.
+      const converted = await ifcModel(bytes);
+      bytes = converted.glb;
+      ifc = converted.summary;
+    }
+    checked = checkGlb(bytes);
   } catch (error) {
     if (error instanceof AppError && error.code === 'asset_model.rejected') {
       // Recorded with why; nothing of the model is kept here (the Silo file stays the person's to purge).
@@ -249,7 +267,7 @@ export async function registerModel(deps: SpatialDeps, ctx: Context, input: { si
     ? objectKey.organisation(who.organisationId, 'silo', silo.id, 'asset-models', id)
     : objectKey.organisation(who.organisationId, 'silo', silo.id, 'asset-models', `${id}.lod${l.level}`));
   const report = {
-    ...checked.report, compression: levels.compression,
+    ...checked.report, compression: levels.compression, ...(ifc === null ? {} : { ifc }),
     levelsOfDetail: levels.levels.map((l) => ({ level: l.level, bytes: l.glb.length, triangles: l.triangles, ratio: l.ratio })),
   };
   const full = levels.levels[0]!.glb;
@@ -276,6 +294,36 @@ export async function registerModel(deps: SpatialDeps, ctx: Context, input: { si
     for (const key of served) await store.purge('siloes', key).catch(() => undefined);
     throw error;
   }
+}
+
+/** An IFC model as the glTF binary Silo serves (D356), with what it held and what it could not draw. */
+async function ifcModel(bytes: Buffer): Promise<{ glb: Buffer; summary: NonNullable<AssetModelView['ifc']> }> {
+  let read: ReturnType<typeof readIfc>;
+  let geometry: ReturnType<typeof ifcMeshes>;
+  try {
+    read = readIfc(bytes);
+    geometry = ifcMeshes(read.step, read.model);
+  } catch (error) {
+    if (error instanceof IfcError) throw new AppError('validation', `the IFC model cannot be read: ${error.message}`, { code: 'asset_model.rejected', details: { reason: 'ifc_unreadable' } });
+    throw error;
+  }
+  if (geometry.meshes.length === 0) {
+    throw new AppError('validation', 'the IFC model has no element Silo can draw', { code: 'asset_model.rejected', details: { reason: 'ifc_nothing_drawn' } });
+  }
+  const glb = await writeGlb(geometry.meshes.map((m) => ({
+    name: m.element.globalId,
+    extras: { ifcType: m.element.type, name: m.element.name, tag: m.element.tag, storey: m.element.storey },
+    primitives: m.primitives,
+  })), 'Silo IFC reader');
+  const types: Record<string, number> = {};
+  for (const e of read.model.elements) types[e.type] = (types[e.type] ?? 0) + 1;
+  return {
+    glb,
+    summary: {
+      schema: read.model.schema, lengthUnit: read.model.lengthUnit.name, elements: read.model.elements.length, drawn: geometry.meshes.length, types,
+      notDrawn: geometry.notDrawn, booleansUncut: geometry.booleansUncut, openingsUncut: geometry.openingsUncut, withoutBody: geometry.elementsWithout,
+    },
+  };
 }
 
 export async function setAnchor(deps: SpatialDeps, ctx: Context, input: {
@@ -741,6 +789,73 @@ export async function anchorPlanEntities(deps: SpatialDeps, ctx: Context, planId
   return { anchors: result.rows.map(anchorView), matched: entities.length, existing: result.existing, skipped };
 }
 
+// ----------------------------------------------------------------------------- a model's parts (D356)
+
+/** A served model's nodes: each name, and the extras an IFC model's carry (its element's class, name, tag and storey). */
+export async function modelNodes(deps: SpatialDeps, model: AssetModel): Promise<{ name: string; extras: Record<string, unknown> }[]> {
+  const served = model.lodRefs[0];
+  if (served === undefined) return model.nodeNames.map((name) => ({ name, extras: {} }));
+  const glb = await storeOf(deps).get('siloes', served as ObjectKey);
+  const length = glb.readUInt32LE(12);
+  const json = JSON.parse(glb.toString('utf8', 20, 20 + length)) as { nodes?: { name?: string; extras?: Record<string, unknown> }[] };
+  return (json.nodes ?? []).flatMap((n) => (typeof n.name === 'string' && n.name !== '' ? [{ name: n.name, extras: n.extras ?? {} }] : []));
+}
+
+export async function anchorModelNodes(deps: SpatialDeps, ctx: Context, assetModelId: string, input: { objectTypeId: string; property: string; from: 'node' | 'tag' | 'name' }) {
+  const who = member(ctx);
+  await demand(deps, ctx, { permission: 'asset.upload' });
+  const model = await readableModel(deps, ctx, assetModelId);
+  const seen = await access(deps, ctx, { objectTypes: [input.objectTypeId] });
+  const type = seen.objectTypes.find((t) => t.id === input.objectTypeId);
+  if (seen.decision !== 'allow' || type === undefined || !type.visible) {
+    throw new AppError('forbidden', 'anchoring needs clearance on the anchored type', { code: 'spatial.not_cleared' });
+  }
+  const manifest = await mainManifest(deps, ctx);
+  const objectType = manifest.objectTypes.find((t) => t.id === input.objectTypeId);
+  if (objectType === undefined) throw notFound('object type', 'spatial.object_type_unknown');
+  if (!objectType.properties.some((p) => p.apiName === input.property) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(input.property)) {
+    throw refused('the type has no property of that name', 'spatial.property_unknown', { property: input.property });
+  }
+  if (input.from !== 'node' && (model.validationReport as { ifc?: unknown }).ifc === undefined) {
+    throw refused('only a model drawn from IFC knows its parts\' tags and names', 'asset_model.not_ifc');
+  }
+  const nodes = (await modelNodes(deps, model)).flatMap((n) => {
+    const raw = input.from === 'node' ? n.name : n.extras[input.from];
+    const value = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+    return value === '' ? [] : [{ node: n.name, value }];
+  });
+  const skipped: { value: string; reason: string }[] = [];
+  const skip = (value: string, reason: string) => { if (skipped.length < 100) skipped.push({ value, reason }); };
+  const result = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const live = await liveTarget(db, { assetModelId }) as AssetModel;
+    const already = new Set((await spatialAnchorRepo.liveOnModel(db, live.id, input.objectTypeId)).flatMap((a) => {
+      const equal = a.matchRule === null ? undefined : equalityRule(a.matchRule);
+      return equal !== undefined && equal.property === input.property ? [equal.value] : [];
+    }));
+    const placed = new Set<string>();
+    let existing = 0;
+    const rows: SpatialAnchor[] = [];
+    for (const { node, value } of nodes) {
+      if (already.has(value)) { existing += 1; continue; }
+      if (placed.has(value)) { skip(value, 'two parts carry it: anchored on the first'); continue; }
+      if (rows.length >= ENTITY_ANCHOR_LIMIT) { skip(value, `past the ${ENTITY_ANCHOR_LIMIT} anchors one request sets: ask again for the rest`); continue; }
+      placed.add(value);
+      rows.push(await spatialAnchorRepo.insert(db, {
+        id: uuidv7(), organisationId: who.organisationId, planId: null, assetModelId: live.id, objectTypeId: input.objectTypeId, objectRef: null,
+        matchRule: equalityRuleFor(input.property, value), planX: null, planY: null, modelNodeName: node, createdBy: who.membershipId,
+      }));
+    }
+    if (rows.length > 0) {
+      await recordEvent(db, who, ctx.correlationId, {
+        event: 'spatial_anchors_from_model', resource: { type: 'asset_model', id: live.id },
+        detail: { object_type_id: input.objectTypeId, property: input.property, from: input.from, anchors: rows.length, existing, matched: nodes.length },
+      });
+    }
+    return { rows, existing };
+  });
+  return { anchors: result.rows.map(anchorView), matched: nodes.length, existing: result.existing, skipped };
+}
+
 /**
  * A drawing plan's drawing as the canvas exports it (D355): read again from its Silo file, with
  * the transform from its coordinates to the plan's pixels.
@@ -754,4 +869,22 @@ export async function planDrawing(deps: SpatialDeps, ctx: Context, plan: Spatial
     drawing: readDxf(await storeOf(deps).get('siloes', file.objectStoreKey as ObjectKey)),
     transform: { ...summary.transform, width: plan.widthPx, height: plan.heightPx },
   };
+}
+
+/**
+ * A model as IFC, with Silo's property sets (D356): a model drawn from an IFC file is that file,
+ * unchanged, with them added; any other model is written as IFC4 from its parts' triangles.
+ */
+export async function modelIfc(deps: SpatialDeps, ctx: Context, model: AssetModel, additions: IfcAdditions, name: string, at: Date): Promise<Buffer> {
+  if ((model.validationReport as { ifc?: unknown }).ifc !== undefined) {
+    const file = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloFileRepo.findById(db, model.siloFileId), { readOnly: true });
+    if (file !== undefined && file.status !== 'purged') {
+      const source = (await storeOf(deps).get('siloes', file.objectStoreKey as ObjectKey)).toString('latin1');
+      return Buffer.from(augmentIfc(source, readStep(source), additions, name, at), 'latin1');
+    }
+  }
+  const served = model.lodRefs[0];
+  if (served === undefined) throw new AppError('conflict', 'the model has nothing to serve', { code: 'asset_model.unavailable' });
+  const parts = await modelTriangles(await storeOf(deps).get('siloes', served as ObjectKey));
+  return Buffer.from(writeIfc({ name, parts: parts.map((p) => ({ ...p, globalId: /^[0-9A-Za-z_$]{22}$/.test(p.name) ? p.name : undefined })), additions, at }), 'latin1');
 }

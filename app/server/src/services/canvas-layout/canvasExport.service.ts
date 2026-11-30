@@ -14,6 +14,8 @@
 // markings with the file, besides those its inputs carry (D228). A 3D view is not printed to PDF.
 // A DXF (D355) is the same drawing as CAD line work (render/dxf.service.ts): over a plan registered
 // from a drawing, that drawing first, in its own coordinates, with every object placed on it.
+// An IFC (D356) is a 3D canvas's model: the IFC it was drawn from, or IFC4 written from its parts,
+// with property sets saying which objects stand on each part and in what state, and the stamp.
 
 import { readResultPage, runObjectSet, type QueryResult, type ResultObject } from '../../contracts/executor/result.contract.ts';
 import { createExport, previewExportMarkings, type FileView } from '../../contracts/files/file.contract.ts';
@@ -30,7 +32,8 @@ import { pdfImageOf } from '../render/pdfImage.service.ts';
 import { runPlan } from '../../contracts/executor/result.contract.ts';
 import { layout as canvasLayout, type LayoutKind as CanvasKind } from './canvasLayouts.service.ts';
 import * as cloneLayouts from './cloneLayouts.service.ts';
-import { placeOnPlan, planDrawing, readableModel, readablePlan, readPlanImage, type SpatialDeps } from './spatial.service.ts';
+import { modelIfc, placeOnModel, placeOnPlan, planDrawing, readableModel, readablePlan, readPlanImage, type SpatialDeps } from './spatial.service.ts';
+import { PLACEMENT_LIMIT } from '../../contracts/canvas-layout/spatial.contract.ts';
 import { open } from './canvasViews.service.ts';
 import { member, recordEvent, type CanvasDeps, type Context } from './deps.service.ts';
 import { compileStateRules, evaluateState, type InputState } from './stateEvaluation.service.ts';
@@ -64,7 +67,7 @@ const age = (from: number, to: number): string => {
 
 export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempotencyKey?: string | undefined }, canvasViewId: string,
   input: {
-    format: 'pdf' | 'png' | 'dxf'; folderId?: string | undefined; rendered?: RenderedImage | undefined; stampOnly?: true;
+    format: 'pdf' | 'png' | 'dxf' | 'ifc'; folderId?: string | undefined; rendered?: RenderedImage | undefined; stampOnly?: true;
     /** An image's: the plan or model the browser drew besides the set. */
     drawn?: { planId?: string | undefined; assetModelId?: string | undefined } | undefined;
   }): Promise<Outcome | ExportStamp> {
@@ -76,7 +79,10 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
     return { outcome: 'refused', code: 'canvas.export_needs_set', reason: 'only a canvas over an object set you may see is exported' };
   }
   const drawn = DRAWN[view.layoutKind];
-  if (drawn === undefined && view.layoutKind !== 'list' && input.rendered === undefined && input.stampOnly === undefined) {
+  if (input.format === 'ifc' && (view.layoutKind !== 'spatial_3d' || view.assetModelId === null)) {
+    return { outcome: 'refused', code: 'canvas.export_layout_unsupported', reason: 'an IFC is a 3D canvas\'s model: export this canvas as a PDF or a DXF' };
+  }
+  if (input.format !== 'ifc' && drawn === undefined && view.layoutKind !== 'list' && input.rendered === undefined && input.stampOnly === undefined) {
     return { outcome: 'refused', code: 'canvas.export_layout_unsupported', reason: `a ${view.layoutKind} canvas is not exported yet` };
   }
   if (input.format === 'dxf' && drawn === undefined) {
@@ -132,7 +138,8 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
   });
   const inputs = lineageInputs(canvasViewId, type.id, result);
   // A site plan or a 3D model drawn in it carries its own markings (D228): the server's PDF draws the view's plan; an image, what the browser drew.
-  const carrier = input.rendered !== undefined || input.stampOnly === true ? input.drawn : drawn === 'spatial_map' && view.planId !== null ? { planId: view.planId } : undefined;
+  const carrier = input.rendered !== undefined || input.stampOnly === true ? input.drawn
+    : input.format === 'ifc' ? { assetModelId: view.assetModelId! } : drawn === 'spatial_map' && view.planId !== null ? { planId: view.planId } : undefined;
   let carriedMarkingIds: string[] = [];
   try {
     if (carrier?.planId !== undefined) carriedMarkingIds = (await readablePlan(deps, ctx, carrier.planId)).markingIds;
@@ -164,6 +171,24 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
   if (input.rendered !== undefined) {
     // The exporter's own browser's image (D225): the canvas as they see it, printed with its stamp.
     bytes = input.rendered.png;
+  } else if (input.format === 'ifc') {
+    // D356: the model, each part saying which objects stand on it and in what state.
+    const model = await readableModel(deps, ctx, view.assetModelId!);
+    const on = await placeOnModel(deps, ctx, model.id, { objectTypeId: type.id, objects: shown.slice(0, PLACEMENT_LIMIT).map((x) => ({ ref: x.o.id, values: x.o.values })) });
+    const byRef = new Map(shown.map((x) => [x.o.id, x]));
+    const byNode = new Map<string, string[]>();
+    for (const p of on.placements) {
+      const x = byRef.get(p.ref)!;
+      byNode.set(p.node, [...(byNode.get(p.node) ?? []), `${label(x.o)} (${x.state})`]);
+    }
+    placed = on.placements.length;
+    notPlaced = shown.length - placed;
+    const markingLine = markings.length === 0 ? 'Markings: none' : `Markings: ${markings.map((m) => m.name).join('; ')}`;
+    const sourceLine = sources.length === 0 ? 'Sources: none' : `State age by source: ${sources.map((x) => `${x.name} ${x.age}`).join('; ')}`;
+    const stamp = [markingLine, `${view.name} - computed at ${result.computedAt}`, sourceLine, `Flags: ${[`${notPlaced} not placed`, ...flags].join('; ')}`];
+    bytes = await modelIfc(deps, ctx, model, {
+      stamp, setName: 'Silo', elements: new Map([...byNode].map(([node, list]) => [node, { Objects: list.sort((a, b) => a.localeCompare(b)).join('; '), 'Object count': String(list.length) }])),
+    }, `${view.name}.ifc`, new Date(result.computedAt));
   } else if (drawn === undefined) {
     // A list: the table every export prints.
     bytes = renderPdf(exportDocument({
@@ -189,11 +214,11 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
     notPlaced = shown.length - drawing.nodes.length;
     bytes = renderCanvasPdf({ name: view.name, markings: markings.map((m) => m.name), computedAt: result.computedAt, sources, notPlaced, flags, ...drawing });
   }
-  const extension = input.rendered !== undefined ? 'png' : input.format === 'dxf' ? 'dxf' : 'pdf';
+  const extension = input.rendered !== undefined ? 'png' : input.format === 'dxf' || input.format === 'ifc' ? input.format : 'pdf';
   const file = await deps.services.call(createExport, {
     body: {
       name: `${view.name}.${extension}`,
-      contentType: (extension === 'png' ? 'image/png' : extension === 'dxf' ? DXF_CONTENT_TYPE : PDF_CONTENT_TYPE) as never, content: bytes.toString('base64'),
+      contentType: (extension === 'png' ? 'image/png' : extension === 'dxf' ? DXF_CONTENT_TYPE : extension === 'ifc' ? 'application/x-step' : PDF_CONTENT_TYPE) as never, content: bytes.toString('base64'),
       source: { kind: 'canvas_view', canvasViewId }, runReference: result.queryId, ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
       inputs, printedMarkingIds: markings.map((m) => m.id), carriedMarkingIds,
       fieldPolicies: result.columns.map((c) => ({ property: c.property, apiName: c.apiName, effect: c.effect })), connectionIds: sourceIds,

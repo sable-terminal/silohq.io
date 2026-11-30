@@ -2,7 +2,8 @@
 // when it was computed, the state age of each source, its markings, its flags and the count
 // not placed; a list layout prints as a table; a layout not drawn yet is refused, naming it.
 // A DXF (D355) is the same drawing as CAD line work; over a plan registered from a drawing, on
-// that drawing, in its coordinates; a plan's own markings travel with either.
+// that drawing, in its coordinates; a plan's own markings travel with either. An IFC (D356) is a
+// 3D canvas's model, each part saying which objects stand on it, the model's markings with it.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,10 +12,11 @@ import { inflateSync } from 'node:zlib';
 import { completeImageExport, exportCanvasView, getRenderJob, saveCanvasView } from '../../src/contracts/canvas-layout/canvasView.contract.ts';
 import { downloadFile, type FileView } from '../../src/contracts/files/file.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
-import { registerSpatialPlan } from '../../src/contracts/canvas-layout/spatial.contract.ts';
+import { registerAssetModel, registerSpatialPlan, setSpatialAnchor } from '../../src/contracts/canvas-layout/spatial.contract.ts';
 import { createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import { createImportSilo, createSource, uploadFile } from '../../src/contracts/siloes/import.contract.ts';
 import { flattenDrawing, readDxf } from '../../src/utils/dxf.util.ts';
+import { readIfc } from '../../src/utils/ifc.util.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createFilesCell, invoiceType, type FilesCell } from './scheduler.helper.ts';
 
@@ -129,6 +131,42 @@ describe('a canvas as a DXF drawing (D355)', () => {
     const asPdf = await f.gateway.call(exportCanvasView, { params: { canvasViewId: viewId }, body: { format: 'pdf' } }, f.keyed(f.member));
     assert.equal(asPdf.outcome, 'exported', JSON.stringify(asPdf));
     assert.deepEqual((asPdf as { file: FileView }).file.markings.map((m) => m.name), ['Site'], 'printed over the plan, the PDF carries the plan\'s marking too');
+  });
+});
+
+describe('a 3D canvas as IFC (D356)', () => {
+  test('the IFC the model came from, unchanged, each part saying which objects stand on it, the stamp on the project, the model\'s marking on the file', async () => {
+    const marking = await f.gateway.call(createMarking, { body: { name: 'Plant', kind: 'classification', rank: 1 } }, f.cell.as(f.root));
+    for (const holder of [f.root, f.member]) {
+      await f.gateway.call(grantClearance, { body: { markingId: marking.id, holder: { kind: 'membership', id: holder.membershipId } } }, f.cell.as(f.root));
+    }
+    await inTx(f.cell.app, { orgId: f.cell.org }, () => f.cell.app.query('update iam.organisations set storage_enabled = true where id = $1', [f.cell.org]));
+    const siloId = (await f.gateway.call(createImportSilo, { body: { name: 'Models', purpose: 'Building models', retentionDays: 365 } }, f.keyed(f.root))).id;
+    const sourceId = (await f.gateway.call(createSource, { params: { siloId }, body: { kind: 'upload' } }, f.cell.as(f.root))).id;
+    const ifc = readFileSync(new URL('../fixtures/buildings/pump-house-ifc4.ifc', import.meta.url));
+    const fileId = (await f.gateway.call(uploadFile, { params: { siloId, sourceId }, body: { filename: 'pump-house.ifc', contentClass: 'asset_model', contentBase64: ifc.toString('base64') } }, f.keyed(f.root))).id;
+    const model = await f.gateway.call(registerAssetModel, { body: { siloFileId: fileId, name: 'Pump house', markingIds: [marking.id] } }, f.keyed(f.root));
+    const original = readIfc(ifc);
+    const pump = original.model.elements.find((e) => e.tag === 'P-101')!;
+    // Every invoice stands on the first pump.
+    await f.gateway.call(setSpatialAnchor, { body: { assetModelId: model.id, objectTypeId: invoiceType(f.manifest), matchRule: 'true', modelNodeName: pump.globalId } }, f.keyed(f.root));
+    const viewId = (await f.gateway.call(saveCanvasView, { body: { canvasScope: 'set', objectSetId: setId, name: 'Pump house', layoutKind: 'spatial_3d', assetModelId: model.id } as never }, f.keyed(f.member))).id;
+
+    const out = await f.gateway.call(exportCanvasView, { params: { canvasViewId: viewId }, body: { format: 'ifc' } }, f.keyed(f.member));
+    assert.equal(out.outcome, 'exported', JSON.stringify(out));
+    const { file, placed, notPlaced } = out as { file: FileView; placed: number; notPlaced: number };
+    assert.deepEqual([file.name, file.contentType, placed, notPlaced, file.markings.map((m) => m.name)], ['Pump house.ifc', 'application/x-step', 3, 0, ['Plant']]);
+    const downloaded = Buffer.from((await f.gateway.call(downloadFile, { params: { fileId: file.id } }, f.cell.as(f.member))).content, 'base64');
+    const written = readIfc(downloaded);
+    for (const id of original.step.ids) assert.equal(written.step.text(id), original.step.text(id), `#${id} as it was`);
+    const onPump = written.model.elements.find((e) => e.globalId === pump.globalId)!;
+    assert.deepEqual([onPump.properties['Silo.Objects'], onPump.properties['Silo.Object count']], ['i1 (normal); i2 (normal); i3 (normal)', '3']);
+    const stamp = written.step.ofType('IFCPROPERTYSET').map((id) => written.step.get(id)!).find((p) => p.args[2] === 'Silo export')!;
+    const firstLine = written.step.get((stamp.args[4] as { id: number }[])[0]!.id)!;
+    assert.equal((firstLine.args[2] as { value: string }).value, 'Markings: Plant', 'the markings first');
+
+    const flat = await f.gateway.call(exportCanvasView, { params: { canvasViewId: await canvas('Invoices flat', 'graph_layered') }, body: { format: 'ifc' } }, f.keyed(f.member));
+    assert.deepEqual([flat.outcome, (flat as { code: string }).code], ['refused', 'canvas.export_layout_unsupported']);
   });
 });
 

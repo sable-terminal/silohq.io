@@ -59,6 +59,7 @@ export const ROUTES = {
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
+  anchorAssetModelNodes: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/node-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   anchorSpatialPlanEntities: { method: 'POST', path: '/api/v1/canvas/spatial-plans/:planId/entity-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   answerUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/answer', keyed: false, session: 'complete', access: 'service', writes: true },
   appendSeriesPoints: { method: 'POST', path: '/api/v1/series-siloes/:siloId/points', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
@@ -869,6 +870,7 @@ export interface Routes {
   addScopeMember: typeof m3.addScopeMember;
   addShortcut: typeof m37.addShortcut;
   allocateSeatPool: typeof m26.allocateSeatPool;
+  anchorAssetModelNodes: typeof m8.anchorAssetModelNodes;
   anchorSpatialPlanEntities: typeof m8.anchorSpatialPlanEntities;
   answerUseCaseQuestion: typeof m12.answerUseCaseQuestion;
   appendSeriesPoints: typeof m29.appendSeriesPoints;

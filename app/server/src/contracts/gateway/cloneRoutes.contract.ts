@@ -209,6 +209,15 @@ export const anchorSpatialPlanEntities = definePublicRoute({
     call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
   });
 
+// Objects anchored on the parts of a model that name them (D356): asset.upload (canvas-layout checks the model's
+// markings and clearance on the type).
+export const anchorAssetModelNodes = definePublicRoute({
+    name: 'anchorAssetModelNodes', method: 'POST', path: '/canvas/asset-models/:assetModelId/node-anchors', session: 'complete', permission: { permission: 'asset.upload' },
+    params: sp.anchorAssetModelNodes.params, body: sp.anchorAssetModelNodes.body, response: sp.anchorAssetModelNodes.response, status: 201,
+    forwards: sp.anchorAssetModelNodes,
+    call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+  });
+
 export const placeOnSpatialPlan = definePublicRoute({
     name: 'placeOnSpatialPlan', method: 'POST', path: '/canvas/spatial-plans/:planId/placements', session: 'complete', permission: cloneView,
     params: sp.placeOnSpatialPlan.params, body: sp.placeOnSpatialPlan.body, response: sp.placeOnSpatialPlan.response, forwards: sp.placeOnSpatialPlan,
@@ -367,6 +376,7 @@ export const CLONE_ROUTES: readonly PublicRoute[] = [
   placeOnSpatialPlan,
   listSpatialPlanEntities,
   anchorSpatialPlanEntities,
+  anchorAssetModelNodes,
   readAssetModel,
   placeOnAssetModel,
   recordCanvasInteraction,

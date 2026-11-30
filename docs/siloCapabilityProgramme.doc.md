@@ -279,7 +279,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     Shapefile (zipped), GeoPackage, and rasters as GeoTIFF and NITF.
 36. **D355 DXF** (done). Drawings read (lines, arcs, circles, polylines, text, blocks, layers) into site
     plans and their entities, and written from plans and their annotations.
-37. **D356 IFC.** Building models read: elements as objects with their properties, and their
+37. **D356 IFC** (done). Building models read: elements as objects with their properties, and their
     geometry as a model for the canvas; and written from the canvas's site model.
 38. **D357 3D and point clouds written.** Models as GLB; point clouds as PLY, XYZ, PTS, LAS, LAZ and
     E57.

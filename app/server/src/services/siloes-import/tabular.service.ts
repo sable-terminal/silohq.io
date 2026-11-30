@@ -4,7 +4,8 @@
 // Tabular: CSV and TSV (RFC 4180 quoting; the delimiter is whichever of tab or comma the
 // header line holds more of), fixed-width records (fixedWidth.service.ts), and Excel workbooks
 // (read in workbook.service.ts), and (D352) X12 and EDIFACT interchanges. A structured or prose document is a PDF, plain text or an image; which of the two
-// it is follows from the definition its source uses. A DXF drawing (D355) is a site plan.
+// it is follows from the definition its source uses. A DXF drawing (D355) is a site plan. An IFC
+// model (D356) reads as a table, a row an element.
 
 import { AppError } from '../../utils/errors.util.ts';
 import { parseDelimited } from '../../utils/delimited.util.ts';
@@ -13,6 +14,7 @@ import { geographicType, type GeoContentType } from './geographic.service.ts';
 import { columnarType, type ColumnarContentType } from './columnar.service.ts';
 import { ediRows, EdiError, ediStandardOf, parseEdi } from '../../utils/edi.util.ts';
 import { isDxf } from '../../utils/dxf.util.ts';
+import { IfcError, ifcTable, isIfc, readIfc } from '../../utils/ifc.util.ts';
 export { parseDelimited };
 
 export type Sniffed =
@@ -29,7 +31,9 @@ export type Sniffed =
   /** An X12 or EDIFACT interchange (D352), read as a table: a row a transaction, its fields by position. */
   | { kind: 'edi'; contentType: 'application/EDI-X12' | 'application/EDIFACT' }
   /** A DXF drawing (D355): a site plan, registered for the canvas. */
-  | { kind: 'drawing'; contentType: 'image/vnd.dxf' };
+  | { kind: 'drawing'; contentType: 'image/vnd.dxf' }
+  /** An IFC building model (D356), read as a table: a row an element, its properties as columns. */
+  | { kind: 'building'; contentType: 'application/x-step' };
 
 const starts = (bytes: Buffer, magic: number[]) => magic.every((b, i) => bytes[i] === b);
 
@@ -41,6 +45,7 @@ export function sniff(bytes: Buffer, filename: string): Sniffed {
   if (geographic !== undefined) return { kind: 'geographic', contentType: geographic };
   if (starts(bytes, [0x25, 0x50, 0x44, 0x46])) return { kind: 'document', contentType: 'application/pdf' };
   if (isDxf(bytes)) return { kind: 'drawing', contentType: 'image/vnd.dxf' };
+  if (isIfc(bytes)) return { kind: 'building', contentType: 'application/x-step' };
   if (starts(bytes, [0x89, 0x50, 0x4e, 0x47])) return { kind: 'document', contentType: 'image/png' };
   if (starts(bytes, [0xff, 0xd8, 0xff])) return { kind: 'document', contentType: 'image/jpeg' };
   if (starts(bytes, [0x50, 0x4b, 0x03, 0x04])) {
@@ -163,6 +168,16 @@ export function draftTabular(name: string, header: readonly string[], rows: read
  * header every field any transaction has, in the order they first appear. One that does not hold
  * together is refused, never guessed past.
  */
+/** An IFC model's elements as a table (D356): a row an element, its property sets and quantities as columns. */
+export function buildingTable(bytes: Buffer): { header: string[]; rows: Record<string, string>[] } {
+  try {
+    return ifcTable(readIfc(bytes).model);
+  } catch (error) {
+    if (error instanceof IfcError) throw new AppError('validation', `the IFC model cannot be read: ${error.message}`, { code: 'import.ifc_invalid' });
+    throw error;
+  }
+}
+
 export function ediTable(bytes: Buffer): { header: string[]; rows: Record<string, string>[] } {
   let rows: Record<string, string>[];
   try {

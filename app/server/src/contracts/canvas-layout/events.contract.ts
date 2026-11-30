@@ -23,6 +23,8 @@ export const CLONE_EVENTS = [
   'spatial_plan_uploaded', 'spatial_plan_purged', 'asset_model_uploaded', 'asset_model_rejected', 'asset_model_purged', 'spatial_anchor_set', 'spatial_anchor_removed',
   // Objects anchored where a drawing places them (D355)
   'spatial_anchors_from_drawing',
+  // Objects anchored on the parts of a model that name them (D356)
+  'spatial_anchors_from_model',
   // Compare two times (30.8; D208): over Capture, or refused without it
   'time_compared', 'time_compare_refused_no_capture',
   // A scenario overlaid on a view its opener may see (30.9; D208)

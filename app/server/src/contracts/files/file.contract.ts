@@ -159,8 +159,8 @@ export const createExport = defineContract({
       // D354: maps and rasters.
       'application/geo+json', 'application/vnd.google-earth.kml+xml', 'application/vnd.google-earth.kmz', 'application/gpx+xml', 'application/geopackage+sqlite3',
       'image/tiff', 'application/vnd.nitf',
-      // D355: drawings.
-      'image/vnd.dxf']),
+      // D355: drawings; D356: building models.
+      'image/vnd.dxf', 'application/x-step']),
     /** The rendered document: record values. */
     content: recordValue(z.base64().max(MAX_EXPORT_BASE64)),
     source: storedExportSource,

@@ -566,7 +566,7 @@ function OpenCanvas({ opened, manifest, config, assets, onConfig }: { opened: Op
       crumbs={[{ label: 'Clones' }, { label: 'Saved canvases', href: '/clones/saved/' }]}
       actions={<>
         <SaveView opened={opened} kind={kind} camera={camera} planId={kind === 'spatial_plan' ? plan?.id : undefined} assetModelId={kind === 'spatial_3d' ? model?.id : undefined} scenarioId={scenarioId} stateFilter={stateFilter} pins={pins} links={linksOn} depth={focus ? depth : undefined} />
-        <ExportView canvasViewId={view.id} image={imageSource} />
+        <ExportView canvasViewId={view.id} image={imageSource} model={view.layoutKind === 'spatial_3d' && view.assetModelId !== null} />
       </>}>
       <article aria-label={view.name} className={css.stack} onKeyDown={onKeyDown}>
         <div className={css.toolbar}>
@@ -796,7 +796,9 @@ function ChangeRail({ rail, version, labelOf, coalesced }: { rail: Change[]; ver
  * must carry, when it was drawn, each source's state age, the flags and how many are not
  * placed.
  */
-function ExportView({ canvasViewId, image }: {
+function ExportView({ canvasViewId, image, model }: {
+  /** A saved 3D canvas over a model: exported as IFC too (D356). */
+  model: boolean;
   canvasViewId: string; image: () => { canvas: HTMLCanvasElement; under: HTMLCanvasElement | undefined; drawnWith: { planId: string } | { assetModelId: string } | undefined; stamp: Omit<ImageStamp, 'markings' | 'sources'> & { sources: { id: string; name: string; age: string }[] } } | undefined;
 }) {
   const { api } = useData();
@@ -807,8 +809,8 @@ function ExportView({ canvasViewId, image }: {
     setOutcome({ text, ok });
     say(text, { tone: ok ? 'ok' : 'info' });
   };
-  /** A PDF, or (D355) a DXF drawing a CAD program opens: drawn on the server, kept in Files. */
-  async function exportDrawn(format: 'pdf' | 'dxf') {
+  /** A PDF, a DXF drawing a CAD program opens (D355), or a 3D canvas's model as IFC (D356): made on the server, kept in Files. */
+  async function exportDrawn(format: 'pdf' | 'dxf' | 'ifc') {
     setBusy(true);
     try {
       const out = await api.call('exportCanvasView', { params: { canvasViewId }, body: { format } }, { idempotencyKey: crypto.randomUUID() });
@@ -858,7 +860,7 @@ function ExportView({ canvasViewId, image }: {
     <>
       <Button pending={busy} onClick={() => void exportDrawn('pdf')}>Export as PDF</Button>
       <Button disabled={busy} onClick={() => void exportPng()}>Export as PNG</Button>
-      <Button disabled={busy} onClick={() => void exportDrawn('dxf')}>Export as DXF</Button>
+      {model ? <Button disabled={busy} onClick={() => void exportDrawn('ifc')}>Export as IFC</Button> : <Button disabled={busy} onClick={() => void exportDrawn('dxf')}>Export as DXF</Button>}
       {outcome !== undefined ? <span role="status" className={css.muted}>{outcome.text}{outcome.ok ? <> <Link href="/files/all/">Open Files</Link></> : null}</span> : null}
     </>
   );

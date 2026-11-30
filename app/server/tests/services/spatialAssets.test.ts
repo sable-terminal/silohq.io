@@ -5,13 +5,14 @@
 // every object a predicate matches, at plan pixels or on a model node; purging keeps the row,
 // removes what was served and ends the anchors. Every step in the audit log. A DXF drawing is a
 // plan too (D355): drawn as its image, its entities listed, objects anchored where it places them.
+// An IFC building model is a model (D356): a node an element, objects anchored on the parts that name them.
 
 import { replaySpatialPurges } from '../../src/contracts/platform/purgeLedger.contract.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import {
-  anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, purgeSpatialPlan, readAssetModel, readSpatialPlanImage, registerAssetModel,
+  anchorAssetModelNodes, anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, purgeSpatialPlan, readAssetModel, readSpatialPlanImage, registerAssetModel,
   registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
 } from '../../src/contracts/canvas-layout/spatial.contract.ts';
 import { openCanvasView, saveCanvasView } from '../../src/contracts/canvas-layout/canvasView.contract.ts';
@@ -291,6 +292,39 @@ describe('spatial plans, models and anchors (spec 29.4, 29.5; D208)', () => {
     const view = await wb.gateway.call(saveCanvasView, { body: { canvasScope: 'estate_map', name: 'Pump house', layoutKind: 'spatial_3d', assetModelId: modelId } }, keyed());
     assert.equal((await wb.gateway.call(openCanvasView, { params: { canvasViewId: view.id } }, wb.cell.as(wb.root))).view.assetModelId, modelId);
     modelViewId = view.id;
+  });
+
+  test('an IFC model is a model: a node an element named by its GlobalId, objects anchored on the parts that name them (D356)', async () => {
+    const bytes = readFileSync(new URL('../fixtures/buildings/pump-house-ifc4.ifc', import.meta.url));
+    const fileId = await upload('pump-house.ifc', 'asset_model', bytes);
+    const model = await wb.gateway.call(registerAssetModel, { body: { siloFileId: fileId, name: 'Pump house model' } }, keyed());
+    assert.equal(model.source, 'ifc');
+    assert.deepEqual([model.ifc?.schema, model.ifc?.elements, model.ifc?.drawn, model.ifc?.openingsUncut, model.ifc?.types['IfcPump']], ['IFC4', 13, 8, 1, 2]);
+    assert.equal(model.nodeNames.length, 8);
+    assert.ok(model.nodeNames.every((n) => /^[0-9A-Za-z_$]{22}$/.test(n)), 'each node named by its element\'s GlobalId');
+
+    // Every pump's object anchored on its part by tag; a second time, nothing new.
+    const anchored = await wb.gateway.call(anchorAssetModelNodes, { params: { assetModelId: model.id }, body: { objectTypeId: wb.contactTypeId, property: 'name', from: 'tag' } }, wb.cell.as(wb.root));
+    assert.deepEqual([anchored.anchors.length, anchored.matched, anchored.existing], [2, 2, 0]);
+    assert.deepEqual(anchored.anchors.map((a) => a.matchRule).sort(), ['name == "P-101"', 'name == "P-102"']);
+    const again = await wb.gateway.call(anchorAssetModelNodes, { params: { assetModelId: model.id }, body: { objectTypeId: wb.contactTypeId, property: 'name', from: 'tag' } }, wb.cell.as(wb.root));
+    assert.deepEqual([again.anchors.length, again.existing], [0, 2]);
+    await assert.rejects(wb.gateway.call(anchorAssetModelNodes, { params: { assetModelId: modelId }, body: { objectTypeId: wb.contactTypeId, property: 'name', from: 'tag' } }, wb.cell.as(wb.root)),
+      { code: 'asset_model.not_ifc' }, 'a glTF model knows only its parts\' names');
+
+    const [p101, other] = [uuidv7(), uuidv7()];
+    const placed = await wb.gateway.call(placeOnAssetModel, {
+      params: { assetModelId: model.id }, body: { objectTypeId: wb.contactTypeId, objects: [{ ref: p101, values: { name: 'P-101' } }, { ref: other, values: { name: 'P-999' } }] },
+    }, wb.cell.as(wb.root));
+    const pumpNode = anchored.anchors.find((a) => a.matchRule === 'name == "P-101"')!.modelNodeName;
+    assert.deepEqual(placed.placements.map((p) => [p.ref, p.node, p.by]), [[p101, pumpNode, 'predicate']]);
+    assert.deepEqual(placed.notPlaced.map((n) => n.ref), [other]);
+    assert.deepEqual((await events('spatial_anchors_from_model')).map((e) => [e.resource, e.detail['anchors'], e.detail['from']]), [[model.id, 2, 'tag']]);
+    // A file that is not a model is refused and recorded, as any is.
+    const broken = await upload('broken.ifc', 'asset_model', Buffer.from("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"));
+    await assert.rejects(wb.gateway.call(registerAssetModel, { body: { siloFileId: broken, name: 'Empty' } }, keyed()), { code: 'asset_model.rejected' });
+    assert.equal((await events('asset_model_rejected')).at(-1)?.detail['reason'], 'ifc_nothing_drawn');
+    await wb.gateway.call(purgeAssetModel, { params: { assetModelId: model.id } }, wb.cell.as(wb.root));
   });
 
   test('compressed where it is not, and simplified to up to three levels at upload, every node kept (29.5; D249)', async () => {

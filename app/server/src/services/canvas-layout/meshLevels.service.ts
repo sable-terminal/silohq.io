@@ -147,3 +147,38 @@ export async function modelLevels(glb: Buffer): Promise<ModelLevels> {
   }
   return { levels, compression: came ? 'meshopt_kept' : applied ? 'meshopt_applied' : 'none' };
 }
+
+/**
+ * A served model's triangles a named part (D356; an IFC export of a model that did not come from
+ * IFC): each node's meshes in world coordinates, glTF's Y up turned back to IFC's Z up.
+ */
+export async function modelTriangles(glb: Buffer): Promise<{ name: string; positions: number[]; indices: number[] }[]> {
+  const doc = await (await reader()).readBinary(new Uint8Array(glb));
+  const out: { name: string; positions: number[]; indices: number[] }[] = [];
+  doc.getRoot().listNodes().forEach((node, i) => {
+    const mesh = node.getMesh();
+    if (mesh === null) return;
+    const m = node.getWorldMatrix();
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (const p of mesh.listPrimitives()) {
+      const position = p.getAttribute('POSITION');
+      if (position === null || p.getMode() !== Primitive.Mode.TRIANGLES) continue;
+      const base = positions.length / 3;
+      const v = [0, 0, 0];
+      for (let k = 0; k < position.getCount(); k++) {
+        position.getElement(k, v);
+        const [x, y, z] = [v[0]!, v[1]!, v[2]!];
+        const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
+        const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
+        const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+        positions.push(wx, -wz, wy);
+      }
+      const idx = p.getIndices();
+      if (idx === null) for (let k = 0; k < position.getCount(); k++) indices.push(base + k);
+      else for (let k = 0; k < idx.getCount(); k++) indices.push(base + idx.getScalar(k));
+    }
+    if (indices.length > 0) out.push({ name: node.getName() || `part ${i + 1}`, positions, indices });
+  });
+  return out;
+}

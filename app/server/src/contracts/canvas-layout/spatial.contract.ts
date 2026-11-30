@@ -8,7 +8,8 @@
 //   where the drawing places them. Georeferenced by three or more control points, or placed by
 //   anchors. Its markings are at least its Silo's.
 // - A model: a self-contained glTF 2.0 binary of at most 200 MB, its unlisted extensions
-//   stripped and named, refused otherwise (asset_model_rejected, and nothing kept).
+//   stripped and named, refused otherwise (asset_model_rejected, and nothing kept). Or an IFC
+//   building model (D356), drawn as one: a node an element, named by its GlobalId.
 // - An anchor places one object, or every object a CEL predicate matches, at plan pixels or
 //   on a named model node; it needs clearance on the anchored type.
 // - Purging a plan or a model (silo.purge), or the Silo file it came from, keeps the row as a
@@ -62,6 +63,15 @@ export const assetModelView = z.object({
   levels: z.array(modelLevel),
   /** Whether this build compressed it (meshopt), it came compressed, or neither. */
   compression: z.enum(['meshopt_applied', 'meshopt_kept', 'draco_kept', 'none']),
+  /** A glTF binary, or an IFC model drawn as one (D356): a node an element, named by its GlobalId. */
+  source: z.enum(['glb', 'ifc']),
+  ifc: z.object({
+    schema: z.string(), lengthUnit: z.string(),
+    /** Elements read (spatial ones and spaces among them), elements drawn, and the count of each class. */
+    elements: z.int(), drawn: z.int(), types: z.record(z.string(), z.int()),
+    /** Geometry read and not drawn, by type; boolean results drawn as their first operand; openings not cut; elements with no body Silo can draw. */
+    notDrawn: z.record(z.string(), z.int()), booleansUncut: z.int(), openingsUncut: z.int(), withoutBody: z.int(),
+  }).nullable(),
 });
 export type AssetModelView = z.infer<typeof assetModelView>;
 
@@ -225,6 +235,26 @@ export const anchorSpatialPlanEntities = defineContract({
     /** Values not anchored, with why (the first 100). */
     skipped: z.array(z.object({ value: z.string(), reason: z.string() })),
   }),
+  status: 201,
+});
+
+/**
+ * Objects anchored on the parts of a model that name them (D356): for each node, its name (an IFC
+ * element's GlobalId) or, on a model drawn from IFC, its element's tag or name, becomes an anchor on
+ * that node for every object whose property equals it (`property == "value"`). A value already
+ * anchored on the model for the type is left as it is; a value two nodes share is anchored on the
+ * first and named. Needs asset.upload, clearance on the type, and every marking on the model.
+ */
+export const anchorAssetModelNodes = defineContract({
+  service: 'canvas-layout', name: 'anchorAssetModelNodes', method: 'POST', path: '/v1/asset-models/:assetModelId/node-anchors', callers: CALLERS,
+  // Repeating it anchors nothing twice: a value already anchored is left as it is.
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ assetModelId: id }),
+  body: z.strictObject({
+    objectTypeId: id, property: z.string().min(1).max(200),
+    from: z.enum(['node', 'tag', 'name']).default('node'),
+  }),
+  response: z.object({ anchors: z.array(spatialAnchorView), matched: z.int(), existing: z.int(), skipped: z.array(z.object({ value: z.string(), reason: z.string() })) }),
   status: 201,
 });
 

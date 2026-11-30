@@ -216,8 +216,11 @@ export const exportCanvasView = defineContract({
   shed: 'export_render', context: 'organisation', idempotency: 'keyed',
   params: viewParams,
   body: z.strictObject({
-    /** A DXF (D355): the drawing as CAD line work, on the plan's own drawing where it was registered from one. */
-    format: z.enum(['pdf', 'png', 'dxf']).default('pdf'), folderId: z.uuid().optional(),
+    /**
+     * A DXF (D355): the drawing as CAD line work, on the plan's own drawing where it was registered from one.
+     * An IFC (D356): a 3D canvas's model, each part saying which objects stand on it.
+     */
+    format: z.enum(['pdf', 'png', 'dxf', 'ifc']).default('pdf'), folderId: z.uuid().optional(),
     /** PNG only: the image's size in CSS pixels and its device pixel ratio. */
     width: z.int().min(64).max(8192).optional(), height: z.int().min(64).max(8192).optional(), scale: z.number().min(1).max(4).optional(),
     /** PNG only: what the browser draws besides the set (a site plan or a 3D model), whose own markings the image carries (D228). */

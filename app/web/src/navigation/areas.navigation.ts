@@ -131,7 +131,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'The plans and 3D models objects are placed on.',
         does: ['Register site plans and 3D models', 'Place objects and anchors on them', 'Purge a plan or model'],
         keywords: ['floor plan', 'site plan', 'model', 'gltf', 'anchors'],
-        routes: ['listSpatialAssets', 'registerSpatialPlan', 'registerAssetModel', 'readSpatialPlanImage', 'readAssetModel', 'placeOnSpatialPlan', 'listSpatialPlanEntities', 'anchorSpatialPlanEntities', 'placeOnAssetModel',
+        routes: ['listSpatialAssets', 'registerSpatialPlan', 'registerAssetModel', 'readSpatialPlanImage', 'readAssetModel', 'placeOnSpatialPlan', 'listSpatialPlanEntities', 'anchorSpatialPlanEntities', 'anchorAssetModelNodes', 'placeOnAssetModel',
           'setSpatialAnchor', 'removeSpatialAnchor', 'purgeSpatialPlan', 'purgeAssetModel'],
       },
     ],

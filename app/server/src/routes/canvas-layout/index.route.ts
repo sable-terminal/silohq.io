@@ -19,7 +19,7 @@ import {
   confirmStateRule, evaluateCloneStates, getActiveStateRules, getCloneStatesAt, listStalenessThresholds, listStateRules, proposeStateRule, retireStateRule, setStalenessThreshold,
 } from '../../contracts/canvas-layout/stateRule.contract.ts';
 import {
-  anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, readAssetModel, purgeSpatialPlan, readSpatialPlanImage, registerAssetModel, registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
+  anchorAssetModelNodes, anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, readAssetModel, purgeSpatialPlan, readSpatialPlanImage, registerAssetModel, registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
 } from '../../contracts/canvas-layout/spatial.contract.ts';
 import { recordCanvasInteraction } from '../../contracts/canvas-layout/interaction.contract.ts';
 import { canvasLayoutController } from '../../controllers/canvas-layout/canvasLayout.controller.ts';
@@ -59,7 +59,7 @@ export function createCanvasLayoutService(options: { store?: ObjectStore } = {})
         route(registerSpatialPlan, c.registerSpatialPlan), route(registerAssetModel, c.registerAssetModel), route(setSpatialAnchor, c.setSpatialAnchor),
         route(removeSpatialAnchor, c.removeSpatialAnchor), route(purgeSpatialPlan, c.purgeSpatialPlan), route(purgeAssetModel, c.purgeAssetModel),
         route(listSpatialAssets, c.listSpatialAssets), route(readSpatialPlanImage, c.readSpatialPlanImage), route(placeOnSpatialPlan, c.placeOnSpatialPlan), route(listSpatialPlanEntities, c.listSpatialPlanEntities),
-        route(anchorSpatialPlanEntities, c.anchorSpatialPlanEntities), route(readAssetModel, c.readAssetModel), route(placeOnAssetModel, c.placeOnAssetModel), route(recordCanvasInteraction, c.recordCanvasInteraction),
+        route(anchorSpatialPlanEntities, c.anchorSpatialPlanEntities), route(anchorAssetModelNodes, c.anchorAssetModelNodes), route(readAssetModel, c.readAssetModel), route(placeOnAssetModel, c.placeOnAssetModel), route(recordCanvasInteraction, c.recordCanvasInteraction),
       ],
     };
   },
