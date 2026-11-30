@@ -28,10 +28,11 @@ export const PASSWORD = 'correct horse battery staple';
 // CONNECT_TEST_LOG=<file> keeps the services' error logs, for debugging a failing test
 // (CONNECT_TEST_LOG_LEVEL=info for more).
 const logFile = process.env['CONNECT_TEST_LOG'];
-export const quiet = createLogger({
-  service: 'test', cell: CELL_ID, release: 'test', level: process.env['CONNECT_TEST_LOG_LEVEL'] === 'info' ? 'info' : 'error',
-  write: logFile === undefined ? () => undefined : (line: string) => appendFileSync(logFile, `${line}\n`),
-});
+const logLevel = process.env['CONNECT_TEST_LOG_LEVEL'] === 'info' ? 'info' : 'error';
+const writeLog = logFile === undefined ? () => undefined : (line: string) => appendFileSync(logFile, `${line}\n`);
+export const quiet = createLogger({ service: 'test', cell: CELL_ID, release: 'test', level: logLevel, write: writeLog });
+/** The same, under a service's own name: in a log read across the whole cell, each line says which service wrote it. */
+export const quietAs = (service: string) => createLogger({ service, cell: CELL_ID, release: 'test', level: logLevel, write: writeLog });
 
 export interface Signed { membershipId: string; sessionId: string; mfa: string }
 
@@ -125,7 +126,7 @@ export async function createConnectCell(options: {
     DISCOVERY_SCAN_KEY: TEST_SCAN_KEYS.privateKey, DISCOVERY_SCAN_PUBLIC_KEY: TEST_SCAN_KEYS.publicKey, ...serviceUrls(), ...extra,
   });
   const start = async (definition: ServiceDefinition, service: ServiceName, login: string, extra: Record<string, string> = {}) => {
-    const running = await runProcess([definition], env(service, login, extra), { logger: quiet });
+    const running = await runProcess([definition], env(service, login, extra), { logger: quietAs(service) });
     processes.push(running);
     ports[service] = running.port;
     return running;

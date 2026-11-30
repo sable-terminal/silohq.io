@@ -1,8 +1,8 @@
 'use client';
 
 // Adding a connection (spec 14.9, 16.6): pick a connector from the catalogue (Silo's certified
-// ones and the organisation's own), then name the connection, choose the scope that owns it
-// from those where the person may create one, give the settings its connector declares, and,
+// ones and the organisation's own), then name the connection, choose the team (scope) that owns
+// it from those where the person may create one, or name the organisation's first, give the settings its connector declares, and,
 // for a connector that runs through the Silo Agent, the pool and where its login is kept.
 // Credentials follow on the connection's page, where a secret is sealed and never shown again.
 
@@ -24,7 +24,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
-import { NoScope } from './noScope.view.tsx';
+import { useOwningScope } from './owningScope.view.tsx';
 import styles from './connect.view.module.css';
 
 type Entry = Output<'browseConnectorCatalogue'>['connectors'][number];
@@ -70,12 +70,11 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
   const router = useRouter();
   const say = useToast();
   const setup = useQuery('getConnectorSetup', { params: { connectorId }, query: {} });
-  const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'connection.create' } });
   const viaAgent = setup.data?.viaAgent === true;
   const pools = useQuery('listAgentPools', viaAgent ? {} : null);
   const create = useMutation('createConnection', { invalidates: ['listConnections'] });
+  const owning = useOwningScope({ error: fieldError(create.error, 'owningScopeId') });
   const [name, setName] = useState<string | undefined>(undefined);
-  const [scopeId, setScopeId] = useState<string | undefined>(undefined);
   const [poolId, setPoolId] = useState('');
   const [custody, setCustody] = useState<'cell' | 'agent'>('cell');
   const [values, setValues] = useState<Record<string, string>>({});
@@ -83,16 +82,17 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
   if (setup.data === undefined) return setup.status === 'error' ? <ErrorMessage error={setup.error} onRetry={setup.refetch} /> : <Loading label="Reading the connector" />;
   const s = setup.data;
   const livePools = (pools.data?.pools ?? []).filter((p) => p.status === 'active');
-  const scopeChoice = scopeId ?? (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '');
   const nameValue = name ?? defaultName ?? '';
   const missing = s.params.filter((p) => p.required && (values[p.name] ?? '').trim() === '');
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const parameters = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
+    const owningScopeId = await owning.resolve();
+    if (owningScopeId === undefined) return;
     const r = await create.run({
       body: {
-        connectorId, manifestId: s.manifestId, name: nameValue.trim(), owningScopeId: scopeChoice,
+        connectorId, manifestId: s.manifestId, name: nameValue.trim(), owningScopeId,
         ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
         ...(viaAgent ? { agentPoolId: poolId, credentialCustody: custody } : {}),
       },
@@ -114,11 +114,7 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
       </Panel>
       <TextField label="Name" required value={nameValue} maxLength={200} onChange={(e) => setName(e.target.value)} hint="How people will know it: “Finance Salesforce”, “Plant 2 historian”."
         error={fieldError(create.error, 'name')} data-autofocus />
-      <SelectField label="Owned by" required value={scopeChoice} onChange={(e) => setScopeId(e.target.value)} error={fieldError(create.error, 'owningScopeId')}
-        hint="Who may manage it follows the scope: its admins, and people granted it."
-        placeholder={scopes.data === undefined ? 'Reading your scopes…' : scopes.data.scopes.length === 0 ? 'You may not create a connection in any scope' : 'Choose a scope'}
-        options={(scopes.data?.scopes ?? []).map((sc) => ({ value: sc.id, label: `${'  '.repeat(Math.max(0, sc.depth - 1))}${sc.name}` }))} />
-      <NoScope scopes={scopes.data?.scopes} />
+      {owning.field}
       {s.params.length > 0 ? (
         <Section title="Settings" description="As its connector declares them. You can change them later.">
           {s.params.map((p) => (
@@ -142,8 +138,8 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
       {create.error !== undefined && fieldError(create.error, 'name') === undefined ? <ErrorMessage error={create.error} /> : null}
       <FormActions>
         <LinkButton href="/connect/connections/?new=1">Back to the catalogue</LinkButton>
-        <Button type="submit" variant="primary" pending={create.pending} blocked={create.blocked}
-          disabled={nameValue.trim() === '' || scopeChoice === '' || missing.length > 0 || (viaAgent && poolId === '')}>Create the connection</Button>
+        <Button type="submit" variant="primary" pending={create.pending || owning.pending} blocked={create.blocked}
+          disabled={nameValue.trim() === '' || !owning.ready || missing.length > 0 || (viaAgent && poolId === '')}>Create the connection</Button>
       </FormActions>
     </form>
   );

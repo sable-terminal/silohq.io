@@ -34,6 +34,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './connect.view.module.css';
+import { useOwningScope } from './owningScope.view.tsx';
 import { MyQuestions, UseCases } from './useCases.view.tsx';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -290,18 +291,18 @@ function Overview({ engagement }: { engagement: Engagement }) {
 
 function AddSystemDialog({ engagement, open, onClose }: { engagement: Engagement; open: boolean; onClose: () => void }) {
   const say = useToast();
-  const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'connection.create' } });
   const add = useMutation('addFdeSystem', { invalidates: ['listFdeSystems'] });
+  const owning = useOwningScope({ label: 'Team that owns its connection' });
   const [name, setName] = useState('');
   const [provider, setProvider] = useState('');
   const [kind, setKind] = useState<'openapi' | 'url' | 'text' | 'wsdl' | 'graphql' | 'odata'>('url');
   const [text, setText] = useState('');
   const [url, setUrl] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
-  const [scopeId, setScopeId] = useState('');
-  const scope = scopeId || (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '');
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const scope = await owning.resolve();
+    if (scope === undefined) return;
     const documentation = kind === 'url' ? { kind, url: url.trim() } as const : kind === 'text' ? { kind, title: name.trim(), text } as const : { kind, text } as const;
     const r = await add.run({ params: { engagementId: engagement.id }, body: {
       name: name.trim(), provider: provider.trim(), slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'system',
@@ -327,13 +328,12 @@ function AddSystemDialog({ engagement, open, onClose }: { engagement: Engagement
         {kind === 'url' ? <TextField label="Address" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />
           : <TextArea label="Paste it here" required rows={8} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />}
         <TextField label="The system's address (optional)" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://" />
-        <SelectField label="Connection owned by" required value={scope} onChange={(e) => setScopeId(e.target.value)} placeholder="Choose a scope"
-          options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
+        {owning.field}
         {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={add.pending}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={add.pending} blocked={add.blocked}
-            disabled={name.trim() === '' || provider.trim() === '' || scope === '' || (kind === 'url' ? url.trim() === '' : text.trim() === '')}>List it</Button>
+          <Button type="submit" variant="primary" pending={add.pending || owning.pending} blocked={add.blocked}
+            disabled={name.trim() === '' || provider.trim() === '' || !owning.ready || (kind === 'url' ? url.trim() === '' : text.trim() === '')}>List it</Button>
         </FormActions>
       </form>
     </Dialog>

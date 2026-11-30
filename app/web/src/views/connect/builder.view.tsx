@@ -32,7 +32,7 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
-import { NoScope } from './noScope.view.tsx';
+import { useOwningScope } from './owningScope.view.tsx';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -166,7 +166,7 @@ function DraftProgress({ draftId, onDone }: { draftId: string; onDone: (connecti
 function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const say = useToast();
   const [, set] = useParams();
-  const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'connection.create' } });
+  const owning = useOwningScope();
   const draft = useMutation('draftConnector', { invalidates: ['listConnectors', 'listConnections'] });
   const start = useMutation('startConnectorDraft');
   const create = useMutation('createConnector', { invalidates: ['listConnectors'] });
@@ -180,7 +180,6 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
-  const [scopeId, setScopeId] = useState('');
   const slugValue = slug ?? slugOf(name);
   const documentation = (): Documentation => {
     switch (kind) {
@@ -191,11 +190,10 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
       case 'base_url': return { kind };
     }
   };
-  const scope = scopeId || (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '');
   // D368: documentation the model reads (an address, or pasted text) is drafted in the background, said as it goes.
   const followed = route === 'ai' && (kind === 'url' || kind === 'text');
   const error = route === 'ai' ? (followed ? start.error : draft.error) : create.error;
-  const pending = draft.pending || create.pending || start.pending || draftId !== undefined;
+  const pending = draft.pending || create.pending || start.pending || owning.pending || draftId !== undefined;
   const opened = useCallback((connectionId: string) => {
     say('Written: give the sandbox its credentials, then probe it');
     set({ new: undefined, build: connectionId }, { push: true });
@@ -203,6 +201,8 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (route === 'ai') {
+      const scope = await owning.resolve();
+      if (scope === undefined) return;
       const body = {
         name: name.trim(), slug: slugValue, ...(provider.trim() !== '' ? { provider: provider.trim() } : {}), documentation: documentation(),
         ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}), sandbox: { name: `${name.trim()} (sandbox)`, owningScopeId: scope },
@@ -265,16 +265,14 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
             <TextField label={kind === 'base_url' || kind === 'graphql' || kind === 'odata' ? 'The system\'s address' : 'The system\'s address (if the description gives none or another)'}
               required={kind === 'base_url' || kind === 'graphql' || kind === 'odata'} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com"
               error={fieldError(error, 'baseUrl')} />
-            <SelectField label="Sandbox owned by" required value={scope} onChange={(e) => setScopeId(e.target.value)} placeholder="Choose a scope"
-              options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} hint="The sandbox connection the build reads through." />
-            <NoScope scopes={scopes.data?.scopes} />
+            {owning.field}
           </>
         ) : null}
         {error !== undefined && ['name', 'provider', 'slug', 'baseUrl', 'documentation.text', 'documentation.url'].every((f) => fieldError(error, f) === undefined) ? <ErrorMessage error={error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={pending}>Cancel</Button>
           <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? (followed ? start.blocked : draft.blocked) : create.blocked}
-            disabled={name.trim() === '' || (route === 'visual' && provider.trim() === '') || (route === 'ai' && (scope === '' || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
+            disabled={name.trim() === '' || (route === 'visual' && provider.trim() === '') || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
             {route === 'ai' ? 'Write it' : 'Create and open the editor'}
           </Button>
         </FormActions>
@@ -509,8 +507,8 @@ function Editor({ connectorId }: { connectorId: string }) {
   const connector = useQuery('getConnector', { params: { connectorId } });
   const versions = useQuery('listConnectorVersions', { params: { connectorId } });
   const connections = useQuery('listConnections', { query: { limit: 500 } });
-  const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'connection.create' } });
-  const sandboxes = (connections.data?.connections ?? []).filter((c) => c.connectorId === connectorId && c.status !== 'revoked');
+  const owning = useOwningScope({ label: 'Team that owns its sandbox' });
+  const sandboxes =(connections.data?.connections ?? []).filter((c) => c.connectorId === connectorId && c.status !== 'revoked');
   const sandboxId = params.get('connection') ?? sandboxes[0]?.id;
   const latest = versions.data?.versions[0];
   const opened = useQuery('getConnectorDocument', latest === undefined ? null : { params: { connectorId, versionId: latest.id } });
@@ -523,7 +521,6 @@ function Editor({ connectorId }: { connectorId: string }) {
   const [notes, setNotes] = useState<readonly string[]>([]);
   const [step, setStep] = useState<Step | ''>('');
   const [object, setObject] = useState('');
-  const [newScope, setNewScope] = useState('');
   const [importing, setImporting] = useState(false);
   const [parsed, setParsed] = useState<Doc | undefined>(undefined);
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connector.data?.name ?? 'Connector editor' });
@@ -566,10 +563,11 @@ function Editor({ connectorId }: { connectorId: string }) {
   const tryIt = async () => {
     const doc = await toDocument();
     if (doc === undefined || object === '') return;
-    const scope = newScope || (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '');
+    const scope = sandboxId === undefined ? await owning.resolve() : undefined;
+    if (sandboxId === undefined && scope === undefined) return;
     const r = await attempt.run({
       body: { connectorId, document: doc as never, object, limit: 10, ...(sandboxId !== undefined ? { connectionId: sandboxId }
-        : { connection: { name: `${connector.data?.name ?? 'Connector'} (sandbox)`, owningScopeId: scope } }) },
+        : { connection: { name: `${connector.data?.name ?? 'Connector'} (sandbox)`, owningScopeId: scope! } }) },
     }, { timeoutMs: 120_000 });
     if (r.ok && sandboxId === undefined) set({ connection: r.data.connection.id });
   };
@@ -620,14 +618,11 @@ function Editor({ connectorId }: { connectorId: string }) {
             <div className={styles.form}>
               <SelectField label="Sandbox connection" value={sandboxId ?? ''} onChange={(e) => set({ connection: e.target.value })}
                 placeholder={sandboxes.length === 0 ? 'Made on the first try' : undefined} options={sandboxes.map((c) => ({ value: c.id, label: `${c.name} (${c.status})` }))} />
-              {sandboxId === undefined ? (
-                <SelectField label="Sandbox owned by" value={newScope || (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '')} onChange={(e) => setNewScope(e.target.value)}
-                  placeholder="Choose a scope" options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
-              ) : null}
-              <NoScope scopes={scopes.data?.scopes} />
+              {sandboxId === undefined ? owning.field : null}
               <SelectField label="Object" value={object} onChange={(e) => setObject(e.target.value)} placeholder={objects.length === 0 ? 'Check the manifest to list its objects' : 'Choose an object'}
                 options={objects.map((o) => ({ value: o, label: o }))} />
-              <FormActions><Button variant="primary" icon="play" pending={attempt.pending} blocked={attempt.blocked} disabled={object === '' || yaml === undefined} onClick={() => void tryIt()}>Try it</Button></FormActions>
+              <FormActions><Button variant="primary" icon="play" pending={attempt.pending || owning.pending} blocked={attempt.blocked}
+                disabled={object === '' || yaml === undefined || (sandboxId === undefined && !owning.ready)} onClick={() => void tryIt()}>Try it</Button></FormActions>
             </div>
             {attempt.error !== undefined ? <ErrorMessage error={attempt.error} /> : null}
             {tried !== undefined ? (
