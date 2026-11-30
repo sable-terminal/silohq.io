@@ -70,6 +70,34 @@ function RegisterApplication({ tokenOrigin }: { tokenOrigin: string }) {
   );
 }
 
+/**
+ * The application to make at the provider, for a sign-in no registered application serves: the
+ * guide written from the documentation, the values to paste there, and the form to give Silo the
+ * application's client ID and secret. In a build's steps, and in Before you connect.
+ */
+export function ApplicationSetup({ setup, readiness }: { setup: Setup; readiness: Output<'getOAuthReadiness'> }) {
+  const scopes = setup.signIn?.scopes.join(' ') ?? '';
+  const fill = (text: string) => text.replaceAll('{silo.redirectUri}', readiness.redirectUri).replaceAll('{silo.scopes}', scopes || 'the scopes below');
+  return (
+    <div className={styles.stack} data-grow-host="">
+      {setup.guide !== null ? (
+        <ol className={styles.plainList} aria-label="Steps at the provider">
+          {setup.guide.steps.map((step, i) => (
+            <li key={i}>
+              <strong>{i + 1}. {step.title}</strong>
+              <p>{fill(step.detail)}</p>
+              {step.url !== null ? <a href={step.url} target="_blank" rel="noreferrer noopener">Open {new URL(step.url).host}</a> : null}
+            </li>
+          ))}
+        </ol>
+      ) : <p>Register an application with the provider, entering the return address below, then give its client ID and secret here.</p>}
+      <Value label="Return address" value={readiness.redirectUri} />
+      {scopes !== '' ? <Value label="Scopes" value={scopes} /> : null}
+      {readiness.tokenOrigin !== null ? <RegisterApplication tokenOrigin={readiness.tokenOrigin} /> : null}
+    </div>
+  );
+}
+
 export function BeforeYouConnect({ connectionId, setup }: { connectionId: string; setup: Setup }) {
   const signsIn = SIGN_IN.has(setup.auth.strategy);
   const readiness = useQuery('getOAuthReadiness', signsIn ? { params: { connectionId } } : null);

@@ -35,7 +35,7 @@ import { service as builderService } from '../../src/routes/connector-builder/in
 import { service as modelGatewayService } from '../../src/routes/model-gateway/index.route.ts';
 import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
 import { compileDraft, type Draft } from '../../src/services/connector-builder/draft.service.ts';
-import { draftFromOpenApi, parseOpenApi } from '../../src/services/connector-builder/openapi.service.ts';
+import { draftFromOpenApi, labelOf, parseOpenApi } from '../../src/services/connector-builder/openapi.service.ts';
 import { toWritten } from '../../src/services/connector-builder/writtenManifest.service.ts';
 import { fullIssues } from '../../src/services/visual-builder/draft.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
@@ -311,6 +311,11 @@ const noValuesIn = async (connectionId: string, values: readonly string[]) => {
 // ----------------------------------------------------------------------------- tests
 
 describe('parse, in memory', () => {
+  test('an object is labelled by what it lists, as people call it, not by its operation\'s summary (D370)', () => {
+    assert.deepEqual(['List customers', 'Get all invoices', 'Retrieve a list of orders.', 'Customers', '', 7].map(labelOf),
+      ['Customers', 'Invoices', 'Orders', 'Customers', null, null]);
+  });
+
   const openapi = (paths: object, extra: object = {}) => JSON.stringify({ openapi: '3.0.3', info: { title: 'x', version: '1' }, paths, ...extra });
   const list = (props: object, envelope?: object) => ({
     get: {

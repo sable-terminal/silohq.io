@@ -11,14 +11,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
-import { Badge, Status } from '../../components/badge.component.tsx';
+import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
-import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
+import { fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { Page, Panel, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
@@ -31,24 +31,18 @@ import { connectionHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
-import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import { useOwningScope } from './owningScope.view.tsx';
-import { goToSignIn } from '../../utils/signInReturn.util.ts';
+import { BuildPage } from './build.view.tsx';
+import { Rows, SandboxSecrets } from './buildParts.view.tsx';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
 type Connector = Output<'listConnectors'>['connectors'][number];
-type Build = Output<'getBuild'>;
-type Stage = Build['stages'][number];
 type Documentation = Input<'draftConnector'>['body']['documentation'];
 type Issue = Output<'validateDraft'>['issues'][number];
 type Step = NonNullable<Input<'validateDraft'>['body']['step']>;
 type Doc = Record<string, unknown>;
 
-const STAGE: Record<Stage['stage'], string> = {
-  parse: 'Reading the description', probe: 'Reading the system', reconcile: 'Matching what it said with what it does', conform: 'Testing',
-  propose_mapping: 'Proposing object types', confirm: 'Your confirmation', verify: 'Verification', recheck: 'Re-checking',
-};
 const STEP: Record<Step, string> = {
   transport: 'Transport', auth: 'Sign-in', objects: 'Objects', records: 'Records', fields: 'Fields', paging: 'Paging', pushdown: 'Filtering at the source', errors: 'Errors',
 };
@@ -70,20 +64,6 @@ const STARTER = (name: string, provider: string): Doc => ({
   }],
 });
 
-/** Rows read in a try or a preview, as a table: shown to the person only. */
-function Rows({ rows, label }: { rows: readonly Record<string, unknown>[]; label: string }) {
-  const keys = useMemo(() => [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 12), [rows]);
-  if (rows.length === 0) return <p className={styles.muted}>No rows came back.</p>;
-  return (
-    <DataTable label={label} rows={rows.map((r, i) => ({ i, r }))} rowKey={(x) => String(x.i)} dense columns={keys.map((k, n) => ({
-      id: k, header: k, primary: n === 0, cell: (x: { r: Record<string, unknown> }) => {
-        const v = x.r[k];
-        return <span className={styles.mono}>{v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>;
-      },
-    }))} />
-  );
-}
-
 function Issues({ issues }: { issues: readonly Issue[] }) {
   if (issues.length === 0) return null;
   return (
@@ -92,48 +72,6 @@ function Issues({ issues }: { issues: readonly Issue[] }) {
         <li key={n}><span className={styles.mono}>{i.path || '(document)'}{i.line !== undefined ? `, line ${i.line}${i.column !== undefined ? `:${i.column}` : ''}` : ''}</span>: {i.message}</li>
       ))}
     </ul>
-  );
-}
-
-/** A sandbox's credentials, as its manifest's auth declares them: sealed, never shown again; or (D364) a sign-in at the provider. */
-function SandboxSecrets({ connectionId, fields, strategy, provider }: {
-  connectionId: string; fields: readonly { name: string; kind: string; label: string }[]; strategy: string; provider: string;
-}) {
-  const say = useToast();
-  const save = useMutation('setBuildSecrets');
-  const oauth = useMutation('startOAuthFlow');
-  const [values, setValues] = useState<Record<string, string>>({});
-  const given = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
-  if (strategy === 'oauth2_code' || strategy === 'oauth2_code_pkce') {
-    return (
-      <div className={styles.next}>
-        <p className={styles.muted}>You are sent to {provider} to allow access, then brought back. Silo keeps the token it is given, sealed.</p>
-        <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={async () => {
-          const r = await oauth.run({ body: { connectionId } });
-          if (r.ok) goToSignIn(r.data.authorisationUrl);
-        }}>Sign in to {provider}</Button>
-        {oauth.error !== undefined ? <ErrorMessage error={oauth.error} /> : null}
-      </div>
-    );
-  }
-  if (fields.length === 0) return <p className={styles.muted}>Its manifest declares no credentials.</p>;
-  return (
-    <form className={styles.form} autoComplete="off" onSubmit={async (event) => {
-      event.preventDefault();
-      const r = await save.run({ params: { connectionId }, body: { values: given } });
-      if (r.ok) {
-        setValues({});
-        say('Sandbox credentials sealed');
-      }
-    }}>
-      {fields.map((f) => {
-        const last = save.data?.fields.find((x) => x.name === f.name)?.lastFour;
-        return <TextField key={f.name} label={f.label} type={f.kind === 'secret' ? 'password' : 'text'} autoComplete={f.kind === 'secret' ? 'new-password' : 'off'}
-          value={values[f.name] ?? ''} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} hint={last != null ? `Sealed; ends ${last}` : undefined} />;
-      })}
-      {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
-      <FormActions><Button type="submit" pending={save.pending} blocked={save.blocked} disabled={Object.keys(given).length === 0}>Save credentials</Button></FormActions>
-    </form>
   );
 }
 
@@ -196,7 +134,7 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
   const error = route === 'ai' ? (followed ? start.error : draft.error) : create.error;
   const pending = draft.pending || create.pending || start.pending || owning.pending || draftId !== undefined;
   const opened = useCallback((connectionId: string) => {
-    say('Written: give the sandbox its credentials, then probe it');
+    say('Written: the steps to connect it are on this page');
     set({ new: undefined, build: connectionId }, { push: true });
   }, [say, set]);
   const submit = async (event: FormEvent) => {
@@ -206,7 +144,7 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
       if (scope === undefined) return;
       const body = {
         name: name.trim(), slug: slugValue, ...(provider.trim() !== '' ? { provider: provider.trim() } : {}), documentation: documentation(),
-        ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}), sandbox: { name: `${name.trim()} (sandbox)`, owningScopeId: scope },
+        ...(baseUrl.trim() !== '' ? { baseUrl: baseUrl.trim() } : {}), sandbox: { name: name.trim(), owningScopeId: scope },
       };
       if (followed) {
         const r = await start.run({ body });
@@ -279,150 +217,6 @@ function NewConnectorDialog({ open, onClose }: { open: boolean; onClose: () => v
         </FormActions>
       </form>
     </Dialog>
-  );
-}
-
-// ----------------------------------------------------------------------------- the AI route's build
-
-interface WrittenFindings {
-  section?: { address: string; pages: number; whole: boolean };
-  read: { url: string; outcome: 'read' | 'absent' | 'refused' }[];
-  checkRounds: number;
-  cannot: { what: string; why: string }[];
-  hosts: string[];
-}
-
-const READ_OUTCOME: Record<WrittenFindings['read'][number]['outcome'], string> = { read: 'read', absent: 'nothing there', refused: 'could not be read' };
-
-/** D364: how the model wrote the manifest: where requests and sign-in go (checked before a secret is given), the pages it read, and what it could not connect. */
-function Written({ stages }: { stages: readonly Stage[] }) {
-  const parse = stages.find((s) => s.stage === 'parse' && s.status === 'completed');
-  const written = (parse?.findings as { written?: WrittenFindings } | null | undefined)?.written;
-  if (written === undefined) return null;
-  return (
-    <Section title="How it was written" description="Silo's model wrote this connector from the documentation. Check where it sends requests before you give it a credential.">
-      <Properties columns={1} items={[
-        ['Requests and sign-in go to', written.hosts.length === 0 ? '—' : <span className={styles.mono}>{written.hosts.join(', ')}</span>],
-        written.section !== undefined && ['Documentation read', (
-          <span>{written.section.pages} pages under <span className={styles.mono}>{written.section.address}</span>
-            {written.section.whole ? ', all given to the model' : ', the model given their contents and the pages it chose'}</span>
-        )],
-        written.read.length > 0 && ['Further pages it read', (
-          <ul className={styles.plainList}>{written.read.map((r) => <li key={r.url}><span className={styles.mono}>{r.url}</span> ({READ_OUTCOME[r.outcome]})</li>)}</ul>
-        )],
-      ]} />
-      {written.cannot.length > 0 ? (
-        <Banner tone="warn" title="What it could not connect">
-          <ul className={styles.plainList}>{written.cannot.map((c, i) => <li key={i}><strong>{c.what}</strong>: {c.why}</li>)}</ul>
-        </Banner>
-      ) : null}
-    </Section>
-  );
-}
-
-function BuildPage({ connectionId }: { connectionId: string }) {
-  const say = useToast();
-  const read = useQuery('getBuild', { params: { connectionId } });
-  const b = read.data;
-  useRefreshWhile(b?.running === true || b?.status === 'running', read.refetch, 3000);
-  const setup = useQuery('getConnectorSetup', b === undefined ? null : { params: { connectorId: b.connectorId }, query: { manifestId: b.manifest.id } });
-  const connector = useQuery('getConnector', b === undefined ? null : { params: { connectorId: b.connectorId } });
-  const probe = useMutation('probeBuild', { invalidates: ['getBuild'] });
-  const preview = useMutation('previewBuild');
-  const confirm = useMutation('confirmBuild', { invalidates: ['getBuild', 'listConnections'] });
-  const [object, setObject] = useState('');
-  const [decisions, setDecisions] = useState<Record<string, { accept: boolean; objectType: string; identifier: string }>>({});
-  usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connector.data?.name ?? 'A connector build' });
-  if (b === undefined) {
-    return <Page title="Connector build" crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}>
-      {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the build" />}
-    </Page>;
-  }
-  const decision = (p: Build['proposals'][number]) => decisions[p.object] ?? { accept: true, objectType: p.objectType, identifier: p.identifier.join(', ') };
-  const confirmable = b.proposals.length > 0 && !b.running && b.connectionStatus !== 'verified';
-  return (
-    <Page title={connector.data?.name ?? 'Connector build'} crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}
-      meta={<span className={styles.row}><Badge tone={b.status === 'failed' ? 'danger' : b.running ? 'info' : 'ok'}>{b.running ? 'Working' : b.status === 'failed' ? 'Stopped' : 'Ready'}</Badge>
-        <span>Version {b.manifest.version}</span><span>Sandbox {b.connectionStatus}</span></span>}
-      actions={<>
-        <LinkButton href={hrefWith('/connect/builder/', { edit: b.connectorId, connection: b.connectionId })} icon="edit">Open in the editor</LinkButton>
-        <LinkButton href={connectionHref(b.connectionId)}>Sandbox connection</LinkButton>
-      </>}>
-      <Section title="Stages">
-        <ol className={styles.plainList}>
-          {b.stages.map((s, i) => (
-            <li key={`${s.stage}${i}`}>
-              <span className={styles.row}>
-                <Status tone={s.status === 'completed' ? 'ok' : s.status === 'failed' ? 'danger' : 'info'}>{STAGE[s.stage]}</Status>
-                <span className={styles.muted}><Time value={s.startedAt} />{s.completedAt !== null ? '' : ', still going'}</span>
-              </span>
-              {s.status === 'failed' && s.errors !== null ? <span className={styles.muted}>{typeof s.errors === 'string' ? s.errors : JSON.stringify(s.errors).slice(0, 300)}</span> : null}
-            </li>
-          ))}
-        </ol>
-      </Section>
-      <Written stages={b.stages} />
-      {setup.data !== undefined ? <BeforeYouConnect connectionId={connectionId} setup={setup.data} /> : null}
-      <Section title="Sandbox credentials" description="Sealed for the sandbox connection the build reads through; the builder never keeps them.">
-        {setup.data === undefined ? <Loading label="Reading its sign-in" block={false} />
-          : <SandboxSecrets connectionId={connectionId} fields={setup.data.auth.fields} strategy={setup.data.auth.strategy} provider={connector.data?.provider ?? 'the provider'} />}
-      </Section>
-      <Panel>
-        <div className={styles.next}>
-          <p className={styles.muted}>Probing reads each object whole, matches it with the description, tests it and proposes object types. It goes on after you leave.</p>
-          <Button variant="primary" icon="play" pending={probe.pending} blocked={probe.blocked} disabled={b.running} onClick={async () => {
-            const r = await probe.run({ params: { connectionId } });
-            if (r.ok) say('Probing: this page follows it');
-          }}>{b.stages.some((s) => s.stage === 'probe') ? 'Probe again' : 'Probe it'}</Button>
-        </div>
-        {probe.error !== undefined ? <ErrorMessage error={probe.error} /> : null}
-      </Panel>
-      {setup.data !== undefined && setup.data.objects.length > 0 ? (
-        <Section title="Look at its records" description="Read now, shown to you, and kept nowhere.">
-          <Toolbar end={<Button pending={preview.pending} blocked={preview.blocked} disabled={object === ''} onClick={() => void preview.run({ params: { connectionId }, body: { object, limit: 10 } })}>Read 10</Button>}>
-            <SelectField label="Object" value={object} onChange={(e) => setObject(e.target.value)} placeholder="Choose an object" options={setup.data.objects.map((o) => ({ value: o.name, label: o.label ?? o.name }))} />
-          </Toolbar>
-          {preview.error !== undefined ? <ErrorMessage error={preview.error} /> : null}
-          {preview.data !== undefined ? <Rows rows={preview.data.rows} label={`Records of ${object}`} /> : null}
-        </Section>
-      ) : null}
-      {b.proposals.length > 0 ? (
-        <Section title="Object types it proposes" description="Accept or correct each. Someone who may verify connectors then confirms the connection.">
-          <div className={styles.stack} data-grow-host="">
-            {b.proposals.map((p) => {
-              const d = decision(p);
-              const put = (change: Partial<typeof d>) => setDecisions({ ...decisions, [p.object]: { ...d, ...change } });
-              return (
-                <Panel key={p.object}>
-                  <div className={styles.stack} data-grow-host="">
-                    <Checkbox label={<><span className={styles.mono}>{p.object}</span> as an object type</>} checked={d.accept} onChange={() => put({ accept: !d.accept })}
-                      hint={`${Math.round(p.confidence * 100)}% sure; ${plural(p.properties.length, 'property', 'properties')}, ${plural(p.links.length, 'link')}`} />
-                    {d.accept ? (
-                      <div className={styles.split}>
-                        <TextField label="Type name" value={d.objectType} onChange={(e) => put({ objectType: e.target.value })} />
-                        <TextField label="Identified by" value={d.identifier} onChange={(e) => put({ identifier: e.target.value })} hint="Fields, separated by commas." />
-                      </div>
-                    ) : null}
-                  </div>
-                </Panel>
-              );
-            })}
-            {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
-            <FormActions>
-              <Button variant="primary" pending={confirm.pending} blocked={confirm.blocked} disabled={!confirmable} onClick={async () => {
-                const r = await confirm.run({ params: { connectionId }, body: { decisions: b.proposals.map((p) => {
-                  const d = decision(p);
-                  return d.accept
-                    ? { object: p.object, accept: true, objectType: d.objectType.trim(), identifier: d.identifier.split(',').map((x) => x.trim()).filter(Boolean) }
-                    : { object: p.object, accept: false };
-                }) } });
-                if (r.ok) say('Mapping confirmed: verify the connection next');
-              }}>Confirm the mapping</Button>
-            </FormActions>
-          </div>
-        </Section>
-      ) : null}
-    </Page>
   );
 }
 

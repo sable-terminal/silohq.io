@@ -34,6 +34,7 @@ import { createAskService } from '../../server/src/routes/ask/index.route.ts';
 import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
 import { service as catalogueService } from '../../server/src/routes/catalogue/index.route.ts';
 import { service as builderService } from '../../server/src/routes/connector-builder/index.route.ts';
+import { service as visualBuilderService } from '../../server/src/routes/visual-builder/index.route.ts';
 import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
 import { service as inferenceService } from '../../server/src/routes/schema-inference/index.route.ts';
 import { service as canvasLayoutService } from '../../server/src/routes/canvas-layout/index.route.ts';
@@ -130,6 +131,8 @@ const r = await startRecognitionCell([
   { definition: inferenceService, name: 'schema-inference' },
   { definition: conformanceService, name: 'conformance' },
   { definition: builderService, name: 'connector-builder', env: { HTTP_REQUEST_TIMEOUT_MS: '300000' } },
+  // Writing a connector by hand, and a build's credentials (setBuildSecrets).
+  { definition: visualBuilderService, name: 'visual-builder' },
   // Support tickets, staff access and Enterprise enquiries; no member of staff signs in here.
   {
     definition: createAdminPortalService({ sweep: false }), name: 'admin-portal', env: {

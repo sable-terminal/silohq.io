@@ -1,0 +1,365 @@
+'use client';
+
+// A connector the AI builder wrote, from its documentation to live (D370), as steps a person
+// follows: written from the documentation; the sign-in app their organisation makes at the
+// provider (its guide, the values to paste and the form, in the step); signed in, or its
+// credentials; the system read (a sample of each object, the connector corrected from what came
+// back); its tests; the object types it proposes, confirmed here; and live. Each step says
+// whether it is done, working, waiting on an earlier one or needs attention, in plain words, with
+// its one action; every action says what it did; and a step that finishes or stops while the
+// page is open says so. What the model wrote, and what it cannot do, follow below in plain terms.
+
+import Link from 'next/link';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Output } from '../../api/client.api.ts';
+import { Badge } from '../../components/badge.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
+import { Checklist, type ChecklistStep, type StepState } from '../../components/checklist.component.tsx';
+import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
+import { ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
+import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
+import { connectionHref } from '../../navigation/links.navigation.ts';
+import { usePageContext } from '../../shell/context.shell.tsx';
+import { plural } from '../../utils/format.util.ts';
+import { hrefWith } from '../../utils/href.util.ts';
+import { goToSignIn } from '../../utils/signInReturn.util.ts';
+import { ApplicationSetup } from './beforeConnect.view.tsx';
+import { Rows, SandboxSecrets } from './buildParts.view.tsx';
+import { sayReason } from './testReasons.view.ts';
+import { TEST_CLASS } from './words.view.ts';
+import styles from './connect.view.module.css';
+
+type Build = Output<'getBuild'>;
+type Stage = Build['stages'][number];
+type Proposal = Build['proposals'][number];
+
+interface ProbeFindings { objects?: { object: string; sampled: number }[]; dropped?: { object: string; reason: string }[]; empty?: string[]; sparse?: { object: string }[]; correcting?: boolean; round?: number }
+interface ConformFindings { runId?: string; passed?: number; failed?: number; failedClasses?: string[] }
+interface WrittenFindings {
+  section?: { address: string; pages: number; whole: boolean };
+  cannot: { what: string; why: string }[];
+  hosts: string[];
+}
+
+const SIGN_IN = new Set(['oauth2_code', 'oauth2_code_pkce']);
+
+/** A stage's failure in plain words. */
+function stopped(stage: Stage | undefined, provider: string): string {
+  const errors = (stage?.errors ?? null) as { code?: string } | null;
+  const code = errors?.code ?? 'build.internal';
+  if (code === 'build.probe_empty') return `None of its objects could be read from ${provider}.`;
+  if (code === 'build.conformance_timeout') return 'Its tests did not finish in time.';
+  if (code === 'build.running') return 'It is already being read.';
+  const said = sayReason('failed', `error:${code}`);
+  return said.fix !== undefined ? `${said.says}. ${said.fix}` : `It stopped (${code.replaceAll('_', ' ')}). Try again; if it stops again, contact support.`;
+}
+
+/** The rows of the attempt the page shows: while it works, only those after the last attempt ended. */
+function attemptOf(stages: readonly Stage[], running: boolean): Stage[] {
+  if (!running) return [...stages];
+  const ended = (s: Stage) => s.status === 'failed' || s.stage === 'propose_mapping' || s.stage === 'confirm' || s.stage === 'verify';
+  let last = -1;
+  stages.forEach((s, i) => { if (ended(s)) last = i; });
+  return stages.slice(last + 1).filter((s) => s.stage !== 'parse');
+}
+
+function Proposals({ connectionId, proposals, done }: { connectionId: string; proposals: readonly Proposal[]; done: boolean }) {
+  const say = useToast();
+  const confirm = useMutation('confirmBuild', { invalidates: ['getBuild', 'listConnections', 'getConnection'] });
+  const [decisions, setDecisions] = useState<Record<string, { accept: boolean; objectType: string; identifier: string }>>({});
+  const decision = (p: Proposal) => decisions[p.object] ?? { accept: true, objectType: p.objectType, identifier: p.identifier.join(', ') };
+  const accepted = proposals.filter((p) => decision(p).accept).length;
+  return (
+    <div className={styles.stack} data-grow-host="">
+      {proposals.map((p) => {
+        const d = decision(p);
+        const put = (change: Partial<typeof d>) => setDecisions({ ...decisions, [p.object]: { ...d, ...change } });
+        return (
+          <Panel key={p.object}>
+            <div className={styles.stack} data-grow-host="">
+              <Checkbox label={<>Make <strong>{p.object}</strong> an object type</>} checked={d.accept} onChange={() => put({ accept: !d.accept })}
+                hint={`${plural(p.properties.length, 'property', 'properties')}${p.links.length > 0 ? `, ${plural(p.links.length, 'link')} to other types` : ''}; Silo is ${Math.round(p.confidence * 100)}% sure of it.`} />
+              {d.accept ? (
+                <div className={styles.split}>
+                  <TextField label="Called" value={d.objectType} onChange={(e) => put({ objectType: e.target.value })} hint="What people will call one, such as Message." />
+                  <TextField label="Told apart by" value={d.identifier} onChange={(e) => put({ identifier: e.target.value })} hint="The field, or fields separated by commas, unique to each." />
+                </div>
+              ) : null}
+            </div>
+          </Panel>
+        );
+      })}
+      {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
+      <FormActions>
+        <Button variant="primary" pending={confirm.pending} blocked={confirm.blocked} disabled={done || accepted === 0} onClick={async () => {
+          const r = await confirm.run({ params: { connectionId }, body: { decisions: proposals.map((p) => {
+            const d = decision(p);
+            return d.accept
+              ? { object: p.object, accept: true, objectType: d.objectType.trim(), identifier: d.identifier.split(',').map((x) => x.trim()).filter(Boolean) }
+              : { object: p.object, accept: false };
+          }) } });
+          if (r.ok) say(`${plural(accepted, 'object type')} confirmed`);
+        }}>Confirm {plural(accepted, 'object type')}</Button>
+      </FormActions>
+    </div>
+  );
+}
+
+/** What the model wrote, in plain terms: what it reads, where it connects, what it read to write it, and what it cannot do. */
+function AboutIt({ stages, objects }: { stages: readonly Stage[]; objects: readonly { name: string; label: string | null }[] }) {
+  const parse = stages.find((s) => s.stage === 'parse' && s.status === 'completed');
+  const written = (parse?.findings as { written?: WrittenFindings } | null | undefined)?.written;
+  return (
+    <Section title="About this connector" description="Written by Silo from the system's documentation.">
+      <Properties columns={1} items={[
+        ['What it reads', objects.length === 0 ? '—' : objects.map((o) => o.label ?? o.name).join(', ')],
+        written !== undefined && ['Where it connects', written.hosts.length === 0 ? '—' : written.hosts.map((h) => h.replace(/^https?:\/\//, '')).join(', ')],
+        written?.section !== undefined && ['Documentation read', `${plural(written.section.pages, 'page')} at ${written.section.address.replace(/^https?:\/\//, '')}`],
+      ]} />
+      {written !== undefined && written.cannot.length > 0 ? (
+        <details className={styles.disclosure}>
+          <summary>What it cannot do yet ({written.cannot.length})</summary>
+          <ul className={styles.plainList}>{written.cannot.map((c, i) => <li key={i}><strong>{c.what}.</strong> <span className={styles.muted}>{c.why}</span></li>)}</ul>
+        </details>
+      ) : null}
+    </Section>
+  );
+}
+
+export function BuildPage({ connectionId }: { connectionId: string }) {
+  const say = useToast();
+  const read = useQuery('getBuild', { params: { connectionId } });
+  const b = read.data;
+  useRefreshWhile(b?.running === true, read.refetch, 2000);
+  const setup = useQuery('getConnectorSetup', b === undefined ? null : { params: { connectorId: b.connectorId }, query: { manifestId: b.manifest.id } });
+  const connector = useQuery('getConnector', b === undefined ? null : { params: { connectorId: b.connectorId } });
+  const readiness = useQuery('getOAuthReadiness', { params: { connectionId } });
+  const connection = useQuery('getConnection', { params: { connectionId } });
+  const runs = useQuery('listConformanceRuns', { params: { connectionId }, query: { limit: 1 } });
+  const testing = runs.data?.runs[0]?.status === 'running';
+  useRefreshWhile(b?.running === true || testing, runs.refetch, 2000);
+  const probe = useMutation('probeBuild', { invalidates: ['getBuild'] });
+  const signIn = useMutation('startOAuthFlow');
+  const change = useMutation('changeConnectionStatus', { invalidates: ['getBuild', 'getConnection', 'listConnections'] });
+  const preview = useMutation('previewBuild');
+  const [object, setObject] = useState('');
+  const name = connector.data?.name ?? 'the connector';
+  const provider = connector.data?.provider ?? 'the system';
+  usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connector.data?.name ?? 'A connector build' });
+
+  // A read that ends while the page is open says how it ended.
+  const wasRunning = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (b === undefined) return;
+    if (wasRunning.current === true && !b.running) {
+      if (b.status === 'failed') say(`It stopped: ${b.stage === 'conform' ? 'its tests did not pass' : 'see the step that needs attention'}`);
+      else if (b.stage === 'propose_mapping') say('Read and tested: confirm its object types next');
+    }
+    wasRunning.current = b.running;
+  }, [b, say]);
+
+  if (b === undefined) {
+    return (
+      <Page title="Connector build" crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}>
+        {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the build" />}
+      </Page>
+    );
+  }
+
+  const s = setup.data;
+  const r = readiness.data;
+  const view = attemptOf(b.stages, b.running);
+  const lastIndex = (stage: Stage['stage']) => view.map((x) => x.stage).lastIndexOf(stage);
+  // Reading is its probe and the reconciling after it (a description's build records only the latter): what follows counts only after it.
+  const readAt = Math.max(lastIndex('probe'), lastIndex('reconcile'));
+  const readRow = readAt < 0 ? undefined : view[readAt];
+  const probeRow = lastIndex('probe') < 0 ? undefined : view[lastIndex('probe')];
+  const after = (stage: Stage['stage']) => { const i = lastIndex(stage); return i > readAt ? view[i] : undefined; };
+  const conformRow = after('conform');
+  const proposeRow = after('propose_mapping');
+  const confirmRow = after('confirm');
+  const verifyRow = after('verify');
+  const live = b.connectionStatus === 'active';
+  const verified = b.connectionStatus === 'verified' || live;
+
+  const startProbe = async () => {
+    const out = await probe.run({ params: { connectionId } });
+    if (out.ok) say(`Reading ${provider}: each step shows here as it happens`);
+  };
+  const startSignIn = async () => {
+    const out = await signIn.run({ body: { connectionId } });
+    if (out.ok) goToSignIn(out.data.authorisationUrl);
+  };
+
+  const steps: ChecklistStep[] = [];
+  const before = () => steps.every((x) => x.state === 'done' || x.state === 'optional');
+
+  steps.push({
+    id: 'written', title: 'Written from the documentation', state: 'done',
+    detail: s === undefined ? undefined : `It reads ${s.objects.map((o) => o.label ?? o.name).join(', ')} from ${provider}. More about it below.`,
+  });
+
+  const oauth = s !== undefined && SIGN_IN.has(s.auth.strategy);
+  if (oauth && r !== undefined) {
+    steps.push(r.client === 'none' ? {
+      id: 'app', title: `Sign-in app at ${provider}`, state: 'todo',
+      detail: `Silo signs in to ${provider} through an app your organisation makes there. Do these steps at ${provider}, then give Silo the app's client ID and secret.`,
+      body: s !== undefined ? <ApplicationSetup setup={s} readiness={r} /> : undefined,
+    } : {
+      id: 'app', title: `Sign-in app at ${provider}`, state: 'done',
+      detail: r.client === 'silo' ? 'Silo\'s own app for this connector.' : 'Your organisation\'s app is registered.',
+    });
+  }
+
+  if (s !== undefined && s.auth.strategy !== 'none') {
+    const held = r?.credentials.fields ?? 0;
+    const ready = before();
+    if (oauth) {
+      steps.push(held > 0 && (r?.credentials.refreshFailures ?? 0) === 0 ? {
+        id: 'signed-in', title: `Signed in to ${provider}`, state: 'done', detail: 'Silo keeps the sign-in sealed and renews it itself.',
+        action: <Button size="sm" pending={signIn.pending} onClick={() => void startSignIn()}>Sign in again</Button>,
+      } : {
+        id: 'signed-in', title: `Signed in to ${provider}`, state: held > 0 ? 'failed' : ready ? 'todo' : 'waiting',
+        detail: held > 0 ? `Renewing the sign-in failed. Sign in to ${provider} again.` : `You go to ${provider} to allow access, then come back here.`,
+        action: ready ? <Button variant="primary" icon="external" pending={signIn.pending} blocked={signIn.blocked} onClick={() => void startSignIn()}>Sign in to {provider}</Button> : undefined,
+        body: signIn.error !== undefined ? <ErrorMessage error={signIn.error} /> : undefined,
+      });
+    } else {
+      steps.push(held > 0 ? {
+        id: 'signed-in', title: 'Credentials', state: 'done', detail: `${plural(held, 'credential')} sealed: Silo never shows them again.`,
+      } : {
+        id: 'signed-in', title: 'Credentials', state: ready ? 'todo' : 'waiting', detail: `Give the credentials ${provider} asks for.`,
+        body: ready ? <SandboxSecrets connectionId={connectionId} fields={s.auth.fields} strategy={s.auth.strategy} provider={provider} /> : undefined,
+      });
+    }
+  }
+
+  // Reading the system: a sample of each object, the connector corrected from what came back.
+  const probeFindings = (probeRow?.findings ?? null) as ProbeFindings | null;
+  const readFindings = (readRow?.findings ?? null) as ProbeFindings | null;
+  const reading = b.running && (readRow === undefined || (readRow.stage === 'probe' && conformRow === undefined));
+  const readyToRead = before();
+  let readState: StepState;
+  let readDetail: ReactNode;
+  if (reading) {
+    readState = 'running';
+    readDetail = probeFindings?.correcting === true
+      ? `Some objects came back empty or could not be read (${[...(probeFindings.dropped ?? []).map((d) => d.object), ...(probeFindings.empty ?? []), ...(probeFindings.sparse ?? []).map((x) => x.object)].join(', ')}): Silo is correcting the connector and reading again.`
+      : `Reading a sample of each object from ${provider}.`;
+  } else if (readRow?.status === 'failed') {
+    readState = 'failed';
+    const dropped = readFindings?.dropped ?? probeFindings?.dropped ?? [];
+    readDetail = <>{stopped(readRow, provider)}{dropped.length > 0 ? <ul className={styles.plainList}>{dropped.map((d) => <li key={d.object}><strong>{d.object}</strong>: {sayReason('failed', `error:${d.reason}`).says}</li>)}</ul> : null}</>;
+  } else if (readRow !== undefined) {
+    readState = 'done';
+    const objects = (probeFindings?.objects ?? []).filter((o) => typeof o.sampled === 'number');
+    const dropped = readFindings?.dropped ?? probeFindings?.dropped ?? [];
+    readDetail = <>
+      Read {objects.length > 0 ? objects.map((o) => `${o.object} (${plural(o.sampled, 'record')})`).join(', ') : (s?.objects ?? []).map((o) => o.label ?? o.name).join(', ')}.
+      {dropped.length > 0 ? ` Left out, as they could not be read: ${dropped.map((d) => `${d.object} (${sayReason('failed', `error:${d.reason}`).says.toLowerCase()})`).join(', ')}.` : ''}
+    </>;
+  } else {
+    readState = readyToRead ? 'todo' : 'waiting';
+    readDetail = `Silo reads a few records of each object, corrects the connector from what comes back, then tests it. Nothing in ${provider} changes.`;
+  }
+  steps.push({
+    id: 'read', title: `Read ${provider}`, state: readState, detail: readDetail,
+    action: readState === 'running' ? undefined : (readyToRead && !verified ? (
+      <Button variant={readState === 'done' ? 'secondary' : 'primary'} icon="play" pending={probe.pending} blocked={probe.blocked} disabled={b.running} onClick={() => void startProbe()}>
+        {readRow === undefined ? `Read ${provider}` : 'Read it again'}
+      </Button>
+    ) : undefined),
+    body: probe.error !== undefined ? <ErrorMessage error={probe.error} /> : undefined,
+  });
+
+  // Its tests.
+  const conform = (conformRow?.findings ?? null) as ConformFindings | null;
+  const run = runs.data?.runs[0];
+  let testState: StepState;
+  let testDetail: ReactNode;
+  let testAction: ReactNode;
+  if (b.running && !reading && conformRow === undefined) {
+    testState = 'running';
+    testDetail = run?.status === 'running' ? `Testing reading, paging and errors: ${plural(run.passedCount + run.failedCount, 'test')} done so far.` : 'Testing reading, paging and errors.';
+    testAction = run?.status === 'running' ? <LinkButton href={hrefWith('/connect/connections/', { connection: connectionId, tab: 'tests', run: run.id })}>Watch them</LinkButton> : undefined;
+  } else if (conformRow?.status === 'failed') {
+    testState = 'failed';
+    testDetail = conform?.failedClasses !== undefined && conform.failedClasses.length > 0
+      ? `Its tests did not pass: ${conform.failedClasses.map((c) => (TEST_CLASS as Record<string, string>)[c]?.toLowerCase() ?? c).join(', ')}. The run says what to do; read it again once that is done.`
+      : stopped(conformRow, provider);
+    testAction = conform?.runId !== undefined ? <LinkButton href={hrefWith('/connect/connections/', { connection: connectionId, tab: 'tests', run: conform.runId })}>See what to do</LinkButton> : undefined;
+  } else if (conformRow !== undefined) {
+    testState = 'done';
+    testDetail = `Passed${conform?.passed !== undefined ? ` ${plural(conform.passed, 'test')}` : ''}.`;
+    testAction = conform?.runId !== undefined ? <LinkButton size="sm" href={hrefWith('/connect/connections/', { connection: connectionId, tab: 'tests', run: conform.runId })}>See them</LinkButton> : undefined;
+  } else {
+    testState = 'waiting';
+    testDetail = 'Run once it is read: Silo checks it reads, pages and understands the system\'s errors.';
+  }
+  steps.push({ id: 'tests', title: 'Tests', state: testState, detail: testDetail, action: testAction });
+
+  // Its object types, proposed from what was read, confirmed here.
+  const proposed = proposeRow !== undefined && b.proposals.length > 0;
+  const confirmed = confirmRow !== undefined;
+  const confirmedTypes = ((confirmRow?.findings ?? null) as { confirmed?: { objectType: string }[] } | null)?.confirmed ?? [];
+  steps.push(confirmed ? {
+    id: 'types', title: 'Object types', state: 'done',
+    detail: confirmedTypes.length > 0 ? `Confirmed: ${confirmedTypes.map((t) => t.objectType).join(', ')}.` : 'Confirmed.',
+  } : {
+    id: 'types', title: 'Object types', state: proposed ? 'todo' : 'waiting',
+    detail: proposed
+      ? 'Silo proposes an object type for each thing it reads, with what people will call it and what tells one apart. Correct any, untick what you do not want, then confirm.'
+      : 'Proposed once it is read and tested: what people will query, and what Ask answers about.',
+    body: proposed ? <Proposals connectionId={connectionId} proposals={b.proposals} done={confirmed} /> : undefined,
+  });
+
+  // Live.
+  const verifyFailed = verifyRow?.status === 'failed';
+  steps.push(live ? {
+    id: 'live', title: 'Live', state: 'done',
+    detail: <>People can query its objects, and Ask can answer from them. <Link href={connectionHref(connectionId)}>Its connection</Link>.</>,
+  } : verifyFailed ? {
+    id: 'live', title: 'Live', state: 'failed',
+    detail: 'Someone who may verify connectors has to confirm it before it goes live: ask an admin to open its connection and confirm it.',
+  } : {
+    id: 'live', title: 'Live', state: verified ? 'todo' : 'waiting',
+    detail: verified ? `Make ${name} live: people can then query it, and Ask answer from it.` : 'Once its object types are confirmed.',
+    action: verified ? (
+      <Button variant="primary" pending={change.pending} blocked={change.blocked} onClick={async () => {
+        if (connection.data === undefined) return;
+        const out = await change.run({ params: { connectionId }, body: { move: 'activate', version: connection.data.version } });
+        if (out.ok) say(`${name} is live`);
+      }}>Make it live</Button>
+    ) : undefined,
+    body: change.error !== undefined ? <ErrorMessage error={change.error} /> : undefined,
+  });
+
+  const next = steps.find((x) => x.state === 'todo' || x.state === 'failed');
+  const tone = live ? 'ok' : b.running || testing ? 'info' : next?.state === 'failed' ? 'danger' : 'warn';
+  const said = live ? 'Live' : b.running || testing ? 'Working' : next?.state === 'failed' ? 'Needs attention' : 'Your move';
+  return (
+    <Page title={name} crumbs={[{ label: 'Connect' }, { label: 'Connector builder', href: '/connect/builder/' }]}
+      meta={<span className={styles.row}><Badge tone={tone}>{said}</Badge><span>{provider}</span></span>}
+      actions={<>
+        <LinkButton href={connectionHref(connectionId)}>Its connection</LinkButton>
+        <LinkButton href={hrefWith('/connect/builder/', { edit: b.connectorId, connection: connectionId })} icon="edit">Edit the connector</LinkButton>
+      </>}>
+      <Section title="Connecting it" description={`From ${provider}'s documentation to live. The next step is marked; each says what it needs.`}>
+        <Checklist label={`Connecting ${name}`} steps={steps} />
+      </Section>
+      {s !== undefined && s.objects.length > 0 && readRow !== undefined && readRow.status === 'completed' ? (
+        <Section title="Look at what it reads" description="A few records, read now and shown only to you. Silo keeps none of them.">
+          <Toolbar end={<Button pending={preview.pending} blocked={preview.blocked} disabled={object === ''} onClick={() => void preview.run({ params: { connectionId }, body: { object, limit: 10 } })}>Read 10</Button>}>
+            <SelectField label="Object" value={object} onChange={(e) => setObject(e.target.value)} placeholder="Choose one" options={s.objects.map((o) => ({ value: o.name, label: o.label ?? o.name }))} />
+          </Toolbar>
+          {preview.error !== undefined ? <ErrorMessage error={preview.error} /> : null}
+          {preview.data !== undefined ? <Rows rows={preview.data.rows} label={`Records of ${object}`} /> : null}
+        </Section>
+      ) : null}
+      <AboutIt stages={b.stages} objects={s?.objects ?? []} />
+    </Page>
+  );
+}

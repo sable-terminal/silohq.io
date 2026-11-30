@@ -135,3 +135,17 @@
   margin: 0;
   padding-left: 18px;
 }
+
+.disclosure {
+  margin-top: 8px;
+}
+
+.disclosure summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+
+.disclosure[open] summary {
+  margin-bottom: 8px;
+}

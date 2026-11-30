@@ -78,7 +78,7 @@ export async function writeManifest(services: ServiceClient, call: Call, input: 
   // Trimmed to what is used: eight pages a round, twenty things it cannot do, the maker as a name.
   const written: Written = {
     ...parsed, maker: parsed.maker === null ? null : parsed.maker.trim().slice(0, 200), read: parsed.read.slice(0, 8),
-    cannot: parsed.cannot.slice(0, 20).map((c) => ({ what: c.what.slice(0, 300), why: c.why.slice(0, 1_000) })),
+    cannot: parsed.cannot.slice(0, 20).map((c) => ({ what: c.what.slice(0, 200), why: c.why.slice(0, 400) })),
   };
   return { written, callId: result.callId, tokens: result.usage.inputTokens + result.usage.outputTokens };
 }

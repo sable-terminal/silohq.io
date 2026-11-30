@@ -33,6 +33,16 @@ export const PAGES_PROPS = /^(total_pages|totalpages|page_count|pagecount|last_p
 const ENVELOPE_HOMES = /^(meta|paging|pagination|page_info|pageinfo|links|_links)$/i;
 
 /** The document, from JSON or YAML text. Aliases refused, as in any manifest input. */
+/** An operation's summary as the name of what it lists, as people call it: "List customers" is Customers; none where nothing is left. */
+export function labelOf(summary: unknown): string | null {
+  if (typeof summary !== 'string') return null;
+  const thing = summary.trim().replace(/[.\s]+$/, '')
+    .replace(/^(list|lists|get|gets|retrieve|retrieves|fetch|fetches|return|returns|read|reads|search|query|find|show)\s+/i, '')
+    .replace(/^(a|the)\s+(list|page|collection)\s+of\s+/i, '')
+    .replace(/^(all|the|every|your)\s+/i, '');
+  return thing === '' ? null : `${thing[0]!.toUpperCase()}${thing.slice(1)}`.slice(0, 200);
+}
+
 export function parseOpenApi(text: string): Node {
   const doc = parseDocument(text, { uniqueKeys: true, merge: false });
   if (doc.errors.length > 0) throw new AppError('validation', 'the OpenAPI document does not parse', { code: 'build.openapi_unreadable' });
@@ -177,7 +187,7 @@ export function draftFromOpenApi(root: Node): { draft: Draft; notes: string[] } 
     const fieldNames = new Set(fields.map((f) => f.name));
     const segment = path.split('/').filter(Boolean).pop() ?? 'records';
     objects.push({
-      name: segment, label: typeof get['summary'] === 'string' ? get['summary'].slice(0, 200) : null, path, recordsPath: found.recordsPath,
+      name: segment, label: labelOf(get['summary']), path, recordsPath: found.recordsPath,
       identifier: fieldNames.has('id') ? 'id' : fields.find((f) => /(^|_)id$/i.test(f.name))?.name ?? null,
       fields, paging, filters: names.filter((n) => fieldNames.has(n)).map((n) => ({ field: n, param: n })),
     });

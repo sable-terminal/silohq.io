@@ -12,7 +12,7 @@ ANSWER, in the shape your answer's schema gives, with five keys:
 - "maker": the company that makes the system (the company, not its documentation site: "Acme", not "Acme for Developers"), or null.
 - "connectGuide": what the person must do outside Silo first (CONNECT GUIDE below), or null.
 - "read": up to 8 absolute URLs of documentation pages to read before writing, or [].
-- "cannot": [{"what": "...", "why": "..."}] for anything the system needs that this connector cannot say, or [].
+- "cannot": [{"what": "...", "why": "..."}] for what a person would want from the system that this connector does not do, or []. Written for someone who does not program and has never seen the manifest: "what" a few words of what they cannot do ("Filter threads by label"), "why" one short sentence in everyday words, saying what they can do instead where there is a way. Never a field, parameter, path, schema or Silo term. Leave out what no person would miss (paging details, rate limits, internal identifiers).
 You are given the documentation's pages; where it is too large to give whole, a contents of every page in its section (title, address, headings) and some pages in full. When what you have does not say enough (the endpoints, what they return, how to sign in), give null and the pages you need in "read", only addresses from the contents or the pages' links, never one you make up; you are asked again with them. When nothing can be connected, give null and say why in "cannot". Otherwise give the manifest, and anything it leaves out in "cannot".
 Use only what the documentation says: never invent an endpoint, a field or a parameter. Never copy an example value from the documentation into it. Give null for anything that does not apply, [] for an empty list.
 

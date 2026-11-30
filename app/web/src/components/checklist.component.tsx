@@ -18,6 +18,8 @@ export interface ChecklistStep {
   detail?: ReactNode;
   /** Its one action: a button or a link. */
   action?: ReactNode;
+  /** What the step needs done here (a form, a guide), shown under it. */
+  body?: ReactNode;
 }
 
 const SAID: Record<StepState, string> = {
@@ -49,6 +51,7 @@ export function Checklist({ label, steps }: { label: string; steps: readonly Che
                 {s === next && s.state !== 'running' ? <span className={styles.nextTag}>Next</span> : null}
               </div>
               {s.detail !== undefined ? <div className={styles.detail}>{s.detail}</div> : null}
+              {s.body !== undefined ? <div className={styles.stepBody}>{s.body}</div> : null}
             </div>
             {s.action !== undefined ? <div className={styles.action}>{s.action}</div> : null}
           </li>
