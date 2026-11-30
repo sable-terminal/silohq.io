@@ -754,6 +754,7 @@ export const ROUTES = {
   setChangeFreeze: { method: 'PUT', path: '/api/v1/admin/change-policy/freezes/:freezeId', keyed: false, session: 'complete', access: { permission: 'org.change_window.manage' }, writes: true },
   setChangePolicy: { method: 'PUT', path: '/api/v1/admin/change-policy', keyed: false, session: 'complete', access: { permission: 'org.change_window.manage' }, writes: true },
   setCloneLayout: { method: 'PUT', path: '/api/v1/clones/layouts/:objectTypeId', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
+  setConnectionDraftReview: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/draft-review', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionParameters: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/parameters', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionPolicyAuthority: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/policy-authority', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionSecrets: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/secrets', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1571,6 +1572,7 @@ export interface Routes {
   setChangeFreeze: typeof m3.setChangeFreeze;
   setChangePolicy: typeof m3.setChangePolicy;
   setCloneLayout: typeof m8.setCloneLayout;
+  setConnectionDraftReview: typeof m10.setConnectionDraftReviewRoute;
   setConnectionParameters: typeof m10.setConnectionParametersRoute;
   setConnectionPolicyAuthority: typeof m10.setConnectionPolicyAuthorityRoute;
   setConnectionSecrets: typeof m10.setConnectionSecretsRoute;

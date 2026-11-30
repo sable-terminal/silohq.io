@@ -11,7 +11,7 @@ import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextField } from '../../components/field.component.tsx';
+import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, Switch, TextField } from '../../components/field.component.tsx';
 import { Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage } from '../../components/states.component.tsx';
@@ -19,6 +19,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useBlocked, useMutation, usePermit, useQuery } from '../../data/query.data.ts';
+import { useAction } from '../../hooks/action.hook.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParam } from '../../hooks/params.hook.ts';
 import type { Connection } from './words.view.ts';
@@ -209,11 +210,39 @@ function PolicyAuthority({ connection }: { connection: Connection }) {
   );
 }
 
+/**
+ * D375: who reviews the object types drafted from this system: by default whoever drafts them may
+ * confirm and approve them; a super admin may ask for a second person here.
+ */
+function DraftReview({ connection }: { connection: Connection }) {
+  const people = useDirectory();
+  const set = useAction('setConnectionDraftReview', {
+    invalidates: ['getConnection', 'listConnections'], failures: 'toast',
+    said: (d) => (d.draftsNeedSecondReviewer ? 'A second person now reviews the object types drafted from it' : 'Whoever drafts object types from it may now approve them'),
+  });
+  return (
+    <Section title="Object types drafted from it" description="Who reviews the object types Silo drafts from this system before people can use them.">
+      <Panel>
+        <div className={styles.stack} data-grow-host="">
+          <Switch label="A second person must review them" checked={connection.draftsNeedSecondReviewer} blocked={set.blocked}
+            hint={connection.draftsNeedSecondReviewer ? 'Someone other than whoever drafted them confirms and approves them.' : 'Whoever drafts them may confirm and approve them, or anyone else who may confirm model changes.'}
+            onChange={(on) => void set.run({ params: { connectionId: connection.id }, body: { secondReviewer: on, version: connection.version } })} />
+          <p className={styles.muted}>
+            {connection.draftsReviewSetAt !== null ? <>Set by {people.nameOf(connection.draftsReviewSetBy)}, <Time value={connection.draftsReviewSetAt} />. </> : null}
+            Only a super admin changes it.
+          </p>
+        </div>
+      </Panel>
+    </Section>
+  );
+}
+
 export function Access({ connection }: { connection: Connection }) {
   return (
     <div className={styles.stack} data-grow-host="">
       <Grants connection={connection} />
       <PolicyAuthority connection={connection} />
+      {connection.status !== 'revoked' ? <DraftReview connection={connection} /> : null}
     </div>
   );
 }

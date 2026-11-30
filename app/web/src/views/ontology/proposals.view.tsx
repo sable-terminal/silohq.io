@@ -150,7 +150,7 @@ function Review({ proposalId }: { proposalId: string }) {
               const r = await merge.run({ params: { proposalId } });
               if (r.ok) say(`Applied: the model is now version ${r.data.version.sequence}, and people can use it`);
             }}>Apply to the model</Button>
-            : <Button variant="primary" pending={approve.pending} blocked={approve.blocked ?? (mine ? 'You proposed this, so someone else approves it' : undecided.length > 0 ? 'Decide each drafted type first' : undefined)}
+            : <Button variant="primary" pending={approve.pending} blocked={approve.blocked ?? (mine && p.secondReviewer.required ? `Drafted from ${p.secondReviewer.system ?? 'a system'} that needs a second person: someone else approves it` : undecided.length > 0 ? 'Decide each drafted type first' : undefined)}
               onClick={async () => {
                 const r = await approve.run({ params: { proposalId }, body: { permission: p.requires.confirm && !approvedBy('ontology.confirm') ? 'ontology.confirm' : 'ontology.manage' } });
                 if (r.ok) say(r.data.status === 'approved' ? 'Approved: ready to apply' : 'Approved; as it changes what exists, it also needs someone who may manage the model');
@@ -161,14 +161,14 @@ function Review({ proposalId }: { proposalId: string }) {
       ) : undefined}>
       {error !== undefined ? <ErrorMessage error={error} /> : null}
       {p.status === 'merged' && p.mergedAt !== null ? <Banner tone="ok" title="Applied">By {people.nameOf(p.mergedBy)}, <Time value={p.mergedAt} />. People can now find, query and ask about what it added.</Banner> : null}
-      {mine && p.status === 'in_review' ? (
+      {mine && p.status === 'in_review' && p.secondReviewer.required ? (
         <Banner tone="info" title="Waiting for someone else">
-          You proposed this, so another person, {NEEDS[p.requires.manage && !p.requires.confirm ? 'ontology.manage' : 'ontology.confirm']}, {p.origin === 'derivation' ? 'decides each drafted type and approves it' : 'approves it'}. Silo keeps the two jobs apart. Send them this page: <CopyButton value={typeof window === 'undefined' ? '' : window.location.href} label="Copy the link to this page" />
+          Object types drafted from {p.secondReviewer.system ?? 'this system'} need a second person: a super admin asked for it on its connection. So another person, {NEEDS[p.requires.manage && !p.requires.confirm ? 'ontology.manage' : 'ontology.confirm']}, {p.origin === 'derivation' ? 'decides each drafted type and approves it' : 'approves it'}. Send them this page: <CopyButton value={typeof window === 'undefined' ? '' : window.location.href} label="Copy the link to this page" />
         </Banner>
       ) : null}
       <Properties columns={3} items={[
         ['Needs', [p.requires.confirm ? `${NEEDS['ontology.confirm']}${approvedBy('ontology.confirm') ? ' (given)' : ''}` : '', p.requires.manage ? `${NEEDS['ontology.manage']}${approvedBy('ontology.manage') ? ' (given)' : ''}` : ''].filter(Boolean).join(', and ') || 'Nothing more'],
-        ['Approvals', p.approvals.length === 0 ? 'None yet' : p.approvals.map((a) => people.nameOf(a.membershipId)).join(', ')],
+        ['Approvals', p.approvals.length === 0 ? 'None yet' : p.approvals.map((a) => `${people.nameOf(a.membershipId)}${a.membershipId === p.authorMembershipId ? ' (who proposed it)' : ''}`).join(', ')],
         ['Submitted', p.submittedAt === null ? 'Not yet' : <Time key="s" value={p.submittedAt} />],
       ]} />
       {p.decisions.length > 0 ? (
@@ -179,7 +179,7 @@ function Review({ proposalId }: { proposalId: string }) {
           ) : null}
           <div className={styles.stack} data-grow-host="">
             {p.decisions.map((d) => (
-              <DecisionRow key={d.id} decision={d} choice={choices[d.id]} editable={live && !(mine && p.origin === 'derivation')} onChoose={(c) => {
+              <DecisionRow key={d.id} decision={d} choice={choices[d.id]} editable={live && !(mine && p.secondReviewer.required)} onChoose={(c) => {
                 const next = { ...choices };
                 if (c === undefined) delete next[d.id];
                 else next[d.id] = c;

@@ -23,6 +23,7 @@ import type { OntologyProposal } from '../../models/ontology/ontologyProposal.mo
 import {
   ontologyBranchRepo, ontologyDependencyRepo, ontologyProposalRepo, ontologyVersionRepo, propertyMappingRepo, proposalApprovalRepo,
 } from '../../repos/ontology/index.repo.ts';
+import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -314,12 +315,47 @@ interface StoredChanges {
   decisions: DecisionView[];
   /** A rollback proposal: the main version whose content it restores (spec 25.8). */
   rollbackTo?: string | undefined;
+  /** D375: a derivation's system, whose setting says whether its author may confirm and approve it. */
+  sourceConnectionId?: string | undefined;
 }
 
 const storedOf = (p: OntologyProposal): StoredChanges => {
   const raw = p.changes as unknown as Partial<StoredChanges>;
-  return { changes: raw.changes ?? [], decisions: raw.decisions ?? [], ...(raw.rollbackTo === undefined ? {} : { rollbackTo: raw.rollbackTo }) };
+  return {
+    changes: raw.changes ?? [], decisions: raw.decisions ?? [], ...(raw.rollbackTo === undefined ? {} : { rollbackTo: raw.rollbackTo }),
+    ...(raw.sourceConnectionId === undefined ? {} : { sourceConnectionId: raw.sourceConnectionId }),
+  };
 };
+
+/** D375: a proposal's source system, to keep with its changes whenever they are stored again. */
+export const sourceOf = (p: OntologyProposal): { sourceConnectionId?: string } => {
+  const id = storedOf(p).sourceConnectionId;
+  return id === undefined ? {} : { sourceConnectionId: id };
+};
+
+/**
+ * D375 (spec 25.4 as amended): whether a second person must confirm and approve a proposal. Only
+ * for the types drafted from a system whose connection a super admin has set so; otherwise its
+ * author may.
+ */
+export async function secondReviewerOf(db: Queryable, p: OntologyProposal): Promise<{ required: boolean; system: string | null }> {
+  const id = storedOf(p).sourceConnectionId;
+  if (id === undefined) return { required: false, system: null };
+  const connection = await connectionRepo.findById(db, id);
+  return connection === undefined ? { required: false, system: null } : { required: connection.draftsNeedSecondReviewer, system: connection.name };
+}
+
+/** Refuses its author where a second person is required (D375); anyone else, and the author otherwise, may go on. */
+export async function demandSecondReviewer(db: Queryable, p: OntologyProposal, membershipId: string | undefined): Promise<boolean> {
+  if (membershipId === undefined || p.authorMembershipId !== membershipId) return false;
+  const review = await secondReviewerOf(db, p);
+  if (review.required) {
+    throw new AppError('forbidden', `object types drafted from ${review.system ?? 'this system'} need a second person to review them: a super admin asked for it`, {
+      code: 'ontology.author_cannot_approve', details: { system: review.system ?? '' },
+    });
+  }
+  return true;
+}
 
 export async function proposalView(db: Queryable, p: OntologyProposal): Promise<ProposalView> {
   const stored = storedOf(p);
@@ -334,6 +370,7 @@ export async function proposalView(db: Queryable, p: OntologyProposal): Promise<
     changes: stored.changes, decisions: stored.decisions, impact: (p.impact as ImpactView | null) ?? null, impactComputedAt: p.impactComputedAt,
     approvals: approvals.map((a) => ({ membershipId: a.membershipId, permission: a.permission as ProposalView['approvals'][number]['permission'], approvedAt: a.approvedAt })),
     requires: { confirm: !confirmed, manage: p.highestChangeClass === 'breaking' && !managed },
+    secondReviewer: await secondReviewerOf(db, p),
     submittedAt: p.submittedAt, decidedAt: p.decidedAt, mergedBy: p.mergedBy, mergedAt: p.mergedAt, createdAt: p.createdAt,
   };
 }
@@ -346,6 +383,8 @@ const authorOf = (actor: Acting) => ({
 export async function openProposal(db: Queryable, actor: Acting, correlationId: string, branch: OntologyBranch, input: {
   title: string; description: string | null; origin: ProposalView['origin']; decisions?: DecisionView[]; author?: Acting;
   rollbackTo?: string | undefined;
+  /** D375: a derivation's system. */
+  sourceConnectionId?: string | undefined;
 }): Promise<OntologyProposal> {
   const { base, head, changes } = await branchDiff(db, actor.organisationId, branch);
   const now = new Date().toISOString();
@@ -355,7 +394,10 @@ export async function openProposal(db: Queryable, actor: Acting, correlationId: 
   const impact = await computeImpact(db, changes, base, head, main.headVersionId!);
   const proposal = await ontologyProposalRepo.insert(db, {
     id: uuidv7(), organisationId: actor.organisationId, branchId: branch.id, title: input.title, description: input.description,
-    origin: input.origin, changes: { changes, decisions, ...(input.rollbackTo === undefined ? {} : { rollbackTo: input.rollbackTo }) } as never,
+    origin: input.origin, changes: {
+      changes, decisions, ...(input.rollbackTo === undefined ? {} : { rollbackTo: input.rollbackTo }),
+      ...(input.sourceConnectionId === undefined ? {} : { sourceConnectionId: input.sourceConnectionId }),
+    } as never,
     highestChangeClass: highestClass, impact: impact as never,
     impactComputedAt: now, status: 'in_review', ...authorOf(input.author ?? actor), submittedAt: now,
   });
@@ -431,9 +473,8 @@ async function lockProposal(db: Queryable, proposalId: string): Promise<Ontology
 /** Records one person's approval with the permission used (spec 25.4). The author never approves. */
 export async function recordApproval(db: Queryable, actor: Acting & { membershipId: string }, correlationId: string, p: OntologyProposal,
   permission: 'ontology.confirm' | 'ontology.manage'): Promise<OntologyProposal> {
-  if (p.authorMembershipId === actor.membershipId) {
-    throw new AppError('forbidden', 'the author of a proposal does not approve it', { code: 'ontology.author_cannot_approve' });
-  }
+  // D375: its author may approve it, unless its system asks for a second person; recorded as theirs.
+  const byAuthor = await demandSecondReviewer(db, p, actor.membershipId);
   try {
     await proposalApprovalRepo.insert(db, { id: uuidv7(), organisationId: actor.organisationId, proposalId: p.id, membershipId: actor.membershipId, permission });
   } catch (error) {
@@ -446,7 +487,7 @@ export async function recordApproval(db: Queryable, actor: Acting & { membership
   const updated = status === p.status ? p
     : (await ontologyProposalRepo.update(db, p.id, { status, decidedAt: new Date().toISOString(), rowVersion: p.rowVersion + 1 }))!;
   await recordEvent(db, actor, correlationId, {
-    event: 'ontology_proposal_approved', resource: { type: 'ontology_proposal', id: p.id }, detail: { permission, status },
+    event: 'ontology_proposal_approved', resource: { type: 'ontology_proposal', id: p.id }, detail: { permission, status, ...(byAuthor ? { by_author: true } : {}) },
   });
   return updated;
 }

@@ -16,6 +16,8 @@ export const CONNECT_EVENTS = [
   'connection_grant_revoked', 'connection_ownership_transferred', 'policy_authority_delegated', 'policy_authority_revoked',
   // spec 44.8: every change of a connection's policy authority mode, from and to.
   'policy_authority_changed',
+  // D375: whether types drafted from a system need a second reviewer, from and to.
+  'connection_draft_review_changed',
   'connection_halted', 'connection_resumed', 'connection_revoked', 'connection_parameters_changed',
   // spec 15.6 and 61.9 (credential_unwrapped is the iam.credential_unwraps ledger itself)
   'credential_sealed', 'credential_rotated', 'credential_revoked', 'oauth_flow_started', 'oauth_flow_completed', 'oauth_flow_expired', 'oauth_scope_missing',

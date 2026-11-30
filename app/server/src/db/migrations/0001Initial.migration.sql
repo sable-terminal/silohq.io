@@ -5297,6 +5297,11 @@ create table connect.connections (
   policy_authority_granted_to    uuid,
   policy_authority_set_by        uuid,
   policy_authority_set_at        timestamptz,
+  -- D375: object types drafted from this system need a second person to confirm and approve them
+  -- (spec 25.4 as amended: the author may, unless a super admin has asked for this here).
+  drafts_need_second_reviewer    boolean not null default false,
+  drafts_review_set_by           uuid,
+  drafts_review_set_at           timestamptz,
   status                         text not null default 'draft'
                                    check (status in ('draft', 'probing', 'verified', 'active', 'halted', 'revoked')),
   writes_enabled                 boolean not null default false,
@@ -5323,6 +5328,7 @@ create table connect.connections (
   foreign key (organisation_id, owning_membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, policy_authority_granted_to) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, policy_authority_set_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, drafts_review_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   constraint connections_created_by_service_principal_fkey
     foreign key (organisation_id, created_by_service_principal_id) references iam.service_principals (organisation_id, id),
@@ -8816,23 +8822,26 @@ create table ontology.proposal_approvals (
   check (permission <> 'ontology.mark' or marking_id is not null)
 );
 comment on table ontology.proposal_approvals is
-  'One person''s approval of a proposal, with the permission used. People only (spec 25.4).';
+  'One person''s approval of a proposal, with the permission used; its author''s too, unless its system needs a second person (spec 25.4 as amended, D375). People only.';
 comment on column ontology.proposal_approvals.marking_id is 'For ontology.mark: the marking the approver holds.';
 create index proposal_approvals_membership on ontology.proposal_approvals (organisation_id, membership_id);
 create index proposal_approvals_marking on ontology.proposal_approvals (organisation_id, marking_id)
   where marking_id is not null;
 select platform.enable_tenant_rls('ontology.proposal_approvals');
 
--- The author of a proposal cannot approve it.
+-- D375 (spec 25.4 as amended): the author of a proposal may approve it, unless it was drafted from a
+-- system whose connection a super admin has set to need a second person.
 create function ontology.proposal_approvals_not_author() returns trigger
 language plpgsql
 set search_path = pg_catalog
 as $$
 begin
   if exists (select 1 from ontology.ontology_proposals p
+             join connect.connections c
+               on c.organisation_id = p.organisation_id and c.id = (p.changes ->> 'sourceConnectionId')::uuid
              where p.organisation_id = new.organisation_id and p.id = new.proposal_id
-               and p.author_membership_id = new.membership_id) then
-    raise exception 'the author of proposal % cannot approve it', new.proposal_id
+               and p.author_membership_id = new.membership_id and c.drafts_need_second_reviewer) then
+    raise exception 'proposal % was drafted from a system that needs a second person to approve it', new.proposal_id
       using errcode = 'insufficient_privilege';
   end if;
   return null;

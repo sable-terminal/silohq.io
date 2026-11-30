@@ -26,6 +26,9 @@ export interface Connection {
   policyAuthorityGrantedTo: string | null;
   policyAuthoritySetBy: string | null;
   policyAuthoritySetAt: string | null;
+  draftsNeedSecondReviewer: boolean;
+  draftsReviewSetBy: string | null;
+  draftsReviewSetAt: string | null;
   status: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   /** True only after the write-verify-undo conformance class passes (17.1). */
   writesEnabled: boolean;
@@ -72,6 +75,9 @@ export interface NewConnection {
   policyAuthorityGrantedTo?: string | null;
   policyAuthoritySetBy?: string | null;
   policyAuthoritySetAt?: string | null;
+  draftsNeedSecondReviewer?: boolean;
+  draftsReviewSetBy?: string | null;
+  draftsReviewSetAt?: string | null;
   status?: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   writesEnabled?: boolean;
   maxPhysicalWritesPerMinute?: number | null;
@@ -102,6 +108,9 @@ export type ConnectionChanges = Partial<Pick<Connection,
   | 'policyAuthorityGrantedTo'
   | 'policyAuthoritySetBy'
   | 'policyAuthoritySetAt'
+  | 'draftsNeedSecondReviewer'
+  | 'draftsReviewSetBy'
+  | 'draftsReviewSetAt'
   | 'status'
   | 'writesEnabled'
   | 'maxPhysicalWritesPerMinute'
@@ -135,6 +144,9 @@ export const connectionTable: TableSpec<Connection> = {
     policyAuthorityGrantedTo: '"policy_authority_granted_to"',
     policyAuthoritySetBy: '"policy_authority_set_by"',
     policyAuthoritySetAt: '"policy_authority_set_at"',
+    draftsNeedSecondReviewer: '"drafts_need_second_reviewer"',
+    draftsReviewSetBy: '"drafts_review_set_by"',
+    draftsReviewSetAt: '"drafts_review_set_at"',
     status: '"status"',
     writesEnabled: '"writes_enabled"',
     maxPhysicalWritesPerMinute: '"max_physical_writes_per_minute"',
@@ -167,6 +179,9 @@ export const connectionTable: TableSpec<Connection> = {
     '"policy_authority_granted_to" as "policyAuthorityGrantedTo"',
     '"policy_authority_set_by" as "policyAuthoritySetBy"',
     '"policy_authority_set_at" as "policyAuthoritySetAt"',
+    '"drafts_need_second_reviewer" as "draftsNeedSecondReviewer"',
+    '"drafts_review_set_by" as "draftsReviewSetBy"',
+    '"drafts_review_set_at" as "draftsReviewSetAt"',
     '"status"',
     '"writes_enabled" as "writesEnabled"',
     '"max_physical_writes_per_minute" as "maxPhysicalWritesPerMinute"',

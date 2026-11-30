@@ -75,7 +75,7 @@ export function Derive() {
                 <Checkbox label="Use what its fields look like" checked={useProfiles} onChange={() => setUseProfiles(!useProfiles)} hint="Better names, types and identifiers, from the shapes above." />
                 <Checkbox label="Check whether it holds more of a type you have" checked={overlap} onChange={() => setOverlap(!overlap)}
                   hint="For example the same customers as another system: Silo compares a sample of identifiers in memory and stores none of them." />
-                <p className={styles.muted}>Drafting makes a proposal. Someone who may confirm model changes, other than you, then reviews each draft and applies them: Silo keeps proposing and approving apart.</p>
+                <p className={styles.muted}>Drafting makes a proposal: you, or anyone else who may confirm model changes, then review each draft and apply them. A super admin can ask for a second person to review what is drafted from a system, on its connection's Access tab.</p>
                 {derive.error !== undefined ? <ErrorMessage error={derive.error} /> : null}
                 <FormActions>
                   <Button variant="primary" icon="sparkle" pending={derive.pending} blocked={derive.blocked} disabled={connectionId === undefined} onClick={async () => {

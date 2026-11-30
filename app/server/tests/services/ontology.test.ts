@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createConnection } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnection, getConnection, setConnectionDraftReview } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { putFunction, putLinkType, putObjectType, putSharedProperty } from '../../src/contracts/ontology/element.contract.ts';
 import {
@@ -256,11 +256,12 @@ describe('authoring on a branch (spec 21.5 to 21.11)', () => {
     assert.deepEqual(proposal.requires, { confirm: true, manage: false });
     await assert.rejects(gateway.call(putObjectType, { params: { branchId, apiName: 'contact' }, body: contactType() }, keyed(editor)),
       { code: 'ontology.branch_in_review' });
-    await assert.rejects(gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(editor)),
-      { code: 'ontology.author_cannot_approve' });
     await assert.rejects(gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root)), { code: 'ontology.proposal_not_approved' });
-    const approved = await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
+    // D375 (spec 25.4 as amended): its author may approve it; the approval is theirs.
+    assert.deepEqual(proposal.secondReviewer, { required: false, system: null }, 'made by hand, not drafted from a system');
+    const approved = await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(editor));
     assert.equal(approved.status, 'approved');
+    assert.deepEqual(approved.approvals.map((a) => a.membershipId), [editor.membershipId]);
 
     const merged = await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));
     assert.equal(merged.proposal.status, 'merged');
@@ -278,7 +279,7 @@ describe('authoring on a branch (spec 21.5 to 21.11)', () => {
       `select t.status, t.confirmed_by, t.origin_branch_id, t.current_version_id = v.id as current
          from ontology.object_types t join ontology.object_type_versions v on v.object_type_id = t.id and v.ontology_version_id = $2
         where t.id = $1`, [companyId, merged.version.id]));
-    assert.deepEqual(rows[0], { status: 'active', confirmed_by: root.membershipId, origin_branch_id: null, current: true });
+    assert.deepEqual(rows[0], { status: 'active', confirmed_by: editor.membershipId, origin_branch_id: null, current: true }, 'its author approved it (D375)');
     // An earlier version keeps its content: versions are immutable.
     const first = await compile.call(getVersionManifest, { params: { versionId: main.version.parentVersionId! } }, cell.as(viewer));
     assert.deepEqual(first.objectTypes, []);
@@ -410,7 +411,7 @@ describe('breaking changes, impact and rebase (spec 25.4 to 25.6)', () => {
 });
 
 describe('derivation and confirmation (spec 22)', () => {
-  test('derivation proposes filled in from the declared schema; the requester cannot confirm; what is accepted merges, the rest waits', async () => {
+  test('derivation proposes filled in from the declared schema; where a super admin asks for a second person, the requester cannot confirm; what is accepted merges, the rest waits', async () => {
     const proposal = await gateway.call(startDerivation, { body: { connectionId: crm } }, keyed(editor));
     assert.equal(proposal.origin, 'derivation');
     assert.equal(proposal.changes.length, 0, 'nothing exists until a person confirms');
@@ -423,6 +424,14 @@ describe('derivation and confirmation (spec 22)', () => {
     assert.equal(contacts.kind === 'object_type' && contacts.definition.title, 'email', 'no field is named like a title: the first text field');
     assert.equal(contacts.confidence, 0.6, 'a guessed title lowers the confidence, and says why');
 
+    // D375: by default its requester may confirm it; a super admin asks for a second person for what is drafted from this system.
+    assert.deepEqual(proposal.secondReviewer, { required: false, system: 'crm' });
+    const before = await gateway.call(getConnection, { params: { connectionId: crm } }, cell.as(root));
+    await assert.rejects(gateway.call(setConnectionDraftReview, { params: { connectionId: crm }, body: { secondReviewer: true, version: before.version } }, cell.as(viewer)),
+      { code: 'connect.not_permitted' }, 'a super admin\'s to set');
+    const set = await gateway.call(setConnectionDraftReview, { params: { connectionId: crm }, body: { secondReviewer: true, version: before.version } }, cell.as(root));
+    assert.deepEqual([set.draftsNeedSecondReviewer, set.draftsReviewSetBy], [true, root.membershipId]);
+    assert.deepEqual((await gateway.call(getProposal, { params: { proposalId: proposal.id } }, cell.as(editor))).secondReviewer, { required: true, system: 'crm' });
     await assert.rejects(gateway.call(confirmDecisions, { params: { proposalId: proposal.id }, body: { decisions: [{ decisionId: contacts.id, action: 'accept' }] } },
       keyed(editor)), { code: 'ontology.author_cannot_approve' });
     await assert.rejects(gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root)),

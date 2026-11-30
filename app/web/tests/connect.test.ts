@@ -129,6 +129,18 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('D375: a super admin asks for a second person to review what is drafted from a system, on its Access tab', async () => {
+    await page.getByRole('table', { name: 'Connections' }).getByRole('link', { name: 'Sales CRM' }).click();
+    await page.getByRole('tab', { name: 'Access' }).click();
+    const review = page.getByRole('switch', { name: 'A second person must review them' });
+    assert.equal(await review.getAttribute('aria-checked'), 'false', 'lenient by default: whoever drafts them may approve them');
+    await review.click();
+    await page.getByText('A second person now reviews the object types drafted from it').waitFor();
+    await page.getByText(/^Set by Root Admin, .+Only a super admin changes it\.$/).waitFor();
+    assert.equal(await review.getAttribute('aria-checked'), 'true');
+    assert.deepEqual(problems, []);
+  });
+
   test('a Silo Agent pool, and an enrolment token shown once', async () => {
     await page.goto(`${origin}/connect/?tab=agents`);
     await page.waitForURL(`${origin}/connect/agents/`);

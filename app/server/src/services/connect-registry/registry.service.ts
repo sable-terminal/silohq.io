@@ -118,7 +118,8 @@ export const manifestView = (m: ConnectorManifest): ManifestVersionView => ({
 
 export const connectionView = (c: Connection): ConnectionView => ({
   id: c.id, connectorId: c.connectorId, manifestId: c.manifestId, name: c.name, provider: c.provider, trustTier: c.trustTier,
-  owningScopeId: c.owningScopeId, owningMembershipId: c.owningMembershipId, policyAuthority: c.policyAuthority, status: c.status,
+  owningScopeId: c.owningScopeId, owningMembershipId: c.owningMembershipId, policyAuthority: c.policyAuthority,
+  draftsNeedSecondReviewer: c.draftsNeedSecondReviewer, draftsReviewSetBy: c.draftsReviewSetBy, draftsReviewSetAt: c.draftsReviewSetAt, status: c.status,
   writesEnabled: c.writesEnabled, agentPoolId: c.agentPoolId, credentialCustody: c.credentialCustody, createdAt: c.createdAt, lastHealthyAt: c.lastHealthyAt,
   haltedReason: c.haltedReason, haltedAt: c.haltedAt, revokedAt: c.revokedAt, version: c.version,
   parameters: parametersOf(c.parameters),
@@ -489,6 +490,34 @@ export async function setPolicyAuthority(deps: RegistryDeps, ctx: Context, conne
     if (input.delegateMembershipId !== undefined && before !== input.delegateMembershipId) {
       await record('policy_authority_delegated', { delegate_membership_id: input.delegateMembershipId });
     }
+    return connectionView(updated);
+  });
+}
+
+/**
+ * D375: whether the object types drafted from a connection need a second person to confirm and
+ * approve them, a super admin's decision (spec 25.4 as amended). connection_draft_review_changed
+ * records each change, from and to; who set it, and when, is kept on the connection.
+ */
+export async function setDraftReview(deps: RegistryDeps, ctx: Context, connectionId: string, input: { secondReviewer: boolean; version: number }): Promise<ConnectionView> {
+  const { organisationId, membershipId } = actor(ctx);
+  const decision = await deps.services.call(authorise, { body: { permission: 'connection.policy_authority', organisationWide: true } },
+    { request: ctx.request, correlationId: ctx.correlationId });
+  if (decision.decision !== 'allow') {
+    throw new AppError('forbidden', 'whether a second person reviews what is drafted from a system is a super admin\'s to set', {
+      code: 'connect.not_permitted', details: { permission: 'connection.policy_authority' },
+    });
+  }
+  const connection = await loadConnection(deps, ctx, connectionId);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const updated = await connectionRepo.updateAtVersion(db, connectionId, input.version, {
+      draftsNeedSecondReviewer: input.secondReviewer, draftsReviewSetBy: membershipId, draftsReviewSetAt: new Date().toISOString(),
+    });
+    if (!updated) throw stale();
+    await recordConnectEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'connection_draft_review_changed', membershipId, resourceType: 'connection', resourceId: connectionId,
+      detail: { from: connection.draftsNeedSecondReviewer ? 'second_reviewer' : 'author_may_approve', to: input.secondReviewer ? 'second_reviewer' : 'author_may_approve' },
+    });
     return connectionView(updated);
   });
 }

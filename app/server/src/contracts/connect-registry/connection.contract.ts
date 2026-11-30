@@ -19,7 +19,7 @@ const CALLERS = ['gateway', 'connector-builder', 'visual-builder', 'conformance'
 
 export const connectionView = connectionSchema.pick({
   id: true, connectorId: true, manifestId: true, name: true, provider: true, trustTier: true, owningScopeId: true,
-  owningMembershipId: true, policyAuthority: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
+  owningMembershipId: true, policyAuthority: true, draftsNeedSecondReviewer: true, draftsReviewSetBy: true, draftsReviewSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
   lastHealthyAt: true, haltedReason: true, haltedAt: true, revokedAt: true, version: true,
 }).extend({ parameters: connectionParameters });
 export type ConnectionView = z.infer<typeof connectionView>;
@@ -104,6 +104,18 @@ export const setConnectionPolicyAuthority = defineContract({
     delegateMembershipId: z.uuid().optional(),
     version: z.int().min(1),
   }),
+  response: connectionView,
+});
+
+/**
+ * D375: whether the object types drafted from this system need a second person to confirm and
+ * approve them (spec 25.4 as amended: by default their author may). A super admin's decision.
+ */
+export const setConnectionDraftReview = defineContract({
+  service: 'connect-registry', name: 'setConnectionDraftReview', method: 'PUT', path: '/v1/connections/:connectionId/draft-review',
+  callers: CALLERS, context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({ secondReviewer: z.boolean(), version: z.int().min(1) }),
   response: connectionView,
 });
 

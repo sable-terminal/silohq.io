@@ -40,7 +40,7 @@ import { profileObjects, profileView, type ProfileView } from './profiles.servic
 import { nameFor, type TemplateMatch } from './templates.service.ts';
 import { createSourceSchemas, PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
 import { commit, readContent, versionToView, type Write } from './store.service.ts';
-import { computeImpact, openProposal, proposalView, recordApproval } from './versioning.service.ts';
+import { computeImpact, demandSecondReviewer, openProposal, proposalView, recordApproval, sourceOf } from './versioning.service.ts';
 
 type ObjectTypeProposal = Omit<ObjectTypeDefinition, 'expectedHeadVersionId'>;
 type LinkTypeProposal = Omit<LinkTypeDefinition, 'expectedHeadVersionId'>;
@@ -315,7 +315,7 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
     }
     const branch = (await ontologyBranchRepo.findById(db, branchId))!;
     const proposal = await openProposal(db, actor, ctx.correlationId, branch, {
-      title: `Derived from ${source.connectionName}`.slice(0, 200), description: null, origin: 'derivation', decisions,
+      title: `Derived from ${source.connectionName}`.slice(0, 200), description: null, origin: 'derivation', decisions, sourceConnectionId: connectionId,
     });
     await recordEvent(db, actor, ctx.correlationId, {
       event: 'derivation_completed', resource,
@@ -339,10 +339,8 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
     if (!p) throw new AppError('not_found', 'no such proposal', { code: 'ontology.proposal_not_found' });
     if (p.origin !== 'derivation') throw new AppError('conflict', 'only a derivation proposal has decisions', { code: 'ontology.not_derivation' });
     if (p.status !== 'in_review') throw new AppError('conflict', `the proposal is ${p.status}`, { code: 'ontology.proposal_not_open' });
-    // The person who asked for the derivation does not confirm it (spec 25.4).
-    if (p.authorMembershipId === actor.membershipId) {
-      throw new AppError('forbidden', 'the author of a proposal does not approve it', { code: 'ontology.author_cannot_approve' });
-    }
+    // D375 (spec 25.4 as amended): the person who asked for it may confirm it, unless its system asks for a second person.
+    await demandSecondReviewer(db, p, actor.membershipId);
     const stored = (p.changes as unknown as { decisions?: DecisionView[] }).decisions ?? [];
     const byId = new Map(stored.map((d) => [d.id, d]));
     const seen = new Set<string>();
@@ -428,7 +426,7 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
         kind: 'derivation', baseVersionId: main.headVersionId, headVersionId: main.headVersionId, ownerMembershipId: branch.ownerMembershipId, status: 'open',
       });
       const follow = await openProposal(db, actor, ctx.correlationId, (await ontologyBranchRepo.findById(db, followBranchId))!, {
-        title: p.title, description: p.description, origin: 'derivation', decisions: waiting,
+        title: p.title, description: p.description, origin: 'derivation', decisions: waiting, ...sourceOf(p),
         author: { organisationId: actor.organisationId, membershipId: p.authorMembershipId ?? undefined, servicePrincipalId: p.authorServicePrincipalId ?? undefined },
       });
       followUpProposalId = follow.id;
@@ -439,7 +437,7 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
     if (writes.length === 0) {
       // Everything was rejected or moved on: nothing here to merge.
       const closed = (await ontologyProposalRepo.update(db, p.id, {
-        changes: { changes: [], decisions: kept } as never, status: 'rejected', decidedAt: now, rowVersion: p.rowVersion + 1,
+        changes: { changes: [], decisions: kept, ...sourceOf(p) } as never, status: 'rejected', decidedAt: now, rowVersion: p.rowVersion + 1,
       }))!;
       await ontologyBranchRepo.update(db, branch.id, { status: 'abandoned', closedAt: now, rowVersion: moved.rowVersion + 1 });
       await recordEvent(db, actor, ctx.correlationId, { event: 'proposal_rejected', resource: { type: 'ontology_proposal', id: p.id } });
@@ -449,7 +447,7 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
     const changes = diff(base, headNow);
     const main = (await ontologyBranchRepo.findMain(db))!;
     const updated = (await ontologyProposalRepo.update(db, p.id, {
-      changes: { changes, decisions: kept } as never, highestChangeClass: highest(changes.map((c) => c.changeClass)) ?? 'additive',
+      changes: { changes, decisions: kept, ...sourceOf(p) } as never, highestChangeClass: highest(changes.map((c) => c.changeClass)) ?? 'additive',
       impact: (await computeImpact(db, changes, base, headNow, main.headVersionId!)) as never, impactComputedAt: now, rowVersion: p.rowVersion + 1,
     }))!;
     const approved = await recordApproval(db, actor, ctx.correlationId, updated, 'ontology.confirm');

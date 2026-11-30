@@ -110,6 +110,8 @@ export const proposalView = z.object({
   approvals: z.array(approvalView),
   /** What merge still needs. */
   requires: z.object({ confirm: z.boolean(), manage: z.boolean() }),
+  /** D375: whether a second person must confirm and approve it (types drafted from a system a super admin has set so), and that system. */
+  secondReviewer: z.object({ required: z.boolean(), system: z.string().nullable() }),
   submittedAt: z.string().nullable(),
   decidedAt: z.string().nullable(),
   mergedBy: z.uuid().nullable(),
