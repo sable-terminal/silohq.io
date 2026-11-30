@@ -3,6 +3,7 @@
 // audio's length, a PDF's pages. Anything else is not media; bytes cut short give no facts.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { mediaFacts } from '../../src/services/siloes-import/mediaFacts.service.ts';
 import { flac, jpeg, mp3, mp4, oggOpus, oggVorbis, pdf, png, wav, webm } from './media.helper.ts';
@@ -59,5 +60,11 @@ describe('media facts (D237)', () => {
     assert.equal(mediaFacts(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')), undefined, 'SVG can carry script: not media');
     assert.equal(mediaFacts(Buffer.alloc(0)), undefined);
     assert.deepEqual(mediaFacts(png(1, 1).subarray(0, 20)), undefined, 'cut short');
+  });
+
+  test('a DICOM image (D359): medical, its size from its header, even from its first bytes only', () => {
+    const ct = readFileSync(new URL('../fixtures/medical/ct-explicit.dcm', import.meta.url));
+    assert.deepEqual(mediaFacts(ct), { kind: 'medical', contentType: 'application/dicom', width: 48, height: 64 });
+    assert.deepEqual(mediaFacts(ct.subarray(0, 1500)), { kind: 'medical', contentType: 'application/dicom', width: 48, height: 64 });
   });
 });

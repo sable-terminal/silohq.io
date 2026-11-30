@@ -25,7 +25,7 @@ const passage = z.object({
 export type PassageView = z.infer<typeof passage>;
 
 /** The formats documentText.util.ts reads (named here so a client never loads the reader), and recordings (D318). */
-const FORMATS = [...(['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image'] as const satisfies readonly DocFormat[]), 'audio', 'video'] as const;
+const FORMATS = [...(['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'dicom'] as const satisfies readonly DocFormat[]), 'audio', 'video'] as const;
 
 const how = {
   format: z.enum(FORMATS),

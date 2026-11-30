@@ -12,6 +12,7 @@ import { mapTilesSource as tiles, readMapTile as tile } from '../files/mapTiles.
 import { renderExport } from '../render/render.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 import * as ft from '../files/fileText.contract.ts';
+import * as dcm from '../files/mediaDicom.contract.ts';
 import * as mr from '../files/mediaRaster.contract.ts';
 import * as mp from '../files/mediaPoints.contract.ts';
 import * as mc from '../files/mediaConvert.contract.ts';
@@ -302,6 +303,19 @@ export const getMediaItemRaster = definePublicRoute({
   params: mr.getMediaItemRaster.params, response: mr.getMediaItemRaster.response, forwards: mr.getMediaItemRaster,
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
+// D359: a DICOM image's attributes and frames, never for diagnosis: as the item, its set's access and its markings.
+export const getMediaItemDicom = definePublicRoute({
+  name: 'getMediaItemDicom', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/dicom', session: 'complete', ownRecords: true,
+  params: dcm.getMediaItemDicom.params, response: dcm.getMediaItemDicom.response, forwards: dcm.getMediaItemDicom,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const readMediaItemFrame = definePublicRoute({
+  name: 'readMediaItemFrame', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/frames/:frame', session: 'complete', ownRecords: true,
+  params: dcm.readMediaItemFrame.params, query: dcm.readMediaItemFrame.query, response: dcm.readMediaItemFrame.response, forwards: dcm.readMediaItemFrame,
+  call: (input) => ({ params: input.params, query: input.query }), reply: (output) => output,
+});
+
 export const readMediaItemTile = definePublicRoute({
   name: 'readMediaItemTile', method: 'GET', path: '/media-sets/:mediaSetId/items/:itemId/tiles/:z/:x/:y', session: 'complete', ownRecords: true,
   params: mr.readMediaItemTile.params, response: mr.readMediaItemTile.response, forwards: mr.readMediaItemTile,
@@ -330,5 +344,5 @@ export const FILE_ROUTES = [
   setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, listVirtualMediaItems, openVirtualMediaItem,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
   searchFileText, getFileText, getMediaItemText,
-  getMediaItemRaster, readMediaItemTile, readMediaItemElevation, getMediaItemPoints, exportMediaItem,
+  getMediaItemRaster, readMediaItemTile, readMediaItemElevation, getMediaItemPoints, exportMediaItem, getMediaItemDicom, readMediaItemFrame,
 ];

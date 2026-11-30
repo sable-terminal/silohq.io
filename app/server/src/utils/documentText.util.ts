@@ -12,9 +12,10 @@
 import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
 import { htmlText, parseMessage } from './mime.util.ts';
+import { indexText, isDicom, readDicom } from './dicom.util.ts';
 import { zipContents, zipEntries, type ZipEntry } from './zip.util.ts';
 
-export const DOC_FORMATS = ['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image'] as const;
+export const DOC_FORMATS = ['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'dicom'] as const;
 export type DocFormat = (typeof DOC_FORMATS)[number];
 
 export interface DocumentText {
@@ -53,6 +54,8 @@ const startsWith = (bytes: Buffer, magic: number[]) => magic.every((b, i) => byt
 export function sniffDocument(bytes: Buffer, filename: string): DocFormat | undefined {
   const ext = filename.split('.').at(-1)?.toLowerCase() ?? '';
   if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+  // D359: a DICOM image's attributes, the identifying ones left out.
+  if (isDicom(bytes)) return 'dicom';
   if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return ext === 'msg' ? 'msg' : undefined;
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return ext === 'docx' || ext === 'pptx' || ext === 'xlsx' ? ext : undefined;
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47]) || startsWith(bytes, [0xff, 0xd8, 0xff]) || bytes.subarray(0, 2).toString('latin1') === 'BM'
@@ -343,6 +346,13 @@ export async function extractText(bytes: Buffer, filename: string, options: { oc
     case 'html': pages = one(htmlText(plainText(bytes))); break;
     case 'rtf': pages = one(rtfText(bytes.toString('latin1'))); break;
     case 'txt': pages = one(plainText(bytes)); break;
+    case 'dicom': {
+      // D359: what Silo indexes of a medical image: its attributes that identify no one, by name.
+      let read;
+      try { read = readDicom(bytes); } catch (error) { throw new DocumentTextError('unreadable', error instanceof Error ? error.message : 'the DICOM file does not read'); }
+      pages = one(indexText(read), 'DICOM attributes');
+      break;
+    }
     case 'image': {
       if (options.ocr === undefined) throw new DocumentTextError('no_ocr', 'an image is read by OCR, and none is here');
       const out = await options.ocr(bytes);

@@ -11,7 +11,7 @@ const columns = {
   organisationId: column.uuid(),
   mediaSetId: column.uuid(),
   fileId: column.uuid(),
-  kind: z.enum(['image', 'video', 'audio', 'document', 'point_cloud', 'raster']),
+  kind: z.enum(['image', 'video', 'audio', 'document', 'point_cloud', 'raster', 'medical']),
   contentType: column.text({ minChars: 1, maxChars: 100 }),
   sizeBytes: column.int8({ gte: 0 }),
   width: column.int4({ gt: 0 }).nullable(),

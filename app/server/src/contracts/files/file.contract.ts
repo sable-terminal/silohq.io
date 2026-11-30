@@ -165,7 +165,9 @@ export const createExport = defineContract({
       'image/vnd.dxf', 'application/x-step', 'model/gltf-binary', 'application/x-ply', 'application/vnd.las', 'application/vnd.laszip', 'model/e57',
       // D358: documents.
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      'text/html', 'application/rtf', 'message/rfc822']),
+      'text/html', 'application/rtf', 'message/rfc822',
+      // D359: de-identified medical images.
+      'application/dicom']),
     /** The rendered document: record values. */
     content: recordValue(z.base64().max(MAX_EXPORT_BASE64)),
     source: storedExportSource,

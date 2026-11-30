@@ -12,7 +12,7 @@ export interface MediaItem {
   organisationId: string;
   mediaSetId: string;
   fileId: string;
-  kind: 'image' | 'video' | 'audio' | 'document' | 'point_cloud' | 'raster';
+  kind: 'image' | 'video' | 'audio' | 'document' | 'point_cloud' | 'raster' | 'medical';
   contentType: string;
   sizeBytes: string;
   width: number | null;
@@ -37,7 +37,7 @@ export interface NewMediaItem {
   organisationId: string;
   mediaSetId: string;
   fileId: string;
-  kind: 'image' | 'video' | 'audio' | 'document' | 'point_cloud' | 'raster';
+  kind: 'image' | 'video' | 'audio' | 'document' | 'point_cloud' | 'raster' | 'medical';
   contentType: string;
   sizeBytes: string;
   width?: number | null;

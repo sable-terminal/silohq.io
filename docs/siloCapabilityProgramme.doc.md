@@ -285,7 +285,7 @@ Each item is one decision, built and tested in order, committed on its own and r
     E57.
 39. **D358 Documents written** (done). Reports and dashboards as Word, PowerPoint, HTML, RTF, plain text
     and email (EML), beside PDF.
-40. **D359 DICOM.** Medical images read (the Part 10 file, its tags indexed with the identifying
+40. **D359 DICOM** (done). Medical images read (the Part 10 file, its tags indexed with the identifying
     ones marked, its frames shown) and written as de-identified copies (the standard's Basic
     Profile). Silo shows and indexes images; it is never a diagnostic tool, and says so.
 41. **D360 DWG, AutoCAD 2004 to 2018.** Silo's own reader: the file's sections, decompressed, and

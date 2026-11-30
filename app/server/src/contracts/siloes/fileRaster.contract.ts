@@ -61,10 +61,10 @@ export const readFileElevation = defineContract({
  * D354: a stored map or raster file converted to another format, the original left as it is: a
  * geographic file (GeoJSON, KML, KMZ, GPX, Shapefile, GeoPackage) to any of those, a raster
  * (GeoTIFF, NITF) to either; D357: a point cloud (PLY, XYZ, PTS, LAS, LAZ, E57) to any of those or a
- * glTF binary. For a person who may open the file now; Files keeps the copy, up to the size an
- * export may be.
+ * glTF binary; D359: a DICOM image as a de-identified copy (the Basic Profile). For a person who may
+ * open the file now; Files keeps the copy, up to the size an export may be.
  */
-export const CONVERT_FORMATS = ['geojson', 'kml', 'kmz', 'gpx', 'shapefile', 'geopackage', 'geotiff', 'nitf', 'ply', 'xyz', 'pts', 'las', 'laz', 'e57', 'glb'] as const;
+export const CONVERT_FORMATS = ['geojson', 'kml', 'kmz', 'gpx', 'shapefile', 'geopackage', 'geotiff', 'nitf', 'ply', 'xyz', 'pts', 'las', 'laz', 'e57', 'glb', 'dicom'] as const;
 export const convertSiloFile = defineContract({
   service: 'siloes-import', name: 'convertSiloFile', method: 'POST', path: '/v1/silo-files/:siloFileId/conversions', callers: ['files'],
   context: 'organisation', idempotency: 'none', params: byFile,

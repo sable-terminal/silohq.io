@@ -14,7 +14,7 @@ const columns = {
   attempts: column.int4({ gte: 0, lte: 10 }),
   leaseExpiresAt: column.timestamptz().nullable(),
   textKey: column.text({ minChars: 1, maxChars: 1024 }).nullable(),
-  format: z.enum(['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'audio', 'video']).nullable(),
+  format: z.enum(['pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'audio', 'video', 'dicom']).nullable(),
   method: z.enum(['native', 'ocr', 'mixed', 'transcription']).nullable(),
   pages: column.int4({ gte: 0 }).nullable(),
   chars: column.int4({ gte: 0 }).nullable(),

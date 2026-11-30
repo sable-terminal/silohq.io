@@ -6,7 +6,9 @@
 // page), so a large file is never read whole. A fact that cannot be read is left out, never
 // guessed: the file is still media.
 
-export type MediaKind = 'image' | 'video' | 'audio' | 'document' | 'point_cloud' | 'raster';
+import { isDicom, readDicomHeader, summary } from '../../utils/dicom.util.ts';
+
+export type MediaKind = 'image' | 'video' | 'audio' | 'document' | 'point_cloud' | 'raster' | 'medical';
 
 export interface MediaFacts {
   kind: MediaKind;
@@ -54,6 +56,15 @@ export function mediaFacts(head: Buffer, tail: Buffer = Buffer.alloc(0), size = 
     // D316: imagery and elevation, by their bytes.
     const raster = rasterFacts(head);
     if (raster !== undefined) return raster;
+    // D359: a DICOM medical image, its size from its header.
+    if (isDicom(head)) {
+      try {
+        const s = summary(readDicomHeader(head));
+        return { kind: 'medical', contentType: 'application/dicom', ...dims(s.columns, s.rows) };
+      } catch {
+        return { kind: 'medical', contentType: 'application/dicom' };
+      }
+    }
   } catch {
     // Bytes that end early or lie about their lengths: what the kind is stays known only if checked above.
   }

@@ -10,6 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import { addMediaItem, createMediaSet, listMediaItems, removeMediaItem } from '../../src/contracts/files/media.contract.ts';
 import { getMediaItemRaster, readMediaItemElevation, readMediaItemTile } from '../../src/contracts/files/mediaRaster.contract.ts';
 import { exportMediaItem } from '../../src/contracts/files/mediaConvert.contract.ts';
+import { getMediaItemDicom, readMediaItemFrame } from '../../src/contracts/files/mediaDicom.contract.ts';
 import { readRaster } from '../../src/utils/raster.util.ts';
 import { deleteFile } from '../../src/contracts/files/file.contract.ts';
 import { createImportSilo } from '../../src/contracts/siloes/import.contract.ts';
@@ -37,6 +38,7 @@ const items = new Map<string, string>();
 const store = createMemoryStore();
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/rasters/${name}`, import.meta.url));
 const cloudFixture = readFileSync(new URL('../fixtures/pointClouds/plane.e57', import.meta.url));
+const dicomFixture = readFileSync(new URL('../fixtures/medical/ct-explicit.dcm', import.meta.url));
 const demAt = (e: number, n: number) => 100 + 0.05 * (e - 400000) + 0.02 * (n - 300000);
 const params = (name: string) => ({ mediaSetId, itemId: items.get(name)! });
 
@@ -82,6 +84,9 @@ before(async () => {
   // D357: a scan, to be saved in other point cloud formats.
   const scan = await gateway.call(addMediaItem, { params: { mediaSetId }, body: { name: 'plane.e57', contentBase64: cloudFixture.toString('base64') } }, rc.keyed(rc.root));
   items.set('plane.e57', scan.id);
+  // D359: a CT slice.
+  const ct = await gateway.call(addMediaItem, { params: { mediaSetId }, body: { name: 'head.dcm', contentBase64: dicomFixture.toString('base64') } }, rc.keyed(rc.root));
+  items.set('head.dcm', ct.id);
 });
 
 after(async () => {
@@ -157,6 +162,25 @@ describe('elevation', () => {
     const glb = await gateway.call(exportMediaItem, { params: params('plane.e57'), body: { format: 'glb' } }, rc.keyed(rc.root));
     assert.equal(glb.file.name, 'plane.glb');
     await assert.rejects(gateway.call(exportMediaItem, { params: params('rgb-4326.tif'), body: { format: 'ply' } }, rc.keyed(rc.root)), { code: 'convert.not_point_cloud' });
+  });
+
+  test('a DICOM image (D359): a medical item, its attributes marked, a frame drawn, never for diagnosis; a de-identified copy in Files', async () => {
+    const listed = await gateway.call(listMediaItems, { params: { mediaSetId }, query: {} }, rc.cell.as(rc.root));
+    const item = listed.items.find((i) => i.id === items.get('head.dcm'))!;
+    assert.deepEqual([item.kind, item.contentType, item.width, item.height], ['medical', 'application/dicom', 48, 64]);
+    const read = await gateway.call(getMediaItemDicom, { params: params('head.dcm') }, rc.cell.as(rc.root));
+    assert.match(read.notice, /not a diagnostic tool/);
+    assert.deepEqual([read.summary.modality, read.summary.frames, read.attributes.find((a) => a.keyword === 'PatientName')?.identifying], ['CT', 1, true]);
+    const frame = await gateway.call(readMediaItemFrame, { params: { ...params('head.dcm'), frame: 0 }, query: {} }, rc.cell.as(rc.root));
+    assert.deepEqual([frame.contentType, frame.window, Buffer.from(frame.content, 'base64').toString('latin1', 1, 4)], ['image/png', { centre: 40, width: 400 }, 'PNG']);
+    const copy = await gateway.call(exportMediaItem, { params: params('head.dcm'), body: { format: 'dicom' } }, rc.keyed(rc.root));
+    assert.equal(copy.file.name, 'head-deidentified.dcm');
+    assert.match(copy.note ?? '', /^de-identified: \d+ attributes removed, \d+ emptied, \d+ UIDs replaced$/);
+    const { rows } = await inTx(rc.cell.app, { orgId: rc.cell.org }, () => rc.cell.app.query('select object_store_key, content_type from files.files where id = $1', [copy.file.id]));
+    assert.equal(rows[0].content_type, 'application/dicom');
+    const bytes = await store.get('files', rows[0].object_store_key);
+    assert.ok(!bytes.includes(Buffer.from('Doe^Jane')) && !bytes.includes(Buffer.from('MRN-12345')));
+    await assert.rejects(gateway.call(exportMediaItem, { params: params('plane.e57'), body: { format: 'dicom' } }, rc.keyed(rc.root)), { code: 'convert.not_dicom' });
   });
 
   test('nothing for someone the set is not shared with', async () => {

@@ -503,7 +503,7 @@ export const AREAS: readonly Area[] = [
         keywords: ['images', 'photos', 'video', 'audio', 'unstructured', 'geotiff', 'nitf', 'imagery', 'elevation', 'terrain', 'dem', 'point cloud'],
         routes: ['listMediaSets', 'getMediaSet', 'createMediaSet', 'saveMediaSet', 'archiveMediaSet', 'listMediaItems', 'addMediaItem', 'removeMediaItem', 'openMediaItem',
           'beginMediaUpload', 'completeMediaUpload', 'linkMediaItem', 'unlinkMediaItem', 'setMediaLinkRule', 'applyMediaLinkRule', 'shareMediaSet', 'listMediaSetShares', 'setMediaSync', 'listMediaSyncs', 'removeMediaSync', 'runMediaSyncNow', 'listVirtualMediaItems', 'openVirtualMediaItem',
-          'revokeMediaSetShare', 'listObjectMedia', 'getMediaItemText', 'getMediaItemRaster', 'readMediaItemTile', 'readMediaItemElevation', 'getMediaItemPoints', 'exportMediaItem'],
+          'revokeMediaSetShare', 'listObjectMedia', 'getMediaItemText', 'getMediaItemRaster', 'readMediaItemTile', 'readMediaItemElevation', 'getMediaItemPoints', 'exportMediaItem', 'getMediaItemDicom', 'readMediaItemFrame'],
       },
     ],
   },

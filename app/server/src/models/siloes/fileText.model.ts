@@ -29,6 +29,7 @@ export interface FileText {
     | 'image'
     | 'audio'
     | 'video'
+    | 'dicom'
     | null;
   method: 'native' | 'ocr' | 'mixed' | 'transcription' | null;
   pages: number | null;
@@ -78,6 +79,7 @@ export interface NewFileText {
     | 'image'
     | 'audio'
     | 'video'
+    | 'dicom'
     | null;
   method?: 'native' | 'ocr' | 'mixed' | 'transcription' | null;
   pages?: number | null;

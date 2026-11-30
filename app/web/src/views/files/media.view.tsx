@@ -40,6 +40,7 @@ import { MediaSyncs, VirtualGallery } from './mediaSyncs.view.tsx';
 import styles from './files.view.module.css';
 import { FileTextDialog, TranscriptPanel } from './fileText.view.tsx';
 import { PointCloudPreview } from './pointCloud.view.tsx';
+import { DicomViewer } from './dicom.view.tsx';
 import { RasterMap } from './rasterMap.view.tsx';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -49,11 +50,11 @@ type Kind = Item['kind'];
 type MediaShare = Output<'listMediaSetShares'>['shares'][number];
 /** Above this an image is not read for a thumbnail: it is shown when opened. */
 const THUMB_BYTES = 4 * 1024 * 1024;
-const KIND_LABEL: Record<Kind, string> = { image: 'Images', video: 'Video', audio: 'Audio', document: 'PDFs', point_cloud: 'Scans', raster: 'Imagery and terrain' };
-const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud scan', raster: 'Raster (imagery or elevation)' };
+const KIND_LABEL: Record<Kind, string> = { image: 'Images', video: 'Video', audio: 'Audio', document: 'PDFs', point_cloud: 'Scans', raster: 'Imagery and terrain', medical: 'Medical images' };
+const KIND_ONE: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud scan', raster: 'Raster (imagery or elevation)', medical: 'Medical image (DICOM)' };
 /** The kind in a tile's caption, short. */
-const KIND_SHORT: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud', raster: 'Raster' };
-const KIND_ICON: Record<Kind, IconName> = { image: 'image', video: 'video', audio: 'audio', document: 'document', point_cloud: 'points', raster: 'map' };
+const KIND_SHORT: Record<Kind, string> = { image: 'Image', video: 'Video', audio: 'Audio', document: 'PDF', point_cloud: 'Point cloud', raster: 'Raster', medical: 'DICOM' };
+const KIND_ICON: Record<Kind, IconName> = { image: 'image', video: 'video', audio: 'audio', document: 'document', point_cloud: 'points', raster: 'map', medical: 'image' };
 /** The file's own type, as its name ends: PDF, MP4, E57. */
 /** A geographic file by its name: GeoJSON, KML, KMZ, GPX, a zipped Shapefile or a GeoPackage (D354). */
 const GEOGRAPHIC = /\.(geojson|kml|kmz|gpx|gpkg|shp\.zip)$/i;
@@ -62,6 +63,8 @@ const MAP_FORMATS = [
   { value: 'shapefile', label: 'Shapefile (zip)' }, { value: 'geopackage', label: 'GeoPackage' },
 ] as const;
 const RASTER_FORMATS = [{ value: 'geotiff', label: 'GeoTIFF' }, { value: 'nitf', label: 'NITF 2.1' }] as const;
+/** D359: a DICOM image as a de-identified copy (the Basic Profile), its pixels as they are. */
+const MEDICAL_FORMATS = [{ value: 'dicom', label: 'De-identified DICOM (Basic Profile)' }] as const;
 /** D357: a point cloud as any point cloud format, or a glTF binary of its points. */
 const CLOUD_FORMATS = [
   { value: 'las', label: 'LAS 1.2' }, { value: 'laz', label: 'LAZ (compressed LAS)' }, { value: 'e57', label: 'E57' }, { value: 'ply', label: 'PLY' },
@@ -72,9 +75,9 @@ const CLOUD_FORMATS = [
  * D354: a copy of a map or raster in another format, kept as a new file in Files with every
  * marking the original carries; the original stays as it is. D357: a point cloud likewise.
  */
-function SaveAs({ item, as }: { item: Item; as: 'map' | 'raster' | 'cloud' }) {
+function SaveAs({ item, as }: { item: Item; as: 'map' | 'raster' | 'cloud' | 'medical' }) {
   const say = useToast();
-  const options = as === 'raster' ? RASTER_FORMATS : as === 'cloud' ? CLOUD_FORMATS : MAP_FORMATS;
+  const options = as === 'raster' ? RASTER_FORMATS : as === 'cloud' ? CLOUD_FORMATS : as === 'medical' ? MEDICAL_FORMATS : MAP_FORMATS;
   const [format, setFormat] = useState<string>(options[0].value);
   const convert = useMutation('exportMediaItem', { invalidates: ['listFiles'] });
   return (
@@ -411,6 +414,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
                   : item.kind === 'audio' ? <audio ref={player} src={url} controls preload="metadata" aria-label={item.name} />
                     : item.kind === 'raster' ? <><RasterMap mediaSetId={item.mediaSetId} itemId={item.id} name={item.name} /><LinkButton href={url} icon="download">Download the raster</LinkButton></>
                     : item.kind === 'point_cloud' ? <><PointCloudPreview mediaSetId={item.mediaSetId} itemId={item.id} name={item.name} /><LinkButton href={url} icon="download">Download the scan</LinkButton></>
+                    : item.kind === 'medical' ? <><DicomViewer mediaSetId={item.mediaSetId} itemId={item.id} name={item.name} /><LinkButton href={url} icon="download">Download the DICOM file</LinkButton></>
                     : <LinkButton href={url} icon="download">Download the PDF</LinkButton>}
         <Properties columns={1} items={[
           ['Kind', `${KIND_ONE[item.kind]} (${item.contentType})`],
@@ -423,8 +427,8 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
           ['Added', <span key="a"><Time value={item.addedAt} exact /> by {people.nameOf(item.addedBy)}</span>],
           item.markings.length > 0 ? ['Markings', <span key="m" className={styles.row}>{item.markings.map((m) => <Marking key={m.id}>{m.name}</Marking>)}</span>] : null,
         ]} />
-        {item.canOpen && (item.kind === 'raster' || item.kind === 'point_cloud' || GEOGRAPHIC.test(item.name))
-          ? <SaveAs item={item} as={item.kind === 'raster' ? 'raster' : item.kind === 'point_cloud' ? 'cloud' : 'map'} /> : null}
+        {item.canOpen && (item.kind === 'raster' || item.kind === 'point_cloud' || item.kind === 'medical' || GEOGRAPHIC.test(item.name))
+          ? <SaveAs item={item} as={item.kind === 'raster' ? 'raster' : item.kind === 'point_cloud' ? 'cloud' : item.kind === 'medical' ? 'medical' : 'map'} /> : null}
         {(item.kind === 'video' || item.kind === 'audio') && item.canOpen ? (
           <Section title="Transcript">
             <TranscriptPanel source={{ mediaSetId: item.mediaSetId, itemId: item.id }} onSeek={seek} />

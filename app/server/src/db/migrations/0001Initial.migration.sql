@@ -17981,7 +17981,8 @@ create table files.media_items (
   organisation_id uuid not null references iam.organisations (id),
   media_set_id    uuid not null,
   file_id         uuid not null,
-  kind            text not null check (kind in ('image', 'video', 'audio', 'document', 'point_cloud', 'raster')),
+  -- D359: medical, a DICOM image.
+  kind            text not null check (kind in ('image', 'video', 'audio', 'document', 'point_cloud', 'raster', 'medical')),
   content_type    text not null check (length(content_type) between 1 and 100),
   size_bytes      bigint not null check (size_bytes >= 0),
   width           integer check (width > 0),
@@ -18393,7 +18394,8 @@ create table siloes.file_texts (
   attempts         integer not null default 0 check (attempts between 0 and 10),
   lease_expires_at timestamptz,
   text_key         text check (length(text_key) between 1 and 1024),
-  format           text check (format in ('pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'audio', 'video')),
+  -- D359: dicom, a medical image's attributes that identify no one.
+  format           text check (format in ('pdf', 'docx', 'pptx', 'xlsx', 'eml', 'msg', 'html', 'rtf', 'txt', 'image', 'audio', 'video', 'dicom')),
   method           text check (method in ('native', 'ocr', 'mixed', 'transcription')),
   pages            integer check (pages >= 0),
   chars            integer check (chars >= 0),

@@ -1,8 +1,10 @@
-// A media item that is a raster (D316): its map tiles and elevation, for a person who may see its set
-// and holds every marking on it; siloes-import checks the Silo again and reads the file's tiles.
+// A media item that is a raster (D316): its map tiles and elevation; or a DICOM image (D359): its
+// attributes and frames; for a person who may see its set and holds every marking on it; siloes-import
+// checks the Silo again and reads the file.
 
 import type { z } from 'zod';
 import { getFileRaster, readFileElevation, readFileTile, type elevationBody } from '../../contracts/siloes/fileRaster.contract.ts';
+import { getFileDicom, readFileDicomFrame } from '../../contracts/siloes/fileDicom.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { fileMarkingRepo } from '../../repos/files/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
@@ -43,4 +45,14 @@ export async function readMediaItemTile(deps: FilesDeps, ctx: Context, mediaSetI
 export async function readMediaItemElevation(deps: FilesDeps, ctx: Context, mediaSetId: string, itemId: string, body: z.output<typeof elevationBody>) {
   const o = await openable(deps, ctx, mediaSetId, itemId);
   return deps.services.call(readFileElevation, { params: { siloFileId: o.siloFileId }, body }, o.call).catch(asItem);
+}
+
+export async function getMediaItemDicom(deps: FilesDeps, ctx: Context, mediaSetId: string, itemId: string) {
+  const o = await openable(deps, ctx, mediaSetId, itemId);
+  return deps.services.call(getFileDicom, { params: { siloFileId: o.siloFileId } }, o.call).catch(asItem);
+}
+
+export async function readMediaItemFrame(deps: FilesDeps, ctx: Context, mediaSetId: string, itemId: string, frame: number, query: { centre?: number | undefined; width?: number | undefined }) {
+  const o = await openable(deps, ctx, mediaSetId, itemId);
+  return deps.services.call(readFileDicomFrame, { params: { siloFileId: o.siloFileId, frame }, query }, o.call).catch(asItem);
 }

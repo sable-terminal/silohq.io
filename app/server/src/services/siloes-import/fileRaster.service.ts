@@ -8,6 +8,7 @@
 
 import { createRequire } from 'node:module';
 import { MAX_EXPORT_BYTES } from '../../config/files.config.ts';
+import { deidentify, DicomError, isDicom, readDicom } from '../../utils/dicom.util.ts';
 import { MAX_POINTS, PointCloudError, readPointCloud, sniffCloud } from '../../utils/pointCloud.util.ts';
 import { CLOUD_WRITE_FORMATS, type CloudWriteFormat, writeCloudGlb, writeE57, writeLas, writeLaz, writePly, writePts, writeXyz } from '../../utils/pointCloudWrite.util.ts';
 import type { RasterView } from '../../contracts/siloes/fileRaster.contract.ts';
@@ -87,7 +88,7 @@ export async function tileOne(deps: ImportDeps, organisationId: string, siloFile
 }
 
 /** The file, if the caller may read it now: the Silo open, every marking held. */
-async function readable(deps: ImportDeps, ctx: Context, siloFileId: string) {
+export async function readable(deps: ImportDeps, ctx: Context, siloFileId: string) {
   await requireSiloes(deps, ctx);
   person(ctx);
   const found = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
@@ -153,6 +154,7 @@ const CONVERTED: Readonly<Record<(typeof CONVERT_FORMATS)[number], { extension: 
   ply: { extension: 'ply', contentType: 'application/x-ply' }, xyz: { extension: 'xyz', contentType: 'text/plain' }, pts: { extension: 'pts', contentType: 'text/plain' },
   las: { extension: 'las', contentType: 'application/vnd.las' }, laz: { extension: 'laz', contentType: 'application/vnd.laszip' },
   e57: { extension: 'e57', contentType: 'model/e57' }, glb: { extension: 'glb', contentType: 'model/gltf-binary' },
+  dicom: { extension: 'dcm', contentType: 'application/dicom' },
 };
 const isCloudTarget = (f: string): f is CloudWriteFormat => (CLOUD_WRITE_FORMATS as readonly string[]).includes(f);
 
@@ -171,6 +173,20 @@ export async function convertSiloFile(deps: ImportDeps, ctx: Context, siloFileId
   const refuse = (code: string, message: string): never => { throw new AppError('validation', message, { code }); };
   let out: Buffer;
   let note: string | null = null;
+  if (format === 'dicom') {
+    // D359: a de-identified copy (the Basic Profile), its pixels as they were.
+    if (!isDicom(bytes)) refuse('convert.not_dicom', 'only a DICOM image is written as a de-identified DICOM copy');
+    let written;
+    try {
+      written = deidentify(readDicom(bytes));
+    } catch (error) {
+      if (error instanceof DicomError) refuse('convert.unreadable', error.message);
+      throw error;
+    }
+    out = written!.bytes;
+    note = [`de-identified: ${written!.removed} attributes removed, ${written!.emptied} emptied, ${written!.replacedUids} UIDs replaced`, written!.note].filter(Boolean).join('; ');
+    return finish(`${base}-deidentified`);
+  }
   if (isCloudTarget(format)) {
     if (sniffCloud(bytes, file.filename) === undefined) refuse('convert.not_point_cloud', 'only a point cloud (PLY, XYZ, PTS, LAS, LAZ, E57) is written as a point cloud');
     let cloud;
@@ -210,8 +226,11 @@ export async function convertSiloFile(deps: ImportDeps, ctx: Context, siloFileId
     out = written.bytes;
     note = written.note ?? null;
   }
-  if (out.length > MAX_EXPORT_BYTES) {
-    refuse('convert.too_large', `the copy would be ${(out.length / 1_048_576).toFixed(1)} MB; Files keeps an export of up to ${(MAX_EXPORT_BYTES / 1_048_576).toFixed(0)} MB`);
+  return finish(base);
+  function finish(stem: string) {
+    if (out.length > MAX_EXPORT_BYTES) {
+      refuse('convert.too_large', `the copy would be ${(out.length / 1_048_576).toFixed(1)} MB; Files keeps an export of up to ${(MAX_EXPORT_BYTES / 1_048_576).toFixed(0)} MB`);
+    }
+    return { name: `${stem}.${target.extension}`, contentType: target.contentType, contentBase64: out.toString('base64'), note };
   }
-  return { name: `${base}.${target.extension}`, contentType: target.contentType, contentBase64: out.toString('base64'), note };
 }

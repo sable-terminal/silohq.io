@@ -17,6 +17,7 @@ import { mediaController } from '../../controllers/files/media.controller.ts';
 import * as ms from '../../contracts/files/mediaSync.contract.ts';
 import { mediaSyncController } from '../../controllers/files/mediaSync.controller.ts';
 import * as ft from '../../contracts/files/fileText.contract.ts';
+import * as md from '../../contracts/files/mediaDicom.contract.ts';
 import * as mr from '../../contracts/files/mediaRaster.contract.ts';
 import { getMediaItemPoints } from '../../contracts/files/mediaPoints.contract.ts';
 import { mediaRasterController } from '../../controllers/files/mediaRaster.controller.ts';
@@ -78,6 +79,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           route(ft.searchFileText, texts.searchFileText), route(ft.getFileText, texts.getFileText), route(ft.getMediaItemText, texts.getMediaItemText),
           // D316: rasters' map tiles and elevation.
           route(mr.getMediaItemRaster, rasters.getMediaItemRaster), route(mr.readMediaItemTile, rasters.readMediaItemTile), route(mr.readMediaItemElevation, rasters.readMediaItemElevation), route(mc.exportMediaItem, rasters.exportMediaItem),
+          route(md.getMediaItemDicom, rasters.getMediaItemDicom), route(md.readMediaItemFrame, rasters.readMediaItemFrame),
           // D315: a point cloud drawn in the browser.
           route(getMediaItemPoints, rasters.getMediaItemPoints),
           route(m.listVirtualMediaItems, syncs.listVirtualMediaItems), route(m.openVirtualMediaItem, syncs.openVirtualMediaItem),

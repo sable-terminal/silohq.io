@@ -2,6 +2,7 @@
 // extraction, including the document carve-out.
 
 import * as c from '../../contracts/siloes/import.contract.ts';
+import * as fd from '../../contracts/siloes/fileDicom.contract.ts';
 import { importController } from '../../controllers/siloes-import/import.controller.ts';
 import { seriesController } from '../../controllers/siloes-import/series.controller.ts';
 import { fileTextController } from '../../controllers/siloes-import/fileText.controller.ts';
@@ -63,6 +64,7 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
           route(ft.matchFileTexts, texts.matchFileTexts), route(ft.readFileTextPassages, texts.readFileTextPassages), route(ft.readFileText, texts.readFileText),
           // D316: rasters' map tiles and elevation.
           route(fr.getFileRaster, rasters.getFileRaster), route(fr.readFileTile, rasters.readFileTile), route(fr.readFileElevation, rasters.readFileElevation), route(fr.convertSiloFile, rasters.convertSiloFile),
+          route(fd.getFileDicom, rasters.getFileDicom), route(fd.readFileDicomFrame, rasters.readFileDicomFrame),
         ],
         // The OCR's worker thread stops with the service (an engine passed in is its owner's).
         close: async () => { if (options.ocr === undefined) await shared.ocr.close(); },
