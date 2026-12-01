@@ -34,7 +34,7 @@ import type { OntologyVersion } from '../../models/ontology/ontologyVersion.mode
 import {
   contributingObjectRepo, elementRevisionRepo, functionRepo, functionVersionRepo, interfaceImplementationRepo, interfaceRepo,
   interfaceRequiredPropertyRepo, linkTypeRepo, linkTypeRouteRepo, objectTypeRepo, objectTypeVersionRepo, ontologyBranchRepo,
-  ontologyVersionRepo, propertyIdentityRepo, propertyMappingRepo, propertyRepo, sharedPropertyRepo, timeFieldRepo,
+  ontologyProposalRepo, ontologyVersionRepo, propertyIdentityRepo, propertyMappingRepo, propertyRepo, sharedPropertyRepo, timeFieldRepo,
 } from '../../repos/ontology/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
@@ -327,8 +327,16 @@ async function writeObjectType(db: Queryable, at: Place, entry: ObjectTypeEntry,
     // A name is the organisation's once, on main or any branch: said plainly, not as a database conflict.
     const holder = await objectTypeRepo.findByApiName(db, { organisationId, apiName: entry.apiName });
     if (holder !== undefined) {
-      throw new AppError('conflict', `an object type named ${entry.apiName} already exists${holder.status === 'proposed' ? ', proposed and not yet applied' : ''}: apply or withdraw that one, or give this one another name`, {
-        code: 'ontology.name_taken', details: { apiName: entry.apiName, objectTypeId: holder.id },
+      // Named with the proposal that holds it, so the person knows which to finish and which to leave (the UI walkthrough:
+      // Gmail drafted twice, each proposing Labels).
+      const other = holder.status === 'proposed' && holder.originBranchId !== null ? await ontologyProposalRepo.openForBranch(db, holder.originBranchId) : undefined;
+      const message = other !== undefined
+        ? `${entry.apiName} is already drafted in another proposal, "${other.title}" (${other.status === 'approved' ? 'approved, not yet applied' : 'waiting for review'}): apply that one and withdraw this one`
+        : holder.status === 'proposed'
+          ? `an object type named ${entry.apiName} is already drafted and not yet applied: apply or withdraw that one first`
+          : `an object type named ${entry.apiName} already exists: this one needs another name`;
+      throw new AppError('conflict', message, {
+        code: 'ontology.name_taken', details: { apiName: entry.apiName, objectTypeId: holder.id, ...(other === undefined ? {} : { proposalId: other.id }) },
       });
     }
     await objectTypeRepo.insert(db, {

@@ -104,6 +104,8 @@ function Review({ proposalId }: { proposalId: string }) {
   const withdraw = useMutation('withdrawOntologyProposal', { invalidates: ['listOntologyProposals'] });
   const merge = useMutation('mergeOntologyProposal', { invalidates: ['listOntologyProposals', 'readOntology', 'readVocabulary', 'listOntologyVersions', 'listOntologyBranches'] });
   const [choices, setChoices] = useState<Record<string, Choice>>({});
+  // Another open draft from the same system, made earlier: the one to finish (the UI walkthrough: Gmail drafted twice).
+  const open = useQuery('listOntologyProposals', { query: { status: 'open', limit: 50 } });
   const [rejecting, setRejecting] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const p = read.data;
@@ -114,6 +116,9 @@ function Review({ proposalId }: { proposalId: string }) {
     </Page>;
   }
   const mine = p.authorMembershipId === workspace.session.membershipId;
+  const earlier = p.origin === 'derivation' && p.sourceConnectionId !== null && (p.status === 'draft' || p.status === 'in_review' || p.status === 'approved')
+    ? (open.data?.proposals ?? []).find((o) => o.id !== p.id && o.origin === 'derivation' && o.sourceConnectionId === p.sourceConnectionId && o.createdAt < p.createdAt)
+    : undefined;
   const live = p.status === 'draft' || p.status === 'in_review' || p.status === 'approved';
   const undecided = p.decisions.filter((d) => d.status === 'undecided');
   const chosen = Object.entries(choices);
@@ -172,6 +177,12 @@ function Review({ proposalId }: { proposalId: string }) {
         </>
       ) : undefined}>
       {error !== undefined ? <ErrorMessage error={error} /> : null}
+      {earlier !== undefined ? (
+        <Banner tone="warn" title="An earlier draft from the same system is waiting">
+          <Link href={hrefWith('/ontology/proposals/', { proposal: earlier.id })}>{earlier.title}</Link>, {earlier.status === 'approved' ? 'approved and waiting to be applied' : 'waiting for review'}, drafts the same types.
+          {' '}Finish that one and withdraw this one: accepting the same type twice is refused.
+        </Banner>
+      ) : null}
       {p.status === 'merged' && p.mergedAt !== null ? <Banner tone="ok" title="Applied">By {people.nameOf(p.mergedBy)}, <Time value={p.mergedAt} />. People can now find, query and ask about what it added.</Banner> : null}
       {mine && p.status === 'in_review' && p.secondReviewer.required ? (
         <Banner tone="info" title="Waiting for someone else">

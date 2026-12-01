@@ -161,3 +161,19 @@ describe('drafting again from a system whose types wait unapplied (the UI walkth
     await gateway.call(confirmDecisions, { params: { proposalId: second.id }, body: { decisions: [{ decisionId: again.id, action: 'accept' }] } }, keyed(root));
   });
 });
+
+describe('two drafts from one system, both waiting (the UI walkthrough)', () => {
+  test('accepting a type the other draft already holds names that draft and says which to finish', async () => {
+    const sourceOf = (d: { kind: string; definition?: unknown }) => (d as { definition: { contributingObjects: { sourceObject: string }[] } }).definition.contributingObjects[0]?.sourceObject;
+    const first = await gateway.call(startDerivation, { body: { connectionId: books, profile: false, overlap: false } }, keyed(editor));
+    const second = await gateway.call(startDerivation, { body: { connectionId: books, profile: false, overlap: false } }, keyed(editor));
+    const mine = first.decisions.find((d) => d.kind === 'object_type' && sourceOf(d) === 'widgets')!;
+    const theirs = second.decisions.find((d) => d.kind === 'object_type' && sourceOf(d) === 'widgets')!;
+    assert.equal(theirs.apiName, mine.apiName, 'drafted before either was accepted, both chose the same free name');
+    await gateway.call(confirmDecisions, { params: { proposalId: first.id }, body: { decisions: [{ decisionId: mine.id, action: 'accept' }] } }, keyed(root));
+    await assert.rejects(
+      gateway.call(confirmDecisions, { params: { proposalId: second.id }, body: { decisions: [{ decisionId: theirs.id, action: 'accept' }] } }, keyed(root)),
+      (error: { code?: string; message?: string }) => error.code === 'ontology.name_taken' && /another proposal, "Derived from books" \((approved, not yet applied|waiting for review)\): apply that one and withdraw this one/.test(error.message ?? ''),
+    );
+  });
+});
