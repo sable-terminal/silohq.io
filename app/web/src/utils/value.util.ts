@@ -9,6 +9,15 @@ const moments = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyl
 export type DataType = 'array' | 'boolean' | 'date' | 'decimal' | 'duration' | 'enum' | 'geopoint' | 'geoshape' | 'integer' | 'map' | 'money' | 'string' | 'struct' | 'timeseries' | 'timestamp';
 export type ValueState = 'declared' | 'agreed' | 'only' | 'disputed' | 'empty' | 'unchecked';
 
+/**
+ * D388: a value in an answer as people read it: where its column points at other objects (an order's supplier), the title
+ * of the one it points at ("Acme Ltd", never "s01"); else the value by its kind.
+ */
+export function columnValue(column: { dataType?: string | undefined; references?: { titles: Record<string, string> } | undefined } | undefined, value: unknown): string {
+  if ((typeof value === 'string' || typeof value === 'number') && column?.references?.titles[String(value)] !== undefined) return column.references.titles[String(value)]!;
+  return formatValue(column?.dataType as DataType | undefined, value);
+}
+
 export function formatValue(dataType: DataType | undefined, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   switch (dataType) {

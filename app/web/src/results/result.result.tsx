@@ -21,7 +21,7 @@ import { useVocabulary } from '../hooks/vocabulary.hook.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
 import { hrefWith } from '../utils/href.util.ts';
 import { formatDateTime, formatNumber, plural } from '../utils/format.util.ts';
-import { formatValue, type DataType } from '../utils/value.util.ts';
+import { columnValue, formatValue, type DataType } from '../utils/value.util.ts';
 import {
   CompositionView, ComparisonView, DistributionView, FigureView, GraphView, keyOfGroup, RankingView, SeriesView, type ChartProps,
 } from './charts.result.tsx';
@@ -60,7 +60,7 @@ function Archetypal({ archetype, ...props }: ChartProps & { archetype: Archetype
     case 'composition': return <CompositionView {...props} />;
     case 'comparison': return <ComparisonView {...props} />;
     case 'chain': case 'hierarchy': case 'network': return <GraphView {...props} archetype={archetype} />;
-    case 'table': return <ResultTable page={{ queryId: props.result.queryId, ...props.result.page }} selected={props.selected} label="Result" />;
+    case 'table': return <ResultTable page={{ queryId: props.result.queryId, ...props.result.page }} columns={props.result.columns} selected={props.selected} label="Result" />;
   }
 }
 
@@ -92,7 +92,7 @@ function Selected({ result, shape, names, selection, onClear, actions }: {
   if (object === undefined && group === undefined) return null;
   const label = object !== undefined
     ? (result.columns[0] !== undefined ? formatValue(result.columns[0].dataType as DataType, object.values[result.columns[0].apiName]) : 'The object')
-    : Object.entries(group!.key).map(([api, v]) => `${result.columns.find((c) => c.apiName === api)?.displayName ?? api}: ${v === null ? 'none' : formatValue(result.columns.find((c) => c.apiName === api)?.dataType as DataType | undefined, v)}`).join(', ') || 'Everything';
+    : Object.entries(group!.key).map(([api, v]) => `${result.columns.find((c) => c.apiName === api)?.displayName ?? api}: ${v === null ? 'none' : columnValue(result.columns.find((c) => c.apiName === api), v)}`).join(', ') || 'Everything';
   // The records behind a group: its root type in Explorer, narrowed to the group's key.
   const rootType = object?.objectTypeId ?? (() => {
     const first = result.columns[0]?.property ?? result.measures.find((m) => m.property !== undefined)?.property;
@@ -283,7 +283,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
           </>
         ) : (
           <>
-            {dataPage !== undefined ? <ResultTable page={dataPage} label={label} selected={selection} /> : page.status === 'error' ? <ErrorMessage error={page.error} onRetry={page.refetch} /> : <Loading label="Reading the page" block={false} />}
+            {dataPage !== undefined ? <ResultTable page={dataPage} columns={result.columns} label={label} selected={selection} /> : page.status === 'error' ? <ErrorMessage error={page.error} onRetry={page.refetch} /> : <Loading label="Reading the page" block={false} />}
             {result.page.count > 1 ? (
               <div className={styles.pager}>
                 <Button size="sm" disabled={index === 0} onClick={() => setIndex(index - 1)} icon="chevronLeft">Previous</Button>

@@ -239,3 +239,13 @@ test('D381: an answer says what Silo\'s AI read from the text, and why any was n
   assert.ok(proseOf(read('ai_text_off', 4), shapeOf(read('ai_text_off', 4)), names).some((s) => s.includes('switched off Silo\'s AI reading this system\'s text')));
   assert.ok(proseOf(read('failed', 1), shapeOf(read('failed', 1)), names).some((s) => s.includes('unknown, not zero')));
 });
+
+test('D388: a value that points at another object is said by that object\'s name; one not named stays as it is', async () => {
+  const { columnValue } = await import('../src/utils/value.util.ts');
+  const supplier = { dataType: 'string', references: { titles: { s01: 'Acme Ltd', s02: 'Brill plc / Brill plc (erp)' } } };
+  assert.equal(columnValue(supplier, 's01'), 'Acme Ltd');
+  assert.equal(columnValue(supplier, 's02'), 'Brill plc / Brill plc (erp)');
+  assert.equal(columnValue(supplier, 's99'), 's99', 'not found for the reader: the identifier');
+  assert.equal(columnValue({ dataType: 'decimal' }, 1234.5), '1,234.5');
+  assert.equal(columnValue(undefined, null), '—');
+});

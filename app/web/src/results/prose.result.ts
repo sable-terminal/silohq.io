@@ -3,7 +3,7 @@
 // when, the period resolved, and what was left out and why.
 
 import { formatDate, formatDateTime, formatNumber, humanise, plural } from '../utils/format.util.ts';
-import { formatValue, heldText, type DataType } from '../utils/value.util.ts';
+import { columnValue, formatValue, heldText, type DataType } from '../utils/value.util.ts';
 import type { Measure, Result, Shape } from './structure.result.ts';
 
 export interface Names {
@@ -31,7 +31,7 @@ export function measureName(m: Measure, names: Names, subjectTypeId?: string): s
 
 const keyText = (result: Result, key: Record<string, unknown>) => Object.entries(key).map(([api, v]) => {
   const column = result.columns.find((c) => c.apiName === api);
-  return v === null || v === undefined ? 'none' : formatValue(column?.dataType as DataType | undefined, v);
+  return v === null || v === undefined ? 'none' : columnValue(column, v);
 }).join(', ');
 
 const list = (parts: string[]) => (parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);

@@ -10,15 +10,18 @@ import { useEffect, useRef } from 'react';
 import type { Output } from '../api/client.api.ts';
 import { useVocabulary } from '../hooks/vocabulary.hook.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
-import { formatValue, heldText, type DataType } from '../utils/value.util.ts';
+import { columnValue, formatValue, heldText, type DataType } from '../utils/value.util.ts';
 import { humanise } from '../utils/format.util.ts';
 import { EmptyState } from './states.component.tsx';
 import styles from './result.component.module.css';
 
 export type ResultPage = Output<'readResultPage'>;
+type ResultColumn = Output<'readResult'>['columns'][number];
 
-export function ResultTable({ page, label = 'Result', selected }: {
+export function ResultTable({ page, label = 'Result', selected, columns: resultColumns }: {
   page: ResultPage; label?: string;
+  /** The answer's columns: a value that points at another object is shown by its title (D388). */
+  columns?: readonly ResultColumn[] | undefined;
   /** A selected group's key as JSON, or a selected object's id. */
   selected?: string | undefined;
 }) {
@@ -37,7 +40,7 @@ export function ResultTable({ page, label = 'Result', selected }: {
           <tbody ref={body}>
             {page.groups.map((g, i) => (
               <tr key={i} aria-selected={selected !== undefined ? JSON.stringify(g.key) === selected : undefined} className={selected !== undefined && JSON.stringify(g.key) === selected ? styles.selected : undefined}>
-                {keys.map((k) => <td key={k}>{formatValue(undefined, g.key[k])}</td>)}
+                {keys.map((k) => <td key={k}>{columnValue(resultColumns?.find((c) => c.apiName === k), g.key[k])}</td>)}
                 {measures.map((m) => <td key={m} className={styles.number}>{formatValue('decimal', g.measures[m])}</td>)}
               </tr>
             ))}
@@ -63,7 +66,7 @@ export function ResultTable({ page, label = 'Result', selected }: {
                 const text = o.disputed.includes(c)
                   ? <span className={styles.disputed} title="The systems disagree: each value is shown, none is chosen">{held ?? 'Systems disagree'}</span>
                   : o.masked.includes(c) || o.redacted.includes(c) ? <span className={styles.muted}>Not visible to you</span>
-                  : formatValue(property(c)?.dataType as DataType | undefined, o.values[c]);
+                  : columnValue({ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references }, o.values[c]);
                 return i === 0
                   ? <th key={c} scope="row"><Link href={objectHref({ objectTypeId: o.objectTypeId, objectId: o.id }) as never}>{text}</Link></th>
                   : <td key={c}>{text}</td>;

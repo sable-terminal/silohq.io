@@ -1,0 +1,114 @@
+// What an answer's values point at, by name (D388). A property that holds another object's key (an order's supplier, a
+// delivery's site: the foreign key of a link type's route) is shown as that object's title, never its identifier: "where
+// did my amplifier come from" is answered "Acme Ltd", not "s01". Nothing about one type or question: the link types say
+// which properties point where. The titles are read as the asker, by the same engine, so a title they may not see is not
+// shown (the identifier stays); the identifiers stay the values, for grouping, filtering and following.
+
+import type { OntologyManifest, PropertyView } from '../../contracts/ontology/manifest.contract.ts';
+import { PLAN_SCHEMA_VERSION, queryPlan } from '../../contracts/planner/plan.contract.ts';
+import type { QueryResult, ResultGroup, ResultObject } from '../../contracts/executor/result.contract.ts';
+
+/** Distinct values one column is named for, at most: an answer of more is named for its first ones. */
+export const MAX_NAMED = 500;
+/** Where the key is a record's identifier with no property of its own, the objects of the type read to find them, at most. */
+export const MAX_SCANNED = 5_000;
+
+type Manifest = Pick<OntologyManifest, 'objectTypes' | 'linkTypes'>;
+type ObjectType = OntologyManifest['objectTypes'][number];
+
+/** Where a reference points: the type, and either the property holding the key there or the source records' identifier. */
+export interface Reference {
+  type: ObjectType;
+  key: PropertyView | undefined;
+  /** The system and source object whose records' identifiers the values are, where no property holds them. */
+  identifier: { connectionId: string; sourceObject: string } | undefined;
+}
+
+/**
+ * The type a property points at, and how its values are found there: where one of its mappings is a link route's foreign
+ * key (the route's system, source object and field), the other end of that link and the property mapped from the route's
+ * referenced field, or, where that field is the source records' identifier and no property holds it, the records
+ * themselves. A junction (many to many) points at nothing by itself.
+ */
+export function referenceOf(manifest: Manifest, typeId: string, property: PropertyView): Reference | undefined {
+  for (const m of property.mappings) {
+    for (const link of manifest.linkTypes) {
+      if (link.status === 'retired' || (link.fromTypeId !== typeId && link.toTypeId !== typeId)) continue;
+      for (const route of link.routes) {
+        if (route.junctionObject !== null || route.connectionId !== m.connectionId || route.sourceObject !== m.sourceObject || route.foreignKeyField !== m.fieldPath) continue;
+        const other = manifest.objectTypes.find((t) => t.id === (link.fromTypeId === typeId ? link.toTypeId : link.fromTypeId));
+        if (other === undefined) continue;
+        const connection = route.referencedConnectionId ?? route.connectionId;
+        const object = route.referencedObject ?? other.contributingObjects.find((c) => c.connectionId === connection)?.sourceObject;
+        if (object === undefined) continue;
+        const key = other.properties.find((p) => p.status !== 'retired'
+          && p.mappings.some((x) => x.connectionId === connection && x.sourceObject === object && x.fieldPath === route.referencedField));
+        // Its own key is not a reference (a supplier's id names the supplier already).
+        if (key !== undefined && !(other.id === typeId && key.identityId === property.identityId)) return { type: other, key, identifier: undefined };
+        const identified = other.contributingObjects.some((c) => c.connectionId === connection && c.sourceObject === object && c.identifierFieldPath === route.referencedField);
+        if (key === undefined && identified) return { type: other, key: undefined, identifier: { connectionId: connection, sourceObject: object } };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Runs a plan as the asker: its answer, or undefined where it was refused. */
+export type ReadTitles = (input: { plan: ReturnType<typeof queryPlan.parse>; parameters: Record<string, unknown>; references: boolean }) => Promise<QueryResult | undefined>;
+
+/** A title as the reader may see it: decided, or where the systems disagree, each value they hold ("Acme Ltd / Acme Ltd (erp)"). */
+function titleOf(o: ResultObject, apiName: string): string | undefined {
+  if (o.masked.includes(apiName) || o.redacted.includes(apiName)) return undefined;
+  if (o.disputed.includes(apiName)) {
+    const held = [...new Set((o.held?.[apiName] ?? []).map((h) => h.value).filter((v): v is string => typeof v === 'string' && v.trim() !== ''))];
+    return held.length === 0 ? undefined : held.join(' / ');
+  }
+  const value = o.values[apiName];
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/**
+ * Each column that points at another type named: its distinct values (at most MAX_NAMED) looked up there by key, and
+ * each found one's title kept beside the column. A column whose type has no title, or that the asker cannot read, is left.
+ */
+export async function nameReferences(manifest: Manifest & { version: { id: string } }, nodeTypes: readonly (string | undefined)[],
+  header: Pick<QueryResult, 'columns'>, items: readonly (ResultObject | ResultGroup)[], read: ReadTitles): Promise<void> {
+  for (const column of header.columns) {
+    const typeId = nodeTypes[column.node];
+    const type = manifest.objectTypes.find((t) => t.id === typeId);
+    const property = type?.properties.find((p) => p.identityId === column.property);
+    if (type === undefined || property === undefined || column.effect !== 'allow') continue;
+    const target = referenceOf(manifest, type.id, property);
+    if (target === undefined || target.type.titlePropertyIdentityId === target.key?.identityId) continue;
+    const title = target.type.properties.find((p) => p.identityId === target.type.titlePropertyIdentityId);
+    if (title === undefined) continue;
+    const values = [...new Set(items.map((item) => ('key' in item ? item.key : item.values)[column.apiName])
+      .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number'))].slice(0, MAX_NAMED);
+    if (values.length === 0) continue;
+    const key = target.key;
+    // By the key property where there is one (found at the source); else the type's objects, matched by their records.
+    const plan = queryPlan.parse({
+      schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: manifest.version.id,
+      nodes: [{ objectTypeId: target.type.id, filters: key === undefined ? [] : [{ property: key.identityId, op: 'in', value: { param: 'p1' } }] }],
+      select: [{ node: 0, property: title.identityId }, ...(key === undefined ? [] : [{ node: 0, property: key.identityId }])],
+      limit: key === undefined ? MAX_SCANNED : MAX_NAMED,
+    });
+    const found = await read({ plan, parameters: key === undefined ? {} : { p1: values }, references: key === undefined }).catch(() => undefined);
+    if (found === undefined || (key === undefined && found.population > MAX_SCANNED)) continue;
+    const wanted = new Set(values.map(String));
+    const titles: Record<string, string> = {};
+    for (const o of found.page.objects) {
+      const name = titleOf(o, title.apiName);
+      if (name === undefined) continue;
+      if (key !== undefined) {
+        const value = o.values[key.apiName];
+        if (typeof value === 'string' || typeof value === 'number') titles[String(value)] = name;
+        continue;
+      }
+      for (const r of o.records ?? []) {
+        if (r.connectionId === target.identifier!.connectionId && r.sourceObject === target.identifier!.sourceObject && wanted.has(r.reference)) titles[r.reference] = name;
+      }
+    }
+    if (Object.keys(titles).length > 0) column.references = { objectTypeId: target.type.id, titles };
+  }
+}

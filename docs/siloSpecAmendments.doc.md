@@ -397,3 +397,22 @@ and on Anthropic's API keeping what it is sent for a time: "its fine for local t
 - **36, Ask says when the model is unreachable.** A turn refused because the AI model could not be reached, or refused
   Silo's credentials, is refused as `model_unavailable`, saying who renews the key or sign-in. Before, it read as
   "something went wrong".
+
+## Answers name what they point at (D388, 2026-12-01)
+
+Tommy, after "orders by supplier" was answered "s01 (2), s02 (1)": "supplier names are obviously needed… if someone goes
+where did i get my amplifier from and they go S01 how is that going to help them write a compliance report", and not as a
+fix for one question.
+
+- **31 and 27, a reference is shown by its title.**
+  - Which properties point where comes from the link types alone, for every type and question: a property whose mapping
+    is a link route's foreign key holds keys of the other end.
+  - After an answer is worked out, its distinct values for each such column (at most 500) are looked up at the other
+    end as the asker, by the engine. They are found by the property holding the key there, or, where none does, by the
+    source records' identifiers (reading at most 5,000 of that type).
+  - Each found object's title is carried beside the column: `columns[].references`, the type and the titles by value.
+    The values themselves stay the identifiers, for grouping, filtering and following.
+- **What is shown.**
+  - A title the asker may not see is not shown; the identifier stays.
+  - Where the systems disagree on a title, each value is shown ("Acme Ltd / Acme Ltd (erp)").
+  - The web shows the title wherever an answer shows the value: its table, its chart labels and its sentence.

@@ -10,7 +10,7 @@ import { useId, useMemo, type KeyboardEvent, type ReactNode } from 'react';
 import { layout } from '../canvas/layouts.canvas.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
 import { formatNumber, plural } from '../utils/format.util.ts';
-import { formatValue, heldText, type DataType } from '../utils/value.util.ts';
+import { columnValue, formatValue, heldText, type DataType } from '../utils/value.util.ts';
 import { measureName, type Names } from './prose.result.ts';
 import type { Archetype, Result, Shape } from './structure.result.ts';
 import styles from './result.result.module.css';
@@ -45,7 +45,7 @@ function selectable(key: string, label: string, onSelect: (key: string) => void,
 
 const keyText = (result: Result, key: Record<string, unknown>) => Object.entries(key).map(([api, v]) => {
   const column = result.columns.find((c) => c.apiName === api);
-  return v === null || v === undefined ? 'None' : formatValue(column?.dataType as DataType | undefined, v);
+  return v === null || v === undefined ? 'None' : columnValue(column, v);
 }).join(' · ');
 
 /** Groups with their first measure: the rows of a ranking, a series and a composition. */

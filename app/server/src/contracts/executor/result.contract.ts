@@ -21,6 +21,7 @@
 // the objects each hop reached, paired with the object they belong to.
 
 import { z } from 'zod';
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { FILTER_OPS } from '../connect/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { DATA_TYPES } from '../ontology/manifest.contract.ts';
@@ -157,6 +158,11 @@ export const resultColumn = z.object({
   displayName: z.string(),
   dataType: z.enum(DATA_TYPES),
   effect: z.enum(['allow', 'mask', 'redact']),
+  /**
+   * D388: a property that holds another object's key (an order's supplier), with the titles of the objects its values
+   * point at, by value, as the asker may read them: shown in place of the identifiers. Record values.
+   */
+  references: z.object({ objectTypeId: z.uuid(), titles: recordValue(z.record(z.string(), z.string())) }).optional(),
 });
 
 export const queryResult = z.object({

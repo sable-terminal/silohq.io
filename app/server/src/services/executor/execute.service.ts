@@ -34,6 +34,7 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
+import { nameReferences } from './references.service.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
 import { buildProgram, GROUP_ROWS, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
@@ -81,6 +82,8 @@ export interface RunInput {
   keep?: { hash: string; properties: readonly string[]; test: (subject: Record<string, Json | null>, objectId: string) => boolean } | undefined;
   /** Each object's source records, by identifier (a Cron's mutation, 40.5). */
   references?: boolean | undefined;
+  /** D388: name what its values point at (default); off for the lookup that does the naming. */
+  names?: boolean | undefined;
 }
 
 /** Why the Warehouse could not answer an as-of question at run time (69.6), in the asker's terms. */
@@ -1355,6 +1358,13 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
         });
       }
       built = run.build(queryId, planHash);
+      // D388: a property that points at another object is shown by that object's title, read as the asker.
+      if (input.names !== false) {
+        await nameReferences(program.manifest, program.nodes.map((n) => n.access.type.id), built.header, built.items, async ({ plan, parameters, references }) => {
+          const out = await runPlan(deps, call, { plan, parameters: parameters as PlanParameters, trigger: input.trigger, useCache: true, names: false, references });
+          return out.outcome === 'answer' ? out.result : undefined;
+        });
+      }
     } catch (error) {
       if (error instanceof Refused) return refused(error.refusal);
       if (signal.aborted && !call.signal.aborted) {
