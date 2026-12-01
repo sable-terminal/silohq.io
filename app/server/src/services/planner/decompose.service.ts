@@ -119,9 +119,11 @@ export interface IndexAnswer {
   filters: { property: string; op: IndexOp; value?: FilterValue }[];
 }
 
-type IndexOp = 'eq' | 'neq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'is_null' | 'not_null';
+type IndexOp = 'eq' | 'neq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'is_null' | 'not_null' | 'contains' | 'starts_with' | 'search';
 const INDEX_OPS: Partial<Record<FilterOp, IndexOp>> = {
   eq: 'eq', ne: 'neq', lt: 'lt', lte: 'lte', gt: 'gt', gte: 'gte', in: 'in', is_null: 'is_null', is_not_null: 'not_null',
+  // D397: text, applied in the index as the engine applies it: a word search over a type several systems feed is answered there.
+  contains: 'contains', starts_with: 'starts_with', search: 'search',
 };
 
 /**

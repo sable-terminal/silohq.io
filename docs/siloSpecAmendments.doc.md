@@ -580,3 +580,17 @@ Palantir parity: evaluations of AI outputs, for the questions people ask.
   - Every run is kept (`workspace.ask_check_runs`).
 - **For** a change of AI model (D387) or of the ontology: what a person's questions mean is checked before their answers
   are trusted. Recorded as `ask_check_kept`, `ask_check_removed` and `ask_checks_run` (counts only).
+
+## Searching across systems from the Object Index (D397, 2026-12-01)
+
+Palantir parity: search over objects whatever system they come from, answered from the indexed objects.
+
+- **69.6, the Object Index applies text filters**: `contains` and `starts_with` as written, and `search` as every word in
+  any case, exactly as the engine applies them after merge (values.service).
+  - A disputed value is left out and counted, as for every other filter.
+  - The test is in the index's own SQL: a value not null, with none of the words missing from it in lower case.
+- **So a word search over a type several systems feed** (a supplier in the CRM and the ERP) is answered by the fresh
+  index, as of its refresh, and says so. Before, every record of every system was read within the row bounds and searched
+  afterwards, and was refused beyond them.
+- Where the type is not indexed, or the index is not fresh within the tolerance, it is read live as before. A type one
+  system feeds still searches that system natively (D380).

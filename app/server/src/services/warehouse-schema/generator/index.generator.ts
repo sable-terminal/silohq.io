@@ -107,7 +107,10 @@ export function readIndexPage(ref: DatasetRef, name: string, after: string, limi
   ['STRING', 'INT64']);
 }
 
-export type EntryOp = 'eq' | 'neq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'is_null' | 'not_null';
+export type EntryOp = 'eq' | 'neq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte' | 'is_null' | 'not_null' | 'contains' | 'starts_with' | 'search';
+
+/** D397: a search's words as the engine reads them (values.service hasWords): lower case, split on spaces, none empty. */
+export const searchWords = (value: unknown): string[] => String(value).toLowerCase().split(/\s+/).filter((w) => w !== '');
 export interface EntryFilter { column: string; type: ColumnType; op: EntryOp; value?: unknown }
 
 /**
@@ -137,9 +140,19 @@ export function selectEntries(ref: DatasetRef, name: string, input: {
     else if (f.op === 'in') {
       types.push([PARAMETER_TYPE[f.type] as 'STRING']);
       test = sql`${column} in unnest(${f.value as unknown[]})`;
+    } else if (f.op === 'contains') {
+      // D397: as the engine applies them (values.service satisfies): contains and starts_with as written, search every word in any case.
+      types.push('STRING');
+      test = sql`strpos(${column}, ${String(f.value)}) > 0`;
+    } else if (f.op === 'starts_with') {
+      types.push('STRING');
+      test = sql`starts_with(${column}, ${String(f.value)})`;
+    } else if (f.op === 'search') {
+      types.push(['STRING']);
+      test = sql`${column} is not null and not exists (select 1 from unnest(${searchWords(f.value)}) w where strpos(lower(${column}), w) = 0)`;
     } else {
       types.push(PARAMETER_TYPE[f.type]);
-      const op = { eq: sql`=`, neq: sql`!=`, lt: sql`<`, lte: sql`<=`, gt: sql`>`, gte: sql`>=` }[f.op];
+      const op = { eq: sql`=`, neq: sql`!=`, lt: sql`<`, lte: sql`<=`, gt: sql`>`, gte: sql`>=` }[f.op as 'eq'];
       test = sql`${column} ${op} ${f.value as never}`;
     }
     return sql`, coalesce((${test}), false) as ${ident(`_f${i}`)}, ${disputed(f.column)} as ${ident(`_d${i}`)}`;

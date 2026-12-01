@@ -301,6 +301,29 @@ describe('the Object Index (spec 69.1 to 69.11)', () => {
       [[null, 'disputed'], [null, 'disputed'], ['Foxtrot', 'agreed'], ['Kilo', 'agreed']]);
   });
 
+  test('D397: a word search over a type two systems feed is answered by the fresh Index, word by word in any case, as the engine reads it', async () => {
+    const supplier = rc.type('supplier').id;
+    const [name, region] = [rc.prop('supplier', 'name'), rc.prop('supplier', 'region')];
+    const search = (op: 'search' | 'contains' | 'starts_with', words: string) => rc.cell.client('workspace').call(runPlan, {
+      body: {
+        plan: { schemaVersion: '1', ontologyVersionId: rc.manifest.version.id,
+          nodes: [{ objectTypeId: supplier, filters: [{ property: name, op, value: { param: 'p1' } }] }], hops: [],
+          select: [{ node: 0, property: name }, { node: 0, property: region }], sort: [] },
+        parameters: { p1: words }, trigger: 'structured', useCache: false,
+      },
+    }, rc.cell.as(rc.root)) as Promise<{ outcome: 'answer'; result: { page: { objects: { values: Record<string, unknown> }[] }; lineage: { servedBy?: { kind: string } }[] } }>;
+    const names = (r: Awaited<ReturnType<typeof search>>) => r.result.page.objects.map((o) => o.values['name']).sort();
+    const words = await search('search', 'TROT fox');
+    assert.equal(words.outcome, 'answer', JSON.stringify(words).slice(0, 300));
+    assert.ok(words.result.lineage.every((l) => l.servedBy?.kind === 'index'), 'answered by the Index, not every record of both systems');
+    assert.deepEqual(names(words), ['Foxtrot'], 'every word, in any case, in any order');
+    assert.deepEqual(names(await search('search', 'li')), ['Juliet', 'Lima']);
+    assert.deepEqual(names(await search('search', 'acme')), [], 'a disputed name (Acme Ltd, and Acme Ltd (erp)) is never matched, as the engine leaves it out');
+    assert.deepEqual(names(await search('contains', 'ot')), ['Foxtrot', 'Hotel'], 'contains as written');
+    assert.deepEqual(names(await search('contains', 'OT')), [], 'contains keeps its case, as the engine does');
+    assert.deepEqual(names(await search('starts_with', 'Go')), ['Golf']);
+  });
+
   test('Explorer\'s facet counts over indexed properties come from the fresh Index (69.3); any other aggregate reads the sources', async () => {
     const supplier = rc.type('supplier').id;
     const region = rc.prop('supplier', 'region');

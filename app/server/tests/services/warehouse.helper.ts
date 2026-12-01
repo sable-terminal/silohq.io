@@ -64,6 +64,19 @@ function predicateOf(s: WarehouseStatement, pred: string): (row: Record<string, 
     const list = (param(s, x[2]!) as unknown[]).map(String);
     return (row) => row[column] !== null && row[column] !== undefined && list.includes(String(row[column]));
   }
+  // D397: text as the engine applies it: contains and starts_with as written, search every word in any case.
+  if ((x = /^strpos\(`([^`]+)`, @p(\d+)\) > 0$/.exec(pred))) {
+    const [column, needle] = [x[1]!, String(param(s, x[2]!))];
+    return (row) => typeof row[column] === 'string' && (row[column] as string).includes(needle);
+  }
+  if ((x = /^starts_with\(`([^`]+)`, @p(\d+)\)$/.exec(pred))) {
+    const [column, prefix] = [x[1]!, String(param(s, x[2]!))];
+    return (row) => typeof row[column] === 'string' && (row[column] as string).startsWith(prefix);
+  }
+  if ((x = /^`([^`]+)` is not null and not exists \(select 1 from unnest\(@p(\d+)\) w where strpos\(lower\(`[^`]+`\), w\) = 0\)$/.exec(pred))) {
+    const [column, words] = [x[1]!, (param(s, x[2]!) as unknown[]).map(String)];
+    return (row) => typeof row[column] === 'string' && words.every((w) => (row[column] as string).toLowerCase().includes(w));
+  }
   x = /^`([^`]+)` (=|!=|<=|>=|<|>) @p(\d+)$/.exec(pred)!;
   const [column, op, target] = [x[1]!, x[2]!, param(s, x[3]!)];
   return (row) => {

@@ -38,7 +38,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | AI-backed properties | D381 values read per question; D383 to D385 kept as a table's properties, read once | Match *check* | — |
 | Actions with write-back, approvals, undo | Actions (34, 40, 42), approvals, undo | Match *check* | — |
 | Object sets, saved searches | Object sets, saved views | Match | — |
-| Search over objects, full text and semantic | Title search, source search (D380), search by meaning over the Object Index (D389) | Match *check* | — |
+| Search over objects, full text and semantic | Title search, source search (D380), search by meaning over the Object Index (D389), word search across systems from the Object Index (D397) | Match *check* | — |
 
 ## Analysis and apps
 
@@ -91,5 +91,6 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 12. **D394:** Action values read by an AI function from each target's text, in the preview before approval: built.
 13. **D395:** an app's Ask panel asks the AI agent its author chose: built.
 14. **D396:** checks of Ask: answers kept as checks, compiled again and compared, plan part by part: built.
+15. **D397:** word search over a type several systems feed, answered from the Object Index: built.
 
 Then go through each line marked *check* by hand, against the same task done in Foundry.

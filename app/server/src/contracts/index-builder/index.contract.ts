@@ -196,7 +196,8 @@ export const readObjectIndex = defineContract({
     objectTypeId: z.uuid(),
     properties: z.array(z.uuid()).min(1).max(200),
     filters: z.array(z.strictObject({
-      property: z.uuid(), op: z.enum(['eq', 'neq', 'in', 'lt', 'lte', 'gt', 'gte', 'is_null', 'not_null']),
+      // contains, starts_with and search (D397): on text, as the engine applies them, so a type several systems feed is searched in the index.
+      property: z.uuid(), op: z.enum(['eq', 'neq', 'in', 'lt', 'lte', 'gt', 'gte', 'is_null', 'not_null', 'contains', 'starts_with', 'search']),
       value: z.union([z.string().max(1000), z.number(), z.boolean(), z.array(z.union([z.string().max(1000), z.number()])).max(1000)]).optional(),
     })).max(50),
     keys: z.array(z.uuid()).max(10_000).optional(),
