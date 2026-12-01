@@ -206,6 +206,21 @@ const SETTINGS: Record<keyof RequestContext, string> = {
   sessionId: 'app.session_id',
 };
 
+/**
+ * The transaction's connection as work sees it: queries run one at a time, in the order asked. A connection runs one
+ * statement at a time anyway; work that asks several at once (Promise.all over repos) had the driver queue them, which
+ * the driver's next major version refuses. Each query still answers its own caller, its own error included.
+ */
+export function oneAtATime(client: Queryable): Queryable {
+  let last: Promise<unknown> = Promise.resolve();
+  const query = (...args: unknown[]): Promise<unknown> => {
+    const run = last.then(() => (client.query as (...a: unknown[]) => Promise<unknown>)(...args));
+    last = run.catch(() => undefined);
+    return run;
+  };
+  return { query: query as Queryable['query'] };
+}
+
 // Runs work in one transaction on a client already checked out. Rolls back on error and
 // rethrows the error as it came. Every setting is transaction-local, set_config(...,
 // true), which is SET LOCAL with parameters, and all of them go in one round trip: the
@@ -232,7 +247,7 @@ export async function withTransaction<T>(
       `select ${values.map((_, i) => `set_config($${2 * i + 1}, $${2 * i + 2}, true)`).join(', ')}`,
       values.flat(),
     );
-    const result = await work(client);
+    const result = await work(oneAtATime(client));
     await client.query('commit');
     return result;
   } catch (error) {
