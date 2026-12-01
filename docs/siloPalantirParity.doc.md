@@ -1,0 +1,86 @@
+# Silo against Palantir: what matching means
+
+Tommy, 2026-12-01: "i dont want to be closer to palantir i want to match palantir." This is the list that makes "match"
+something we can check. Each line is one thing a Palantir customer does in Foundry or AIP, Silo's standing today, and what
+closes the gap. Standing is my own reading of the code on 2026-12-01; a line marked *check* needs testing by hand before it
+is claimed to a customer.
+
+**How to read the standing:**
+- **Match:** it does the same job.
+- **Partial:** it does part of it, and the gap is named.
+- **Missing:** it doesn't do it yet.
+
+## The test case
+
+"How much have I spent at the Royal Mint?" over a Gmail mailbox. Palantir syncs the mailbox, has the AI read each
+receipt into a Purchase (shop, amount, currency, order number, date) in a pipeline, merges the duplicate emails of one
+order, keeps it up to date as mail arrives, and answers with a sum over Purchases, each traceable to its email. Silo must
+do the same without the person writing a pipeline: Ask (or the AI FDE) builds it when the question needs it.
+
+## Data integration
+
+| Palantir | Silo | Standing | Closes it |
+|---|---|---|---|
+| Data Connection: sources, agents, syncs | Connect: 60+ protocols, the Silo Agent, connectors written from documentation | Match *check* | — |
+| Pipeline Builder: visual transforms, joins, aggregates | Pipelines (D235): filter, compute, join, aggregate, dedupe, window, series, as-of join, traverse, union, optimise, code | Match | — |
+| Pipeline Builder "Use LLM": AI reads text into columns | — | **Missing** | **D383**: an AI step in pipelines (values read from text, typed, per row) |
+| Incremental pipelines: only new rows processed | Schedules (D241) rerun whole | **Partial** | **D384**: incremental runs keyed on the source's identifier, an AI step never re-reading a row it has read |
+| Datasets backing object types, materialised | Pipelines write into an Import Silo, mapped by hand | **Partial** | **D385**: a pipeline's output made an object type automatically (D379) and kept current |
+| Data lineage across pipelines | Lineage (spec 59) | Match *check* | — |
+
+## Ontology
+
+| Palantir | Silo | Standing | Closes it |
+|---|---|---|---|
+| Object types, link types, interfaces, shared properties | Ontology (21) | Match | — |
+| Ontology built from data | Derivation (22) and D379 automatic types | Match | — |
+| Functions (TypeScript, Python) | Computed properties (CEL), code steps | **Partial** | Code functions callable from Actions and apps |
+| AI-backed properties | D381 values read per question | **Partial** | D385: kept as properties by a pipeline, not re-read per question |
+| Actions with write-back, approvals, undo | Actions (34, 40, 42), approvals, undo | Match *check* | — |
+| Object sets, saved searches | Object sets, saved views | Match | — |
+| Search over objects, full text and semantic | Title search, source search (D380) | **Partial** | **D386**: semantic search over object text (embeddings already used for compile) |
+
+## Analysis and apps
+
+| Palantir | Silo | Standing | Closes it |
+|---|---|---|---|
+| Object Explorer | Explorer | Match | — |
+| Quiver, Contour: analysis without code | Analysis chains (37.8), charts | Match *check* | — |
+| Workshop: operational apps | Studio | Match *check* | — |
+| Vertex: graph, scenarios, simulation | Canvas, Scenarios, Simulation | Match *check* | — |
+| Map | Maps (D354), MapLibre | Match *check* | — |
+| Code Workbooks, notebooks | Notebooks (D239) | Match | — |
+| Model integration, ML | ML models (D240, D246) | Match *check* | — |
+
+## AI (AIP)
+
+| Palantir | Silo | Standing | Closes it |
+|---|---|---|---|
+| AIP Assist / chat over the ontology | Ask | Match for structured data; **Partial** for text | D383 to D386 |
+| AIP Logic: AI functions without code | — | **Missing** | **D387**: an AI function (instructions, inputs, typed output) usable in pipelines, Actions and apps |
+| AIP Agent Studio: agents with tools over the ontology | AI agents (D236): brief, types, tools | **Partial** | Tools that run Actions and pipelines, with approval |
+| Evaluations of AI outputs | Compile canary, tuning (Bayesian work) | **Partial** | **D388**: evals for AI steps (expected values, drift, per-version scores) |
+| Document intelligence (PDF, scans) | Import Silo extraction (62.5), transcription | Match *check* | — |
+
+## Security and operations
+
+| Palantir | Silo | Standing | Closes it |
+|---|---|---|---|
+| Markings, purpose-based access, row and column security | Markings, clearances, field policies, purpose sessions | Match | — |
+| Audit everything | Audit ledger | Match | — |
+| Sovereign, air-gapped, on-premise deployment | Cells, sovereign build, self-managed | Match *check* | — |
+| Automate: rules and triggers | Crons, detectors, notifications | Match *check* | — |
+
+## Order of work
+
+1. **D383:** an AI step in pipelines, reading typed values from each row's text, under the same switch and recording as
+   D381.
+2. **D384:** incremental pipeline runs, so a mailbox is read once and only new mail after.
+3. **D385:** a pipeline's output becomes an object type, kept current, built by Ask or the AI FDE when a question needs it.
+   Example: "how much have I spent at the Royal Mint" leads to a Purchases type from Gmail, deduplicated by order number,
+   then answered as a sum.
+4. **D386:** semantic search over objects' text.
+5. **D387:** AI functions without code (AIP Logic).
+6. **D388:** evaluations of AI steps.
+
+Then go through each line marked *check* by hand, against the same task done in Foundry.
