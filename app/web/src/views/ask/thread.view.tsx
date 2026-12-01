@@ -8,6 +8,7 @@
 // shown back unless the thread kept it. Compact, it is the Ask side panel's conversation.
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
@@ -27,6 +28,7 @@ import { OPERATION_LABEL } from '../explorer/chain.view.ts';
 import { StartAnalysis } from '../explorer/start.view.tsx';
 import { PlanWords } from './plan.view.tsx';
 import { HowRead, Marked } from '../files/fileText.view.tsx';
+import { keepDraftNotes } from '../studio/tableDraft.view.ts';
 import styles from './ask.view.module.css';
 
 type Thread = Output<'readAskThread'>;
@@ -107,6 +109,34 @@ function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
       {turn.manifestId !== null && turn.chain !== null ? <AnsweredInSteps turn={turn} manifestId={turn.manifestId} chain={turn.chain} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <AnalyseFurther threadId={threadId} turn={turn} /> : null}
+      {turn.manifestId !== null && turn.chain === null ? <KeepAsTable threadId={threadId} turn={turn} planId={turn.manifestId} /> : null}
+    </div>
+  );
+}
+
+/**
+ * D385: an answer whose values Silo's AI read from text is read again for each question; kept as a table, they are read
+ * once and stay current. Drafted as a pipeline from the answer and opened in Studio, to check and keep.
+ */
+function KeepAsTable({ threadId, turn, planId }: { threadId: string; turn: Turn; planId: string }) {
+  const router = useRouter();
+  const plan = useQuery('readCompiledPlan', { params: { planId } }, { staleMs: 30 * 60_000 });
+  const draft = useMutation('draftAskTable', { refresh: false });
+  const create = useMutation('createPipeline', { invalidates: ['listPipelines'] });
+  if ((plan.data?.plan.extract ?? []).length === 0) return null;
+  const keep = async () => {
+    const d = await draft.run({ params: { threadId, sequence: turn.sequence } });
+    if (!d.ok) return;
+    const made = await create.run({ body: { name: d.data.name, document: d.data.document } });
+    if (!made.ok) return;
+    keepDraftNotes(made.data.id, { identifier: d.data.identifier, added: d.data.added, notCarried: d.data.notCarried });
+    router.push(hrefWith('/studio/pipelines/', { pipeline: made.data.id }) as never);
+  };
+  return (
+    <div className={styles.expired}>
+      <span className={styles.muted}>Silo&apos;s AI read these values from the records&apos; text for this answer. Kept as a table, they are read once and kept current, to ask about any time.</span>
+      <Button size="sm" icon="table" pending={draft.pending || create.pending} blocked={create.blocked} onClick={() => void keep()}>Keep as a table</Button>
+      {draft.error !== undefined ? <ErrorMessage error={draft.error} /> : create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
     </div>
   );
 }

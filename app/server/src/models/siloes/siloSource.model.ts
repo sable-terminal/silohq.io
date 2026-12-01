@@ -20,6 +20,7 @@ export interface SiloSource {
   definitionId: string | null;
   pollIntervalMinutes: number | null;
   lastPolledAt: string | null;
+  keeps: 'every_file' | 'latest_file';
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -36,6 +37,7 @@ export interface NewSiloSource {
   definitionId?: string | null;
   pollIntervalMinutes?: number | null;
   lastPolledAt?: string | null;
+  keeps?: 'every_file' | 'latest_file';
   createdBy: string;
   createdAt?: string;
   updatedAt?: string;
@@ -48,6 +50,7 @@ export type SiloSourceChanges = Partial<Pick<SiloSource,
   | 'definitionId'
   | 'pollIntervalMinutes'
   | 'lastPolledAt'
+  | 'keeps'
   | 'disabledAt'>>;
 
 export type SiloSourcePrimaryKey = Pick<SiloSource, 'id'>;
@@ -64,6 +67,7 @@ export const siloSourceTable: TableSpec<SiloSource> = {
     definitionId: '"definition_id"',
     pollIntervalMinutes: '"poll_interval_minutes"',
     lastPolledAt: '"last_polled_at"',
+    keeps: '"keeps"',
     createdBy: '"created_by"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
@@ -79,6 +83,7 @@ export const siloSourceTable: TableSpec<SiloSource> = {
     '"definition_id" as "definitionId"',
     '"poll_interval_minutes" as "pollIntervalMinutes"',
     '"last_polled_at" as "lastPolledAt"',
+    '"keeps"',
     '"created_by" as "createdBy"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',

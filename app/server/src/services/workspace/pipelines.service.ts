@@ -21,7 +21,9 @@ import { previewExportMarkings } from '../../contracts/files/file.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
-import { checkFilesSilo, uploadFile } from '../../contracts/siloes/import.contract.ts';
+import { checkFilesSilo, createImportSilo, createSource, publishDefinition, uploadFile } from '../../contracts/siloes/import.contract.ts';
+import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
+import { applyMarking } from '../../contracts/policy/governance.contract.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
@@ -239,8 +241,11 @@ interface Read {
   ids: Map<string, string[]>;
 }
 
-/** Every object of a type, as a set's definition given whole (D325). */
-const everyOf = (objectTypeId: string) => ({ kind: 'filter' as const, base: { objectTypeId }, predicate: { cel: 'true', properties: [] } });
+/** Every object of a type, as a set's definition given whole (D325); only those its search finds (D385). */
+const everyOf = (objectTypeId: string, search?: { propertyId: string; words: string }) => ({
+  kind: 'filter' as const, base: { objectTypeId }, predicate: { cel: 'true', properties: [] },
+  ...(search === undefined ? {} : { search: { property: search.propertyId, words: search.words } }),
+});
 
 /** Every input read as the caller: its columns named by the properties' API names. */
 async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<Read> {
@@ -248,7 +253,7 @@ async function readInputs(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocume
   const apiName = new Map(manifest.objectTypes.flatMap((t) => t.properties.map((p) => [p.identityId, p.apiName] as const)));
   const types = await typesOf(deps, ctx, doc.inputs.flatMap((i) => (i.objectSetId === undefined ? [] : [i.objectSetId])));
   const reads = await Promise.all(doc.inputs.map((i) => readRange(deps, ctx, {
-    id: i.id, objectSetId: i.objectSetId, definition: i.objectTypeId === undefined ? undefined : everyOf(i.objectTypeId), propertyIds: i.propertyIds, limit: i.limit,
+    id: i.id, objectSetId: i.objectSetId, definition: i.objectTypeId === undefined ? undefined : everyOf(i.objectTypeId, i.search), propertyIds: i.propertyIds, limit: i.limit,
   }, i.objectTypeId ?? types.get(i.objectSetId!))));
   const tables = new Map<string, Table>();
   doc.inputs.forEach((input, n) => {
@@ -453,6 +458,112 @@ export async function stagePlan(deps: WorkspaceDeps, ctx: Keyed, id: string, inp
     params: { branchId: input.branchId }, body: { actionTypeId: input.actionTypeId, parameters: input.parameters as never, objects },
   }, { ...options, idempotencyKey: `plan.${ctx.idempotencyKey}` });
   return { stagedActionId: staged.id, rows: chosen.length, objects: rowOf.size, targets: objects.length };
+}
+
+// ----------------------------------------------------------------------------- tables kept by Silo (D385)
+
+type ImportType = 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp';
+/** A property's type as an Import Silo field's. */
+const IMPORT_TYPE: Readonly<Record<string, ImportType>> = {
+  string: 'string', integer: 'integer', long: 'integer', decimal: 'decimal', double: 'decimal', number: 'decimal', boolean: 'boolean',
+  date: 'date', timestamp: 'timestamp', datetime: 'timestamp',
+};
+
+/**
+ * Each output column's type: an AI step's value as it declares it; an input's property as its type, while it passes
+ * through under its name; anything else a number where every value is one (written as a decimal, so a later run's
+ * fraction still reads), else text. A column whose type is a guess is never narrower than its values.
+ */
+export function columnTypes(doc: PipelineDocument, table: Table, propertyType: (apiName: string) => string | undefined): { name: string; type: ImportType }[] {
+  const declared = new Map<string, ImportType>();
+  for (const step of doc.steps) if (step.op === 'extract') for (const f of step.fields) declared.set(f.as, f.type);
+  return table.columns.map((name, i) => {
+    const known = declared.get(name) ?? IMPORT_TYPE[propertyType(name) ?? ''];
+    if (known !== undefined) return { name, type: known };
+    const values = table.rows.map((r) => r[i]).filter((v) => v !== null && v !== undefined);
+    if (values.length > 0 && values.every((v) => typeof v === 'number')) return { name, type: 'decimal' as const };
+    if (values.length > 0 && values.every((v) => typeof v === 'boolean')) return { name, type: 'boolean' as const };
+    return { name, type: 'string' as const };
+  });
+}
+
+/** See makePipelineTable. A step that fails says what was made before it. */
+export async function makeTable(deps: WorkspaceDeps, ctx: Keyed, id: string, input: {
+  name: string; identifier?: string | undefined; schedule: string; retentionDays: number;
+}) {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'pipeline.save' });
+  const found = await owned(deps, me, id);
+  if (found.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline is not made a table', { code: 'workspace.pipeline_archived' });
+  const doc = documentOf(found);
+  if (doc.output !== undefined) throw new AppError('conflict', 'the pipeline writes into a Silo already: its rows are kept there', { code: 'workspace.table_has_output' });
+  await checkDocument(deps, ctx, doc);
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const key = ctx.idempotencyKey ?? uuidv7();
+  // The columns, from the inputs as the caller reads them; the AI step's values are not read for this.
+  const read = await readInputs(deps, ctx, doc);
+  const refused = read.inputs.find((i) => i.refused !== null);
+  if (refused !== undefined) throw refuse(`the input ${refused.id} was not read for you: ${refused.refused}`, 'workspace.pipeline_input_refused');
+  let table: Table;
+  try {
+    table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, {
+      solve: await solverFor(doc.steps), code: runSandboxed, extract: async (_step, texts) => texts.map(() => ({})),
+    });
+  } catch (error) {
+    if (error instanceof StepError) throw refuse(`step ${error.step}: ${error.message}`, 'workspace.pipeline_step_failed');
+    throw error;
+  }
+  if (table.columns.length === 0) throw refuse('the steps make no columns to keep', 'workspace.table_no_columns');
+  if (input.identifier !== undefined && !table.columns.includes(input.identifier)) {
+    throw refuse(`the steps make no column ${input.identifier} to identify each row by`, 'workspace.table_identifier_unknown');
+  }
+  const manifest = await deps.services.call(getManifest, { query: {} }, options);
+  const typeOf = new Map(manifest.objectTypes.flatMap((t) => t.properties.map((p) => [p.apiName, p.dataType] as const)));
+  const columns = columnTypes(doc, table, (name) => typeOf.get(name));
+  const bad = columns.find((c) => !/^[a-z][a-z0-9_]{0,62}$/.test(c.name));
+  if (bad !== undefined) throw refuse(`the column ${bad.name} is not a name a table's field can have: name it in lower case, with _ for spaces`, 'workspace.table_column_name');
+  // Its Silo carries every marking of what the inputs read, so the table never declassifies.
+  const { markings } = read.lineage.length === 0 ? { markings: [] } : await deps.services.call(previewExportMarkings, { body: { inputs: read.lineage } }, options);
+  const silo = await deps.services.call(createImportSilo, {
+    body: { name: input.name, purpose: `A table kept by Silo: the pipeline ${input.name} writes it each run`, retentionDays: input.retentionDays },
+  }, { ...options, idempotencyKey: `table.${key}.silo` });
+  const made = (step: string) => `the Silo ${input.name} was made, but ${step}`;
+  try {
+    for (const m of markings) await deps.services.call(applyMarking, { body: { markingId: m.id, resource: { type: 'silo', id: silo.id } } }, options);
+  } catch (error) {
+    throw new AppError('forbidden', `${made('it could not be marked as what it reads is')}: ${isAppError(error) ? error.message : 'the marking failed'}`, { code: 'workspace.table_not_marked' });
+  }
+  const definition = await deps.services.call(publishDefinition, {
+    params: { siloId: silo.id },
+    body: {
+      route: 'builder', document: {
+        objects: [{
+          name: input.name, ...(input.identifier === undefined ? {} : { identifier: input.identifier }),
+          fields: columns.map((c) => ({ name: c.name, type: c.type, extraction: { kind: 'column' as const, column: c.name } })),
+        }],
+      },
+    },
+  }, options);
+  const source = await deps.services.call(createSource, { params: { siloId: silo.id }, body: { kind: 'upload', definitionId: definition.id, keeps: 'latest_file' } }, options);
+  const filename = `${input.name.replace(/[^A-Za-z0-9 ._-]/g, '').trim() || 'table'}.csv`;
+  const pipeline = await save(deps, ctx, id, { document: { ...doc, output: { siloId: silo.id, sourceId: source.id, filename } }, lockVersion: found.lockVersion })
+    .catch((error: unknown) => { throw isAppError(error) ? new AppError(error.category, made(`the pipeline could not write into it: ${error.message}`), { code: error.code }) : error; });
+  await setSchedule(deps, ctx, pipeline.id, { schedule: input.schedule, pauseAfterFailures: 3 });
+  const p = await owned(deps, me, pipeline.id);
+  const run = await execute(deps, ctx, p, me, `table.${key}.run`, false, true);
+  // The object type, from the Silo's connection, as the caller.
+  let objectType: { outcome: 'applied' | 'nothing_new' | 'awaiting_review'; proposalId: string | null; reason: 'second_reviewer' | 'not_permitted' | 'needs_manage' | null } =
+    { outcome: 'nothing_new', proposalId: null, reason: null };
+  if (definition.connectionId !== null) {
+    const derived = await deps.services.call(deriveAndApply, { body: { connectionId: definition.connectionId } }, options);
+    objectType = derived.outcome === 'nothing_new' ? objectType
+      : { outcome: derived.outcome, proposalId: derived.proposal.id, reason: derived.outcome === 'awaiting_review' ? derived.reason : null };
+  }
+  await inTransaction(deps.databases.pool('control'), me.request, (db) => recordEvent(db, me, ctx.correlationId, {
+    event: 'pipeline_table_made', resource: { type: 'pipeline', id: pipeline.id },
+    detail: { silo_id: silo.id, columns: columns.length, markings: markings.length, object_type: objectType.outcome },
+  }));
+  return { pipeline: await get(deps, ctx, pipeline.id), siloId: silo.id, sourceId: source.id, run, columns, objectType };
 }
 
 /**

@@ -611,6 +611,26 @@ describe('Import (spec 68)', () => {
     assert.ok(left === undefined || left.appended.length + left.rows.size === 0, 'the concept\'s imported rows are gone');
   });
 
+  test('a source that keeps only its newest file (D385): each file read replaces the rows of those before it, which are kept, saying what replaced them', async () => {
+    const latest = await gateway.call(createSource, { params: { siloId: silo.id }, body: { kind: 'upload', definitionId, keeps: 'latest_file' } }, rc.cell.as(rc.root));
+    assert.equal(latest.keeps, 'latest_file');
+    const rowsOf = (fileId: string) => bq.table(importTableOf('Invoices'))!.appended.filter((r) => r['_file_id'] === fileId).map((r) => r['_row_ref']);
+    const first = await upload('week 1.csv', csv, latest.id);
+    assert.equal((await processed(first.id)).status, 'processed');
+    assert.deepEqual(rowsOf(first.id), ['INV-1', 'INV-2', 'INV-3']);
+    const second = await upload('week 2.csv', 'Invoice,Supplier,Amount,Date\nINV-1,Acme Ltd,120.50,2026-10-01\nINV-4,Delta,10,2026-10-08\n', latest.id);
+    assert.equal((await processed(second.id)).status, 'processed');
+    assert.deepEqual(rowsOf(second.id), ['INV-1', 'INV-4']);
+    const replaced = await until('the first file to be replaced', async () => {
+      const f = (await gateway.call(listFiles, { params: { siloId: silo.id } }, rc.cell.as(rc.root))).files.find((x) => x.id === first.id)!;
+      return f.status === 'superseded' ? f : undefined;
+    });
+    assert.equal(replaced.supersededBy, second.id);
+    assert.deepEqual(rowsOf(first.id), [], 'its rows gone, so nothing is counted twice');
+    assert.ok(store.keys('siloes').some((k) => k.endsWith(first.id)), 'the file itself kept');
+    assert.deepEqual((await events('file_superseded')).map((e) => (e as { file_id: string }).file_id), [first.id]);
+  });
+
   test('an Excel workbook is read like a CSV: its first sheet by columns, certain, its serial dates as dates, no model (68.2)', async () => {
     const asked = rc.modelRequests.length;
     const sheet = '<row r="1"><c r="A1" t="inlineStr"><is><t>Invoice</t></is></c><c r="B1" t="inlineStr"><is><t>Supplier</t></is></c>'

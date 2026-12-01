@@ -84,6 +84,7 @@ export function fileView(f: SiloFile): FileView {
   return {
     id: f.id, siloId: f.siloId, sourceId: f.sourceId, filename: f.filename, sizeBytes: Number(f.sizeBytes), contentType: f.contentType,
     contentClass: f.contentClass, receivedAt: f.receivedAt, processedAt: f.processedAt, status: f.status, errorStage: f.errorStage,
+    supersededBy: f.supersededBy,
   };
 }
 
@@ -94,7 +95,7 @@ export const definitionView = (d: SiloDefinition) => ({
 
 export const sourceView = (s: SiloSource) => ({
   id: s.id, siloId: s.siloId, kind: s.kind, location: s.location, definitionId: s.definitionId, pollIntervalMinutes: s.pollIntervalMinutes,
-  lastPolledAt: s.lastPolledAt, createdAt: s.createdAt, disabledAt: s.disabledAt,
+  lastPolledAt: s.lastPolledAt, createdAt: s.createdAt, disabledAt: s.disabledAt, keeps: s.keeps,
 });
 
 async function importSilo(deps: ImportDeps, ctx: Context, siloId: string): Promise<Silo> {
@@ -177,8 +178,8 @@ export async function publishDefinition(deps: ImportDeps, ctx: Context, siloId: 
     });
     return inserted;
   });
-  await answerAsSource(deps, ctx, siloId);
-  return definitionView(row);
+  const connectionId = await answerAsSource(deps, ctx, siloId);
+  return { ...definitionView(row), connectionId };
 }
 
 /**
@@ -187,7 +188,7 @@ export async function publishDefinition(deps: ImportDeps, ctx: Context, siloId: 
  * published; with it the Silo leaves provisioning. Derivation maps its objects like any
  * connector's (68.5).
  */
-async function answerAsSource(deps: ImportDeps, ctx: Context, siloId: string): Promise<void> {
+async function answerAsSource(deps: ImportDeps, ctx: Context, siloId: string): Promise<string | null> {
   const pool = deps.databases.pool('control');
   const { silo, objects, markingIds } = await inTransaction(pool, ctx.request, async (db) => {
     const found = await loadSilo(db, siloId, 'import');
@@ -198,7 +199,7 @@ async function answerAsSource(deps: ImportDeps, ctx: Context, siloId: string): P
     }
     return { silo: found, objects: [...byTable.values()], markingIds: (await resourceMarkingRepo.markingsFor(db, 'silo', [siloId])).map((m) => m.markingId) };
   }, { readOnly: true });
-  if (objects.length === 0 || silo.storeRef === null) return;
+  if (objects.length === 0 || silo.storeRef === null) return silo.sourceConnectionId;
   const source = await deps.services.call(registerSiloSource, {
     params: { siloId },
     body: { name: silo.name, document: siloManifestOf({ id: silo.id, name: silo.name, storeRef: silo.storeRef }, { objects }) as never, markingIds },
@@ -210,6 +211,7 @@ async function answerAsSource(deps: ImportDeps, ctx: Context, siloId: string): P
       sourceConnectionId: source.connectionId, ...(fresh.status === 'provisioning' ? { status: 'active' as const } : {}), version: String(BigInt(fresh.version) + 1n) as never,
     });
   });
+  return source.connectionId;
 }
 
 export async function listDefinitions(deps: ImportDeps, ctx: Context, siloId: string) {
@@ -232,7 +234,7 @@ export async function listSources(deps: ImportDeps, ctx: Context, siloId: string
 }
 
 export async function createSource(deps: ImportDeps, ctx: Context, siloId: string, input:
-  { kind: 'upload'; definitionId?: string | undefined } | { kind: 'watched'; definitionId: string; pollIntervalMinutes: number }) {
+  { kind: 'upload'; definitionId?: string | undefined; keeps?: 'every_file' | 'latest_file' | undefined } | { kind: 'watched'; definitionId: string; pollIntervalMinutes: number }) {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
   await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
@@ -249,9 +251,10 @@ export async function createSource(deps: ImportDeps, ctx: Context, siloId: strin
       id, organisationId: silo.organisationId, siloId, kind: input.kind,
       location: objectKey.organisation(silo.organisationId, 'silo', siloId, 'drop', id), definitionId: input.definitionId ?? null,
       pollIntervalMinutes: input.kind === 'watched' ? input.pollIntervalMinutes : null, createdBy: creator,
+      keeps: input.kind === 'upload' ? input.keeps ?? 'every_file' : 'every_file',
     });
     await recordEvent(db, ctx.request, ctx.correlationId, {
-      event: 'silo_source_created', resource: { type: 'silo', id: siloId }, detail: { source_id: id, kind: input.kind }, service: 'siloes-import',
+      event: 'silo_source_created', resource: { type: 'silo', id: siloId }, detail: { source_id: id, kind: input.kind, keeps: inserted.keeps }, service: 'siloes-import',
     });
     return inserted;
   });

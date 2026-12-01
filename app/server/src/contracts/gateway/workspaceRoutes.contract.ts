@@ -513,6 +513,12 @@ export const runPipeline = definePublicRoute({
   params: pl.runPipeline.params, response: pl.runPipeline.response, status: 201, forwards: pl.runPipeline,
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
+/** D385: a pipeline's rows kept by Silo as a table: its Silo, the object type made from it, the pipeline run now and each day. */
+export const makePipelineTable = definePublicRoute({
+  name: 'makePipelineTable', method: 'POST', path: '/pipelines/:pipelineId/table', session: 'complete', permission: { permission: 'pipeline.save' },
+  params: pl.makePipelineTable.params, body: pl.makePipelineTable.body, response: pl.makePipelineTable.response, status: 201, forwards: pl.makePipelineTable,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 export const listPipelineRuns = definePublicRoute({
   name: 'listPipelineRuns', method: 'GET', path: '/pipelines/:pipelineId/runs', session: 'complete', ownRecords: true,
   params: pl.listPipelineRuns.params, response: pl.listPipelineRuns.response, forwards: pl.listPipelineRuns,
@@ -772,7 +778,7 @@ export const WORKSPACE_ROUTES = [
   createReport, listReports, getReport, saveReport, readReportBlocks, copyReport, archiveReport, shareReport, revokeReportShare, listReportShares, exportReport,
   createProcess, listProcesses, getProcess, saveProcess, readProcessAnalysis, copyProcess, archiveProcess, shareProcess, revokeProcessShare, listProcessShares,
   exportProcess,
-  createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, listPipelineRuns, getPipelineRun, archivePipeline,
+  createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
   createMeasurementPlan, listMeasurementPlans, getMeasurementPlan, saveMeasurementPlan, archiveMeasurementPlan, runMeasurement, listMeasurementRuns, readMeasurementView,
   createAiAgent, listAiAgents, getAiAgent, saveAiAgent, copyAiAgent, archiveAiAgent, shareAiAgent, revokeAiAgentShare, listAiAgentShares,

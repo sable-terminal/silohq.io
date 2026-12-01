@@ -66,6 +66,13 @@ export const rerunAskTurn = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** D385: an answer that read values from text, drafted as the pipeline that would keep them as a table. */
+export const draftAskTable = definePublicRoute({
+  name: 'draftAskTable', method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/table-drafts', session: 'complete', ownRecords: true,
+  params: th.draftTurnTable.params, response: th.draftTurnTable.response, forwards: th.draftTurnTable,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 /** The web context policy: the organisation's switch for anyone in it; scope policies where the reader holds ask.web.manage. */
 export const readAskWebPolicy = definePublicRoute({
   name: 'readAskWebPolicy', method: 'GET', path: '/ask/web-policy', session: 'complete', ownRecords: true,
@@ -89,6 +96,6 @@ export const setAskWebScopePolicy = definePublicRoute({
 });
 
 export const ASK_ROUTES = [
-  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, readAskWebPolicy, setAskWebPolicy,
+  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, draftAskTable, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy,
 ];

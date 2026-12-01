@@ -20,7 +20,7 @@ import { fieldAliasRepo } from '../../repos/ontology/index.repo.ts';
 import { narrowFor, WIDEN_ON } from './narrowing.service.ts';
 import { z } from 'zod';
 import type {
-  CompileOutcome, compileFailure, compilePlan, DeprecationNotice, getCompiledPlan, getVocabulary, runCompiledPlan,
+  CompileOutcome, compileFailure, compilePlan, DeprecationNotice, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan,
 } from '../../contracts/compile/compile.contract.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { runPlan, type queryResult } from '../../contracts/executor/result.contract.ts';
@@ -51,6 +51,7 @@ import { reportLineageWriteFailure, writeLineage, type LineageActor } from '../l
 import { isRefusal, readerAccess, type ReaderAccess } from '../planner/access.service.ts';
 import type { PlanCall } from '../planner/deps.service.ts';
 import { activeVersion, manifestOf } from '../planner/manifests.service.ts';
+import { pipelineDocument, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { localToday } from '../planner/period.service.ts';
 import {
   CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
@@ -711,6 +712,67 @@ export async function copyBinding(deps: CompileDeps, ctx: HandlerContext, fromId
   if (isRefusal(parameters)) throw new AppError('integrity', parameters.reason, { code: parameters.code });
   await keepBinding(deps, ctx, toId, row.compiledManifestId, parameters);
   return { bindingId: toId, planId: row.compiledManifestId };
+}
+
+/** D385: words that name a reference a record is one of; and an amount's. */
+const REFERENCE_WORDS = /\b(order|reference|ref|invoice|receipt|booking|transaction|confirmation)\b/i;
+const MONEY_WORDS = /\b(amount|total|price|cost|spent|spend|paid|payment|charge|fee|value)\b/i;
+
+/** See draftPlanTable. */
+export async function draftTable(deps: CompileDeps, ctx: HandlerContext, planId: string, bindingId: string | undefined): Promise<z.output<typeof draftPlanTable.response>> {
+  const stored = await compiledPlan(deps, ctx, planId);
+  const plan = stored.plan;
+  const parameters = await boundParameters(deps, ctx, planId, bindingId);
+  if (isRefusal(parameters)) throw new AppError('integrity', parameters.reason, { code: parameters.code });
+  const root = plan.nodes[0];
+  const extract = plan.extract ?? [];
+  if (root?.objectTypeId === undefined) throw new AppError('validation', 'a table is kept of one type\'s records, and this answer read an interface', { code: 'compile.table_unsupported' });
+  if (extract.length === 0) {
+    throw new AppError('validation', 'this answer read no values from text: a table is kept of what Silo\'s AI reads; make a pipeline in Studio for the rest', { code: 'compile.table_no_text' });
+  }
+  const manifest = await manifestOf(plannerDeps(deps), callOf(ctx), plan.ontologyVersionId);
+  const type = manifest.objectTypes.find((t) => t.id === root.objectTypeId);
+  if (type === undefined) throw new AppError('not_found', 'the type the answer read is not in the ontology now', { code: 'compile.table_type_unknown' });
+  const property = (id: string) => type.properties.find((p) => p.identityId === id);
+  const extracted = new Set(extract.map((x) => x.id));
+  // Every property the answer read of the root, its title, and what the AI reads from.
+  const read = [
+    type.titlePropertyIdentityId, ...plan.select.filter((s) => s.node === 0 && s.property !== undefined).map((s) => s.property!),
+    ...root.filters.map((f) => f.property), ...extract.flatMap((x) => x.from),
+  ].filter((id) => !extracted.has(id) && property(id) !== undefined);
+  const propertyIds = [...new Set(read)].slice(0, 50);
+  const notCarried: string[] = [];
+  let search: { propertyId: string; words: string } | undefined;
+  for (const f of root.filters) {
+    const name = property(f.property)?.displayName ?? extract.find((x) => x.id === f.property)?.displayName ?? 'a property';
+    const bound = f.value !== undefined && typeof f.value === 'object' && f.value !== null && 'param' in f.value ? parameters[(f.value as { param: string }).param] : undefined;
+    if (f.op === 'search' && search === undefined && typeof bound === 'string' && bound.trim() !== '') search = { propertyId: f.property, words: bound.trim().slice(0, 200) };
+    else notCarried.push(`${name} ${f.op === 'search' ? 'mentions' : f.op.replaceAll('_', ' ')} the value you gave: the table keeps every one; ask about it of the table`);
+  }
+  if (plan.hops.length > 0) notCarried.push('the links the answer followed: the table keeps the records it read; link it in the ontology');
+  const fields = extract.map((x) => ({ as: x.apiName, type: x.dataType, find: x.find }));
+  const added: { column: string; why: string }[] = [];
+  const taken = new Set([...fields.map((f) => f.as), ...propertyIds.map((id) => property(id)!.apiName)]);
+  const money = extract.some((x) => x.dataType === 'decimal' && (MONEY_WORDS.test(x.displayName) || MONEY_WORDS.test(x.find)));
+  let identifier: string | null = extract.find((x) => x.dataType === 'string' && (REFERENCE_WORDS.test(x.displayName) || REFERENCE_WORDS.test(x.find)))?.apiName ?? null;
+  if (money && identifier === null && !taken.has('reference') && fields.length < 5) {
+    fields.push({ as: 'reference', type: 'string', find: 'the order, invoice, booking or receipt number this is about, exactly as written' });
+    added.push({ column: 'reference', why: 'so one order mailed more than once (confirmed, then dispatched) is counted once' });
+    identifier = 'reference';
+  }
+  if (money && !extract.some((x) => /currency/i.test(x.apiName)) && !taken.has('currency') && fields.length < 5) {
+    fields.push({ as: 'currency', type: 'string', find: 'the currency of the amount, as its three-letter code (GBP, EUR, USD)' });
+    added.push({ column: 'currency', why: 'so amounts in different currencies are never added together' });
+  }
+  const from = [...new Set(extract.flatMap((x) => x.from))].map((id) => property(id)?.apiName).filter((n): n is string => n !== undefined);
+  const steps: PipelineDocument['steps'] = [{ op: 'extract', from, fields }];
+  if (identifier !== null) steps.push({ op: 'dedupe', by: [identifier], keepEmpty: true });
+  const document = pipelineDocument.parse({
+    schemaVersion: '1',
+    inputs: [{ id: type.apiName.slice(0, 31).replace(/^[^a-z]+/, 'x'), objectTypeId: type.id, propertyIds, limit: 50_000, ...(search === undefined ? {} : { search }) }],
+    steps,
+  });
+  return { document, identifier, added, notCarried };
 }
 
 export async function compiledPlan(deps: CompileDeps, ctx: HandlerContext, planId: string): Promise<z.output<typeof getCompiledPlan.response>> {

@@ -33,7 +33,8 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom, NameDialog, NotFound, useDraft } from './kit.view.tsx';
-import { type Columns } from './stepColumns.view.ts';
+import { columnsThrough, type Columns } from './stepColumns.view.ts';
+import { draftNotes, type TableDraftNotes } from './tableDraft.view.ts';
 import { Steps } from './steps.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
@@ -171,6 +172,21 @@ function InputEditor({ input, onChange, onRemove }: { input: Input; onChange: (i
           hint="A column holding each row's object, so a plan's chosen rows can be staged as Actions on them."
           onChange={(e) => { const v = e.target.value.trim(); onChange(v === '' ? (({ idColumn: _i, ...rest }) => rest)(input) : { ...input, idColumn: v }); }} />
       </div>
+      {input.objectTypeId !== undefined && type !== undefined ? (
+        <div className={styles.fields}>
+          <TextField label="Only those that mention" value={input.search?.words ?? ''} placeholder="Every one" maxLength={200}
+            hint="Words the system's own search finds (as a mailbox's search does), so only those are read."
+            onChange={(e) => {
+              const words = e.target.value;
+              const { search: _s, ...rest } = input;
+              onChange(words.trim() === '' ? rest : { ...rest, search: { propertyId: input.search?.propertyId ?? type.titleProperty ?? type.properties[0]?.identityId ?? '', words } });
+            }} />
+          {input.search !== undefined ? (
+            <SelectField label="In" value={input.search.propertyId} onChange={(e) => onChange({ ...input, search: { ...input.search!, propertyId: e.target.value } })}
+              options={type.properties.map((x) => ({ value: x.identityId, label: x.displayName }))} />
+          ) : null}
+        </div>
+      ) : null}
       {type !== undefined ? (
         <fieldset className={styles.fieldset}>
           <legend>Columns</legend>
@@ -192,7 +208,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
   const run = useMutation('runPipeline', { invalidates: ['listPipelineRuns'] });
   const archive = useMutation('archivePipeline', { invalidates: ['getPipeline', 'listPipelines'] });
   const [tab, setTab] = useTab(TABS);
-  const [dialog, setDialog] = useState<'rename' | 'archive' | undefined>();
+  const [dialog, setDialog] = useState<'rename' | 'archive' | 'table' | undefined>();
   const p = read.data;
   const draft = useDraft<Doc>(p);
   const { data: vocabulary } = useVocabulary();
@@ -218,7 +234,8 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
     say('Saved');
     return true;
   };
-  const runBlocked = archived ? 'Archived' : draft.edited ? 'Save it first' : doc.output === undefined ? 'Choose where it writes first' : run.blocked;
+  const runBlocked = archived ? 'Archived' : draft.edited ? 'Save it first' : doc.output === undefined ? 'Choose where it writes first, or keep it as a table' : run.blocked;
+  const columnsOut = columnsThrough(inputColumns(doc.inputs[0]?.id ?? ''), doc.steps, inputColumns).at(-1);
   return (
     <Page title={p.name} documentTitle={p.name} width="full" crumbs={[{ label: 'Studio' }, { label: 'Pipelines', href: '/studio/pipelines/' }]}
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}<span className={styles.muted}>{scheduleText(p.schedule)}</span>{draft.edited ? <Badge tone="warn">Unsaved changes</Badge> : null}</span>}
@@ -230,6 +247,9 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
             say(r.data.status === 'failed' ? 'The run failed: see Runs' : 'Run started');
             setTab('runs');
           })}>Run it now</Button>
+          {doc.output === undefined && !archived ? (
+            <Button icon="table" blocked={draft.edited ? 'Save it first' : undefined} onClick={() => setDialog('table')}>Keep as a table</Button>
+          ) : null}
           <Menu label="More" items={[
             { label: 'Rename', icon: 'edit', disabled: archived, onSelect: () => setDialog('rename') },
             { separator: true },
@@ -239,6 +259,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
       }>
       <div className={styles.stack} data-grow-host="">
         {archived ? <Banner tone="info" title="Archived">Its schedule is stopped; it can be read, not run.</Banner> : null}
+        <FromQuestion pipelineId={pipelineId} kept={doc.output !== undefined} onKeep={() => setDialog('table')} />
         {draft.stale ? <Banner tone="warn" title="Saved elsewhere since you opened it">Saving now would be refused. Copy what you changed, then open it again.</Banner> : null}
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
         {run.error !== undefined ? <ErrorMessage error={run.error} /> : null}
@@ -273,6 +294,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
           )}
         </TabPanel>
       </div>
+      {dialog === 'table' ? <KeepTableDialog pipeline={p} columns={columnsOut} onClose={() => setDialog(undefined)} onMade={() => { setDialog(undefined); setTab('runs'); }} /> : null}
       <NameDialog key={`rename:${p.lockVersion}`} open={dialog === 'rename'} title="Rename the pipeline" initial={p.name} action="Rename" pending={save.pending} error={save.error}
         hint={draft.edited ? 'Renaming saves your other changes too.' : undefined}
         onClose={() => setDialog(undefined)} onSave={(n) => void doSave(n).then((ok) => ok && setDialog(undefined))} />
@@ -286,6 +308,60 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
           return r;
         }}><p>Its schedule stops. What it already wrote stays in its Silo.</p></ConfirmDialog>
     </Page>
+  );
+}
+
+/** A pipeline Ask made from a question (D385): what Silo added and left out, and the next step marked. */
+function FromQuestion({ pipelineId, kept, onKeep }: { pipelineId: string; kept: boolean; onKeep: () => void }) {
+  const [notes, setNotes] = useState<TableDraftNotes | undefined>();
+  useEffect(() => setNotes(draftNotes(pipelineId)), [pipelineId]);
+  if (notes === undefined || kept) return null;
+  return (
+    <Banner tone="info" title="Made from your question: check it, then keep it as a table">
+      <p>It reads the records your answer read, and Silo&apos;s AI reads the same values from each one&apos;s text. Preview it, change what you like, then keep it: Silo writes it as a table every day and makes it an object type you can ask about.</p>
+      {notes.added.length > 0 ? <ul>{notes.added.map((a) => <li key={a.column}>Silo added <strong>{a.column}</strong> {a.why}.</li>)}</ul> : null}
+      {notes.notCarried.length > 0 ? <ul>{notes.notCarried.map((n) => <li key={n}>Not carried over: {n}.</li>)}</ul> : null}
+      <Button size="sm" variant="primary" icon="table" onClick={onKeep}>Keep as a table</Button>
+    </Banner>
+  );
+}
+
+const TABLE_SCHEDULES = [
+  { value: '0 6 * * *', label: 'Every day at 6:00' }, { value: '0 * * * *', label: 'Every hour' }, { value: '0 6 * * 1', label: 'Every Monday at 6:00' },
+];
+const TABLE_NAME = /^[A-Za-z][A-Za-z0-9 _-]{0,62}$/;
+
+/** D385: the pipeline kept as a table: its own Silo, an object type, run now and on a schedule. */
+function KeepTableDialog({ pipeline, columns, onClose, onMade }: { pipeline: Pipeline; columns: Columns; onClose: () => void; onMade: () => void }) {
+  const say = useToast();
+  const make = useMutation('makePipelineTable', { invalidates: ['getPipeline', 'listPipelines', 'listPipelineRuns', 'listSiloes'] });
+  const suggested = draftNotes(pipeline.id)?.identifier ?? '';
+  const [name, setName] = useState(pipeline.name.replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/^[^A-Za-z]+/, '').trim().slice(0, 63));
+  const [identifier, setIdentifier] = useState(suggested);
+  const [schedule, setSchedule] = useState('0 6 * * *');
+  return (
+    <Dialog open onClose={onClose} title="Keep as a table" size="md" busy={make.pending}>
+      <form className={styles.form} onSubmit={async (e) => {
+        e.preventDefault();
+        const r = await make.run({ params: { pipelineId: pipeline.id }, body: { name: name.trim(), schedule, ...(identifier === '' ? {} : { identifier }) } });
+        if (!r.ok) return;
+        const typed = r.data.objectType.outcome === 'applied' ? ' and its object type made' : r.data.objectType.outcome === 'awaiting_review' ? '; its object type waits for review in Ontology' : '';
+        say(`Kept as ${name.trim()}${typed}. Its first run has started`);
+        onMade();
+      }}>
+        <p className={styles.muted}>Silo makes a Silo named for the table, writes this pipeline&apos;s rows into it each run (each run replacing the last), and makes it an object type you can ask about. It carries the markings of what the pipeline reads.</p>
+        <TextField label="Name" required value={name} maxLength={63} onChange={(e) => setName(e.target.value)}
+          error={name.trim() === '' || TABLE_NAME.test(name.trim()) ? undefined : 'Letters, digits, spaces, _ and -, starting with a letter'} hint="What each row is, in the plural: Purchases, Deliveries." />
+        <SelectField label="Each row is one" value={identifier} placeholder="Row (no column identifies it)" onChange={(e) => setIdentifier(e.target.value)}
+          options={(columns ?? []).map((c) => ({ value: c, label: c }))} hint="A column whose value identifies a row, such as an order number." />
+        <SelectField label="Runs" value={schedule} onChange={(e) => setSchedule(e.target.value)} options={TABLE_SCHEDULES} />
+        {make.error !== undefined ? <ErrorMessage error={make.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={make.pending} blocked={make.blocked} disabled={!TABLE_NAME.test(name.trim())}>Keep it</Button>
+        </FormActions>
+      </form>
+    </Dialog>
   );
 }
 

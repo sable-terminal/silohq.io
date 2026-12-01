@@ -22,10 +22,11 @@ export interface SiloFile {
   contentClass: 'tabular' | 'structured' | 'prose' | 'asset_model' | 'site_plan' | 'media';
   receivedAt: string;
   processedAt: string | null;
-  status: 'received' | 'processed' | 'failed' | 'purged';
+  status: 'received' | 'processed' | 'failed' | 'purged' | 'superseded';
   /** The failing stage, never a value. */
   errorStage: string | null;
   purgedAt: string | null;
+  supersededBy: string | null;
   updatedAt: string;
 }
 
@@ -42,9 +43,10 @@ export interface NewSiloFile {
   contentClass: 'tabular' | 'structured' | 'prose' | 'asset_model' | 'site_plan' | 'media';
   receivedAt?: string;
   processedAt?: string | null;
-  status?: 'received' | 'processed' | 'failed' | 'purged';
+  status?: 'received' | 'processed' | 'failed' | 'purged' | 'superseded';
   errorStage?: string | null;
   purgedAt?: string | null;
+  supersededBy?: string | null;
   updatedAt?: string;
 }
 
@@ -57,7 +59,8 @@ export type SiloFileChanges = Partial<Pick<SiloFile,
   | 'processedAt'
   | 'status'
   | 'errorStage'
-  | 'purgedAt'>>;
+  | 'purgedAt'
+  | 'supersededBy'>>;
 
 export type SiloFilePrimaryKey = Pick<SiloFile, 'id'>;
 
@@ -79,6 +82,7 @@ export const siloFileTable: TableSpec<SiloFile> = {
     status: '"status"',
     errorStage: '"error_stage"',
     purgedAt: '"purged_at"',
+    supersededBy: '"superseded_by"',
     updatedAt: '"updated_at"',
   },
   json: [],
@@ -97,6 +101,7 @@ export const siloFileTable: TableSpec<SiloFile> = {
     '"status"',
     '"error_stage" as "errorStage"',
     '"purged_at" as "purgedAt"',
+    '"superseded_by" as "supersededBy"',
     '"updated_at" as "updatedAt"',
   ].join(', '),
 };

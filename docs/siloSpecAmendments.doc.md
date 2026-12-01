@@ -316,3 +316,33 @@ are in docs/siloPalantirParity.doc.md.
   runs. A completed run keeps only what its rows still need; a changed step reads again; archiving the pipeline lets it
   all go. Switching a system off stops Silo's AI reading its text from then on; values read before stay with the
   pipeline, as they stay in the output it wrote.
+- **A pipeline's rows kept as a table (D385), as Foundry's pipeline outputs backing object types.**
+  - *66 and 68, a source that keeps only its newest file.* An upload point may keep every file (as before) or only its
+    newest: each file read replaces the rows of the earlier ones. Their rows are deleted after its own load, so for a
+    moment both answer, never neither. The files are kept, superseded, naming the file that replaced them
+    (file_superseded). A file older than one already there is superseded without being loaded. Pipelines' runs no longer
+    pile up as duplicate rows.
+  - *24.4, a set over a type may search.* A set over a type may carry a search: words found by the system's own search
+    (D380) in one property. A pipeline input of a type may carry one, so a mailbox is read for its receipts, never whole.
+    The words are checked as a predicate's literals are: never what looks like a record value.
+  - *Pipelines, keep as a table (makePipelineTable).* One of the person's pipelines with no output of its own gets:
+    - a new Import Silo of the table's name, marked with every marking of what its inputs read;
+    - a definition made from its rows' columns, each typed as its property or as the AI step declares it, anything
+      else a number only where every value is one;
+    - an upload point keeping its newest file;
+    - its output set to it, and a daily schedule;
+    - a run started now;
+    - the Silo's connection made an object type (D379, as the person, or left for review, saying why).
+    Making it reads the inputs; it never sends their text to the AI.
+  - *Remove duplicates may keep rows whose columns are all empty (keepEmpty)*, so emails with no order number are not
+    taken for one another.
+  - *36, an answer kept as a table.* An answer whose values Silo's AI read from text offers "Keep as a table".
+    compile's draftPlanTable, through Ask's draftTurnTable (the asker's own turn only), drafts the pipeline. It reads:
+    - the answer's type;
+    - only what its search found (the words the asker gave);
+    - every property the answer read;
+    - the same AI step.
+    Where it reads an amount, Silo adds a reference, so one order mailed twice counts once, and its currency, so two
+    currencies are never summed. Each addition says why. Duplicates of the reference are removed, keeping rows with
+    none. The answer's other filters are not carried, and each is said. The pipeline opens in Studio to check, preview
+    and keep.

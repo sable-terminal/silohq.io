@@ -25,7 +25,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | Pipeline Builder: visual transforms, joins, aggregates | Pipelines (D235): filter, compute, join, aggregate, dedupe, window, series, as-of join, traverse, union, optimise, code | Match | — |
 | Pipeline Builder "Use LLM": AI reads text into columns | AI step in pipelines (D383): typed values per row, previewed on 20 rows, run whole | Match *check* | Built 2026-12-01; check against Foundry on real mail |
 | Incremental pipelines: only new rows processed | Schedules (D241); an AI step keeps what it read (D384) and reads only new text, a backlog over several runs | Match *check* | The cheap steps rerun whole, as a snapshot does; the AI step, the costly one, never reads a text twice |
-| Datasets backing object types, materialised | Pipelines write into an Import Silo, mapped by hand | **Partial** | **D385**: a pipeline's output made an object type automatically (D379) and kept current |
+| Datasets backing object types, materialised | Keep as a table (D385): a pipeline's rows written each run into its own Silo (newest run only), made an object type automatically, scheduled | Match *check* | Built 2026-12-01; Ask drafts one from an answer that read text |
 | Data lineage across pipelines | Lineage (spec 59) | Match *check* | — |
 
 ## Ontology
@@ -35,7 +35,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | Object types, link types, interfaces, shared properties | Ontology (21) | Match | — |
 | Ontology built from data | Derivation (22) and D379 automatic types | Match | — |
 | Functions (TypeScript, Python) | Computed properties (CEL), code steps | **Partial** | Code functions callable from Actions and apps |
-| AI-backed properties | D381 values read per question | **Partial** | D385: kept as properties by a pipeline, not re-read per question |
+| AI-backed properties | D381 values read per question; D383 to D385 kept as a table's properties, read once | Match *check* | — |
 | Actions with write-back, approvals, undo | Actions (34, 40, 42), approvals, undo | Match *check* | — |
 | Object sets, saved searches | Object sets, saved views | Match | — |
 | Search over objects, full text and semantic | Title search, source search (D380) | **Partial** | **D386**: semantic search over object text (embeddings already used for compile) |

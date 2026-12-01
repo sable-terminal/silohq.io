@@ -56,6 +56,19 @@ export const siloFileRepo = {
     return (rows[0] as { bytes: string }).bytes;
   },
 
+  /** D385: a source's newest file still to answer (received or processed): the files' ids are in time order. */
+  async newestInSource(db: Queryable, sourceId: string): Promise<SiloFile | undefined> {
+    const { rows } = await db.query(
+      `select ${siloFileTable.select} from siloes.silo_files where source_id = $1 and status in ('received', 'processed') order by id desc limit 1`, [sourceId]);
+    return rows[0] as SiloFile | undefined;
+  },
+
+  /** D385: a source's processed files, oldest first. */
+  async processedInSource(db: Queryable, sourceId: string): Promise<SiloFile[]> {
+    const { rows } = await db.query(`select ${siloFileTable.select} from siloes.silo_files where source_id = $1 and status = 'processed' order by id`, [sourceId]);
+    return rows as SiloFile[];
+  },
+
   /** Files waiting to be processed, across the cell: identifiers only. */
   async toProcess(db: Queryable, limit: number): Promise<{ organisationId: string; id: string }[]> {
     const { rows } = await db.query('select organisation_id as "organisationId", id from siloes.files_to_process($1)', [limit]);

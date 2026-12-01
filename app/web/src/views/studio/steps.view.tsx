@@ -234,7 +234,15 @@ export function StepEditor({ step, inputs, columns, inputColumns, onChange }: {
         </div>
       );
     case 'dedupe':
-      return <ColumnChecks legend="On columns" chosen={step.by} columns={columns} onChange={(by) => onChange({ ...step, by })} hint="None ticked compares whole rows." />;
+      return (
+        <div className={styles.stackTight}>
+          <ColumnChecks legend="On columns" chosen={step.by} columns={columns} onChange={(by) => onChange({ ...step, by })} hint="None ticked compares whole rows." />
+          {step.by.length > 0 ? (
+            <Checkbox label="Keep every row where these are empty" hint="Rows with no value to compare, such as emails with no order number, are each kept, not taken for one another."
+              checked={step.keepEmpty === true} onChange={(e) => onChange(e.target.checked ? { ...step, keepEmpty: true } : { op: 'dedupe', by: step.by })} />
+          ) : null}
+        </div>
+      );
     case 'sort':
       return (
         <Rows legend="By" rows={step.by} add="Add a column to sort by" blank={() => ({ column: '', direction: 'asc' as const })} onChange={(by) => onChange({ ...step, by })}

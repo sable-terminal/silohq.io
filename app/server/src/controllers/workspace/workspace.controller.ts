@@ -116,6 +116,18 @@ export function workspaceController(deps: WorkspaceDeps) {
       // A retry: the run the first request started, as it stands now.
       replay: async (ref, ctx) => { const [pipelineId, runId] = ref!.split('.'); return (await pipelines.runs(deps, ctx, pipelineId!)).runs.find((r) => r.id === runId)!; },
     } satisfies RouteHandlers<typeof pl.runPipeline>,
+    makePipelineTable: {
+      handle: (input, ctx) => pipelines.makeTable(deps, ctx, input.params.pipelineId, input.body), resultRef: (out) => `${out.pipeline.id}.${out.run.id}`,
+      // A retry: the pipeline, its Silo and its first run as they stand; the columns and the object type are on the Silo and in the ontology.
+      replay: async (ref, ctx) => {
+        const [pipelineId, runId] = ref!.split('.');
+        const pipeline = await pipelines.get(deps, ctx, pipelineId!);
+        return {
+          pipeline, siloId: pipeline.document.output!.siloId, sourceId: pipeline.document.output!.sourceId, run: await pipelines.readRun(deps, ctx, runId!),
+          columns: [], objectType: { outcome: 'nothing_new' as const, proposalId: null, reason: null },
+        };
+      },
+    } satisfies RouteHandlers<typeof pl.makePipelineTable>,
     listPipelineRuns: { handle: (input, ctx) => pipelines.runs(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.listPipelineRuns>,
     getPipelineRun: { handle: (input, ctx) => pipelines.readRun(deps, ctx, input.params.runId) } satisfies RouteHandlers<typeof pl.getPipelineRun>,
     archivePipeline: { handle: (input, ctx) => pipelines.archive(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.archivePipeline>,

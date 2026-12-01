@@ -313,3 +313,10 @@ test('extract (D383): the document takes one to five columns and values, each va
   assert.equal(doc({ op: 'extract', from: ['body'], fields: [{ ...field, find: ' ' }] }).success, false);
   assert.equal(doc({ op: 'extract', from: ['body'], fields: [{ ...field, type: 'money' }] }).success, false);
 });
+
+test('dedupe (D385): rows whose columns are all empty kept, each, where asked', () => {
+  const orders: Table = { columns: ['order', 'total'], rows: [['A', 1], ['A', 1], [null, 2], [null, 3]] };
+  const inputs = new Map([['o', orders]]);
+  assert.deepEqual(runSteps(inputs, 'o', [{ op: 'dedupe', by: ['order'] }], compile).rows, [['A', 1], [null, 2]]);
+  assert.deepEqual(runSteps(inputs, 'o', [{ op: 'dedupe', by: ['order'], keepEmpty: true }], compile).rows, [['A', 1], [null, 2], [null, 3]]);
+});

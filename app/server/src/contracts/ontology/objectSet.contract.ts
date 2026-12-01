@@ -18,11 +18,19 @@ export const setPredicate = z.strictObject({
   properties: z.array(z.uuid()).max(50),
 });
 
+/**
+ * D385: words found by the system's own search (D380's search operator: Gmail's q, a search= parameter) in one property,
+ * so a set over a mailbox reads only the messages that mention them. Answered by the source alone; a system with no
+ * search refuses the set, saying so.
+ */
+export const setSearch = z.strictObject({ property: z.uuid(), words: z.string().trim().min(1).max(200) });
+
 export const setDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('filter'),
     base: z.union([z.strictObject({ objectTypeId: z.uuid() }), z.strictObject({ interfaceId: z.uuid() })]),
     predicate: setPredicate,
+    search: setSearch.optional(),
   }),
   z.strictObject({
     kind: z.literal('traversal'),

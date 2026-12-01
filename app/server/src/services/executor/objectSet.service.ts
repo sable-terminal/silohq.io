@@ -6,7 +6,8 @@
 // - filter (on a type): the base type is read and merged as any plan's root, then kept where
 //   the set's CEL predicate holds over the object's decided values (an undecided value is
 //   null to the predicate). The predicate's properties are read plainly or the run is
-//   refused, as a filter on a masked value is.
+//   refused, as a filter on a masked value is. Its search (D385) is the root's search
+//   filter, answered by the source alone.
 // - explicit: the listed Silo object ids of the type, kept from the type's population.
 // - over an interface, traversal and composite: walked by setMembers.service.ts, one answer.
 
@@ -52,14 +53,15 @@ export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal
     return runWalkedSet(deps, call, definition, { setId: set.id, select: input.select, trigger: input.trigger, useCache: input.useCache, bindings });
   }
   const version = await activeVersion(deps, call);
+  const search = definition.kind === 'filter' ? definition.search : undefined;
   const plan = queryPlan.parse({
     schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: version.id,
-    nodes: [{ objectTypeId: typeId }],
+    nodes: [{ objectTypeId: typeId, filters: search === undefined ? [] : [{ property: search.property, op: 'search', value: { param: 'p1' } }] }],
     select: [...new Set([...input.select, ...properties])].map((property) => ({ node: 0, property })),
   });
   const hash = createHash('sha256').update(JSON.stringify(Object.keys(bindings).length === 0 ? definition : { definition, bindings })).digest('hex');
   return runPlan(deps, call, {
-    plan, parameters: {}, trigger: input.trigger, useCache: input.useCache, references: input.references === true,
+    plan, parameters: search === undefined ? {} : { p1: search.words }, trigger: input.trigger, useCache: input.useCache, references: input.references === true,
     keep: { hash, properties, test: (subject, objectId) => test(subject, objectId) },
   });
 }

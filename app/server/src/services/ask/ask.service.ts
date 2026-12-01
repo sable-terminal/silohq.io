@@ -40,6 +40,7 @@ import { aiAgentRepo, analysisStepRepo, askThreadRepo, askTurnRepo, askWebPolicy
 import type { AiAgent } from '../../models/workspace/aiAgent.model.ts';
 import { aiAgentHeld } from '../workspace/aiAgents.service.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
+import { draftPlanTable } from '../../contracts/compile/compile.contract.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -726,6 +727,22 @@ export async function readTurn(deps: AskDeps, ctx: Context, threadId: string, se
 }
 
 /** Re-runs an answered turn's plan against live data, unmetered (36.8, 36.10). The turn itself is never rewritten. */
+/** D385: see draftTurnTable. The asker's own answered turn; its values reach only them. */
+export async function draftTable(deps: AskDeps, ctx: Context, threadId: string, sequence: number) {
+  const me = member(ctx);
+  const { thread, turn } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const t = await ownThread(db, me, threadId, false);
+    return { thread: t, turn: await askTurnRepo.findBySequence(db, t.id, sequence) };
+  }, { readOnly: true });
+  if (!turn) throw new AppError('not_found', 'no such turn', { code: 'ask.turn_not_found' });
+  if (turn.outcome !== 'answer' || turn.manifestId === null) throw new AppError('conflict', 'only an answer is kept as a table', { code: 'ask.turn_not_answer' });
+  const draft = await deps.services.call(draftPlanTable, { params: { planId: turn.manifestId }, body: { bindingId: turn.id } },
+    { request: me.request, correlationId: ctx.correlationId });
+  // A table's name: letters, digits, spaces, _ and -, from a letter.
+  const name = (thread.title ?? '').replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[^A-Za-z]+/, '').slice(0, 63).trim();
+  return { ...draft, name: name === '' ? 'Kept table' : name };
+}
+
 export async function rerun(deps: AskDeps, ctx: Context, threadId: string, sequence: number) {
   const me = member(ctx);
   const turn = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {

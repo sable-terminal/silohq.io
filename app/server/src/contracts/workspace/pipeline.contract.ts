@@ -33,7 +33,13 @@ export const pipelineInput = z.strictObject({
   limit: z.int().min(1).max(50_000).default(10_000),
   /** D322: a column holding each row's object (its Silo id), so a plan's chosen rows can be staged as Actions on their objects. */
   idColumn: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).optional(),
-}).refine((i) => (i.objectSetId === undefined) !== (i.objectTypeId === undefined), 'an input reads a saved object set or every object of a type, exactly one');
+  /**
+   * D385: of a type, only the objects whose property mentions these words, found by the system's own search (Gmail's q):
+   * a mailbox read for its receipts, never whole.
+   */
+  search: z.strictObject({ propertyId: z.uuid(), words: z.string().trim().min(1).max(200) }).optional(),
+}).refine((i) => (i.objectSetId === undefined) !== (i.objectTypeId === undefined), 'an input reads a saved object set or every object of a type, exactly one')
+  .refine((i) => i.search === undefined || i.objectTypeId !== undefined, 'a search is of every object of a type; a saved set has its own definition');
 
 const ref = z.string().min(1).max(100);
 export const PERIODS = ['day', 'week', 'month', 'quarter', 'year'] as const;
@@ -53,7 +59,11 @@ export const pipelineStep = z.discriminatedUnion('op', [
     op: z.literal('aggregate'), by: z.array(z.string().min(1).max(100)).max(10),
     measures: z.array(z.strictObject({ as: column, fn: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max']), column: z.string().min(1).max(100).optional() })).min(1).max(20),
   }),
-  z.strictObject({ op: z.literal('dedupe'), by: z.array(z.string().min(1).max(100)).max(20) }),
+  z.strictObject({
+    op: z.literal('dedupe'), by: z.array(z.string().min(1).max(100)).max(20),
+    /** D385: rows whose columns are all empty are kept, each, not taken for one another (emails with no order number). */
+    keepEmpty: z.boolean().optional(),
+  }),
   z.strictObject({ op: z.literal('sort'), by: z.array(z.strictObject({ column: z.string().min(1).max(100), direction: z.enum(['asc', 'desc']) })).min(1).max(5) }),
   z.strictObject({ op: z.literal('limit'), rows: z.int().min(1).max(200_000) }),
   // The general steps (D319; services/workspace/pipelineEngine.service.ts says what each does).
@@ -233,6 +243,37 @@ export const stagePipelinePlan = defineContract({
     parameters: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.json()).default({}),
   }),
   response: z.object({ stagedActionId: z.uuid(), rows: z.int(), objects: z.int(), targets: z.int() }),
+  status: 201,
+});
+
+/**
+ * D385, a table kept by Silo (as Foundry's pipeline output backing an object type): one of the caller's pipelines with no
+ * output of its own made to write its rows each run into a new Import Silo of the table's name, whose upload point keeps
+ * only its newest file, read by a definition made from the rows' columns (each typed as its property, or as the AI step
+ * reads it); an object type made from the Silo and applied as the caller (D379, or left for review, saying why); the
+ * pipeline run now and on its schedule. The Silo carries every marking of what the inputs read. Making it reads the
+ * inputs, never sends their text to the AI.
+ */
+export const makePipelineTable = defineContract({
+  service: 'workspace', name: 'makePipelineTable', method: 'POST', path: '/v1/pipelines/:pipelineId/table', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed', params,
+  body: z.strictObject({
+    /** The table's name: its Silo's, its rows' object's and so its object type's. */
+    name: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,62}$/, 'a name of letters, digits, spaces, _ and -, starting with a letter'),
+    /** A column whose value identifies a row (each order once); its position in the run when none. */
+    identifier: column.optional(),
+    /** When it runs, in the organisation's time zone; every day at six by default. */
+    schedule: z.string().trim().min(1).max(100).default('0 6 * * *'),
+    retentionDays: z.int().min(1).max(3_650).default(365),
+  }),
+  response: z.object({
+    pipeline: pipelineView, siloId: z.uuid(), sourceId: z.uuid(), run: pipelineRunView,
+    columns: z.array(z.object({ name: z.string(), type: z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp']) })),
+    objectType: z.object({
+      outcome: z.enum(['applied', 'nothing_new', 'awaiting_review']), proposalId: z.uuid().nullable(),
+      reason: z.enum(['second_reviewer', 'not_permitted', 'needs_manage']).nullable(),
+    }),
+  }),
   status: 201,
 });
 

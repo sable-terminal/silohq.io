@@ -108,7 +108,8 @@ export const MARKABLE = ['object_type', 'connection', 'property', 'link_type', '
 export type Markable = (typeof MARKABLE)[number];
 
 export const applyMarking = defineContract({
-  service: 'policy', name: 'applyMarking', method: 'POST', path: '/v1/resource-markings', callers: CALLERS,
+  // workspace: a table kept by a pipeline carries the markings of what it reads (D385).
+  service: 'policy', name: 'applyMarking', method: 'POST', path: '/v1/resource-markings', callers: [...CALLERS, 'workspace'],
   // Applying narrows access at once (spec 58.4); applying a marking already there changes nothing.
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({ markingId: z.uuid(), resource: z.strictObject({ type: z.enum(MARKABLE), id: z.uuid() }) }),

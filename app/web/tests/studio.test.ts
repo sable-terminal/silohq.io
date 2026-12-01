@@ -546,6 +546,15 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     const table = page.getByRole('table').last();
     await table.getByRole('row').filter({ hasText: 'a@x.test' }).getByRole('cell', { name: 'a', exact: true }).waitFor();
     await shot(page, 'pipeline-ai-step');
+    // D385: with no output of its own, it can be kept as a table, once saved.
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Saved').first().waitFor();
+    await page.getByRole('button', { name: 'Keep as a table' }).click();
+    const keep = page.getByRole('dialog', { name: 'Keep as a table' });
+    assert.equal(await keep.getByLabel('Name', { exact: true }).inputValue(), 'Supplier letters');
+    await keep.getByLabel('Each row is one').selectOption({ label: 'email' });
+    await shot(page, 'pipeline-keep-table');
+    await keep.getByRole('button', { name: 'Cancel' }).click();
     assert.deepEqual(problems, []);
   });
 

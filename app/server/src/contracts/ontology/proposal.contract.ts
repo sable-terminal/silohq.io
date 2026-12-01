@@ -242,7 +242,8 @@ export const startDerivation = defineContract({
  */
 export const deriveAndApply = defineContract({
   service: 'ontology', name: 'deriveAndApply', method: 'POST', path: '/v1/ontology/automatic-derivations',
-  callers: ['gateway', 'connector-builder', 'fde-orchestrator'],
+  // workspace: a table kept by a pipeline made an object type (D385).
+  callers: ['gateway', 'connector-builder', 'fde-orchestrator', 'workspace'],
   // A retry finds the objects the first call made types of, and makes nothing again (nothing_new).
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({ connectionId: z.uuid() }),

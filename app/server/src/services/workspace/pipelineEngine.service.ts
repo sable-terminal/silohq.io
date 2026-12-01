@@ -53,7 +53,7 @@ export type Step =
   | { op: 'select'; columns: { from: string; as?: string | undefined }[] }
   | { op: 'join'; input: string; on: [string, string][]; kind: 'inner' | 'left' }
   | { op: 'aggregate'; by: string[]; measures: { as: string; fn: 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max'; column?: string | undefined }[] }
-  | { op: 'dedupe'; by: string[] }
+  | { op: 'dedupe'; by: string[]; keepEmpty?: boolean | undefined }
   | { op: 'sort'; by: { column: string; direction: 'asc' | 'desc' }[] }
   | { op: 'limit'; rows: number }
   | { op: 'series'; from: string; to: string; period: Period; as: string }
@@ -283,7 +283,16 @@ function applySteps(start: Table, inputs: ReadonlyMap<string, Table>, steps: rea
       case 'dedupe': {
         const by = s.by.length === 0 ? t.columns.map((_, i) => i) : s.by.map((c) => index(t, c, step));
         const seen = new Set<string>();
-        t = { columns: t.columns, rows: t.rows.filter((r) => { const k = keyOf(by.map((i) => r[i] ?? null)); if (seen.has(k)) return false; seen.add(k); return true; }) };
+        t = {
+          columns: t.columns, rows: t.rows.filter((r) => {
+            const key = by.map((i) => r[i] ?? null);
+            if (s.keepEmpty === true && key.every((v) => v === null)) return true;
+            const k = keyOf(key);
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          }),
+        };
         break;
       }
       case 'sort': {

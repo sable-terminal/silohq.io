@@ -106,18 +106,22 @@ export const definitionView = z.object({
 export const sourceView = z.object({
   id: z.uuid(), siloId: z.uuid(), kind: z.enum(['upload', 'watched']), location: z.string(), definitionId: z.uuid().nullable(),
   pollIntervalMinutes: z.int().nullable(), lastPolledAt: instant.nullable(), createdAt: instant, disabledAt: instant.nullable(),
+  /** D385: every file it receives answers, or only its newest (a pipeline's output, a weekly list). */
+  keeps: z.enum(['every_file', 'latest_file']),
 });
 
 export const fileView = z.object({
   id: z.uuid(), siloId: z.uuid(), sourceId: z.uuid(), filename: z.string(), sizeBytes: z.int(), contentType: z.string(),
   contentClass: z.enum(CONTENT_CLASSES), receivedAt: instant, processedAt: instant.nullable(),
-  status: z.enum(['received', 'processed', 'failed', 'purged']), errorStage: z.string().nullable(),
+  status: z.enum(['received', 'processed', 'failed', 'purged', 'superseded']), errorStage: z.string().nullable(),
+  /** D385: the newer file that replaced this one's rows, in a source that keeps only its newest. */
+  supersededBy: z.uuid().nullable(),
 });
 export type FileView = z.infer<typeof fileView>;
 
 export const createImportSilo = defineContract({
   service: 'siloes-import', name: 'createImportSilo', method: 'POST', path: '/v1/import-siloes',
-  callers: ['gateway'],
+  callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'keyed',
   body: z.strictObject({ name: z.string().trim().min(1).max(200), purpose: z.string().trim().min(1).max(2000), retentionDays: z.int().min(1).max(36_500) }),
   response: siloView, status: 201,
@@ -133,7 +137,7 @@ export const acknowledgeCarveout = defineContract({
 
 export const publishDefinition = defineContract({
   service: 'siloes-import', name: 'publishDefinition', method: 'POST', path: '/v1/import-siloes/:siloId/definitions',
-  callers: ['gateway'],
+  callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: siloParams,
   /**
@@ -142,7 +146,8 @@ export const publishDefinition = defineContract({
    */
   body: z.strictObject({ route: z.enum(['ai', 'builder', 'prebuilt']), document: definitionDocument, prebuilt: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).optional() })
     .refine((b) => (b.route === 'prebuilt') === (b.prebuilt !== undefined), 'a prebuilt definition names its catalogue key, and only it does'),
-  response: definitionView, status: 201,
+  /** connectionId: the connection the Silo answers through, as a source (66.5), once its definitions declare an object. */
+  response: definitionView.extend({ connectionId: z.uuid().nullable() }), status: 201,
 });
 
 /**
@@ -193,11 +198,15 @@ export const listSources = defineContract({
 
 export const createSource = defineContract({
   service: 'siloes-import', name: 'createSource', method: 'POST', path: '/v1/import-siloes/:siloId/sources',
-  callers: ['gateway'],
+  callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: siloParams,
   body: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('upload'), definitionId: z.uuid().optional() }),
+    z.strictObject({
+      kind: z.literal('upload'), definitionId: z.uuid().optional(),
+      /** D385: only the newest file answers: each processed file replaces the earlier ones' rows (the files are kept). */
+      keeps: z.enum(['every_file', 'latest_file']).default('every_file'),
+    }),
     /** Files dropped under the source's location are picked up on the schedule. */
     z.strictObject({ kind: z.literal('watched'), definitionId: z.uuid(), pollIntervalMinutes: z.int().min(5).max(10_080) }),
   ]),
@@ -264,7 +273,7 @@ export const getFilesUpload = defineContract({
   service: 'siloes-import', name: 'getFilesUpload', method: 'GET', path: '/v1/files-uploads/:siloFileId/summary', callers: ['files'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ siloFileId: z.uuid() }),
-  response: z.object({ siloId: z.uuid(), status: z.enum(['received', 'processed', 'failed', 'purged']) }),
+  response: z.object({ siloId: z.uuid(), status: z.enum(['received', 'processed', 'failed', 'purged', 'superseded']) }),
 });
 
 /** An upload's bytes, for the person opening it through Files (which decided they may): the Silo open and every marking on it. */

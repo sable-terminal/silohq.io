@@ -1,7 +1,7 @@
 // Ask's endpoints: contracts to the service, nothing more.
 
 import type {
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as asking from '../../services/ask/ask.service.ts';
@@ -38,6 +38,9 @@ export function askController(deps: AskDeps) {
     rerunTurn: {
       handle: (input, ctx) => asking.rerun(deps, ctx, input.params.threadId, input.params.sequence),
     } satisfies RouteHandlers<typeof rerunTurn>,
+    draftTurnTable: {
+      handle: (input, ctx) => asking.draftTable(deps, ctx, input.params.threadId, input.params.sequence),
+    } satisfies RouteHandlers<typeof draftTurnTable>,
     readAskWebPolicy: {
       handle: (_input, ctx) => asking.readWebPolicy(deps, ctx),
     } satisfies RouteHandlers<typeof readAskWebPolicy>,

@@ -17918,6 +17918,8 @@ create table siloes.silo_sources (
   definition_id         uuid,
   poll_interval_minutes integer check (poll_interval_minutes > 0),
   last_polled_at        timestamptz,
+  -- D385: every file it receives answers, or only its newest (each processed file replaces the earlier ones' rows).
+  keeps                 text not null default 'every_file' check (keeps in ('every_file', 'latest_file')),
   created_by            uuid not null,
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
@@ -17969,9 +17971,11 @@ create table siloes.silo_files (
   content_class    text not null check (content_class in ('tabular', 'structured', 'prose', 'asset_model', 'site_plan', 'media')),
   received_at      timestamptz not null default now(),
   processed_at     timestamptz,
-  status           text not null default 'received' check (status in ('received', 'processed', 'failed', 'purged')),
+  status           text not null default 'received' check (status in ('received', 'processed', 'failed', 'purged', 'superseded')),
   error_stage      text,
   purged_at        timestamptz,
+  -- D385: in a source that keeps only its newest file, the newer file that replaced this one's rows (the file is kept).
+  superseded_by    uuid,
   updated_at       timestamptz not null default now(),
   unique (organisation_id, id),
   constraint silo_files_object_store_key_key unique (organisation_id, object_store_key),
@@ -17980,7 +17984,9 @@ create table siloes.silo_files (
     foreign key (organisation_id, silo_id, source_id) references siloes.silo_sources (organisation_id, silo_id, id),
   check (status <> 'processed' or processed_at is not null),
   check (status <> 'failed' or error_stage is not null),
-  check (status <> 'purged' or purged_at is not null)
+  check (status <> 'purged' or purged_at is not null),
+  check (status <> 'superseded' or superseded_by is not null),
+  constraint silo_files_superseded_by_fkey foreign key (organisation_id, superseded_by) references siloes.silo_files (organisation_id, id)
 );
 comment on table siloes.silo_files is
   'One file received into a Silo, its content class and processing state. Kept after purge for receipts.';
@@ -17992,6 +17998,7 @@ create index silo_files_by_silo on siloes.silo_files (organisation_id, silo_id, 
 create index silo_files_by_source on siloes.silo_files (organisation_id, source_id, silo_id, received_at desc);
 create index silo_files_queue on siloes.silo_files (organisation_id, silo_id, status)
   where status in ('received', 'failed');
+create index silo_files_superseded_by on siloes.silo_files (organisation_id, superseded_by) where superseded_by is not null;
 select platform.add_updated_at_trigger('siloes.silo_files');
 select platform.enable_tenant_rls('siloes.silo_files');
 create trigger silo_files_frozen before update on siloes.silo_files

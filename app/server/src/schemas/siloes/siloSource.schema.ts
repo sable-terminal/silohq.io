@@ -15,6 +15,7 @@ const columns = {
   definitionId: column.uuid().nullable(),
   pollIntervalMinutes: column.int4({ gt: 0 }).nullable(),
   lastPolledAt: column.timestamptz().nullable(),
+  keeps: z.enum(['every_file', 'latest_file']),
   createdBy: column.uuid(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
@@ -34,6 +35,7 @@ export const newSiloSourceSchema = z.strictObject({
   definitionId: columns.definitionId.exactOptional(),
   pollIntervalMinutes: columns.pollIntervalMinutes.exactOptional(),
   lastPolledAt: columns.lastPolledAt.exactOptional(),
+  keeps: columns.keeps.exactOptional(),
   createdBy: columns.createdBy,
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
@@ -46,5 +48,6 @@ export const siloSourceChangesSchema = z.strictObject({
   definitionId: columns.definitionId.exactOptional(),
   pollIntervalMinutes: columns.pollIntervalMinutes.exactOptional(),
   lastPolledAt: columns.lastPolledAt.exactOptional(),
+  keeps: columns.keeps.exactOptional(),
   disabledAt: columns.disabledAt.exactOptional(),
 }) satisfies z.ZodType<SiloSourceChanges>;

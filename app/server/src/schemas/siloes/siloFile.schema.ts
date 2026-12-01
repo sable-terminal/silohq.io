@@ -18,9 +18,10 @@ const columns = {
   contentClass: z.enum(['tabular', 'structured', 'prose', 'asset_model', 'site_plan', 'media']),
   receivedAt: column.timestamptz(),
   processedAt: column.timestamptz().nullable(),
-  status: z.enum(['received', 'processed', 'failed', 'purged']),
+  status: z.enum(['received', 'processed', 'failed', 'purged', 'superseded']),
   errorStage: column.text().nullable(),
   purgedAt: column.timestamptz().nullable(),
+  supersededBy: column.uuid().nullable(),
   updatedAt: column.timestamptz(),
 };
 
@@ -43,6 +44,7 @@ export const newSiloFileSchema = z.strictObject({
   status: columns.status.exactOptional(),
   errorStage: columns.errorStage.exactOptional(),
   purgedAt: columns.purgedAt.exactOptional(),
+  supersededBy: columns.supersededBy.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewSiloFile>;
 
@@ -56,4 +58,5 @@ export const siloFileChangesSchema = z.strictObject({
   status: columns.status.exactOptional(),
   errorStage: columns.errorStage.exactOptional(),
   purgedAt: columns.purgedAt.exactOptional(),
+  supersededBy: columns.supersededBy.exactOptional(),
 }) satisfies z.ZodType<SiloFileChanges>;

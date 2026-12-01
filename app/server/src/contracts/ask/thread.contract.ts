@@ -19,6 +19,7 @@
 
 import { z } from 'zod';
 import { ANALYSIS_OPERATIONS } from '../compile/analysis.contract.ts';
+import { draftPlanTable } from '../compile/compile.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { graphView } from '../lineage/lineage.contract.ts';
@@ -341,6 +342,17 @@ export const readAskProgress = defineContract({
   service: 'ask', name: 'readAskProgress', method: 'GET', path: '/v1/ask/progress/:progressId', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: z.strictObject({ progressId: z.uuid() }),
   response: z.object({ stages: z.array(z.object({ stage: z.enum(['context', 'planning', 'reading', 'documents', 'web', 'recording']), at: z.string() })) }),
+});
+
+/**
+ * D385: an answer that read values from text, as the pipeline that would keep them as a table (compile's draftPlanTable),
+ * for its asker to check in Studio and keep. Named as the thread is.
+ */
+export const draftTurnTable = defineContract({
+  service: 'ask', name: 'draftTurnTable', method: 'POST', path: '/v1/ask/threads/:threadId/turns/:sequence/table-drafts', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ threadId: z.uuid(), sequence: z.coerce.number().int().min(1) }),
+  response: draftPlanTable.response.extend({ name: z.string() }),
 });
 
 export const rerunTurn = defineContract({

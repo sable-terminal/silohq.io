@@ -13,7 +13,7 @@ import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FileField, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { Checkbox, FileField, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
@@ -37,8 +37,9 @@ type Document = Definition['document'];
 type Draft = Output<'draftSiloDefinition'>;
 type Tab = 'files' | 'sources' | 'definitions' | 'confirm';
 const TABS: TabDef<Tab>[] = [{ id: 'files', label: 'Files' }, { id: 'sources', label: 'Sources' }, { id: 'definitions', label: 'Definitions' }, { id: 'confirm', label: 'To confirm' }];
-const FILE_STATUS: Record<'received' | 'processed' | 'failed' | 'purged', { label: string; tone: 'info' | 'ok' | 'danger' | 'neutral' }> = {
+const FILE_STATUS: Record<'received' | 'processed' | 'failed' | 'purged' | 'superseded', { label: string; tone: 'info' | 'ok' | 'danger' | 'neutral' }> = {
   received: { label: 'Received', tone: 'info' }, processed: { label: 'Read', tone: 'ok' }, failed: { label: 'Failed', tone: 'danger' }, purged: { label: 'Purged', tone: 'neutral' },
+  superseded: { label: 'Replaced by a newer file', tone: 'neutral' },
 };
 const METHOD: Record<'certain' | 'near' | 'inferred', string> = { certain: 'Read exactly', near: 'Near its label', inferred: 'Inferred by the model' };
 
@@ -163,6 +164,7 @@ function Sources({ silo }: { silo: Silo }) {
   const [kind, setKind] = useState<'upload' | 'watched'>('upload');
   const [definitionId, setDefinitionId] = useState('');
   const [every, setEvery] = useState('60');
+  const [latest, setLatest] = useState(false);
   const live = (definitions.data?.definitions ?? []).filter((d) => d.retiredAt === null);
   const defName = (id: string | null) => (id === null ? 'None' : `Version ${definitions.data?.definitions.find((d) => d.id === id)?.version ?? '?'}`);
   return (
@@ -170,7 +172,7 @@ function Sources({ silo }: { silo: Silo }) {
       <QueryView query={sources} what="Sources" isEmpty={(d) => d.sources.length === 0} empty={<EmptyNote>No sources yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Sources" rows={d.sources} rowKey={(s: Source) => s.id} columns={[
-            { id: 'kind', header: 'Kind', primary: true, cell: (s: Source) => (s.kind === 'upload' ? 'Upload point' : `Watched, every ${plural(s.pollIntervalMinutes ?? 0, 'minute')}`) },
+            { id: 'kind', header: 'Kind', primary: true, cell: (s: Source) => (s.kind === 'upload' ? `Upload point${s.keeps === 'latest_file' ? ', newest file only' : ''}` : `Watched, every ${plural(s.pollIntervalMinutes ?? 0, 'minute')}`) },
             { id: 'definition', header: 'Read by', cell: (s: Source) => defName(s.definitionId) },
             { id: 'location', header: 'Drop files at', cell: (s: Source) => (s.kind === 'watched' ? <span className={styles.mono}>{s.location}</span> : '—') },
             { id: 'polled', header: 'Last read', width: 'sm', cell: (s: Source) => (s.lastPolledAt === null ? '—' : <Time value={s.lastPolledAt} />) },
@@ -182,7 +184,7 @@ function Sources({ silo }: { silo: Silo }) {
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await create.run({ params: { siloId: silo.id }, body: kind === 'upload'
-            ? { kind, ...(definitionId === '' ? {} : { definitionId }) }
+            ? { kind, keeps: latest ? 'latest_file' : 'every_file', ...(definitionId === '' ? {} : { definitionId }) }
             : { kind, definitionId, pollIntervalMinutes: Math.max(5, Math.min(10_080, Number(every) || 60)) } });
           if (r.ok) {
             setMaking(false);
@@ -194,7 +196,8 @@ function Sources({ silo }: { silo: Silo }) {
           <SelectField label="Read by" required={kind === 'watched'} value={definitionId} placeholder={kind === 'watched' ? 'Choose a definition' : 'No definition: keep files unread'}
             onChange={(e) => setDefinitionId(e.target.value)} options={live.map((d) => ({ value: d.id, label: `Version ${d.version} (${humanise(d.route).toLowerCase()})` }))}
             hint={live.length === 0 ? 'Publish a definition first.' : undefined} />
-          {kind === 'watched' ? <TextField label="Read every (minutes)" type="number" min={5} max={10_080} value={every} onChange={(e) => setEvery(e.target.value)} /> : null}
+          {kind === 'watched' ? <TextField label="Read every (minutes)" type="number" min={5} max={10_080} value={every} onChange={(e) => setEvery(e.target.value)} />
+            : <Checkbox label="Only the newest file counts" hint="Each file read replaces the rows of the ones before it, as a weekly list or a pipeline's output does. The earlier files are kept." checked={latest} onChange={(e) => setLatest(e.target.checked)} />}
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
           <FormActions>
             <Button onClick={() => setMaking(false)}>Cancel</Button>

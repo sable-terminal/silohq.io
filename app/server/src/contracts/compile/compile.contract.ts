@@ -18,6 +18,7 @@
 import { z } from 'zod';
 import { keptStep, stepOutcome } from './analysis.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
+import { pipelineDocument } from '../workspace/pipeline.contract.ts';
 import { DATA_TYPES } from '../ontology/manifest.contract.ts';
 import { queryResult, RUN_TIMEOUT_MS } from '../executor/result.contract.ts';
 import { clarification, planExplanation, planParameters, queryPlan, refusal } from '../planner/plan.contract.ts';
@@ -276,6 +277,29 @@ export const copyPlanBinding = defineContract({
   params: z.strictObject({ bindingId: z.uuid() }),
   body: z.strictObject({ toBindingId: z.uuid() }),
   response: z.object({ bindingId: z.uuid(), planId: z.uuid() }),
+});
+
+/**
+ * D385: an answer that read values from text (D381) as the pipeline that keeps them as a table, for its asker to check
+ * and keep: the root's type read, only what its search found (the words they gave), every property the answer read,
+ * and the AI step reading the same values. Where it reads an amount, Silo adds what keeps a table of them honest: a
+ * reference (so one order mailed twice counts once) and its currency (so amounts in two currencies are never summed);
+ * each addition says why. The answer's other filters are not carried (a table keeps every record; ask about a period
+ * of it), and each is said.
+ */
+export const draftPlanTable = defineContract({
+  service: 'compile', name: 'draftPlanTable', method: 'POST', path: '/v1/plans/:planId/table-drafts',
+  callers: ['ask'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ planId: z.uuid() }),
+  body: z.strictObject({ bindingId: z.uuid().optional() }),
+  response: z.object({
+    document: pipelineDocument,
+    /** The column each row is one of, where Silo added a reference: duplicates of it are removed. */
+    identifier: z.string().nullable(),
+    added: z.array(z.object({ column: z.string(), why: z.string() })),
+    notCarried: z.array(z.string()),
+  }),
 });
 
 /** A stored plan's structure, for an Ask thread, a saved view or an analysis step to replay. */

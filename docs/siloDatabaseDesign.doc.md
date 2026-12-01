@@ -7027,6 +7027,19 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
   - Tested: extraction.test.ts (a pipeline's AI step through a real preview, recorded as workspace; a preview's first rows; switched off), pipelines.test.ts (a run answered running, failing whole without the AI; a run a restart stopped), pipelineEngine.test.ts.
 - D384 (2026-12-01, what a pipeline's AI step read kept with it): `workspace.pipeline_text_reads` (organisation, pipeline, step_key: SHA-256 of the step's columns and values, text_hash: SHA-256 of the text; `values` the values read by name as JSON, sealed with AAD (table, pipeline_id, step_key, text_hash); the model that read them; when). RLS standard; silo_app may select, insert and delete, never update. Written as each model call answers (a text read twice at once keeps the first); after a completed run only the step keys and text hashes its rows still need are kept (`prune`); archiving the pipeline deletes its rows. Never the text.
   - Tested: pipelineAi.test.ts (a preview kept, previewed again sending nothing, sealed; four new texts a run, the rest over later runs, then nothing sent; pruned to what the rows need; a changed step read again; archived, all gone).
+- D385 (2026-12-01, a pipeline's rows kept as a table):
+  - `siloes.silo_sources.keeps`: `every_file` (default) or `latest_file`.
+  - `siloes.silo_files.status` adds `superseded`, and `superseded_by` names the newer file in the same organisation.
+    - A check requires it to be set while superseded.
+    - An FK has a partial index.
+  - In a latest_file source, a processed file replaces the earlier processed files' rows (import-loader `purgeImportFile`), then marks them superseded (`file_superseded`). A file older than one already there is superseded without loading.
+  - The workspace's `pipeline_table_made` event records the Silo, the column count, the markings applied and the object type's outcome.
+  - Tested:
+    - siloes.test.ts: a newest-only source; the first file's rows gone and the file kept.
+    - pipelineAi.test.ts: a searched input; a table made end to end, typed, an object type applied, run again without doubling or reading text again.
+    - query.test.ts: an answer drafted as a table, with a reference and a currency added, its filter said not carried, and another member refused.
+    - pipelineEngine.test.ts: dedupe keeping empty keys.
+    - studio browser test: the Keep as a table dialog.
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.
   - Changing it revokes every sign-in held for the connection first, so nobody keeps reading through an account given under the other rule.

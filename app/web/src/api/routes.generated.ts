@@ -210,6 +210,7 @@ export const ROUTES = {
   dispositionRecognitionFinding: { method: 'POST', path: '/api/v1/recognition/findings/:findingId/disposition', keyed: false, session: 'complete', access: { permission: 'finding.disposition' }, writes: true },
   downloadFile: { method: 'GET', path: '/api/v1/files/:fileId/content', keyed: false, session: 'complete', access: 'own', writes: false },
   downloadOrgExport: { method: 'GET', path: '/api/v1/org-exports/:exportId/content', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: false },
+  draftAskTable: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/table-drafts', keyed: false, session: 'complete', access: 'own', writes: true },
   draftConnector: { method: 'POST', path: '/api/v1/connect/builds', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   draftSiloDefinition: { method: 'POST', path: '/api/v1/import-siloes/:siloId/definition-drafts', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   dropChangeCapture: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/capture/drop', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
@@ -479,6 +480,7 @@ export const ROUTES = {
   listWorkspaceViews: { method: 'GET', path: '/api/v1/workspace/views', keyed: false, session: 'complete', access: 'own', writes: false },
   listWorkspaceViewShares: { method: 'GET', path: '/api/v1/workspace/views/:viewId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listWritablePoints: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
+  makePipelineTable: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/table', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   mapTilesSource: { method: 'GET', path: '/api/v1/map-tiles', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   markHomeSeen: { method: 'POST', path: '/api/v1/workspace/preferences/home-seen', keyed: false, session: 'complete', access: 'own', writes: true },
   markNotificationRead: { method: 'POST', path: '/api/v1/notifications/:notificationId/read', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1037,6 +1039,7 @@ export interface Routes {
   dispositionRecognitionFinding: typeof m22.dispositionRecognitionFinding;
   downloadFile: typeof m13.downloadFile;
   downloadOrgExport: typeof m35.downloadOrgExport;
+  draftAskTable: typeof m4.draftAskTable;
   draftConnector: typeof m7.draftConnector;
   draftSiloDefinition: typeof m29.draftSiloDefinition;
   dropChangeCapture: typeof m32.dropChangeCapture;
@@ -1306,6 +1309,7 @@ export interface Routes {
   listWorkspaceViews: typeof m37.listWorkspaceViews;
   listWorkspaceViewShares: typeof m37.listWorkspaceViewShares;
   listWritablePoints: typeof m10.listWritablePoints;
+  makePipelineTable: typeof m37.makePipelineTable;
   mapTilesSource: typeof m13.mapTilesSource;
   markHomeSeen: typeof m37.markHomeSeen;
   markNotificationRead: typeof m17.markNotificationRead;

@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
-import { loadImportRows } from '../../contracts/import-loader/load.contract.ts';
+import { loadImportRows, purgeImportFile } from '../../contracts/import-loader/load.contract.ts';
 import { extractDocument } from '../../contracts/model-gateway/extraction.contract.ts';
 import type { DefinitionDocument } from '../../contracts/siloes/import.contract.ts';
 import type { ObjectKey } from '../../infra/objectStorage.infra.ts';
@@ -311,6 +311,26 @@ async function rowsFromExtractions(deps: ImportDeps, ctx: Context, file: SiloFil
   return [...byObject.values()].map((g) => ({ object: g.object, fields: g.fields, rows: [...g.rows.values()] }));
 }
 
+/**
+ * D385: a file processed in a source that keeps only its newest replaces the earlier processed files' rows. Their rows
+ * are deleted after its own are loaded (for a moment both answer, never neither); the files are kept, superseded,
+ * naming it. A file that fails replaces nothing.
+ */
+async function supersedeEarlier(deps: ImportDeps, ctx: Context, file: SiloFile): Promise<void> {
+  const pool = deps.databases.pool('control');
+  const earlier = await inTransaction(pool, ctx.request, (db) => siloFileRepo.processedInSource(db, file.sourceId), { readOnly: true });
+  for (const old of earlier.filter((f) => f.id < file.id)) {
+    const out = await deps.services.call(purgeImportFile, { params: { fileId: old.id }, body: { siloId: old.siloId, receivedAt: old.receivedAt } },
+      { request: ctx.request, correlationId: ctx.correlationId });
+    await inTransaction(pool, ctx.request, async (db) => {
+      await siloFileRepo.update(db, old.id, { status: 'superseded', supersededBy: file.id });
+      await recordEvent(db, ctx.request, ctx.correlationId, {
+        event: 'file_superseded', resource: { type: 'silo', id: old.siloId }, detail: { file_id: old.id, by: file.id, rows_deleted: out.rowsDeleted }, service: 'siloes-import',
+      });
+    });
+  }
+}
+
 /** Processes one received file; its outcome is recorded either way. */
 export async function processFile(deps: ImportDeps, organisationId: string, fileId: string, correlationId: string): Promise<void> {
   const pool = deps.databases.pool('control');
@@ -322,10 +342,21 @@ export async function processFile(deps: ImportDeps, organisationId: string, file
     const source = await siloSourceRepo.findById(db, file.sourceId);
     const definition = source?.definitionId == null ? undefined : await siloDefinitionRepo.findById(db, source.definitionId);
     const markings = (await resourceMarkingRepo.markingsFor(db, 'silo', [file.siloId])).map((m) => m.markingId);
-    return { file, silo: silo!, definition, markings };
+    // D385: a source that keeps only its newest file: one newer than this is already there.
+    const newer = source?.keeps === 'latest_file' ? await siloFileRepo.newestInSource(db, file.sourceId) : undefined;
+    return { file, silo: silo!, definition, markings, latest: source?.keeps === 'latest_file', newer: newer !== undefined && newer.id > file.id ? newer.id : undefined };
   }, { readOnly: true });
   if (loaded === undefined || loaded.silo.status === 'purging' || loaded.silo.disabledAt !== null) return;
   const { file, definition, markings } = loaded;
+  if (loaded.newer !== undefined) {
+    await inTransaction(pool, ctx.request, async (db) => {
+      await siloFileRepo.update(db, file.id, { status: 'superseded', supersededBy: loaded.newer! });
+      await recordEvent(db, ctx.request, correlationId, {
+        event: 'file_superseded', resource: { type: 'silo', id: file.siloId }, detail: { file_id: file.id, by: loaded.newer!, loaded: false }, service: 'siloes-import',
+      });
+    });
+    return;
+  }
   let stage = 'read';
   try {
     let objects: { object: string; fields: Field[]; rows: Row[] }[] = [];
@@ -376,6 +407,7 @@ export async function processFile(deps: ImportDeps, organisationId: string, file
         detail: { file_id: file.id, objects: objects.length, rows: objects.reduce((n, o) => n + o.rows.length, 0), flagged }, service: 'siloes-import',
       });
     });
+    if (loaded.latest) await supersedeEarlier(deps, ctx, file);
   } catch (error) {
     const code = isAppError(error) ? error.code : 'import.failed';
     await inTransaction(pool, ctx.request, async (db) => {

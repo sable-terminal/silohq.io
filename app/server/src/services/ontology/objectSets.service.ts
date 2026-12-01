@@ -62,11 +62,19 @@ async function check(db: Queryable, content: Content, def: SetDefinition, owner:
     if ('objectTypeId' in def.base) {
       typeExists(def.base.objectTypeId);
       const props = checkPredicate(content, def.base.objectTypeId, def.predicate);
+      if (def.search !== undefined) {
+        if (findValuePatterns(def.search.words).length > 0) throw refuse('object_set.value_in_definition', 'the words to search for hold what looks like a record value');
+        if (!findById(content, 'object_type', def.base.objectTypeId)!.properties.some((p) => p.identityId === def.search!.property)) {
+          throw refuse('object_set.property_unknown', 'the search is in a property the type does not have');
+        }
+        if (!props.includes(def.search.property)) props.push(def.search.property);
+      }
       return { kind: 'filter', baseTypeId: def.base.objectTypeId, baseInterfaceId: null, explicitIds: null,
         elements: [{ kind: 'object_type', id: def.base.objectTypeId }, ...props.map((id) => ({ kind: 'property_identity', id }))] };
     }
     if (!findById(content, 'interface', def.base.interfaceId)) throw refuse('object_set.interface_unknown', 'the set is over an interface that is not on main');
     if (def.predicate.properties.length > 0) throw refuse('object_set.property_unknown', 'a set over an interface reads shared properties through its implementations');
+    if (def.search !== undefined) throw refuse('object_set.property_unknown', 'a set over an interface searches through its implementations');
     compileCel(def.predicate.cel, { object: 'map', now: 'timestamp' });
     return { kind: 'filter', baseTypeId: null, baseInterfaceId: def.base.interfaceId, explicitIds: null, elements: [{ kind: 'interface', id: def.base.interfaceId }] };
   }

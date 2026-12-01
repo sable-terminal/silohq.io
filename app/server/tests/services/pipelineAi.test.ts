@@ -9,8 +9,11 @@ import { after, before, describe, test } from 'node:test';
 import { createImportSilo, createSource } from '../../src/contracts/siloes/import.contract.ts';
 import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
 import {
-  archivePipeline, createPipeline, getPipelineRun, previewPipeline, runPipeline, savePipeline, type PipelineDocument,
+  archivePipeline, createPipeline, getPipelineRun, makePipelineTable, previewPipeline, runPipeline, savePipeline, type PipelineDocument,
 } from '../../src/contracts/workspace/pipeline.contract.ts';
+import { importTableOf } from '../../src/contracts/import-loader/load.contract.ts';
+import { listFiles } from '../../src/contracts/siloes/import.contract.ts';
+import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
 import { createFilesService } from '../../src/routes/files/index.route.ts';
 import { createImportLoaderService } from '../../src/routes/import-loader/index.route.ts';
@@ -25,6 +28,7 @@ import { createFakeBigQuery } from './warehouse.helper.ts';
 import { freePort } from './writeback.helper.ts';
 
 let r: RecognitionCell;
+let bq: ReturnType<typeof createFakeBigQuery>;
 let gateway: RecognitionCell['gateway'];
 let siloId: string;
 let sourceId: string;
@@ -32,7 +36,7 @@ const store = createMemoryStore();
 const sql = (text: string, values: unknown[] = []) => inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(text, values));
 
 before(async () => {
-  const bq = createFakeBigQuery();
+  bq = createFakeBigQuery();
   r = await startRecognitionCell([], { siloStore: createSiloStore(bq, 'silo-test-proj') });
   const env = {
     BIGQUERY_PROJECT_ID: 'silo-test-proj', BIGQUERY_LOCATION: 'europe-west2', SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20',
@@ -97,6 +101,21 @@ async function ran(pipelineId: string) {
 }
 
 const kept = async (pipelineId: string) => (await sql('select text_hash, "values", model from workspace.pipeline_text_reads where pipeline_id = $1', [pipelineId])).rows;
+
+describe('a pipeline\'s input searched (D385)', () => {
+  test('an input of a type reads only the objects its search finds; a saved set has its own definition', async () => {
+    const document = doc();
+    document.inputs[0] = { ...document.inputs[0]!, search: { propertyId: r.prop('supplier', 'email'), words: 'shared' } };
+    document.steps = [];
+    const p = (await gateway.call(createPipeline, { body: { name: 'Searched', document } }, r.keyed(r.root))).id;
+    const out = await gateway.call(previewPipeline, { params: { pipelineId: p }, body: {} }, r.cell.as(r.root));
+    assert.equal(out.inputs[0]!.refused, null);
+    assert.deepEqual(out.rows.map((row) => row[0]), ['shared@x.test', 'shared@x.test'], 'India and Juliet only');
+    await assert.rejects(gateway.call(createPipeline, {
+      body: { name: 'Bad', document: { ...document, inputs: [{ ...document.inputs[0]!, objectTypeId: undefined, objectSetId: r.type('supplier').id }] } },
+    }, r.keyed(r.root)), /does not match its contract/, 'a search is of every object of a type');
+  });
+});
 
 describe('a pipeline\'s AI step kept current (D384)', () => {
   let id: string;
@@ -171,5 +190,65 @@ describe('a pipeline\'s AI step kept current (D384)', () => {
     assert.equal((await kept(id)).length, 2, 'the earlier step\'s reads let go');
     await gateway.call(archivePipeline, { params: { pipelineId: id } }, r.keyed(r.root));
     assert.equal((await kept(id)).length, 0);
+  });
+});
+
+describe('a table kept by Silo (D385)', () => {
+  test('made from a pipeline\'s steps: its own Silo keeping only the newest run, typed columns, an object type applied; run now, then each day', async () => {
+    readsLetters(2);
+    const document = doc();
+    delete document.output;
+    document.steps = [
+      { op: 'filter', cel: 'region == "north"' },
+      { op: 'dedupe', by: ['email'] },
+      { op: 'extract', from: ['email'], fields: [{ as: 'letter', type: 'string', find: 'the first letter of the address' }] },
+    ];
+    const pipelineId = (await gateway.call(createPipeline, { body: { name: 'North letters', document } }, r.keyed(r.root))).id;
+    const made = await gateway.call(makePipelineTable, { params: { pipelineId }, body: { name: 'Letters', identifier: 'email' } }, r.keyed(r.root));
+    assert.equal(made.pipeline.id, pipelineId);
+    assert.deepEqual(made.pipeline.document.output, { siloId: made.siloId, sourceId: made.sourceId, filename: 'Letters.csv' });
+    assert.deepEqual(made.columns, [{ name: 'email', type: 'string' }, { name: 'region', type: 'string' }, { name: 'letter', type: 'string' }]);
+    assert.equal(made.objectType.outcome, 'applied', JSON.stringify(made.objectType));
+    assert.equal(made.pipeline.schedule?.schedule, '0 6 * * *');
+    assert.equal(made.run.status, 'running', 'its first run goes on');
+    const until = async <T>(what: string, check: () => Promise<T | undefined>): Promise<T> => {
+      for (let i = 0; i < 300; i++) {
+        const found = await check();
+        if (found !== undefined) return found;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    };
+    const run = await until('the run', async () => {
+      const x = await gateway.call(getPipelineRun, { params: { runId: made.run.id } }, r.cell.as(r.root));
+      return x.status === 'running' ? undefined : x;
+    });
+    assert.equal(run.status, 'completed', run.failure ?? '');
+    const processed = (fileId: string) => until('the file', async () => {
+      const f = (await gateway.call(listFiles, { params: { siloId: made.siloId } }, r.cell.as(r.root))).files.find((x) => x.id === fileId);
+      return f === undefined || f.status === 'received' ? undefined : f;
+    });
+    assert.equal((await processed(run.siloFileId!)).status, 'processed');
+    const rows = () => bq.table(importTableOf('Letters'))!.appended;
+    assert.equal(rows().length, 4, 'three addresses and the one without');
+    assert.deepEqual(rows().find((x) => x['email'] === 'a@x.test')?.['letter'], 'a');
+    // The object type, read like any other.
+    const manifest = await gateway.call(getManifest, { query: {} }, r.cell.as(r.root));
+    const type = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.sourceObject === 'letters'));
+    assert.ok(type !== undefined, manifest.objectTypes.map((t) => t.apiName).join(', '));
+    assert.deepEqual(type.properties.map((p) => p.apiName).filter((n) => ['email', 'region', 'letter'].includes(n)).sort(), ['email', 'letter', 'region']);
+    // Run again: the newest file replaces the first's rows, never doubling them; no text read again.
+    const sent = r.modelRequests.length;
+    const again = await ran(made.pipeline.id);
+    assert.equal(again.status, 'completed', again.failure ?? '');
+    assert.equal((await processed(again.siloFileId!)).status, 'processed');
+    await until('the first file replaced', async () => {
+      const f = (await gateway.call(listFiles, { params: { siloId: made.siloId } }, r.cell.as(r.root))).files.find((x) => x.id === run.siloFileId);
+      return f?.status === 'superseded' ? f : undefined;
+    });
+    assert.equal(rows().length, 4);
+    assert.equal(r.modelRequests.length, sent);
+    // Made once: it writes into its table now.
+    await assert.rejects(gateway.call(makePipelineTable, { params: { pipelineId }, body: { name: 'Again' } }, r.keyed(r.root)), /writes into a Silo already/);
   });
 });

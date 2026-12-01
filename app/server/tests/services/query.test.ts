@@ -30,7 +30,7 @@ import { service as compileService } from '../../src/routes/compile/index.route.
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../src/contracts/compile/calendar.contract.ts';
 import { service as simulationService } from '../../src/routes/simulation/index.route.ts';
 import { createAskService } from '../../src/routes/ask/index.route.ts';
-import { askQuestion, createThread, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
+import { askQuestion, createThread, draftTurnTable, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
 import { createAnalysisFromTurn, readAnalysis, runAnalysis as runWorkspaceAnalysis } from '../../src/contracts/workspace/analysis.contract.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
@@ -1483,6 +1483,41 @@ describe('an Ask answer continued as an analysis (spec 37.8)', () => {
     assert.equal(step.outcome === 'result' && step.results[0]!.total, 2, 'i1 and i3: open, and issued this year');
     await assert.rejects(client.call(createAnalysisFromTurn, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(viewer)),
       { code: 'workspace.turn_not_found' }, 'never another member\'s answer, nor their values');
+  });
+});
+
+describe('an answer that read values from text drafted as a kept table (D385)', () => {
+  test('the type it read, every property it read, the AI step again, a reference and a currency added for an amount, its filters said not carried', async () => {
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push({
+      outcome: 'plan',
+      plan: {
+        extract: [{ name: 'amount_paid', label: 'Amount paid', type: 'decimal', from: ['status'], find: 'the amount paid' }],
+        nodes: [{ objectType: 'invoice', filters: [{ property: 'status', op: 'eq', value: 'open' }] }],
+        select: [{ node: 0, property: 'invoice_id' }, { node: 0, property: 'amount_paid' }],
+      },
+    });
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'How much was paid on open invoices?' } }, keyed(root));
+    assert.equal(asked.turn.outcome, 'answer', JSON.stringify([asked.turn.refusalReason, asked.turn.narrowing]));
+    const draft = await client.call(draftTurnTable, { params: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(root));
+    const input = draft.document.inputs[0]!;
+    assert.equal(input.objectTypeId, type('invoice').id);
+    assert.ok(input.propertyIds.includes(prop('invoice', 'status')) && input.propertyIds.includes(prop('invoice', 'invoice_id')), 'what it read');
+    assert.deepEqual(draft.document.steps, [
+      {
+        op: 'extract', from: ['status'], fields: [
+          { as: 'amount_paid', type: 'decimal', find: 'the amount paid' },
+          { as: 'reference', type: 'string', find: 'the order, invoice, booking or receipt number this is about, exactly as written' },
+          { as: 'currency', type: 'string', find: 'the currency of the amount, as its three-letter code (GBP, EUR, USD)' },
+        ],
+      },
+      { op: 'dedupe', by: ['reference'], keepEmpty: true },
+    ]);
+    assert.equal(draft.identifier, 'reference');
+    assert.deepEqual(draft.added.map((a) => a.column), ['reference', 'currency']);
+    assert.equal(draft.notCarried.length, 1, 'the status filter: the table keeps every invoice');
+    await assert.rejects(client.call(draftTurnTable, { params: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(viewer)), 'never another member\'s answer');
   });
 });
 
