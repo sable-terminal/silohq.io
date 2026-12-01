@@ -290,6 +290,9 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
   const names = rows.map((r) => r.apiName).filter(Boolean);
   const change = (key: string, patch: Partial<PropertyRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const sources = body.contributingObjects;
+  // Functions that can give this type a property: an expression, code or an AI function over this type (never a ranking or validation).
+  const computers = type === undefined ? [] : manifest.functions.filter((f) => f.status !== 'retired' && ['computed_property', 'ai', 'code'].includes(f.kind)
+    && f.version.inputs.objectTypeIds.includes(type.id));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const r = await put.run({ params: { branchId, apiName: apiName || apiNameOf(body.displayName) }, body: { ...body, ...(headVersionId !== null ? { expectedHeadVersionId: headVersionId } : {}), properties: rows.map(rowBody) } });
@@ -366,7 +369,17 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
                       </>
                     );
                   })() : null}
-                  {r.computed !== undefined ? <p className={styles.muted}>Computed by a function.</p> : sources.map((c) => {
+                  {computers.length > 0 || r.computed !== undefined ? (
+                    <SelectField label="Its values" value={r.computed ?? ''} onChange={(e) => {
+                      const fn = computers.find((f) => f.version.id === e.target.value);
+                      change(r.key, fn === undefined ? { computed: undefined } : { computed: fn.version.id, dataType: fn.version.outputType.dataType as DataType });
+                    }} options={[
+                      { value: '', label: 'Read from its systems' },
+                      ...computers.map((f) => ({ value: f.version.id, label: `Computed by ${f.apiName.replaceAll('_', ' ')}${f.kind === 'ai' ? " (read by Silo's AI)" : f.kind === 'code' ? ` (${f.version.language === 'python' ? 'Python' : 'TypeScript'})` : ''}` })),
+                      ...(r.computed !== undefined && !computers.some((f) => f.version.id === r.computed) ? [{ value: r.computed, label: 'Computed by a function' }] : []),
+                    ]} hint="A function made under Functions gives a value for each object: an expression, code, or text read by Silo's AI." />
+                  ) : null}
+                  {r.computed !== undefined ? null : sources.map((c) => {
                     const at = r.mappings.findIndex((m) => m.connectionId === c.connectionId && m.sourceObject === c.sourceObject);
                     const value = at === -1 ? '' : r.mappings[at]!.fieldPath;
                     return (
@@ -569,6 +582,9 @@ const CODE_START: Record<'typescript' | 'python', string> = {
 function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onClose }: { branchId: string; headVersionId: string | null; manifest: Manifest; existing: Manifest['functions'][number] | undefined; open: boolean; onClose: () => void }) {
   const say = useToast();
   const put = useMutation('putOntologyFunction', { invalidates: ['readOntology', 'readOntologyBranch', 'readOntologyBranchChanges'] });
+  const putType = useMutation('putOntologyObjectType', { invalidates: ['readOntology', 'readOntologyBranch', 'readOntologyBranchChanges'] });
+  // A new function that gives values is, by default, made a property of the type it reads in the same step.
+  const [asProperty, setAsProperty] = useState(existing === undefined);
   const [name, setName] = useState(existing?.apiName ?? '');
   const [kind, setKind] = useState<'computed_property' | 'ranking' | 'validation' | 'ai' | 'code'>(existing?.kind ?? 'computed_property');
   const [language, setLanguage] = useState<'typescript' | 'python'>(existing?.version.language ?? 'typescript');
@@ -590,6 +606,11 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
   // "by: integer, note: string": what an Action gives a code function.
   const parsedParameters = Object.fromEntries(parameters.split(',').map((x) => x.split(':').map((y) => y.trim())).filter(([k, t]) => k && t).map(([k, t]) => [k!, t as DataType]));
   const ready = name.trim() !== '' && expression.trim() !== '' && (ai ? fields.size > 0 && fields.size <= 5 : code ? fields.size <= 50 : types.size > 0);
+  // The type a new function's property is added to: the one it reads, where it gives values (never a ranking or validation).
+  const gives = ai || code || kind === 'computed_property';
+  const readsType = ai || code ? aiTypeOf : types.size === 1 ? live.find((t) => types.has(t.apiName)) : undefined;
+  const clash = readsType?.properties.some((p) => p.apiName === apiNameOf(name)) ?? false;
+  const propertyOf = existing === undefined && asProperty && gives && !clash ? readsType : undefined;
   return (
     <Dialog open={open} onClose={onClose} title={existing === undefined ? 'New function' : `Edit ${existing.apiName.replaceAll('_', ' ')}`} size="lg" busy={put.pending}
       description={ai
@@ -605,10 +626,19 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
           kind, expression: code ? expression : expression.trim(), ...(code ? { language } : {}), ...(description.trim() !== '' ? { description: description.trim() } : {}), inputs, outputType: { dataType: output },
           ...(headVersionId !== null ? { expectedHeadVersionId: headVersionId } : {}),
         } });
-        if (r.ok) {
+        if (!r.ok) return;
+        const target = propertyOf;
+        if (target !== undefined) {
+          const draft = draftOf(target, manifest);
+          const row: PropertyRow = { key: newKey(), previous: undefined, apiName: apiNameOf(name), displayName: name.trim(), description: description.trim(), dataType: output, nullable: true,
+            values: '', scale: '', typeParams: {}, computed: r.data.element.version.id, shared: undefined, mappings: [] };
+          const t = await putType.run({ params: { branchId, apiName: target.apiName }, body: { ...draft.body, expectedHeadVersionId: r.data.version.id, properties: [...draft.rows, row].map(rowBody) } });
+          if (!t.ok) return;
+          say(`Saved on the branch, with ${target.displayName}'s new property ${name.trim()}`);
+        } else {
           say('Saved on the branch');
-          onClose();
         }
+        onClose();
       }}>
         <div className={styles.split}>
           <TextField label="Name" required value={name} disabled={existing !== undefined} onChange={(e) => setName(e.target.value)} data-autofocus />
@@ -683,8 +713,14 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
             </fieldset>
           </>
         )}
+        {existing === undefined && gives && readsType !== undefined ? (
+          <Checkbox label={`Add it to ${readsType.displayName} as the property ${name.trim() === '' ? 'of the same name' : name.trim()}`} checked={asProperty && !clash} disabled={clash}
+            onChange={() => setAsProperty(!asProperty)}
+            hint={clash ? `${readsType.displayName} already has a property of this name: choose the function under Its values when editing the type.` : 'Its values are then shown wherever the type is: answers, apps and each object\'s page.'} />
+        ) : null}
         {put.error !== undefined ? <ErrorMessage error={put.error} /> : null}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={put.pending} blocked={put.blocked} disabled={!ready}>Save on the branch</Button></FormActions>
+        {putType.error !== undefined ? <ErrorMessage error={putType.error} /> : null}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={put.pending || putType.pending} blocked={put.blocked} disabled={!ready}>Save on the branch</Button></FormActions>
       </form>
     </Dialog>
   );
