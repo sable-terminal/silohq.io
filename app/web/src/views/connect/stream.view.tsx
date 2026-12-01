@@ -12,7 +12,7 @@ import { useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button, IconButton } from '../../components/button.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { CopyButton } from '../../components/copy.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, TextField } from '../../components/field.component.tsx';
@@ -417,6 +417,20 @@ export function Stream({ connection }: { connection: Connection }) {
                     <p className={styles.muted}>Its connector can stream changes. Until it does, each object is read when someone asks, and nothing that waits for a change sees one.</p>
                   </div>
                   <Button variant="primary" blocked={enableBlocked} onClick={() => setEnabling(true)}>Stream its changes</Button>
+                </div>
+              </Panel>
+            ) : null}
+            {!canStream && !streaming ? (
+              <Panel>
+                <div className={styles.next}>
+                  <div>
+                    <h2 className={styles.subheading}>Read when asked</h2>
+                    <p className={styles.muted}>
+                      Its connector does not send changes as they happen, so Silo reads {connection.name} each time someone asks: answers are always current,
+                      but a Cron or a live view waiting for a change sees it only when it next reads. To keep its history over time, keep it in a Capture Silo.
+                    </p>
+                  </div>
+                  <LinkButton href="/siloes/capture/">Keep its history</LinkButton>
                 </div>
               </Panel>
             ) : null}

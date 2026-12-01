@@ -19,6 +19,8 @@ export interface Place {
   /** The capabilities this place is the home of: each route has exactly one home (tests/navigation.test.ts). */
   routes: readonly RouteName[];
   icon?: IconName;
+  /** False: not listed in the sidebar (a developer's tool), reached where it is needed and found by search. */
+  sidebar?: false;
 }
 
 export interface Area {

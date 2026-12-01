@@ -31,7 +31,6 @@ import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { useOwningScope } from './owningScope.view.tsx';
-import { BuildPage } from './build.view.tsx';
 import { NewConnectorDialog } from './newConnector.view.tsx';
 import { Rows, SandboxSecrets } from './buildParts.view.tsx';
 import styles from './connect.view.module.css';
@@ -328,16 +327,15 @@ function ConnectorList() {
   const own = (list.data?.connectors ?? []).filter((c) => c.kind === 'private' && c.organisationId === workspace.session.organisationId);
   const sandboxOf = (c: Connector) => (connections.data?.connections ?? []).find((x) => x.connectorId === c.id && (x.status === 'draft' || x.status === 'probing'));
   return (
-    <Page title="Connector builder" description="Build a connector for a system the catalogue does not have: from its documentation, or by hand."
+    <Page title="Connector code" description="For developers: write and fix connectors as code, try them against a test connection, and publish their versions. To connect a system, use Connections, where Silo writes its connector for you."
       crumbs={[{ label: 'Connect' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>New connector</Button>}>
       <QueryView query={list} what="Connectors" isEmpty={() => own.length === 0}
-        empty={<Tutorial of="connect.builder" icon="edit" title="No connector of your own yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Build one</Button>}>
-          Start from an OpenAPI description, a documentation page, a WSDL, GraphQL or OData description, sample emails, or write it by hand.
+        empty={<Tutorial of="connect.builder" icon="edit" title="No connector of your own yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Write one</Button>}>
+          Connectors Silo writes when you connect a system appear here too, to fix in code when they need it.
         </Tutorial>}>
         {() => (
-          <DataTable label="Your connectors" rows={own} rowKey={(c) => c.id} rowHref={(c) => (c.sourceRoute === 'ai' && sandboxOf(c) !== undefined
-            ? hrefWith('/connect/builder/', { build: sandboxOf(c)!.id }) : hrefWith('/connect/builder/', { edit: c.id }))} columns={[
+          <DataTable label="Your connectors" rows={own} rowKey={(c) => c.id} rowHref={(c) => hrefWith('/connect/builder/', { edit: c.id })} columns={[
             { id: 'name', header: 'Connector', primary: true, sortValue: (c) => c.name, cell: (c) => c.name },
             { id: 'provider', header: 'System', width: 'md', cell: (c) => c.provider },
             { id: 'route', header: 'Made', width: 'md', cell: (c) => ROUTE[c.sourceRoute] },
@@ -347,16 +345,25 @@ function ConnectorList() {
           ]} />
         )}
       </QueryView>
-      {params.get('new') !== null ? <NewConnectorDialog open onClose={() => set({ new: undefined })} byHand={(id) => set({ new: undefined, edit: id }, { push: true })} /> : null}
+      {params.get('new') !== null ? <NewConnectorDialog open onClose={() => set({ new: undefined })} codeOnly byHand={(id) => set({ new: undefined, edit: id }, { push: true })} /> : null}
     </Page>
   );
+}
+
+/** A build's old address: its steps are on its connection's own page now (D372). */
+function ToConnection({ connectionId }: { connectionId: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(hrefWith('/connect/connections/', { connection: connectionId }) as never);
+  }, [router, connectionId]);
+  return <Loading label="Opening its connection" />;
 }
 
 export function Builder() {
   const [params] = useParams();
   const build = params.get('build');
   const edit = params.get('edit');
-  if (build !== null) return <BuildPage key={build} connectionId={build} />;
+  if (build !== null) return <ToConnection key={build} connectionId={build} />;
   if (edit !== null) return <Editor key={edit} connectorId={edit} />;
   return <ConnectorList />;
 }

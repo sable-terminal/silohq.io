@@ -15,7 +15,7 @@
 // machine, its token handed to the gateway by a stand-in for the metadata server a cell has.
 //
 // Not here: a language model for Ask (Ask and typed questions are refused, as in a cell with none
-// configured), live change streams, and the services of audit, billing, discovery, the FDE,
+// configured), and the services of audit, billing, discovery, the FDE,
 // exports, migrations and warehouses: their pages say they could not load. Without billing, a
 // sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
 // (`npm run db:up` and `npm run infra:up` in app/server).
@@ -35,6 +35,8 @@ import { service as conformanceService } from '../../server/src/routes/conforman
 import { service as catalogueService } from '../../server/src/routes/catalogue/index.route.ts';
 import { service as builderService } from '../../server/src/routes/connector-builder/index.route.ts';
 import { service as visualBuilderService } from '../../server/src/routes/visual-builder/index.route.ts';
+import { createConnectorMaintenanceService } from '../../server/src/routes/connector-maintenance/index.route.ts';
+import { createChangeStreamService } from '../../server/src/routes/change-stream/index.route.ts';
 import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
 import { service as inferenceService } from '../../server/src/routes/schema-inference/index.route.ts';
 import { service as canvasLayoutService } from '../../server/src/routes/canvas-layout/index.route.ts';
@@ -134,6 +136,9 @@ const r = await startRecognitionCell([
   { definition: builderService, name: 'connector-builder', env: { HTTP_REQUEST_TIMEOUT_MS: '300000' } },
   // Writing a connector by hand, and a build's credentials (setBuildSecrets).
   { definition: visualBuilderService, name: 'visual-builder' },
+  // A connection's Health (its weekly re-checks and the repairs they propose) and its Change stream.
+  { definition: createConnectorMaintenanceService({ weekly: { intervalMs: 3_600_000 } }), name: 'connector-maintenance' },
+  { definition: createChangeStreamService(), name: 'change-stream', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2`, NATS_LIVE_URL: LOCAL.natsUrl } },
   // Support tickets, staff access and Enterprise enquiries; no member of staff signs in here.
   {
     definition: createAdminPortalService({ sweep: false }), name: 'admin-portal', env: {

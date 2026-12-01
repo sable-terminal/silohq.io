@@ -111,7 +111,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
                       </div>
                       {expanded ? (
                         <ul id={`sections-${area.id}`} className={styles.sections}>
-                          {area.sections.map((place) => {
+                          {area.sections.filter((place) => place.sidebar !== false).map((place) => {
                             const blocked = gate(place);
                             const here = currentPlace?.place === place;
                             return (
@@ -177,7 +177,7 @@ function CollapsedArea({ area, active, needs, gate, currentPlace }: { area: Area
   }
   const items: MenuEntry[] = [
     { group: area.label },
-    ...area.sections.map((place): MenuEntry => ({
+    ...area.sections.filter((place) => place.sidebar !== false).map((place): MenuEntry => ({
       label: place.label, href: place.href, blocked: gate(place), checked: undefined,
       description: currentPlace === place ? 'You are here' : undefined,
     })),

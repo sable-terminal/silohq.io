@@ -7,6 +7,7 @@
 // polled object live; and who may use it. Each part is a tab kept in the address (?tab=).
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
@@ -31,6 +32,7 @@ import { Tests } from './tests.view.tsx';
 import { NEXT, STATUS, type Connection, type Move } from './words.view.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import { settingUp, SetupSteps } from './setupSteps.view.tsx';
+import { hrefWith } from '../../utils/href.util.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import styles from './connect.view.module.css';
 
@@ -223,6 +225,10 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
   const oauth = useMutation('startOAuthFlow');
   const [values, setValues] = useState<Record<string, string>>({});
   const [sealed, setSealed] = useState<Output<'setConnectionSecrets'>['fields'] | undefined>(undefined);
+  // Whether it is signed in now: what it holds, never a value (D369).
+  const readiness = useQuery('getOAuthReadiness', OAUTH_SIGN_IN.has(setup.auth.strategy) ? { params: { connectionId: connection.id } } : null);
+  const held = readiness.data?.credentials;
+  const signedIn = held === undefined ? 'unknown' : held.fields === 0 ? 'no' : held.refreshFailures > 0 ? 'lapsed' : 'yes';
   if (connection.credentialCustody === 'agent') {
     return (
       <Section title="Credentials">
@@ -250,13 +256,25 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
   };
   return (
     <Section title="Credentials" description={`${AUTH[setup.auth.strategy]}. Sealed when saved: Silo shows only the last four characters of a secret, never the secret.`}>
-      <BeforeYouConnect connectionId={connection.id} setup={setup} />
+      {signedIn !== 'yes' ? <BeforeYouConnect connectionId={connection.id} setup={setup} /> : null}
       {OAUTH_SIGN_IN.has(setup.auth.strategy) ? (
         <Panel>
-          <div className={styles.next}>
-            <p className={styles.muted}>You are sent to {connection.provider} to allow access, then brought back here. Silo keeps the token it is given, sealed.</p>
-            <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>Sign in to {connection.provider}</Button>
-          </div>
+          {signedIn === 'yes' ? (
+            <div className={styles.next}>
+              <div>
+                <h3 className={styles.subheading}>Signed in to {connection.provider}</h3>
+                <p className={styles.muted}>Silo keeps the sign-in sealed and renews it itself: there is nothing to do. Sign in again only to use a different {connection.provider} account.</p>
+              </div>
+              <Button icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>Sign in again</Button>
+            </div>
+          ) : (
+            <div className={styles.next}>
+              <p className={styles.muted}>{signedIn === 'lapsed'
+                ? `Renewing the sign-in failed, so Silo cannot read ${connection.provider} until someone signs in again.`
+                : `You are sent to ${connection.provider} to allow access, then brought back here. Silo keeps the sign-in sealed.`}</p>
+              <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>Sign in to {connection.provider}</Button>
+            </div>
+          )}
           {oauth.error !== undefined ? <ErrorMessage error={oauth.error} /> : null}
         </Panel>
       ) : null}
@@ -290,6 +308,7 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
   const [renaming, setRenaming] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [halting, setHalting] = useState(false);
+  const router = useRouter();
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: connection?.name ?? 'a connection' });
 
   const revoked = connection?.status === 'revoked';
@@ -326,6 +345,8 @@ export function ConnectionPage({ connectionId }: { connectionId: string }) {
       actions={revoked ? undefined : (
         <Menu label="More for this connection" items={[
           { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(true), blocked: permits('renameConnection') },
+          ...(connection.trustTier === 'private' ? [{ label: 'Edit its connector (for developers)', icon: 'edit' as const, description: 'Fix how it reads the system, in code',
+            onSelect: () => router.push(hrefWith('/connect/builder/', { edit: connection.connectorId, connection: connection.id }) as never) }] : []),
           ...(connection.status === 'active' ? [{ label: 'Halt…', icon: 'pause' as const, description: 'Stop every read and write until it is resumed', onSelect: () => setHalting(true), blocked: permits('changeConnectionStatus') }] : []),
           { separator: true },
           { label: 'Revoke…', icon: 'trash', tone: 'danger', onSelect: () => setRevoking(true), blocked: permits('changeConnectionStatus') },

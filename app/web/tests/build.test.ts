@@ -113,10 +113,10 @@ describe('A connector build in a browser (D370)', { skip }, () => {
 
     browser = await launch();
     page = await open(browser, problems);
-    await page.goto(`${origin}/connect/builder/?build=${connectionId}`);
+    await page.goto(`${origin}/connect/connections/?connection=${connectionId}`);
     await page.waitForURL(/\/sign-in\//);
     await signIn(page, 'root@acme.example');
-    await page.waitForURL(/\/connect\/builder\/\?build=/);
+    await page.waitForURL(/\/connect\/connections\/\?connection=/);
   });
 
   beforeEach(() => {
@@ -157,8 +157,10 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     await steps.getByText('Confirmed: Customer, Invoice.').waitFor();
     await steps.getByRole('button', { name: 'Make it live' }).click();
     await page.getByText('Ledger is live').waitFor();
-    await steps.getByText(/People can query its objects/).waitFor();
-    await page.getByText('Every step is done.').waitFor();
+    // Live: the steps give way to what it is for now, and the next useful thing (D372).
+    await page.getByRole('heading', { name: 'Live', exact: true }).waitFor();
+    await page.getByText(/^People can query Ledger now/).waitFor();
+    await page.getByRole('link', { name: 'Turn it into object types' }).waitFor();
     await shot(page, 'build-live');
     assert.deepEqual(problems, []);
   });

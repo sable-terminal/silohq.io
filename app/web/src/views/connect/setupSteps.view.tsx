@@ -74,7 +74,6 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     detail: draftConnector
       ? `Written by Silo from ${provider}'s documentation: a draft, version ${setup!.version}, until its object types are confirmed.`
       : setup === undefined ? undefined : `${connection.trustTier === 'certified' ? 'Certified by Silo' : 'Your organisation\'s'}, version ${setup.version}, over ${setup.protocol.toUpperCase()}.`,
-    action: building ? <LinkButton href={hrefWith('/connect/builder/', { build: connection.id })}>Open the build</LinkButton> : undefined,
   });
 
   if (setup !== undefined && setup.params.length > 0) {

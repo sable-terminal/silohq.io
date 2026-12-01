@@ -66,14 +66,18 @@ function DraftProgress({ draftId, onDone, onBack }: { draftId: string; onDone: (
  * A connector for a system the catalogue does not have, from its documentation; with byHand, in
  * the connector builder, also an empty one to write by hand (onByHand opens its editor).
  */
-export function NewConnectorDialog({ open, onClose, byHand }: { open: boolean; onClose: () => void; byHand?: (connectorId: string) => void }) {
+export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: {
+  open: boolean; onClose: () => void; byHand?: (connectorId: string) => void;
+  /** Connector code: only a connector written in code (connecting from documentation is in Connections). */
+  codeOnly?: boolean;
+}) {
   const say = useToast();
   const router = useRouter();
   const owning = useOwningScope();
   const draft = useMutation('draftConnector', { invalidates: ['listConnectors', 'listConnections'] });
   const start = useMutation('startConnectorDraft');
   const create = useMutation('createConnector', { invalidates: ['listConnectors'] });
-  const [route, setRoute] = useState<'ai' | 'visual'>('ai');
+  const [route, setRoute] = useState<'ai' | 'visual'>(codeOnly ? 'visual' : 'ai');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState<string | undefined>(undefined);
   const [provider, setProvider] = useState('');
@@ -135,10 +139,10 @@ export function NewConnectorDialog({ open, onClose, byHand }: { open: boolean; o
     );
   }
   return (
-    <Dialog open={open} onClose={onClose} title={byHand === undefined ? 'Connect a system from its documentation' : 'New connector'} size="lg" busy={pending}
+    <Dialog open={open} onClose={onClose} title={codeOnly ? 'New connector, in code' : byHand === undefined ? 'Connect a system from its documentation' : 'New connector'} size="lg" busy={pending}
       description={route === 'ai' ? 'Silo reads the system\'s API documentation and writes its connector. Then this connection\'s page walks you through signing in, a test read and going live.' : undefined}>
       <form onSubmit={submit} className={styles.form}>
-        {byHand !== undefined ? (
+        {byHand !== undefined && !codeOnly ? (
           <RadioGroup name="route" label="How" value={route} onChange={setRoute} options={[
             { value: 'ai', label: 'From its documentation', hint: 'Silo reads the system\'s documentation and writes the connector; its connection\'s page takes you through the rest.' },
             { value: 'visual', label: 'By hand', hint: 'Write the connector yourself in the editor, trying it as you go.' },
