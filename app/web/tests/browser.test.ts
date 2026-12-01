@@ -103,7 +103,7 @@ describe('the web client in a browser', { skip }, () => {
     const header = page.getByRole('banner');
     const controls = await header.locator('button, a').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
     const at = (name: RegExp) => controls.findIndex((label) => name.test(label));
-    const order = [/^Search/, /^Create$/, /^Lens/, /^Split screen/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Support tickets$/, /^Your account/].map(at);
+    const order = [/^Search/, /^New$/, /^Lens/, /^Split screen/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Support tickets$/, /^Your account/].map(at);
     assert.ok(order.every((i) => i >= 0), `every control is there: ${JSON.stringify(controls)}`);
     assert.deepEqual([...order].sort((a, b) => a - b), order, `in order: ${JSON.stringify(controls)}`);
     await shot(page, 'workspace');

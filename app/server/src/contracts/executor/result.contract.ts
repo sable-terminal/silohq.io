@@ -58,6 +58,11 @@ export interface ResultObject {
    * masks or redacts is withheld (null), its effect named.
    */
   changes?: { property: string; at: string; previous: z.core.util.JSONType; value: z.core.util.JSONType; withheld?: 'mask' | 'redact' | undefined }[] | undefined;
+  /**
+   * A disputed value's candidates, by API name: what each system holds, under the reader's field policy (masked where
+   * masked, never where redacted). Shown side by side, never averaged or chosen between (27.6).
+   */
+  held?: Record<string, { connectionId: string; value: z.core.util.JSONType }[]> | undefined;
 }
 
 export const resultObject: z.ZodType<ResultObject> = z.object({
@@ -76,6 +81,7 @@ export const resultObject: z.ZodType<ResultObject> = z.object({
   changes: z.array(z.object({
     property: z.string(), at: z.string(), previous: z.json(), value: z.json(), withheld: z.enum(['mask', 'redact']).optional(),
   })).optional(),
+  held: z.record(z.string(), z.array(z.object({ connectionId: z.uuid(), value: z.json() }))).optional(),
 });
 
 export const resultGroup = z.object({
@@ -158,6 +164,10 @@ export const queryResult = z.object({
   planHash: hex64,
   ontologyVersionId: z.uuid(),
   kind: z.enum(['objects', 'groups']),
+  /** The object type the answer is about (the plan's root): what a count counts, so it is named ("14 labels", never "Objects is 14"). */
+  subjectTypeId: z.uuid().optional(),
+  /** How the rows are ordered, as asked: a property by API name or a measure by alias. A ranking is drawn only of rows ordered by their figure. */
+  orderedBy: z.array(z.object({ apiName: z.string(), direction: z.enum(['asc', 'desc']) })).optional(),
   columns: z.array(resultColumn),
   measures: z.array(z.object({ as: z.string(), fn: z.enum(MEASURE_FUNCTIONS), node: z.int(), property: z.uuid().optional() })),
   /** Root objects after filtering and merge, before any limit. */

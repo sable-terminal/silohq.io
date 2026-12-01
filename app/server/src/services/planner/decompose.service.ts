@@ -632,6 +632,12 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     if (isRefusal(p)) return p;
     reads[s.node]!.add(p.property.identityId);
   }
+  // A list of the root's objects says which they are (the executor shows its title first): the title is read with what was
+  // chosen, where the reader may see it (the UI walkthrough: a saved set of north suppliers listed with no names).
+  if (plan.aggregate === undefined && plan.select.some((s) => s.node === 0)) {
+    const title = nodeTypes[0]!.properties.get(nodeTypes[0]!.type.titlePropertyIdentityId);
+    if (title !== undefined) reads[0]!.add(title.property.identityId);
+  }
   if (plan.aggregate !== undefined) {
     for (const g of plan.aggregate.groupBy) {
       const p = propertyOf(0, g.property, 'computed');

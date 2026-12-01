@@ -235,12 +235,12 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
           )}
         </aside>
       ) : null}
-      {turn.outsideContext !== null ? (
-        <aside className={styles.outside} aria-label="Outside context">
-          <p className={styles.meta}>From the web, searched for &ldquo;{turn.outsideContext.query}&rdquo; <Time value={turn.outsideContext.retrievedAt} />. Not your data.</p>
-          {turn.outsideContext.status === 'unavailable' ? <p className={styles.muted}>Web search was unavailable.</p> : (
-            <ul>{turn.outsideContext.results.map((r) => <li key={r.url}><a href={r.url} rel="noreferrer noopener" target="_blank">{r.title}</a> <span className={styles.muted}>{r.snippet}</span></li>)}</ul>
-          )}
+      {/* The web only where it found something: an empty or unavailable search beside an answer from your own systems
+          is noise (the UI walkthrough: "From the web … . Not your data." under "14 labels"). */}
+      {turn.outsideContext !== null && turn.outsideContext.status === 'ok' && turn.outsideContext.results.length > 0 ? (
+        <aside className={styles.outside} aria-label="From the web">
+          <p className={styles.muted}>From the web, not your data: searched for &ldquo;{turn.outsideContext.query}&rdquo;, <Time value={turn.outsideContext.retrievedAt} />.</p>
+          <ul>{turn.outsideContext.results.map((r) => <li key={r.url}><a href={r.url} rel="noreferrer noopener" target="_blank">{r.title}</a> <span className={styles.muted}>{r.snippet}</span></li>)}</ul>
         </aside>
       ) : null}
           <p className={styles.meta}>

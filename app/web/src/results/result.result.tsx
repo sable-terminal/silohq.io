@@ -25,7 +25,7 @@ import { formatValue, type DataType } from '../utils/value.util.ts';
 import {
   CompositionView, ComparisonView, DistributionView, FigureView, GraphView, keyOfGroup, RankingView, SeriesView, type ChartProps,
 } from './charts.result.tsx';
-import { contextOf, proseOf, type Names } from './prose.result.ts';
+import { contextOf, measureName, proseOf, readFrom, type Names } from './prose.result.ts';
 import {
   ARCHETYPE_LABEL, chosenOf, defaultRepresentation, shapeOf, tileArchetype, type Archetype, type Result, type Shape,
 } from './structure.result.ts';
@@ -34,7 +34,8 @@ import styles from './result.result.module.css';
 export type Representation = 'prose' | 'view' | 'data';
 /** An archetype's name with its article, in a sentence: "a ranking". */
 const articled = (label: string) => `${/^[AEIOU]/.test(label) ? 'an' : 'a'} ${label.toLowerCase()}`;
-const REPRESENTATIONS: { id: Representation; label: string }[] = [{ id: 'prose', label: 'Prose' }, { id: 'view', label: 'View' }, { id: 'data', label: 'Data' }];
+// Named as people say them, not as the spec does (the UI walkthrough: nobody asks for "prose").
+const REPRESENTATIONS: { id: Representation; label: string }[] = [{ id: 'prose', label: 'Summary' }, { id: 'view', label: 'Visual' }, { id: 'data', label: 'Table' }];
 export type TileFallback = { from: Archetype; to: 'figure' | 'table'; reason: 'below_minimum_size' | 'not_meaningful' };
 
 /** Names from the reader's vocabulary and the connections they may see; "a connection" where they may not. */
@@ -46,6 +47,7 @@ export function useResultNames(): Names {
     property: (id: string) => lookup?.propertyName(id),
     type: (id: string, many?: boolean) => lookup?.typeName(id, many),
     connection: (id: string) => connections.data?.connections.find((c) => c.id === id)?.name,
+    title: (id: string) => lookup?.types.get(id)?.titleProperty ?? undefined,
   }), [lookup, connections.data]);
 }
 
@@ -228,15 +230,40 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
 
   const sentences = proseOf(result, shape, names);
   const context = contextOf(result, names);
+  // One figure, nothing grouped: the figure leads, large, with what it is, and where it came from under it. A Visual
+  // or a Table of one number adds nothing, so there is nothing to switch between (the UI walkthrough: "Objects is 14").
+  const lone = result.kind === 'groups' && result.page.groups.length === 1 && Object.keys(result.page.groups[0]!.key).length === 0 && result.measures.length > 0
+    ? result.measures[0]! : undefined;
+  if (lone !== undefined) {
+    const group = result.page.groups[0]!;
+    return (
+      <div className={styles.result}>
+        <div className={styles.headline}>
+          <span className={styles.headlineLabel}>{measureName(lone, names, result.subjectTypeId)}</span>
+          <span className={styles.headlineValue}>{formatNumber(group.measures[lone.as] ?? null, 2)}</span>
+        </div>
+        <Flags result={result} />
+        <div className={styles.prose}>
+          {sentences.slice(0, sentences.length - context.length).map((s, i) => <p key={i}>{s}</p>)}
+          {context.length > 0 ? <ul className={styles.context}>{context.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
+        </div>
+      </div>
+    );
+  }
+  const said = sentences.slice(0, sentences.length - context.length);
   return (
     <div className={styles.result}>
+      {/* The answer in words leads, whichever representation is shown below it. */}
+      {current !== 'prose' && said[0] !== undefined ? <p className={styles.lead}>{said[0]}</p> : null}
+      {/* Where it came from and when, in every representation (the systems read is the first thing a reviewer asks). */}
+      {current !== 'prose' && readFrom(result, names) !== undefined ? <p className={styles.muted}>{readFrom(result, names)}</p> : null}
       <div className={styles.bar}>
         <Tabs label={`${label}: representation`} tabs={REPRESENTATIONS} current={current} onChange={choose} group={group} />
         {current === 'view' && shape.fits.length > 1 ? (
-          <SelectField label="Show as" value={shown} onChange={(e) => overrideTo(e.target.value as Archetype)}
-            options={shape.fits.map((a) => ({
-              value: a, label: a === chosen ? `${ARCHETYPE_LABEL[a]} (chosen for this shape)` : a === authored ? `${ARCHETYPE_LABEL[a]} (the author's choice)` : ARCHETYPE_LABEL[a],
-            }))} />
+          <span className={styles.showAs}>
+            <SelectField label="Show as" value={shown} onChange={(e) => overrideTo(e.target.value as Archetype)}
+              options={shape.fits.map((a) => ({ value: a, label: a === authored && a !== chosen ? `${ARCHETYPE_LABEL[a]} (the author's choice)` : ARCHETYPE_LABEL[a] }))} />
+          </span>
         ) : null}
       </div>
       <Flags result={result} />

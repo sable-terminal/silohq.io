@@ -155,31 +155,35 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await page.goto(`${origin}/ask/views/?view=${viewId}`);
     const tabs = page.getByRole('tablist', { name: 'North suppliers: representation' });
     await tabs.waitFor();
-    // Four rows of names and regions: no structure but rows, so Table, and Prose by default.
-    assert.equal(await tabs.getByRole('tab', { name: 'Prose' }).getAttribute('aria-selected'), 'true');
-    await page.getByRole('tabpanel').getByText(/^4 suppliers match\.$/).waitFor();
-    await tabs.getByRole('tab', { name: 'Data' }).click();
+    // Four rows of names and regions: no structure but rows, so its Table by default, the answer in words above it,
+    // each supplier named (a disputed name as each system holds it).
+    assert.equal(await tabs.getByRole('tab', { name: 'Table' }).getAttribute('aria-selected'), 'true');
+    await page.getByText(/^4 suppliers: .*Acme Ltd \/ Acme Ltd \(erp\).*\.$/).waitFor();
     assert.ok(await page.getByRole('tabpanel').getByRole('row').count() >= 5, 'a header and the four north suppliers');
+    // The choice is kept for the person: saved, then read again on the next visit.
+    const kept = page.waitForResponse((r) => r.url().includes('/render/preferences') && r.request().method() === 'PUT');
+    await tabs.getByRole('tab', { name: 'Summary' }).click();
+    await kept;
     await page.reload();
-    await page.getByRole('tablist', { name: 'North suppliers: representation' }).getByRole('tab', { name: 'Data', selected: true }).waitFor();
+    await page.getByRole('tablist', { name: 'North suppliers: representation' }).getByRole('tab', { name: 'Summary', selected: true }).waitFor();
     assert.deepEqual(problems, []);
   });
 
   test('a grouped answer as its archetype, a ranking, the others that fit offered; a bar followed to its objects and found again in Data (spec 31.4, 31.5)', async () => {
     await page.goto(`${origin}/ask/views/?view=${regionsViewId}`);
     const tabs = page.getByRole('tablist', { name: 'Suppliers by region: representation' });
-    await tabs.getByRole('tab', { name: 'View', selected: true }).waitFor();
+    await tabs.getByRole('tab', { name: 'Visual', selected: true }).waitFor();
     const showAs = page.getByLabel('Show as');
     assert.equal(await showAs.inputValue(), 'ranking', 'one count over groups: Ranking precedes Composition');
-    assert.deepEqual(await showAs.locator('option').allInnerTexts(), ['Ranking (chosen for this shape)', 'Composition', 'Table']);
+    assert.deepEqual(await showAs.locator('option').allInnerTexts(), ['Ranking', 'Composition', 'Table']);
     await page.getByRole('button', { name: /^north: 4$/ }).click();
     await page.getByRole('region', { name: 'Selected' }).getByRole('link', { name: 'Open the objects behind it' }).waitFor();
     await showAs.selectOption('composition');
     await page.getByRole('button', { name: /^north: 4, \d/ }).waitFor();
-    await tabs.getByRole('tab', { name: 'Data' }).click();
+    await tabs.getByRole('tab', { name: 'Table' }).click();
     await page.getByRole('tabpanel').locator('tr[aria-selected="true"]').filter({ hasText: 'north' }).waitFor();
-    await tabs.getByRole('tab', { name: 'Prose' }).click();
-    await page.getByRole('tabpanel').getByText(/^Objects by region: highest north \(4\)/).waitFor();
+    await tabs.getByRole('tab', { name: 'Summary' }).click();
+    await page.getByRole('tabpanel').getByText(/^Number of suppliers by region: highest north \(4\)/).waitFor();
     assert.deepEqual(problems, []);
   });
 
@@ -197,13 +201,13 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await step(3).getByLabel('Measure').selectOption('sum');
     await step(3).getByLabel('Of').selectOption({ label: 'Units' });
     await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await step(2).getByText(/^3 orders match\.$/).waitFor();
+    await step(2).getByText(/^3 orders: .+\.$/).waitFor();
     // Units by supplier: a ranking; the bar for s01 followed back to its orders.
     await step(3).getByRole('button', { name: /^s01: 7$/ }).click();
     await step(3).getByRole('button', { name: 'Continue with the objects behind it' }).click();
     await step(4).getByText(/^The orders behind supplier s01 in step 3$/i).waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await step(4).getByText(/^2 orders match\.$/).waitFor();
+    await step(4).getByText(/^2 orders: .+\.$/).waitFor();
 
     await page.getByRole('button', { name: 'Save as a view' }).click();
     const saving = page.getByRole('dialog', { name: 'Save as a view' });
@@ -211,7 +215,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await saving.getByRole('button', { name: 'Save' }).click();
     await page.waitForURL(/\/ask\/views\/\?view=/);
     await page.getByRole('link', { name: 'Open in Analysis' }).waitFor();
-    await page.getByText(/^2 orders match\.$/).waitFor();
+    await page.getByText(/^2 orders: .+\.$/).waitFor();
 
     // Bounded at two members, the first step is refused, naming itself, its bound and its count; nothing after it runs.
     await page.goto(start);
@@ -230,8 +234,8 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     const steps = page.getByRole('list', { name: 'Steps' });
     await steps.getByRole('listitem', { name: 'Step 2' }).waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^1 order matches\.$/).waitFor();
-    await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/^2 deliver(y|ies) match\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^1 order: .+\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/^2 deliveries: .+\.$/).waitFor();
     assert.deepEqual(problems, []);
   });
 

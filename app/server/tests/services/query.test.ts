@@ -1061,7 +1061,8 @@ describe('a property computed over linked objects (spec 21.11)', () => {
     assert.deepEqual([...counts].sort(), [['R1', 1], ['R2', 1], ['R3', 1], ['R9', 0], ['disputed', 0], ['empty', 0]], 'counted from each supplier\'s invoices');
     assert.deepEqual(counts.map(([, n]) => n), [1, 1, 1, 0, 0, 0], 'sorted on like any property');
     assert.ok(counted.page.objects.every((o) => Object.keys(o.links).length === 0), 'the hidden hop is never shown');
-    assert.deepEqual(counted.columns.map((c) => c.apiName), ['registration', 'open_invoice_count']);
+    // The list leads with the objects' title, though the plan chose other columns: a list says which objects they are.
+    assert.deepEqual(counted.columns.map((c) => c.apiName), ['name', 'registration', 'open_invoice_count']);
 
     const filtered = answer(await ask({
       nodes: [{ objectTypeId: supplier.id, filters: [{ property: id('open_invoice_count'), op: 'gte', value: { param: 'p1' } }] }],

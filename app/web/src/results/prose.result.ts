@@ -3,7 +3,7 @@
 // when, the period resolved, and what was left out and why.
 
 import { formatDate, formatDateTime, formatNumber, humanise, plural } from '../utils/format.util.ts';
-import { formatValue, type DataType } from '../utils/value.util.ts';
+import { formatValue, heldText, type DataType } from '../utils/value.util.ts';
 import type { Measure, Result, Shape } from './structure.result.ts';
 
 export interface Names {
@@ -13,13 +13,18 @@ export interface Names {
   type: (objectTypeId: string, plural?: boolean) => string | undefined;
   /** A connection's name. */
   connection: (connectionId: string) => string | undefined;
+  /** An object type's title property, by identity: what names its objects, so a list's sentence names rows only by it. */
+  title?: ((objectTypeId: string) => string | undefined) | undefined;
 }
 
 const FN: Readonly<Record<Measure['fn'], string>> = { count: 'Number of', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', count_distinct: 'Distinct' };
 
-/** A measure's name: "Total amount", "Average days late", "Objects". */
-export function measureName(m: Measure, names: Names): string {
-  if (m.fn === 'count') return 'Objects';
+/**
+ * A measure's name: "Total amount", "Average days late", "Number of labels". A count names what it
+ * counts, the answer's own type (the UI walkthrough: "Objects is 14" for the labels in Gmail).
+ */
+export function measureName(m: Measure, names: Names, subjectTypeId?: string): string {
+  if (m.fn === 'count') return `Number of ${(subjectTypeId === undefined ? undefined : names.type(subjectTypeId, true))?.toLowerCase() ?? 'objects'}`;
   const property = (m.property !== undefined ? names.property(m.property) : undefined) ?? humanise(m.as);
   return m.fn === 'count_distinct' ? `Distinct ${property.toLowerCase()}` : `${FN[m.fn]} ${property.toLowerCase()}`;
 }
@@ -31,15 +36,48 @@ const keyText = (result: Result, key: Record<string, unknown>) => Object.entries
 
 const list = (parts: string[]) => (parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
+/** Rows a list's sentence names; the rest are counted, and the table holds them all. */
+const NAMED_ROWS = 5;
+
+/**
+ * One figure as a sentence: "There are 14 labels.", "The total amount is 1,234.50.". The noun is
+ * the answer's type, singular for one.
+ */
+export function figureSentence(result: Result, m: Measure, value: number | null, names: Names): string {
+  if (value === null) return `${measureName(m, names, result.subjectTypeId)}: no value, as nothing was counted.`;
+  if (m.fn === 'count') {
+    const noun = (result.subjectTypeId === undefined ? undefined : names.type(result.subjectTypeId, value !== 1))?.toLowerCase() ?? (value === 1 ? 'object' : 'objects');
+    return `There ${value === 1 ? 'is' : 'are'} ${formatNumber(value)} ${noun}.`;
+  }
+  return `The ${measureName(m, names, result.subjectTypeId).toLowerCase()} is ${formatNumber(value, 2)}.`;
+}
+
 /** The answer's sentences, the figures first and what shaped them after. */
 export function proseOf(result: Result, shape: Shape, names: Names): string[] {
   const out: string[] = [];
   if (result.kind === 'objects') {
-    const typeId = result.page.objects[0]?.objectTypeId;
+    const typeId = result.subjectTypeId ?? result.page.objects[0]?.objectTypeId;
     const noun = (typeId !== undefined ? names.type(typeId, result.total !== 1) : undefined)?.toLowerCase() ?? (result.total === 1 ? 'object' : 'objects');
-    out.push(`${formatNumber(result.total)} ${noun} ${result.total === 1 ? 'matches' : 'match'}.`);
+    // The rows by name, as a person would answer (the UI walkthrough: "4 suppliers match." and nothing else): the first few, in
+    // the order asked, with the figure they were ranked by; a disputed name as each system holds it.
+    // Named only by the type's title, where the answer holds it (a set read for its regions is not named "north, north…").
+    const titleId = typeId === undefined ? undefined : names.title?.(typeId);
+    const title = titleId === undefined ? undefined : result.columns.find((c) => c.property === titleId);
+    const ranked = shape.number !== undefined && result.orderedBy?.[0]?.apiName === shape.number.apiName ? shape.number : undefined;
+    const named = title === undefined ? [] : result.page.objects.slice(0, NAMED_ROWS).map((o) => {
+      const label = o.disputed.includes(title.apiName) ? (heldText(title.dataType as DataType, o.held?.[title.apiName]) ?? 'a name the systems disagree on')
+        : formatValue(title.dataType as DataType, o.values[title.apiName]);
+      return ranked === undefined ? label : `${label} (${formatValue(ranked.dataType as DataType, o.values[ranked.apiName])})`;
+    });
+    if (result.total === 0) out.push(`No ${noun} match.`);
+    else if (named.length === 0) out.push(`${formatNumber(result.total)} ${noun} ${result.total === 1 ? 'matches' : 'match'}.`);
+    else {
+      const more = result.total > named.length ? `, and ${formatNumber(result.total - named.length)} more` : '';
+      const by = ranked === undefined ? '' : `, by ${ranked.displayName.toLowerCase()} ${result.orderedBy![0]!.direction === 'desc' ? 'highest' : 'lowest'} first`;
+      out.push(`${formatNumber(result.total)} ${noun}${by}: ${more === '' ? list(named) : named.join(', ')}${more}.`);
+    }
     const n = shape.number;
-    if (n !== undefined && shape.whole) {
+    if (n !== undefined && shape.whole && ranked === undefined) {
       const values = result.page.objects.filter((o) => !o.disputed.includes(n.apiName)).map((o) => o.values[n.apiName]).filter((v): v is number => typeof v === 'number');
       if (values.length > 1) {
         out.push(`${n.displayName} runs from ${formatValue(n.dataType as DataType, Math.min(...values))} to ${formatValue(n.dataType as DataType, Math.max(...values))}.`);
@@ -48,11 +86,13 @@ export function proseOf(result: Result, shape: Shape, names: Names): string[] {
   } else {
     const m = result.measures[0];
     const groups = result.page.groups;
+    const named = (x: Measure) => measureName(x, names, result.subjectTypeId);
     if (m !== undefined && groups.length === 1 && Object.keys(groups[0]!.key).length === 0) {
-      out.push(`${measureName(m, names)} is ${formatNumber(groups[0]!.measures[m.as] ?? null, 2)}${result.measures.length > 1 ? `; ${list(result.measures.slice(1).map((x) => `${measureName(x, names).toLowerCase()} ${formatNumber(groups[0]!.measures[x.as] ?? null, 2)}`))}` : ''}.`);
+      out.push(`${figureSentence(result, m, groups[0]!.measures[m.as] ?? null, names)}${result.measures.length > 1
+        ? ` Also: ${list(result.measures.slice(1).map((x) => `${named(x).toLowerCase()} ${formatNumber(groups[0]!.measures[x.as] ?? null, 2)}`))}.` : ''}`);
     } else if (m !== undefined && groups.length > 0) {
       const by = result.columns.filter((c) => c.apiName in groups[0]!.key).map((c) => c.displayName.toLowerCase());
-      const label = `${measureName(m, names)} by ${list(by)}`;
+      const label = `${named(m)} by ${list(by)}`;
       const valued = groups.filter((g) => g.measures[m.as] !== null && g.measures[m.as] !== undefined);
       if (shape.fits.includes('series') && shape.structure.orderedByTime && valued.length >= 2) {
         const first = valued[0]!;
@@ -75,10 +115,19 @@ export function proseOf(result: Result, shape: Shape, names: Names): string[] {
     }, {})).filter(([, v]) => v > 0);
     for (const [as, n] of left) {
       const measure = result.measures.find((x) => x.as === as);
-      out.push(`${plural(n, 'value')} left out of ${measure !== undefined ? measureName(measure, names).toLowerCase() : humanise(as)}, disputed or empty.`);
+      out.push(`${plural(n, 'value')} left out of ${measure !== undefined ? named(measure).toLowerCase() : humanise(as)}, disputed or empty.`);
     }
   }
   return [...out, ...contextOf(result, names)];
+}
+
+/** The systems an answer read and when: "Read from crm and erp, 1 Dec 2026, 10:40." Shown with every answer, never folded away. */
+export function readFrom(result: Result, names: Names): string | undefined {
+  const sources = new Map<string, string>();
+  for (const l of result.lineage) for (const s of l.sources) if ((sources.get(s.connectionId) ?? '') < s.readAt) sources.set(s.connectionId, s.readAt);
+  if (sources.size === 0) return undefined;
+  const latest = [...sources.values()].sort().at(-1)!;
+  return `Read from ${list([...sources.keys()].map((id) => names.connection(id) ?? 'a connection'))}, ${formatDateTime(latest)}.`;
 }
 
 /** What shaped the answer: the period, the systems and when, what was not counted, what was not visible. */
@@ -88,12 +137,8 @@ export function contextOf(result: Result, names: Names): string[] {
     const fmt = p.basis === 'date' ? formatDate : formatDateTime;
     out.push(`${p.asWritten}: from ${fmt(p.from)} to before ${fmt(p.to)}, by ${names.property(p.property) ?? humanise(p.propertyApiName)}${p.defaultTimeField ? ' (the type\'s usual time field)' : ''}.`);
   }
-  const sources = new Map<string, string>();
-  for (const l of result.lineage) for (const s of l.sources) if ((sources.get(s.connectionId) ?? '') < s.readAt) sources.set(s.connectionId, s.readAt);
-  if (sources.size > 0) {
-    const latest = [...sources.values()].sort().at(-1)!;
-    out.push(`Read from ${list([...sources.keys()].map((id) => names.connection(id) ?? 'a connection'))}, ${formatDateTime(latest)}.`);
-  }
+  const read = readFrom(result, names);
+  if (read !== undefined) out.push(read);
   const served = result.lineage.find((l) => l.servedBy !== undefined)?.servedBy;
   if (served !== undefined) out.push(`Answered from the ${served.kind === 'index' ? 'Object Index' : 'Warehouse'} as of ${formatDateTime(served.asOf)}: ${served.reason}.`);
   const disputed = Object.entries(result.coverage.disputed).filter(([, n]) => n > 0);

@@ -834,8 +834,12 @@ export class Run {
   shownProperties(node: number): PropertyAccess[] {
     const access = this.program.nodes[node]!.access;
     const chosen = this.program.plan.select.filter((s) => s.node === node).map((s) => access.properties.get(s.property)!);
-    if (chosen.length > 0) return chosen;
     const title = access.properties.get(access.type.titlePropertyIdentityId);
+    if (chosen.length > 0) {
+      // A list of the root's objects always says which objects they are: its title first, where the reader may see it and it
+      // was not chosen (the UI walkthrough: a saved set of north suppliers read as "north, north, north, north", no names).
+      return node === 0 && title !== undefined && !chosen.some((p) => p.property.identityId === title.property.identityId) ? [title, ...chosen] : chosen;
+    }
     return title === undefined ? [] : [title];
   }
 
@@ -859,6 +863,20 @@ export class Run {
       links[String(hop.index)] = [...linked].sort((a, b) => (a.id < b.id ? -1 : 1)).map((t) => this.objectView(t, hop.to));
     }
     const view: ResultObject = { id: object.id, objectTypeId: object.typeId, values, states, disputed, masked: maskedNames, redacted, unmatched: object.unmatched, links };
+    // What each system holds where they disagree, so a row can be named and read (the UI walkthrough: two northern suppliers
+    // drawn as "—"); under the reader's field policy, and never where the value is redacted.
+    const held: NonNullable<ResultObject['held']> = {};
+    for (const p of this.shownProperties(node)) {
+      if (!disputed.includes(p.property.apiName) || p.effect === 'redact') continue;
+      const candidates = object.records.flatMap((r) => {
+        const m = p.property.mappings.find((x) => x.connectionId === r.source.connectionId && x.sourceObject === r.source.sourceObject);
+        const value = m === undefined ? undefined : r.row[m.fieldPath];
+        return value === undefined || value === null ? [] : [{ connectionId: r.source.connectionId, value: p.effect === 'mask' ? masked(value) : value }];
+      });
+      const distinct = candidates.filter((c, i) => candidates.findIndex((x) => x.connectionId === c.connectionId && JSON.stringify(x.value) === JSON.stringify(c.value)) === i);
+      if (distinct.length > 0) held[p.property.apiName] = distinct;
+    }
+    if (Object.keys(held).length > 0) view.held = held;
     // The source records it was merged from, by identifier, where the caller acts on them (40.5).
     if (this.references && node === 0) {
       view.records = object.records.map((r) => ({
@@ -1047,7 +1065,16 @@ export class Run {
         lineage.push(this.lineageOf(0, p));
       }
       for (const m of plan.aggregate.measures) {
-        if (m.property === undefined) continue;
+        if (m.property === undefined) {
+          // A count reads the objects themselves: its lineage is what identifies them (the key, else the title), so even a bare
+          // count says which systems it read and when (the UI walkthrough: "14 labels" said nothing of Gmail or the time).
+          const access = nodes[m.node]!.access;
+          const identity = access.properties.get(access.type.primaryKeyPropertyIdentityId ?? access.type.titlePropertyIdentityId);
+          if (identity !== undefined && !lineage.some((l) => l.node === m.node && l.propertyIdentityId === identity.property.identityId)) {
+            lineage.push(this.lineageOf(m.node, identity));
+          }
+          continue;
+        }
         lineage.push(this.lineageOf(m.node, nodes[m.node]!.access.properties.get(m.property)!));
       }
     } else {
@@ -1092,7 +1119,11 @@ export class Run {
     }
     return {
       header: {
-        queryId, planHash, ontologyVersionId: this.program.manifest.version.id, kind, columns,
+        queryId, planHash, ontologyVersionId: this.program.manifest.version.id, kind, subjectTypeId: this.program.nodes[0]!.access.type.id, columns,
+        orderedBy: plan.sort.flatMap((o) => {
+          const apiName = o.measure ?? (o.property === undefined ? undefined : this.program.nodes[0]!.access.properties.get(o.property)?.property.apiName);
+          return apiName === undefined ? [] : [{ apiName, direction: o.direction }];
+        }),
         measures: (plan.aggregate?.measures ?? []).map((m) => ({ as: m.as, fn: m.fn, node: m.node, ...(m.property === undefined ? {} : { property: m.property }) })),
         population, total: items.length,
         coverage: {

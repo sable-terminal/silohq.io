@@ -10,7 +10,7 @@ import { useEffect, useRef } from 'react';
 import type { Output } from '../api/client.api.ts';
 import { useVocabulary } from '../hooks/vocabulary.hook.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
-import { formatValue, type DataType } from '../utils/value.util.ts';
+import { formatValue, heldText, type DataType } from '../utils/value.util.ts';
 import { humanise } from '../utils/format.util.ts';
 import { EmptyState } from './states.component.tsx';
 import styles from './result.component.module.css';
@@ -59,7 +59,9 @@ export function ResultTable({ page, label = 'Result', selected }: {
           {page.objects.map((o) => (
             <tr key={o.id} aria-selected={selected !== undefined ? o.id === selected : undefined} className={o.id === selected ? styles.selected : undefined}>
               {columns.map((c, i) => {
-                const text = o.disputed.includes(c) ? <span className={styles.muted}>Systems disagree</span>
+                const held = o.disputed.includes(c) ? heldText(property(c)?.dataType as DataType | undefined, o.held?.[c]) : undefined;
+                const text = o.disputed.includes(c)
+                  ? <span className={styles.disputed} title="The systems disagree: each value is shown, none is chosen">{held ?? 'Systems disagree'}</span>
                   : o.masked.includes(c) || o.redacted.includes(c) ? <span className={styles.muted}>Not visible to you</span>
                   : formatValue(property(c)?.dataType as DataType | undefined, o.values[c]);
                 return i === 0

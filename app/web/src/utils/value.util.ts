@@ -45,3 +45,12 @@ export function stateText(state: ValueState | undefined): string | undefined {
   if (state === 'unchecked') return 'Not checked: a system could not be asked';
   return undefined;
 }
+
+/**
+ * A disputed value as the systems hold it, side by side: "Acme Ltd / Acme Ltd (erp)". Undefined where the
+ * answer carries no candidates (redacted, or nothing held), so the caller says only that the systems disagree.
+ */
+export function heldText(dataType: DataType | undefined, held: { value: unknown }[] | undefined): string | undefined {
+  if (held === undefined || held.length === 0) return undefined;
+  return [...new Set(held.map((h) => formatValue(dataType, h.value)))].join(' / ');
+}

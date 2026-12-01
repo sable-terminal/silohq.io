@@ -3,10 +3,16 @@
 
 .result { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-2); }
+/* The picture's chooser, kept small beside the tabs. */
+.showAs { width: 180px; max-width: 100%; }
 .flags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .prose { display: flex; flex-direction: column; gap: var(--space-2); max-width: 70ch; }
 .prose p { margin: 0; line-height: 1.5; }
 .lead { font-size: var(--text-md); }
+/* One figure, as a stat: what it is above, the number large in mono. */
+.headline { display: flex; flex-direction: column; gap: 2px; }
+.headlineLabel { color: var(--text-muted); font-size: var(--text-sm); }
+.headlineValue { font: var(--weight-strong) 2.25rem/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--text-muted); font-size: var(--text-sm); }
 .context { font-size: var(--text-sm); color: var(--text-muted); }
 .context summary { cursor: pointer; }

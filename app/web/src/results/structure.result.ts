@@ -76,7 +76,10 @@ export function shapeOf(result: Result): Shape {
   const rowCount = result.total;
   const keyColumns = groups ? result.columns.filter((c) => result.page.groups[0] === undefined || c.apiName in result.page.groups[0].key) : [];
   const time = (groups ? keyColumns : result.columns).find((c) => TIME.has(c.dataType) && c.effect === 'allow');
-  const number = groups ? undefined : result.columns.find((c) => NUMBER.has(c.dataType) && c.effect === 'allow');
+  // A list's figure is the number it was sorted by, where it was sorted by one: a ranking draws a list only in the order asked
+  // (the UI walkthrough: "show suppliers in the north" drawn as a ranking by rating, which nobody asked for).
+  const sortedBy = groups ? undefined : result.columns.find((c) => NUMBER.has(c.dataType) && c.effect === 'allow' && result.orderedBy?.[0]?.apiName === c.apiName);
+  const number = groups ? undefined : sortedBy ?? result.columns.find((c) => NUMBER.has(c.dataType) && c.effect === 'allow');
 
   // Time order: the rows' time values never go back.
   const timeValues = time === undefined ? [] : (groups ? result.page.groups.map((g) => g.key[time.apiName]) : result.page.objects.map((o) => o.values[time.apiName])).map(sortable);
@@ -136,7 +139,7 @@ export function shapeOf(result: Result): Shape {
     network: whole && s.hasEdges,
     series: whole && rows >= 2 && s.hasTimeField && (groups ? s.measureCount >= 1 && keyColumns.length === 1 : number !== undefined),
     distribution: whole && (s.deviationComputed || (!groups && number !== undefined && rows >= 20)),
-    ranking: whole && rows >= 2 && (groups ? s.measureCount >= 1 && !(s.hasTimeField && keyColumns.length === 1) : number !== undefined),
+    ranking: whole && rows >= 2 && (groups ? s.measureCount >= 1 && !(s.hasTimeField && keyColumns.length === 1) : sortedBy !== undefined),
     composition: s.sumsToWhole,
     figure: groups && rows === 1 && s.measureCount === 1 && keyColumns.length === 0,
     table: true,
@@ -173,8 +176,11 @@ export function tileArchetype(shape: Shape, chosen: Archetype, tile: { w: number
   return { archetype: chosen };
 }
 
-/** The default representation (31.2): View for relational, ranked or temporal results; Prose otherwise. */
-export const defaultRepresentation = (chosen: Archetype): 'prose' | 'view' => (chosen === 'figure' || chosen === 'table' ? 'prose' : 'view');
+/**
+ * The default representation (31.2): View for relational, ranked or temporal results; a list or table its Table (the
+ * answer leads in words above it, whichever is shown); one figure in words.
+ */
+export const defaultRepresentation = (chosen: Archetype): 'prose' | 'view' | 'data' => (chosen === 'figure' ? 'prose' : chosen === 'table' ? 'data' : 'view');
 
 export const ARCHETYPE_LABEL: Readonly<Record<Archetype, string>> = {
   comparison: 'Comparison', chain: 'Chain', hierarchy: 'Hierarchy', network: 'Network', series: 'Series', distribution: 'Distribution',

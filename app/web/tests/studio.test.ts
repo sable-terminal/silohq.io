@@ -233,9 +233,9 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
 
     // The chart: how many by region as the author's composition, over ranking, which precedence chose; a part selected shows the objects behind it.
     const chart = page.getByRole('region', { name: /^chart \d+$/ });
-    await chart.getByRole('group', { name: /^Objects: the parts of 1[2-9]$|^Objects: the parts of [2-9]\d$/ }).waitFor();
+    await chart.getByRole('group', { name: /^Number of suppliers: the parts of 1[2-9]$|^Number of suppliers: the parts of [2-9]\d$/ }).waitFor();
     assert.equal(await chart.getByLabel('Show as').inputValue(), 'composition');
-    assert.equal(await chart.getByRole('option', { name: 'Ranking (chosen for this shape)' }).count(), 1);
+    assert.equal(await chart.getByRole('option', { name: 'Ranking', exact: true }).count(), 1);
     assert.equal(await chart.getByRole('option', { name: 'Composition (the author\'s choice)' }).count(), 1);
     await chart.getByRole('button', { name: /^north: 4, / }).click();
     const part = chart.getByRole('region', { name: 'Selected' });
@@ -266,7 +266,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
     const steps = page.getByRole('list', { name: 'Steps' });
     await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/whose region is north$/).waitFor();
-    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers match\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers: .+\.$/).waitFor();
     await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/by region: highest north \(4\); 1 group in all\./).waitFor();
     await page.goto(preview);
     await page.getByText('Preview of draft 1').waitFor();
@@ -281,7 +281,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await ready.getByText(/^The search in the app's filter controls is not kept/).waitFor();
     await ready.getByRole('link', { name: 'Open the analysis' }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
-    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers match\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers: .+\.$/).waitFor();
     await page.goto(preview);
     await page.getByText('Preview of draft 1').waitFor();
     assert.deepEqual(problems, []);

@@ -190,3 +190,42 @@ test('a Studio chart grouped by a date is a Series in time order', () => {
   assert.equal(shape.structure.orderedByTime, true);
   assert.deepEqual(shape.fits, ['series', 'composition', 'table']);
 });
+
+test('a single figure is a sentence that names what it counts (the UI walkthrough: "Objects is 14")', () => {
+  const one = (fn: 'count' | 'sum', value: number, extra: Partial<Result> = {}) => result({
+    subjectTypeId: T, measures: [{ as: 'm', fn, node: 0, ...(fn === 'sum' ? { property: P(2) } : {}) }], total: 1,
+    page: { index: 0, count: 1, objects: [], groups: [{ key: {}, measures: { m: value }, objects: value, excluded: {} }] }, ...extra,
+  });
+  assert.equal(proseOf(one('count', 14), shapeOf(one('count', 14)), names)[0], 'There are 14 suppliers.');
+  assert.equal(proseOf(one('count', 1), shapeOf(one('count', 1)), names)[0], 'There is 1 supplier.');
+  assert.equal(proseOf(one('sum', 1200), shapeOf(one('sum', 1200)), names)[0], 'The total amount is 1,200.');
+  const unnamed = one('count', 3, { subjectTypeId: undefined });
+  assert.equal(proseOf(unnamed, shapeOf(unnamed), names)[0], 'There are 3 objects.', 'with no type to name, still a sentence');
+});
+
+test('a list is a ranking only when it was sorted by its figure (the UI walkthrough: a list drawn as bars by rating)', () => {
+  const list = (orderedBy?: Result['orderedBy']) => result({
+    kind: 'objects', columns: [column(1, 'name', 'string'), column(3, 'rating', 'integer')], total: 3, ...(orderedBy === undefined ? {} : { orderedBy }),
+    page: { index: 0, count: 1, groups: [], objects: [object('a', { name: 'Acme', rating: 10 }), object('b', { name: 'Brill', rating: 12 }), object('c', { name: 'Cobalt', rating: 95 })] },
+  });
+  assert.equal(chosenOf(shapeOf(list())), 'table', 'asked for a list: a list');
+  assert.ok(!shapeOf(list()).fits.includes('ranking'));
+  assert.equal(chosenOf(shapeOf(list([{ apiName: 'rating', direction: 'desc' }]))), 'ranking', 'asked for the highest rated: a ranking');
+  assert.equal(chosenOf(shapeOf(list([{ apiName: 'name', direction: 'asc' }]))), 'table', 'sorted by name: still a list');
+});
+
+test('a list is named by its rows\' titles, in the order asked; without its title in the answer, only counted', () => {
+  const titled: Names = { ...names, title: () => P(1) };
+  const rows = (orderedBy?: Result['orderedBy'], columns = [column(1, 'name', 'string'), column(3, 'rating', 'integer')]) => result({
+    kind: 'objects', subjectTypeId: T, columns, total: 3, ...(orderedBy === undefined ? {} : { orderedBy }),
+    page: { index: 0, count: 1, groups: [], objects: [
+      object('c', { name: null, rating: 95 }, { disputed: ['name'], held: { name: [{ connectionId: C1, value: 'Cobalt' }, { connectionId: C2, value: 'Cobalt (erp)' }] } }),
+      object('b', { name: 'Brill', rating: 12 }), object('a', { name: 'Acme', rating: 10 }),
+    ] },
+  });
+  const top = rows([{ apiName: 'rating', direction: 'desc' }]);
+  assert.equal(proseOf(top, shapeOf(top), titled)[0], '3 suppliers, by rating highest first: Cobalt / Cobalt (erp) (95), Brill (12) and Acme (10).');
+  assert.equal(proseOf(rows(), shapeOf(rows()), titled)[0], '3 suppliers: Cobalt / Cobalt (erp), Brill and Acme.');
+  const regions = rows(undefined, [column(4, 'region', 'string')]);
+  assert.equal(proseOf(regions, shapeOf(regions), titled)[0], '3 suppliers match.', 'no title in the answer: counted, not named by another column');
+});

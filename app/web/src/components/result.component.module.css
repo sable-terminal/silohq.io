@@ -44,6 +44,9 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A disputed value: what each system holds, marked as undecided. */
+.disputed { border-bottom: 1px dashed var(--warn); }
+
 .muted {
   color: var(--text-muted);
 }

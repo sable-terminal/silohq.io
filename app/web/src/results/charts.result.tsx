@@ -10,7 +10,7 @@ import { useId, useMemo, type KeyboardEvent, type ReactNode } from 'react';
 import { layout } from '../canvas/layouts.canvas.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
 import { formatNumber, plural } from '../utils/format.util.ts';
-import { formatValue, type DataType } from '../utils/value.util.ts';
+import { formatValue, heldText, type DataType } from '../utils/value.util.ts';
 import { measureName, type Names } from './prose.result.ts';
 import type { Archetype, Result, Shape } from './structure.result.ts';
 import styles from './result.result.module.css';
@@ -69,7 +69,7 @@ export function FigureView({ result, names }: ChartProps) {
   return (
     <figure className={styles.single}>
       <p className={styles.singleValue}>{formatNumber(value, 2)}</p>
-      <figcaption className={styles.caption}>{measureName(m, names)}, over {plural(result.page.groups[0]?.objects ?? 0, 'object')}</figcaption>
+      <figcaption className={styles.caption}>{measureName(m, names, result.subjectTypeId)}{m.fn === 'count' ? '' : `, over ${plural(result.page.groups[0]?.objects ?? 0, 'object')}`}</figcaption>
     </figure>
   );
 }
@@ -85,14 +85,20 @@ export function RankingView({ result, names, selected, onSelect, compact }: Char
     const title = result.columns.find((c) => c !== n);
     if (n === undefined) return [];
     return result.page.objects.filter((o) => typeof o.values[n.apiName] === 'number' && !o.disputed.includes(n.apiName))
-      .map((o) => ({ key: o.id, label: title !== undefined ? formatValue(title.dataType as DataType, o.values[title.apiName]) : o.id.slice(0, 8), value: o.values[n.apiName] as number }))
+      .map((o) => ({
+        key: o.id,
+        label: title === undefined ? o.id.slice(0, 8)
+          : o.disputed.includes(title.apiName) ? (heldText(title.dataType as DataType, o.held?.[title.apiName]) ?? 'Systems disagree')
+          : formatValue(title.dataType as DataType, o.values[title.apiName]),
+        value: o.values[n.apiName] as number,
+      }))
       .sort((a, b) => b.value - a.value);
   }, [result]);
   const all = result.kind === 'groups' ? rows.map((r) => ({ key: r.key, label: r.label, value: r.value! })) : objectRows;
   const shown = all.slice(0, compact ? 6 : 25);
   const max = Math.max(...shown.map((r) => Math.abs(r.value)), 1);
   const rowH = 24;
-  const caption = result.kind === 'groups' ? `${measureName(result.measures[0]!, names)}, highest first` : 'Highest first';
+  const caption = result.kind === 'groups' ? `${measureName(result.measures[0]!, names, result.subjectTypeId)}, highest first` : 'Highest first';
   return (
     <Frame caption={caption} note={all.length > shown.length ? `The ${shown.length} highest of ${formatNumber(all.length)}; all of them in Data.` : undefined}>
       <svg viewBox={`0 0 ${W} ${shown.length * rowH + 8}`} className={styles.svg} role="group" aria-label={caption}>
@@ -133,7 +139,7 @@ export function SeriesView({ result, shape, names, selected, onSelect, compact }
   const hi = Math.max(...valid.map((p) => p.value), lo + 1);
   const x = (t: number) => pad.l + ((W - pad.l - pad.r) * (t - t0)) / Math.max(1, t1 - t0);
   const y = (v: number) => H - pad.b - ((H - pad.t - pad.b) * (v - lo)) / (hi - lo);
-  const measure = result.kind === 'groups' ? measureName(result.measures[0]!, names) : shape.number!.displayName;
+  const measure = result.kind === 'groups' ? measureName(result.measures[0]!, names, result.subjectTypeId) : shape.number!.displayName;
   const caption = `${measure} over ${time.displayName.toLowerCase()}`;
   const missing = points.length - valid.length;
   return (
@@ -218,7 +224,7 @@ export function DistributionView({ result, shape, selected, onSelect, compact }:
 export function CompositionView({ result, names, selected, onSelect }: ChartProps) {
   const parts = measured(result).filter((p) => p.value !== null && p.value > 0).sort((a, b) => b.value! - a.value!);
   const total = parts.reduce((s, p) => s + p.value!, 0);
-  const caption = `${measureName(result.measures[0]!, names)}: the parts of ${formatNumber(total, 2)}`;
+  const caption = `${measureName(result.measures[0]!, names, result.subjectTypeId)}: the parts of ${formatNumber(total, 2)}`;
   let at = 0;
   return (
     <Frame caption={caption}>
