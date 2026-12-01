@@ -33,6 +33,8 @@ export const WORKSPACE_EVENTS = [
   // Machine learning models (D240, beyond the spec)
   'ml_model_created', 'ml_model_saved', 'ml_model_archived', 'ml_model_shared', 'ml_model_share_revoked', 'ml_model_trained', 'ml_model_training_failed',
   'ml_model_published', 'ml_model_predicted',
+  // Evaluations of AI functions (D391; counts only, never a text or a value)
+  'function_eval_created', 'function_eval_case_added', 'function_eval_case_removed', 'function_eval_run', 'function_eval_archived',
   // Shell (33.11)
   'terminology_skin_set', 'terminology_skin_superseded', 'ask_scope_widened', 'palette_command_run',
 ] as const;

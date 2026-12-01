@@ -22,6 +22,7 @@ import * as ag from '../workspace/aiAgent.contract.ts';
 import * as nbc from '../workspace/notebook.contract.ts';
 import * as mlc from '../workspace/mlModel.contract.ts';
 import * as anc from '../workspace/analysis.contract.ts';
+import * as fe from '../workspace/functionEval.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
 // The member's own interactions, reported by the client (33.5, 37; D208): ownership is the authority.
@@ -535,6 +536,48 @@ export const archivePipeline = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+// Evaluations of AI functions (D391): the owner's alone; making one, adding a case and running it need ontology.branch.
+export const createFunctionEval = definePublicRoute({
+  name: 'createFunctionEval', method: 'POST', path: '/function-evals', session: 'complete', permission: { permission: 'ontology.branch' },
+  body: fe.createFunctionEval.body, response: fe.createFunctionEval.response, status: 201, forwards: fe.createFunctionEval,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+export const listFunctionEvals = definePublicRoute({
+  name: 'listFunctionEvals', method: 'GET', path: '/function-evals', session: 'complete', ownRecords: true,
+  query: fe.listFunctionEvals.query, response: fe.listFunctionEvals.response, forwards: fe.listFunctionEvals,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+export const getFunctionEval = definePublicRoute({
+  name: 'getFunctionEval', method: 'GET', path: '/function-evals/:evalId', session: 'complete', ownRecords: true,
+  params: fe.getFunctionEval.params, response: fe.getFunctionEval.response, forwards: fe.getFunctionEval,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const addFunctionEvalCase = definePublicRoute({
+  name: 'addFunctionEvalCase', method: 'POST', path: '/function-evals/:evalId/cases', session: 'complete', permission: { permission: 'ontology.branch' },
+  params: fe.addFunctionEvalCase.params, body: fe.addFunctionEvalCase.body, response: fe.addFunctionEvalCase.response, status: 201, forwards: fe.addFunctionEvalCase,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const removeFunctionEvalCase = definePublicRoute({
+  name: 'removeFunctionEvalCase', method: 'DELETE', path: '/function-evals/:evalId/cases/:caseId', session: 'complete', ownRecords: true,
+  params: fe.removeFunctionEvalCase.params, response: fe.removeFunctionEvalCase.response, forwards: fe.removeFunctionEvalCase,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const runFunctionEval = definePublicRoute({
+  name: 'runFunctionEval', method: 'POST', path: '/function-evals/:evalId/runs', session: 'complete', permission: { permission: 'ontology.branch' },
+  params: fe.runFunctionEval.params, body: fe.runFunctionEval.body, response: fe.runFunctionEval.response, status: 201, forwards: fe.runFunctionEval,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const getFunctionEvalRun = definePublicRoute({
+  name: 'getFunctionEvalRun', method: 'GET', path: '/function-evals/:evalId/runs/:runId', session: 'complete', ownRecords: true,
+  params: fe.getFunctionEvalRun.params, response: fe.getFunctionEvalRun.response, forwards: fe.getFunctionEvalRun,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const archiveFunctionEval = definePublicRoute({
+  name: 'archiveFunctionEval', method: 'POST', path: '/function-evals/:evalId/archive', session: 'complete', ownRecords: true,
+  params: fe.archiveFunctionEval.params, response: fe.archiveFunctionEval.response, forwards: fe.archiveFunctionEval,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 // AI agents (D236): the owner edits; shared to ask or to copy; asked in Ask threads made with them, under the asker's own access.
 export const createAiAgent = definePublicRoute({
   name: 'createAiAgent', method: 'POST', path: '/ai-agents', session: 'complete', permission: { permission: 'ai_agent.save' },
@@ -780,6 +823,7 @@ export const WORKSPACE_ROUTES = [
   exportProcess,
   createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
+  createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, getFunctionEvalRun, archiveFunctionEval,
   createMeasurementPlan, listMeasurementPlans, getMeasurementPlan, saveMeasurementPlan, archiveMeasurementPlan, runMeasurement, listMeasurementRuns, readMeasurementView,
   createAiAgent, listAiAgents, getAiAgent, saveAiAgent, copyAiAgent, archiveAiAgent, shareAiAgent, revokeAiAgentShare, listAiAgentShares,
   createNotebook, listNotebooks, getNotebook, saveNotebook, askNotebookQuestion, runNotebook, copyNotebook, archiveNotebook, shareNotebook,

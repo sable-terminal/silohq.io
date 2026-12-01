@@ -4,6 +4,9 @@
 // reader sees, never served from the cache, labelled as read by Silo's AI; an answer over more objects than the AI reads
 // for one question reads the first ones and says the rest are unknown, never refused. The instructions say what to find,
 // never a value; the output is one a value read from text can be.
+// D391: evaluations of AI functions (Foundry's AIP Evals): cases from objects (their text as the person sees it, sealed,
+// and the value it should give), run against main's version or a branch's, scored and kept; a case right before and
+// wrong now with the same version is drift; never read where a super admin switched the system's AI reading off.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -15,6 +18,11 @@ import { getManifest, type OntologyManifest } from '../../src/contracts/ontology
 import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
 import { createPipeline, previewPipeline, type PipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
+import { getConnection, setConnectionAiText } from '../../src/contracts/connect-registry/connection.contract.ts';
+import {
+  addFunctionEvalCase, createFunctionEval, getFunctionEval, getFunctionEvalRun, listFunctionEvals, runFunctionEval,
+} from '../../src/contracts/workspace/functionEval.contract.ts';
+import { inTx } from '../db/harness.helper.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { EVENTS, EXTRA_ROWS, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
@@ -187,5 +195,88 @@ describe('AI functions (D390)', () => {
     assert.deepEqual(draft.document.steps, [{ op: 'extract', from: ['email'], fields: [
       { as: 'initial', type: 'string', find: 'the first letter of the address', function: { apiName: 'email_initial', versionId: fn.version.id } },
     ] }]);
+  });
+});
+
+describe('evaluations of AI functions (D391)', () => {
+  let evalId: string;
+  const ids: Record<string, string> = {};
+
+  test('cases from objects: the text as the person sees it, sealed; a value of the function\'s type; one case a text', async () => {
+    const made = await r.gateway.call(createFunctionEval, { body: { name: 'Initials', functionApiName: 'email_initial' } }, r.keyed(r.root));
+    evalId = made.id;
+    assert.deepEqual([made.functionApiName, made.cases, made.latest], ['email_initial', 0, null]);
+    await assert.rejects(r.gateway.call(createFunctionEval, { body: { name: 'x', functionApiName: 'no_such' } }, r.keyed(r.root)), { code: 'workspace.eval_function_unknown' });
+    const suppliers = await run({ nodes: [{ objectTypeId: typeOf('supplier').id }], select: [{ node: 0, property: propOf('supplier', 'email') }] });
+    for (const o of suppliers.page.objects) ids[String(o.values['email'])] = o.id;
+    const sent = r.modelRequests.length;
+    const add = (email: string, expected: string | null) => r.gateway.call(addFunctionEvalCase, { params: { evalId }, body: { objectId: ids[email]!, expected } }, r.cell.as(r.root));
+    await add('a@x.test', 'A');
+    await add('c@x.test', 'c');
+    await add('f@x.test', 'x');
+    assert.equal(r.modelRequests.length, sent, 'adding a case reads the text, never has the AI read it');
+    await assert.rejects(add('a@x.test', 'a'), { code: 'workspace.eval_case_exists' });
+    await assert.rejects(add('null', 'k'), { code: 'workspace.eval_no_text' }, 'Kilo has no address');
+    const { rows } = await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(
+      `select encode(text, 'escape') as text, encode(expected, 'escape') as expected from workspace.function_eval_cases where eval_id = $1`, [evalId]));
+    assert.equal(rows.length, 3);
+    assert.ok(rows.every((x) => !String(x.text).includes('x.test') && !String(x.expected).includes('"c"')), 'sealed');
+  });
+
+  test('run against main\'s version: each case\'s text with the instructions, compared; scored and kept', async () => {
+    readsFirstLetters('Email', 'email_initial');
+    const sent = r.modelRequests.length;
+    const ran = await r.gateway.call(runFunctionEval, { params: { evalId }, body: {} }, r.cell.as(r.root));
+    assert.equal(r.modelRequests.length, sent + 1, 'the cases from one system in one call');
+    const body = JSON.stringify(r.modelRequests.at(-1)!.body);
+    assert.ok(body.includes('the first letter of the address') && body.includes('Email: c@x.test'), 'the instructions, and the text as the executor labels it');
+    const fn = manifest.functions.find((f) => f.apiName === 'email_initial')!;
+    assert.deepEqual([ran.status, ran.total, ran.passed, ran.functionVersionId, ran.functionVersion, ran.branchId, ran.drift], ['completed', 3, 2, fn.version.id, 1, null, false]);
+    const byObject = Object.fromEntries(ran.cases.map((c) => [c.objectId, [c.outcome, c.expected, c.got]]));
+    assert.deepEqual(byObject[ids['a@x.test']!], ['pass', 'A', 'a'], 'text regardless of case');
+    assert.deepEqual(byObject[ids['f@x.test']!], ['fail', 'x', 'f']);
+    const { rows } = await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(
+      `select results::text as results from workspace.function_eval_runs where id = $1`, [ran.id]));
+    assert.ok(!String(rows[0]!.results).includes('"f"'), 'outcomes kept by id, never a value');
+  });
+
+  test('the same version reading a case differently is drift; a branch\'s version is run before it is proposed', async () => {
+    // The model now reads a's address wrong.
+    r.modelReplies.push((request: unknown) => {
+      const content = (request as { messages: { content: unknown }[] }).messages[1]!.content as { type: string; text: string }[];
+      const text = content.map((c) => c.text).join('\n');
+      return { records: [...text.matchAll(/Record ([0-9a-f-]{36})\nEmail: (\S+)/g)].map(([, ref, v]) => ({ ref, values: { email_initial: v!.startsWith('a') ? 'z' : v!.slice(0, 1) } })) };
+    });
+    const drifted = await r.gateway.call(runFunctionEval, { params: { evalId }, body: {} }, r.cell.as(r.root));
+    assert.deepEqual([drifted.passed, drifted.drift], [1, true]);
+
+    const branch = await r.gateway.call(openBranch, { body: { name: 'last letters' } }, r.keyed(r.root));
+    await r.gateway.call(putFunction, { params: { branchId: branch.id, apiName: 'email_initial' }, body: {
+      kind: 'ai', expression: 'the last letter of the address', inputs: { properties: [{ objectType: 'supplier', property: 'email' }] }, outputType: { dataType: 'string' },
+    } as never }, r.keyed(r.root));
+    readsFirstLetters('Email', 'email_initial');
+    const onBranch = await r.gateway.call(runFunctionEval, { params: { evalId }, body: { branchId: branch.id } }, r.cell.as(r.root));
+    assert.deepEqual([onBranch.functionVersion, onBranch.branchId, onBranch.drift], [2, branch.id, false], 'a version of its own, no drift');
+    assert.ok(JSON.stringify(r.modelRequests.at(-1)!.body).includes('the last letter of the address'), 'the branch\'s instructions');
+
+    const read = await r.gateway.call(getFunctionEval, { params: { evalId } }, r.cell.as(r.root));
+    assert.deepEqual(read.caseList.map((c) => c.expected).sort(), ['A', 'c', 'x']);
+    assert.ok(read.caseList.some((c) => typeof c.title === 'string' && c.title !== ''), 'each case with its object\'s title, as its adder saw it');
+    assert.deepEqual(read.runs.map((x) => [x.functionVersion, x.passed, x.drift]), [[2, 2, false], [1, 1, true], [1, 2, false]]);
+    const first = await r.gateway.call(getFunctionEvalRun, { params: { evalId, runId: read.runs[2]!.id } }, r.cell.as(r.root));
+    assert.equal(first.cases.find((c) => c.objectId === ids['f@x.test'])?.got, 'f', 'what was read, kept sealed with the run');
+    const listed = await r.gateway.call(listFunctionEvals, { query: { functionId: manifest.functions.find((f) => f.apiName === 'email_initial')!.id } }, r.cell.as(r.root));
+    assert.deepEqual(listed.evals.map((e) => [e.id, e.cases, e.latest?.functionVersion]), [[evalId, 3, 2]]);
+    await assert.rejects(r.gateway.call(getFunctionEval, { params: { evalId } }, r.cell.as(r.viewer)), { code: 'workspace.eval_not_found' }, 'the owner\'s alone');
+  });
+
+  test('a system whose super admin switched Silo\'s AI reading off: nothing sent, the run failed and saying why', async () => {
+    const crm = await r.gateway.call(getConnection, { params: { connectionId: r.crm } }, r.cell.as(r.editor));
+    await r.gateway.call(setConnectionAiText, { params: { connectionId: r.crm }, body: { aiReadsText: false, version: crm.version } }, r.cell.as(r.editor));
+    const sent = r.modelRequests.length;
+    const ran = await r.gateway.call(runFunctionEval, { params: { evalId }, body: {} }, r.cell.as(r.root));
+    assert.equal(r.modelRequests.length, sent, 'nothing sent');
+    assert.deepEqual([ran.status, ran.passed], ['failed', 0]);
+    assert.match(ran.failure!, /super admin switched it off/);
   });
 });

@@ -81,10 +81,7 @@ async function findRoot(run: Run, node: NodeProgram, ref: ObjectReference): Prom
       const objects = mergeSingleSource(organisationId, node, [{ source: step.source, rows }]);
       computeProperties(node, objects, run.now);
       const object = objects.find((o) => matches(o, ref));
-      if (object !== undefined) {
-        await run.extractValues(node, [object]);
-        return { object, failed: [] };
-      }
+      if (object !== undefined) return { object, failed: [] };
     }
     return undefined;
   }
@@ -112,10 +109,7 @@ async function findRoot(run: Run, node: NodeProgram, ref: ObjectReference): Prom
   const objects = node.access.type.resolutionClass === 'resolvable' ? await run.resolve(node, reads) : mergeSingleSource(organisationId, node, reads);
   computeProperties(node, objects, run.now);
   const object = objects.find((o) => matches(o, ref));
-  if (object === undefined) return undefined;
-  // D390: an AI-backed property, read from this one object's text.
-  await run.extractValues(node, [object]);
-  return { object, failed };
+  return object === undefined ? undefined : { object, failed };
 }
 
 /** The title of an object at a node, as the reader may see it. */
@@ -257,7 +251,7 @@ export async function rootOf(deps: ExecutorDeps, call: Call, program: Program, r
 const linkHead = (j: Join) => ({ linkTypeId: j.linkTypeId, direction: j.direction, name: j.name, otherTypeId: j.otherTypeId });
 const byName = (a: { name: string; linkTypeId: string }, b: { name: string; linkTypeId: string }) => a.name.localeCompare(b.name) || a.linkTypeId.localeCompare(b.linkTypeId);
 
-export async function readObjectView(deps: ExecutorDeps, given: Call, input: { objectTypeId: string; object: ObjectReference }): Promise<Outcome> {
+export async function readObjectView(deps: ExecutorDeps, given: Call, input: { objectTypeId: string; object: ObjectReference; aiValues?: boolean | undefined }): Promise<Outcome> {
   // The whole view within the executor's wall-time bound, as a plan run is (27.4).
   const call: Call = { ...given, signal: AbortSignal.any([given.signal, AbortSignal.timeout(deps.bounds.wallTimeMs)]) };
   try {
@@ -273,7 +267,7 @@ export async function readObjectView(deps: ExecutorDeps, given: Call, input: { o
   }
 }
 
-async function viewOf(deps: ExecutorDeps, call: Call, input: { objectTypeId: string; object: ObjectReference }): Promise<Outcome> {
+async function viewOf(deps: ExecutorDeps, call: Call, input: { objectTypeId: string; object: ObjectReference; aiValues?: boolean | undefined }): Promise<Outcome> {
   const version = await activeVersion(deps, call);
   const plan = (body: object) => queryPlan.parse({ schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: version.id, ...body });
 
@@ -330,6 +324,8 @@ async function viewOf(deps: ExecutorDeps, call: Call, input: { objectTypeId: str
   // Properties computed over links (21.11): the root's hidden hops, then their values.
   try {
     await read.run.readHidden(program.nodes[0]!, [read.object]);
+    // D390: a property computed by an AI function, read from this one object's text, unless the caller reads the text itself (D391).
+    if (input.aiValues !== false) await read.run.extractValues(program.nodes[0]!, [read.object]);
   } catch (error) {
     if (error instanceof Refused) return { outcome: 'refusal', refusal: error.refusal };
     throw error;

@@ -468,3 +468,32 @@ Palantir parity: AIP Logic's functions that read text and give a typed value, ma
   - A pipeline's input naming a property computed by an AI function is refused, saying to read its text and use the
     function in an AI step, so every row is read (`workspace.pipeline_ai_property`).
   - An answer that read one, kept as a table (D385), reads its text and drafts an AI step using the function.
+- **The object page** reads a property computed by an AI function for the one object shown, unless the caller asks it not
+  to (`aiValues: false`, used by D391). Where it could not be read it says so; where the text does not state it, it says
+  that, never "empty".
+
+## Checks of AI functions (D391, 2026-12-01)
+
+Palantir parity: AIP Evals, evaluating an AI function against known answers, by version.
+
+- **An evaluation** is a person's, of one AI function (D390): its cases and its runs. Only its owner reads, changes or runs
+  it. Making one, adding a case and running it need `ontology.branch`, as making an AI function does. The page calls it
+  "checking" the function.
+- **A case** is taken from an object: the function's text properties, read now through the executor as the person adding
+  it, labelled as the executor labels them for the function, and only what they see plainly.
+  - The text, the value it should give (or that the text does not state one) and the object's title are kept sealed
+    (`workspace.function_eval_cases`). The systems the text came from are kept with it.
+  - The same text is one case; an evaluation has at most 100.
+  - A case is added from an object picked on the function's page, or with "Add as a check" beside a value read by Silo's
+    AI on the object's page (the value as read, corrected where it is wrong).
+- **A run** sends every case's text with the function's instructions and type, as it is on main or on a branch the
+  person may compile against, through the gateway's `extractRecords` as a pipeline's AI step does.
+  - Only while each system the text came from lets Silo's AI read its text. A system switched off fails the run, nothing
+    sent, saying why.
+  - What was read is compared with what was expected: text regardless of capitals and spacing, numbers as numbers, dates and
+    yes/no exactly, "not stated" only where nothing was read.
+  - Each run is kept (`workspace.function_eval_runs`): the version and where it ran, the model, how many were right, each
+    case's outcome by id, and sealed, what was expected and read.
+- **Drift.** A run that gets wrong a case the run before it with the same version got right is said to have drifted: the
+  model's reading changed under the version. The page says so in words.
+- **A branch's version** may be checked before it is proposed, beside main's: each run says its version and where it ran.

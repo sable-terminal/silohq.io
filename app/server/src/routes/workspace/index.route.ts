@@ -25,6 +25,7 @@ import * as ag from '../../contracts/workspace/aiAgent.contract.ts';
 import * as nbc from '../../contracts/workspace/notebook.contract.ts';
 import * as anc from '../../contracts/workspace/analysis.contract.ts';
 import * as mlc from '../../contracts/workspace/mlModel.contract.ts';
+import * as fe from '../../contracts/workspace/functionEval.contract.ts';
 import { workspaceController } from '../../controllers/workspace/workspace.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
@@ -82,6 +83,10 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(pl.previewPipeline, c.previewPipeline), route(pl.previewPipelineDocument, c.previewPipelineDocument), route(pl.stagePipelinePlan, c.stagePipelinePlan), route(pl.runPipeline, c.runPipeline), route(pl.makePipelineTable, c.makePipelineTable), route(pl.listPipelineRuns, c.listPipelineRuns), route(pl.getPipelineRun, c.getPipelineRun),
           route(pl.archivePipeline, c.archivePipeline),
           route(pl.setPipelineSchedule, c.setPipelineSchedule), route(pl.removePipelineSchedule, c.removePipelineSchedule), route(pl.resumePipelineSchedule, c.resumePipelineSchedule),
+          // D391: evaluations of AI functions.
+          route(fe.createFunctionEval, c.createFunctionEval), route(fe.listFunctionEvals, c.listFunctionEvals), route(fe.getFunctionEval, c.getFunctionEval),
+          route(fe.addFunctionEvalCase, c.addFunctionEvalCase), route(fe.removeFunctionEvalCase, c.removeFunctionEvalCase), route(fe.runFunctionEval, c.runFunctionEval),
+          route(fe.getFunctionEvalRun, c.getFunctionEvalRun), route(fe.archiveFunctionEval, c.archiveFunctionEval),
           route(ag.createAiAgent, c.createAiAgent), route(ag.listAiAgents, c.listAiAgents), route(ag.getAiAgent, c.getAiAgent), route(ag.saveAiAgent, c.saveAiAgent),
           route(ag.copyAiAgent, c.copyAiAgent), route(ag.archiveAiAgent, c.archiveAiAgent), route(ag.shareAiAgent, c.shareAiAgent),
           route(ag.revokeAiAgentShare, c.revokeAiAgentShare), route(ag.listAiAgentShares, c.listAiAgentShares),

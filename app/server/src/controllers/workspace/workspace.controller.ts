@@ -27,6 +27,8 @@ import type * as ag from '../../contracts/workspace/aiAgent.contract.ts';
 import type * as nbc from '../../contracts/workspace/notebook.contract.ts';
 import type * as anc from '../../contracts/workspace/analysis.contract.ts';
 import type * as mlc from '../../contracts/workspace/mlModel.contract.ts';
+import type * as fe from '../../contracts/workspace/functionEval.contract.ts';
+import * as functionEvals from '../../services/workspace/functionEvals.service.ts';
 import * as ml from '../../services/workspace/mlModels.service.ts';
 import * as notebooks from '../../services/workspace/notebooks.service.ts';
 import * as analyses from '../../services/workspace/analyses.service.ts';
@@ -98,6 +100,17 @@ export function workspaceController(deps: WorkspaceDeps) {
     shareAiAgent: { handle: (input, ctx) => aiAgents.share(deps, ctx, input.params.aiAgentId, input.body) } satisfies RouteHandlers<typeof ag.shareAiAgent>,
     revokeAiAgentShare: { handle: (input, ctx) => aiAgents.revoke(deps, ctx, input.params.aiAgentId, input.params.shareId) } satisfies RouteHandlers<typeof ag.revokeAiAgentShare>,
     listAiAgentShares: { handle: (input, ctx) => aiAgents.shares(deps, ctx, input.params.aiAgentId) } satisfies RouteHandlers<typeof ag.listAiAgentShares>,
+    // Evaluations of AI functions (D391).
+    createFunctionEval: {
+      handle: (input, ctx) => functionEvals.create(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => functionEvals.get(deps, ctx, ref!),
+    } satisfies RouteHandlers<typeof fe.createFunctionEval>,
+    listFunctionEvals: { handle: (input, ctx) => functionEvals.list(deps, ctx, input.query) } satisfies RouteHandlers<typeof fe.listFunctionEvals>,
+    getFunctionEval: { handle: (input, ctx) => functionEvals.get(deps, ctx, input.params.evalId) } satisfies RouteHandlers<typeof fe.getFunctionEval>,
+    addFunctionEvalCase: { handle: (input, ctx) => functionEvals.addCase(deps, ctx, input.params.evalId, input.body) } satisfies RouteHandlers<typeof fe.addFunctionEvalCase>,
+    removeFunctionEvalCase: { handle: (input, ctx) => functionEvals.removeCase(deps, ctx, input.params.evalId, input.params.caseId) } satisfies RouteHandlers<typeof fe.removeFunctionEvalCase>,
+    runFunctionEval: { handle: (input, ctx) => functionEvals.run(deps, ctx, input.params.evalId, input.body) } satisfies RouteHandlers<typeof fe.runFunctionEval>,
+    getFunctionEvalRun: { handle: (input, ctx) => functionEvals.getRun(deps, ctx, input.params.evalId, input.params.runId) } satisfies RouteHandlers<typeof fe.getFunctionEvalRun>,
+    archiveFunctionEval: { handle: (input, ctx) => functionEvals.archive(deps, ctx, input.params.evalId) } satisfies RouteHandlers<typeof fe.archiveFunctionEval>,
     // Data pipelines (D235).
     createPipeline: { handle: (input, ctx) => pipelines.create(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => pipelines.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof pl.createPipeline>,
     listPipelines: { handle: (input, ctx) => pipelines.list(deps, ctx, input.query.archived, input.query.limit) } satisfies RouteHandlers<typeof pl.listPipelines>,

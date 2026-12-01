@@ -10908,6 +10908,97 @@ select platform.enable_tenant_rls('workspace.pipeline_text_reads');
 grant select, insert, delete on workspace.pipeline_text_reads to silo_app;
 
 -- ---------------------------------------------------------------------------
+-- workspace.function_evals, workspace.function_eval_cases, workspace.function_eval_runs (D391)
+-- Evaluations of an AI function (D390): cases taken from objects (the text the function reads, as the person adding the
+-- case saw it, and the value it should give, or that the text does not state one), run against a version of the
+-- function (main's, or a branch's before it is proposed), each run scored and kept, so a version's score, and a drop in
+-- it with the same version (the model changing under it), can be seen. The texts and values are record values, sealed.
+create table workspace.function_evals (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  owner_membership_id uuid not null,
+  function_id         uuid not null,
+  object_type_id      uuid not null,
+  name                text not null check (length(btrim(name)) between 1 and 200),
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  archived_at         timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.function_evals is 'An evaluation of an AI function (D391): its cases and runs. The function is the ontology''s, by id.';
+create index function_evals_mine on workspace.function_evals (organisation_id, owner_membership_id, updated_at desc) where archived_at is null;
+create index function_evals_function on workspace.function_evals (organisation_id, function_id) where archived_at is null;
+select platform.add_updated_at_trigger('workspace.function_evals');
+select platform.enable_tenant_rls('workspace.function_evals');
+create trigger function_evals_frozen before update on workspace.function_evals
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owner_membership_id', 'function_id', 'object_type_id', 'created_at');
+
+grant select, insert, update on workspace.function_evals to silo_app;
+
+create table workspace.function_eval_cases (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  eval_id         uuid not null,
+  object_id       uuid not null,
+  connection_ids  uuid[] not null check (cardinality(connection_ids) between 1 and 10),
+  text            bytea not null,
+  text_hash       text not null check (text_hash ~ '^[0-9a-f]{64}$'),
+  expected        bytea not null,
+  created_by      uuid not null,
+  created_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, eval_id, text_hash),
+  foreign key (organisation_id, eval_id) references workspace.function_evals (organisation_id, id)
+);
+comment on table workspace.function_eval_cases is
+  'A case of an AI function''s evaluation (D391): an object''s text as its adder saw it, and the value it should give.';
+comment on column workspace.function_eval_cases.text is 'Encrypted envelope of the text, its properties labelled. AAD (table, id, column).';
+comment on column workspace.function_eval_cases.expected is
+  'Encrypted envelope of the expected value and the object''s title as its adder saw it (JSON {expected, title}; expected null: the text does not state one). AAD (table, id, column).';
+comment on column workspace.function_eval_cases.connection_ids is 'The systems the text was read from: Silo''s AI reads it only while each lets it read their text.';
+comment on column workspace.function_eval_cases.text_hash is 'SHA-256 of the text: the same text is one case. Not the text.';
+create index function_eval_cases_eval on workspace.function_eval_cases (organisation_id, eval_id, created_at);
+select platform.enable_tenant_rls('workspace.function_eval_cases');
+create trigger function_eval_cases_frozen before update on workspace.function_eval_cases
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'eval_id', 'object_id', 'connection_ids', 'text', 'text_hash', 'created_by', 'created_at');
+
+grant select, insert, update, delete on workspace.function_eval_cases to silo_app;
+
+create table workspace.function_eval_runs (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  eval_id             uuid not null,
+  function_version_id uuid not null,
+  function_version    integer not null check (function_version >= 1),
+  branch_id           uuid,
+  status              text not null check (status in ('completed', 'failed')),
+  failure             text check (failure is null or length(failure) between 1 and 1000),
+  model               text check (model is null or length(model) between 1 and 200),
+  total               integer not null check (total >= 0),
+  passed              integer not null check (passed between 0 and total),
+  results             jsonb not null check (jsonb_typeof(results) = 'array'),
+  got                 bytea,
+  started_by          uuid not null,
+  started_at          timestamptz not null default now(),
+  finished_at         timestamptz not null default now(),
+  check ((status = 'failed') = (failure is not null)),
+  unique (organisation_id, id),
+  foreign key (organisation_id, eval_id) references workspace.function_evals (organisation_id, id)
+);
+comment on table workspace.function_eval_runs is
+  'A run of an AI function''s evaluation (D391): the version run, on main or a branch, and how many cases it got right.';
+comment on column workspace.function_eval_runs.results is 'Each case''s outcome (case id, pass or fail). Never a value.';
+comment on column workspace.function_eval_runs.got is 'Encrypted envelope of what the AI read for each case (JSON, by case id). AAD (table, id, column).';
+create index function_eval_runs_eval on workspace.function_eval_runs (organisation_id, eval_id, started_at desc);
+select platform.enable_tenant_rls('workspace.function_eval_runs');
+create trigger function_eval_runs_frozen before update on workspace.function_eval_runs
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'eval_id', 'function_version_id', 'function_version', 'branch_id',
+    'status', 'failure', 'model', 'total', 'passed', 'results', 'got', 'started_by', 'started_at', 'finished_at');
+
+grant select, insert on workspace.function_eval_runs to silo_app;
+
+-- ---------------------------------------------------------------------------
 -- workspace.measurement_plans, workspace.measurement_runs (D315)
 -- A part's nominal features (planes, holes, cylinders, spheres: position, direction, size and tolerances), the
 -- datums a scan is aligned by, and the Import Silo source its results are written to as rows (objects the customer

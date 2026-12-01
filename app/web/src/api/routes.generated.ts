@@ -54,6 +54,7 @@ export const ROUTES = {
   addDomain: { method: 'POST', path: '/api/v1/domains', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   addFavourite: { method: 'POST', path: '/api/v1/workspace/favourites', keyed: false, session: 'complete', access: 'own', writes: true },
   addFdeSystem: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/systems', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
+  addFunctionEvalCase: { method: 'POST', path: '/api/v1/function-evals/:evalId/cases', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   addIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   addMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
@@ -77,6 +78,7 @@ export const ROUTES = {
   archiveAskThread: { method: 'POST', path: '/api/v1/ask/threads/:threadId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveCanvasView: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveClauseLibrary: { method: 'POST', path: '/api/v1/recognition/clause-libraries/:libraryId/archive', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: true },
+  archiveFunctionEval: { method: 'POST', path: '/api/v1/function-evals/:evalId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveMeasurementPlan: { method: 'POST', path: '/api/v1/measurement-plans/:planId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveMediaSet: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   archiveMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -159,6 +161,7 @@ export const ROUTES = {
   createCron: { method: 'POST', path: '/api/v1/crons', keyed: true, session: 'complete', access: { permission: 'automation.create' }, writes: true },
   createFieldPolicy: { method: 'POST', path: '/api/v1/governance/field-policies', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
   createFolder: { method: 'POST', path: '/api/v1/folders', keyed: false, session: 'complete', access: 'own', writes: true },
+  createFunctionEval: { method: 'POST', path: '/api/v1/function-evals', keyed: true, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   createImportSilo: { method: 'POST', path: '/api/v1/import-siloes', keyed: true, session: 'complete', access: { permission: 'silo.create' }, writes: true },
   createIndustrialEndpoint: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/industrial-endpoints', keyed: false, session: 'complete', access: 'service', writes: true },
   createInvitation: { method: 'POST', path: '/api/v1/invitations', keyed: true, session: 'complete', access: { permission: 'member.invite' }, writes: true },
@@ -263,6 +266,8 @@ export const ROUTES = {
   getFdeProposal: { method: 'GET', path: '/api/v1/fde/proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getFileText: { method: 'GET', path: '/api/v1/files/:fileId/text', keyed: false, session: 'complete', access: 'own', writes: false },
   getFinding: { method: 'GET', path: '/api/v1/discovery/findings/:findingId', keyed: false, session: 'complete', access: { permission: 'discovery.review' }, writes: false },
+  getFunctionEval: { method: 'GET', path: '/api/v1/function-evals/:evalId', keyed: false, session: 'complete', access: 'own', writes: false },
+  getFunctionEvalRun: { method: 'GET', path: '/api/v1/function-evals/:evalId/runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
   getHandover: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId/handover', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   getHealProposal: { method: 'GET', path: '/api/v1/connect/heal-proposals/:proposalId', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: false },
   getInferenceSettings: { method: 'GET', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -372,6 +377,7 @@ export const ROUTES = {
   listFindings: { method: 'GET', path: '/api/v1/discovery/findings', keyed: false, session: 'complete', access: { permission: 'discovery.review' }, writes: false },
   listFolders: { method: 'GET', path: '/api/v1/folders', keyed: false, session: 'complete', access: 'own', writes: false },
   listFollows: { method: 'GET', path: '/api/v1/workspace/follows', keyed: false, session: 'complete', access: 'own', writes: false },
+  listFunctionEvals: { method: 'GET', path: '/api/v1/function-evals', keyed: false, session: 'complete', access: 'own', writes: false },
   listHealProposals: { method: 'GET', path: '/api/v1/connect/heal-proposals', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: false },
   listIdentities: { method: 'GET', path: '/api/v1/identities', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   listIdentityProviders: { method: 'GET', path: '/api/v1/identity-providers', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
@@ -626,6 +632,7 @@ export const ROUTES = {
   removeDomain: { method: 'DELETE', path: '/api/v1/domains/:domainId', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   removeFavourite: { method: 'DELETE', path: '/api/v1/workspace/favourites/:favouriteId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeFdeEngineer: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/engineer', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
+  removeFunctionEvalCase: { method: 'DELETE', path: '/api/v1/function-evals/:evalId/cases/:caseId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/remove', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   removeMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMediaSync: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -718,6 +725,7 @@ export const ROUTES = {
   rotateWebhookSecret: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/secret-rotations', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   runAppVariable: { method: 'POST', path: '/api/v1/studio/apps/:appId/variables/:variable/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   runCronNow: { method: 'POST', path: '/api/v1/crons/:cronId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
+  runFunctionEval: { method: 'POST', path: '/api/v1/function-evals/:evalId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   runMeasurement: { method: 'POST', path: '/api/v1/measurement-plans/:planId/runs', keyed: true, session: 'complete', access: 'own', writes: true },
   runMediaSyncNow: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   runNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -883,6 +891,7 @@ export interface Routes {
   addDomain: typeof m31.addOrganisationDomain;
   addFavourite: typeof m37.addFavourite;
   addFdeSystem: typeof m12.addFdeSystem;
+  addFunctionEvalCase: typeof m37.addFunctionEvalCase;
   addIndexType: typeof m18.addIndexTypeRoute;
   addMediaItem: typeof m13.addMediaItem;
   addScopeMember: typeof m3.addScopeMember;
@@ -906,6 +915,7 @@ export interface Routes {
   archiveAskThread: typeof m4.archiveAskThread;
   archiveCanvasView: typeof m8.archiveCanvasView;
   archiveClauseLibrary: typeof m22.archiveClauseLibrary;
+  archiveFunctionEval: typeof m37.archiveFunctionEval;
   archiveMeasurementPlan: typeof m37.archiveMeasurementPlan;
   archiveMediaSet: typeof m13.archiveMediaSet;
   archiveMlModel: typeof m37.archiveMlModel;
@@ -988,6 +998,7 @@ export interface Routes {
   createCron: typeof m24.createCron;
   createFieldPolicy: typeof m3.createFieldPolicy;
   createFolder: typeof m13.createFolder;
+  createFunctionEval: typeof m37.createFunctionEval;
   createImportSilo: typeof m29.createImportSilo;
   createIndustrialEndpoint: typeof m10.createIndustrialEndpoint;
   createInvitation: typeof m1.createInvitation;
@@ -1092,6 +1103,8 @@ export interface Routes {
   getFdeProposal: typeof m12.getFdeProposal;
   getFileText: typeof m13.getFileText;
   getFinding: typeof m11.getFinding;
+  getFunctionEval: typeof m37.getFunctionEval;
+  getFunctionEvalRun: typeof m37.getFunctionEvalRun;
   getHandover: typeof m12.getHandover;
   getHealProposal: typeof m16.getHealProposal;
   getInferenceSettings: typeof m3.getInferenceSettings;
@@ -1201,6 +1214,7 @@ export interface Routes {
   listFindings: typeof m11.listFindings;
   listFolders: typeof m13.listFolders;
   listFollows: typeof m37.listFollows;
+  listFunctionEvals: typeof m37.listFunctionEvals;
   listHealProposals: typeof m16.listHealProposals;
   listIdentities: typeof m0.listIdentities;
   listIdentityProviders: typeof m31.listProviders;
@@ -1455,6 +1469,7 @@ export interface Routes {
   removeDomain: typeof m31.removeOrganisationDomain;
   removeFavourite: typeof m37.removeFavourite;
   removeFdeEngineer: typeof m12.removeFdeEngineer;
+  removeFunctionEvalCase: typeof m37.removeFunctionEvalCase;
   removeIndexType: typeof m18.removeIndexTypeRoute;
   removeMediaItem: typeof m13.removeMediaItem;
   removeMediaSync: typeof m13.removeMediaSync;
@@ -1547,6 +1562,7 @@ export interface Routes {
   rotateWebhookSecret: typeof m32.rotateWebhookSecret;
   runAppVariable: typeof m33.runAppVariable;
   runCronNow: typeof m24.runCronNow;
+  runFunctionEval: typeof m37.runFunctionEval;
   runMeasurement: typeof m37.runMeasurement;
   runMediaSyncNow: typeof m13.runMediaSyncNow;
   runNotebook: typeof m37.runNotebook;

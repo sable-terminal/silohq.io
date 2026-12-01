@@ -10,6 +10,7 @@
 // Lens that applies, scenarios that stage an Action on it or reach it, and its media (D238). The
 // Ask panel is scoped to the object (33.6), by reference.
 
+import { AddAsCheck } from '../ontology/evals.view.tsx';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
@@ -67,7 +68,7 @@ export function addressOf(params: URLSearchParams): ObjectAddress | undefined {
 
 // ----------------------------------------------------------------------------- properties and links
 
-function PropertyRow({ property: p }: { property: Property }) {
+function PropertyRow({ property: p, object }: { property: Property; object: { objectTypeId: string; objectId: string } }) {
   const disputed = p.state === 'disputed';
   // Where a value comes from, as the reader knows it: the system's name and what in it, never a key and a connector version.
   const connectionName = useConnectionNames();
@@ -77,8 +78,8 @@ function PropertyRow({ property: p }: { property: Property }) {
       <th scope="row">{p.displayName}{p.readByAi === true ? <Badge>read by Silo's AI</Badge> : p.computed ? <Badge>computed</Badge> : null}</th>
       <td>
         {disputed ? <strong className={styles.dispute}>Systems disagree</strong>
-          : p.state === 'unchecked' ? <span className={styles.muted}>Not checked: a system holding it did not answer</span>
-          : p.state === 'empty' ? <span className={styles.muted}>Empty</span>
+          : p.state === 'unchecked' ? <span className={styles.muted}>{p.readByAi === true ? 'Not read: Silo\'s AI could not read the text just now, or may not read this system\'s text' : 'Not checked: a system holding it did not answer'}</span>
+          : p.state === 'empty' ? <span className={styles.muted}>{p.readByAi === true ? 'The text does not state it' : 'Empty'}</span>
           // D388: another object's key, shown as that object and opened from here.
           : p.reference !== undefined ? <Link href={objectHref({ objectTypeId: p.reference.objectTypeId, objectId: p.reference.objectId }) as never}>{p.reference.title}</Link>
           : describe(p.value, p.dataType)}
@@ -97,6 +98,8 @@ function PropertyRow({ property: p }: { property: Property }) {
           </p>
         ))}
         {p.partial ? <p className={styles.warn}>A system holding this did not answer.</p> : null}
+        {/* D391: a value read by Silo's AI kept as a check of the function that read it, corrected where it is wrong. */}
+        {p.readByAi === true && p.state !== 'unchecked' ? <> <AddAsCheck objectTypeId={object.objectTypeId} objectId={object.objectId} propertyApiName={p.apiName} value={p.value} /></> : null}
       </td>
       <td className={styles.source}>
         {p.authority !== null ? <>Decided by a field authority: {p.authority.reason}</>
@@ -370,7 +373,7 @@ function ObjectBody({ view }: { view: View }) {
         <div className={styles.tableWrap}>
           <table className={styles.properties}>
             <thead><tr><th scope="col">Property</th><th scope="col">Value</th><th scope="col">Where it comes from</th></tr></thead>
-            <tbody>{view.properties.map((p) => <PropertyRow key={p.identityId} property={p} />)}</tbody>
+            <tbody>{view.properties.map((p) => <PropertyRow key={p.identityId} property={p} object={{ objectTypeId: view.objectTypeId, objectId: view.id }} />)}</tbody>
           </table>
         </div>
         {view.withheld.length > 0 ? <p className={styles.muted}>Not visible to you: {view.withheld.map((w) => w.displayName).join(', ')}.</p> : null}
@@ -444,7 +447,7 @@ export function ObjectPanel({ address, openLink = true }: { address: ObjectAddre
       <div className={styles.tableWrap}>
         <table className={styles.properties} aria-label="Properties">
           <thead><tr><th scope="col">Property</th><th scope="col">Value</th><th scope="col">Where it comes from</th></tr></thead>
-          <tbody>{view.properties.map((p) => <PropertyRow key={p.identityId} property={p} />)}</tbody>
+          <tbody>{view.properties.map((p) => <PropertyRow key={p.identityId} property={p} object={{ objectTypeId: view.objectTypeId, objectId: view.id }} />)}</tbody>
         </table>
       </div>
       <h3 className={styles.blockTitle}>Actions</h3>

@@ -28,6 +28,7 @@ import { connectionHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { FunctionEvaluations } from './evals.view.tsx';
 import { apiNameOf, CARDINALITY, DATA_TYPE, DATA_TYPES, ELEMENT_STATUS, KIND, type DataType, type ElementKind, type LinkType, type Manifest, type ObjectType } from './words.view.ts';
 import styles from './ontology.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
@@ -148,7 +149,7 @@ function LinkTypeView({ link, manifest }: { link: LinkType; manifest: Manifest }
   );
 }
 
-function ElementView({ element, manifest, elements }: { element: Element; manifest: Manifest; elements: Element[] }) {
+function ElementView({ element, manifest, elements, branchId }: { element: Element; manifest: Manifest; elements: Element[]; branchId: string | undefined }) {
   const replacement = elements.find((e) => e.id === element.replacedById);
   const shared = element.kind === 'shared_property' ? manifest.sharedProperties.find((p) => p.id === element.id) : undefined;
   const fn = element.kind === 'function' ? manifest.functions.find((f) => f.id === element.id) : undefined;
@@ -167,6 +168,7 @@ function ElementView({ element, manifest, elements }: { element: Element; manife
         <>
           <p>{fn.description ?? (fn.kind === 'ai' ? "Read from each object's text by Silo's AI." : `A ${fn.kind.replaceAll('_', ' ')} function.`)} Version {fn.version.version}, giving {DATA_TYPE[fn.version.outputType.dataType].toLowerCase()}.</p>
           <pre className={styles.code}>{fn.version.expression}</pre>
+          {fn.kind === 'ai' ? <FunctionEvaluations fn={fn} branchId={branchId} /> : null}
         </>
       ) : null}
       {iface !== undefined ? (
@@ -765,7 +767,7 @@ export function Model() {
                     onClick={() => setRetiring(true)}>Retire</Button> : null}
                 </span>
               ) : undefined}>
-              <ElementView key={chosen.id} element={chosen} manifest={manifest} elements={elements} />
+              <ElementView key={chosen.id} element={chosen} manifest={manifest} elements={elements} branchId={branchId} />
             </Section>
           )}
         </div>

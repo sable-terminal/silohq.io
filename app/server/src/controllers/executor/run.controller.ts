@@ -40,7 +40,7 @@ export function runController(deps: ExecutorDeps): {
     readObjectView: {
       handle: ({ body }, ctx) => readView(deps, {
         request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal, purposeSessionIds: body.purposeSessionIds,
-      }, { objectTypeId: body.objectTypeId, object: body.object }),
+      }, { objectTypeId: body.objectTypeId, object: body.object, aiValues: body.aiValues }),
     },
     readSeries: {
       handle: ({ body }, ctx) => readPoints(deps, {

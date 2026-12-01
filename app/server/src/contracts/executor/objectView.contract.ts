@@ -195,6 +195,8 @@ export const readObjectView = defineContract({
     objectTypeId: z.uuid(),
     object: objectReference,
     purposeSessionIds: z.array(z.uuid()).max(16).optional(),
+    /** D390: properties computed by an AI function read by Silo's AI (the default); false: left unread (D391 reads the text itself). */
+    aiValues: z.boolean().optional(),
   }),
   response: z.discriminatedUnion('outcome', [
     z.object({ outcome: z.literal('object'), view: objectView }),

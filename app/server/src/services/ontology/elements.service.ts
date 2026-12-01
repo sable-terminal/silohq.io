@@ -354,10 +354,13 @@ export async function resolveFunction(db: Queryable, def: FunctionDefinition, na
     return found.id;
   });
   if (def.kind === 'ai') {
-    // D390: instructions, not CEL: what to read from one type's text properties, typed as a value read from text is.
-    if (typeIds.length > 1 || linkIds.length > 0 || Object.keys(def.inputs.parameters).length > 0 || propertyIds.length === 0 || propertyIds.length > 5) {
+    // D390: instructions, not CEL: what to read from one type's text properties, typed as a value read from text is. The
+    // type is the properties' own, recorded as the type it reads whether or not it was named.
+    const owners = new Set([...typeIds, ...def.inputs.properties.map(({ objectType }) => findByApiName(a.content, 'object_type', objectType)!.id)]);
+    if (owners.size !== 1 || linkIds.length > 0 || Object.keys(def.inputs.parameters).length > 0 || propertyIds.length === 0 || propertyIds.length > 5) {
       throw refuse('ontology.function_invalid', 'an AI function reads one to five text properties of one type, nothing else');
     }
+    typeIds.splice(0, typeIds.length, ...owners);
     if (!(AI_FUNCTION_TYPES as readonly string[]).includes(def.outputType.dataType)) {
       throw refuse('ontology.function_output_type', `an AI function returns ${AI_FUNCTION_TYPES.join(', ')}`);
     }

@@ -60,7 +60,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | AIP Assist / chat over the ontology | Ask: questions over the data, and (D386) a conversation, replies in words where a message is not about the data, a plan the vocabulary refused sent back to the model once | Match *check* | — |
 | AIP Logic: AI functions without code | AI functions (D390): instructions over one type's text, a typed value; a property computed by one, read in answers, apps and object pages; used by pipelines' AI steps | Match *check* | Action parameters filled by an AI function |
 | AIP Agent Studio: agents with tools over the ontology | AI agents (D236): brief, types, tools | **Partial** | Tools that run Actions and pipelines, with approval |
-| Evaluations of AI outputs | Compile canary, tuning (Bayesian work) | **Partial** | **D391**: evals for AI steps (expected values, drift, per-version scores) |
+| Evaluations of AI outputs | Compile canary, tuning (Bayesian work); checks of AI functions (D391): cases from objects with known answers, run by version on main or a branch, scored and kept, drift said | Match *check* | Checks of Ask's compile on a person's own questions |
 | Document intelligence (PDF, scans) | Import Silo extraction (62.5), transcription | Match *check* | — |
 
 ## Security and operations
@@ -85,6 +85,6 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 6. **D388:** answers name what they point at (titles, not identifiers): built.
 7. **D389:** semantic search over objects' text: built.
 8. **D390:** AI functions without code (AIP Logic): built.
-9. **D391:** evaluations of AI steps.
+9. **D391:** evaluations of AI functions: built.
 
 Then go through each line marked *check* by hand, against the same task done in Foundry.
