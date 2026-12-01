@@ -2,11 +2,11 @@
 // retry under the same key replays it without a second model call or charge.
 
 import type {
-  compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan,
+  comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan,
 } from '../../contracts/compile/compile.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import {
-  compiledPlan, compileFailureStatement, compileQuestion as compile, compileStructured, copyBinding, draftTable, keepOutcome, replayOutcome, runCompiled, vocabularyOf, type CompileDeps,
+  comparePlansOf, compiledPlan, compileFailureStatement, compileQuestion as compile, compileStructured, copyBinding, draftTable, keepOutcome, replayOutcome, runCompiled, vocabularyOf, type CompileDeps,
 } from '../../services/compile/compile.service.ts';
 
 export function compileController(deps: CompileDeps): {
@@ -14,6 +14,7 @@ export function compileController(deps: CompileDeps): {
   compilePlan: RouteHandlers<typeof compilePlan>;
   getCompiledPlan: RouteHandlers<typeof getCompiledPlan>;
   draftPlanTable: RouteHandlers<typeof draftPlanTable>;
+  comparePlans: RouteHandlers<typeof comparePlans>;
   getVocabulary: RouteHandlers<typeof getVocabulary>;
   runCompiledPlan: RouteHandlers<typeof runCompiledPlan>;
   copyPlanBinding: RouteHandlers<typeof copyPlanBinding>;
@@ -34,6 +35,7 @@ export function compileController(deps: CompileDeps): {
     compilePlan: { handle: ({ body }, ctx) => compileStructured(deps, ctx, body) },
     getCompiledPlan: { handle: ({ params }, ctx) => compiledPlan(deps, ctx, params.planId) },
     draftPlanTable: { handle: ({ params, body }, ctx) => draftTable(deps, ctx, params.planId, body.bindingId) },
+    comparePlans: { handle: ({ body }, ctx) => comparePlansOf(deps, ctx, body) },
     getVocabulary: { handle: ({ query }, ctx) => vocabularyOf(deps, ctx, query.ontologyVersionId, query.branchId) },
     runCompiledPlan: { handle: ({ params, body }, ctx) => runCompiled(deps, ctx, params.planId, body) },
     copyPlanBinding: { handle: ({ params, body }, ctx) => copyBinding(deps, ctx, params.bindingId, body.toBindingId) },

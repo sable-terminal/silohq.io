@@ -10633,6 +10633,53 @@ grant select (id, organisation_id, thread_id, sequence, question_purged_at, outc
   on workspace.ask_turns to silo_report;
 
 -- ---------------------------------------------------------------------------
+-- workspace.ask_checks, workspace.ask_check_runs (D396)
+-- A person's own Ask answers kept as checks: each run compiles their questions again (plan only, nothing read, each
+-- charged as a question) and compile compares each new plan with the one the answer had, values included, so a
+-- change of model or ontology that changes what a question means is seen. A check names its turn (the question stays
+-- there, sealed, and goes with it when purged); no foreign key, as turns are partitioned and dropped by retention.
+create table workspace.ask_checks (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  owner_membership_id uuid not null,
+  thread_id           uuid not null,
+  turn_id             uuid not null,
+  sequence            integer not null check (sequence >= 1),
+  manifest_id         uuid not null,
+  created_at          timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, turn_id),
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.ask_checks is
+  'An Ask answer kept as a check (D396): its turn (the sealed question) and the plan it compiled to. Never a value.';
+create index ask_checks_mine on workspace.ask_checks (organisation_id, owner_membership_id, created_at);
+select platform.enable_tenant_rls('workspace.ask_checks');
+create trigger ask_checks_frozen before update on workspace.ask_checks
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'owner_membership_id', 'thread_id', 'turn_id', 'sequence', 'manifest_id', 'created_at');
+
+grant select, insert, delete on workspace.ask_checks to silo_app;
+
+create table workspace.ask_check_runs (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  owner_membership_id uuid not null,
+  total               integer not null check (total >= 0),
+  same                integer not null check (same between 0 and total),
+  results             jsonb not null check (jsonb_typeof(results) = 'array'),
+  tokens_charged      integer not null default 0 check (tokens_charged >= 0),
+  started_at          timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.ask_check_runs is
+  'A run of a person''s Ask checks (D396): for each, same plan or not, refused or gone, the new plan, and what differs (names of plan parts). Never a value.';
+create index ask_check_runs_mine on workspace.ask_check_runs (organisation_id, owner_membership_id, started_at desc);
+select platform.enable_tenant_rls('workspace.ask_check_runs');
+
+grant select, insert on workspace.ask_check_runs to silo_app;
+
+-- ---------------------------------------------------------------------------
 -- workspace.workbooks
 create table workspace.workbooks (
   id                  uuid primary key,

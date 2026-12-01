@@ -3,6 +3,7 @@
 import type {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
+import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as asking from '../../services/ask/ask.service.ts';
 import type { AskDeps } from '../../services/ask/ask.service.ts';
@@ -38,6 +39,15 @@ export function askController(deps: AskDeps) {
     rerunTurn: {
       handle: (input, ctx) => asking.rerun(deps, ctx, input.params.threadId, input.params.sequence),
     } satisfies RouteHandlers<typeof rerunTurn>,
+    // D396: checks of Ask.
+    keepAskCheck: { handle: (input, ctx) => asking.keepCheck(deps, ctx, input.body) } satisfies RouteHandlers<typeof keepAskCheck>,
+    listAskChecks: { handle: (_input, ctx) => asking.listChecks(deps, ctx) } satisfies RouteHandlers<typeof listAskChecks>,
+    removeAskCheck: { handle: (input, ctx) => asking.removeCheck(deps, ctx, input.params.checkId) } satisfies RouteHandlers<typeof removeAskCheck>,
+    runAskChecks: {
+      handle: (_input, ctx) => asking.runChecks(deps, ctx),
+      resultRef: (out) => out.id,
+      replay: async (ref, ctx) => (await asking.listChecks(deps, ctx)).runs.find((r) => r.id === ref)!,
+    } satisfies RouteHandlers<typeof runAskChecks>,
     draftTurnTable: {
       handle: (input, ctx) => asking.draftTable(deps, ctx, input.params.threadId, input.params.sequence),
     } satisfies RouteHandlers<typeof draftTurnTable>,

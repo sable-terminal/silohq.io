@@ -8,5 +8,7 @@ export const ASK_EVENTS = [
   'ask_thread_archived',
   // D313: the asker's own documents cited beside a turn (counts only, never a name or a passage).
   'ask_document_context_added',
+  // D396: answers kept as checks, and their runs (counts only, never a question).
+  'ask_check_kept', 'ask_check_removed', 'ask_checks_run',
 ] as const;
 export type AskEventName = (typeof ASK_EVENTS)[number];

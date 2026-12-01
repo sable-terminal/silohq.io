@@ -20,7 +20,7 @@ import { fieldAliasRepo } from '../../repos/ontology/index.repo.ts';
 import { narrowFor, WIDEN_ON } from './narrowing.service.ts';
 import { z } from 'zod';
 import type {
-  CompileOutcome, compileFailure, compilePlan, DeprecationNotice, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan,
+  CompileOutcome, comparePlans, compileFailure, compilePlan, DeprecationNotice, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan,
 } from '../../contracts/compile/compile.contract.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { runPlan, type queryResult } from '../../contracts/executor/result.contract.ts';
@@ -821,6 +821,38 @@ export async function copyBinding(deps: CompileDeps, ctx: HandlerContext, fromId
 /** D385: words that name a reference a record is one of; and an amount's. */
 const REFERENCE_WORDS = /\b(order|reference|ref|invoice|receipt|booking|transaction|confirmation)\b/i;
 const MONEY_WORDS = /\b(amount|total|price|cost|spent|spend|paid|payment|charge|fee|value)\b/i;
+
+/** A plan with its bound values in its parameters' places: { param: "p1" } becomes the value. */
+function withValues(node: unknown, parameters: PlanParameters): unknown {
+  if (Array.isArray(node)) return node.map((x) => withValues(x, parameters));
+  if (node === null || typeof node !== 'object') return node;
+  const o = node as Record<string, unknown>;
+  if (Object.keys(o).length === 1 && typeof o['param'] === 'string') return parameters[o['param']] ?? null;
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, withValues(v, parameters)]));
+}
+
+/** Canonical JSON: keys sorted, so two plans equal in content are equal in text. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null);
+  return `{${Object.keys(value).sort().filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`).join(',')}}`;
+}
+
+/** See comparePlans (D396). */
+export async function comparePlansOf(deps: CompileDeps, ctx: HandlerContext, input: z.output<typeof comparePlans.body>): Promise<z.output<typeof comparePlans.response>> {
+  const read = async (side: { planId: string; bindingId?: string | undefined }) => {
+    const stored = await compiledPlan(deps, ctx, side.planId);
+    const parameters = await boundParameters(deps, ctx, side.planId, side.bindingId);
+    if (isRefusal(parameters)) throw new AppError('integrity', parameters.reason, { code: parameters.code });
+    const { ontologyVersionId: _v, schemaVersion: _s, ...rest } = stored.plan as Record<string, unknown>;
+    return withValues(rest, parameters) as Record<string, unknown>;
+  };
+  const [expected, actual] = await Promise.all([read(input.expected), read(input.actual)]);
+  const parts = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
+  const differences = parts.filter((k) => canonical(expected[k] ?? null) !== canonical(actual[k] ?? null));
+  return { same: differences.length === 0, differences };
+}
 
 /** See draftPlanTable. */
 export async function draftTable(deps: CompileDeps, ctx: HandlerContext, planId: string, bindingId: string | undefined): Promise<z.output<typeof draftPlanTable.response>> {

@@ -12,6 +12,8 @@ export * from './appReleaseStage.repo.ts';
 export * from './appShare.repo.ts';
 export * from './appTransferFlag.repo.ts';
 export * from './appVersion.repo.ts';
+export * from './askCheck.repo.ts';
+export * from './askCheckRun.repo.ts';
 export * from './askThread.repo.ts';
 export * from './askTurn.repo.ts';
 export * from './askWebPolicy.repo.ts';

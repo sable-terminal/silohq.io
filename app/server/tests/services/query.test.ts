@@ -33,6 +33,7 @@ import { createAskService } from '../../src/routes/ask/index.route.ts';
 import { askQuestion, createThread, draftTurnTable, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
 import { createAnalysisFromTurn, readAnalysis, runAnalysis as runWorkspaceAnalysis } from '../../src/contracts/workspace/analysis.contract.ts';
 import { createAiAgent } from '../../src/contracts/workspace/aiAgent.contract.ts';
+import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../src/contracts/ask/check.contract.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -1584,6 +1585,41 @@ describe('Ask converses (D386)', () => {
     assert.equal(next.turn.outcome, 'answer');
     const sent = JSON.stringify(modelRequests.at(-1)!.body);
     assert.ok(sent.includes('Conversation so far') && sent.includes('Person: hi') && sent.includes('Silo: Hello! You can ask me about your invoices'), 'what was said');
+  });
+});
+
+describe('checks of Ask (D396)', () => {
+  test('an answer kept as a check; a run compiles it again and compile compares the plans, values included', async () => {
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push(invoicePlanReply());
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Open invoices this year' } }, keyed(root));
+    assert.equal(asked.turn.outcome, 'answer');
+    const kept = await client.call(keepAskCheck, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(root));
+    assert.equal(kept.question, 'Open invoices this year');
+    await assert.rejects(client.call(keepAskCheck, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(root)), { code: 'ask.check_exists' });
+    await assert.rejects(client.call(keepAskCheck, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(viewer)), { code: 'ask.thread_not_found' }, 'another\'s thread');
+
+    // The same plan again: same.
+    modelReplies.push(invoicePlanReply());
+    const same = await client.call(runAskChecks, {}, keyed(root));
+    assert.deepEqual([same.total, same.same, same.results[0]!.outcome], [1, 1, 'same'], JSON.stringify(same.results));
+    assert.ok(same.tokensCharged > 0, 'each question charged as a question');
+    // A different value: the plans differ in their filters, by name only.
+    const paid = invoicePlanReply();
+    paid.plan.nodes[0]!.filters[0]!.value = 'paid';
+    modelReplies.push(paid);
+    const changed = await client.call(runAskChecks, {}, keyed(root));
+    assert.deepEqual([changed.same, changed.results[0]!.outcome, changed.results[0]!.differences], [0, 'different', ['nodes']]);
+    assert.ok(!JSON.stringify(changed).includes('paid'), 'never a value');
+    // Refused now.
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' }, { outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    const refused = await client.call(runAskChecks, {}, keyed(root));
+    assert.equal(refused.results[0]!.outcome, 'refused');
+    const listed = await client.call(listAskChecks, {}, cell.as(root));
+    assert.deepEqual([listed.checks.length, listed.runs.map((r) => r.same)], [1, [0, 0, 1]]);
+    await client.call(removeAskCheck, { params: { checkId: kept.id } }, cell.as(root));
+    await assert.rejects(client.call(runAskChecks, {}, keyed(root)), { code: 'ask.no_checks' });
   });
 });
 

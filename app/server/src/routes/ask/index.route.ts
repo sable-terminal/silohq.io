@@ -5,6 +5,7 @@
 import {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
+import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
 import { createWebSearch, type WebSearch } from '../../infra/webSearch.infra.ts';
 import { filesDocuments, type DocumentSearch } from '../../services/ask/documents.service.ts';
 import { askController } from '../../controllers/ask/ask.controller.ts';
@@ -33,7 +34,8 @@ export function createAskService(options: { engine?: QueryEngine; vault?: Questi
         routes: [
           route(createThread, c.createThread), route(listThreads, c.listThreads), route(getThread, c.getThread),
           route(renameThread, c.renameThread), route(archiveThread, c.archiveThread), route(widenThreadScope, c.widenThreadScope),
-          route(askQuestion, c.askQuestion), route(readAskProgress, c.readAskProgress), route(rerunTurn, c.rerunTurn), route(draftTurnTable, c.draftTurnTable), route(setAskWebPolicy, c.setAskWebPolicy),
+          route(askQuestion, c.askQuestion), route(readAskProgress, c.readAskProgress), route(rerunTurn, c.rerunTurn), route(draftTurnTable, c.draftTurnTable),
+          route(keepAskCheck, c.keepAskCheck), route(listAskChecks, c.listAskChecks), route(removeAskCheck, c.removeAskCheck), route(runAskChecks, c.runAskChecks), route(setAskWebPolicy, c.setAskWebPolicy),
           route(setAskWebScopePolicy, c.setAskWebScopePolicy), route(readAskWebPolicy, c.readAskWebPolicy),
         ],
       };

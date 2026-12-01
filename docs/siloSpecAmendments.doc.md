@@ -562,3 +562,21 @@ Palantir parity: an AIP agent used from a Workshop app.
   - Each viewer's thread in the panel is made with that agent: its brief, types and tools, under the viewer's own access,
     as any agent's thread is.
   - A viewer the agent is not shared with is told so in the panel, and asks in Ask instead. Nothing is widened by the app.
+
+## Checks of Ask (D396, 2026-12-01)
+
+Palantir parity: evaluations of AI outputs, for the questions people ask.
+
+- **An answer kept as a check.** Under an answer of the person's own, "Keep as a check" keeps a reference to its turn and
+  the plan it compiled to (`workspace.ask_checks`).
+  - The question stays sealed on the turn, and goes with it when purged; the check is then gone.
+  - Only answers from the data are kept, at most 50 a person.
+- **A run** (Ask's "Your checks") compiles each question again as the person: the plan only, nothing read, each charged
+  as a question.
+  - Compile's `comparePlans` puts each plan's bound values in their parameters' places and compares the two plans part by
+    part, the ontology version aside. It says which parts differ, by name, never a value.
+  - Each check is same, changed (with the parts, or that it now asks which was meant, or compiles to a chain), refused now,
+    or gone. Where changed, both plans are shown in words.
+  - Every run is kept (`workspace.ask_check_runs`).
+- **For** a change of AI model (D387) or of the ontology: what a person's questions mean is checked before their answers
+  are trusted. Recorded as `ask_check_kept`, `ask_check_removed` and `ask_checks_run` (counts only).

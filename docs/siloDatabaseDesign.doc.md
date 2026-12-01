@@ -7077,6 +7077,11 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
   - `workspace.ask_turns`: a proposal may be `{kind: 'pipeline_run', pipelineId, name}` with tool `run_pipeline`. No new check: tool is free text but for the subject tools.
   - Tested: query.test.ts (a pipeline by its name, a value-like name never sent, an unknown name refused; an agent without the tool refused and not told; an agent's Action types narrowing a change, or refusing it; an agent saved only with Action types its owner sees); ask.test.ts (the proposal turn, kept, recorded).
 - D394 (2026-12-01, Action values read by an AI function): `platform.model_calls.caller_service` takes `actions`. Tested: actions.test.ts (two targets read in one call, the values in the preview, recorded as the Action's).
+- D396 (2026-12-01, checks of Ask):
+  - `workspace.ask_checks`: owner, thread, turn, sequence and the plan (manifest) the answer had; unique per turn; no foreign key to the partitioned, purgeable turns; frozen. silo_app may select, insert and delete.
+  - `workspace.ask_check_runs`: owner, total, same, tokens charged, and each check's outcome (same, different, refused, gone), the new plan and the parts that differ, by name. silo_app may select and insert.
+  - Both: RLS standard.
+  - Tested: query.test.ts (kept once, the owner's alone; the same plan same; a changed value different in nodes, never the value; refused; removed; no checks refused).
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.
   - Changing it revokes every sign-in held for the connection first, so nobody keeps reading through an account given under the other rule.

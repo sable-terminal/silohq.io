@@ -324,6 +324,7 @@ export const ROUTES = {
   investigateRecognition: { method: 'POST', path: '/api/v1/recognition/investigations', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false },
   issueAgentEnrolmentToken: { method: 'POST', path: '/api/v1/connect/agent-pools/:poolId/enrolment-tokens', keyed: false, session: 'complete', access: { permission: 'agent.enrol' }, writes: true },
   issueScimToken: { method: 'POST', path: '/api/v1/scim-tokens', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
+  keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },
   listActionEventSubscriptions: { method: 'GET', path: '/api/v1/actions/event-subscriptions', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: false },
   listActionTypes: { method: 'GET', path: '/api/v1/actions/types', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -340,6 +341,7 @@ export const ROUTES = {
   listApps: { method: 'GET', path: '/api/v1/studio/apps', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppShares: { method: 'GET', path: '/api/v1/studio/apps/:appId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppTemplates: { method: 'GET', path: '/api/v1/studio/templates', keyed: false, session: 'complete', access: { permission: 'app.create' }, writes: false },
+  listAskChecks: { method: 'GET', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: 'own', writes: false },
   listAskThreads: { method: 'GET', path: '/api/v1/ask/threads', keyed: false, session: 'complete', access: 'own', writes: false },
   listAuditEvents: { method: 'GET', path: '/api/v1/audit/events', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
   listAuthEvents: { method: 'GET', path: '/api/v1/audit/auth-events', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
@@ -628,6 +630,7 @@ export const ROUTES = {
   rejectResolutionProposal: { method: 'POST', path: '/api/v1/resolution/proposals/:proposalId/reject', keyed: false, session: 'complete', access: { permission: 'resolution.confirm' }, writes: true },
   releaseSeat: { method: 'POST', path: '/api/v1/seats/:seatId/release', keyed: false, session: 'complete', access: { permission: 'seat.release' }, writes: true },
   removeAllowlistEntry: { method: 'POST', path: '/api/v1/actions/actuation-allowlist/:entryId/removal', keyed: false, session: 'complete', access: 'service', writes: true },
+  removeAskCheck: { method: 'DELETE', path: '/api/v1/ask/checks/:checkId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeCaptureType: { method: 'POST', path: '/api/v1/siloes/:siloId/types/:objectTypeId/remove', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   removeDomain: { method: 'DELETE', path: '/api/v1/domains/:domainId', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   removeFavourite: { method: 'DELETE', path: '/api/v1/workspace/favourites/:favouriteId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -724,6 +727,7 @@ export const ROUTES = {
   rollBackAppRelease: { method: 'POST', path: '/api/v1/studio/apps/:appId/releases/:releaseId/roll-back', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
   rotateWebhookSecret: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/secret-rotations', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   runAppVariable: { method: 'POST', path: '/api/v1/studio/apps/:appId/variables/:variable/runs', keyed: false, session: 'complete', access: 'own', writes: false },
+  runAskChecks: { method: 'POST', path: '/api/v1/ask/check-runs', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   runCronNow: { method: 'POST', path: '/api/v1/crons/:cronId/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   runFunctionEval: { method: 'POST', path: '/api/v1/function-evals/:evalId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   runMeasurement: { method: 'POST', path: '/api/v1/measurement-plans/:planId/runs', keyed: true, session: 'complete', access: 'own', writes: true },
@@ -1161,6 +1165,7 @@ export interface Routes {
   investigateRecognition: typeof m22.investigateRecognition;
   issueAgentEnrolmentToken: typeof m10.issueAgentEnrolmentToken;
   issueScimToken: typeof m31.issueProvisioningToken;
+  keepAskCheck: typeof m4.keepAskCheck;
   linkMediaItem: typeof m13.linkMediaItem;
   listActionEventSubscriptions: typeof m2.listActionEventSubscriptions;
   listActionTypes: typeof m2.listActionTypes;
@@ -1177,6 +1182,7 @@ export interface Routes {
   listApps: typeof m33.listApps;
   listAppShares: typeof m33.listAppShares;
   listAppTemplates: typeof m33.listAppTemplates;
+  listAskChecks: typeof m4.listAskChecks;
   listAskThreads: typeof m4.listAskThreads;
   listAuditEvents: typeof m5.listAuditEvents;
   listAuthEvents: typeof m5.listAuthEvents;
@@ -1465,6 +1471,7 @@ export interface Routes {
   rejectResolutionProposal: typeof m23.rejectResolutionProposal;
   releaseSeat: typeof m26.releaseSeat;
   removeAllowlistEntry: typeof m2.removeAllowlistEntry;
+  removeAskCheck: typeof m4.removeAskCheck;
   removeCaptureType: typeof m29.removeCaptureType;
   removeDomain: typeof m31.removeOrganisationDomain;
   removeFavourite: typeof m37.removeFavourite;
@@ -1561,6 +1568,7 @@ export interface Routes {
   rollBackAppRelease: typeof m33.rollBackAppRelease;
   rotateWebhookSecret: typeof m32.rotateWebhookSecret;
   runAppVariable: typeof m33.runAppVariable;
+  runAskChecks: typeof m4.runAskChecks;
   runCronNow: typeof m24.runCronNow;
   runFunctionEval: typeof m37.runFunctionEval;
   runMeasurement: typeof m37.runMeasurement;

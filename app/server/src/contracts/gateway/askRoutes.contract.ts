@@ -5,6 +5,7 @@
 // membership the gateway puts in the context.
 
 import * as th from '../ask/thread.contract.ts';
+import * as ck from '../ask/check.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
 const compile = { permission: 'query.compile' };
@@ -95,7 +96,29 @@ export const setAskWebScopePolicy = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+/** D396: a person's own answers kept as checks, and runs of them (each question compiled again, charged as a question). */
+export const keepAskCheck = definePublicRoute({
+  name: 'keepAskCheck', method: 'POST', path: '/ask/checks', session: 'complete', permission: compile,
+  body: ck.keepAskCheck.body, response: ck.keepAskCheck.response, status: 201, forwards: ck.keepAskCheck,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+export const listAskChecks = definePublicRoute({
+  name: 'listAskChecks', method: 'GET', path: '/ask/checks', session: 'complete', ownRecords: true,
+  response: ck.listAskChecks.response, forwards: ck.listAskChecks,
+  call: () => ({}), reply: (output) => output,
+});
+export const removeAskCheck = definePublicRoute({
+  name: 'removeAskCheck', method: 'DELETE', path: '/ask/checks/:checkId', session: 'complete', ownRecords: true,
+  params: ck.removeAskCheck.params, response: ck.removeAskCheck.response, forwards: ck.removeAskCheck,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const runAskChecks = definePublicRoute({
+  name: 'runAskChecks', method: 'POST', path: '/ask/check-runs', session: 'complete', permission: compile,
+  response: ck.runAskChecks.response, status: 201, forwards: ck.runAskChecks,
+  call: () => ({}), reply: (output) => output,
+});
+
 export const ASK_ROUTES = [
   createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, draftAskTable, readAskWebPolicy, setAskWebPolicy,
-  setAskWebScopePolicy,
+  setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
 ];

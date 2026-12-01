@@ -12,6 +12,8 @@ export * from './appReleaseStage.schema.ts';
 export * from './appShare.schema.ts';
 export * from './appTransferFlag.schema.ts';
 export * from './appVersion.schema.ts';
+export * from './askCheck.schema.ts';
+export * from './askCheckRun.schema.ts';
 export * from './askThread.schema.ts';
 export * from './askTurn.schema.ts';
 export * from './askWebPolicy.schema.ts';

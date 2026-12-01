@@ -341,6 +341,22 @@ export const getCompiledPlan = defineContract({
   }),
 });
 
+/**
+ * D396: whether two kept plans ask the same thing: each with the values bound to it put in its parameters' places, then
+ * compared part by part (the ontology version they were compiled against aside). The parts that differ, by name; never a
+ * value. For an Ask check: the plan an answer had, and the plan its question compiles to now.
+ */
+export const comparePlans = defineContract({
+  service: 'compile', name: 'comparePlans', method: 'POST', path: '/v1/plan-comparisons',
+  callers: ['ask'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    expected: z.strictObject({ planId: z.uuid(), bindingId: z.uuid().optional() }),
+    actual: z.strictObject({ planId: z.uuid(), bindingId: z.uuid().optional() }),
+  }),
+  response: z.object({ same: z.boolean(), differences: z.array(z.string()) }),
+});
+
 /** What this reader may plan over (spec 26.3), by id: for Explorer filters and Studio bindings. */
 export const getVocabulary = defineContract({
   service: 'compile', name: 'getVocabulary', method: 'GET', path: '/v1/vocabulary',

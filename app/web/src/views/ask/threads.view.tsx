@@ -26,6 +26,7 @@ import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
 import { AskReadiness } from './readiness.view.tsx';
+import { ChecksDialog } from './checks.view.tsx';
 import styles from './ask.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
@@ -60,6 +61,7 @@ export function Threads() {
   const create = useMutation('createAskThread');
   const askFirst = useMutation('askQuestion', { invalidates: ['listAskThreads'] });
   const current = threadId === undefined ? undefined : threads.data?.threads.find((t) => t.id === threadId);
+  const [checking, setChecking] = useState(false);
   usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Ask' });
 
   const start = async (body: { aiAgentId?: string }, question?: string, advanced = false) => {
@@ -86,10 +88,12 @@ export function Threads() {
 
   return (
     <div className={styles.layout}>
+      {checking ? <ChecksDialog onClose={() => setChecking(false)} /> : null}
       <nav className={styles.side} aria-label="Your threads">
         <div className={styles.sideTop}>
           <h1 className={styles.sideTitle}><Icon name="ask" size={18} />Ask</h1>
           <Button icon="plus" className={styles.newThread} pending={create.pending} blocked={create.blocked} onClick={() => void start({})}>New thread</Button>
+          <Button variant="ghost" icon="check" onClick={() => setChecking(true)}>Your checks</Button>
           <SearchInput label="Search your threads" value={search} onChange={setSearch} placeholder="Search threads" />
           {agents.length > 0 ? (
             <SelectField label="Ask an AI agent" hideLabel value="" options={agents.map((a) => ({ value: a.id, label: a.name }))} placeholder="Ask an AI agent…"

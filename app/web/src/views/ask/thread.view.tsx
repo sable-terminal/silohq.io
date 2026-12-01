@@ -29,6 +29,7 @@ import { StartAnalysis } from '../explorer/start.view.tsx';
 import { PlanWords } from './plan.view.tsx';
 import { HowRead, Marked } from '../files/fileText.view.tsx';
 import { keepDraftNotes } from '../studio/tableDraft.view.ts';
+import { KeepAsCheck } from './checks.view.tsx';
 import styles from './ask.view.module.css';
 
 type Thread = Output<'readAskThread'>;
@@ -111,6 +112,7 @@ function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
       {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <AnalyseFurther threadId={threadId} turn={turn} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <KeepAsTable threadId={threadId} turn={turn} planId={turn.manifestId} /> : null}
+      {turn.manifestId !== null && turn.chain === null ? <KeepAsCheck threadId={threadId} sequence={turn.sequence} /> : null}
     </div>
   );
 }

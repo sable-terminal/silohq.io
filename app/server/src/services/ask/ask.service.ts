@@ -37,11 +37,14 @@ import type { AskThread } from '../../models/workspace/askThread.model.ts';
 import type { AskTurn } from '../../models/workspace/askTurn.model.ts';
 import { compiledManifestRepo, objectSetRepo } from '../../repos/ontology/index.repo.ts';
 import { outboxRepo } from '../../repos/platform/index.repo.ts';
-import { aiAgentRepo, analysisStepRepo, askThreadRepo, askTurnRepo, askWebPolicyRepo } from '../../repos/workspace/index.repo.ts';
+import { aiAgentRepo, analysisStepRepo, askCheckRepo, askCheckRunRepo, askThreadRepo, askTurnRepo, askWebPolicyRepo } from '../../repos/workspace/index.repo.ts';
+import type { AskCheck } from '../../models/workspace/askCheck.model.ts';
+import type { AskCheckRun } from '../../models/workspace/askCheckRun.model.ts';
+import { MAX_ASK_CHECKS } from '../../contracts/ask/check.contract.ts';
 import type { AiAgent } from '../../models/workspace/aiAgent.model.ts';
 import { aiAgentHeld } from '../workspace/aiAgents.service.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { draftPlanTable } from '../../contracts/compile/compile.contract.ts';
+import { comparePlans, compileQuestion, draftPlanTable } from '../../contracts/compile/compile.contract.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -821,4 +824,115 @@ export async function rerun(deps: AskDeps, ctx: Context, threadId: string, seque
   return run.outcome === 'result'
     ? { resultRef: run.resultRef, refusalReason: null, incompleteSources: run.incompleteSources, ranAt: run.ranAt }
     : { resultRef: null, refusalReason: run.reason, incompleteSources: [], ranAt: new Date().toISOString() };
+}
+
+// ----------------------------------------------------------------------------- checks (D396)
+
+/** A check as its owner sees it: the question opened (null once purged). */
+async function checkViews(deps: AskDeps, me: Member, checks: readonly AskCheck[]) {
+  const turns = await inTransaction(deps.databases.pool('control'), me.request,
+    (db) => Promise.all(checks.map((c) => askTurnRepo.findBySequence(db, c.threadId, c.sequence))), { readOnly: true });
+  const present = turns.filter((t): t is AskTurn => t !== undefined);
+  const opened = await said(deps, me.organisationId, present);
+  return checks.map((c, n) => ({
+    id: c.id, threadId: c.threadId, sequence: c.sequence, manifestId: c.manifestId, createdAt: c.createdAt,
+    question: turns[n] === undefined ? null : opened.get(turns[n]!.id)?.question ?? null,
+  }));
+}
+
+const runViewOf = (r: AskCheckRun) => ({
+  id: r.id, total: r.total, same: r.same, tokensCharged: r.tokensCharged, startedAt: r.startedAt,
+  results: r.results as { checkId: string; outcome: 'same' | 'different' | 'refused' | 'gone'; planId: string | null; differences: string[]; reason: string | null }[],
+});
+
+/** An answer of the person's own kept as a check: its turn and the plan it compiled to. */
+export async function keepCheck(deps: AskDeps, ctx: Context, input: { threadId: string; sequence: number }) {
+  const me = member(ctx);
+  const check = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const thread = await ownThread(db, me, input.threadId, false);
+    const turn = await askTurnRepo.findBySequence(db, thread.id, input.sequence);
+    if (turn === undefined) throw new AppError('not_found', 'that turn is not in this thread', { code: 'ask.turn_not_found' });
+    if (turn.outcome !== 'answer' || turn.manifestId === null || turn.subject !== null) {
+      throw new AppError('validation', 'only an answer from your data can be kept as a check', { code: 'ask.check_not_an_answer' });
+    }
+    if (turn.question === null) throw new AppError('validation', 'the question of that answer is no longer kept', { code: 'ask.check_question_gone' });
+    const mine = await askCheckRepo.listMine(db, me.membershipId);
+    if (mine.some((c) => c.turnId === turn.id)) throw new AppError('conflict', 'that answer is already a check', { code: 'ask.check_exists' });
+    if (mine.length >= MAX_ASK_CHECKS) throw new AppError('validation', `a person keeps at most ${MAX_ASK_CHECKS} checks`, { code: 'ask.check_too_many' });
+    const made = await askCheckRepo.insert(db, {
+      id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, threadId: thread.id, turnId: turn.id, sequence: turn.sequence, manifestId: turn.manifestId,
+    });
+    await recordEvent(db, me, ctx.correlationId, 'ask_check_kept', { type: 'ask_thread', id: thread.id }, { sequence: turn.sequence, checks: mine.length + 1 });
+    return made;
+  });
+  return (await checkViews(deps, me, [check]))[0]!;
+}
+
+export async function listChecks(deps: AskDeps, ctx: Context) {
+  const me = member(ctx);
+  const [checks, runs] = await inTransaction(deps.databases.pool('control'), me.request,
+    (db) => Promise.all([askCheckRepo.listMine(db, me.membershipId), askCheckRunRepo.listMine(db, me.membershipId, 20)]), { readOnly: true });
+  return { checks: await checkViews(deps, me, checks), runs: runs.map(runViewOf) };
+}
+
+export async function removeCheck(deps: AskDeps, ctx: Context, checkId: string) {
+  const me = member(ctx);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const c = await askCheckRepo.findById(db, checkId);
+    if (c === undefined || c.ownerMembershipId !== me.membershipId) return { removed: false };
+    await askCheckRepo.remove(db, c.id);
+    await recordEvent(db, me, ctx.correlationId, 'ask_check_removed', { type: 'ask_thread', id: c.threadId }, { sequence: c.sequence });
+    return { removed: true };
+  });
+}
+
+/**
+ * Every check of the person's compiled again (the plan only, nothing read, each charged as a question) and compared by
+ * compile with the plan its answer had, values included.
+ */
+export async function runChecks(deps: AskDeps, ctx: Context) {
+  const me = member(ctx);
+  const checks = await inTransaction(deps.databases.pool('control'), me.request, (db) => askCheckRepo.listMine(db, me.membershipId), { readOnly: true });
+  if (checks.length === 0) throw new AppError('validation', 'keep an answer as a check first', { code: 'ask.no_checks' });
+  const views = await checkViews(deps, me, checks);
+  const runId = uuidv7();
+  const options = { request: me.request, correlationId: ctx.correlationId };
+  const compileOnce = (question: string, bindingId: string, key: string) => deps.services.call(compileQuestion, {
+    body: { question, priorPlanIds: [], execute: false, bindingId, intents: false },
+  }, { ...options, idempotencyKey: key });
+  let tokens = 0;
+  const results: { checkId: string; outcome: 'same' | 'different' | 'refused' | 'gone'; planId: string | null; differences: string[]; reason: string | null }[] = [];
+  for (const [n, check] of checks.entries()) {
+    const question = views[n]!.question;
+    if (question === null) { results.push({ checkId: check.id, outcome: 'gone', planId: null, differences: [], reason: 'its question is no longer kept' }); continue; }
+    const bindingId = uuidv7();
+    let out: Awaited<ReturnType<typeof compileOnce>>;
+    try {
+      out = await compileOnce(question, bindingId, `askcheck.${runId}.${check.id}`);
+    } catch (error) {
+      results.push({ checkId: check.id, outcome: 'refused', planId: null, differences: [], reason: isAppError(error) ? error.message.slice(0, 300) : 'it could not be compiled' });
+      continue;
+    }
+    if ('charge' in out && out.charge.charged) tokens += Number(out.charge.weight);
+    if (out.outcome === 'refusal') { results.push({ checkId: check.id, outcome: 'refused', planId: null, differences: [], reason: out.refusal.reason.slice(0, 300) }); continue; }
+    if (out.outcome === 'clarification') { results.push({ checkId: check.id, outcome: 'different', planId: null, differences: [], reason: 'it now asks which of several things you meant' }); continue; }
+    if (out.outcome !== 'plan' && out.outcome !== 'answer') { results.push({ checkId: check.id, outcome: 'different', planId: null, differences: [], reason: `it now compiles to ${out.outcome === 'analysis' ? 'a chain of steps' : 'something else'}` }); continue; }
+    try {
+      const compared = await deps.services.call(comparePlans, {
+        body: { expected: { planId: check.manifestId, bindingId: check.turnId }, actual: { planId: out.planId, bindingId } },
+      }, options);
+      results.push({ checkId: check.id, outcome: compared.same ? 'same' : 'different', planId: out.planId, differences: compared.differences, reason: null });
+    } catch (error) {
+      results.push({ checkId: check.id, outcome: 'different', planId: out.planId, differences: [], reason: isAppError(error) ? error.message.slice(0, 300) : 'the plans could not be compared' });
+    }
+  }
+  const same = results.filter((r) => r.outcome === 'same').length;
+  const run = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const r = await askCheckRunRepo.insert(db, {
+      id: runId, organisationId: me.organisationId, ownerMembershipId: me.membershipId, total: results.length, same, results: results as never, tokensCharged: tokens,
+    });
+    await recordEvent(db, me, ctx.correlationId, 'ask_checks_run', { type: 'ask_check_run', id: runId }, { total: results.length, same, tokens_charged: tokens });
+    return r;
+  });
+  return runViewOf(run);
 }
