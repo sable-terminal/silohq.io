@@ -840,6 +840,22 @@ function canonical(value: unknown): string {
 }
 
 /** See comparePlans (D396). */
+/**
+ * A plan as its meaning, for comparing: a value read from text is known by its name, type and the text it reads, not by
+ * the model's wording of what to find (which names its id), so a rewording alone is not a change; every use of it follows.
+ */
+export function byMeaning(plan: Record<string, unknown>): Record<string, unknown> {
+  const extracts = (plan['extract'] ?? []) as { id: string; apiName: string; dataType: string; from: string[] }[];
+  const keys = new Map(extracts.map((x) => [x.id, `read:${x.apiName}`]));
+  const swap = (v: unknown): unknown => (typeof v === 'string' ? keys.get(v) ?? v
+    : Array.isArray(v) ? v.map(swap) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v);
+  const { extract: _e, ...rest } = plan;
+  return {
+    ...(swap(rest) as Record<string, unknown>),
+    extract: extracts.map((x) => ({ apiName: x.apiName, dataType: x.dataType, from: [...x.from].sort() })).sort((a, b) => (a.apiName < b.apiName ? -1 : 1)),
+  };
+}
+
 export async function comparePlansOf(deps: CompileDeps, ctx: HandlerContext, input: z.output<typeof comparePlans.body>): Promise<z.output<typeof comparePlans.response>> {
   const read = async (side: { planId: string; bindingId?: string | undefined }) => {
     const stored = await compiledPlan(deps, ctx, side.planId);
@@ -848,7 +864,9 @@ export async function comparePlansOf(deps: CompileDeps, ctx: HandlerContext, inp
     const { ontologyVersionId: _v, schemaVersion: _s, ...rest } = stored.plan as Record<string, unknown>;
     return withValues(rest, parameters) as Record<string, unknown>;
   };
-  const [expected, actual] = await Promise.all([read(input.expected), read(input.actual)]);
+  const [expectedPlan, actualPlan] = await Promise.all([read(input.expected), read(input.actual)]);
+  const expected = byMeaning(expectedPlan);
+  const actual = byMeaning(actualPlan);
   const parts = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
   // A part one plan leaves out and the other holds empty (a plan made before the part existed) is the same.
   const held = (v: unknown) => (v === undefined || (Array.isArray(v) && v.length === 0) ? null : v);

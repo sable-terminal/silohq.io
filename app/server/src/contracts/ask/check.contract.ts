@@ -19,8 +19,16 @@ export const askCheckView = z.object({
   createdAt: z.string(),
 });
 
+/** A run not finished this long after it started was stopped (the service restarted under it): it is said to have stopped. */
+export const CHECK_RUN_STALE_MS = 60 * 60_000;
+
 export const askCheckRunView = z.object({
   id: z.uuid(), total: z.int(), same: z.int(), tokensCharged: z.int(), startedAt: z.string(),
+  /**
+   * running: its questions are being compiled (each result appears as it is checked); finished; stopped: it did not
+   * finish (the service restarted under it), and what was checked stands.
+   */
+  state: z.enum(['running', 'finished', 'stopped']), finishedAt: z.string().nullable(),
   results: z.array(z.object({
     checkId: z.uuid(),
     /** same: the question compiles to the plan it had; different: to another (or a clarification); refused: compile refused it; gone: purged. */

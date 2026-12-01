@@ -3,7 +3,11 @@
 // security and rules across columns stay with the database.
 
 import { z } from 'zod';
-import type { AskCheckRun, NewAskCheckRun } from '../../models/workspace/askCheckRun.model.ts';
+import type {
+  AskCheckRun,
+  AskCheckRunChanges,
+  NewAskCheckRun,
+} from '../../models/workspace/askCheckRun.model.ts';
 import { column } from '../column.schema.ts';
 
 const columns = {
@@ -15,6 +19,7 @@ const columns = {
   results: column.json({ type: 'array' }),
   tokensCharged: column.int4({ gte: 0 }),
   startedAt: column.timestamptz(),
+  finishedAt: column.timestamptz().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -30,4 +35,13 @@ export const newAskCheckRunSchema = z.strictObject({
   results: columns.results,
   tokensCharged: columns.tokensCharged.exactOptional(),
   startedAt: columns.startedAt.exactOptional(),
+  finishedAt: columns.finishedAt.exactOptional(),
 }) satisfies z.ZodType<NewAskCheckRun>;
+
+/** What a service may change. Unknown properties are refused. */
+export const askCheckRunChangesSchema = z.strictObject({
+  same: columns.same.exactOptional(),
+  results: columns.results.exactOptional(),
+  tokensCharged: columns.tokensCharged.exactOptional(),
+  finishedAt: columns.finishedAt.exactOptional(),
+}) satisfies z.ZodType<AskCheckRunChanges>;

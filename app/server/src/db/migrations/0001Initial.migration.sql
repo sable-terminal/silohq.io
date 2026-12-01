@@ -10669,6 +10669,9 @@ create table workspace.ask_check_runs (
   results             jsonb not null check (jsonb_typeof(results) = 'array'),
   tokens_charged      integer not null default 0 check (tokens_charged >= 0),
   started_at          timestamptz not null default now(),
+  -- A run compiles each question in turn, minutes each with a large model: it runs after the request that starts it,
+  -- its results written as each is checked; null until the last is.
+  finished_at         timestamptz,
   unique (organisation_id, id),
   foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
 );
@@ -10678,6 +10681,7 @@ create index ask_check_runs_mine on workspace.ask_check_runs (organisation_id, o
 select platform.enable_tenant_rls('workspace.ask_check_runs');
 
 grant select, insert on workspace.ask_check_runs to silo_app;
+grant update (same, results, tokens_charged, finished_at) on workspace.ask_check_runs to silo_app;
 
 -- ---------------------------------------------------------------------------
 -- workspace.workbooks

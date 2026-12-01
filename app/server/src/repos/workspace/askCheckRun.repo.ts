@@ -3,10 +3,11 @@
 // Row-level security applies: call it inside inTransaction with the request context.
 // Scaffolded once by npm run db:models; this table's own queries belong here.
 
-import { findRow, insertRow, type Queryable } from '../base.repo.ts';
+import { findRow, insertRow, updateRow, type Queryable } from '../base.repo.ts';
 import {
   askCheckRunTable,
   type AskCheckRun,
+  type AskCheckRunChanges,
   type NewAskCheckRun,
 } from '../../models/workspace/askCheckRun.model.ts';
 
@@ -17,6 +18,10 @@ export const askCheckRunRepo = {
 
   findById(db: Queryable, id: AskCheckRun['id']): Promise<AskCheckRun | undefined> {
     return findRow(db, askCheckRunTable, { id });
+  },
+
+  update(db: Queryable, id: AskCheckRun['id'], changes: AskCheckRunChanges): Promise<AskCheckRun | undefined> {
+    return updateRow(db, askCheckRunTable, { id }, changes);
   },
 
   /** A person's runs, newest first. */

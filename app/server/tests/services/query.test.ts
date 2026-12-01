@@ -1623,21 +1623,31 @@ describe('checks of Ask (D396)', () => {
     await assert.rejects(client.call(keepAskCheck, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(root)), { code: 'ask.check_exists' });
     await assert.rejects(client.call(keepAskCheck, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(viewer)), { code: 'ask.thread_not_found' }, 'another\'s thread');
 
+    // A run starts at once and compiles each question after the request; its results are read as they arrive.
+    const finished = async (started: { id: string; state: string }) => {
+      assert.equal(started.state, 'running');
+      for (let i = 0; i < 200; i++) {
+        const run = (await client.call(listAskChecks, {}, cell.as(root))).runs.find((r) => r.id === started.id)!;
+        if (run.state !== 'running') return run;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error('the run did not finish');
+    };
     // The same plan again: same.
     modelReplies.push(invoicePlanReply());
-    const same = await client.call(runAskChecks, {}, keyed(root));
-    assert.deepEqual([same.total, same.same, same.results[0]!.outcome], [1, 1, 'same'], JSON.stringify(same.results));
+    const same = await finished(await client.call(runAskChecks, {}, keyed(root)));
+    assert.deepEqual([same.state, same.total, same.same, same.results[0]!.outcome], ['finished', 1, 1, 'same'], JSON.stringify(same.results));
     assert.ok(same.tokensCharged > 0, 'each question charged as a question');
     // A different value: the plans differ in their filters, by name only.
     const paid = invoicePlanReply();
     paid.plan.nodes[0]!.filters[0]!.value = 'paid';
     modelReplies.push(paid);
-    const changed = await client.call(runAskChecks, {}, keyed(root));
+    const changed = await finished(await client.call(runAskChecks, {}, keyed(root)));
     assert.deepEqual([changed.same, changed.results[0]!.outcome, changed.results[0]!.differences], [0, 'different', ['nodes']]);
     assert.ok(!JSON.stringify(changed).includes('paid'), 'never a value');
     // Refused now.
     modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' }, { outcome: 'unanswerable', reason: 'outside_vocabulary' });
-    const refused = await client.call(runAskChecks, {}, keyed(root));
+    const refused = await finished(await client.call(runAskChecks, {}, keyed(root)));
     assert.equal(refused.results[0]!.outcome, 'refused');
     const listed = await client.call(listAskChecks, {}, cell.as(root));
     assert.deepEqual([listed.checks.length, listed.runs.map((r) => r.same)], [1, [0, 0, 1]]);

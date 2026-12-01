@@ -15,6 +15,7 @@ import { EmptyNote, ErrorMessage, Loading } from '../../components/states.compon
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
 import { PlanWords } from './plan.view.tsx';
 import styles from './ask.view.module.css';
@@ -74,19 +75,24 @@ export function ChecksDialog({ onClose }: { onClose: () => void }) {
   const remove = useMutation('removeAskCheck', { invalidates: INVALIDATES });
   const checks = list.data?.checks ?? [];
   const latest = list.data?.runs[0];
+  const running = latest?.state === 'running';
+  // A run compiles each question in turn, after the press that starts it: its results arrive as each is checked.
+  useRefreshWhile(running, list.refetch, 4000);
   return (
     <Dialog open onClose={onClose} title="Your checks" size="lg" busy={run.pending}
-      description="Answers you kept as checks. Running them asks Silo's AI each question again, without reading your data, and says whether it still means the same. Each is charged as a question.">
+      description="Answers you kept as checks. Running them asks Silo's AI each question again, without reading your data, and says whether it still means the same. Each is charged as a question, and takes a minute or two.">
       {list.data === undefined ? (list.error !== undefined ? <ErrorMessage error={list.error} /> : <Loading label="Reading your checks" />) : checks.length === 0 ? (
         <EmptyNote>No checks yet. Under an answer you trust, choose Keep as a check.</EmptyNote>
       ) : (
         <div className={styles.checkList}>
           <p>
-            <Button variant="primary" icon="play" pending={run.pending} blocked={run.blocked}
-              onClick={() => void run.run({}).then((r) => r.ok && say(`${r.data.same} of ${r.data.total} still mean the same`, { tone: r.data.same === r.data.total ? 'ok' : 'info' }))}>
+            <Button variant="primary" icon="play" pending={run.pending || running} blocked={run.blocked} disabled={running}
+              onClick={() => void run.run({}).then((r) => r.ok && say(`Running ${r.data.total === 1 ? 'your check' : `your ${r.data.total} checks`}: each takes a minute or two, and its result appears here`))}>
               Run {checks.length === 1 ? 'the check' : `all ${checks.length} checks`}
             </Button>
-            {latest !== undefined ? <span className={styles.muted}> Last run <Time value={latest.startedAt} />: {latest.same} of {latest.total} the same.</span> : null}
+            {latest === undefined ? null : running
+              ? <span className={styles.muted}> Running since <Time value={latest.startedAt} />: {latest.results.length} of {latest.total} checked. You can close this; it carries on.</span>
+              : <span className={styles.muted}> Last run <Time value={latest.startedAt} />: {latest.same} of {latest.results.length} the same{latest.state === 'stopped' ? `; it stopped after ${latest.results.length} of ${latest.total}, run them again for the rest` : ''}.</span>}
           </p>
           {run.error !== undefined ? <ErrorMessage error={run.error} /> : null}
           <ul className={styles.checks}>
@@ -96,7 +102,7 @@ export function ChecksDialog({ onClose }: { onClose: () => void }) {
                 <li key={c.id}>
                   <div className={styles.checkRow}>
                     <Link href={threadHref(c.threadId) as never}>{c.question ?? 'A question no longer kept'}</Link>
-                    {result !== undefined ? <Badge tone={OUTCOME[result.outcome].tone}>{OUTCOME[result.outcome].label}</Badge> : <Badge>Not run yet</Badge>}
+                    {result !== undefined ? <Badge tone={OUTCOME[result.outcome].tone}>{OUTCOME[result.outcome].label}</Badge> : <Badge>{running ? 'Checking' : 'Not run yet'}</Badge>}
                     <Button size="sm" variant="ghost" pending={remove.pending} onClick={() => void remove.run({ params: { checkId: c.id } })}>Remove</Button>
                   </div>
                   {result !== undefined && result.outcome !== 'same' ? (

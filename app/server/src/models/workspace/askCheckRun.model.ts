@@ -16,6 +16,7 @@ export interface AskCheckRun {
   results: JsonValue;
   tokensCharged: number;
   startedAt: string;
+  finishedAt: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -28,7 +29,15 @@ export interface NewAskCheckRun {
   results: JsonValue;
   tokensCharged?: number;
   startedAt?: string;
+  finishedAt?: string | null;
 }
+
+/** What a service may change. Keys, frozen columns and timestamps never change. */
+export type AskCheckRunChanges = Partial<Pick<AskCheckRun,
+  'same'
+  | 'results'
+  | 'tokensCharged'
+  | 'finishedAt'>>;
 
 export type AskCheckRunPrimaryKey = Pick<AskCheckRun, 'id'>;
 
@@ -44,6 +53,7 @@ export const askCheckRunTable: TableSpec<AskCheckRun> = {
     results: '"results"',
     tokensCharged: '"tokens_charged"',
     startedAt: '"started_at"',
+    finishedAt: '"finished_at"',
   },
   json: ['results'],
   select: [
@@ -55,5 +65,6 @@ export const askCheckRunTable: TableSpec<AskCheckRun> = {
     '"results"',
     '"tokens_charged" as "tokensCharged"',
     '"started_at" as "startedAt"',
+    '"finished_at" as "finishedAt"',
   ].join(', '),
 };
