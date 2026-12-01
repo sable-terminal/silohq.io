@@ -52,7 +52,10 @@ export type ErrorMeaning = (typeof ERROR_MEANINGS)[number];
 /** Filter operators a plan step may ask a source to apply (spec 14.5). */
 export const FILTER_OPS = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in', 'contains', 'starts_with', 'is_null', 'is_not_null',
   // D310: where things are (utils/spatialFilter.util.ts).
-  'within_distance', 'within', 'intersects', 'in_bbox'] as const;
+  'within_distance', 'within', 'intersects', 'in_bbox',
+  // D380: words searched for by the system's own search (Gmail's q, a search= parameter): the records the system finds, in
+  // whatever text it searches. Answered only by the source (never applied after a read: it is not exact there).
+  'search'] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
 
 export const AGGREGATE_FUNCTIONS = ['count', 'sum', 'min', 'max', 'avg'] as const;

@@ -254,3 +254,10 @@ test('D377: a plan is named from the ontology\'s words only, never a filter\'s v
     'Average rating of suppliers by region');
   assert.equal(subjectOf({ ...base, sort: [{ property: RATING, direction: 'desc' }] } as never, manifest), 'Suppliers by rating', 'the north in the question is not in the name');
 });
+
+test('D380: a search answered by the source is checked after a read as every word, any case', async () => {
+  const { hasWords } = await import('../../src/services/executor/values.service.ts');
+  assert.equal(hasWords('Your Royal Mint order #123 has shipped', 'royal mint'), true);
+  assert.equal(hasWords('Your Royal order', 'royal mint'), false, 'every word');
+  assert.equal(hasWords(null, 'royal'), false);
+});

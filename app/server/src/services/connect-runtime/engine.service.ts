@@ -8,6 +8,7 @@ import type { z } from 'zod';
 import { SFTP_HOST_KEY_PARAMETER, type ErrorMeaning, type FieldType, type Manifest, type ManifestField, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import type { PushdownSplit, StepAggregate, StepFilter, StepSort } from '../../contracts/connect/step.contract.ts';
 import { AppError, isAppError, type ErrorCategory } from '../../utils/errors.util.ts';
+import { hasWords } from '../executor/values.service.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
@@ -344,6 +345,7 @@ function matches(row: Row, filter: StepFilter): boolean {
     case 'gte': return v !== null && v !== undefined && compare(v, filter.value) >= 0;
     case 'in': return v !== null && v !== undefined && (filter.value as unknown[]).some((item) => compare(v, item) === 0);
     case 'contains': return typeof v === 'string' && v.includes(String(filter.value));
+    case 'search': return hasWords(v, filter.value);
     case 'starts_with': return typeof v === 'string' && v.startsWith(String(filter.value));
     // D310: where things are, with the same meaning a source computes it with.
     case 'within_distance': case 'within': case 'intersects': case 'in_bbox': {

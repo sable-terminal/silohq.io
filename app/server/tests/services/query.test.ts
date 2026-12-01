@@ -521,6 +521,17 @@ describe('pushdown and exact local filters (spec 26.6, 27.3)', () => {
     assert.equal((out as any).refusal.element.name, 'status');
   });
 
+  test('D380: a search the system has no search for is refused, saying so and how to get one', async () => {
+    const out = await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'search', value: { param: 'p1' } }] }],
+    }), { p1: 'royal mint' });
+    assert.equal(out.outcome, 'refusal');
+    const refusal = (out as any).refusal;
+    assert.deepEqual([refusal.code, refusal.element.name], ['plan.filter_not_supported', 'status']);
+    assert.match(refusal.reason, /has no search for status/);
+    assert.match(refusal.remedy, /read its connection again/);
+  });
+
   test('a value of the wrong type, or a missing parameter, is refused before anything runs', async () => {
     const p = plan({ nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'total'), op: 'gt', value: { param: 'p1' } }] }] });
     assert.equal(((await run(root, p, { p1: 'lots' })) as any).refusal.code, 'plan.filter_value_type');

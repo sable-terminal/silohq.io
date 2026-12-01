@@ -51,6 +51,9 @@ before(async () => {
     if (id !== null) rows = rows.filter((r) => r.id === id);
     const stage = url.searchParams.get('stage');
     if (stage !== null) rows = rows.filter((r) => r.stage === stage);
+    // D380: a search, by words in a contact's text (its name, stage and owner), as a system's own search finds them.
+    const q = url.searchParams.get('q');
+    if (q !== null) rows = rows.filter((r) => q.toLowerCase().split(/\s+/).every((w) => `${r.name} ${r.stage} ${r.owner}`.toLowerCase().includes(w)));
     // url.searchParams.get('owner') is accepted and ignored.
     if (url.searchParams.get('sort') === 'amount') rows = [...rows].sort((a, b) => a.amount - b.amount);
     const page = Number(url.searchParams.get('page') ?? 1);
@@ -87,7 +90,10 @@ function manifest(path: '/strict' | '/lenient') {
         kind: 'rest', request: { method: 'GET', path: '/contacts' }, records: { jsonata: 'results' },
         paging: { next: { cel: 'response.body.next != null ? {"query": {"page": string(response.body.next)}} : stop()' }, maxPages: 10 },
       },
-      pushdown: { filters: [filter('id'), filter('stage'), filter('owner')], sort: [{ field: 'amount', patch: { cel: '{"query": {"sort": field}}' } }] },
+      pushdown: {
+        filters: [filter('id'), filter('stage'), filter('owner'), { field: 'name', ops: ['search'], patch: { cel: '{"query": {"q": string(value)}}' } }],
+        sort: [{ field: 'amount', patch: { cel: '{"query": {"sort": field}}' } }],
+      },
     }],
   });
 }
@@ -169,6 +175,7 @@ describe('the conformance suite (spec 17.2)', () => {
     assert.equal(outcome(run, 'filter_pushdown.filter.contacts.id.eq'), 'passed');
     assert.equal(outcome(run, 'filter_pushdown.filter.contacts.stage.eq'), 'passed');
     assert.equal(outcome(run, 'filter_pushdown.sort.contacts.amount'), 'passed');
+    assert.equal(outcome(run, 'filter_pushdown.filter.contacts.name.search'), 'passed', 'D380: the source\'s search finds a word from a record, and nothing for a word none holds');
     const owner = run.tests.find((t) => t.id === 'filter_pushdown.filter.contacts.owner.eq')!;
     assert.equal(owner.outcome, 'failed');
     assert.equal(owner.reason, 'rows:25/expected:13', 'counts, never values');

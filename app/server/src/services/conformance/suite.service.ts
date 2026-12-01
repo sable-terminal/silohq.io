@@ -82,6 +82,8 @@ function probeValue(op: FilterOp, rows: readonly Row[], field: string): StepFilt
   if (!scalar(v)) return undefined;
   if (op === 'in') return [v];
   if (op === 'contains') return typeof v === 'string' && v.length > 0 ? (v.length >= 4 ? v.slice(1, 4) : v) : undefined;
+  // D380: a word of four letters or more from a record's text, for the system's own search.
+  if (op === 'search') return typeof v === 'string' ? v.split(/[^\p{L}\p{N}]+/u).find((w) => w.length >= 4) : undefined;
   if (op === 'starts_with') return typeof v === 'string' && v.length > 0 ? v.slice(0, Math.min(3, v.length)) : undefined;
   return v;
 }
@@ -246,6 +248,13 @@ export async function runSuite(manifest: Manifest, classes: readonly RunnableCla
             if (value === undefined) return na('no_value_to_test');
             const filter = (value === null ? { field: declared.field, op } : { field: declared.field, op, value }) as StepFilter;
             const native = await read(step(name, { filters: [filter] }));
+            // D380: a system's search finds by its own rules, in text Silo may not read: it is tested by finding records for a
+            // word taken from one, and none for a word no record holds; not by matching what Silo would find.
+            if (op === 'search') {
+              if (native.rows.length === 0) return { outcome: 'failed', reason: 'search_found_nothing' };
+              const none = await read(step(name, { filters: [{ field: declared.field, op, value: 'zqxjvkwq7f3a9c' } as StepFilter] }));
+              return none.rows.length === 0 ? { outcome: 'passed' } : { outcome: 'failed', reason: `search_ignored:${none.rows.length}` };
+            }
             const expected = applyResidual(whole!.rows, { filters: [filter], aggregate: null, sort: [], limit: null });
             return sameKeys(object, native.rows, expected) ? { outcome: 'passed' }
               : { outcome: 'failed', reason: `rows:${native.rows.length}/expected:${expected.length}` };

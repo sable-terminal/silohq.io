@@ -95,6 +95,12 @@ export function filterOf(version: OdataVersion, object: ManifestObject, source: 
       }
       case 'contains': return version === '2.0' ? `substringof(${literal(version, 'Edm.String', f.value)},${property})` : `contains(${property},${literal(version, 'Edm.String', f.value)})`;
       case 'starts_with': return `startswith(${property},${literal(version, 'Edm.String', f.value)})`;
+      // D380: OData searches a whole entity ($search), not one property: a property's search is every word, contained.
+      case 'search': {
+        const words = String(f.value).split(/\s+/).filter((w) => w !== '');
+        const one = (w: string) => (version === '2.0' ? `substringof(${literal(version, 'Edm.String', w)},${property})` : `contains(${property},${literal(version, 'Edm.String', w)})`);
+        return words.length === 0 ? 'true' : `(${words.map(one).join(' and ')})`;
+      }
       case 'within_distance': case 'within': case 'intersects': case 'in_bbox': return spatialTerm(version, property, f);
       default: return `${property} ${OPS[f.op]} ${literal(version, type, f.value)}`;
     }

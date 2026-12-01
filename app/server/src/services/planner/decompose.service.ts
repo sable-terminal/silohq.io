@@ -439,7 +439,7 @@ const GEO: readonly DataType[] = ['geopoint', 'geoshape'];
 /** Is the operator exact when the engine applies it to a bounded read of this type (spec 27.3)? */
 export function exactLocally(op: FilterOp, type: DataType): boolean {
   if (op === 'is_null' || op === 'is_not_null') return true;
-  if (op === 'contains' || op === 'starts_with') return false;
+  if (op === 'contains' || op === 'starts_with' || op === 'search') return false;
   // Silo computes where things are as the sources do (on the ellipsoid, WGS84): exact.
   if (isSpatialOp(op)) return GEO.includes(type);
   if (op === 'eq' || op === 'ne' || op === 'in') return ['string', 'enum', 'integer', 'decimal', 'boolean', 'date', 'timestamp'].includes(type);
@@ -487,7 +487,7 @@ function typedValue(p: PropertyAccess, op: FilterOp, value: unknown, calendar: C
     return out;
   }
   if (Array.isArray(value)) return refuse('plan.filter_value_type', `${op} on ${p.property.apiName} takes one value`, { element: propertyElement(p) });
-  if ((op === 'contains' || op === 'starts_with') && type !== 'string') {
+  if ((op === 'contains' || op === 'starts_with' || op === 'search') && type !== 'string') {
     return refuse('plan.filter_operator', `${op} applies to text, and ${p.property.apiName} is a ${type}`, { element: propertyElement(p) });
   }
   if (['lt', 'lte', 'gt', 'gte'].includes(op) && !COMPARABLE.includes(type)) {
@@ -819,9 +819,12 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       }
       for (const f of local) {
         if (!exactLocally(f.op, f.property.property.dataType)) {
-          return refuse('plan.filter_not_supported', `the system ${type.type.apiName} comes from cannot apply ${f.op} on ${f.property.property.apiName}, and it is not exact applied afterwards`, {
+          return refuse('plan.filter_not_supported', f.op === 'search'
+            ? `the system ${type.type.apiName} comes from has no search for ${f.property.property.apiName}`
+            : `the system ${type.type.apiName} comes from cannot apply ${f.op} on ${f.property.property.apiName}, and it is not exact applied afterwards`, {
             element: propertyElement(f.property),
-            remedy: 'ask with an equality or a range, or without that filter',
+            remedy: f.op === 'search' ? 'ask for an exact value, or read its connection again so its connector declares the search its documentation describes'
+              : 'ask with an equality or a range, or without that filter',
           });
         }
         const m = mappingIn(f.property, step.source);

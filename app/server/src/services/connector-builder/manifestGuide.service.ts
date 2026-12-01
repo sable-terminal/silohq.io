@@ -48,7 +48,8 @@ REQUEST CHAINS, when one request needs another's answer:
 - code, only when nothing above can say it: {"language": "typescript", "source": "function main(input) { ... }"}. main is given {round, page: {request, response, records}, responses, state, params, vars}: in round 1, the page's records (after records and each); it returns {"records": [...], "requests": [{"method": "GET", "path": "/...", "query": {}}], "state": ...}. Requests it asks for are sent and it is called again with responses: [{request, status, headers, body}] (a 404 is a status, not a failure), until it asks for none. Standard JavaScript only: no network, imports or timers.
 
 PUSHDOWN, only what the documentation says an endpoint supports:
-- filters: {"field": "status", "ops": ["eq"], "patch": "{\\"query\\": {\\"status\\": string(value)}}"} (CEL over field, op, value and params). ops: eq, ne, lt, lte, gt, gte, in, contains, starts_with.
+- filters: {"field": "status", "ops": ["eq"], "patch": "{\\"query\\": {\\"status\\": string(value)}}"} (CEL over field, op, value and params). ops: eq, ne, lt, lte, gt, gte, in, contains, starts_with, search.
+- search: where a list endpoint takes free-text words to find records by (q, query, search, keywords: Gmail's q, a search= parameter), declare op search on each text field it searches, its patch setting that parameter: {"field": "snippet", "ops": ["search"], "patch": "{\\"query\\": {\\"q\\": string(value)}}"}. Where the search has operators for one field (from:, subject:), use them in that field's patch: {"field": "from", "ops": ["search"], "patch": "{\\"query\\": {\\"q\\": \\"from:\\" + string(value)}}"}. An object that can be searched is never listed in "cannot" as unable to filter by content.
 - sort: {"field": "created", "patch": "<CEL over field and direction, asc or desc>"}.
 - limit: CEL over limit giving the page size change, {"query": {"per_page": string(limit)}}, or null.
 

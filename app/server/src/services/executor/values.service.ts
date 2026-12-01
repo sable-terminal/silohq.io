@@ -113,6 +113,7 @@ export function satisfies(value: Json | null, op: FilterOp, operand: FilterValue
     case 'gte': return cmp(operand as Scalar) >= 0;
     case 'in': return (operand as Scalar[]).some((o) => cmp(o) === 0);
     case 'contains': return typeof value === 'string' && value.includes(String(operand));
+    case 'search': return hasWords(value, operand);
     case 'starts_with': return typeof value === 'string' && value.startsWith(String(operand));
     case 'within_distance': case 'within': case 'intersects': case 'in_bbox': {
       const checked = spatialOperand(op, operand);
@@ -130,4 +131,11 @@ export function masked(value: Json | null): Json | null {
   const text = typeof value === 'string' ? value : null;
   if (text === null) return null;
   return text.length <= 4 ? '****' : `****${text.slice(-4)}`;
+}
+
+/** D380: a search's stand-in where a read is checked after the source answered it: every word, any case. */
+export function hasWords(value: unknown, words: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const text = value.toLowerCase();
+  return String(words).toLowerCase().split(/\s+/).filter((w) => w !== '').every((w) => text.includes(w));
 }
