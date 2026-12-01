@@ -500,6 +500,44 @@ export async function listFiles(deps: ImportDeps, ctx: Context, siloId: string):
     { readOnly: true });
 }
 
+/**
+ * A file not yet read (kept unread, or failed) read with a live definition of its Silo: its upload point is given that
+ * definition, so later uploads through it are read the same way, and the file is queued to be read again. A file read
+ * already stays as it is; a watched location keeps the definition it was made with.
+ */
+export async function readFileWith(deps: ImportDeps, ctx: Context, siloId: string, fileId: string, definitionId: string): Promise<FileView> {
+  await requireSiloes(deps, ctx);
+  await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
+  const file = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    open(await loadSilo(db, siloId, 'import'));
+    const found = await siloFileRepo.findById(db, fileId);
+    if (found === undefined || found.siloId !== siloId) throw new AppError('not_found', 'no such file in this Silo', { code: 'import.file_unknown' });
+    if (found.status !== 'received' && found.status !== 'failed') {
+      throw new AppError('conflict', found.status === 'processed' ? 'the file has been read already; upload it again to read it another way' : `the file is ${found.status}`, {
+        code: 'import.file_not_unread',
+      });
+    }
+    const definition = await siloDefinitionRepo.findById(db, definitionId);
+    if (definition === undefined || definition.siloId !== siloId || definition.retiredAt !== null) {
+      throw new AppError('validation', 'the definition is not a live definition of this Silo', { code: 'import.definition_unknown' });
+    }
+    const source = await siloSourceRepo.findById(db, found.sourceId);
+    if (source === undefined || source.disabledAt !== null) throw new AppError('conflict', 'the file\'s source is switched off', { code: 'import.source_off' });
+    if (source.kind === 'watched' && source.definitionId !== definitionId) {
+      throw new AppError('conflict', 'a watched location reads with the definition it was made with', { code: 'import.source_watched' });
+    }
+    if (source.definitionId !== definitionId) await siloSourceRepo.update(db, source.id, { definitionId });
+    const queued = await siloFileRepo.update(db, fileId, { status: 'received', errorStage: null });
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'file_read_with', resource: { type: 'silo', id: siloId },
+      detail: { file_id: fileId, source_id: source.id, definition_id: definitionId, version: definition.version, source_changed: source.definitionId !== definitionId },
+      service: 'siloes-import',
+    });
+    return queued!;
+  });
+  return fileView(file);
+}
+
 // ----------------------------------------------------------------------------- the flag
 
 export const extractionBinding = (e: Pick<SiloExtraction, 'organisationId' | 'fileId' | 'object' | 'rowRef' | 'field'>) => ({

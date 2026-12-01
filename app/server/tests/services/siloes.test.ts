@@ -9,6 +9,7 @@ import { LOCAL } from '../infra/services.helper.ts';
 import { getCloneStatesAt } from '../../src/contracts/canvas-layout/stateRule.contract.ts';
 import { service as canvasLayoutService } from '../../src/routes/canvas-layout/index.route.ts';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { createApprovalPolicy, decideApproval } from '../../src/contracts/approvals/approval.contract.ts';
 import { runPlan } from '../../src/contracts/executor/result.contract.ts';
@@ -17,7 +18,7 @@ import { createServer as createNetServer } from 'node:net';
 import { applyMarking, createFieldPolicy, createMarking, retireFieldPolicy } from '../../src/contracts/policy/governance.contract.ts';
 import { PLAN_SCHEMA_VERSION } from '../../src/contracts/planner/plan.contract.ts';
 import {
-  acknowledgeCarveout, beginUpload, completeUpload, confirmExtraction, draftDefinition, createImportSilo, createSource, getExtraction, listExtractions, listFiles, listSources, publishDefinition,
+  acknowledgeCarveout, beginUpload, completeUpload, confirmExtraction, draftDefinition, createImportSilo, createSource, getExtraction, listExtractions, listFiles, listSources, publishDefinition, readFileWith,
   listPrebuiltDefinitions, uploadFile,
 } from '../../src/contracts/siloes/import.contract.ts';
 import {
@@ -706,6 +707,28 @@ describe('Import (spec 68)', () => {
     ]);
     assert.ok(!bq.table(importTableOf('Parts'))!.columns.some((c) => c.name.endsWith('__method')), 'no method columns: read by position, every value certain');
     assert.equal(rc.modelRequests.length, asked, 'fixed-width import never invokes a model');
+  });
+
+  test('a file kept unread is read with a definition drafted from it: its upload point reads with it from then on; one read already is not read again', async () => {
+    const mail = 'message_id,subject,received_at\nm1,Order RM-1,2026-03-04T09:12:00Z\nm2,Order RM-2,2026-05-19T09:12:00Z\n';
+    const loose = (await gateway.call(createSource, { params: { siloId: silo.id }, body: { kind: 'upload' } }, rc.cell.as(rc.root))).id;
+    const file = await upload('mail.csv', mail, loose);
+    const unread = await processed(file.id);
+    assert.deepEqual([unread.status, unread.errorStage], ['failed', 'read:import.no_definition']);
+    const drafted = await gateway.call(draftDefinition, { params: { siloId: silo.id }, body: { fileId: file.id } }, rc.cell.as(rc.root));
+    // A column named as Silo's own field (when the file came in) is the file's own, and said so.
+    assert.deepEqual(drafted.document.objects[0]!.fields.map((f) => f.name), ['message_id', 'subject', 'received_at_in_file']);
+    const published = await gateway.call(publishDefinition, { params: { siloId: silo.id }, body: { route: 'ai', document: { objects: [{ ...drafted.document.objects[0]!, name: 'Mail' }] } } }, rc.cell.as(rc.root));
+    await assert.rejects(gateway.call(readFileWith, { params: { siloId: silo.id, fileId: file.id }, body: { definitionId: randomUUID() } }, rc.cell.as(rc.root)), { code: 'import.definition_unknown' });
+    const queued = await gateway.call(readFileWith, { params: { siloId: silo.id, fileId: file.id }, body: { definitionId: published.id } }, rc.cell.as(rc.root));
+    assert.deepEqual([queued.status, queued.errorStage], ['received', null]);
+    assert.equal((await processed(file.id)).status, 'processed', JSON.stringify(await events('file_failed')));
+    assert.deepEqual(bq.table(importTableOf('Mail'))!.appended.map((r) => [r['_row_ref'], r['subject']]), [['m1', 'Order RM-1'], ['m2', 'Order RM-2']]);
+    const { sources } = await gateway.call(listSources, { params: { siloId: silo.id } }, rc.cell.as(rc.root));
+    assert.equal(sources.find((x) => x.id === loose)!.definitionId, published.id, 'later uploads through it are read the same way');
+    await assert.rejects(gateway.call(readFileWith, { params: { siloId: silo.id, fileId: file.id }, body: { definitionId: published.id } }, rc.cell.as(rc.root)), { code: 'import.file_not_unread' });
+    const [read] = await events('file_read_with');
+    assert.equal(read?.['source_changed'], true);
   });
 
   test('a large file goes straight to storage on a signed, short-lived resumable URL, then is received like any upload', async () => {

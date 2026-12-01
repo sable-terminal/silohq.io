@@ -56,7 +56,7 @@ export async function webRoutes(): Promise<string> {
     '',
     'export const ROUTES = {',
     ...routes.map(([route]) => `  ${route.name}: { method: '${route.method}', path: '${route.path}', keyed: ${route.forwards?.idempotency === 'keyed'}, `
-      + `session: '${route.session}', access: ${accessOf(route)}, writes: ${route.writes} },`),
+      + `session: '${route.session}', access: ${accessOf(route)}, writes: ${route.writes}${route.forwards?.timeoutMs === undefined ? '' : `, timeoutMs: ${route.forwards.timeoutMs}`} },`),
     '} as const;',
     '',
     'export interface Routes {',

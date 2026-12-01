@@ -13,7 +13,7 @@ import {
 import { AppError } from '../../utils/errors.util.ts';
 
 type Name = 'createImportSilo' | 'acknowledgeCarveout' | 'publishDefinition' | 'draftDefinition' | 'listDefinitions' | 'listPrebuiltDefinitions' | 'createSource' | 'listSources' | 'uploadFile' | 'beginUpload'
-  | 'completeUpload' | 'listFiles' | 'storeFilesUpload' | 'readFilesUpload' | 'getFilesUpload'
+  | 'completeUpload' | 'listFiles' | 'readFileWith' | 'storeFilesUpload' | 'readFilesUpload' | 'getFilesUpload'
   | 'beginFilesUpload' | 'completeFilesUpload' | 'signFilesUploadRead' | 'checkFilesSilo' | 'openMediaUpload'
   | 'getExtraction' | 'listExtractions' | 'confirmExtraction' | 'readRecordExtractions' | 'rebuildImportSilo';
 
@@ -70,6 +70,7 @@ export function importController(deps: imports.ImportDeps): { [K in Name]: Route
       },
     },
     listFiles: { handle: (input, ctx) => imports.listFiles(deps, ctx, input.params.siloId) },
+    readFileWith: { handle: (input, ctx) => imports.readFileWith(deps, ctx, input.params.siloId, input.params.fileId, input.body.definitionId) },
     getExtraction: { handle: (input, ctx) => imports.getExtraction(deps, ctx, input.params.siloId, input.params.extractionId) },
     readRecordExtractions: { handle: (input, ctx) => imports.readRecordExtractions(deps, ctx, input.body.records) },
     listExtractions: {

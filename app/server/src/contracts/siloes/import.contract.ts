@@ -396,6 +396,20 @@ export const listFiles = defineContract({
   response: z.object({ files: z.array(fileView) }),
 });
 
+/**
+ * A file not yet read (kept unread, or failed for want of a definition) read with a live definition: it is moved to an
+ * upload point that reads with that definition (made if there is none) and read again, as an upload through it is.
+ * A file already read stays as it is: upload it again through the source to read it another way.
+ */
+export const readFileWith = defineContract({
+  service: 'siloes-import', name: 'readFileWith', method: 'POST', path: '/v1/import-siloes/:siloId/files/:fileId/readings',
+  callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: siloParams.extend({ fileId: z.uuid() }),
+  body: z.strictObject({ definitionId: z.uuid() }),
+  response: fileView,
+});
+
 export const extractionView = z.object({
   id: z.uuid(), fileId: z.uuid(), filename: z.string(), object: z.string(), rowRef: z.string(), field: z.string(),
   /** Record value, for the flag. */

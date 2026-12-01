@@ -171,6 +171,12 @@ export const listSiloFiles = definePublicRoute({
     params: im.listFiles.params, response: im.listFiles.response, forwards: im.listFiles, call: (i) => ({ params: i.params }), reply: (o) => o,
   });
 
+export const readSiloFileWith = definePublicRoute({
+    name: 'readSiloFileWith', method: 'POST', path: '/import-siloes/:siloId/files/:fileId/readings', session: 'complete', permission: perm('silo.import'),
+    params: im.readFileWith.params, body: im.readFileWith.body, response: im.readFileWith.response, forwards: im.readFileWith,
+    call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
 export const listSiloExtractions = definePublicRoute({
     name: 'listSiloExtractions', method: 'GET', path: '/import-siloes/:siloId/extractions', session: 'complete', permission: perm('silo.import'),
     params: im.listExtractions.params, query: im.listExtractions.query, response: im.listExtractions.response, forwards: im.listExtractions,
@@ -241,6 +247,7 @@ const routes = [
   beginSiloUpload,
   completeSiloUpload,
   listSiloFiles,
+  readSiloFileWith,
   listSiloExtractions,
   getSiloExtraction,
   confirmSiloExtraction,

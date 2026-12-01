@@ -119,11 +119,15 @@ export function cellValue(text: string, type: 'string' | 'integer' | 'decimal' |
 type ImportType = 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp';
 
 /** A header as a field name: lower snake case, starting with a letter, no double underscore. */
+/** The fields Silo adds to every imported row. */
+const OWN_FIELDS: ReadonlySet<string> = new Set(['row_ref', 'received_at']);
+
 export function fieldNameOf(header: string, taken: Set<string>): string {
   let base = header.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/_{2,}/g, '_');
   if (!/^[a-z]/.test(base)) base = `f_${base}`.replace(/_{2,}/g, '_').replace(/_+$/, '');
   base = base.slice(0, 60) || 'field';
-  let name = base;
+  // A column named as one of Silo's own fields (row_ref, received_at: when the file came in) is the file's own: said so.
+  let name = OWN_FIELDS.has(base) ? `${base}_in_file` : base;
   for (let n = 2; taken.has(name); n += 1) name = `${base}_${n}`.slice(0, 63);
   taken.add(name);
   return name;

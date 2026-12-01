@@ -42,6 +42,13 @@ const FILE_STATUS: Record<'received' | 'processed' | 'failed' | 'purged' | 'supe
   superseded: { label: 'Replaced by a newer file', tone: 'neutral' },
 };
 const METHOD: Record<'certain' | 'near' | 'inferred', string> = { certain: 'Read exactly', near: 'Near its label', inferred: 'Inferred by the model' };
+/** Why a file was not read, in words: its stage and code as the worker recorded them. */
+const WHY: Record<string, string> = {
+  'import.no_definition': 'Nothing reads it yet: choose Read it',
+  'import.document_needs_fields': 'Its definition reads tables, and this is a document',
+  'charge:refused': 'Your allowance did not cover reading it',
+};
+const whyOf = (stage: string | null) => (stage === null ? '' : WHY[stage.split(':').slice(1).join(':')] ?? WHY[stage] ?? humanise(stage));
 
 export function ImportSiloes() {
   const { silo, picker, none } = useSiloChoice('import');
@@ -77,7 +84,13 @@ function ImportSilo({ silo }: { silo: Silo }) {
 function Files({ silo }: { silo: Silo }) {
   const [params] = useParams();
   const files = useQuery('listSiloFiles', { params: { siloId: silo.id } });
+  const definitions = useQuery('listSiloDefinitions', { params: { siloId: silo.id } });
+  const sources = useQuery('listSiloSources', { params: { siloId: silo.id } });
   const [uploading, setUploading] = useState(false);
+  const [reading, setReading] = useState<SiloFile | undefined>();
+  const live = (definitions.data?.definitions ?? []).filter((d) => d.retiredAt === null);
+  // A file not read yet whose upload point has no definition (or failed for want of one) can be read with a live definition.
+  const unread = (f: SiloFile) => (f.status === 'received' && sources.data?.sources.find((x) => x.id === f.sourceId)?.definitionId === null) || f.status === 'failed';
   const named = params.get('file');
   return (
     <Section title="Files" actions={<Button variant="primary" icon="upload" onClick={() => setUploading(true)}>Upload</Button>}>
@@ -91,14 +104,50 @@ function Files({ silo }: { silo: Silo }) {
               { id: 'kind', header: 'Read as', width: 'sm', cell: (f) => humanise(f.contentClass) },
               { id: 'size', header: 'Size', width: 'sm', align: 'end', cell: (f) => formatBytes(f.sizeBytes) },
               { id: 'state', header: 'State', width: 'sm', cell: (f) => <Badge tone={FILE_STATUS[f.status].tone}>{FILE_STATUS[f.status].label}</Badge> },
-              { id: 'why', header: 'Why it failed', cell: (f) => (f.errorStage === null ? '' : humanise(f.errorStage)) },
+              { id: 'why', header: 'Why it is not read', cell: (f) => (f.status === 'received' && unread(f) ? 'Nothing reads it yet: choose Read it' : whyOf(f.errorStage)) },
               { id: 'when', header: 'Received', width: 'sm', cell: (f) => <Time value={f.receivedAt} /> },
+              { id: 'read', header: '', width: 'sm', cell: (f) => (unread(f) ? <Button size="sm" onClick={() => setReading(f)}>Read it</Button> : null) },
             ]} />
           </div>
         )}
       </QueryView>
       {uploading ? <UploadDialog silo={silo} onClose={() => setUploading(false)} /> : null}
+      {reading !== undefined ? <ReadWithDialog silo={silo} file={reading} definitions={live} onClose={() => setReading(undefined)} /> : null}
     </Section>
+  );
+}
+
+type SiloFile = Output<'listSiloFiles'>['files'][number];
+
+/** A file not yet read, read with one of the Silo's definitions: its upload point reads with it from then on. */
+function ReadWithDialog({ silo, file, definitions, onClose }: { silo: Silo; file: SiloFile; definitions: Definition[]; onClose: () => void }) {
+  const say = useToast();
+  const read = useMutation('readSiloFileWith', { invalidates: ['listSiloFiles', 'listSiloSources'] });
+  const [definitionId, setDefinitionId] = useState(definitions[0]?.id ?? '');
+  return (
+    <Dialog open onClose={onClose} title={`Read ${file.filename}`} size="md" busy={read.pending}
+      description="The definition says how the file becomes objects. Later files uploaded the same way are read with it too.">
+      {definitions.length === 0 ? (
+        <EmptyNote>No definition yet. Under Definitions, choose Draft from a file, then publish it: the file is then read with it.</EmptyNote>
+      ) : (
+        <form className={styles.form} onSubmit={async (e) => {
+          e.preventDefault();
+          const r = await read.run({ params: { siloId: silo.id, fileId: file.id }, body: { definitionId } });
+          if (r.ok) {
+            say(`${file.filename} is being read: its rows appear in a minute or so`);
+            onClose();
+          }
+        }}>
+          <SelectField label="Read with" required value={definitionId} onChange={(e) => setDefinitionId(e.target.value)}
+            options={definitions.map((d) => ({ value: d.id, label: `Version ${d.version}: ${d.document.objects.map((o) => o.name).join(', ')}` }))} />
+          {read.error !== undefined ? <ErrorMessage error={read.error} /> : null}
+          <FormActions>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="primary" pending={read.pending} blocked={read.blocked} disabled={definitionId === ''}>Read it</Button>
+          </FormActions>
+        </form>
+      )}
+    </Dialog>
   );
 }
 
@@ -109,10 +158,12 @@ function UploadDialog({ silo, onClose }: { silo: Silo; onClose: () => void }) {
   const sources = useQuery('listSiloSources', { params: { siloId: silo.id } });
   const definitions = useQuery('listSiloDefinitions', { params: { siloId: silo.id } });
   const input = useRef<HTMLInputElement>(null);
-  const [sourceId, setSourceId] = useState('');
+  const [chosen, setSourceId] = useState<string | undefined>();
   const [special, setSpecial] = useState<'' | 'site_plan' | 'asset_model'>('');
   const [state, setState] = useState<{ pending: boolean; error: unknown }>({ pending: false, error: undefined });
   const uploads = (sources.data?.sources ?? []).filter((s) => s.kind === 'upload' && s.disabledAt === null);
+  // The newest upload point that reads files, unless the person chooses otherwise.
+  const sourceId = chosen ?? [...uploads].reverse().find((s) => s.definitionId !== null)?.id ?? '';
   const defName = (id: string | null) => (id === null ? 'no definition: kept, not read' : `definition version ${definitions.data?.definitions.find((d) => d.id === id)?.version ?? '?'}`);
   return (
     <Dialog open onClose={onClose} title={`Upload into ${silo.name}`} size="md" busy={state.pending}>
@@ -140,8 +191,8 @@ function UploadDialog({ silo, onClose }: { silo: Silo; onClose: () => void }) {
         }
       }}>
         <SelectField label="Through" value={sourceId} onChange={(e) => setSourceId(e.target.value)}
-          options={[{ value: '', label: 'A new upload point (no definition)' }, ...uploads.map((s) => ({ value: s.id, label: `Upload point made ${new Date(s.createdAt).toLocaleDateString('en-GB')}: ${defName(s.definitionId)}` }))]}
-          hint="Its definition reads the file into objects. Make an upload point with a definition under Sources." />
+          options={[{ value: '', label: 'A new upload point: kept, read once you choose how' }, ...uploads.map((s) => ({ value: s.id, label: `Upload point made ${new Date(s.createdAt).toLocaleDateString('en-GB')}: ${defName(s.definitionId)}` }))]}
+          hint="A file kept unread is read once you draft a definition from it (under Definitions) and publish it." />
         <FileField label="File" required inputRef={input} />
         <RadioGroup label="It is" name="special" value={special} onChange={(v) => setSpecial(v as typeof special)}
           options={[{ value: '', label: 'Data or a document' }, { value: 'site_plan', label: 'A site plan, for the Clone Canvas' }, { value: 'asset_model', label: 'A 3D model of an asset' }]} />
@@ -217,7 +268,8 @@ function Definitions({ silo }: { silo: Silo }) {
   const carveout = useMutation('acknowledgeCarveout');
   const draft = useMutation('draftSiloDefinition', { refresh: false });
   const publish = useMutation('publishSiloDefinition', { invalidates: ['listSiloDefinitions'] });
-  const [dialog, setDialog] = useState<{ route: 'ai' | 'builder' | 'prebuilt'; document: Document; prebuilt?: string; probe?: Draft['probe'] } | 'draft' | 'prebuilt' | undefined>();
+  const readWith = useMutation('readSiloFileWith', { invalidates: ['listSiloFiles', 'listSiloSources'] });
+  const [dialog, setDialog] = useState<{ route: 'ai' | 'builder' | 'prebuilt'; document: Document; prebuilt?: string; probe?: Draft['probe']; fileId?: string } | 'draft' | 'prebuilt' | undefined>();
   const [fileId, setFileId] = useState('');
   return (
     <div className={styles.stack} data-grow-host="">
@@ -234,7 +286,7 @@ function Definitions({ silo }: { silo: Silo }) {
             <DataTable label="Definitions" rows={d.definitions} rowKey={(x) => x.id} columns={[
               { id: 'version', header: 'Version', width: 'sm', primary: true, cell: (x) => String(x.version) },
               { id: 'objects', header: 'Objects', cell: (x) => x.document.objects.map((o) => `${o.name} (${plural(o.fields.length, 'field')})`).join(', ') },
-              { id: 'route', header: 'Made', width: 'sm', cell: (x) => (x.route === 'ai' ? 'Drafted by the model' : x.route === 'prebuilt' ? 'From the catalogue' : 'By hand') },
+              { id: 'route', header: 'Made', width: 'sm', cell: (x) => (x.route === 'ai' ? (x.requiresModel ? 'Drafted by the model' : 'Drafted from a file') : x.route === 'prebuilt' ? 'From the catalogue' : 'By hand') },
               { id: 'model', header: 'Model', width: 'sm', cell: (x) => (x.requiresModel ? 'Reads with the model' : 'No model') },
               { id: 'when', header: 'Published', width: 'sm', cell: (x) => <Time value={x.publishedAt} /> },
               { id: 'state', header: 'State', width: 'sm', cell: (x) => (x.retiredAt === null ? <Badge tone="ok">Live</Badge> : <Badge>Retired</Badge>) },
@@ -255,7 +307,7 @@ function Definitions({ silo }: { silo: Silo }) {
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await draft.run({ params: { siloId: silo.id }, body: { fileId } });
-          if (r.ok) setDialog({ route: 'ai', document: r.data.document, probe: r.data.probe });
+          if (r.ok) setDialog({ route: 'ai', document: r.data.document, probe: r.data.probe, fileId });
         }}>
           <SelectField label="File" required value={fileId} placeholder={files.data === undefined ? 'Listing…' : 'Choose one of its files'} onChange={(e) => setFileId(e.target.value)}
             options={(files.data?.files ?? []).filter((f) => f.status !== 'purged').map((f) => ({ value: f.id, label: `${f.filename} (${humanise(f.contentClass).toLowerCase()})` }))} />
@@ -279,12 +331,22 @@ function Definitions({ silo }: { silo: Silo }) {
           )}
         </QueryView>
       </Dialog>
+      {readWith.error !== undefined ? <ErrorMessage error={readWith.error} /> : null}
       {typeof dialog === 'object' ? (
         <PublishDialog draft={dialog} pending={publish.pending} error={publish.error} onClose={() => setDialog(undefined)}
-          onPublish={(document) => void publish.run({ params: { siloId: silo.id }, body: { route: dialog.route, document, ...(dialog.prebuilt === undefined ? {} : { prebuilt: dialog.prebuilt }) } }).then((r) => {
+          onPublish={(document) => void publish.run({ params: { siloId: silo.id }, body: { route: dialog.route, document, ...(dialog.prebuilt === undefined ? {} : { prebuilt: dialog.prebuilt }) } }).then(async (r) => {
             if (!r.ok) return;
             setDialog(undefined);
-            say(`Version ${r.data.version} published: make a source that reads with it`);
+            // Drafted from one of the Silo's files not yet read: that file is read with it at once.
+            const file = files.data?.files.find((f) => f.id === dialog.fileId && (f.status === 'received' || f.status === 'failed'));
+            if (file !== undefined) {
+              const read = await readWith.run({ params: { siloId: silo.id, fileId: file.id }, body: { definitionId: r.data.id } });
+              if (read.ok) {
+                say(`Version ${r.data.version} published, and ${file.filename} is being read with it: its rows appear in a minute or so`);
+                return;
+              }
+            }
+            say(`Version ${r.data.version} published: upload files through a source that reads with it, or choose Read it on a file`);
           })} />
       ) : null}
     </div>

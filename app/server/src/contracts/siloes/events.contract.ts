@@ -11,7 +11,7 @@ export const SILO_EVENTS = [
   // 68
   'silo_source_created', 'silo_definition_published', 'file_received', 'file_processed', 'file_failed', 'extraction_flagged',
   // D385: a newer file in a source that keeps only its newest replaced this one's rows.
-  'file_superseded',
+  'file_superseded', 'file_read_with',
   'extraction_confirmed', 'silo_import_purged', 'extraction_carveout_acknowledged',
   // D311: points appended to a series Silo (counts only, never a name or a value), and its files purged.
   'series_points_appended', 'silo_series_purged',
