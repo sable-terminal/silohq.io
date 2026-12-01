@@ -201,6 +201,7 @@ export const ROUTES = {
   deleteCron: { method: 'DELETE', path: '/api/v1/crons/:cronId', keyed: false, session: 'complete', access: 'own', writes: true },
   deleteFile: { method: 'DELETE', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   deprecateOntologyElement: { method: 'POST', path: '/api/v1/ontology/elements/:kind/:elementId/deprecation', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
+  deriveAndApplyOntology: { method: 'POST', path: '/api/v1/ontology/automatic-derivations', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   deriveSimulationEdges: { method: 'POST', path: '/api/v1/simulation/edges/derivations', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
   describeUseCase: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/use-cases', keyed: true, session: 'complete', access: 'service', writes: true },
   designateRecognitionOutcome: { method: 'POST', path: '/api/v1/recognition/outcomes', keyed: false, session: 'complete', access: { permission: 'outcome.designate' }, writes: true },
@@ -1026,6 +1027,7 @@ export interface Routes {
   deleteCron: typeof m24.deleteCron;
   deleteFile: typeof m13.deleteFile;
   deprecateOntologyElement: typeof m19.deprecateOntologyElement;
+  deriveAndApplyOntology: typeof m19.deriveAndApplyOntology;
   deriveSimulationEdges: typeof m30.deriveSimulationEdges;
   describeUseCase: typeof m12.describeUseCase;
   designateRecognitionOutcome: typeof m22.designateRecognitionOutcome;

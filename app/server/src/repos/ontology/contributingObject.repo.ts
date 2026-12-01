@@ -26,6 +26,13 @@ export const contributingObjectRepo = {
     return findRow(db, contributingObjectTable, key);
   },
 
+  /** D379: the source objects of a connection that some object type reads already, applied or not. */
+  async sourceObjectsOf(db: Queryable, connectionId: string): Promise<string[]> {
+    const { rows } = await db.query<{ source_object: string }>(
+      'select distinct source_object from ontology.contributing_objects where connection_id = $1', [connectionId]);
+    return rows.map((r) => r.source_object);
+  },
+
   /** The rows of these object type versions. */
   async listForVersions(db: Queryable, typeVersionIds: readonly string[]): Promise<ContributingObject[]> {
     if (typeVersionIds.length === 0) return [];

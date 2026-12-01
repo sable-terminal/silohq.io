@@ -12,7 +12,7 @@ import { deprecateElement, openRollback, retireElement } from '../../contracts/o
 import { listFieldProfiles, profileConnection } from '../../contracts/ontology/profile.contract.ts';
 import {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
-  openBranch, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
+  deriveAndApply, openBranch, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
 } from '../../contracts/ontology/proposal.contract.ts';
 import { ontologyController } from '../../controllers/ontology/ontology.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -50,7 +50,7 @@ export function createOntologyService(options: {
           route(submitProposal, c.submitProposal), route(listProposals, c.listProposals), route(getProposal, c.getProposal),
           route(approveProposal, c.approveProposal), route(rejectProposal, c.rejectProposal), route(withdrawProposal, c.withdrawProposal),
           route(mergeProposal, c.mergeProposal),
-          route(startDerivation, c.startDerivation), route(confirmDecisions, c.confirmDecisions),
+          route(startDerivation, c.startDerivation), route(deriveAndApply, c.deriveAndApply), route(confirmDecisions, c.confirmDecisions),
           route(profileConnection, c.profileConnection), route(listFieldProfiles, c.listFieldProfiles),
           route(deprecateElement, c.deprecateElement), route(retireElement, c.retireElement), route(openRollback, c.openRollback),
           route(saveObjectSet, c.saveObjectSet), route(listObjectSets, c.listObjectSets), route(getObjectSet, c.getObjectSet),

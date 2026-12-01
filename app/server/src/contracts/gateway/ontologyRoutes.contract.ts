@@ -163,6 +163,14 @@ export const startOntologyDerivation = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** D379: a connection's new source objects made object types and applied, in one step, where nothing needs a person. */
+export const deriveAndApplyOntology = definePublicRoute({
+  name: 'deriveAndApplyOntology', method: 'POST', path: '/ontology/automatic-derivations', session: 'complete',
+  permission: { permission: 'ontology.propose' },
+  body: pr.deriveAndApply.body, response: pr.deriveAndApply.response, status: 201, forwards: pr.deriveAndApply,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 /** Deprecates an element on main (spec 25.7): ontology.manage. */
 export const deprecateOntologyElement = definePublicRoute({
   name: 'deprecateOntologyElement', method: 'POST', path: '/ontology/elements/:kind/:elementId/deprecation', session: 'complete',
@@ -279,7 +287,7 @@ export const ONTOLOGY_ROUTES = [
   readOntologyBranchChanges, rebaseOntologyBranch, abandonOntologyBranch, putOntologyObjectType, putOntologyLinkType,
   putOntologySharedProperty, putOntologyInterface, putOntologyFunction, submitOntologyProposal, listOntologyProposals,
   readOntologyProposal, approveOntologyProposal, rejectOntologyProposal, withdrawOntologyProposal, mergeOntologyProposal,
-  startOntologyDerivation, confirmOntologyDecisions, profileOntologyConnection, listOntologyFieldProfiles,
+  startOntologyDerivation, deriveAndApplyOntology, confirmOntologyDecisions, profileOntologyConnection, listOntologyFieldProfiles,
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
 ] as const;

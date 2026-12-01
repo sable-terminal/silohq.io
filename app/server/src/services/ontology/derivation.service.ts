@@ -29,18 +29,20 @@ import type { LinkTypeDefinition, ObjectTypeDefinition } from '../../contracts/o
 import type { VersionView } from '../../contracts/ontology/manifest.contract.ts';
 import type { DecisionView, ProposalView } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { conceptTemplateRepo, fieldAliasRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo } from '../../repos/ontology/index.repo.ts';
+import {
+  conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo,
+} from '../../repos/ontology/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { classify, diff, findById, highest, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
-import { acting, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
+import { acting, allowed, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
 import { findOverlaps, joined, type OverlapFinding } from './overlap.service.ts';
 import { profileObjects, profileView, type ProfileView } from './profiles.service.ts';
 import { nameFor, type TemplateMatch } from './templates.service.ts';
 import { createSourceSchemas, PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
 import { commit, readContent, versionToView, type Write } from './store.service.ts';
-import { computeImpact, demandSecondReviewer, openProposal, proposalView, recordApproval, sourceOf } from './versioning.service.ts';
+import { computeImpact, demandSecondReviewer, mergeProposal, openProposal, proposalView, recordApproval, sourceOf } from './versioning.service.ts';
 
 type ObjectTypeProposal = Omit<ObjectTypeDefinition, 'expectedHeadVersionId'>;
 type LinkTypeProposal = Omit<LinkTypeDefinition, 'expectedHeadVersionId'>;
@@ -261,7 +263,8 @@ function overlapDecisions(findings: readonly OverlapFinding[], source: SourceSch
   });
 }
 
-export async function startDerivation(deps: OntologyDeps, ctx: Context, connectionId: string, options: { profile?: boolean; overlap?: boolean } = {})
+export async function startDerivation(deps: OntologyDeps, ctx: Context, connectionId: string,
+  options: { profile?: boolean; overlap?: boolean; /** D379: only these source objects. */ only?: readonly string[] } = {})
   : Promise<ProposalView> {
   const actor = acting(ctx);
   await demand(deps, ctx, 'ontology.propose');
@@ -293,10 +296,11 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
     // The organisation's names for the connection's columns (21.6): each property built over one is named by it.
     const aliases = new Map((await fieldAliasRepo.live(db, connectionId)).map((a) => [a.fieldPath, a.alias]));
     for (const o of source.objects) {
+      if (options.only !== undefined && !options.only.includes(o.name)) continue;
       const named = nameFor(templates, o.fields.map((f) => f.name));
       typeOf.set(o.name, proposeObjectType(source, o, freeName(snake(named?.template.name ?? o.name), taken), profiles.get(o.name) ?? new Map(), named, aliases));
     }
-    const joins = overlapDecisions(overlaps, source, mainContent);
+    const joins = overlapDecisions(options.only === undefined ? overlaps : overlaps.filter((f) => options.only!.includes(f.object)), source, mainContent);
     const decisions: DecisionView[] = [
       ...typeOf.values(), ...joins, ...proposeLinks(source, typeOf, taken), ...referenceDecisions(source, typeOf, taken),
       ...inferredDecisions(inferred, source, typeOf, taken),
@@ -459,3 +463,57 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
 }
 
 export type { ObjectTypeEntry };
+
+/** Links and joins taken without a person at or above this confidence (the review page's "confident", D379). */
+const AUTO_CONFIDENT = 0.85;
+
+export type AutoOutcome =
+  | { outcome: 'applied'; proposal: ProposalView; version: VersionView; followUpProposalId: string | null }
+  | { outcome: 'nothing_new' }
+  /** Drafted and left for a person: a second reviewer is required, the asker may not decide or apply, or it changes what exists. */
+  | { outcome: 'awaiting_review'; proposal: ProposalView; reason: 'second_reviewer' | 'not_permitted' | 'needs_manage' };
+
+/**
+ * D379, the ontology made automatically: the source objects of a connection that no object type reads yet are drafted as
+ * types (with the links and joins the derivation finds at or above "confident"), decided, approved and applied, as the
+ * person who asked, in one step. Never where the connection asks for a second person (D375), where the person may not
+ * decide and apply, or where it changes what exists (breaking): then the draft waits for review, and says why.
+ */
+export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<AutoOutcome> {
+  await demand(deps, ctx, 'ontology.propose');
+  const fresh = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const mapped = new Set(await contributingObjectRepo.sourceObjectsOf(db, connectionId));
+    return (await createSourceSchemas(db).of(connectionId)).objects.map((o) => o.name).filter((name) => !mapped.has(name));
+  }, { readOnly: true });
+  if (fresh.length === 0) return { outcome: 'nothing_new' };
+  const proposal = await startDerivation(deps, ctx, connectionId, { only: fresh });
+  if (proposal.secondReviewer.required) return { outcome: 'awaiting_review', proposal, reason: 'second_reviewer' };
+  if (!(await allowed(deps, ctx, 'ontology.confirm')) || !(await allowed(deps, ctx, 'ontology.merge'))) {
+    return { outcome: 'awaiting_review', proposal, reason: 'not_permitted' };
+  }
+  // Each new object: joined to a type that exists where the overlap is confident (and not drafted as a type of its own);
+  // otherwise a type of its own, a weaker join left for a person. Links only where no join changed what they join.
+  const isJoin = (d: DecisionView) => d.kind === 'object_type' && d.evidence.some((e) => e.source === 'overlap');
+  const sourcesOf = (d: DecisionView) => (d.kind === 'object_type' ? d.definition.contributingObjects.map((c) => c.sourceObject) : []);
+  const inputs: DecisionInput[] = [];
+  let joinedAny = false;
+  for (const object of fresh) {
+    const join = proposal.decisions.filter((d) => isJoin(d) && sourcesOf(d).includes(object) && d.confidence >= AUTO_CONFIDENT)
+      .sort((a, b) => b.confidence - a.confidence)[0];
+    const own = proposal.decisions.find((d) => d.kind === 'object_type' && !isJoin(d) && sourcesOf(d).includes(object));
+    if (join !== undefined) {
+      joinedAny = true;
+      inputs.push({ decisionId: join.id, action: 'accept' });
+      if (own !== undefined) inputs.push({ decisionId: own.id, action: 'reject' });
+    } else if (own !== undefined) {
+      inputs.push({ decisionId: own.id, action: 'accept' });
+    }
+  }
+  if (!joinedAny) {
+    for (const d of proposal.decisions) if (d.kind === 'link_type' && d.status === 'undecided' && d.confidence >= AUTO_CONFIDENT) inputs.push({ decisionId: d.id, action: 'accept' });
+  }
+  const decided = await confirmDecisions(deps, ctx, proposal.id, inputs);
+  if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposal: decided.proposal, reason: 'needs_manage' };
+  const merged = await mergeProposal(deps, ctx, decided.proposal.id);
+  return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };
+}

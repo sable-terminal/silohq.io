@@ -13,11 +13,11 @@ import type { deprecateElement, openRollback, retireElement } from '../../contra
 import type { listFieldProfiles, profileConnection as profileContract } from '../../contracts/ontology/profile.contract.ts';
 import type {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
-  openBranch, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
+  deriveAndApply, openBranch, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
 } from '../../contracts/ontology/proposal.contract.ts';
 import type { saveObjectSet, getObjectSet, listObjectSets, archiveObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
-import { confirmDecisions as confirm, startDerivation as derive } from '../../services/ontology/derivation.service.ts';
+import { confirmDecisions as confirm, deriveAndApply as deriveApplied, startDerivation as derive } from '../../services/ontology/derivation.service.ts';
 import { deprecateElement as deprecate, openRollback as rollback, retireElement as retire } from '../../services/ontology/lifecycle.service.ts';
 import { listProfiles, profileConnection } from '../../services/ontology/profiles.service.ts';
 import type { OntologyDeps } from '../../services/ontology/deps.service.ts';
@@ -146,6 +146,9 @@ export function ontologyController(deps: OntologyDeps) {
       handle: ({ body }, ctx) => derive(deps, ctx, body.connectionId, { profile: body.profile ?? true, overlap: body.overlap ?? true }),
       resultRef: (out) => out.id, replay: (ref, ctx) => versioning.getProposal(deps, ctx, ref!),
     } satisfies RouteHandlers<typeof startDerivation>,
+    deriveAndApply: {
+      handle: ({ body }, ctx) => deriveApplied(deps, ctx, body.connectionId),
+    } satisfies RouteHandlers<typeof deriveAndApply>,
     deprecateElement: {
       handle: ({ params, body }, ctx) => deprecate(deps, ctx, params.kind, params.elementId, body),
     } satisfies RouteHandlers<typeof deprecateElement>,

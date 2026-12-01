@@ -236,6 +236,25 @@ export const startDerivation = defineContract({
 });
 
 /**
+ * D379, the ontology made automatically: a connection's source objects that no type reads yet drafted as types, decided,
+ * approved and applied as the person who asks, in one step; left for review, saying why, where a second person is required
+ * (D375), the person may not decide and apply, or it changes what exists.
+ */
+export const deriveAndApply = defineContract({
+  service: 'ontology', name: 'deriveAndApply', method: 'POST', path: '/v1/ontology/automatic-derivations',
+  callers: ['gateway', 'connector-builder', 'fde-orchestrator'],
+  // A retry finds the objects the first call made types of, and makes nothing again (nothing_new).
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ connectionId: z.uuid() }),
+  response: z.discriminatedUnion('outcome', [
+    z.object({ outcome: z.literal('applied'), proposal: proposalView, version: versionView, followUpProposalId: z.uuid().nullable() }),
+    z.object({ outcome: z.literal('nothing_new') }),
+    z.object({ outcome: z.literal('awaiting_review'), proposal: proposalView, reason: z.enum(['second_reviewer', 'not_permitted', 'needs_manage']) }),
+  ]),
+  status: 201, maxBodyBytes: 1024,
+});
+
+/**
  * A confirming person's decisions on a derivation proposal (spec 22.5, 22.6). Accepted and
  * corrected decisions are committed with them as confirmer; decisions left undecided move
  * to a new derivation proposal, so the confident part can merge while the rest waits.

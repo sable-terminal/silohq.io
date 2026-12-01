@@ -172,7 +172,17 @@ function ReadAgain({ connection, provider }: { connection: Connection; provider:
           {!b.running && dropped.length > 0 && !rebuilt ? (
             <p>Left out when it was built: {dropped.map((d) => `${d.object} (${sayReason('failed', `error:${d.reason}`).says.replace(/\.$/, '').toLowerCase()})`).join('; ')}.</p>
           ) : null}
-          {!b.running && rebuilt ? <p>Read again <Time value={verify!.completedAt!} />: it switched to the new version.</p> : null}
+          {!b.running && rebuilt ? (() => {
+            const types = (verify!.findings as { types?: { outcome: string; proposalId: string | null } } | null)?.types;
+            return (
+              <p>Read again <Time value={verify!.completedAt!} />: it switched to the new version
+                {types?.outcome === 'applied' ? ', and what it reads that was new is object types now.'
+                  : types?.outcome === 'awaiting_review' && types.proposalId !== null
+                    ? <>, and what was new is <Link href={hrefWith('/ontology/proposals/', { proposal: types.proposalId })}>drafted as object types for review</Link>.</>
+                    : '.'}
+              </p>
+            );
+          })() : null}
           {kept ? <p>The last reading did not finish ({last!.stage === 'conform' ? 'its tests did not pass' : 'see Tests'}): {connection.name} kept its version.</p> : null}
         </div>
         <Button variant={dropped.length > 0 && !rebuilt ? 'primary' : 'secondary'} icon="refresh" pending={rebuild.pending || b.running} blocked={rebuild.blocked}
@@ -188,6 +198,9 @@ function ReadAgain({ connection, provider }: { connection: Connection; provider:
 
 /** A live connection: what it is for now, and the next useful thing, never a dangerous button. */
 function Live({ connection }: { connection: Connection }) {
+  const say = useToast();
+  // D379: its objects made types in one click, or a draft waits for someone and says so.
+  const make = useMutation('deriveAndApplyOntology', { invalidates: ['readOntology', 'readVocabulary', 'listOntologyProposals', 'getBuild'] });
   return (
     <Panel>
       <div className={styles.next}>
@@ -199,9 +212,19 @@ function Live({ connection }: { connection: Connection }) {
         </div>
         <span className={styles.row}>
           <LinkButton href="/ask/">Ask about it</LinkButton>
-          <LinkButton variant="primary" href={`/ontology/derive/?connection=${connection.id}`}>Turn it into object types</LinkButton>
+          <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={async () => {
+            const out = await make.run({ body: { connectionId: connection.id } });
+            if (!out.ok) return;
+            say(out.data.outcome === 'applied' ? `${connection.name}'s objects are object types now: people can find and ask about them`
+              : out.data.outcome === 'nothing_new' ? `Everything ${connection.name} reads is an object type already`
+              : out.data.reason === 'second_reviewer' ? 'Drafted: a second person reviews them, as this connection asks'
+              : 'Drafted: someone who may change the model applies them');
+          }}>Make its object types</Button>
         </span>
       </div>
+      {make.data !== undefined && make.data.outcome === 'awaiting_review'
+        ? <p className={styles.muted}>Waiting for review: <Link href={hrefWith('/ontology/proposals/', { proposal: make.data.proposal.id })}>open the draft</Link>.</p> : null}
+      {make.error !== undefined ? <ErrorMessage error={make.error} /> : null}
     </Panel>
   );
 }

@@ -167,6 +167,7 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
   const probe = useMutation('probeBuild', { invalidates: ['getBuild'] });
   const signIn = useMutation('startOAuthFlow');
   const change = useMutation('changeConnectionStatus', { invalidates: ['getBuild', 'getConnection', 'listConnections'] });
+  const makeTypes = useMutation('deriveAndApplyOntology', { invalidates: ['getBuild', 'readOntology', 'readVocabulary', 'listOntologyProposals'] });
   const preview = useMutation('previewBuild');
   const [object, setObject] = useState('');
   const name = connector.data?.name ?? 'the connector';
@@ -339,6 +340,30 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
 
   // Live.
   const verifyFailed = verifyRow?.status === 'failed';
+  // D379: confirmed, its objects became object types at once, or a draft waits for someone, and says why.
+  const types = (verifyRow?.findings as { types?: { outcome: string; proposalId: string | null; reason: string | null } } | null)?.types;
+  const proposalLink = (id: string | null) => (id === null ? null : <Link href={hrefWith('/ontology/proposals/', { proposal: id })}>the draft</Link>);
+  const makeNow = (
+    <Button pending={makeTypes.pending} blocked={makeTypes.blocked} onClick={async () => {
+      const out = await makeTypes.run({ body: { connectionId } });
+      if (!out.ok) return;
+      say(out.data.outcome === 'applied' ? 'Object types made and applied: people can find and ask about them'
+        : out.data.outcome === 'nothing_new' ? 'Everything it reads is an object type already' : 'Object types drafted: they wait for review');
+    }}>Make them now</Button>
+  );
+  if (verifyRow?.status === 'completed' && types !== undefined) {
+    steps.push(types.outcome === 'applied' || types.outcome === 'nothing_new' ? {
+      id: 'types', title: 'Object types', state: 'done',
+      detail: <>{types.outcome === 'applied' ? 'Made from what it reads and applied' : 'Everything it reads is an object type'}: people can find, query and ask about them. <Link href="/ontology/model/">See them</Link>.</>,
+    } : types.outcome === 'awaiting_review' ? {
+      id: 'types', title: 'Object types', state: 'waiting',
+      detail: <>Drafted, and waiting for {types.reason === 'second_reviewer' ? 'a second person, as this connection asks' : types.reason === 'not_permitted' ? 'someone who may change the model' : 'someone who may manage the model, as it changes what exists'} to apply {proposalLink(types.proposalId) ?? 'them'}.</>,
+    } : {
+      id: 'types', title: 'Object types', state: 'failed',
+      detail: `They were not made automatically (${(types.reason ?? 'an error').replaceAll('_', ' ')}). Make them now, or from the Ontology.`,
+      action: makeNow, body: makeTypes.error !== undefined ? <ErrorMessage error={makeTypes.error} /> : undefined,
+    });
+  }
   steps.push(live ? {
     id: 'live', title: 'Live', state: 'done',
     detail: <>People can query its objects, and Ask can answer from them. <Link href={connectionHref(connectionId)}>Its connection</Link>.</>,

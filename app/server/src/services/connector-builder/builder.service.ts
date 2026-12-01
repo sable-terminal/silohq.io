@@ -32,6 +32,7 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
 import { createConnector, getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { applyTestedConnectionVersion } from '../../contracts/connect-registry/draft.contract.ts';
+import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
 import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
@@ -408,7 +409,25 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const moved = await deps.services.call(applyTestedConnectionVersion, {
       params: { connectionId }, body: { fromManifestId: rebuild.live, toManifestId: candidateId },
     }, ctx);
-    await record(ctx, connectionId, candidateId, 'verify', 'completed', { rebuilt: true, fromManifestId: rebuild.live, toManifestId: moved.manifestId }, null);
+    // What it reads now that no type read before becomes types (D379).
+    const types = await automaticTypes(ctx, connectionId);
+    await record(ctx, connectionId, candidateId, 'verify', 'completed', { rebuilt: true, fromManifestId: rebuild.live, toManifestId: moved.manifestId, types }, null);
+  }
+
+  /**
+   * D379: a connection's objects that no type reads yet made types and applied, as the person building it; or drafted for
+   * review, saying why. Never fails the build: a failure is said with it.
+   */
+  async function automaticTypes(ctx: Call, connectionId: string): Promise<Record<string, string | null>> {
+    try {
+      const out = await deps.services.call(deriveAndApply, { body: { connectionId } }, ctx);
+      if (out.outcome === 'nothing_new') return { outcome: 'nothing_new', proposalId: null, reason: null };
+      return { outcome: out.outcome, proposalId: out.proposal.id, reason: out.outcome === 'awaiting_review' ? out.reason : null };
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      deps.logger.warn('object types were not made automatically', { event: 'build.types_failed', resourceId: connectionId, errorCode: error.code });
+      return { outcome: 'failed', proposalId: null, reason: error.code };
+    }
   }
 
   /** Probe, reconcile, conform and propose (spec 16.3), after the reply. */
@@ -1365,7 +1384,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           connection = await deps.services.call(changeConnectionStatus, {
             params: { connectionId }, body: { move: 'confirm', version: connection.version },
           }, call(ctx));
-          await record(ctx, connectionId, connection.manifestId, 'verify', 'completed', { status: connection.status, tier: connection.trustTier, writes: connection.writesEnabled }, null);
+          // D379: confirmed, its objects become types at once, as the person who confirmed it decided.
+          const types = await automaticTypes(call(ctx), connectionId);
+          await record(ctx, connectionId, connection.manifestId, 'verify', 'completed', { status: connection.status, tier: connection.trustTier, writes: connection.writesEnabled, types }, null);
         } catch (error) {
           if (!isAppError(error)) throw error;
           await record(ctx, connectionId, connection.manifestId, 'verify', 'failed', null, { code: error.code });

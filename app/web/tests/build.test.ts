@@ -16,6 +16,7 @@ import { service as catalogueService } from '../../server/src/routes/catalogue/i
 import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
 import { createConnectRuntimeService } from '../../server/src/routes/connect-runtime/index.route.ts';
 import { service as builderService } from '../../server/src/routes/connector-builder/index.route.ts';
+import { service as ontologyService } from '../../server/src/routes/ontology/index.route.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
 import { service as inferenceService } from '../../server/src/routes/schema-inference/index.route.ts';
@@ -81,6 +82,8 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
     await cell.start(conformanceService, 'conformance', 'test_app');
     await cell.start(inferenceService, 'schema-inference', 'test_app');
+    // D379: a confirmed build's objects become object types at once.
+    await cell.start(ontologyService, 'ontology', 'test_app');
     await cell.start(builderService, 'connector-builder', 'test_app');
     await cell.start(visualBuilderService, 'visual-builder', 'test_app');
     await cell.start(createOAuthService(), 'oauth', 'test_app', { OAUTH_REDIRECT_URI: `${origin}/connect/oauth/` });
@@ -155,12 +158,14 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     await confirm.click();
     await page.getByText('2 object types confirmed').waitFor();
     await steps.getByText('Confirmed: Customer, Invoice.').waitFor();
+    // D379: confirmed, they are object types at once, nothing more to draft or apply.
+    await steps.getByText(/^Made from what it reads and applied/).waitFor();
     await steps.getByRole('button', { name: 'Make it live' }).click();
     await page.getByText('Ledger is live').waitFor();
     // Live: the steps give way to what it is for now, and the next useful thing (D372).
     await page.getByRole('heading', { name: 'Live', exact: true }).waitFor();
     await page.getByText(/^People can query Ledger now/).waitFor();
-    await page.getByRole('link', { name: 'Turn it into object types' }).waitFor();
+    await page.getByRole('button', { name: 'Make its object types' }).waitFor();
     await shot(page, 'build-live');
     assert.deepEqual(problems, []);
   });

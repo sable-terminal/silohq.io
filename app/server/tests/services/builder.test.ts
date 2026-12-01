@@ -26,6 +26,7 @@ import { createConnection, getConnection, setConnectionSecrets } from '../../src
 import { createConnector, createManifestVersion, getConnectorSetup, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, startConnectorDraft, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
+import { getManifest as getOntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { getConformanceRun, startConformanceRun } from '../../src/contracts/conformance/conformance.contract.ts';
 import { charge } from '../../src/contracts/metering/charge.contract.ts';
 import { route } from '../../src/infra/http.infra.ts';
@@ -33,6 +34,7 @@ import { defineService } from '../../src/infra/service.infra.ts';
 import { service as conformanceService } from '../../src/routes/conformance/index.route.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as builderService } from '../../src/routes/connector-builder/index.route.ts';
+import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
 import { service as modelGatewayService } from '../../src/routes/model-gateway/index.route.ts';
 import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
 import { compileDraft, type Draft } from '../../src/services/connector-builder/draft.service.ts';
@@ -231,6 +233,8 @@ before(async () => {
   await cell.start(inferenceService, 'schema-inference', 'test_app');
   await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as 'test_app', { MODEL_ROUTES_FILE: routes });
   await cell.start(fakeMetering, 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: 'nats://127.0.0.1:1' });
+  // D379: a confirmed build's objects become object types at once.
+  await cell.start(ontologyService, 'ontology', 'test_app');
   await cell.start(builderService, 'connector-builder', 'test_app');
   root = await cell.signIn('root@acme.example');
 });
@@ -484,6 +488,12 @@ describe('from an OpenAPI document, without a model (Ledger)', () => {
     }, { ...cell.as(root), idempotencyKey: uuidv7() });
     assert.equal(confirmed.connectionStatus, 'verified');
     ledgerBuild = confirmed;
+    // D379: confirmed, its objects are object types at once, applied as the person who confirmed it.
+    const verified = confirmed.stages.at(-1)!;
+    assert.deepEqual((verified.findings as { types: { outcome: string } }).types.outcome, 'applied', JSON.stringify(verified.findings));
+    const model = await gateway().call(getOntologyManifest, { query: {} }, cell.as(root));
+    assert.ok(model.objectTypes.some((t) => t.contributingObjects.some((c) => c.connectionId === build.connectionId && c.sourceObject === 'customers')), 'customers are a type');
+    assert.ok(model.objectTypes.some((t) => t.contributingObjects.some((c) => c.connectionId === build.connectionId && c.sourceObject === 'invoices')), 'invoices are a type');
     assert.deepEqual(confirmed.stages.slice(-2).map((s) => `${s.stage}:${s.status}`), ['confirm:completed', 'verify:completed']);
     const connection = await gateway().call(getConnection, { params: { connectionId: build.connectionId } }, cell.as(root));
     assert.deepEqual([connection.trustTier, connection.writesEnabled], ['private', false]);
@@ -515,6 +525,7 @@ describe('D378: a connection in use, read again', () => {
       `select payload->'detail'->>'conformance_run_id' as run from platform.outbox where organisation_id = $1 and payload->>'event' = 'connection_version_changed'
          and payload->'resource'->>'id' = $2 and payload->'detail' ? 'conformance_run_id'`, [cell.org, before.id]));
     assert.equal(rows.length, 1, 'the switch names the test run that allowed it');
+    assert.equal((verify.findings as { types: { outcome: string } }).types.outcome, 'nothing_new', 'every object it reads is a type already: none drafted twice');
   });
 
 });
