@@ -17,8 +17,11 @@ import { shareGrantee } from './sharing.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 
-/** The compiled Ask tools (36.4). Explaining and opening ask no model, so every thread has them. */
-export const AI_AGENT_TOOLS = ['answer', 'find_objects', 'propose_action', 'propose_cron'] as const;
+/**
+ * The compiled Ask tools (36.4). Explaining and opening ask no model, so every thread has them. run_pipeline (D393): the
+ * agent proposes running one of the asker's own pipelines, which the asker runs with one press.
+ */
+export const AI_AGENT_TOOLS = ['answer', 'find_objects', 'propose_action', 'propose_cron', 'run_pipeline'] as const;
 export type AiAgentTool = (typeof AI_AGENT_TOOLS)[number];
 export const MAX_BRIEF = 8_000;
 
@@ -32,13 +35,15 @@ export const aiAgentDefinition = z.strictObject({
   /** Empty: every type the asker may see. */
   objectTypeIds: z.array(z.uuid()).max(50).default([]).refine(distinct, 'each object type once'),
   tools: z.array(z.enum(AI_AGENT_TOOLS)).min(1).max(AI_AGENT_TOOLS.length).refine(distinct, 'each tool once'),
+  /** D393: the Action types it may propose a change with. Empty: any confirmed type that makes the change. */
+  actionTypeIds: z.array(z.uuid()).max(50).default([]).refine(distinct, 'each Action type once'),
 });
 export type AiAgentDefinition = z.infer<typeof aiAgentDefinition>;
 
 const access = z.enum(['owner', 'view', 'copy']);
 export const aiAgentSummary = z.object({
   id: z.uuid(), name: z.string(), description: z.string(), ownerMembershipId: z.uuid(), visibility: z.enum(['private', 'shared', 'org_visible']), access,
-  objectTypeIds: z.array(z.uuid()), tools: z.array(z.enum(AI_AGENT_TOOLS)),
+  objectTypeIds: z.array(z.uuid()), tools: z.array(z.enum(AI_AGENT_TOOLS)), actionTypeIds: z.array(z.uuid()),
   createdAt: z.string(), updatedAt: z.string(), archivedAt: z.string().nullable(), lockVersion: z.int(),
 });
 export const aiAgentView = aiAgentSummary.extend({ brief: z.string() });

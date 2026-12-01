@@ -18,7 +18,7 @@ import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ShareDialog } from '../../components/share.component.tsx';
-import { ErrorMessage } from '../../components/states.component.tsx';
+import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useTab } from '../../components/tabs.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
@@ -34,12 +34,13 @@ import styles from './studio.view.module.css';
 
 type Agent = Output<'getAiAgent'>;
 type Tool = Agent['tools'][number];
-type Definition = Pick<Agent, 'name' | 'description' | 'brief' | 'objectTypeIds' | 'tools'>;
+type Definition = Pick<Agent, 'name' | 'description' | 'brief' | 'objectTypeIds' | 'tools' | 'actionTypeIds'>;
 const agentHref = (id: string) => hrefWith('/studio/agents/', { agent: id });
 const MAX_BRIEF = 8_000;
 
 export const TOOL_LABEL: Record<Tool, string> = {
   answer: 'Answer questions', find_objects: 'Find objects', propose_action: 'Propose changes (a person submits them)', propose_cron: 'Propose Crons (a person saves them)',
+  run_pipeline: 'Offer the asker\'s own pipelines to run (they press Run it)',
 };
 const TOOLS = Object.keys(TOOL_LABEL) as Tool[];
 const ACCESS = [
@@ -93,7 +94,7 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
   useEffect(() => {
     if (a === undefined || edited) return;
     if (base !== undefined && a.lockVersion <= base) return;
-    setDraft({ name: a.name, description: a.description, brief: a.brief, objectTypeIds: a.objectTypeIds, tools: a.tools });
+    setDraft({ name: a.name, description: a.description, brief: a.brief, objectTypeIds: a.objectTypeIds, tools: a.tools, actionTypeIds: a.actionTypeIds });
     setBase(a.lockVersion);
   }, [a, edited, base]);
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: a?.name ?? 'an AI agent' });
@@ -172,6 +173,11 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
                 ))}
               </div>
             </Section>
+            {draft.tools.includes('propose_action') ? (
+              <Section title="Changes it may propose" description="The Action types it may propose a change with. None ticked: any confirmed Action type that makes the change.">
+                <ActionTypeChoices chosen={draft.actionTypeIds} onChange={(actionTypeIds) => change({ actionTypeIds })} />
+              </Section>
+            ) : null}
           </>
         ) : (
           <>
@@ -180,6 +186,7 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
               <Properties columns={1} items={[
                 ['Works with', a.objectTypeIds.length === 0 ? 'Every type you may see' : a.objectTypeIds.map((id) => lookup?.typeName(id, true) ?? '…').join(', ')],
                 ['May', a.tools.map((t) => TOOL_LABEL[t]).join('; ')],
+                ...(a.tools.includes('propose_action') ? [['Changes with', a.actionTypeIds.length === 0 ? 'Any confirmed Action type that fits' : `${a.actionTypeIds.length} chosen Action type${a.actionTypeIds.length === 1 ? '' : 's'}`] as [string, string]] : []),
               ]} />
             </Panel>
             <Section title="Its brief" description="What shapes its answers, as its builder wrote it.">
@@ -206,5 +213,20 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
           return r;
         }}><p>Threads with it stay readable; it answers no new questions.</p></ConfirmDialog>
     </Page>
+  );
+}
+
+/** D393: the confirmed Action types an agent may propose a change with. */
+function ActionTypeChoices({ chosen, onChange }: { chosen: string[]; onChange: (ids: string[]) => void }) {
+  const types = useQuery('listActionTypes', { query: { status: 'confirmed', limit: 500 } });
+  if (types.data === undefined) return types.error !== undefined ? <ErrorMessage error={types.error} /> : <Loading label="Reading the Action types" block={false} />;
+  if (types.data.actionTypes.length === 0) return <p className={styles.muted}>No Action type is confirmed yet.</p>;
+  return (
+    <div className={styles.checks}>
+      {types.data.actionTypes.map((t) => (
+        <Checkbox key={t.id} label={t.displayName} checked={chosen.includes(t.id)}
+          onChange={(e) => onChange(e.target.checked ? [...chosen, t.id] : chosen.filter((x) => x !== t.id))} />
+      ))}
+    </div>
   );
 }

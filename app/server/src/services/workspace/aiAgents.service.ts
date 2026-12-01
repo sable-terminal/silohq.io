@@ -5,13 +5,14 @@
 // checks each type is one the ontology has. What it may answer is decided per question, by
 // compile, against the asker's own access (ask.service.ts).
 
+import { getActionType } from '../../contracts/actions/actionType.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import type { AiAgentDefinition, AiAgentView } from '../../contracts/workspace/aiAgent.contract.ts';
 import type { ShareGrantee } from '../../contracts/workspace/sharing.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { AiAgent } from '../../models/workspace/aiAgent.model.ts';
 import { aiAgentRepo, viewShareRepo } from '../../repos/workspace/index.repo.ts';
-import { AppError } from '../../utils/errors.util.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { findValuePatterns } from '../../utils/redaction.util.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
@@ -23,7 +24,7 @@ const stale = () => new AppError('conflict', 'the AI agent changed since you rea
 function summaryOf(a: AiAgent, held: DocumentHeld) {
   return {
     id: a.id, name: a.name, description: a.description, ownerMembershipId: a.ownerMembershipId, visibility: a.visibility, access: held,
-    objectTypeIds: a.objectTypeIds, tools: a.tools, createdAt: a.createdAt, updatedAt: a.updatedAt, archivedAt: a.archivedAt, lockVersion: a.lockVersion,
+    objectTypeIds: a.objectTypeIds, tools: a.tools, actionTypeIds: a.actionTypeIds, createdAt: a.createdAt, updatedAt: a.updatedAt, archivedAt: a.archivedAt, lockVersion: a.lockVersion,
   };
 }
 const viewOf = (a: AiAgent, held: DocumentHeld): AiAgentView => ({ ...summaryOf(a, held), brief: a.brief });
@@ -57,6 +58,17 @@ async function check(deps: WorkspaceDeps, ctx: Context, d: AiAgentDefinition): P
       });
     }
   }
+  // D393: the Action types it may propose are ones its owner may see.
+  for (const actionTypeId of d.actionTypeIds) {
+    try {
+      await deps.services.call(getActionType, { params: { actionTypeId } }, { request: ctx.request, correlationId: ctx.correlationId });
+    } catch (error) {
+      if (isAppError(error) && (error.category === 'not_found' || error.category === 'forbidden')) {
+        throw new AppError('validation', 'an Action type the AI agent may propose is not one you may see', { code: 'workspace.ai_agent_action_type_unknown' });
+      }
+      throw error;
+    }
+  }
   if (d.objectTypeIds.length === 0) return;
   const manifest = await deps.services.call(getManifest, { query: {} }, { request: ctx.request, correlationId: ctx.correlationId });
   const known = new Set(manifest.objectTypes.map((t) => t.id));
@@ -65,8 +77,8 @@ async function check(deps: WorkspaceDeps, ctx: Context, d: AiAgentDefinition): P
   }
 }
 
-const detailOf = (d: Pick<AiAgent, 'brief' | 'objectTypeIds' | 'tools'>) => ({
-  brief_length: d.brief.length, object_types: d.objectTypeIds.length, tools: [...d.tools].sort().join(','),
+const detailOf = (d: Pick<AiAgent, 'brief' | 'objectTypeIds' | 'tools' | 'actionTypeIds'>) => ({
+  brief_length: d.brief.length, object_types: d.objectTypeIds.length, tools: [...d.tools].sort().join(','), action_types: d.actionTypeIds.length,
 });
 
 export async function create(deps: WorkspaceDeps, ctx: Context, d: AiAgentDefinition): Promise<AiAgentView> {
@@ -76,7 +88,7 @@ export async function create(deps: WorkspaceDeps, ctx: Context, d: AiAgentDefini
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const a = await aiAgentRepo.insert(db, {
       id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name: d.name, description: d.description, brief: d.brief,
-      objectTypeIds: d.objectTypeIds, tools: d.tools,
+      objectTypeIds: d.objectTypeIds, tools: d.tools, actionTypeIds: d.actionTypeIds,
     });
     await recordEvent(db, me, ctx.correlationId, { event: 'ai_agent_created', resource: { type: 'ai_agent', id: a.id }, detail: { copied_from: null, ...detailOf(a) } });
     return viewOf(a, 'owner');
@@ -115,7 +127,8 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
     if (a.archivedAt !== null) throw new AppError('conflict', 'an archived AI agent is not edited', { code: 'workspace.ai_agent_archived' });
     if (a.lockVersion !== input.lockVersion) throw stale();
     const saved = (await aiAgentRepo.update(db, id, {
-      name: input.name, description: input.description, brief: input.brief, objectTypeIds: input.objectTypeIds, tools: input.tools, lockVersion: a.lockVersion + 1,
+      name: input.name, description: input.description, brief: input.brief, objectTypeIds: input.objectTypeIds, tools: input.tools, actionTypeIds: input.actionTypeIds,
+      lockVersion: a.lockVersion + 1,
     }))!;
     await recordEvent(db, me, ctx.correlationId, {
       event: 'ai_agent_saved', resource: { type: 'ai_agent', id }, detail: { ...detailOf(saved), brief_changed: saved.brief !== a.brief, lock_version: saved.lockVersion },
@@ -129,11 +142,11 @@ export async function copy(deps: WorkspaceDeps, ctx: Context, id: string, name: 
   const { a, held } = await readable(deps, me, id);
   if (held === 'view') throw new AppError('forbidden', 'this AI agent is shared with you to ask, not to copy', { code: 'workspace.ai_agent_copy_not_shared' });
   await demand(deps, ctx, { permission: 'ai_agent.save' });
-  await check(deps, ctx, { name, description: a.description, brief: a.brief, objectTypeIds: a.objectTypeIds, tools: a.tools });
+  await check(deps, ctx, { name, description: a.description, brief: a.brief, objectTypeIds: a.objectTypeIds, tools: a.tools, actionTypeIds: a.actionTypeIds });
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const made = await aiAgentRepo.insert(db, {
       id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name, description: a.description, brief: a.brief,
-      objectTypeIds: a.objectTypeIds, tools: a.tools,
+      objectTypeIds: a.objectTypeIds, tools: a.tools, actionTypeIds: a.actionTypeIds,
     });
     await recordEvent(db, me, ctx.correlationId, { event: 'ai_agent_created', resource: { type: 'ai_agent', id: made.id }, detail: { copied_from: a.id, ...detailOf(made) } });
     return viewOf(made, 'owner');

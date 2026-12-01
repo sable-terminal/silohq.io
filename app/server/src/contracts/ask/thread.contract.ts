@@ -59,6 +59,8 @@ export type ThreadView = z.infer<typeof threadView>;
 
 export const ASK_TOOLS = [
   'answer', 'find_objects', 'clarify', 'propose_action', 'propose_cron', 'explain_finding', 'explain_lineage', 'open_clone', 'start_scenario',
+  // D393: a pipeline of the asker's, offered to run.
+  'run_pipeline',
 ] as const;
 
 /**
@@ -145,6 +147,8 @@ export const turnView = z.object({
     actions: z.array(z.union([z.object({ kind: z.literal('notify'), recipients: z.array(z.uuid()) }), z.object({ kind: z.literal('report'), format: z.literal('csv') })])),
     asWritten: z.string(),
   }).nullable(),
+  /** D393: a pipeline of the asker's the message asked to run, offered to run: the asker runs it, as themselves. */
+  pipelineRun: z.object({ pipelineId: z.uuid(), name: z.string() }).nullable(),
   /** A failure scenario started (36.4, 39.4): saved, private to the asker, ready to run. */
   scenarioId: z.uuid().nullable(),
   /** An explanation or navigation tool's subject, by reference. */

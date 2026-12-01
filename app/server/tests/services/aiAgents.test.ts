@@ -29,7 +29,7 @@ describe('AI agents (D236)', () => {
     await assert.rejects(f.gateway.call(createAiAgent, { body: { ...body, name: 'Card 4111 1111 1111 1111' } }, f.keyed(f.member)), { code: 'workspace.ai_agent_value_pattern' });
     await assert.rejects(f.gateway.call(createAiAgent, { body: { ...body, tools: ['answer', 'answer'] as never } }, f.keyed(f.member)));
     const made = await f.gateway.call(createAiAgent, { body }, f.keyed(f.member));
-    assert.deepEqual([made.objectTypeIds, made.tools, made.description, made.lockVersion], [[invoices], ['answer', 'propose_action'], '', 1]);
+    assert.deepEqual([made.objectTypeIds, made.tools, made.description, made.lockVersion, made.actionTypeIds], [[invoices], ['answer', 'propose_action'], '', 1, []]);
 
     const saved = await f.gateway.call(saveAiAgent, {
       params: { aiAgentId: made.id }, body: { ...body, brief: 'Open means sent and not yet paid. Overdue means past its due date.', lockVersion: 1 },

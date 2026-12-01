@@ -7071,6 +7071,11 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
   - `ontology.functions.kind` takes `code`.
   - `ontology.function_versions.language` (typescript or python; null for every other kind); its expression holds the code.
   - Tested: codeFunctions.test.ts (refused when it does not run; TypeScript and Python computed properties in answers, filtered on, on the object's page); actions.test.ts (an Action's value from a code function, run once over two targets; an unknown function refused; a miscount refuses the Action).
+- D393 (2026-12-01, agents' Action types and pipeline runs):
+  - `workspace.ai_agents.tools` takes `run_pipeline`.
+  - `workspace.ai_agents.action_type_ids` uuid[] (at most 50, no nulls, default empty): the Action types it may propose with.
+  - `workspace.ask_turns`: a proposal may be `{kind: 'pipeline_run', pipelineId, name}` with tool `run_pipeline`. No new check: tool is free text but for the subject tools.
+  - Tested: query.test.ts (a pipeline by its name, a value-like name never sent, an unknown name refused; an agent without the tool refused and not told; an agent's Action types narrowing a change, or refusing it; an agent saved only with Action types its owner sees); ask.test.ts (the proposal turn, kept, recorded).
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.
   - Changing it revokes every sign-in held for the connection first, so nobody keeps reading through an account given under the other rule.

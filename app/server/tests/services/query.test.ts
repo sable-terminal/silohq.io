@@ -32,6 +32,7 @@ import { service as simulationService } from '../../src/routes/simulation/index.
 import { createAskService } from '../../src/routes/ask/index.route.ts';
 import { askQuestion, createThread, draftTurnTable, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
 import { createAnalysisFromTurn, readAnalysis, runAnalysis as runWorkspaceAnalysis } from '../../src/contracts/workspace/analysis.contract.ts';
+import { createAiAgent } from '../../src/contracts/workspace/aiAgent.contract.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -1442,6 +1443,39 @@ describe('a change asked for: an intent (spec 42.9)', () => {
     const refused = await askChange('Daily, if above');
     assert.equal(refused.outcome === 'refusal' && refused.refusal.code, 'compile.schedule_invalid');
   });
+
+  test('D393: a pipeline of the asker\'s, by the name they gave it; a name like a record value never sent; an agent runs only what its tools and Action types allow', async () => {
+    const [purchases, card] = [uuidv7(), uuidv7()];
+    const pipelines = [{ id: purchases, name: 'Purchases' }, { id: card, name: 'Card 4111 1111 1111 1111' }];
+    const askWith = (question: string, extra: Record<string, unknown> = {}) =>
+      gateway.call(compileQuestion, { body: { question, intents: true, bindingId: uuidv7(), pipelines, ...extra } as never }, keyed(root));
+    modelReplies.push({ outcome: 'run_pipeline', pipeline: 'purchases' });
+    const run = await askWith('Refresh my purchases');
+    assert.equal(run.outcome, 'pipeline_run', JSON.stringify(run).slice(0, 300));
+    assert.deepEqual(run.outcome === 'pipeline_run' && run.pipeline, { id: purchases, name: 'Purchases' });
+    const sent = JSON.stringify(modelRequests.at(-1)!.body);
+    const listed = '{\\"text\\":\\"Purchases\\",\\"title\\":\\"Pipelines the person may run\\"}';
+    assert.ok(sent.includes(listed), 'the names, as documentation');
+    assert.ok(!sent.includes('4111'), 'a name that looks like a record value is left out');
+    modelReplies.push({ outcome: 'run_pipeline', pipeline: 'Payroll' });
+    const unknown = await askWith('Run payroll');
+    assert.equal(unknown.outcome === 'refusal' && unknown.refusal.code, 'compile.pipeline_unknown');
+
+    const agent = (tools: string[], actionTypeIds: string[] = []) => ({ aiAgent: { id: uuidv7(), name: 'Helper', brief: '', objectTypeIds: [], tools, actionTypeIds } });
+    modelReplies.push({ outcome: 'run_pipeline', pipeline: 'Purchases' });
+    const notAllowed = await askWith('Refresh my purchases', agent(['answer', 'propose_action']));
+    assert.equal(notAllowed.outcome === 'refusal' && notAllowed.refusal.code, 'compile.ai_agent_tool');
+    assert.ok(!JSON.stringify(modelRequests.at(-1)!.body).includes('\\"title\\":\\"Pipelines the person may run\\"'), 'an agent without the tool is not told of them');
+
+    const { rows: [settle] } = await cell.migrate.query(`select id from action.action_types where organisation_id = $1 and api_name = 'settle_invoice'`, [cell.org]);
+    const change = { outcome: 'intent', intent: { objectType: 'invoice', operation: 'update', set: [{ property: 'status', value: 'paid' }], filters: [{ property: 'status', op: 'eq', value: 'open' }] } };
+    modelReplies.push(change);
+    const other = await askWith('Mark the open invoices as paid', agent(['answer', 'propose_action'], [uuidv7()]));
+    assert.equal(other.outcome === 'refusal' && other.refusal.code, 'compile.ai_agent_tool', 'none of its Action types makes the change');
+    modelReplies.push(change);
+    const its = await askWith('Mark the open invoices as paid', agent(['answer', 'propose_action'], [settle.id])) as unknown as Intent;
+    assert.deepEqual([its.outcome, its.intent.candidates.map((c) => c.actionTypeId), its.intent.genericEdit], ['intent', [settle.id], false]);
+  });
 });
 
 describe('starting a scenario from Ask (spec 36.4, 39.4)', () => {
@@ -1550,6 +1584,17 @@ describe('Ask converses (D386)', () => {
     assert.equal(next.turn.outcome, 'answer');
     const sent = JSON.stringify(modelRequests.at(-1)!.body);
     assert.ok(sent.includes('Conversation so far') && sent.includes('Person: hi') && sent.includes('Silo: Hello! You can ask me about your invoices'), 'what was said');
+  });
+});
+
+describe('an AI agent\'s Action types (D393)', () => {
+  test('saved only with Action types its owner may see', async () => {
+    const client = cell.client('gateway');
+    const { rows: [settle] } = await cell.migrate.query(`select id from action.action_types where organisation_id = $1 and api_name = 'settle_invoice'`, [cell.org]);
+    const body = { name: 'Settler', tools: ['answer', 'propose_action'] as ('answer' | 'propose_action')[] };
+    await assert.rejects(client.call(createAiAgent, { body: { ...body, actionTypeIds: [uuidv7()] } }, keyed(root)), { code: 'workspace.ai_agent_action_type_unknown' });
+    const made = await client.call(createAiAgent, { body: { ...body, actionTypeIds: [settle.id] } }, keyed(root));
+    assert.deepEqual(made.actionTypeIds, [settle.id]);
   });
 });
 

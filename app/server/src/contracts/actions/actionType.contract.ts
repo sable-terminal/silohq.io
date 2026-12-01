@@ -219,7 +219,7 @@ export const publishActionTypeVersion = defineContract({
 
 export const getActionType = defineContract({
   service: 'actions', name: 'getActionType', method: 'GET', path: '/v1/action-types/:actionTypeId',
-  callers: [...CALLERS, 'approvals', 'revert', 'compile', 'ask', 'scheduler', 'studio'],
+  callers: [...CALLERS, 'approvals', 'revert', 'compile', 'ask', 'scheduler', 'studio', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: actionTypeId,
   response: actionTypeView,

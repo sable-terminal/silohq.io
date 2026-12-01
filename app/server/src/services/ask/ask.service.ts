@@ -26,6 +26,7 @@ import { getLineage } from '../../contracts/lineage/lineage.contract.ts';
 import { getFinding } from '../../contracts/recognition/finding.contract.ts';
 import { saveScenario } from '../../contracts/simulation/scenario.contract.ts';
 import type { ToolSubject } from '../../contracts/ask/thread.contract.ts';
+import { listPipelines } from '../../contracts/workspace/pipeline.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { askProgressKeys, type ASK_STAGES } from '../../infra/keyspaces.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
@@ -251,8 +252,9 @@ function turnViewOf(turn: AskTurn, extra: {
   const proposed = turn.proposal as ({ kind?: string } & Record<string, unknown>) | null;
   const { kind: _kind, ...cron } = proposed?.kind === 'cron' ? proposed : { kind: undefined };
   return {
-    proposal: proposed === null || proposed.kind === 'cron' ? null : proposed as TurnView['proposal'],
+    proposal: proposed === null || proposed.kind === 'cron' || proposed.kind === 'pipeline_run' ? null : proposed as TurnView['proposal'],
     cron: proposed?.kind === 'cron' ? cron as TurnView['cron'] : null,
+    pipelineRun: proposed?.kind === 'pipeline_run' ? { pipelineId: String(proposed['pipelineId']), name: String(proposed['name']) } : null,
     subject: (turn.subject ?? null) as TurnView['subject'],
     scenarioId: turn.scenarioId,
     ...(extra.explanation === undefined ? {} : { explanation: extra.explanation }),
@@ -321,6 +323,7 @@ async function askableAiAgent(db: Queryable, me: Member, id: string, inThread: b
 
 const TOOL_WORDS: Readonly<Record<AiAgent['tools'][number], string>> = {
   answer: 'answer questions', find_objects: 'find objects', propose_action: 'propose changes', propose_cron: 'propose Crons',
+  run_pipeline: 'offer your pipelines to run',
 };
 
 async function ownThread(db: Queryable, me: Member, threadId: string, lock: boolean): Promise<AskThread> {
@@ -485,13 +488,20 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // so a retried question is compiled and charged once.
   const chargeKey = `ask.${sha256(`${threadId}:${ctx.idempotencyKey ?? turnId}`).toString('hex').slice(0, 48)}`;
   await reached(deps, me, input.progressId, 'planning');
+  // D393: the asker's own pipelines, by name, where the message may ask to run one (any trouble reading them leaves none).
+  const mayRun = input.tool !== 'find_objects' && (context.aiAgent === undefined || context.aiAgent.tools.includes('run_pipeline'));
+  const pipelines = !mayRun ? [] : await deps.services.call(listPipelines, { query: { archived: false, limit: 100 } }, caller)
+    .then((r) => r.pipelines.map((p) => ({ id: p.id, name: p.name })), () => []);
   const compiled: CompileOutcome = await deps.engine.compile({
     // The subject tools never reach compile (explainOrOpen); these are the compiled ones.
     question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread), priorManifestIds: context.priorManifestIds,
     chosen: context.chosen, rejected: context.rejected, advanced: input.advanced, turnId, chargeKey, previousTurnId: context.previousTurnId,
-    rephraseOf: context.rephraseOf, conversation,
+    rephraseOf: context.rephraseOf, conversation, pipelines,
     ...(context.aiAgent === undefined ? {} : {
-      aiAgent: { id: context.aiAgent.id, name: context.aiAgent.name, brief: context.aiAgent.brief, objectTypeIds: context.aiAgent.objectTypeIds, tools: context.aiAgent.tools },
+      aiAgent: {
+        id: context.aiAgent.id, name: context.aiAgent.name, brief: context.aiAgent.brief, objectTypeIds: context.aiAgent.objectTypeIds, tools: context.aiAgent.tools,
+        actionTypeIds: context.aiAgent.actionTypeIds,
+      },
     }),
   }, caller);
 
@@ -573,6 +583,14 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
         sequence, object_type_id: i.objectTypeId, operation: i.operation, candidates: i.candidates.length, generic_edit: i.genericEdit,
         manifest_id: i.targetsPlanId ?? 'none', tokens_charged: compiled.tokensCharged,
       });
+      if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
+    } else if (compiled.outcome === 'pipeline_run') {
+      // D393: a pipeline of the asker's, offered to run; never run here. The asker runs it, as themselves.
+      turn = await askTurnRepo.insert(db, {
+        ...base, outcome: 'proposal', tool: 'run_pipeline', tokensCharged: compiled.tokensCharged,
+        proposal: { kind: 'pipeline_run', pipelineId: compiled.pipeline.id, name: compiled.pipeline.name } as never,
+      });
+      await recordEvent(db, me, ctx.correlationId, 'ask_pipeline_run_proposed', resource, { sequence, pipeline_id: compiled.pipeline.id, tokens_charged: compiled.tokensCharged });
       if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
     } else if (compiled.outcome === 'reply') {
       // D386: answered in words by Silo's AI; nothing read from any system.

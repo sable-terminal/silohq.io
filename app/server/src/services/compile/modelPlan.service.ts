@@ -136,6 +136,8 @@ export const modelOutputWithIntentSchema = z.discriminatedUnion('outcome', [
   ...outcomes, z.object({ outcome: z.literal('intent'), intent: modelIntentSchema }),
   /** A Cron asked for (36.4, 40): how often and when, in words; compile writes the schedule. */
   z.object({ outcome: z.literal('schedule'), schedule: modelScheduleSchema }),
+  /** D393: one of the pipelines the person may run, by its name as listed. */
+  z.object({ outcome: z.literal('run_pipeline'), pipeline: z.string().min(1).max(200) }),
 ]);
 /** Where the caller allows a chain too (Ask's harder question, 37.8). */
 export const modelOutputWithChainSchema = z.discriminatedUnion('outcome', [...outcomes, analysisOutcome]);
@@ -188,6 +190,8 @@ export const INTENT_INSTRUCTIONS = [
   'When the question asks to be told or sent something on a schedule ("every Monday at 9, tell me if any invoices are overdue"), answer with outcome schedule:',
   'how often (hour, day, weekday, week or month), the time as HH:MM, the weekdays or day of the month, when to act (always, returned_rows, returned_none,',
   'differs_from_previous, count_above or count_below with the threshold), whether to notify or send a report, and the asker\'s words. Never write a cron expression.',
+  'When the message asks to run, refresh or update one of the pipelines listed in the documentation titled "Pipelines the person may run", answer with outcome run_pipeline',
+  'and its name exactly as listed. Never name a pipeline the list does not hold; the person confirms before it runs.',
 ].join('\n');
 
 /** Added where a chain may be the answer (Ask's harder question, 37.8). */
@@ -215,6 +219,8 @@ export interface TranslatedIntent {
 
 export type Translated = { plan: QueryPlan; parameters: PlanParameters } | { refusal: Refusal } | { clarification: Clarification } | { intent: TranslatedIntent }
   | { schedule: TranslatedSchedule }
+  /** D393: a pipeline run asked for, by the name the model gave; compile finds it among the person's. */
+  | { pipelineRun: { name: string } }
   /** A chain (37.8): typed steps over ids, values as the chain's parameters. */
   | { chain: { steps: AnalysisStepInput[]; parameters: PlanParameters } };
 
@@ -244,6 +250,7 @@ export interface Chosen { about: 'object_type' | 'time_field' | 'route' | 'prope
 /** Turns the model's output into a plan over ids, or a clarification, or a refusal. */
 export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, access: ReaderAccess, chosen?: Chosen): Translated {
   if (output.outcome === 'intent') return translateIntent(output.intent, access, chosen);
+  if (output.outcome === 'run_pipeline') return { pipelineRun: { name: output.pipeline } };
   if (output.outcome === 'analysis') return translateChain(output.steps, access, chosen);
   if (output.outcome === 'schedule') {
     const translated = translateSchedule(output.schedule);

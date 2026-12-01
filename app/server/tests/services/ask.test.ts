@@ -376,6 +376,23 @@ describe('proposing a Cron (spec 36.4, 40)', () => {
   });
 });
 
+describe('running one of the asker\'s pipelines (D393)', () => {
+  test('offered to run, never run here: the turn names the pipeline; the asker runs it', async () => {
+    const thread = await newThread(alice);
+    const pipelineId = uuidv7();
+    cell.engine.next = () => ({ outcome: 'pipeline_run', pipeline: { id: pipelineId, name: 'Purchases' }, tokensCharged: 1, rephraseUncharged: false });
+    const out = await ask(alice, thread.id, { question: 'Refresh my purchases' });
+    cell.engine.next = () => 'plan';
+    assert.deepEqual([out.turn.outcome, out.turn.tool, out.turn.proposal, out.turn.pipelineRun, out.turn.tokensCharged],
+      ['proposal', 'run_pipeline', null, { pipelineId, name: 'Purchases' }, 1]);
+    const kept = (await cell.call(getThread, { params: { threadId: thread.id } }, alice)).turns.at(-1)!;
+    assert.deepEqual(kept.pipelineRun, out.turn.pipelineRun);
+    const event = (await cell.events('ask_pipeline_run_proposed')).at(-1)!;
+    assert.equal(event.detail['pipeline_id'], pipelineId);
+    assert.deepEqual(cell.engine.compiles.at(-1)!.request.pipelines, [], 'the asker\'s pipelines go to compile (none in this cell)');
+  });
+});
+
 describe('starting a scenario (spec 36.4, 39.4)', () => {
   // The scenario saved end to end, with a real ontology and compile, is in query.test.ts.
   test('a question stating no failure is a finished refusal; saving a scenario is simulation.run', async () => {
@@ -529,7 +546,7 @@ describe('AI agents (D236)', () => {
     const first = await ask(alice, thread.id, { question: 'How many open deals?' });
     assert.equal(first.turn.outcome, 'answer');
     const sent = cell.engine.compiles.at(-1)!.request;
-    assert.deepEqual(sent.aiAgent, { id: agent.id, name: 'Pipeline coach', brief: 'A deal is open until it is won or lost.', objectTypeIds: [], tools: ['answer', 'find_objects'] });
+    assert.deepEqual(sent.aiAgent, { id: agent.id, name: 'Pipeline coach', brief: 'A deal is open until it is won or lost.', objectTypeIds: [], tools: ['answer', 'find_objects'], actionTypeIds: [] });
     const compiled = (await cell.events('ask_question_compiled')).at(-1)!;
     assert.deepEqual([compiled.detail['ai_agent_id'], compiled.detail['ai_agent_version']], [agent.id, 1], 'which agent, at which version, shaped the plan');
     const compiles = cell.engine.compiles.length;

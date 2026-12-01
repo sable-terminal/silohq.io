@@ -256,7 +256,7 @@ export async function execute(deps: CompileDeps, ctx: HandlerContext, plan: Quer
 /** The model call, with one re-prompt after a schema failure and no data in it (spec 26.5). */
 async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string, access: ReaderAccess, priorPlans: string[], focusTypeId: string | undefined,
   intents: boolean, aiAgent?: QuestionInput['aiAgent'], chains = false,
-  talk: { replies: boolean; conversation: readonly { by: 'person' | 'silo'; text: string }[]; notes: string[] } = { replies: false, conversation: [], notes: [] },
+  talk: { replies: boolean; conversation: readonly { by: 'person' | 'silo'; text: string }[]; notes: string[]; pipelines?: readonly string[] | undefined } = { replies: false, conversation: [], notes: [] },
   correction?: string): Promise<ModelOutput | Refusal> {
   // D386: a plan the vocabulary refused goes back once, saying what was refused (names and structure, never a value).
   const corrected = correction === undefined ? '' : `\nYour previous answer to this question was refused: ${correction}. Answer again, corrected: use only the names the vocabulary gives, exactly as written; in sort, name a measure by its "as" under measure, never under property.`;
@@ -279,6 +279,8 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...priorPlans.map((text, i) => ({ title: `Earlier plan ${i + 1} in this thread`, text })),
     ...(talk.replies ? [conversationText(talk.conversation)].filter((t): t is string => t !== undefined).map((text) => ({ title: 'Conversation so far', text })) : []),
     ...talk.notes.map((text) => ({ title: 'About this organisation\'s Silo', text })),
+    // D393: the person's pipelines, by name, where a change may be asked for.
+    ...(intents && talk.pipelines !== undefined && talk.pipelines.length > 0 ? [{ title: 'Pipelines the person may run', text: talk.pipelines.join('\n') }] : []),
   ];
   const body = {
     role: 'compile' as const,
@@ -351,7 +353,9 @@ export interface QuestionInput {
   replies?: boolean | undefined;
   conversation?: readonly { by: 'person' | 'silo'; text: string }[] | undefined;
   /** Asked of an AI agent (D236): its brief, and the types it works with. */
-  aiAgent?: { id: string; name: string; brief: string; objectTypeIds: string[]; tools: string[] } | undefined;
+  aiAgent?: { id: string; name: string; brief: string; objectTypeIds: string[]; tools: string[]; actionTypeIds?: string[] | undefined } | undefined;
+  /** D393: the asker's own pipelines, by name, a message may ask to run. */
+  pipelines?: readonly { id: string; name: string }[] | undefined;
   chosen?: { about: 'object_type' | 'time_field' | 'route' | 'property'; elementId: string; rejectedIds: string[] } | undefined;
   bindingId?: string | undefined;
   execute: boolean;
@@ -458,9 +462,13 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     remedy: 'the object types come from connections you have not been given: ask an administrator for access to them',
   } : undefined;
   if (empty !== undefined && input.replies !== true) return refused(empty);
+  // D393: the asker's pipelines the model may name, where the agent (if any) may run them; a name that looks like a record value is left out.
+  const runnable = input.aiAgent !== undefined && !input.aiAgent.tools.includes('run_pipeline') ? []
+    : (input.pipelines ?? []).filter((p) => p.name.trim() !== '' && findValuePatterns(p.name).length === 0);
   const talk = {
     replies: input.replies === true, conversation: input.conversation ?? [],
     notes: empty === undefined ? [] : [`There is nothing to ask about yet: ${empty.reason}. To begin, ${empty.remedy}.`],
+    pipelines: runnable.map((p) => p.name.trim()),
   };
   await event('compile_requested', {
     ontology_version_id: versionId, question_length: input.question.length, prior_plans: input.priorPlanIds.length, ai_agent_id: input.aiAgent?.id ?? null,
@@ -553,6 +561,23 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return refused({ code: 'compile.ai_agent_tool', reason: 'this AI agent may not propose changes', remedy: 'ask it about your data, or ask for the change in a thread without the agent' });
   }
 
+  // D393: a pipeline of the asker's the message asks to run, by its name; Ask offers it for the person to run.
+  if ('pipelineRun' in translated) {
+    if (!agentMay('run_pipeline')) {
+      return refused({ code: 'compile.ai_agent_tool', reason: 'this AI agent may not run pipelines', remedy: 'run it from Studio, or ask in a thread without the agent' });
+    }
+    if (input.intents !== true) return refused({ code: 'compile.not_a_question', reason: 'that asks to run a pipeline: ask it in Ask, or run it from Studio' });
+    const wanted = translated.pipelineRun.name.trim().toLowerCase();
+    const pipeline = runnable.find((p) => p.name.trim().toLowerCase() === wanted);
+    if (pipeline === undefined) {
+      return refused({ code: 'compile.pipeline_unknown', reason: 'none of your pipelines has that name', remedy: 'name one of your pipelines as Studio lists it' });
+    }
+    const charged = await chargeFor(uuidv7(), 'standard');
+    if (isRefusal(charged)) return refused(charged);
+    await event('compile_pipeline_run_returned', { pipeline_id: pipeline.id });
+    return { outcome: 'pipeline_run', compileClass: 'standard', charge: charged, pipeline: { id: pipeline.id, name: pipeline.name } };
+  }
+
   // A Cron asked for (36.4): the schedule compile wrote; Ask makes it a draft a person saves.
   if ('schedule' in translated) {
     if (input.intents !== true) {
@@ -583,12 +608,24 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       }
       await event('plan_validated', { compile_class: 'standard', hops: 0, nodes: 1, narrowed: narrowing !== undefined, widened, intent: true }, targetsPlanId);
     }
-    const binding = await bindIntent(deps.services, ctx, intent);
+    let binding = await bindIntent(deps.services, ctx, intent);
     if (binding === null) {
       return refused({
         code: 'compile.generic_edit_disabled', reason: 'no confirmed Action type makes this change, and the organisation does not allow the generic edit',
         remedy: 'propose an Action type for this change to a holder of action.define',
       });
+    }
+    // D393: an AI agent naming its Action types proposes a change only with one of them, never the generic edit.
+    const agentTypes = input.aiAgent?.actionTypeIds ?? [];
+    if (agentTypes.length > 0) {
+      const candidates = binding.candidates.filter((c) => agentTypes.includes(c.actionTypeId));
+      if (candidates.length === 0) {
+        return refused({
+          code: 'compile.ai_agent_tool', reason: 'none of the Action types this AI agent may use makes that change',
+          remedy: 'ask its owner to add the Action type, or ask for the change in a thread without the agent',
+        });
+      }
+      binding = { ...binding, candidates, genericEdit: false };
     }
     if (binding.candidates.length > 0) {
       // Which was chosen, or that the person chooses among several (42.12). References and counts, never a value.

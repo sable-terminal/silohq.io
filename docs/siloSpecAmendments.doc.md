@@ -521,3 +521,21 @@ Palantir parity: functions written in TypeScript or Python, used by object types
   (`{ function: name }`), checked when the version is published.
   - The function runs once over every target of the proposal, each item `{ object: current, params, row }`.
   - Code that fails, or gives a different number of values from the targets, refuses the Action at plan, saying why.
+
+## Agents that run pipelines, and the Action types an agent may use (D393, 2026-12-01)
+
+Palantir parity: AIP Agent Studio's tools: an agent's Actions chosen by its builder, and pipelines run from a conversation.
+
+- **An AI agent (D236) may name the Action types it proposes changes with** (`actionTypeIds`, at most 50, each one its
+  owner may see when it is saved).
+  - A change asked of it binds only to those. Where none makes the change it is refused, saying so; never the generic edit.
+  - Naming none keeps D236's rule: any confirmed type that fits.
+- **A pipeline run, asked for in Ask** (`run_pipeline`, an agent tool and a thread's own).
+  - Where a change may be asked for, Ask sends compile the asker's own pipelines by name. A name that looks like a record
+    value is left out.
+  - The model may answer `run_pipeline` with a name as listed. Compile finds it among them (a name not there is refused),
+    charges a standard compile and returns it.
+  - Ask keeps it as a proposal turn (tool `run_pipeline`), recorded as `ask_pipeline_run_proposed`. Nothing runs: the
+    turn offers "Run it", which runs it as the asker, through runPipeline (pipeline.save, silo.import on its output
+    Silo).
+  - An agent without the tool is not told of the pipelines, and a run asked of it is refused.

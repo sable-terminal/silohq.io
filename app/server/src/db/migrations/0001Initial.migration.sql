@@ -10399,7 +10399,10 @@ create table workspace.ai_agents (
                         check (cardinality(object_type_ids) <= 50 and array_position(object_type_ids, null) is null),
   tools               text[] not null
                         check (cardinality(tools) > 0
-                               and tools <@ array['answer', 'find_objects', 'propose_action', 'propose_cron']::text[]),
+                               and tools <@ array['answer', 'find_objects', 'propose_action', 'propose_cron', 'run_pipeline']::text[]),
+  -- D393: the Action types it may propose; empty, any confirmed type that makes the change.
+  action_type_ids     uuid[] not null default '{}'
+                        check (cardinality(action_type_ids) <= 50 and array_position(action_type_ids, null) is null),
   visibility          text not null default 'private' check (visibility in ('private', 'shared', 'org_visible')),
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
@@ -10414,6 +10417,8 @@ comment on column workspace.ai_agents.brief is
   'Guidance its owner wrote, sent to the model gateway as documentation with every question asked of it. Screened for value patterns when saved, and again by the gateway.';
 comment on column workspace.ai_agents.object_type_ids is
   'The object types it works with: compile offers the model only these, of those the asker may see. Empty: every type the asker may see.';
+comment on column workspace.ai_agents.action_type_ids is
+  'D393: the Action types it may propose a change with: compile binds a change only to these. Empty: any confirmed type that makes it.';
 create index ai_agents_mine on workspace.ai_agents (organisation_id, owner_membership_id, updated_at desc) where archived_at is null;
 create index ai_agents_name_search on workspace.ai_agents using gin (name gin_trgm_ops);
 select platform.add_updated_at_trigger('workspace.ai_agents');

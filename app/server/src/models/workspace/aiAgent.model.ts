@@ -24,7 +24,12 @@ export interface AiAgent {
    * see. Empty: every type the asker may see.
    */
   objectTypeIds: string[];
-  tools: ('answer' | 'find_objects' | 'propose_action' | 'propose_cron')[];
+  tools: ('answer' | 'find_objects' | 'propose_action' | 'propose_cron' | 'run_pipeline')[];
+  /**
+   * D393: the Action types it may propose a change with: compile binds a change only to these.
+   * Empty: any confirmed type that makes it.
+   */
+  actionTypeIds: string[];
   visibility: 'private' | 'shared' | 'org_visible';
   createdAt: string;
   updatedAt: string;
@@ -41,7 +46,8 @@ export interface NewAiAgent {
   description?: string;
   brief?: string;
   objectTypeIds?: string[];
-  tools: ('answer' | 'find_objects' | 'propose_action' | 'propose_cron')[];
+  tools: ('answer' | 'find_objects' | 'propose_action' | 'propose_cron' | 'run_pipeline')[];
+  actionTypeIds?: string[];
   visibility?: 'private' | 'shared' | 'org_visible';
   createdAt?: string;
   updatedAt?: string;
@@ -56,6 +62,7 @@ export type AiAgentChanges = Partial<Pick<AiAgent,
   | 'brief'
   | 'objectTypeIds'
   | 'tools'
+  | 'actionTypeIds'
   | 'visibility'
   | 'archivedAt'
   | 'lockVersion'>>;
@@ -74,6 +81,7 @@ export const aiAgentTable: TableSpec<AiAgent> = {
     brief: '"brief"',
     objectTypeIds: '"object_type_ids"',
     tools: '"tools"',
+    actionTypeIds: '"action_type_ids"',
     visibility: '"visibility"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
@@ -90,6 +98,7 @@ export const aiAgentTable: TableSpec<AiAgent> = {
     '"brief"',
     '"object_type_ids" as "objectTypeIds"',
     '"tools"',
+    '"action_type_ids" as "actionTypeIds"',
     '"visibility"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',

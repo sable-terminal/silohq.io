@@ -72,7 +72,9 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           bindingId: request.turnId,
           // A change may be asked for in Ask (42.9); finding objects is never one.
           // An AI agent that proposes neither a change nor a Cron is not offered them (D236).
-          intents: request.tool !== 'find_objects' && (request.aiAgent === undefined || request.aiAgent.tools.some((t) => t === 'propose_action' || t === 'propose_cron')),
+          intents: request.tool !== 'find_objects' && (request.aiAgent === undefined || request.aiAgent.tools.some((t) => t === 'propose_action' || t === 'propose_cron' || t === 'run_pipeline')),
+          // D393: the asker's own pipelines, a message may ask to run.
+          ...(request.pipelines === undefined || request.pipelines.length === 0 ? {} : { pipelines: request.pipelines.slice(0, 100) }),
           // A harder question (36.10) may compile into a chain of steps (37.8): an advanced compile, the asker holding query.advanced.
           chains: request.advanced && request.tool === 'answer',
           // D386: Ask converses; an AI agent's thread too, within its brief.
@@ -110,6 +112,11 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
           const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
           return { outcome: 'schedule', schedule: out.schedule, compileClass: out.compileClass, tokensCharged, rephraseUncharged };
+        }
+        case 'pipeline_run': {
+          const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
+          const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
+          return { outcome: 'pipeline_run', pipeline: out.pipeline, tokensCharged, rephraseUncharged };
         }
         case 'analysis': {
           // A chain answers with its last step (a comparison's first side); it runs again whole, free, and opens in Analysis.

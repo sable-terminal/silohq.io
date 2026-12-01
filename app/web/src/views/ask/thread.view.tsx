@@ -194,6 +194,24 @@ function Reply({ text }: { text: string | null }) {
   );
 }
 
+/** D393: one of the asker's pipelines, offered to run: it runs as them only when they press Run it. */
+function RunPipeline({ pipelineId, name }: { pipelineId: string; name: string }) {
+  const run = useMutation('runPipeline', { invalidates: ['listPipelineRuns'] });
+  const ran = run.data;
+  return (
+    <div className={styles.draft}>
+      <p><strong>Run the pipeline {name}</strong>, as you asked.</p>
+      <p className={styles.muted}>It runs as you, reading what you may read, and writes where it always writes. Nothing runs until you press Run it.</p>
+      <p>
+        <Button variant="primary" size="sm" icon="play" pending={run.pending} blocked={run.blocked} disabled={ran !== undefined} onClick={() => void run.run({ params: { pipelineId } })}>Run it</Button>{' '}
+        <Link href={hrefWith('/studio/pipelines/', ran === undefined ? { pipeline: pipelineId } : { pipeline: pipelineId, run: ran.id }) as never}>Open the pipeline</Link>
+      </p>
+      {ran !== undefined ? <p role="status">{ran.status === 'failed' ? `The run failed: ${ran.failure ?? 'open the pipeline to see why'}` : ran.status === 'completed' ? `Done: ${plural(ran.rows ?? 0, 'row')} written.` : 'Running: it carries on if you leave.'}</p> : null}
+      {run.error !== undefined ? <ErrorMessage error={run.error} /> : null}
+    </div>
+  );
+}
+
 function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: Turn; onChoose: (optionId: string) => void; busy: boolean }) {
   const { lookup } = useVocabulary();
   return (
@@ -243,6 +261,7 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
           <p className={styles.muted}>Name it and save it in Crons; nothing runs until you do. <Link href="/governance/crons/?new=1">Open Crons</Link></p>
         </div>
       ) : null}
+      {turn.pipelineRun !== null ? <RunPipeline pipelineId={turn.pipelineRun.pipelineId} name={turn.pipelineRun.name} /> : null}
       {turn.scenarioId !== null ? <p><Link href={scenarioHref(turn.scenarioId) as never}>A failure scenario was started: open it</Link></p> : null}
       {turn.explanation?.kind === 'navigation' ? (
         <p>

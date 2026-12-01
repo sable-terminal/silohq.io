@@ -110,6 +110,8 @@ export const compileOutcome = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('intent'), intent: compiledIntent, charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
   /** Where the caller allows changes: a Cron asked for, its schedule written by compile, charged as a compile, never saved (36.4). */
   z.object({ outcome: z.literal('schedule'), schedule: compiledSchedule, charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
+  /** D393: where the caller allows changes, a pipeline of the asker's the message asks to run; never run here. */
+  z.object({ outcome: z.literal('pipeline_run'), pipeline: z.object({ id: z.uuid(), name: z.string() }), charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
   /**
    * Where the caller converses (Ask, D386): a message that is not a question over the data, answered in words by Silo's
    * AI, charged as a compile. Never a fact read from the organisation's systems.
@@ -224,8 +226,15 @@ export const compileQuestion = defineContract({
       name: z.string().trim().min(1).max(200),
       brief: z.string().max(8_000),
       objectTypeIds: z.array(z.uuid()).max(50),
-      tools: z.array(z.enum(['answer', 'find_objects', 'propose_action', 'propose_cron'])).min(1).max(4),
+      tools: z.array(z.enum(['answer', 'find_objects', 'propose_action', 'propose_cron', 'run_pipeline'])).min(1).max(5),
+      /** D393: the Action types it may propose a change with; empty, any that fits. */
+      actionTypeIds: z.array(z.uuid()).max(50).default([]),
     }).optional(),
+    /**
+     * D393: the asker's own pipelines, by name, where a change may be asked for: a message asking to run one ("refresh my
+     * purchases") compiles to a pipeline run the asker confirms. Names only, each screened for value patterns.
+     */
+    pipelines: z.array(z.strictObject({ id: z.uuid(), name: z.string().max(200) })).max(100).default([]),
   }),
   response: compileOutcome,
   maxBodyBytes: 64 * 1024,

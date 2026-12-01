@@ -52,7 +52,13 @@ export interface CompileRequest {
    */
   conversation?: { by: 'person' | 'silo'; text: string }[] | undefined;
   /** The thread's AI agent (D236): its brief and the object types it works with, which compile narrows to. */
-  aiAgent?: { id: string; name: string; brief: string; objectTypeIds: string[]; tools: ('answer' | 'find_objects' | 'propose_action' | 'propose_cron')[] } | undefined;
+  aiAgent?: {
+    id: string; name: string; brief: string; objectTypeIds: string[]; tools: ('answer' | 'find_objects' | 'propose_action' | 'propose_cron' | 'run_pipeline')[];
+    /** D393: the Action types it may propose a change with; empty, any that fits. */
+    actionTypeIds?: string[] | undefined;
+  } | undefined;
+  /** D393: the asker's own pipelines, by name, a message may ask to run. */
+  pipelines?: { id: string; name: string }[] | undefined;
 }
 
 export type CompileOutcome =
@@ -77,6 +83,8 @@ export type CompileOutcome =
   | { outcome: 'intent'; intent: CompiledIntent; compileClass: 'standard' | 'advanced'; tokensCharged: number; rephraseUncharged: boolean }
   /** A Cron asked for (36.4): the schedule compile wrote; Ask makes it a draft a person saves. */
   | { outcome: 'schedule'; schedule: CompiledSchedule; compileClass: 'standard' | 'advanced'; tokensCharged: number; rephraseUncharged: boolean }
+  /** D393: a pipeline of the asker's the message asks to run; Ask offers it to run. */
+  | { outcome: 'pipeline_run'; pipeline: { id: string; name: string }; tokensCharged: number; rephraseUncharged: boolean }
   | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable'; narrowing: string | null };
 
 /** A stored plan with the binding of its values (the holder's id: a turn, a view), or a saved object set. */
