@@ -55,6 +55,9 @@ const snake = (name: string): string => {
 const words = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim();
 const title = (name: string): string => words(name).replace(/\b\w/g, (c) => c.toUpperCase());
 const plural = (display: string): string => (/s$/i.test(display) ? display : /y$/i.test(display) ? `${display.slice(0, -1)}ies` : `${display}s`);
+/** One of them, as a type is named: a system names its object for the many (messages, Companies, Addresses). */
+const singular = (display: string): string => display.replace(/[A-Za-z]+$/, (w) => (/[^aeiou]ies$/i.test(w) ? `${w.slice(0, -3)}y`
+  : /(ss|us|is)$/i.test(w) ? w : /(sses|ches|shes|xes|zes)$/i.test(w) ? w.slice(0, -2) : /s$/i.test(w) ? w.slice(0, -1) : w));
 
 function freeName(base: string, taken: Set<string>): string {
   let name = base;
@@ -67,6 +70,11 @@ function freeName(base: string, taken: Set<string>): string {
 const DECLARED_FIELD_CONFIDENCE = 0.9;
 
 const TITLE_NAMES = /^(name|title|label|display_?name|full_?name|subject|description)$|_name$/i;
+/** Which of the names for a title says most what one is: a name or a subject before a sender's name, a description last. */
+const titleRank = (name: string): number => (/^(name|title|display_?name|full_?name)$/i.test(name) ? 0 : /^(label|subject)$/i.test(name) ? 1
+  : /_name$/i.test(name) ? 2 : 3);
+/** A date that says when one happened, for the type's usual time: received, created, sent and the like. */
+const WHEN_NAMES = /^(received|sent|created|occurred|issued|ordered|posted|published|recorded|logged|happened|date|timestamp|time)(_?(at|on|date|time))?$/i;
 
 /** Below this share of a field's values reading as its declared type, the field is flagged. */
 const TYPE_CONFORMANCE_FLOOR = 0.95;
@@ -93,7 +101,7 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
   const propertyOf = new Map<string, string>();
   for (const f of o.fields) propertyOf.set(f.name, freeName(snake(f.name), names));
   const identifier = o.identifier[0]!;
-  const titled = o.fields.find((f) => f.type === 'string' && TITLE_NAMES.test(f.name));
+  const titled = o.fields.filter((f) => f.type === 'string' && TITLE_NAMES.test(f.name)).sort((a, b) => titleRank(a.name) - titleRank(b.name))[0];
   const ranked = titled === undefined ? rankedTitle(o, profiles) : undefined;
   const titleField = titled ?? ranked ?? o.fields.find((f) => f.type === 'string' && !o.identifier.includes(f.name));
   const evidence: DecisionView['evidence'] = [
@@ -141,11 +149,16 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
   const matchKeys = (o.uniqueKeys ?? []).filter((k) => k.length === 1 && k[0] !== identifier && propertyOf.has(k[0]!)).slice(0, 8)
     .map((k) => ({ property: propertyOf.get(k[0]!)! }));
   for (const k of matchKeys) evidence.push({ source: 'schema', detail: `${k.property} is declared unique: a match key candidate for resolution` });
-  const timeFields = o.fields.filter((f) => f.type === 'date' || f.type === 'date-time').map((f) => ({
-    property: propertyOf.get(f.name)!, meaning: words(f.name.replace(/(_at|_on|_date|At|On|Date)$/, '')).toLowerCase() || 'dated', isDefault: false,
+  // The type's usual time: the date named for when one happened, else its only date; a period in a question means it.
+  const dated = o.fields.filter((f) => f.type === 'date' || f.type === 'date-time');
+  const usual = dated.find((f) => WHEN_NAMES.test(f.name)) ?? (dated.length === 1 ? dated[0] : undefined);
+  if (usual !== undefined) evidence.push({ source: 'naming', detail: `usual time ${usual.name}` });
+  const timeFields = dated.map((f) => ({
+    property: propertyOf.get(f.name)!, meaning: words(f.name.replace(/(_at|_on|_date|At|On|Date)$/, '')).toLowerCase() || 'dated', isDefault: f === usual,
   }));
   const definition: ObjectTypeProposal = {
-    displayName: named?.template.name ?? o.label ?? title(o.name), pluralName: plural(named?.template.name ?? o.label ?? title(o.name)), description: undefined,
+    displayName: named?.template.name ?? singular(o.label ?? title(o.name)), pluralName: named !== undefined ? plural(named.template.name) : pluralOf(singular(o.label ?? title(o.name))),
+    description: undefined,
     contributingObjects: [{ connectionId: source.connectionId, sourceObject: o.name, identifierFieldPath: identifier }],
     properties: o.fields.map((f) => ({
       apiName: propertyOf.get(f.name)!, displayName: aliases?.get(f.name) ?? title(f.name), description: undefined, dataType: PROPOSED_TYPE[f.type], typeParams: {},

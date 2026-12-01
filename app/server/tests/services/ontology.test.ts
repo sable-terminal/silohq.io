@@ -422,6 +422,11 @@ describe('derivation and confirmation (spec 22)', () => {
     assert.equal(links[0]!.evidence[0]!.source, 'declared_fk');
     const contacts = types.find((d) => d.apiName === 'contacts')!;
     assert.equal(contacts.kind === 'object_type' && contacts.definition.title, 'email', 'no field is named like a title: the first text field');
+    // Named for one of them, as a type is; its date of creation is its usual time.
+    const companyType = types.find((d) => d.apiName === 'companies')!;
+    assert.ok(companyType.kind === 'object_type');
+    assert.deepEqual([companyType.definition.displayName, companyType.definition.pluralName, companyType.definition.title], ['Company', 'Companies', 'name']);
+    assert.deepEqual(companyType.definition.timeFields.map((t) => [t.property, t.isDefault]), [['created_at', true]]);
     assert.equal(contacts.confidence, 0.6, 'a guessed title lowers the confidence, and says why');
 
     // D375: by default its requester may confirm it; a super admin asks for a second person for what is drafted from this system.
