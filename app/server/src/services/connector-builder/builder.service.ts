@@ -430,6 +430,39 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     }
   }
 
+  /**
+   * D378, a rebuild of a connector the AI wrote: written again from the documentation it was given at first, so what the
+   * writer knows now holds (a source's own search, D380). What it reads is rewritten; how it signs in, where and under
+   * what name are kept from the version the connection serves, so its sign-in holds. Recorded as a new parse (charged as
+   * a generation); the candidate the rebuild reads and tests is this version. Anything else is rebuilt from its first draft.
+   */
+  async function rewrite(ctx: Call, connection: ConnectionView, first: ProbeRun, key: string): Promise<void> {
+    const found = (first.findings ?? {}) as Partial<ParseFindings>;
+    if (found.model !== true || found.documentation === undefined || found.documentation.length === 0) return;
+    const live = await manifestOf(ctx, connection);
+    const out = await writeChecked(ctx, { name: live.manifest.identity.name, provider: live.manifest.identity.provider, baseUrl: live.manifest.transport.baseUrl ?? undefined },
+      found.documentation);
+    if (out.manifest === undefined) return;
+    const kept = { ...out.manifest, identity: live.manifest.identity, auth: live.manifest.auth, transport: live.manifest.transport,
+      ...(live.manifest.connectGuide === undefined ? {} : { connectGuide: live.manifest.connectGuide }) } as Manifest;
+    const { manifest, issues } = fullIssues(kept);
+    if (manifest === undefined) {
+      deps.logger.warn('the rewritten connector did not hold together; the rebuild reads the first one', { event: 'build.rewrite_invalid', resourceId: connection.id, errorCode: issues[0]?.code ?? 'invalid' });
+      return;
+    }
+    const saved = await saveVersion(deps.services, ctx, connection.connectorId, manifest, derivedKey(key, 'rewritten'), 'draft');
+    const outcome = await deps.services.call(charge, {
+      body: { operation: 'connector_generation', correlationId: connection.connectorId, connectorManifestId: saved.id },
+    }, { ...ctx, idempotencyKey: derivedKey(key, 'rewrite-charge') });
+    const notes = out.written.cannot.map((c) => `cannot:${c.what}`.slice(0, 300));
+    await record(ctx, connection.id, saved.id, 'parse', 'completed', {
+      ...found, charged: outcome.charged, objects: manifest.objects.length, fields: manifest.objects.reduce((n, o) => n + o.fields.length, 0), notes,
+      written: { ...(found.written ?? {}), checkRounds: out.checkRounds, cannot: out.written.cannot, hosts: found.written?.hosts ?? [] }, rewritten: true,
+    }, null);
+    const rebuild = rebuilds.get(connection.id);
+    if (rebuild !== undefined) rebuild.candidate = saved.id;
+  }
+
   /** Probe, reconcile, conform and propose (spec 16.3), after the reply. */
   async function pipeline(ctx: Call, connectionId: string, key: string, signal: AbortSignal): Promise<void> {
     let stage: BuildStage = 'probe';
@@ -1311,7 +1344,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       }
       rebuilds.set(connectionId, { live: connection.manifestId, candidate: written.manifestId });
       const abort = new AbortController();
-      const done = pipeline(call(ctx), connectionId, ctx.idempotencyKey!, abort.signal)
+      // A connector the AI wrote is written again from the documentation it was given, under what the writer knows now (a
+      // source's search, D380); then read, tested and applied as any rebuild.
+      const done = rewrite(call(ctx), connection, written, ctx.idempotencyKey!)
+        .then(() => pipeline(call(ctx), connectionId, ctx.idempotencyKey!, abort.signal))
         .catch((error: unknown) => deps.logger.failure('a rebuild failed', error, { event: 'build.failed', resourceId: connectionId }))
         .finally(() => {
           running.delete(connectionId);
