@@ -26,6 +26,15 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { useOwningScope } from './owningScope.view.tsx';
 import styles from './connect.view.module.css';
 
+/**
+ * A draft stopped because Silo's own model could not be reached (its sign-in, the provider, a time-out):
+ * nothing about the documentation, so the person is not sent back to change it.
+ */
+const MODEL_UNREACHABLE = new Set([
+  'model.credentials_unavailable', 'model.provider_auth', 'model.provider_unreachable', 'model.provider_capacity', 'model.provider_error',
+  'model.timeout', 'model.role_unavailable', 'model.ledger_unavailable', 'model.call_failed',
+]);
+
 type Documentation = Input<'draftConnector'>['body']['documentation'];
 
 const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'connector';
@@ -53,9 +62,16 @@ function DraftProgress({ draftId, onDone, onBack }: { draftId: string; onDone: (
         </div>
       </Panel>
       {d?.status === 'failed' && d.error !== null ? (
-        <Banner tone="danger" title="It could not write the connector">
-          {d.error.message} Try the address of its API reference (the pages listing what you can read), or go back and paste the documentation instead.
-        </Banner>
+        MODEL_UNREACHABLE.has(d.error.code) ? (
+          <Banner tone="danger" title="Silo's AI model could not be reached">
+            Nothing is wrong with the documentation you gave. The model that writes connectors could not be reached just now, so nothing was
+            written. Try again in a few minutes; if it keeps happening, contact Silo support.
+          </Banner>
+        ) : (
+          <Banner tone="danger" title="It could not write the connector">
+            {d.error.message} Try the address of its API reference (the pages listing what you can read), or go back and paste the documentation instead.
+          </Banner>
+        )
       ) : null}
       <FormActions><Button onClick={onBack}>{d?.status === 'failed' ? 'Back, to try again' : 'Back'}</Button></FormActions>
     </div>
