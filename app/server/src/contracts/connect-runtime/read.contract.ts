@@ -24,6 +24,10 @@ export const readObject = defineContract({
     'files'],
   // A read changes nothing at the source.
   context: 'organisation', idempotency: 'none',
+  // A read ends at its own wall time (EXECUTOR_WALL_TIME_MS, at most two minutes); the listener and
+  // its callers wait that long and a margin, so a slow read ends with its own refusal, never cut
+  // off at the listener's 30 seconds first (the UI walkthrough found tests failing so).
+  timeoutMs: 125_000,
   body: z.strictObject({
     connectionId: z.uuid(),
     /**

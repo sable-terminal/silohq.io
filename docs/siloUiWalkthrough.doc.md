@@ -110,3 +110,47 @@ Walked every page as Alex, in order, doing each thing on it.
   Field policies and Purposes need object types first, and say so.
 - **Billing, Contracts, Move your organisation.** Their services are not in a local Silo (billing
   needs a payment provider). Cell migration now runs locally, so Move and residency load.
+- **Pages with a setup screen** hid everything else while nothing was set up, including the new
+  Sign-in rules (which need no identity provider), the UK classifications offer and the starter
+  scope kinds. A section can now be marked to stay (`Section keep`), and those three are.
+
+### Home, again
+
+- The next setup step is now marked "Next" and is the only primary button; the others are
+  secondary. "Model your ontology" says to connect a system first until one is live, instead of
+  offering a button that leads nowhere. The last Quick access row is kept clear of the Ask button.
+
+### Connect: connecting a real system from its documentation
+
+As Alex, I connected UK Police data (data.police.uk, a public API that needs no sign-in, so no one's
+account was touched) from its documentation, following each marked next step.
+
+- **Half the documentation was never read.** "Reading every one" of 24 linked pages read 6: the
+  site refused the rest with "slow down" (429) because Silo fetched six at once, and Silo treated
+  each refusal as unreadable. The connector was written from what was left: 3 kinds of record.
+  Now Silo fetches three at a time, waits and asks again when a site says to slow down (its
+  Retry-After, or a growing pause), tries refused pages again one by one at the end, and says
+  how many it still could not read. The same documentation now gives 14 kinds of record (forces,
+  senior officers, neighbourhoods, crimes, outcomes, stop and searches).
+- **Long work was cut off at 30 seconds.** Every service's listener stops a request at 30
+  seconds unless its route declares longer; a read may run for a minute, and eleven routes are
+  called with longer waits than their listener allowed: reading an object, schema inference (so
+  the builder's automatic correction never ran), model calls, document extraction, exports,
+  renders, file conversion, live subscriptions, agent and catalogue installs. Each now declares
+  the bound its callers wait.
+- **Rate limits gave up within a second.** A source that said to slow down without saying for
+  how long was retried after 0.2 and 0.4 seconds, then the read failed. Now it waits a second,
+  doubling, for up to six tries within the read's deadline.
+- **Connectors asked for values a person cannot know.** The model made "force" and
+  "neighbourhood" connection parameters, so most objects failed with "It failed
+  (connection.parameter missing)". The builder is now told to read such objects for each record
+  of the object that lists them, and to leave out (and say so) endpoints that need a value no
+  record gives. The message for a missing value now says what it is and where to give it, and no
+  failure is ever shown as a bare code.
+- **Test results spoke to developers.** "Correct the connector in the connector builder" (now a
+  developer tool) and "remove the guessed rate limit" became steps a person can take: run the
+  tests again, or press Read it again so Silo corrects the connector. The test run has a "Run the
+  tests again" button where its advice is. Objects show by name ("Police Force"), not key
+  (`force`), in test results and the read step.
+- **Empty catalogue** said "No connector matches" with nothing searched; it now says there are no
+  ready-made connectors here yet, and offers the documentation route.

@@ -132,6 +132,8 @@ export const callModel = defineContract({
   service: 'model-gateway', name: 'callModel', method: 'POST', path: '/v1/calls',
   callers: MODEL_CALLERS,
   context: 'organisation', idempotency: 'none',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 240_000,
   body: z.strictObject({
     role: z.enum(VOCABULARY_ROLES),
     /** The task, constant text written in the caller's code. Scanned like everything else. */

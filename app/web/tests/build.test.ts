@@ -147,7 +147,7 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     const confirm = steps.getByRole('button', { name: 'Confirm 2 object types' });
     await confirm.waitFor({ timeout: 120_000 });
     const said = await steps.innerText();
-    assert.match(said, /Read customers \(\d+ records\), invoices \(\d+ records\)/);
+    assert.match(said, /Read Customers \(\d+ records\), Invoices \(\d+ records\)/);
     assert.match(said, /Passed \d+ tests/);
     await shot(page, 'build-object-types');
 

@@ -191,6 +191,8 @@ export function retryAfterHeader(headers: Record<string, string>, now: Date): nu
   return Number.isNaN(at) ? undefined : Math.max(0, at - now.getTime());
 }
 
+/** Tries a read gives a source that keeps saying to slow down, within its deadline. */
+const RATE_LIMIT_ATTEMPTS = 6;
 const MAX_RETRY_DELAY_MS = 30_000;
 
 /**
@@ -203,11 +205,15 @@ export async function withRetries<T>(ctx: ReadContext, attempt: () => Promise<T>
     try {
       return await attempt();
     } catch (error) {
-      const retryable = error instanceof SourceError ? error.meaning === 'rate_limit' || error.meaning === 'upstream'
-        : error instanceof AppError && error.category === 'source_unreachable';
-      if (!retryable || n >= attempts) throw error;
+      const slowDown = error instanceof SourceError && error.meaning === 'rate_limit';
+      const retryable = slowDown || (error instanceof SourceError ? error.meaning === 'upstream'
+        : error instanceof AppError && error.category === 'source_unreachable');
+      // A source that says to slow down is obeyed until the read's deadline (a few more times than a
+      // failing one is retried), waiting a second and doubling where it does not say how long: many
+      // public APIs rate-limit without a Retry-After (the UI walkthrough: data.police.uk).
+      if (!retryable || n >= (slowDown ? Math.max(attempts, RATE_LIMIT_ATTEMPTS) : attempts)) throw error;
       const asked = error instanceof SourceError ? error.retryAfterMs : undefined;
-      const delay = Math.min(asked ?? 200 * 2 ** (n - 1), MAX_RETRY_DELAY_MS);
+      const delay = Math.min(asked ?? (slowDown ? 1000 : 200) * 2 ** (n - 1), MAX_RETRY_DELAY_MS);
       if (performance.now() + delay >= ctx.deadline) throw error;
       ctx.stats.retries += 1;
       await sleep(delay, ctx.signal);
@@ -392,41 +398,85 @@ interface Limiter {
   updatedAt: number;
   active: number;
   waiting: (() => void)[];
+  /** The rate the system's refusals have taught, requests a second, until slowUntil; then eased back. */
+  learnedRps: number | undefined;
+  slowUntil: number;
 }
 
 const limiters = new Map<string, Limiter>();
+/** Requests in flight to one connection's system at once, where its connector states no limit. */
+export const DEFAULT_MAX_CONCURRENT = 6;
+/** Where a system first says to slow down and no rate is known, the rate Silo drops to, then halves from. */
+const FIRST_SLOW_RPS = 8;
+/** How long a taught rate holds before Silo tries a little faster again. */
+const SLOW_HOLD_MS = 60_000;
+
+/** A refusal to keep up (429, or a request held until it timed out): half the rate, for a minute. */
+function slowDown(limiter: Limiter, declared: number | undefined): void {
+  const current = limiter.learnedRps ?? declared ?? FIRST_SLOW_RPS * 2;
+  limiter.learnedRps = Math.max(0.5, current / 2);
+  limiter.slowUntil = performance.now() + SLOW_HOLD_MS;
+  limiter.tokens = Math.min(limiter.tokens, 1);
+}
+
+/** The rate to keep to now: the connector's, or what the system taught, eased back half as fast again each quiet minute. */
+function rateOf(limiter: Limiter, declared: number | undefined): number | undefined {
+  if (limiter.learnedRps !== undefined && performance.now() >= limiter.slowUntil) {
+    const eased = limiter.learnedRps * 1.5;
+    if (declared === undefined ? eased >= FIRST_SLOW_RPS * 4 : eased >= declared) limiter.learnedRps = undefined;
+    else {
+      limiter.learnedRps = eased;
+      limiter.slowUntil = performance.now() + SLOW_HOLD_MS;
+    }
+  }
+  if (limiter.learnedRps === undefined) return declared;
+  return declared === undefined ? limiter.learnedRps : Math.min(declared, limiter.learnedRps);
+}
 
 /**
  * The manifest's per-connection limits (spec 14.3 rate_limits): a token bucket at
  * requestsPerSecond and at most maxConcurrent requests in flight, in this process. The bucket
  * holds at least one token, so a rate under one a second still sends, one request at a time.
+ * And what the system teaches (the UI walkthrough): when it says to slow down, or holds a request
+ * until it times out, every read of the connection keeps to half the rate for a minute, not only
+ * the refused request, so a burst of reads stops being refused together.
  */
 export async function limited<T>(ctx: ReadContext, work: () => Promise<T>): Promise<T> {
-  const { requestsPerSecond, maxConcurrent } = ctx.manifest.limits;
-  if (requestsPerSecond === undefined && maxConcurrent === undefined) return work();
-  const capacity = Math.max(1, requestsPerSecond ?? 0);
-  const limiter = limiters.get(ctx.connection.id) ?? { tokens: capacity, updatedAt: performance.now(), active: 0, waiting: [] };
+  const declared = ctx.manifest.limits.requestsPerSecond;
+  // Where the connector states no limit, Silo is still a polite client: a few requests in flight
+  // to one system at once. Many public APIs answer a burst by refusing (429) or by holding
+  // requests until they time out (data.police.uk held them for 30 seconds).
+  const maxConcurrent = ctx.manifest.limits.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+  const limiter = limiters.get(ctx.connection.id)
+    ?? { tokens: Math.max(1, declared ?? 1), updatedAt: performance.now(), active: 0, waiting: [], learnedRps: undefined, slowUntil: 0 };
   limiters.set(ctx.connection.id, limiter);
-  if (maxConcurrent !== undefined) {
-    while (limiter.active >= maxConcurrent) await new Promise<void>((resolve) => limiter.waiting.push(resolve));
+  while (limiter.active >= maxConcurrent) {
+    if (performance.now() >= ctx.deadline) checkDeadline({ ...ctx, deadline: 0 });
+    await new Promise<void>((resolve) => limiter.waiting.push(resolve));
   }
   limiter.active += 1;
   try {
-    if (requestsPerSecond !== undefined) {
-      for (;;) {
-        const now = performance.now();
-        limiter.tokens = Math.min(capacity, limiter.tokens + ((now - limiter.updatedAt) / 1000) * requestsPerSecond);
-        limiter.updatedAt = now;
-        if (limiter.tokens >= 1) {
-          limiter.tokens -= 1;
-          break;
-        }
-        const wait = ((1 - limiter.tokens) / requestsPerSecond) * 1000;
-        if (now + wait >= ctx.deadline) checkDeadline({ ...ctx, deadline: 0 });
-        await sleep(wait, ctx.signal);
+    for (;;) {
+      const rate = rateOf(limiter, declared);
+      if (rate === undefined) break;
+      const capacity = Math.max(1, rate);
+      const now = performance.now();
+      limiter.tokens = Math.min(capacity, limiter.tokens + ((now - limiter.updatedAt) / 1000) * rate);
+      limiter.updatedAt = now;
+      if (limiter.tokens >= 1) {
+        limiter.tokens -= 1;
+        break;
       }
+      const wait = ((1 - limiter.tokens) / rate) * 1000;
+      if (now + wait >= ctx.deadline) checkDeadline({ ...ctx, deadline: 0 });
+      await sleep(wait, ctx.signal);
     }
-    return await work();
+    try {
+      return await work();
+    } catch (error) {
+      if ((error instanceof SourceError && error.meaning === 'rate_limit') || (error instanceof AppError && error.code === 'egress.timeout')) slowDown(limiter, declared);
+      throw error;
+    }
   } finally {
     limiter.active -= 1;
     limiter.waiting.shift()?.();

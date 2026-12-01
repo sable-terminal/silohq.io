@@ -18,12 +18,13 @@ import { Checklist, type ChecklistStep, type StepState } from '../../components/
 import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { connectionHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
-import { plural } from '../../utils/format.util.ts';
+import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import { ApplicationSetup } from './beforeConnect.view.tsx';
@@ -36,7 +37,7 @@ type Build = Output<'getBuild'>;
 type Stage = Build['stages'][number];
 type Proposal = Build['proposals'][number];
 
-interface ProbeFindings { objects?: { object: string; sampled: number }[]; dropped?: { object: string; reason: string }[]; empty?: string[]; sparse?: { object: string }[]; correcting?: boolean; round?: number }
+interface ProbeFindings { objects?: { object: string; sampled: number }[]; dropped?: { object: string; reason: string }[]; empty?: string[]; sparse?: { object: string }[]; slow?: { object: string; reason: string }[]; correcting?: boolean; round?: number }
 interface ConformFindings { runId?: string; passed?: number; failed?: number; failedClasses?: string[] }
 interface WrittenFindings {
   section?: { address: string; pages: number; whole: boolean };
@@ -66,11 +67,18 @@ function attemptOf(stages: readonly Stage[], running: boolean): Stage[] {
   return stages.slice(last + 1).filter((s) => s.stage !== 'parse');
 }
 
-function Proposals({ connectionId, proposals, done }: { connectionId: string; proposals: readonly Proposal[]; done: boolean }) {
+function Proposals({ connectionId, proposals, done, named, sampled }: {
+  connectionId: string; proposals: readonly Proposal[]; done: boolean;
+  /** An object by its name on the page. */
+  named: (object: string) => string;
+  /** Records each object gave when read: one that gave none is not proposed by default, as nothing about it could be checked. */
+  sampled: ReadonlyMap<string, number>;
+}) {
   const say = useToast();
   const confirm = useMutation('confirmBuild', { invalidates: ['getBuild', 'listConnections', 'getConnection'] });
   const [decisions, setDecisions] = useState<Record<string, { accept: boolean; objectType: string; identifier: string }>>({});
-  const decision = (p: Proposal) => decisions[p.object] ?? { accept: true, objectType: p.objectType, identifier: p.identifier.join(', ') };
+  const empty = (p: Proposal) => sampled.get(p.object) === 0;
+  const decision = (p: Proposal) => decisions[p.object] ?? { accept: !empty(p), objectType: p.objectType, identifier: p.identifier.join(', ') };
   const accepted = proposals.filter((p) => decision(p).accept).length;
   return (
     <div className={styles.stack} data-grow-host="">
@@ -80,12 +88,19 @@ function Proposals({ connectionId, proposals, done }: { connectionId: string; pr
         return (
           <Panel key={p.object}>
             <div className={styles.stack} data-grow-host="">
-              <Checkbox label={<>Make <strong>{p.object}</strong> an object type</>} checked={d.accept} onChange={() => put({ accept: !d.accept })}
-                hint={`${plural(p.properties.length, 'property', 'properties')}${p.links.length > 0 ? `, ${plural(p.links.length, 'link')} to other types` : ''}; Silo is ${Math.round(p.confidence * 100)}% sure of it.`} />
+              <Checkbox label={<>Make <strong>{named(p.object)}</strong> an object type</>} checked={d.accept} onChange={() => put({ accept: !d.accept })}
+                hint={empty(p) ? 'No records came back when Silo read it, so nothing about it could be checked: left unticked. Tick it if you know the system holds records there.'
+                  : `${plural(p.properties.length, 'property', 'properties')}${p.links.length > 0 ? `, ${plural(p.links.length, 'link')} to other types` : ''}; Silo is ${Math.round(p.confidence * 100)}% sure of it.`} />
               {d.accept ? (
                 <div className={styles.split}>
                   <TextField label="Called" value={d.objectType} onChange={(e) => put({ objectType: e.target.value })} hint="What people will call one, such as Message." />
-                  <TextField label="Told apart by" value={d.identifier} onChange={(e) => put({ identifier: e.target.value })} hint="The field, or fields separated by commas, unique to each." />
+                  {p.identifier.length <= 1 ? (
+                    <SelectField label="Told apart by" value={d.identifier} onChange={(e) => put({ identifier: e.target.value })}
+                      hint="The field that is different for every one, such as its reference."
+                      options={p.properties.map((x) => ({ value: x.field, label: x.property || humanise(x.field) }))} />
+                  ) : (
+                    <TextField label="Told apart by" value={d.identifier} onChange={(e) => put({ identifier: e.target.value })} hint="The fields that together are different for every one, separated by commas." />
+                  )}
                 </div>
               ) : null}
             </div>
@@ -238,22 +253,26 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
   const readyToRead = before();
   let readState: StepState;
   let readDetail: ReactNode;
+  // An object by the name the page gives it elsewhere, never its key.
+  const named = (key: string) => s?.objects.find((x) => x.name === key)?.label ?? humanise(key);
   if (reading) {
     readState = 'running';
     readDetail = probeFindings?.correcting === true
-      ? `Some objects came back empty or could not be read (${[...(probeFindings.dropped ?? []).map((d) => d.object), ...(probeFindings.empty ?? []), ...(probeFindings.sparse ?? []).map((x) => x.object)].join(', ')}): Silo is correcting the connector and reading again.`
-      : `Reading a sample of each object from ${provider}.`;
+      ? `Some objects came back empty or could not be read (${[...(probeFindings.dropped ?? []).map((d) => d.object), ...(probeFindings.empty ?? []), ...(probeFindings.sparse ?? []).map((x) => x.object)].map(named).join(', ')}): Silo is correcting the connector and reading again.`
+      : <>Reading a sample of each object from {provider}{readRow?.startedAt != null ? <>, since <Time value={readRow.startedAt} /></> : null}. A system with many kinds of record, or one that asks Silo to slow down, can take several minutes. You can leave this page: it carries on, and the step shows here when it is done.</>;
   } else if (readRow?.status === 'failed') {
     readState = 'failed';
     const dropped = readFindings?.dropped ?? probeFindings?.dropped ?? [];
-    readDetail = <>{stopped(readRow, provider)}{dropped.length > 0 ? <ul className={styles.plainList}>{dropped.map((d) => <li key={d.object}><strong>{d.object}</strong>: {sayReason('failed', `error:${d.reason}`).says}</li>)}</ul> : null}</>;
+    readDetail = <>{stopped(readRow, provider)}{dropped.length > 0 ? <ul className={styles.plainList}>{dropped.map((d) => <li key={d.object}><strong>{named(d.object)}</strong>: {sayReason('failed', `error:${d.reason}`).says}</li>)}</ul> : null}</>;
   } else if (readRow !== undefined) {
     readState = 'done';
     const objects = (probeFindings?.objects ?? []).filter((o) => typeof o.sampled === 'number');
     const dropped = readFindings?.dropped ?? probeFindings?.dropped ?? [];
     readDetail = <>
-      Read {objects.length > 0 ? objects.map((o) => `${o.object} (${plural(o.sampled, 'record')})`).join(', ') : (s?.objects ?? []).map((o) => o.label ?? o.name).join(', ')}.
-      {dropped.length > 0 ? ` Left out, as they could not be read: ${dropped.map((d) => `${d.object} (${sayReason('failed', `error:${d.reason}`).says.toLowerCase()})`).join(', ')}.` : ''}
+      Read {objects.length > 0 ? objects.map((o) => `${named(o.object)} (${plural(o.sampled, 'record')})`).join(', ') : (s?.objects ?? []).map((o) => o.label ?? o.name).join(', ')}.
+      {(probeFindings?.slow ?? []).length > 0 ? ` Not read yet, as ${provider} asked Silo to slow down: ${(probeFindings?.slow ?? []).map((x) => named(x.object)).join(', ')}. ${(probeFindings?.slow ?? []).length === 1 ? 'It is' : 'They are'} kept, and read again when the tests run; if ${(probeFindings?.slow ?? []).length === 1 ? 'it is' : 'they are'} still refused, press Read it again later.` : ''}
+      {objects.some((o) => o.sampled === 0) ? ` No records came back from ${objects.filter((o) => o.sampled === 0).map((o) => named(o.object)).join(', ')}: Silo could not check what ${objects.filter((o) => o.sampled === 0).length === 1 ? 'it holds' : 'they hold'}, so ${objects.filter((o) => o.sampled === 0).length === 1 ? 'it is' : 'they are'} not proposed as object types. If the system has records there, press Read it again.` : ''}
+      {dropped.length > 0 ? ` Left out, as they could not be read: ${dropped.map((d) => { const why = sayReason('failed', `error:${d.reason}`).says; return `${named(d.object)} (${why.charAt(0).toLowerCase()}${why.slice(1)})`; }).join(', ')}.` : ''}
     </>;
   } else {
     readState = readyToRead ? 'todo' : 'waiting';
@@ -307,7 +326,8 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
     detail: proposed
       ? 'Silo proposes an object type for each thing it reads, with what people will call it and what tells one apart. Correct any, untick what you do not want, then confirm.'
       : 'Proposed once it is read and tested: what people will query, and what Ask answers about.',
-    body: proposed ? <Proposals connectionId={connectionId} proposals={b.proposals} done={confirmed} /> : undefined,
+    body: proposed ? <Proposals connectionId={connectionId} proposals={b.proposals} done={confirmed} named={named}
+      sampled={new Map((probeFindings?.objects ?? []).filter((o) => typeof o.sampled === 'number').map((o) => [o.object, o.sampled]))} /> : undefined,
   });
 
   // Live.

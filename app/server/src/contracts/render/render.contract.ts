@@ -53,6 +53,8 @@ export const renderExport = defineContract({
   service: 'render', name: 'renderExport', method: 'POST', path: '/v1/exports', callers: ['gateway', 'scheduler'],
   // A retry under the same key returns the file it made, never a second one.
   shed: 'export_render', context: 'organisation', idempotency: 'keyed',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 120_000,
   body: z.strictObject({
     /** The compiled plan whose result is exported (ontology.compiled_manifests). */
     planId: z.uuid(),

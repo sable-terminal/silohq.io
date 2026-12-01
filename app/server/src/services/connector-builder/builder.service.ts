@@ -118,8 +118,13 @@ interface WrittenFindings {
 /** D364: rounds of pages the model may ask to read, and of corrections to a manifest failing its checks. */
 const READ_ROUNDS = 3;
 /** D368: the pages of a documentation section read at most, a few at a time, and the characters given to the model whole. */
+/** Read failures that are the system being busy, not the connector being wrong. */
+const TRANSIENT_READ_FAILURES = new Set(['source.rate_limit', 'egress.timeout', 'request.timeout', 'connect.wall_time', 'service.timeout', 'egress.unreachable']);
+/** The pause before an object the system would not give is asked for again. */
+const SLOW_RETRY_PAUSE_MS = 5_000;
 const SECTION_PAGES = 250;
-const SECTION_WIDTH = 6;
+// Pages read at once: few enough that a documentation site's rate limit is rarely reached.
+const SECTION_WIDTH = 3;
 const WHOLE_CHARS = 600_000;
 
 /** D368: something said to the person following a draft, as it happens. */
@@ -348,7 +353,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         current = await saveAndFollow(ctx, connectionId, connection.connectorId, raw, derivedKey(key, `raw${round}`));
         const out = await deps.services.call(inferConnection, {
           body: { connectionId, sampleSize: SAMPLE, ...(only === undefined ? {} : { objects: only }) },
-        }, { ...ctx, timeoutMs: 120_000 });
+        }, ctx);
         return { compiled, out };
       };
       const { compiled, out } = await rawProbe(draft, undefined, 1);
@@ -454,21 +459,44 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         const observed: InferredObject[] = [];
         const dropped: { object: string; reason: string; status?: number }[] = [];
         const probed: { object: string; sampled: number; filled: Record<string, number> }[] = [];
+        // Objects the system would not give yet (it said to slow down, or held the request): not
+        // the connector's fault, so tried again once, slower, and if still refused kept, not
+        // dropped or sent to be corrected (the UI walkthrough: data.police.uk).
+        const slow: { object: string; reason: string }[] = [];
+        const readOne = async (o: Manifest['objects'][number]) => {
+          const out = await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: SAMPLE } } }, ctx);
+          const filled = Object.fromEntries(o.fields.map((f) => [f.name, out.rows.filter((r) => r[f.name] !== null && r[f.name] !== undefined).length]));
+          probed.push({ object: o.name, sampled: out.rows.length, filled });
+          observed.push(asObserved(o, out.rows.length, filled));
+        };
+        const later: Manifest['objects'][number][] = [];
         for (const o of manifest.objects) {
           try {
-            const out = await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: SAMPLE } } }, ctx);
-            const filled = Object.fromEntries(o.fields.map((f) => [f.name, out.rows.filter((r) => r[f.name] !== null && r[f.name] !== undefined).length]));
-            probed.push({ object: o.name, sampled: out.rows.length, filled });
-            observed.push(asObserved(o, out.rows.length, filled));
+            await readOne(o);
           } catch (error) {
             if (!isAppError(error)) throw error;
+            if (TRANSIENT_READ_FAILURES.has(error.code)) {
+              later.push(o);
+              continue;
+            }
             const status = Number(error.details['status']);
             dropped.push({ object: o.name, reason: error.code, ...(Number.isInteger(status) && status > 0 ? { status } : {}) });
           }
         }
-        return { observed, dropped, probed };
+        for (const o of later) {
+          if (signal.aborted) break;
+          await new Promise((resolve) => setTimeout(resolve, SLOW_RETRY_PAUSE_MS));
+          try {
+            await readOne(o);
+          } catch (error) {
+            if (!isAppError(error)) throw error;
+            if (TRANSIENT_READ_FAILURES.has(error.code)) slow.push({ object: o.name, reason: error.code });
+            else dropped.push({ object: o.name, reason: error.code });
+          }
+        }
+        return { observed, dropped, probed, slow };
       };
-      let { observed, dropped, probed } = await readAll(current.manifest);
+      let { observed, dropped, probed, slow } = await readAll(current.manifest);
       // D364: a manifest the model wrote is corrected from what reading it found, a few rounds at most.
       let rounds = 0;
       for (;;) {
@@ -479,23 +507,24 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           return p.sampled > 0 && unfilled.length >= 2 && unfilled.length * 2 >= Object.keys(p.filled).length ? [{ object: p.object, sampled: p.sampled, unfilled }] : [];
         });
         if (parse.written === undefined || (dropped.length === 0 && empty.length === 0 && sparse.length === 0) || rounds >= maxRounds || signal.aborted) break;
-        await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, empty, sparse, described: true, round: rounds + 1, correcting: true }, null);
+        await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, empty, sparse, slow, described: true, round: rounds + 1, correcting: true }, null);
         rounds += 1;
         const corrected = await repair(ctx, connectionId, connection, current, parse, { dropped, empty, sparse }, key, rounds);
         if (corrected === undefined) break;
         current = corrected;
-        ({ observed, dropped, probed } = await readAll(current.manifest));
+        ({ observed, dropped, probed, slow } = await readAll(current.manifest));
       }
       if (probed.length === 0) {
-        await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, described: true, rounds }, { code: 'build.probe_empty', failures: dropped });
+        await record(ctx, connectionId, current.id, 'probe', 'failed', { dropped, slow, described: true, rounds }, { code: 'build.probe_empty', failures: [...dropped, ...slow] });
         return;
       }
-      await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, described: true, rounds }, null);
+      await record(ctx, connectionId, current.id, 'probe', 'completed', { objects: probed, dropped, slow, described: true, rounds }, null);
       if (signal.aborted) return;
 
       stage = 'reconcile';
       if (dropped.length > 0) {
-        const keep = new Set(probed.map((p) => p.object));
+        // Kept: what was read, and what the system would not give yet (it is read again when the tests run).
+        const keep = new Set([...probed.map((p) => p.object), ...slow.map((x) => x.object)]);
         current = await saveAndFollow(ctx, connectionId, connection.connectorId, {
           ...current.manifest,
           objects: current.manifest.objects.filter((o) => keep.has(o.name)).map((o) => ({ ...o, relationships: o.relationships.filter((r) => keep.has(r.targetObject)) })),
@@ -697,29 +726,45 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     const pages = [first];
     await say(`Its section, ${address}, links ${queue.length} more pages: reading every one`);
     let told = 0;
+    // Pages the site would not give, tried again once, one at a time, after the rest.
+    const refused: string[] = [];
+    const fetchPage = async (url: string) => {
+      try {
+        const r = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
+        return r.outcome === 'fetched' ? readPage(r.text, r.contentType, r.url) : undefined;
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        return null;
+      }
+    };
+    const keep = (page: ReadPage) => {
+      seen.add(page.url);
+      pages.push(page);
+      add(page.links);
+    };
     while (queue.length > 0 && pages.length < SECTION_PAGES) {
       const batch = queue.splice(0, Math.min(SECTION_WIDTH, SECTION_PAGES - pages.length));
-      const got = await Promise.all(batch.map(async (url) => {
-        try {
-          const r = await deps.services.call(fetchDocument, { body: { url } }, call(ctx));
-          return r.outcome === 'fetched' ? readPage(r.text, r.contentType, r.url) : undefined;
-        } catch (error) {
-          if (!isAppError(error)) throw error;
-          return undefined;
+      const got = await Promise.all(batch.map(fetchPage));
+      got.forEach((page, i) => {
+        if (page === null) refused.push(batch[i]!);
+        else if (page !== undefined) keep(page);
+      });
+      if (queue.length === 0 && refused.length > 0 && pages.length < SECTION_PAGES) {
+        for (const url of refused.splice(0)) {
+          const page = await fetchPage(url);
+          if (page === null) refused.push(url);
+          else if (page !== undefined) keep(page);
+          if (pages.length >= SECTION_PAGES) break;
         }
-      }));
-      for (const page of got) {
-        if (page === undefined) continue;
-        seen.add(page.url);
-        pages.push(page);
-        add(page.links);
+        break;
       }
       if (pages.length - told >= 25) {
         told = pages.length;
         await say(`Read ${pages.length} pages${queue.length > 0 ? `, ${queue.length} to go` : ''}`);
       }
     }
-    await say(`Read ${pages.length} pages of its documentation${queue.length > 0 ? ` (the first ${SECTION_PAGES}; ${queue.length} more not read)` : ''}`);
+    await say(`Read ${pages.length} pages of its documentation${queue.length > 0 ? ` (the first ${SECTION_PAGES}; ${queue.length} more not read)` : ''}`
+      + `${refused.length > 0 ? `; ${refused.length} ${refused.length === 1 ? 'page' : 'pages'} the site would not give, so the connector may miss what ${refused.length === 1 ? 'it describes' : 'they describe'}` : ''}`);
     return { address, pages };
   }
 
@@ -922,7 +967,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
             return rawObject(o.name, { method: request.method, path: request.path, query: request.query, headers: request.headers, ...(request.body === undefined ? {} : { body: request.body }) });
           }),
         }, derivedKey(key, `raw-r${round}`));
-        const out = await deps.services.call(inferConnection, { body: { connectionId, sampleSize: SAMPLE } }, { ...ctx, timeoutMs: 120_000 });
+        const out = await deps.services.call(inferConnection, { body: { connectionId, sampleSize: SAMPLE } }, ctx);
         for (const o of out.schema.objects) {
           const at = o.recordsPath === null || o.recordsPath === '' || o.recordsPath === '$' ? 'the body itself' : o.recordsPath;
           found.push(`${o.object}: its first request's records sit at ${at}; their fields: ${o.fields.slice(0, FIELDS_TOLD).map((f) => `${f.path} (${f.type})`).join(', ')}`);

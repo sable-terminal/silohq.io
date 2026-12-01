@@ -55,6 +55,8 @@ export const installCatalogueRelease = defineContract({
   service: 'catalogue', name: 'installCatalogueRelease', method: 'POST', path: '/v1/catalogue/releases', callers: ['fleet-control'],
   // Installing a release again installs nothing new.
   context: 'none', idempotency: 'none',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 120_000,
   body: z.strictObject({
     release: catalogueRelease,
     /** Ed25519 over "silo.catalogue.v1\0" and the release's canonical JSON. */

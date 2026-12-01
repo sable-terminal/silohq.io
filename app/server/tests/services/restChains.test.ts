@@ -32,6 +32,8 @@ let server: Server;
 let base = '';
 const asked: string[] = [];
 let polls = 0;
+const burst: number[] = [];
+let refusals = 0;
 let cell: ConnectCell;
 let gateway: ServiceClient;
 let root: Signed;
@@ -72,6 +74,16 @@ before(async () => {
     if (p === '/me') return reply(res, 200, { tenants: [{ id: 't-9', name: 'Acme Trading' }] });
     if (p === '/invoices') return req.headers['tenant-id'] === 't-9' ? reply(res, 200, { invoices: [{ id: 'i1', total: 120 }] }) : reply(res, 403, {});
     // D369: a list whose every record's details are slow: more than one read's wall time in all.
+    // A system that refuses a burst: more than four requests in a second are told to slow down, with no Retry-After.
+    if (p === '/burst' || p.startsWith('/burst/')) {
+      const now = Date.now();
+      burst.splice(0, burst.length, ...burst.filter((t) => now - t < 1000), now);
+      if (burst.length > 4) {
+        refusals += 1;
+        return reply(res, 429, { error: 'slow down' });
+      }
+      return p === '/burst' ? reply(res, 200, { items: Array.from({ length: 8 }, (_, i) => ({ id: `b${i}` })) }) : reply(res, 200, { id: p.slice('/burst/'.length) });
+    }
     if (p === '/slow') return reply(res, 200, { items: Array.from({ length: 40 }, (_, i) => ({ id: `s${i}` })) });
     const slow = /^\/slow\/([^/]+)$/.exec(p);
     if (slow) {
@@ -178,6 +190,12 @@ const SLOW = [{
   source: { kind: 'rest', request: { method: 'GET', path: '/slow' }, records: { jsonata: 'items' }, each: [{ request: { method: 'GET', path: '/slow/{record.id}' }, merge: { jsonata: '$' } }] },
 }];
 
+/** The UI walkthrough: eight records' details from a system that refuses more than four requests a second. */
+const BURSTY = [{
+  name: 'bursty', identifier: ['id'], fields: idOnly,
+  source: { kind: 'rest', request: { method: 'GET', path: '/burst' }, records: { jsonata: 'items' }, each: [{ request: { method: 'GET', path: '/burst/{record.id}' }, merge: { jsonata: '$' } }] },
+}];
+
 const CODED = [
   { name: 'coded_messages', identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'subject', type: 'string' }], source: { ...mail, code: code(DETAILS_IN_CODE) } },
   {
@@ -199,7 +217,7 @@ async function connection(): Promise<string> {
   const connector = await gateway.call(createConnector, { body: { slug: `chains-${uuidv7().slice(-12)}`, name: 'Chained API', provider: 'Example', sourceRoute: 'visual' } }, keyed());
   await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
     schemaVersion: '1', identity: { name: 'Chained API', provider: 'Example', version: '1.0.0' },
-    transport: { viaAgent: false, baseUrl: base }, protocol: { kind: 'rest' }, params: [], auth: { strategy: 'none', fields: [] }, objects: [...OBJECTS, ...CODED, ...SLOW],
+    transport: { viaAgent: false, baseUrl: base }, protocol: { kind: 'rest' }, params: [], auth: { strategy: 'none', fields: [] }, objects: [...OBJECTS, ...CODED, ...SLOW, ...BURSTY],
   }) } }, keyed());
   const created = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Chained API', owningScopeId: cell.scopes['engineering']! } }, keyed());
   await gateway.call(changeConnectionStatus, { params: { connectionId: created.id }, body: { move: 'probe', version: created.version } }, cell.as(root));
@@ -254,7 +272,16 @@ describe('request chains (D362)', () => {
     asked.length = 0;
     const result = await read(id, 'messages', 2);
     assert.deepEqual(result.rows.map((r) => r['id']), ['m1', 'm2']);
-    assert.deepEqual(asked.filter((a) => a.startsWith('GET /mail/messages/')), ['GET /mail/messages/m1?format=metadata', 'GET /mail/messages/m2?format=metadata']);
+    // Asked side by side, so in either order.
+    assert.deepEqual(asked.filter((a) => a.startsWith('GET /mail/messages/')).sort(), ['GET /mail/messages/m1?format=metadata', 'GET /mail/messages/m2?format=metadata']);
+  });
+
+  test('a system that refuses bursts is read whole: told to slow down, every read of the connection slows, and the refused requests are asked again', async () => {
+    const id = await connection();
+    refusals = 0;
+    const result = await read(id, 'bursty');
+    assert.deepEqual(result.rows.map((r) => r['id']).sort(), ['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7']);
+    assert.ok(refusals > 0, 'it was told to slow down at least once');
   });
 
   test('parents and their children: each parent\'s own list read over its pages, every child a record carrying its parent', async () => {

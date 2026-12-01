@@ -23,6 +23,8 @@ export const installAgentRelease = defineContract({
   callers: ['fleet-control'],
   // A release installed again changes nothing.
   context: 'none', idempotency: 'none',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 120_000,
   body: z.strictObject({
     /** The channel head (silo.channel.v1) naming the release. */
     head: signedText(4096),

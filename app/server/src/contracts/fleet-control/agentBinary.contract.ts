@@ -21,6 +21,8 @@ export const readAgentBinary = defineContract({
   service: 'fleet-control', name: 'readAgentBinary', method: 'GET', path: '/v1/agent-binaries/:sha256',
   callers: ['fleet-control'],
   context: 'none', idempotency: 'none',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 60_000,
   params: z.strictObject({ sha256: sha256Hex }),
   query: z.strictObject({ offset: z.coerce.number().int().min(0).max(MAX_AGENT_BINARY_BYTES) }),
   response: z.object({

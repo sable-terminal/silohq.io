@@ -114,6 +114,8 @@ export const inferConnection = defineContract({
   callers: ['gateway', 'connector-builder', 'visual-builder', 'connector-maintenance'],
   // A probe changes nothing at the source; each call is a new probe run.
   context: 'organisation', idempotency: 'none',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 240_000,
   body: z.strictObject({
     connectionId: z.uuid(),
     /** The manifest objects to read; all when absent. */

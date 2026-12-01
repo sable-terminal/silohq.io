@@ -10,18 +10,16 @@ export interface SaidReason {
   fix?: string;
 }
 
-const BUILDER = 'Correct the connector in the connector builder, then run the tests again.';
+// What a person can do about a connector at fault, without code: Silo rewrites the part that failed
+// from what the system actually returns; a developer can still correct it by hand.
+const BUILDER = 'Press Read it again on the connection\'s Overview: Silo corrects the connector from what the system returns, then runs the tests again. A developer can also correct it under Connector code.';
+const SLOW = 'The system was slow to answer, or asked Silo to slow down, during this read. Press Run the tests again: a slow moment usually passes. '
+  + 'If it fails the same way again, press Read it again on the connection\'s Overview so Silo corrects the slow part.';
 
 /** Errors a read can end with, by the code after "error:" (or "classified:"). */
 const ERRORS: Readonly<Record<string, SaidReason>> = {
-  'request.timeout': {
-    says: 'Reading it took longer than a read may',
-    fix: 'Each read has about a minute. A connector that fetches every record\'s details one request at a time, or waits on a rate limit the system\'s documentation does not state, reads slowly: ask for fewer records a page, or remove the guessed rate limit. ' + BUILDER,
-  },
-  'connect.wall_time': {
-    says: 'Reading it took longer than a read may',
-    fix: 'Each read has about a minute. A connector that fetches every record\'s details one request at a time, or waits on a rate limit the system\'s documentation does not state, reads slowly: ask for fewer records a page, or remove the guessed rate limit. ' + BUILDER,
-  },
+  'request.timeout': { says: 'Reading it took longer than a read may', fix: SLOW },
+  'connect.wall_time': { says: 'Reading it took longer than a read may', fix: SLOW },
   'connect.rows_per_source_step': { says: 'It returned more records than one read may hold' },
   'connect.max_pages': {
     says: 'Its paging did not stop within the pages the connector allows',
@@ -49,6 +47,11 @@ const ERRORS: Readonly<Record<string, SaidReason>> = {
     fix: 'The connector sends a parameter the system does not accept. ' + BUILDER,
   },
   'source_unreachable': { says: 'The system could not be reached', fix: 'Check its address, and that it is up, then run the tests again.' },
+  'connection.parameter_missing': {
+    says: 'It needs a value Silo was not given, such as which area or account to read',
+    fix: 'Give it under Settings and credentials, or press Read it again on the connection\'s Overview so Silo reads it through the records that list those values instead.',
+  },
+  'connection.parameter_invalid': { says: 'A value given for it is not in the form the system needs', fix: 'Correct it under Settings and credentials, then read it again.' },
 };
 
 function said(code: string): SaidReason {
@@ -60,7 +63,8 @@ function said(code: string): SaidReason {
   if (code.startsWith('connect.expression') || code.startsWith('expression.')) {
     return { says: 'One of the connector\'s expressions failed on what the system sent', fix: BUILDER };
   }
-  return { says: `It failed (${code.replaceAll('_', ' ')})` };
+  // Never the code alone: what is known is that it failed, and where to look.
+  return { says: 'It failed in a way Silo does not explain yet', fix: `Press Read it again on the connection's Overview. If it keeps failing, contact support and quote "${code}".` };
 }
 
 const NOT_APPLICABLE: Readonly<Record<string, string>> = {

@@ -23,7 +23,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useBlocked, useMutation, useQuery } from '../../data/query.data.ts';
 import { useParam } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
-import { formatDuration, plural } from '../../utils/format.util.ts';
+import { formatDuration, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { sayReason, testName } from './testReasons.view.ts';
 import { TEST_CLASS, TRIGGER, type Connection, type TestClass } from './words.view.ts';
@@ -54,7 +54,7 @@ export function TestTable({ tests, label }: { tests: readonly TestRow[]; label: 
     <DataTable label={label} rows={tests} rowKey={(t) => t.id} dense columns={[
       { id: 'test', header: 'Test', primary: true, sortValue: (t) => t.id, cell: (t) => <span title={t.id}>{testName(t.id)}</span> },
       { id: 'class', header: 'Checks', width: 'md', sortValue: (t) => t.class, cell: (t) => TEST_CLASS[t.class] },
-      { id: 'object', header: 'Object', width: 'md', cell: (t) => t.object ?? '—' },
+      { id: 'object', header: 'Object', width: 'md', cell: (t) => (t.object === null ? '—' : humanise(t.object)) },
       { id: 'outcome', header: 'Outcome', width: 'sm', sortValue: (t) => t.outcome, cell: (t) => <Status tone={OUTCOME[t.outcome].tone}>{OUTCOME[t.outcome].label}</Status> },
       { id: 'why', header: 'What happened', cell: (t) => (t.reason === null ? '' : (
         <span className={styles.muted} title={t.reason}>{sayReason(t.outcome, t.reason).says}{t.operator !== null ? ` (${t.operator.field} ${t.operator.op})` : ''}</span>
@@ -72,7 +72,7 @@ function WhatToDo({ tests }: { tests: readonly TestRow[] }) {
     const said = sayReason(t.outcome, t.reason);
     if (said.fix === undefined) continue;
     const seen = fixes.get(said.fix) ?? { says: said.says, fix: said.fix, objects: new Set<string>() };
-    if (t.object !== null) seen.objects.add(t.object);
+    if (t.object !== null) seen.objects.add(humanise(t.object));
     fixes.set(said.fix, seen);
   }
   if (fixes.size === 0) return null;
@@ -90,6 +90,17 @@ function WhatToDo({ tests }: { tests: readonly TestRow[] }) {
 function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
   const run = useQuery('getConformanceRun', { params: { runId } });
   const r = run.data;
+  const say = useToast();
+  const [, setRun] = useParam('run');
+  const again = useMutation('startConformanceRun', { invalidates: ['listConformanceRuns', 'getBuild'] });
+  const runAgain = async () => {
+    if (r === undefined) return;
+    const started = await again.run({ body: { connectionId: r.connectionId, classes: STARTABLE.filter((c) => r.classesRun.includes(c)), trigger: 'manual' } });
+    if (started.ok) {
+      say('Tests started again: results appear as each one finishes');
+      setRun(started.data.id);
+    }
+  };
   useRefreshWhile(r?.status === 'running', run.refetch);
   const result = r === undefined ? undefined : outcome(r);
   return (
@@ -112,6 +123,12 @@ function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
             </Banner>
           ) : null}
           {r.status !== 'running' ? <WhatToDo tests={r.tests} /> : null}
+          {r.status !== 'running' && !r.gate.verified ? (
+            <div className={styles.row}>
+              <Button variant="primary" icon="play" pending={again.pending} blocked={again.blocked} onClick={() => void runAgain()}>Run the tests again</Button>
+              {again.error !== undefined ? <ErrorMessage error={again.error} /> : null}
+            </div>
+          ) : null}
           {r.status !== 'running' && r.gate.failedClasses.length > 0 ? (
             <Banner tone="warn" title="What kept it from passing">
               {r.gate.failedClasses.map((c) => TEST_CLASS[c]).join(', ')}

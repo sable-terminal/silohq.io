@@ -68,6 +68,8 @@ export const CONVERT_FORMATS = ['geojson', 'kml', 'kmz', 'gpx', 'shapefile', 'ge
 export const convertSiloFile = defineContract({
   service: 'siloes-import', name: 'convertSiloFile', method: 'POST', path: '/v1/silo-files/:siloFileId/conversions', callers: ['files'],
   context: 'organisation', idempotency: 'none', params: byFile,
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 60_000,
   body: z.strictObject({ format: z.enum(CONVERT_FORMATS) }),
   response: z.object({
     name: z.string(), contentType: z.string(), contentBase64: recordValue(z.string()),

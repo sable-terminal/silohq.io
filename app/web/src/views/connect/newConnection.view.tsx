@@ -48,7 +48,7 @@ function Catalogue({ onChoose }: { onChoose: (connectorId: string) => void }) {
           options={[{ value: 'certified', label: TIER.certified }, { value: 'private', label: TIER.private }]} />
       </Toolbar>
       <QueryView query={catalogue} what="The catalogue" isEmpty={() => usable.length === 0}
-        empty={<EmptyState icon="search" kind="none" title={q.trim().length >= 2 ? `${q.trim()} is not in the catalogue yet` : 'No connector matches'}
+        empty={<EmptyState icon="search" kind="none" title={q.trim().length >= 2 ? `${q.trim()} is not in the catalogue yet` : tier !== '' ? 'No connector of that kind yet' : 'No ready-made connectors here yet'}
           action={<span className={styles.row}><Button variant="primary" onClick={() => set({ write: '1' })}>Connect it from its documentation</Button><LinkButton href="/connect/fde/?new=1">Ask the AI FDE</LinkButton></span>}>
           Silo can connect most systems that have an API from their documentation: give it the address of the documentation, and it writes the connector and walks you through the rest.
         </EmptyState>}>

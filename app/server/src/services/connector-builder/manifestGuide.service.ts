@@ -65,6 +65,7 @@ WHEN ASKED AGAIN: you may be given the manifest you wrote and what Silo found: t
 BEFORE ANSWERING, check the manifest against each of these and correct it where it fails:
 1. baseUrl joined to each request path gives the address the documentation gives for that endpoint.
 2. A parameter is declared only for what differs between customers and the documentation does not settle; where the documentation names a value meaning the signed-in user or account (such as "me"), the path uses it.
+2a. No parameter stands for another object's identifier: where an endpoint's path or query needs one (a team, a project, a region, a force), that object is read for each record of the object that lists them, in each, with the identifier carried by $record. An endpoint that needs a value no record gives (a place, a date range) and has no default is left out of objects and said in cannot, with what a person can see instead.
 3. Sign-in: where the provider issues a refresh token only when asked (offline access, a consent prompt), the authorise URL asks for it; scopes are the documented read-only ones.
 4. Every field a person would look for in each object is a field of its own, taken out of nested structures with value: none is left only inside a json field.
 5. Dates and times are date or date-time fields, epoch numbers converted with value.

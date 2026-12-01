@@ -18,6 +18,8 @@ export const extractDocument = defineContract({
   service: 'model-gateway', name: 'extractDocument', method: 'POST', path: '/v1/extractions',
   callers: ['siloes-import'],
   context: 'organisation', idempotency: 'none',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 270_000,
   body: z.strictObject({
     siloId: z.uuid(),
     fileId: z.uuid(),

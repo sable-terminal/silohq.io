@@ -25,6 +25,8 @@ const HOLDERS = ['gateway'] as const;
 export const openLiveSubscription = defineContract({
   service: 'state-plane', name: 'openLiveSubscription', method: 'POST', path: '/v1/live-subscriptions',
   callers: HOLDERS, shed: 'subscription', context: 'organisation', idempotency: 'none',
+  // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
+  timeoutMs: 90_000,
   body: z.strictObject({
     subscriptionId,
     set: setReference,
