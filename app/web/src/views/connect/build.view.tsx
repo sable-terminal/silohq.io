@@ -157,6 +157,13 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
   const runs = useQuery('listConformanceRuns', { params: { connectionId }, query: { limit: 1 } });
   const testing = runs.data?.runs[0]?.status === 'running';
   useRefreshWhile(b?.running === true || testing, runs.refetch, 2000);
+  // A run that ends while the page is open is read into the build: one that passed after the build's own failed carries it on.
+  const wasTesting = useRef(false);
+  const refetchBuild = read.refetch;
+  useEffect(() => {
+    if (wasTesting.current && !testing) void refetchBuild();
+    wasTesting.current = testing;
+  }, [testing, refetchBuild]);
   const probe = useMutation('probeBuild', { invalidates: ['getBuild'] });
   const signIn = useMutation('startOAuthFlow');
   const change = useMutation('changeConnectionStatus', { invalidates: ['getBuild', 'getConnection', 'listConnections'] });

@@ -6,7 +6,7 @@
 // named record changed and restored. Writes are enabled only on a passed run on the
 // connection's current connector version, by someone who may enable them.
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -20,7 +20,7 @@ import { EmptyState, ErrorMessage, Loading } from '../../components/states.compo
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useBlocked, useMutation, useQuery } from '../../data/query.data.ts';
+import { useBlocked, useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useParam } from '../../hooks/params.hook.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { formatDuration, humanise, plural } from '../../utils/format.util.ts';
@@ -87,6 +87,21 @@ function WhatToDo({ tests }: { tests: readonly TestRow[] }) {
   );
 }
 
+/**
+ * When a run that was running ends, what it decides is read again: the connection's Overview (its
+ * setup steps, a build carrying on once its tests pass) shows it without a reload.
+ */
+function useWhenRunsEnd(running: boolean): void {
+  const { cache } = useData();
+  const was = useRef(false);
+  useEffect(() => {
+    if (was.current && !running) {
+      cache.invalidate((name) => name === 'getBuild' || name === 'getConnection' || name === 'listConnections' || name === 'listConformanceRuns');
+    }
+    was.current = running;
+  }, [running, cache]);
+}
+
 function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
   const run = useQuery('getConformanceRun', { params: { runId } });
   const r = run.data;
@@ -102,6 +117,7 @@ function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
     }
   };
   useRefreshWhile(r?.status === 'running', run.refetch);
+  useWhenRunsEnd(r?.status === 'running');
   const result = r === undefined ? undefined : outcome(r);
   return (
     <Dialog open onClose={onClose} drawer size="lg" title="Test run" description={r === undefined ? undefined : <>Started <Time value={r.startedAt} /></>}>
@@ -184,6 +200,7 @@ function Conformance({ connection }: { connection: Connection }) {
   const runs = useQuery('listConformanceRuns', { params: { connectionId: connection.id }, query: { limit: 25 } });
   const running = (runs.data?.runs ?? []).some((r) => r.status === 'running');
   useRefreshWhile(running, runs.refetch);
+  useWhenRunsEnd(running);
   return (
     <Section title="Tests" description="Each run checks Silo reads the system correctly: a sample, every page, filters, and the system's errors. Nothing in the system changes. A connection can be confirmed once a run passes."
       actions={connection.status === 'revoked' ? undefined : <Button icon="play" onClick={() => setStarting(true)}>Run the tests</Button>}>
