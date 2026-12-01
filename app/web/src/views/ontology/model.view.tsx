@@ -634,7 +634,7 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
             values: '', scale: '', typeParams: {}, computed: r.data.element.version.id, shared: undefined, mappings: [] };
           const t = await putType.run({ params: { branchId, apiName: target.apiName }, body: { ...draft.body, expectedHeadVersionId: r.data.version.id, properties: [...draft.rows, row].map(rowBody) } });
           if (!t.ok) return;
-          say(`Saved on the branch, with ${target.displayName}'s new property ${name.trim()}`);
+          say(`Saved on the branch, and added to ${target.displayName} as the property ${name.trim()}`);
         } else {
           say('Saved on the branch');
         }

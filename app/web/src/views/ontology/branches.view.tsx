@@ -51,7 +51,7 @@ function ProposeDialog({ branch, open, onClose }: { branch: Branch; open: boolea
   };
   return (
     <Dialog open={open} onClose={onClose} title="Propose these changes" size="md" busy={submit.pending}
-      description="Reviewers see each change, its class and its impact on everything that depends on it. Someone other than you approves it.">
+      description="Reviewers see each change, its class and its impact on everything that depends on it. Anyone who may confirm model changes approves it, you included, unless your organisation asks for a second person.">
       <form className={styles.form} onSubmit={send}>
         <TextField label="Title" required value={title} onChange={(e) => setTitle(e.target.value)} data-autofocus />
         <TextArea label="Why" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} hint="What it is for, for the reviewers." />

@@ -221,6 +221,8 @@ export const previewPipeline = defineContract({
   context: 'organisation', idempotency: 'none', params,
   body: z.strictObject({ document: pipelineDocument.optional(), /** A scenario branch of the caller's to preview it in (D321). */ branchId: z.uuid().optional() }),
   response: pipelinePreview,
+  // An AI step reads up to 20 rows' text while the person waits (D383): minutes with a large model.
+  timeoutMs: 270_000,
 });
 
 /**
@@ -232,6 +234,7 @@ export const previewPipelineDocument = defineContract({
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({ document: pipelineDocument }),
   response: pipelinePreview,
+  timeoutMs: 270_000,
 });
 
 /** A run by the owner: inputs read as them, the steps run, the CSV written into the output Silo source. */
