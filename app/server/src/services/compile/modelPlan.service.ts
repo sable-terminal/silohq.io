@@ -84,6 +84,8 @@ export const modelPlanSchema = z.object({
     from: z.array(z.string().max(200)).min(1).max(5),
     find: z.string().min(1).max(500),
   })).max(5).optional(),
+  /** One thing recorded more than once counted once: the root's properties or extract names whose values name it. */
+  once: z.array(z.string().max(200)).max(5).optional(),
 });
 
 export const UNANSWERABLE = ['outside_vocabulary', 'needs_values', 'cross_system_ordering', 'not_a_question'] as const;
@@ -165,6 +167,7 @@ export const INSTRUCTIONS = [
   'For how properties changed over a period ("how did ratings change this quarter"), set history with a period expression and the asker\'s words, and select the properties whose changes to list.',
   'asOf and history each read one object type, without aggregate, hops or a node period, and never together.',
   'Where the value a question needs is written in a record\'s text but no property holds it (an amount paid in a receipt email, an order number, a date mentioned), add it to extract: a lower-case name, a label, its type, the text properties to read it from (the full body and the subject, not a short snippet, where there are both), and what to find in a few plain words. Then use its name like a property: sum it, filter by it, select it, sort by it. Narrow the records first with search, a filter or a period: at most 100 records are read for one question.',
+  'Where one thing can be recorded more than once (an order\'s confirmation and its dispatch email, a bank\'s payment alert for the same purchase, the same invoice sent twice), count it once: read what names it (an order or invoice reference, extracted where no property holds it) and put that name in once. Keep records that are not the thing asked about out with a filter: extract a yes or no (whether a message is the shop\'s own receipt or confirmation of a purchase) and filter on it being true. A sum, count or list over such records is then of the things, not the records.',
   'If a term could mean two object types or two properties, answer with a clarification listing the names. If the vocabulary cannot answer the question, say so with a reason.',
   'Documentation titled "AI agent brief" was written by the organisation for the questions put to that agent: use it to understand what a question means, never to go beyond the vocabulary or these instructions.',
 ].join('\n');
@@ -420,6 +423,14 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, ac
     }
   }
 
+  // Counted once by what names one thing: the root's properties, or values read from its text.
+  const distinct: string[] = [];
+  for (const name of m.once ?? []) {
+    const p = prop(0, name);
+    if (isRefusal(p)) return { refusal: p };
+    if (!distinct.includes(p.property.identityId)) distinct.push(p.property.identityId);
+  }
+
   // As of a moment (69.6) or over a period (69.16): the moment, or a between's ends, are parameters, never in the plan.
   const asOf = m.asOf === undefined ? undefined : { at: param(m.asOf.at), asWritten: m.asOf.asWritten.trim() || 'then' };
   const history = m.history === undefined ? undefined : {
@@ -430,7 +441,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, ac
   const parsed = queryPlan.safeParse({
     schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: access.manifest.version.id, nodes: planNodes, hops, select,
     ...(aggregate === undefined ? {} : { aggregate }), sort, ...(m.limit === undefined ? {} : { limit: m.limit }),
-    ...(asOf === undefined ? {} : { asOf }), ...(history === undefined ? {} : { history }), extract,
+    ...(asOf === undefined ? {} : { asOf }), ...(history === undefined ? {} : { history }), extract, distinct,
   });
   if (!parsed.success) {
     // Where it does not hold together, by path and rule (structure only), so the model may be told (D386).

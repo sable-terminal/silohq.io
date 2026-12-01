@@ -37,11 +37,12 @@ export function planWords(plan: Plan, lookup: Lookup | undefined): string[] {
   });
   plan.nodes.forEach((node, i) => {
     for (const f of node.filters) {
-      lines.push(f.op === 'search' ? `Kept the ${nodeName(i).toLowerCase()} the system's own search finds for words you gave (in ${prop(f.property)}).`
+      lines.push(f.op === 'search' ? `Kept the ${nodeName(i).toLowerCase()} with every word you gave (in ${prop(f.property)}).`
         : `Kept ${nodeName(i)} where ${prop(f.property)} ${OPS[f.op] ?? f.op}${f.value !== undefined ? ' a value you gave' : ''}.`);
     }
     if (node.period !== undefined) lines.push(`Limited ${nodeName(i)} by ${prop(node.period.property)} to “${node.period.asWritten}”.`);
   });
+  if ((plan.distinct ?? []).length > 0) lines.push(`Counted each ${(plan.distinct ?? []).map((id) => prop(id)).join(' and ')} once: ${nodeName(0).toLowerCase()} naming the same one counted as one.`);
   if (plan.aggregate !== undefined) {
     const groups = plan.aggregate.groupBy.map((g) => prop(g.property));
     const measures = plan.aggregate.measures.map((m) => (m.fn === 'count' ? `counted ${nodeName(m.node)}` : `${FNS[m.fn] ?? m.fn} ${prop(m.property)}`));

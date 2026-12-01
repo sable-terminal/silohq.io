@@ -54,6 +54,11 @@ export const threadView = z.object({
   createdAt: z.string(),
   lastActivityAt: z.string(),
   archivedAt: z.string().nullable(),
+  /**
+   * In the owner's list, where nobody named the thread and no answer named it (a greeting, a question Silo could not
+   * answer): its first question, opened for its owner and cut short. Never stored opened.
+   */
+  opening: z.string().nullable().optional(),
 });
 export type ThreadView = z.infer<typeof threadView>;
 
@@ -316,6 +321,8 @@ export const widenThreadScope = defineContract({
 export const askQuestion = defineContract({
   service: 'ask', name: 'askQuestion', method: 'POST', path: '/v1/ask/threads/:threadId/turns', callers: CALLERS,
   shed: 'compile', context: 'organisation', idempotency: 'keyed', params: threadParams,
+  // A question whose values are read from records' text (D381) asks the model to read them after compiling: a minute and more.
+  timeoutMs: 270_000,
   body: z.strictObject({
     /** As typed. A record value: it goes to compile, which runs the literal pass, and is sealed if kept. */
     question: z.string().trim().min(1).max(2_000),

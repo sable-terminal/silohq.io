@@ -25,7 +25,8 @@ const FN: Readonly<Record<Measure['fn'], string>> = { count: 'Number of', sum: '
  */
 export function measureName(m: Measure, names: Names, subjectTypeId?: string): string {
   if (m.fn === 'count') return `Number of ${(subjectTypeId === undefined ? undefined : names.type(subjectTypeId, true))?.toLowerCase() ?? 'objects'}`;
-  const property = (m.property !== undefined ? names.property(m.property) : undefined) ?? humanise(m.as);
+  // The result names its own measures (a value read from text included); the vocabulary is for older answers.
+  const property = m.name ?? (m.property !== undefined ? names.property(m.property) : undefined) ?? humanise(m.as);
   return m.fn === 'count_distinct' ? `Distinct ${property.toLowerCase()}` : `${FN[m.fn]} ${property.toLowerCase()}`;
 }
 
@@ -149,6 +150,12 @@ export function contextOf(result: Result, names: Names): string[] {
       : x.reason === 'too_many' ? `; ${formatNumber(x.unread)} were not read, as Silo's AI reads at most 100 for one answer, so their values are unknown; narrow the question to read them`
       : `; ${formatNumber(x.unread)} had no text to read`;
     out.push(`${said}${unread}.`);
+  }
+  // One thing recorded more than once, counted once: what named it, and how many records repeated one.
+  if (result.distinct !== undefined) {
+    const noun = (result.subjectTypeId === undefined ? undefined : names.type(result.subjectTypeId, true))?.toLowerCase() ?? 'records';
+    out.push(`Each ${list(result.distinct.properties.map((p) => p.toLowerCase()))} counted once${result.distinct.repeated === 0 ? ': none repeated'
+      : `: ${formatNumber(result.distinct.repeated)} ${result.distinct.repeated === 1 ? noun.replace(/s$/, '') : noun} repeated one already counted, and ${result.distinct.repeated === 1 ? 'was' : 'were'} left out`}.`);
   }
   const served = result.lineage.find((l) => l.servedBy !== undefined)?.servedBy;
   if (served !== undefined) out.push(`Answered from the ${served.kind === 'index' ? 'Object Index' : 'Warehouse'} as of ${formatDateTime(served.asOf)}: ${served.reason}.`);

@@ -281,8 +281,11 @@ Tommy: "be real you need to get this up to palantir level depth… robust enough
   with a type, the text properties it reads and what to find, used like properties by its filters, select, aggregate and
   sort. Their lineage is the text they were read from.
 - **14.3 and 27.3, a source's own search (D380).** A filter operator, search: words found by the system's own search
-  (Gmail's q, a search= parameter). Answered only by the source; a system with none refuses the question, saying so.
-  Conformance tests it by finding records for a word from one and none for a word no record holds.
+  (Gmail's q, a search= parameter). Conformance tests it by finding records for a word from one and none for a word no
+  record holds. Revised 2026-12-01 (checking against Foundry): a system with no search of its own is read within the row
+  bounds and matched afterwards, as a type several systems feed already was: search is every word in any case (as the
+  Object Index tests it, D397), contains and starts_with exactly. Beyond the bounds the read is refused, never cut short.
+  Text compared in order (gt, lt) stays refused, as each system orders text by its own collation.
 - **16 and 22, building and the ontology (D378, D379).** A live connection Silo wrote may be read again: its connector
   built again from its documentation as a candidate, tested on the connection while it serves its current version, and
   moved to in one step once it passes. Confirming a build, or a read again that gains objects, makes the new objects

@@ -27,7 +27,7 @@ export type RouteInfo = (typeof ROUTES)[RouteName];
 /** Who may call a route: a permission the gateway checks, the person's own records, its service's own rule, or anyone. */
 export type Access = { readonly permission: string } | 'own' | 'service' | 'open';
 
-export function routeInfo(name: RouteName): { method: string; path: string; keyed: boolean; session: string; access: Access; writes: boolean } {
+export function routeInfo(name: RouteName): { method: string; path: string; keyed: boolean; session: string; access: Access; writes: boolean; timeoutMs?: number } {
   return ROUTES[name] as never;
 }
 
@@ -209,7 +209,7 @@ export interface CallOptions {
   signal?: AbortSignal | undefined;
   /** For a keyed route: one key per intent, reused on its retries. Made when absent. */
   idempotencyKey?: string | undefined;
-  /** Milliseconds before the call is abandoned. Default 60 seconds. */
+  /** Milliseconds before the call is abandoned. Default: the route's own bound and a margin, else 60 seconds. */
   timeoutMs?: number | undefined;
   /** Attempts in all, for a call that may be retried. Default 3; 1 never retries. */
   attempts?: number | undefined;
@@ -279,7 +279,9 @@ export function createApi(fetcher: Fetch = (url, init) => fetch(url, init), slee
     const parts = (input ?? {}) as { params?: Record<string, unknown>; query?: Record<string, unknown>; body?: unknown };
     const headers: Record<string, string> = { accept: 'application/json' };
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(new DOMException('timed out', 'TimeoutError')), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    // A route the cell bounds longer is waited for as long, and a margin for its answer to arrive (within the gateway's five minutes).
+    const bound = options.timeoutMs ?? (route.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : Math.min(Math.max(route.timeoutMs + 15_000, DEFAULT_TIMEOUT_MS), 300_000));
+    const timer = setTimeout(() => timeout.abort(new DOMException('timed out', 'TimeoutError')), bound);
     const signal = options.signal === undefined ? timeout.signal : AbortSignal.any([options.signal, timeout.signal]);
     const init: RequestInit = { method: route.method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal };
     if (route.method !== 'GET') {
@@ -342,10 +344,18 @@ export function createApi(fetcher: Fetch = (url, init) => fetch(url, init), slee
     // A call that keeps nothing, or a keyed write the cell applies once whatever it is sent.
     const retriable = !route.writes || route.method === 'GET' || key !== undefined;
     const attempts = retriable ? Math.max(1, options.attempts ?? DEFAULT_ATTEMPTS) : 1;
+    // A keyed request the cell is still working on (an earlier try that this client gave up waiting for) is waited for, not
+    // said: its answer is the one this call wants. Until the route's own bound.
+    const until = Date.now() + (route.timeoutMs ?? DEFAULT_TIMEOUT_MS) + 15_000;
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await once(name, input, key, options);
       } catch (error) {
+        if (error instanceof ApiError && error.code === 'idempotency.in_progress' && key !== undefined && Date.now() < until) {
+          await sleep(Math.max(1_000, (error.retryAfterSeconds ?? 1) * 1_000), options.signal);
+          attempt -= 1;
+          continue;
+        }
         if (!(error instanceof ApiError) || attempt >= attempts || !transient(error)) throw error;
         await sleep(waitBefore(attempt, error), options.signal);
       }

@@ -119,8 +119,8 @@ export function Threads() {
                       {g.threads.map((t) => (
                         <li key={t.id}>
                           <Link href={threadHref(t.id) as never} className={styles.threadLink} aria-current={t.id === threadId ? 'page' : undefined}
-                            title={`${t.title} · ${t.turnCount === 1 ? '1 turn' : `${t.turnCount} turns`}${t.aiAgentId !== null ? ' · AI agent' : ''}`}>
-                            <span className={styles.threadTitle}>{t.title}</span>
+                            title={`${t.opening ?? t.title} · ${t.turnCount === 1 ? '1 turn' : `${t.turnCount} turns`}${t.aiAgentId !== null ? ' · AI agent' : ''}`}>
+                            <span className={styles.threadTitle}>{t.opening ?? t.title}</span>
                             {t.aiAgentId !== null ? <Icon name="agent" size={13} /> : null}
                           </Link>
                         </li>

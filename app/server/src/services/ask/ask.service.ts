@@ -362,8 +362,19 @@ export async function readThread(deps: AskDeps, ctx: Context, threadId: string):
 export async function listThreads(deps: AskDeps, ctx: Context, input: { search?: string | undefined; archived: boolean; limit: number })
   : Promise<ThreadView[]> {
   const me = member(ctx);
-  return inTransaction(deps.databases.pool('control'), me.request, async (db) =>
-    (await askThreadRepo.listOwned(db, me.membershipId, input)).map(threadViewOf), { readOnly: true });
+  const { threads, firsts } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const owned = await askThreadRepo.listOwned(db, me.membershipId, input);
+    // A thread no answer named is listed by its first question, opened for its owner here and never kept opened.
+    const unnamed = owned.filter((t) => t.title === NEW_THREAD && t.lastSequence > 0);
+    const found = await Promise.all(unnamed.map((t) => askTurnRepo.findBySequence(db, t.id, 1)));
+    return { threads: owned, firsts: found.filter((t): t is AskTurn => t !== undefined) };
+  }, { readOnly: true });
+  const opened = firsts.length === 0 ? new Map<string, { question: string | null }>() : await said(deps, me.organisationId, firsts);
+  const openingOf = new Map(firsts.map((t) => [t.threadId, opened.get(t.id)?.question ?? null]));
+  return threads.map((t) => {
+    const opening = openingOf.get(t.id);
+    return { ...threadViewOf(t), ...(opening == null ? {} : { opening: opening.length > 80 ? `${opening.slice(0, 79).trimEnd()}…` : opening }) };
+  });
 }
 
 export async function getThread(deps: AskDeps, ctx: Context, threadId: string): Promise<{ thread: ThreadView; turns: TurnView[] }> {

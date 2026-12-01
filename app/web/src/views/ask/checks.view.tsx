@@ -25,7 +25,7 @@ const INVALIDATES = ['listAskChecks'] as const;
 /** The parts of a plan, as people say them. */
 const PART: Record<string, string> = {
   nodes: 'what it reads and its filters', hops: 'the links it follows', select: 'what it shows', aggregate: 'what it counts or adds up',
-  sort: 'its order', limit: 'how many', extract: 'what Silo\'s AI reads from text', asOf: 'the moment it reads', history: 'the period of changes',
+  sort: 'its order', limit: 'how many', extract: 'what Silo\'s AI reads from text', distinct: 'what it counts once', asOf: 'the moment it reads', history: 'the period of changes',
 };
 
 const OUTCOME: Record<Result['outcome'], { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' }> = {

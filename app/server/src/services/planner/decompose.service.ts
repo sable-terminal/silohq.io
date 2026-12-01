@@ -439,6 +439,10 @@ const FILTERABLE: readonly DataType[] = ['string', 'enum', 'integer', 'decimal',
 const GEO: readonly DataType[] = ['geopoint', 'geoshape'];
 
 /** Is the operator exact when the engine applies it to a bounded read of this type (spec 27.3)? */
+/** The text tests Silo applies itself where a system cannot (D380 revised): on text only. */
+const TEXT_OPS: ReadonlySet<FilterOp> = new Set(['contains', 'starts_with', 'search']);
+const TEXT_TYPES: ReadonlySet<DataType> = new Set(['string', 'enum']);
+
 export function exactLocally(op: FilterOp, type: DataType): boolean {
   if (op === 'is_null' || op === 'is_not_null') return true;
   if (op === 'contains' || op === 'starts_with' || op === 'search') return false;
@@ -663,6 +667,12 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   }
   // D381: every value asked to be read is read, used anywhere or not.
   for (const x of plan.extract) reads[0]!.add(x.id);
+  // What names one thing recorded more than once is read, to count it once.
+  for (const id of plan.distinct) {
+    const p = propertyOf(0, id, 'computed');
+    if (isRefusal(p)) return p;
+    reads[0]!.add(p.property.identityId);
+  }
   // A list of the root's objects says which they are (the executor shows its title first): the title is read with what was
   // chosen, where the reader may see it (the UI walkthrough: a saved set of north suppliers listed with no names).
   if (plan.aggregate === undefined && plan.select.some((s) => s.node === 0)) {
@@ -849,7 +859,10 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
         }
       }
       for (const f of local) {
-        if (!exactLocally(f.op, f.property.property.dataType)) {
+        // Text the system cannot search is read within the row bounds and matched afterwards, as Silo defines each test (and
+        // as the Object Index and a merged type do): contains and starts_with exactly, search every word in any case.
+        // Beyond the bounds the read itself is refused, never cut short.
+        if (!exactLocally(f.op, f.property.property.dataType) && !(TEXT_OPS.has(f.op) && TEXT_TYPES.has(f.property.property.dataType))) {
           return refuse('plan.filter_not_supported', f.op === 'search'
             ? `the system ${type.type.apiName} comes from has no search for ${f.property.property.apiName}`
             : `the system ${type.type.apiName} comes from cannot apply ${f.op} on ${f.property.property.apiName}, and it is not exact applied afterwards`, {
@@ -932,7 +945,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     nodes[0]!.warehouse = answer;
     asOf = { at, asWritten: plan.asOf.asWritten };
   } else if (hops.length === 0 && (plan.aggregate === undefined || (options.facet === true && facetShaped(plan))) && nodes.length === 1
-    && nodes[0]!.period === undefined && options.index !== false) {
+    && nodes[0]!.period === undefined && options.index !== false && plan.distinct.length === 0) {
     // (A computed property over links adds a hidden hop, so the Index never answers one.)
     // 69.6: a single-node lookup or filter on current state, with no period, may be answered by a fresh Object Index.
     const held = await indexHeldFor(deps, call, nodes[0]!, nodeFilters[0]!);
@@ -948,10 +961,12 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   // A facet the index serves is counted over its entries in the engine.
   // A time bucket is the engine's to compute, in the organisation's calendar: never pushed down, never the Warehouse's.
   const bucketed = plan.aggregate?.groupBy.some((g) => g.bucket !== undefined) === true;
-  const aggregatePushdown = nodes[0]!.index !== undefined || bucketed ? undefined : await aggregatePushdownOf(deps, call, plan, nodes, hops);
+  // Counting once is the engine's, over the objects it read: never a source's or the Warehouse's sum.
+  const once = plan.distinct.length > 0;
+  const aggregatePushdown = nodes[0]!.index !== undefined || bucketed || once ? undefined : await aggregatePushdownOf(deps, call, plan, nodes, hops);
   // 69.6: a large single-type aggregate no source computes per group may be the Warehouse's.
   const across = plan.aggregate !== undefined && hops.length === 1 && !hops[0]!.hidden ? acrossOf(plan, nodes, hops, nodeFilters) : undefined;
-  const warehouseAggregate = aggregatePushdown === undefined && !bucketed && plan.aggregate !== undefined && asOf === undefined && history === undefined && nodes[0]!.index === undefined
+  const warehouseAggregate = aggregatePushdown === undefined && !bucketed && !once && plan.aggregate !== undefined && asOf === undefined && history === undefined && nodes[0]!.index === undefined
     && ((hops.length === 0 && nodes.length === 1) || across !== undefined) && options.index !== false
     ? await warehouseAggregateOf(deps, call, plan, nodes[0]!, nodeFilters[0]!, options.freshnessToleranceSeconds, across) : undefined;
   return {

@@ -213,8 +213,18 @@ export const queryPlan = z.strictObject({
   history: planHistory.optional(),
   /** D381: values read from the root's text by Silo's AI, for this question. */
   extract: z.array(planExtract).max(5).default([]),
+  /**
+   * One thing recorded more than once counted once (an order's confirmation and its dispatch email): the root's
+   * properties or values read (extract ids) whose values together name it. Of the root's objects that share them, the
+   * first is kept; one with none of them stays, as nothing says it repeats another. Before select, aggregate and sort.
+   */
+  distinct: z.array(z.uuid()).max(5).default([]),
 }).superRefine((plan, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+  if (plan.distinct.length > 0) {
+    if (plan.asOf !== undefined || plan.history !== undefined) issue(['distinct'], 'counting once is over records as they are now');
+    if (new Set(plan.distinct).size !== plan.distinct.length) issue(['distinct'], 'each property once');
+  }
   if (plan.extract.length > 0) {
     if (plan.nodes[0]?.interfaceId !== undefined) issue(['extract'], 'values are read from one object type\'s text, not an interface\'s');
     if (plan.asOf !== undefined || plan.history !== undefined) issue(['extract'], 'values are read from the text as it is now');

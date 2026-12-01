@@ -850,7 +850,9 @@ export async function comparePlansOf(deps: CompileDeps, ctx: HandlerContext, inp
   };
   const [expected, actual] = await Promise.all([read(input.expected), read(input.actual)]);
   const parts = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
-  const differences = parts.filter((k) => canonical(expected[k] ?? null) !== canonical(actual[k] ?? null));
+  // A part one plan leaves out and the other holds empty (a plan made before the part existed) is the same.
+  const held = (v: unknown) => (v === undefined || (Array.isArray(v) && v.length === 0) ? null : v);
+  const differences = parts.filter((k) => canonical(held(expected[k])) !== canonical(held(actual[k])));
   return { same: differences.length === 0, differences };
 }
 

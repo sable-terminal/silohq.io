@@ -273,6 +273,8 @@ export class Run {
   bytes = 0;
   /** D381: for each value read from the text, how many objects' text was read, how many said it, and why any were not. */
   readonly extractions: { apiName: string; displayName: string; read: number; found: number; unread: number; reason: 'ai_text_off' | 'failed' | 'too_many' | null }[] = [];
+  /** Root objects left out as repeating one already counted (plan.distinct). */
+  repeated = 0;
 
   /**
    * D381: values read from each object's text by Silo's AI: the text the reader sees in full, labelled by property, sent in
@@ -976,6 +978,22 @@ export class Run {
         return !narrows[hop.to] || linked.length > 0;
       });
     }
+    // One thing recorded more than once counted once: of the root's objects naming the same thing, the first (by
+    // identifier, so every reading keeps the same one); one that names nothing stays.
+    if (this.program.plan.distinct.length > 0 && this.population[0] !== undefined) {
+      const keys = this.program.plan.distinct.map((id) => nodes[0]!.access.properties.get(id)!);
+      const seen = new Set<string>();
+      const kept: MergedObject[] = [];
+      for (const o of [...this.population[0]].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+        const values = keys.map((p) => show(o, p).value);
+        if (values.every((v) => v === null || v === undefined || v === '')) { kept.push(o); continue; }
+        const key = JSON.stringify(values.map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : v)));
+        if (seen.has(key)) { this.repeated += 1; continue; }
+        seen.add(key);
+        kept.push(o);
+      }
+      this.population[0] = kept;
+    }
   }
 
   /** The hops below a node, for building nested objects: a hidden hop is never shown. */
@@ -1277,7 +1295,13 @@ export class Run {
           const apiName = o.measure ?? (o.property === undefined ? undefined : this.program.nodes[0]!.access.properties.get(o.property)?.property.apiName);
           return apiName === undefined ? [] : [{ apiName, direction: o.direction }];
         }),
-        measures: (plan.aggregate?.measures ?? []).map((m) => ({ as: m.as, fn: m.fn, node: m.node, ...(m.property === undefined ? {} : { property: m.property }) })),
+        measures: (plan.aggregate?.measures ?? []).map((m) => ({
+          as: m.as, fn: m.fn, node: m.node, ...(m.property === undefined ? {} : { property: m.property }),
+          name: m.property === undefined ? null : this.program.nodes[m.node]?.access.properties.get(m.property)?.property.displayName ?? null,
+        })),
+        ...(plan.distinct.length === 0 ? {} : {
+          distinct: { properties: plan.distinct.map((id) => this.program.nodes[0]!.access.properties.get(id)?.property.displayName ?? 'a value'), repeated: this.repeated },
+        }),
         population, total: items.length,
         coverage: {
           objects: population, unmatched: this.population[0]!.filter((o) => o.unmatched).length, disputed, empty, unchecked,

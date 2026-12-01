@@ -238,6 +238,9 @@ describe('a conversation (D386)', () => {
       assert.deepEqual([hi.turn.outcome, hi.turn.question, hi.turn.reply, hi.turn.tokensCharged, hi.turn.manifestId],
         ['reply', 'hi', 'Hi! Ask me about your deals:\n\nhow many are open, by region.', 1, null]);
       assert.deepEqual(cell.engine.compiles.at(-1)!.request.conversation, [], 'nothing said before it');
+      // No answer named it: its owner's list shows its first question, opened for them; it is kept sealed all the same.
+      const listed = (await cell.call(listThreads, { query: {} }, alice)).threads.find((t) => t.id === thread.id)!;
+      assert.deepEqual([listed.title, listed.opening], ['New thread', 'hi']);
       const next = await ask(alice, thread.id, { question: 'How many open deals?' });
       assert.equal(next.turn.outcome, 'answer');
       assert.deepEqual(cell.engine.compiles.at(-1)!.request.conversation, [

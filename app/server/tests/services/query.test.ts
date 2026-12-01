@@ -516,22 +516,45 @@ describe('pushdown and exact local filters (spec 26.6, 27.3)', () => {
 
   test('a filter neither the system nor the engine applies exactly is refused, naming the property', async () => {
     const out = await run(root, plan({
-      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'contains', value: { param: 'p1' } }] }],
-    }), { p1: 'op' });
+      // Text in order: each system's own collation, never Silo's guess at it.
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'gt', value: { param: 'p1' } }] }],
+    }), { p1: 'm' });
     assert.equal(out.outcome, 'refusal');
     assert.equal((out as any).refusal.code, 'plan.filter_not_supported');
     assert.equal((out as any).refusal.element.name, 'status');
   });
 
-  test('D380: a search the system has no search for is refused, saying so and how to get one', async () => {
-    const out = await run(root, plan({
+  test('one thing recorded more than once is counted once: the first of those naming it kept, the rest counted and said; summed in the engine, never pushed down', async () => {
+    const out = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id }],
+      distinct: [prop('invoice', 'status')],
+      aggregate: { groupBy: [], measures: [{ fn: 'sum', node: 0, property: prop('invoice', 'total'), as: 'spent' }, { fn: 'count', node: 0, as: 'n' }] },
+    })));
+    // One open invoice (120, 300 or 50) and one paid (80, 200 or 75): which is kept is the same at every reading.
+    const spent = out.page.groups[0]?.measures['spent'] as number;
+    assert.equal(out.page.groups[0]?.measures['n'], 2);
+    assert.ok([120, 300, 50].some((o) => [80, 200, 75].some((p) => o + p === spent)), String(spent));
+    assert.deepEqual(out.distinct, { properties: ['Status'], repeated: 4 });
+    assert.equal(out.aggregateForm, 'merged');
+    assert.equal(out.measures[0]!.name, 'Total');
+  });
+
+  test('D380 revised: text a system cannot search is read within the bounds and matched afterwards: contains exactly, search every word in any case', async () => {
+    const contains = await answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'contains', value: { param: 'p1' } }] }],
+      select: [{ node: 0, property: prop('invoice', 'invoice_id') }], sort: [{ property: prop('invoice', 'invoice_id'), direction: 'asc' }],
+    }), { p1: 'pe' }));
+    assert.deepEqual(values(contains, 'invoice_id'), ['i1', 'i3', 'i4']);
+    assert.deepEqual(contains.localFilters, [{ node: 0, connectionId: crm, field: 'status', op: 'contains' }]);
+    const search = await answer(await run(root, plan({
       nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'search', value: { param: 'p1' } }] }],
-    }), { p1: 'royal mint' });
-    assert.equal(out.outcome, 'refusal');
-    const refusal = (out as any).refusal;
-    assert.deepEqual([refusal.code, refusal.element.name], ['plan.filter_not_supported', 'status']);
-    assert.match(refusal.reason, /has no search for status/);
-    assert.match(refusal.remedy, /read its connection again/);
+      select: [{ node: 0, property: prop('invoice', 'invoice_id') }], sort: [{ property: prop('invoice', 'invoice_id'), direction: 'asc' }],
+    }), { p1: 'PAID' }));
+    assert.deepEqual(values(search, 'invoice_id'), ['i2', 'i5', 'i6']);
+    const none = await answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'search', value: { param: 'p1' } }] }],
+    }), { p1: 'royal mint' }));
+    assert.equal(none.page.objects.length, 0, 'every word, or none');
   });
 
   test('a value of the wrong type, or a missing parameter, is refused before anything runs', async () => {
