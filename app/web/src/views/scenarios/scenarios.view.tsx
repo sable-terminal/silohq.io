@@ -135,7 +135,10 @@ function useCandidates(type: ObjectType | undefined, ontologyVersionId: string |
   });
   const out = read.data;
   const candidates: Candidate[] | undefined = out === undefined || out.outcome !== 'answer' ? undefined : out.result.page.objects.map((o) => ({
-    id: o.id, title: title === undefined ? o.id.slice(0, 8) : o.disputed.includes(title.apiName) ? 'Systems disagree on its name' : String(o.values[title.apiName] ?? o.id.slice(0, 8)),
+    id: o.id, title: title === undefined ? o.id.slice(0, 8)
+      // Its name disputed: told apart by each system's own reference for it, never left nameless (the UI walkthrough).
+      : o.disputed.includes(title.apiName) ? `${[...new Set((o.records ?? []).map((r) => r.reference))].join(' / ') || o.id.slice(0, 8)} (systems disagree on its name)`
+        : String(o.values[title.apiName] ?? o.id.slice(0, 8)),
   }));
   return { read, candidates, refusal: out !== undefined && out.outcome === 'refusal' ? out.refusal.reason : undefined };
 }

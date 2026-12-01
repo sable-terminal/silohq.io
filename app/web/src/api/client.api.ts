@@ -114,7 +114,9 @@ export class ApiError extends Error {
   get sentence(): string {
     // A request the API refused for what was entered: which field, and what to change, never "its contract".
     if (this.code === 'contract.request_invalid') return entrySentence(this.issues);
-    const text = this.message.trim();
+    // References to Silo's own specification and decisions ("(spec 56.4)", "(open decision 32.8)",
+    // "(D375)") help engineers reading logs, never a person reading the page.
+    const text = this.message.replace(/\s*\((?:spec|open decision|decision|chapter|ch\.?|D)\s?\d[^)]*\)/gi, '').trim();
     if (text === '') return 'Something went wrong.';
     const first = text.charAt(0).toUpperCase() + text.slice(1);
     return /[.!?]$/.test(first) ? first : `${first}.`;

@@ -20,6 +20,7 @@ import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.compo
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { usePages, useQuery } from '../../data/query.data.ts';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
@@ -62,6 +63,17 @@ function Events() {
   const member = params.get('member') ?? '';
   const resource = params.get('resource') ?? '';
   const [open, setOpen] = useState<AuditEvent | undefined>(undefined);
+  const connectionName = useConnectionNames();
+  // What an event was on, as a person reads it: its kind, and its name where this page can tell it.
+  const onWhat = (e: AuditEvent) => {
+    if (e.resourceType === null) return '—';
+    const kind = humanise(e.resourceType);
+    const id = e.resourceId;
+    const name = id === null ? undefined : e.resourceType === 'connection' ? connectionName(id)
+      : e.resourceType === 'membership' || e.resourceType === 'member' ? people.nameOf(id)
+        : e.resourceType === 'scope' ? people.scopeName(id) : undefined;
+    return name === undefined || name === 'a connected system' ? kind : `${kind}: ${name}`;
+  };
   const pages = usePages('listAuditEvents', (cursor) => ({ query: {
     limit: 100, ...(cursor !== undefined ? { cursor } : {}), ...(dayStart(from) !== undefined ? { from: dayStart(from)! } : {}), ...(dayEnd(to) !== undefined ? { to: dayEnd(to)! } : {}),
     ...(event !== '' ? { event } : {}), ...(member !== '' ? { membershipId: member } : {}), ...(resource !== '' ? { resourceId: resource } : {}),
@@ -71,7 +83,7 @@ function Events() {
       <Toolbar>
         <TextField label="From" type="date" value={from} onChange={(e) => set({ from: e.target.value })} />
         <TextField label="To" type="date" value={to} onChange={(e) => set({ to: e.target.value })} />
-        <TextField label="Event" value={event} onChange={(e) => set({ event: e.target.value.trim() })} placeholder="mutation_executed" spellCheck={false} />
+        <TextField label="Event" value={humanise(event)} onChange={(e) => set({ event: e.target.value.trim().toLowerCase().replace(/[\s-]+/g, '_') })} placeholder="Such as connection granted" spellCheck={false} />
         <SelectField label="Person" value={member} onChange={(e) => set({ member: e.target.value })} placeholder="Anyone"
           options={people.members.map((m) => ({ value: m.membershipId, label: m.displayName }))} />
         <TextField label="Resource id" value={resource} onChange={(e) => set({ resource: e.target.value.trim() })} spellCheck={false} />
@@ -82,7 +94,7 @@ function Events() {
             { id: 'when', header: 'When', primary: true, cell: (e) => <Button variant="link" size="sm" onClick={() => setOpen(e)}><Time value={e.occurredAt} exact /></Button> },
             { id: 'event', header: 'Event', cell: (e) => humanise(e.event) },
             { id: 'who', header: 'By', width: 'md', cell: (e) => (e.membershipId !== null ? people.nameOf(e.membershipId) : e.operatorId !== null ? 'Silo staff' : e.servicePrincipalId !== null ? 'Service principal' : e.systemService ?? 'Silo') },
-            { id: 'on', header: 'On', width: 'md', cell: (e) => (e.resourceType === null ? '—' : <span className={styles.mono}>{e.resourceType}</span>) },
+            { id: 'on', header: 'On', width: 'md', cell: (e) => onWhat(e) },
           ]} />
         )}
       </PagesView>

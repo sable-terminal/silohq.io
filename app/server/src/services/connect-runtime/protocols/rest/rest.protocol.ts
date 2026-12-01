@@ -307,7 +307,14 @@ async function expandRecords(ctx: ReadContext, steps: readonly EachStep[], recor
     const take = wanted === null ? width : Math.max(1, Math.min(width, wanted - out.length));
     let batch: unknown[] = records.slice(i, i + take);
     i += take;
-    for (const step of steps) batch = (await mapBounded(batch, width, (record) => eachRecord(ctx, step, record, vars))).flat();
+    for (const [n, step] of steps.entries()) {
+      batch = (await mapBounded(batch, width, (record) => eachRecord(ctx, step, record, vars))).flat();
+      // Between chained steps too (parents, their children, each child's details), no more rows
+      // carried on than the read still wants, with room for a later step dropping some: a sample
+      // of twenty neighbourhoods asks for twenty or forty neighbourhoods' details, not every one
+      // of every force's (the UI walkthrough: data.police.uk).
+      if (wanted !== null && n < steps.length - 1) batch = batch.slice(0, Math.max(1, (wanted - out.length) * 2));
+    }
     out.push(...batch);
     if (out.length > ctx.maxRows) throw rowsBound(ctx);
     if (wanted !== null && out.length >= wanted) break;

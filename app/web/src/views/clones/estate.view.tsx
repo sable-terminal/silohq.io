@@ -34,6 +34,10 @@ const KIND: Record<EstateNode['kind'], string> = { connection: 'Connection', obj
 const SIZE: Record<EstateNode['size']['measure'], string> = {
   connections_served: 'connections served', contributing_connections: 'systems feeding it', mapped_properties: 'properties mapped', objects_streamed: 'objects streamed',
 };
+/** The same, for a count of one. */
+const SIZE_ONE: Partial<typeof SIZE> = {
+  connections_served: 'connection served', contributing_connections: 'system feeding it', mapped_properties: 'property mapped', objects_streamed: 'object streamed',
+};
 const HEALTH_TONE: Record<NonNullable<EstateNode['health']>, 'ok' | 'warn' | 'danger' | 'neutral' | 'info'> = { normal: 'ok', warning: 'warn', failed: 'danger', stale: 'neutral', unknown: 'info' };
 const MISSING: Record<Output<'getEstateMap'>['missing'][number]['kind'], string> = {
   change_streams: 'Change streams', discovered_systems: 'Systems discovery found', object_counts: 'Object counts', siloes: 'Siloes', source_structure: 'Source structure',
@@ -77,7 +81,7 @@ function Map() {
           <DataTable label="Estate" rows={rows} rowKey={(n) => `${n.kind}:${n.id}`} rowHref={nodeHref} columns={[
             { id: 'label', header: 'What', primary: true, sortValue: (n) => n.label, cell: (n) => <span className={styles.stackTight}>{n.label}<span className={styles.muted}>{KIND[n.kind]}</span></span> },
             { id: 'health', header: 'Health', width: 'md', sortValue: (n) => n.health, cell: (n) => (n.health === null ? '—' : <span className={styles.stackTight}><Status tone={HEALTH_TONE[n.health]}>{n.health}</Status>{n.healthReason !== null ? <span className={styles.muted}>{n.healthReason}</span> : null}</span>) },
-            { id: 'size', header: 'Size', width: 'md', sortValue: (n) => n.size.value, cell: (n) => `${formatNumber(n.size.value)} ${SIZE[n.size.measure]}` },
+            { id: 'size', header: 'Size', width: 'md', sortValue: (n) => n.size.value, cell: (n) => `${formatNumber(n.size.value)} ${n.size.value === 1 ? SIZE_ONE[n.size.measure] ?? SIZE[n.size.measure] : SIZE[n.size.measure]}` },
             { id: 'links', header: 'Connected to', cell: (n) => {
               const out = e.edges.filter((x) => x.from === n.id).map((x) => byId.get(x.to)?.label).filter(Boolean);
               return <span className={styles.muted}>{out.slice(0, 4).join(', ')}{out.length > 4 ? `, and ${out.length - 4} more` : ''}</span>;

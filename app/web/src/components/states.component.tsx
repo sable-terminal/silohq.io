@@ -38,6 +38,11 @@ const SETTINGS: Readonly<Record<string, Explained>> = {
     detail: 'This organisation keeps no copies of its data in Silo, so there is nothing here. An administrator can switch Siloes on.',
     setting: { href: '/settings/siloes/', label: 'Siloes settings' },
   },
+  // Not a setting, but a fact of this Silo the person cannot change by trying again (the UI walkthrough).
+  'ask.compile_unavailable': {
+    title: 'Ask is not set up in this Silo', icon: 'info', retry: false, support: true,
+    detail: 'It has no language model to turn questions into queries. Explorer, Search, saved views and apps still work; your Silo\'s operator can configure a model for Ask.',
+  },
   'discovery.disabled': {
     title: 'Discovery is off', icon: 'info', retry: false, support: false,
     detail: 'Silo Agents do not look for systems on your networks. An administrator can switch discovery on.',

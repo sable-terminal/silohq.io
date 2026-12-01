@@ -81,7 +81,7 @@ export async function build(deps: CanvasDeps, ctx: Context): Promise<EstateMap> 
     { kind: 'discovered_systems', reason: 'agent discovery has not run for this organisation' },
     { kind: 'source_structure', reason: 'introspection comes with discovery' },
     { kind: 'siloes', reason: 'no Silo is enabled for this organisation' },
-    { kind: 'object_counts', reason: 'object counts are not taken (open decision 32.8)' },
+    { kind: 'object_counts', reason: 'how many objects each type holds is not counted here' },
   ];
 
   // Agents: one per enrolment, serving the connections of their pool.

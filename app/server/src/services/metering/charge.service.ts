@@ -54,15 +54,15 @@ type Refusal = 'daily_limit_reached' | 'allowance_exhausted' | 'no_allowance' | 
 function refusal(kind: Refusal, pool: Pool, weight: string, details: Record<string, string | number>): AppError {
   const unit = pool === 'tokens' ? 'tokens' : 'simulations';
   const messages: Record<Refusal, string> = {
-    daily_limit_reached: `refused: today's limit of ${details['limit']} ${unit} from the allowance is reached. It resets tomorrow; `
-      + `buy ${unit} to continue today.`,
-    allowance_exhausted: `refused: this period's allowance of ${details['limit']} ${unit} is used and no purchased ${unit} remain. `
-      + `Buy ${unit} to continue, or wait for the next period.`,
-    no_allowance: `refused: this membership has no ${unit} allowance this period (no seat is assigned) and no purchased ${unit}. `
-      + `Ask an administrator for a seat, or buy ${unit}.`,
-    purchased_exhausted: `refused: the engagement is paid from the engaging member's purchased ${unit}, and too few remain. `
-      + `Buy ${unit} to continue.`,
-    engagement_budget: `refused: the engagement's token budget of ${details['limit']} is reached. Raise the budget to continue.`,
+    daily_limit_reached: `today's limit of ${details['limit']} ${unit} from your allowance is used. It resets tomorrow; `
+      + `buy ${unit} (Settings, Tokens and allowances) to carry on today.`,
+    allowance_exhausted: `this period's allowance of ${details['limit']} ${unit} is used, and none bought remain. `
+      + `Buy ${unit} (Settings, Tokens and allowances) to carry on, or wait for the next period.`,
+    no_allowance: `you have no ${unit} to use: you have no seat, which brings an allowance each period, and none bought. `
+      + `Ask an administrator to assign you a seat (Settings, Seats), or buy ${unit} (Settings, Tokens and allowances).`,
+    purchased_exhausted: `the engagement is paid from the ${unit} its owner bought, and too few remain. `
+      + `Buy ${unit} (Settings, Tokens and allowances) to carry on.`,
+    engagement_budget: `the engagement's token budget of ${details['limit']} is used. Raise its budget to carry on.`,
   };
   const bound: Record<Refusal, string> = {
     daily_limit_reached: 'daily_token_limit', allowance_exhausted: `${pool === 'tokens' ? 'token' : 'simulation'}_allowance`,

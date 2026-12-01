@@ -20,7 +20,13 @@ const SLOW = 'The system was slow to answer, or asked Silo to slow down, during 
 const ERRORS: Readonly<Record<string, SaidReason>> = {
   'request.timeout': { says: 'Reading it took longer than a read may', fix: SLOW },
   'connect.wall_time': { says: 'Reading it took longer than a read may', fix: SLOW },
-  'connect.rows_per_source_step': { says: 'It returned more records than one read may hold' },
+  'connect.rows_per_source_step': {
+    says: 'It returned more records than one read may hold',
+    fix: 'Press Read it again on the connection\'s Overview: Silo reads a sample in smaller parts. If a whole read is still too large, ask for less in each question, or a developer can narrow it under Connector code.',
+  },
+  'connect.code_failed': { says: 'A custom step Silo wrote for it failed on what the system sent', fix: BUILDER },
+  'connect.code_output': { says: 'A custom step Silo wrote for it gave back something Silo could not use', fix: BUILDER },
+  'connect.code_requests': { says: 'A custom step Silo wrote for it asked the system for more than one read may', fix: BUILDER },
   'connect.max_pages': {
     says: 'Its paging did not stop within the pages the connector allows',
     fix: 'The connector\'s rule for the next page never says there are no more. ' + BUILDER,

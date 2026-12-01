@@ -1,0 +1,15 @@
+/* A QR code: always dark on light, whatever the theme, as scanners need. */
+.qr {
+  display: block;
+  width: 184px;
+  height: 184px;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.light {
+  fill: #ffffff;
+}
+
+.dark {
+  fill: #000000;
+}

@@ -190,8 +190,95 @@ as its super admin.
   filter by title has its titles read (up to 2,000 records) and matched in Silo, and the page says
   which were searched that way. Tested in `search.test.ts`.
 
+### Account and the second factor
+
+- **Adding an authenticator app showed only a 32-character key to type.** It now shows a QR code
+  to scan (drawn in the browser, so the key never leaves it), with the key underneath for anyone
+  who cannot scan. Library added: `qrcode-generator` (MIT, no dependencies), under your standing
+  library approval.
+- Then, as Alex: added an authenticator, required a second factor for everyone, set 15 minutes
+  idle and 8 hours at most, signed out and in: Silo asked for the code ("Confirm it is you") and
+  let me in. The whole flow works and says what it did at each step.
+- Profile, Notifications and devices, Allowance and Organisations read clearly.
+
+### Clones, Studio, Scenarios, Governance, Files, Siloes
+
+- **Estate map** now loads locally (see the local Silo below). It leaked a spec reference
+  ("object counts are not taken (open decision 32.8)") and said "1 systems feeding"; both fixed.
+- **Every refusal shown to a person** is now stripped of spec and decision references ("(spec
+  56.4)", "(D375)"); 15 server messages carried them. Logs keep them for engineers.
+- **Studio:** made an app from the "metrics, a chart and an exceptions table" template over
+  Suppliers; the editor opens with live widgets. Found, not changed: the template's chart is a
+  single count ("Objects, over 12 objects") with an unexplained "Incomplete: 1 value not counted".
+- **Scenarios:** the list of what fails showed "Systems disagree on its name" for five suppliers
+  with nothing to tell them apart. Each now shows its systems' own references beside that. Running
+  a scenario was refused for a person with no seat, in words like "this membership has no
+  simulations allowance"; every allowance refusal now says it plainly and where to act ("Ask an
+  administrator to assign you a seat (Settings, Seats), or buy simulations (Settings, Tokens and
+  allowances)").
+- **Audit log** now fills locally and shows everything done in this walkthrough. Its "On" column
+  showed raw kinds (`object_set`); it now reads "Connection: crm", "Scope: Engineering", "Object
+  set". The event filter took codes (`mutation_executed`); it now takes words ("connection
+  granted").
+- **Ask** without a language model said "A system could not be reached… try again shortly", which
+  trying again never fixes. It now says Ask is not set up in this Silo and what still works. The
+  local Silo now runs Ask with the real engine on the same Vertex model as the builder, when a
+  Vertex project is given.
+- Files, Siloes (switched off: their pages lead to switching them on), Crons, Approvals, Changes,
+  Lineage, Purposes, Staff access, Agents, Discovery, Industrial, Webhooks, OAuth apps and the AI
+  FDE pages load cleanly with clear empty states.
+
 ### The local Silo itself
 
 - Each local service knew only the services started before it, so calls the other way failed
   (the Estate map, policy's audit records). The local Silo now gives every service a fixed port
   known to all from the start, as a cell does.
+- It now also runs the audit log (with the outbox relay), lineage, undo, live state, discovery,
+  the AI FDE, exit exports, residency and cell migration, rendering and the expression evaluator.
+  Still not local: billing (needs a payment provider) and the warehouse (needs BigQuery).
+- `SILO_TRY_ACCOUNTS_FILE` lets a second local Silo use its own accounts file.
+- One mistake of mine, corrected: I first passed `CONNECT_TEST_LOG=1`, which writes the services'
+  error log to a file called `1`; it was committed by accident and removed in the next commit.
+
+## Connecting UK Police data: where it ended
+
+After all of the above, the same documentation writes a connector for 12 to 14 kinds of record,
+reads Crime Categories and Available Data Sets, keeps Forces as "not read yet" when the site asks
+Silo to slow down, and says why each other object was left out. It took 18 minutes, nearly all of
+it Silo politely waiting on a site that refuses most bursts. Two things remain for this kind of
+API, and I fixed the first: a sample read of children-of-parents now stops carrying rows between
+chained steps once it has enough (it was fetching every force's every neighbourhood). The second
+is the model's: its corrections reached for custom code steps, which failed; the failure is now
+explained ("A custom step Silo wrote for it failed…"), but the builder could be told to prefer
+plain steps.
+
+## For you to decide
+
+1. **Clearances: two-person rule?** An admin can clear themselves for SECRET. Declassifiers need a
+   second approver already. Defence practice would want the same for clearances (and perhaps for
+   granting a role access to a connection). You preferred lenient defaults for 25.4, so I have not
+   imposed it; it could be a super admin switch, like D375.
+2. **Silo staff access defaults to "begin straight away"** with an approved reason. For defence
+   customers you may want "ask us first" as the default.
+3. **The organisation's name** cannot be changed from Settings; the page now says support changes
+   it. Say if admins should be able to rename it themselves.
+
+## Not done, and why
+
+- **Billing, contracts and the warehouse** pages could not be exercised locally.
+- **Identity providers (OIDC, SAML) and SCIM** were read but not configured end to end: that needs
+  a real identity provider.
+- **Writes back to a system** (Actions, approvals, receipts, undo) were not exercised: the demo
+  systems are read-only here and the UK Police API has no writes.
+- **The ontology derive flow** from my own connection was not reached: the public API never
+  finished its tests under its rate limits. The demo organisation's ontology was used instead.
+- **Phone-width layouts and dark mode** were not walked page by page.
+- I did not try deliberately overloading data.police.uk to see its rate-limit headers: hammering
+  someone else's API is not acceptable, so the fixes were made from the code and the logs.
+
+## How to see it
+
+Restart your Silo (`npm run try` in `app/web`) to pick up everything; your Silo on port 4000 was
+left running throughout and still runs the old code. Commits on `studio-chart-archetypes`:
+`bf1c90a` (D376), `6cbae81` and `3392231` (Settings), `3febbb3` (Connect), `2536720` (Explorer,
+search, retries, local wiring), and a final one with this report.

@@ -302,7 +302,7 @@ describe('charges (spec 73.1 to 73.6)', () => {
     const count = await ledgerCount();
     const details = await refusedWith(compileCharge(root.membershipId, 'advanced_compile'), 'metering.daily_limit_reached');
     assert.deepEqual([details['category'], details['bound'], details['limit']], ['bounds', 'daily_token_limit', 40]);
-    assert.match(String(details['message']), /resets tomorrow; buy tokens to continue today/);
+    assert.match(String(details['message']), /resets tomorrow; buy tokens \(Settings, Tokens and allowances\) to carry on today/);
     await refusedWith(compileCharge(root.membershipId, 'advanced_compile'), 'metering.daily_limit_reached');
     assert.equal(await ledgerCount(), count, 'a refusal never writes a charging row');
     assert.equal((await events('daily_limit_reached')).length, 1, 'one notice per member and day');
@@ -330,7 +330,7 @@ describe('charges (spec 73.1 to 73.6)', () => {
       `update billing.token_allowances set tokens_consumed = tokens_granted, daily_consumed = 0 where membership_id = $1`, [member]));
     const details = await refusedWith(compileCharge(member, 'compile'), 'metering.allowance_exhausted');
     assert.equal(details['bound'], 'token_allowance');
-    assert.match(String(details['message']), /allowance of 1000 tokens is used and no purchased tokens remain\. Buy tokens/);
+    assert.match(String(details['message']), /allowance of 1000 tokens is used, and none bought remain\. Buy tokens/);
     assert.equal((await events('allowance_exhausted')).length, 1);
   });
 

@@ -14,8 +14,8 @@
 // default gemini-2.5-flash, the strongest served in London), signed in as gcloud is on this
 // machine, its token handed to the gateway by a stand-in for the metadata server a cell has.
 //
-// Not here: a language model for Ask (Ask and typed questions are refused, as in a cell with none
-// configured), and the services of billing and warehouses: their pages say they could not load.
+// Not here: a language model for Ask unless a Vertex project is named (without one, Ask and typed
+// questions are refused, as in a cell with none configured), and the services of billing and warehouses: their pages say they could not load.
 // The audit log, lineage, undo, live state, discovery, the AI FDE, exit exports, residency and
 // rendering run as in a cell. Without billing, a
 // sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
@@ -107,10 +107,14 @@ if (vertexProject !== undefined) {
   metadataHost = `127.0.0.1:${(metadata.address() as { port: number }).port}`;
   metadata.unref();
 }
-const builderModel = vertexProject === undefined ? [] : [{
-  role: 'connector_generation', provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
-  model: process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash', zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs: 240_000, maxOutputTokens: 65_535,
-}];
+// The connector builder's model, and (the UI walkthrough) Ask's: questions compiled by the same model, so Ask can be used here too.
+const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number) => ({
+  role, provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
+  model: process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash', zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens,
+});
+const builderModel = vertexProject === undefined ? [] : [
+  vertexRoute('connector_generation', 240_000, 65_535), vertexRoute('compile', 120_000, 16_384), vertexRoute('compile_advanced', 120_000, 16_384),
+];
 
 console.log('Building the web client…');
 await buildExport();
@@ -131,7 +135,8 @@ const r = await startRecognitionCell([
   { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: silo },
   { definition: createWorkspaceService(), name: 'workspace' },
   { definition: canvasLayoutService, name: 'canvas-layout', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
-  { definition: createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), name: 'ask' },
+  // Ask compiles questions with the model above where a Vertex project is named; without one, questions are refused, as in a cell with no model.
+  { definition: createAskService({ ...(vertexProject === undefined ? { engine: unavailableEngine } : {}), webSearch: { search: async () => [] } }), name: 'ask' },
   // The connector catalogue a connection is made from, and the connectors listed beside OAuth clients.
   {
     definition: catalogueService, name: 'catalogue', env: (cell) => {
@@ -218,7 +223,7 @@ Silo is running at ${origin}/  (open it in Chrome)
                 editor@acme.example   (Super admin)
                 viewer@acme.example   (Member)
 ${own}
-${vertexProject === undefined ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n' : `  The connector builder writes with ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
+${vertexProject === undefined ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n' : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
 Ctrl-C stops it and throws its data away.`);
 
 let stopping = false;

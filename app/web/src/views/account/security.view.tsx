@@ -18,6 +18,7 @@ import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { secretOf, SSO_FLOW_KEY } from '../entry/signIn.view.tsx';
+import { QrCode } from '../../components/qr.component.tsx';
 import styles from './account.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
@@ -102,7 +103,9 @@ export function Security() {
         {enrolment !== undefined ? (
           <Panel>
             <form className={styles.enrol} onSubmit={(e) => void confirm(e)}>
-              <p>Add Silo to your authenticator app with this key, then enter the code it shows.</p>
+              <p>Scan this with your authenticator app (such as Microsoft Authenticator or Google Authenticator), then enter the code it shows.</p>
+              <QrCode value={enrolment.otpauthUri} label="QR code to add Silo to your authenticator app" />
+              <p className={styles.muted}>Cannot scan? Enter this key in the app instead:</p>
               <p className={styles.secret}>{secretOf(enrolment.otpauthUri)}</p>
               <a href={enrolment.otpauthUri}>Open in an authenticator app on this device</a>
               <TextField label="Code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
