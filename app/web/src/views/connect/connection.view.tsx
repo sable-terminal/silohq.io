@@ -291,6 +291,7 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
         ]} />
       </Section>
       {setup !== undefined && setup.objects.length > 0 && !settingUp(connection) ? <WhatItReads connection={connection} setup={setup} /> : null}
+      {connection.status === 'active' || connection.status === 'verified' ? <TextFindings connection={connection} /> : null}
     </div>
   );
 }
@@ -306,6 +307,63 @@ function WhatItReads({ connection, setup }: { connection: Connection; setup: Set
         return <li key={o.name}>{t === undefined ? o.label ?? o.name : <Link href={typeHref(t.id) as never}>{o.label ?? o.name}: {t.name}</Link>}</li>;
       })}</ul>
       {untyped.length > 0 ? <p className={styles.muted}><Link href={`/ontology/derive/?connection=${connection.id}`}>Turn {untyped.length === setup.objects.length ? 'them' : `the other ${untyped.length}`} into object types</Link></p> : null}
+    </Section>
+  );
+}
+
+/**
+ * D400: what its text holds that people total or list (receipts, invoices, bookings), found by Silo's AI from a sample,
+ * and kept as a table: every record read, each reference once, kept current daily, to ask about at once.
+ */
+function TextFindings({ connection }: { connection: Connection }) {
+  const say = useToast();
+  const findings = useQuery('listTextFindings', { params: { connectionId: connection.id } });
+  const ontology = useQuery('readOntology', { query: {} }, { staleMs: 60_000 });
+  const find = useMutation('findTextTables', { invalidates: ['listTextFindings', 'readOntology', 'readVocabulary'] });
+  const keep = useMutation('keepTextFinding', { invalidates: ['listTextFindings', 'readOntology', 'readVocabulary'] });
+  const decline = useMutation('declineTextFinding', { invalidates: ['listTextFindings'] });
+  const typeName = (id: string) => ontology.data?.objectTypes.find((t) => t.id === id)?.pluralName ?? 'records';
+  const list = findings.data?.findings ?? [];
+  return (
+    <Section title="What its text holds" description="Receipts, invoices, bookings and the like in its text, found by Silo's AI from a sample. Kept as a table, every record is read once, each counted once, and kept current, so questions about them are answered at once.">
+      {findings.data === undefined ? (findings.error !== undefined ? <ErrorMessage error={findings.error} /> : <Loading label="Reading" block={false} />) : list.length === 0 ? (
+        <div className={styles.row}>
+          <span className={styles.muted}>Not looked at yet.</span>
+          <Button size="sm" icon="sparkle" pending={find.pending} blocked={find.blocked}
+            onClick={() => void find.run({ params: { connectionId: connection.id } }).then((r) => r.ok && say(r.data.findings.some((f) => f.state === 'kept') ? 'Found and kept: see below'
+              : r.data.findings.some((f) => f.state === 'found') ? 'Found: keep what you want below' : 'Nothing people total or list was found in its text'))}>
+            Look at what its text holds
+          </Button>
+        </div>
+      ) : (
+        <ul className={styles.plainList}>
+          {list.map((f) => (
+            <li key={f.id} className={styles.stackTight}>
+              {f.state === 'kept' ? (
+                <span>Kept as <strong>{f.kinds.find((k) => k.kind === f.keptKind)?.name ?? 'a table'}</strong>, from its {typeName(f.objectTypeId).toLowerCase()}: read every day.
+                  {f.pipelineId !== null ? <> <Link href={`/studio/pipelines/?pipeline=${f.pipelineId}` as never}>Its pipeline</Link></> : null}</span>
+              ) : f.state === 'found' ? (
+                <>
+                  {f.kinds.map((k) => (
+                    <span key={k.kind} className={styles.row}>
+                      <span><strong>{k.name}</strong>: {k.count} of the {f.sampled} {typeName(f.objectTypeId).toLowerCase()} Silo read{k.referenced > 0 ? `, ${k.referenced} with a reference` : ''}.</span>
+                      <Button size="sm" variant="primary" pending={keep.pending} blocked={keep.blocked}
+                        onClick={() => void keep.run({ params: { findingId: f.id }, body: { kind: k.kind } }).then((r) => r.ok && say(`Keeping ${k.name}: its first run is reading every record now`))}>
+                        Keep {k.name}
+                      </Button>
+                    </span>
+                  ))}
+                  {f.reason !== null ? <span className={styles.muted}>{f.reason}</span> : null}
+                  <span><Button size="sm" variant="ghost" pending={decline.pending} onClick={() => void decline.run({ params: { findingId: f.id } })}>Not now</Button></span>
+                </>
+              ) : (
+                <span className={styles.muted}>{typeName(f.objectTypeId)}: {f.state === 'declined' ? 'not kept' : f.reason ?? 'nothing people total or list'}.</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {[find.error, keep.error, decline.error].map((e, i) => (e !== undefined ? <ErrorMessage key={i} error={e} /> : null))}
     </Section>
   );
 }

@@ -31,6 +31,7 @@ export interface AskTurn {
     | 'unsupported'
     | 'daily_limit'
     | 'model_unavailable'
+    | 'source_unavailable'
     | null;
   /** Vocabulary references offered. */
   clarificationOptions: JsonValue | null;
@@ -65,6 +66,7 @@ export interface NewAskTurn {
     | 'unsupported'
     | 'daily_limit'
     | 'model_unavailable'
+    | 'source_unavailable'
     | null;
   clarificationOptions?: JsonValue | null;
   proposal?: JsonValue | null;

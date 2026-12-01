@@ -443,7 +443,8 @@ export interface AskInput {
   progressId?: string | undefined;
 }
 
-const RUN_REFUSALS = { bound_exceeded: 'bound_exceeded', capability_missing: 'capability_missing', unsupported: 'unsupported' } as const;
+// A run refused for a reason the asker can act on is a refusal, never an answer without a result (D400: a system unreachable).
+const RUN_REFUSALS = { bound_exceeded: 'bound_exceeded', capability_missing: 'capability_missing', unsupported: 'unsupported', unavailable: 'source_unavailable' } as const;
 
 export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: AskInput): Promise<{ thread: ThreadView; turn: TurnView }> {
   if (input.tool === 'start_scenario') return startScenario(deps, ctx, threadId, input as AskInput & { subject: ToolSubject });

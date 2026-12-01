@@ -28,6 +28,8 @@ import type * as nbc from '../../contracts/workspace/notebook.contract.ts';
 import type * as anc from '../../contracts/workspace/analysis.contract.ts';
 import type * as mlc from '../../contracts/workspace/mlModel.contract.ts';
 import type * as fe from '../../contracts/workspace/functionEval.contract.ts';
+import type * as tf from '../../contracts/workspace/textFinding.contract.ts';
+import * as textFindings from '../../services/workspace/textFindings.service.ts';
 import * as functionEvals from '../../services/workspace/functionEvals.service.ts';
 import * as ml from '../../services/workspace/mlModels.service.ts';
 import * as notebooks from '../../services/workspace/notebooks.service.ts';
@@ -111,6 +113,14 @@ export function workspaceController(deps: WorkspaceDeps) {
     runFunctionEval: { handle: (input, ctx) => functionEvals.run(deps, ctx, input.params.evalId, input.body) } satisfies RouteHandlers<typeof fe.runFunctionEval>,
     getFunctionEvalRun: { handle: (input, ctx) => functionEvals.getRun(deps, ctx, input.params.evalId, input.params.runId) } satisfies RouteHandlers<typeof fe.getFunctionEvalRun>,
     archiveFunctionEval: { handle: (input, ctx) => functionEvals.archive(deps, ctx, input.params.evalId) } satisfies RouteHandlers<typeof fe.archiveFunctionEval>,
+    // D400: what a system's text holds, kept as a table.
+    findTextTables: { handle: (input, ctx) => textFindings.findTables(deps, ctx, input.params.connectionId) } satisfies RouteHandlers<typeof tf.findTextTables>,
+    listTextFindings: { handle: (input, ctx) => textFindings.listFindings(deps, ctx, input.params.connectionId) } satisfies RouteHandlers<typeof tf.listTextFindings>,
+    keepTextFinding: {
+      handle: (input, ctx) => textFindings.keepFinding(deps, ctx, input.params.findingId, input.body.kind),
+      resultRef: (out) => out.id, replay: (ref, ctx) => textFindings.getFinding(deps, ctx, ref!),
+    } satisfies RouteHandlers<typeof tf.keepTextFinding>,
+    declineTextFinding: { handle: (input, ctx) => textFindings.declineFinding(deps, ctx, input.params.findingId) } satisfies RouteHandlers<typeof tf.declineTextFinding>,
     // Data pipelines (D235).
     createPipeline: { handle: (input, ctx) => pipelines.create(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => pipelines.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof pl.createPipeline>,
     listPipelines: { handle: (input, ctx) => pipelines.list(deps, ctx, input.query.archived, input.query.limit) } satisfies RouteHandlers<typeof pl.listPipelines>,

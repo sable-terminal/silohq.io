@@ -20,9 +20,10 @@ import { importWorkers } from '../../workers/siloes-import/import.worker.ts';
 
 /**
  * schedule: false runs no worker (tests drive them); 'files' runs only what reads stored files
- * (their text, transcripts and map tiles), for a cell with no warehouse to load into (npm run try).
+ * (their text, transcripts and map tiles), for a cell with no warehouse to load into; 'local' everything but metering,
+ * for npm run try's stand-in warehouse (D400).
  */
-export function createSiloesImportService(options: { store?: ObjectStore; schedule?: boolean | 'files'; now?: () => number; ocr?: OcrEngine } = {}) {
+export function createSiloesImportService(options: { store?: ObjectStore; schedule?: boolean | 'files' | 'local'; now?: () => number; ocr?: OcrEngine } = {}) {
   return defineService({
     name: 'siloes-import',
     needs: { postgres: ['control'], redis: ['data'] },
@@ -71,7 +72,8 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
         workers: options.schedule === false ? [] : importWorkers(shared, {
           processSeconds: config.importProcessSeconds, meteringSeconds: deps.config.bigqueryJobs.meteringIntervalSeconds,
           pricePerGibMonth: config.storagePricePerGibMonth, textSeconds: config.textSeconds,
-        }).filter((w) => options.schedule !== 'files' || w.name === 'import-text' || w.name === 'import-raster'),
+        }).filter((w) => (options.schedule === 'files' ? w.name === 'import-text' || w.name === 'import-raster'
+          : options.schedule === 'local' ? w.name !== 'import-metering' : true)),
       };
     },
   });

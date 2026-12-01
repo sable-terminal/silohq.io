@@ -629,3 +629,26 @@ the connector network effect).
 - **Search and contains take a list**: any of the alternatives (from Ocado or Amazon), applied by Silo after the read.
 - Measured on the demo mailbox: a question over properties 1.5–2.2 s (was 4–6 s); the Royal Mint total 12 s, its plan shown
   at 9 s (was a minute and more).
+
+## Silo builds the table itself (D400, 2026-12-01)
+
+- **What a system's text holds is found**: `findTextTables` reads a sample of forty records of each of a connection's types
+  (its text properties, the body first) as the person it is found for, through the model gateway (a system whose super
+  admin switched it off is never read), asking each what kind of record it is (purchase, invoice, booking, payment,
+  refund, subscription, shipping, other), the amount and the reference. A kind three or more of them are is found
+  (`workspace.text_findings`, counts only, one a type). The builder asks once a confirmed connection's types are made; a
+  person asks from the connection's page ("What its text holds").
+- **Kept as a table**: a pipeline reading every record's text the same way (who was paid, amount, currency, reference,
+  then the date), keeping the kind, each reference once (a record with none kept, each), made a table by makeTable (a
+  Silo of its own, marked as what it reads, written daily, made an object type). In a commercial cell with Siloes on,
+  Silo keeps it without being asked; in a sovereign, dedicated or self-managed cell, or with Siloes off, it waits for a
+  person ("Keep Purchases"), saying why. Recorded as `text_tables_found`, `text_table_kept`, `text_table_declined`.
+- **So a question about it reads the table**: every record, at once. On the demo mailbox: eight purchases found and kept
+  in eight seconds; "how much have I spent at the Royal Mint" then answers £3,787.45 in under four seconds, nothing read
+  from any email.
+- **Along the way**: a database's word search compares in any case (`lower(column) like`), as Silo and the Object Index
+  do; a question whose system could not be read is refused saying so (`source_unavailable`), never an answer without a
+  result; names are searched, not matched exactly; a Claude request sending nothing back for ten seconds is sent again
+  beside it (`hedgeAfterMs`), the first answer taken.
+- **npm run try keeps a stand-in warehouse** (`tests/tryWarehouse.helper.ts`): Import Siloes load into it and are read
+  through it, kept on disk, so kept tables, Import files and pipeline outputs work on one machine.

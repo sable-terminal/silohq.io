@@ -23,6 +23,7 @@ import * as nbc from '../workspace/notebook.contract.ts';
 import * as mlc from '../workspace/mlModel.contract.ts';
 import * as anc from '../workspace/analysis.contract.ts';
 import * as fe from '../workspace/functionEval.contract.ts';
+import * as tf from '../workspace/textFinding.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
 // The member's own interactions, reported by the client (33.5, 37; D208): ownership is the authority.
@@ -813,6 +814,29 @@ export const readMeasurementView = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+// D400: what a system's text holds, found and kept as a table. Finding reads its text as the caller; keeping makes a
+// pipeline of theirs.
+export const findTextTables = definePublicRoute({
+  name: 'findTextTables', method: 'POST', path: '/connections/:connectionId/text-findings', session: 'complete', permission: { permission: 'query.compile' },
+  params: tf.findTextTables.params, response: tf.findTextTables.response, forwards: tf.findTextTables,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const listTextFindings = definePublicRoute({
+  name: 'listTextFindings', method: 'GET', path: '/connections/:connectionId/text-findings', session: 'complete', permission: { permission: 'query.compile' },
+  params: tf.listTextFindings.params, response: tf.listTextFindings.response, forwards: tf.listTextFindings,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const keepTextFinding = definePublicRoute({
+  name: 'keepTextFinding', method: 'POST', path: '/text-findings/:findingId/kept', session: 'complete', permission: { permission: 'pipeline.save' },
+  params: tf.keepTextFinding.params, body: tf.keepTextFinding.body, response: tf.keepTextFinding.response, forwards: tf.keepTextFinding,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const declineTextFinding = definePublicRoute({
+  name: 'declineTextFinding', method: 'POST', path: '/text-findings/:findingId/declined', session: 'complete', permission: { permission: 'query.compile' },
+  params: tf.declineTextFinding.params, response: tf.declineTextFinding.response, forwards: tf.declineTextFinding,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const WORKSPACE_ROUTES = [
   recordWorkspaceInteraction,
   createWorkspaceAnalysis, createWorkspaceAnalysisFromTurn, createWorkspaceAnalysisFromAppChart, readWorkspaceAnalysis, runWorkspaceAnalysis,
@@ -824,6 +848,7 @@ export const WORKSPACE_ROUTES = [
   createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
   createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, getFunctionEvalRun, archiveFunctionEval,
+  findTextTables, listTextFindings, keepTextFinding, declineTextFinding,
   createMeasurementPlan, listMeasurementPlans, getMeasurementPlan, saveMeasurementPlan, archiveMeasurementPlan, runMeasurement, listMeasurementRuns, readMeasurementView,
   createAiAgent, listAiAgents, getAiAgent, saveAiAgent, copyAiAgent, archiveAiAgent, shareAiAgent, revokeAiAgentShare, listAiAgentShares,
   createNotebook, listNotebooks, getNotebook, saveNotebook, askNotebookQuestion, runNotebook, copyNotebook, archiveNotebook, shareNotebook,

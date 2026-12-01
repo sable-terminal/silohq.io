@@ -7079,6 +7079,7 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
 - D394 (2026-12-01, Action values read by an AI function): `platform.model_calls.caller_service` takes `actions`. Tested: actions.test.ts (two targets read in one call, the values in the preview, recorded as the Action's).
 - D396 (2026-12-01, checks of Ask):
   - `workspace.ask_checks`: owner, thread, turn, sequence and the plan (manifest) the answer had; unique per turn; no foreign key to the partitioned, purgeable turns; frozen. silo_app may select, insert and delete.
+  - `workspace.text_findings` (D400): per object type, what its text holds that people total or list, found from a sample by Silo's AI: state (found, kept, declined, nothing, failed), how many were read, each kind's counts (never a value), and the pipeline and Silo it was kept as. silo_app may select, insert and update its state.
   - `workspace.ask_check_runs`: owner, total, same, tokens charged, and each check's outcome (same, different, refused, gone), the new plan and the parts that differ, by name; finished_at null while it runs (each question is compiled after the request that starts it, its result written as it is checked). silo_app may select and insert, and update same, results, tokens charged and finished_at.
   - Both: RLS standard.
   - Tested: query.test.ts (kept once, the owner's alone; the same plan same; a changed value different in nodes, never the value; refused; removed; no checks refused).

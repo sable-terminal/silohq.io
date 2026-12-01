@@ -25,7 +25,7 @@ export const WORKSPACE_EVENTS = [
   // Pipeline schedules (D241)
   'pipeline_schedule_set', 'pipeline_schedule_removed', 'pipeline_schedule_paused', 'pipeline_schedule_resumed', 'pipeline_run_skipped',
   // A table kept by Silo: a pipeline's output made a Silo and an object type (D385)
-  'pipeline_table_made',
+  'pipeline_table_made', 'text_tables_found', 'text_table_kept', 'text_table_declined',
   // AI agents (D236, beyond the spec)
   'ai_agent_created', 'ai_agent_saved', 'ai_agent_archived', 'ai_agent_shared', 'ai_agent_share_revoked',
   // Notebooks (D239, beyond the spec)

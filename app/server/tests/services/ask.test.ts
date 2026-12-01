@@ -198,9 +198,13 @@ describe('turns (spec 36.2, 36.3, 36.10)', () => {
     assert.equal(bounded.turn.outcome, 'refusal');
     assert.equal(bounded.turn.refusalReason, 'bound_exceeded');
     assert.ok(bounded.turn.manifestId, 'the plan is kept for reference');
+    // D400: a system it reads could not be read: said so, never an answer without a result.
+    cell.engine.runOutcome = () => ({ outcome: 'refused', reason: 'unavailable', invalidSinceVersionId: null });
+    const unreachable = await ask(alice, thread.id, { question: 'Every deal now' });
+    assert.deepEqual([unreachable.turn.outcome, unreachable.turn.refusalReason, unreachable.turn.resultRef], ['refusal', 'source_unavailable', null]);
     cell.engine.runOutcome = () => undefined;
     const refused = (await cell.events('ask_refused')).filter((e) => e.resource?.id === thread.id).map((e) => e.detail['reason']);
-    assert.deepEqual(refused, ['daily_limit', 'unsupported', 'bound_exceeded']);
+    assert.deepEqual(refused, ['daily_limit', 'unsupported', 'bound_exceeded', 'unavailable']);
   });
 
   test('an answered turn re-runs unmetered; a refusal does not re-run', async () => {

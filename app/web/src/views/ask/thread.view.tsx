@@ -43,6 +43,7 @@ const REFUSALS: Record<string, string> = {
   unsupported: 'That kind of question is not supported yet.',
   daily_limit: 'Your organisation has reached its daily limit for questions.',
   model_unavailable: 'Silo\'s AI model could not be reached, so nothing was asked of it.',
+  source_unavailable: 'A system it reads could not be read just now, so there is no answer yet: ask again in a moment. Its connection\'s Health tab says more.',
 };
 
 /** Every tool Ask knows, worded: a new one cannot be left out. */

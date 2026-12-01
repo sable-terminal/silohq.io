@@ -99,12 +99,47 @@ const filtersOf = (s: WarehouseStatement, text: string) =>
     }));
 
 /** The where clause of the shapes the generators render: conditions joined by and, one bracketed or. */
+/** A clause split on a word at the top level only, never inside brackets. */
+function splitTop(text: string, word: 'and' | 'or'): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  const token = ` ${word} `;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    else if (depth === 0 && text.startsWith(token, i)) {
+      parts.push(text.slice(start, i));
+      start = i + token.length;
+      i += token.length - 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim());
+}
+
+/** Whether the brackets around a clause enclose all of it. */
+const enclosed = (c: string): boolean => {
+  if (!c.startsWith('(') || !c.endsWith(')')) return false;
+  let depth = 0;
+  for (let i = 0; i < c.length; i++) {
+    if (c[i] === '(') depth += 1;
+    else if (c[i] === ')') depth -= 1;
+    if (depth === 0 && i < c.length - 1) return false;
+  }
+  return true;
+};
+
 function matcher(where: string, s: WarehouseStatement): (row: Record<string, unknown>) => boolean {
-  const conditions = where.split(/ and (?![^(]*\))/).map((c) => c.trim());
+  const conditions = splitTop(where, 'and');
   const one = (c: string): ((row: Record<string, unknown>) => boolean) => {
-    if (c.startsWith('(') && c.endsWith(')')) {
-      const parts = c.slice(1, -1).split(' or ').map(one);
-      return (row) => parts.some((p) => p(row));
+    if (enclosed(c)) {
+      const inner = c.slice(1, -1);
+      const ors = splitTop(inner, 'or');
+      if (ors.length > 1) { const parts = ors.map(one); return (row) => parts.some((p) => p(row)); }
+      const ands = splitTop(inner, 'and').map(one);
+      return (row) => ands.every((p) => p(row));
     }
     let m = /^`([^`]+)` in unnest\(@p(\d+)\)$/.exec(c);
     if (m) { const col = m[1]!; const set = new Set((param(s, m[2]!) as unknown[]).map(String)); return (row) => set.has(String(row[col])); }
@@ -117,6 +152,22 @@ function matcher(where: string, s: WarehouseStatement): (row: Record<string, unk
     }
     m = /^`([^`]+)` is not null$/.exec(c);
     if (m) { const col = m[1]!; return (row) => row[col] !== null && row[col] !== undefined; }
+    // D400: contains and starts_with as the SQL engine writes them for BigQuery: like, % and _ escaped with a backslash.
+    m = /^(?:lower\()?`([^`]+)`\)? like @p(\d+)$/.exec(c);
+    if (m) {
+      const col = m[1]!;
+      const lowered = c.startsWith('lower(');
+      const pattern = String(param(s, m[2]!));
+      let source = '';
+      for (let i = 0; i < pattern.length; i++) {
+        const ch = pattern[i]!;
+        if (ch === '\\' && i + 1 < pattern.length) { source += pattern[i + 1]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); i += 1; } else if (ch === '%') source += '.*';
+        else if (ch === '_') source += '.';
+        else source += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }
+      const re = new RegExp(`^${source}$`, 's');
+      return (row) => typeof row[col] === 'string' && re.test(lowered ? (row[col] as string).toLowerCase() : row[col] as string);
+    }
     m = /^`([^`]+)` (=|<>|<|>=) @p(\d+)$/.exec(c);
     if (m) {
       const [, col, op, n] = m;
@@ -291,7 +342,8 @@ export function createFakeBigQuery(location = 'europe-west2'): FakeBigQuery {
       for (const row of [...t.rows.values(), ...t.appended]) if (match(row)) { row[set[1]!] = set[2] === 'null' ? null : param(s, set[3]!); updated += 1; }
       return outcome([], updated);
     }
-    if (text.startsWith('select count(*)')) return outcome([{ n: t.rows.size + t.appended.length }]);
+    // A table's rows counted, alone (an aggregate pushed down, beginning with count(*), is answered below).
+    if (/^select count\(\*\)(?: as `?n`?)? from [^ ]+$/.test(text)) return outcome([{ n: t.rows.size + t.appended.length }]);
     if (text.startsWith('select to_json_string(t) as `row`')) {
       const after = String(s.values[0]);
       const found = [...t.rows.values()].filter((row) => String(row['_object_ref']) > after)
@@ -472,6 +524,41 @@ export function createFakeBigQuery(location = 'europe-west2'): FakeBigQuery {
       const limit = engine[3] === undefined ? Infinity : Number(param(s, engine[3]));
       return outcome([...t.rows.values(), ...t.appended].filter(keep).slice(0, limit)
         .map((row) => Object.fromEntries(pairs.map(([column, alias]) => [alias, row[column] ?? null]))));
+    }
+    // D400: the SQL engine's aggregate over a Silo table pushed down (count, sum, avg, min, max, by its keys), as BigQuery
+    // computes it: what npm run try's stand-in warehouse answers a total with.
+    const aggregate = /^select (.+?) from `[^`]+`\.`[^`]+`(?: where (.*?))?(?: group by (.+?))?(?: order by .+?)?(?: limit @p(\d+))?$/.exec(text);
+    if (aggregate && /\b(count|sum|avg|min|max)\(/.test(aggregate[1]!)) {
+      const items = aggregate[1]!.split(/, (?![^(]*\))/).map((item) => {
+        let m = /^`([^`]+)` as `([^`]+)`$/.exec(item);
+        if (m) return { kind: 'key' as const, column: m[1]!, alias: m[2]! };
+        m = /^count\(\*\) as `([^`]+)`$/.exec(item);
+        if (m) return { kind: 'count' as const, column: undefined, alias: m[1]! };
+        m = /^(count|sum|avg|min|max)\((distinct )?`([^`]+)`\) as `([^`]+)`$/.exec(item);
+        if (m) return { kind: (m[2] !== undefined ? 'count_distinct' : m[1]!) as 'count' | 'sum' | 'avg' | 'min' | 'max' | 'count_distinct', column: m[3]!, alias: m[4]! };
+        throw new Error(`fake BigQuery: unknown aggregate item ${item}`);
+      });
+      const keep = aggregate[2] === undefined ? () => true : matcher(aggregate[2], s);
+      const keys = items.filter((i) => i.kind === 'key');
+      const groups = new Map<string, Record<string, unknown>[]>();
+      for (const row of [...t.rows.values(), ...t.appended].filter(keep)) {
+        const id = JSON.stringify(keys.map((k) => row[k.column] ?? null));
+        groups.set(id, [...(groups.get(id) ?? []), row]);
+      }
+      if (keys.length === 0 && groups.size === 0) groups.set('[]', []);
+      const number = (v: unknown) => (typeof v === 'number' ? v : Number(v));
+      const out = [...groups.values()].map((rows) => Object.fromEntries(items.map((i) => {
+        if (i.kind === 'key') return [i.alias, rows[0]?.[i.column] ?? null];
+        if (i.kind === 'count') return [i.alias, i.column === undefined ? rows.length : rows.filter((r) => r[i.column!] !== null && r[i.column!] !== undefined).length];
+        const values = rows.map((r) => r[i.column!]).filter((v) => v !== null && v !== undefined);
+        if (i.kind === 'count_distinct') return [i.alias, new Set(values.map((v) => JSON.stringify(v))).size];
+        if (values.length === 0) return [i.alias, null];
+        if (i.kind === 'sum') return [i.alias, values.reduce((a: number, v) => a + number(v), 0)];
+        if (i.kind === 'avg') return [i.alias, values.reduce((a: number, v) => a + number(v), 0) / values.length];
+        const sorted = [...values].sort(order);
+        return [i.alias, i.kind === 'min' ? sorted[0] : sorted.at(-1)];
+      })));
+      return outcome(aggregate[4] === undefined ? out : out.slice(0, Number(param(s, aggregate[4]))));
     }
     const listed = /^select ((?:`[^`]+`(?:, )?)+) from .* where `([^`]+)` in unnest\(@p1\)$/.exec(text);
     if (listed) {

@@ -26,6 +26,7 @@ import * as nbc from '../../contracts/workspace/notebook.contract.ts';
 import * as anc from '../../contracts/workspace/analysis.contract.ts';
 import * as mlc from '../../contracts/workspace/mlModel.contract.ts';
 import * as fe from '../../contracts/workspace/functionEval.contract.ts';
+import * as tf from '../../contracts/workspace/textFinding.contract.ts';
 import { workspaceController } from '../../controllers/workspace/workspace.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
@@ -42,6 +43,8 @@ export interface WorkspaceOptions {
   now?: () => number;
   /** D384: rows' text an AI step has Silo's AI read in one run, at most (default 2,000); the rest in later runs. */
   extractRowsPerRun?: number;
+  /** D400: keep what a system's text holds without asking (default: in a commercial cell). */
+  keepsFoundTables?: boolean;
 }
 
 export function createWorkspaceService(options: WorkspaceOptions = {}) {
@@ -53,6 +56,8 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
       const workspace = {
         databases: deps.databases, services: deps.services, data: deps.redis.data!, logger: deps.logger,
         engine: options.engine ?? createContractEngine(deps.services),
+        // D400: in a commercial cell, what a system's text holds is kept as a table without anyone asking (Siloes on).
+        keepsFoundTables: options.keepsFoundTables ?? deps.config.cell.kind === 'commercial',
         ...(options.extractRowsPerRun === undefined ? {} : { extractRowsPerRun: options.extractRowsPerRun }),
       };
       const c = workspaceController(workspace);
@@ -86,6 +91,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           // D391: evaluations of AI functions.
           route(fe.createFunctionEval, c.createFunctionEval), route(fe.listFunctionEvals, c.listFunctionEvals), route(fe.getFunctionEval, c.getFunctionEval),
           route(fe.addFunctionEvalCase, c.addFunctionEvalCase), route(fe.removeFunctionEvalCase, c.removeFunctionEvalCase), route(fe.runFunctionEval, c.runFunctionEval),
+          route(tf.findTextTables, c.findTextTables), route(tf.listTextFindings, c.listTextFindings), route(tf.keepTextFinding, c.keepTextFinding), route(tf.declineTextFinding, c.declineTextFinding),
           route(fe.getFunctionEvalRun, c.getFunctionEvalRun), route(fe.archiveFunctionEval, c.archiveFunctionEval),
           route(ag.createAiAgent, c.createAiAgent), route(ag.listAiAgents, c.listAiAgents), route(ag.getAiAgent, c.getAiAgent), route(ag.saveAiAgent, c.saveAiAgent),
           route(ag.copyAiAgent, c.copyAiAgent), route(ag.archiveAiAgent, c.archiveAiAgent), route(ag.shareAiAgent, c.shareAiAgent),

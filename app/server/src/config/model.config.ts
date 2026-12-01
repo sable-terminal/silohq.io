@@ -62,6 +62,11 @@ const route = z.object({
   caFile: z.string().min(1).optional(),
   /** Per call; below HTTP_REQUEST_TIMEOUT_MS, which the service checks at start. */
   timeoutMs: zPositiveInt(10 * 60_000).default(25_000),
+  /**
+   * D399, Claude routes: a request that has sent nothing back this long (a provider's request stalling, as one in a few
+   * hundred does) is sent again beside it, and whichever answers first is taken; the other is let go. 0: never.
+   */
+  hedgeAfterMs: z.int().min(0).max(120_000).default(10_000),
   /** The most output tokens a caller may ask for on this route. */
   maxOutputTokens: zPositiveInt(1_000_000).default(8192),
   /** document_extraction: the file types this route's model reads. */

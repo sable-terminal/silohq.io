@@ -127,11 +127,11 @@ function condition(dialect: Dialect, column: SqlFragment, filter: StepFilter): S
     case 'contains':
     case 'starts_with':
       return like(dialect, column, likePattern(dialect, String(filter.value), filter.op));
-    // D380: a database's search on one column: every word, contained.
+    // D380: a database's search on one column: every word, contained, in any case (as Silo and the Object Index test it).
     case 'search': {
       const words = String(filter.value).split(/\s+/).filter((w) => w !== '');
       if (words.length === 0) return sql`1 = 1`;
-      return sql`(${sql.join(words.map((w) => like(dialect, column, likePattern(dialect, w, 'contains'))), sql` and `)})`;
+      return sql`(${sql.join(words.map((w) => like(dialect, sql`lower(${column})`, likePattern(dialect, w.toLowerCase(), 'contains'))), sql` and `)})`;
     }
     case 'is_null':
       return sql`${column} is null`;

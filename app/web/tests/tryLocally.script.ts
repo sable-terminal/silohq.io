@@ -26,7 +26,8 @@
 // claude-opus-5-5. Embeddings stay with Vertex AI's Gemini routes or the stand-in.
 //
 // Not here: a language model for Ask unless a Vertex project is named (without one, Ask and typed
-// questions are refused, as in a cell with none configured), and the services of billing and warehouses: their pages say they could not load.
+// questions are refused, as in a cell with none configured), and billing and the Warehouse's own services: their pages say they could
+// not load. Import Siloes load into a stand-in warehouse kept on disk (D400).
 // The audit log, lineage, undo, live state, discovery, the AI FDE, exit exports, residency and
 // rendering run as in a cell. Without billing, a
 // sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
@@ -83,6 +84,9 @@ import { EXTRA_ROWS, startRecognitionCell } from '../../server/tests/services/re
 import { buildExport, skip, WEB_DIR } from './browser.helper.ts';
 import { ACCOUNTS_FILE, readAccounts, seedAccounts } from './tryAccounts.helper.ts';
 import { createKeptStore } from './tryStore.helper.ts';
+import { createKeptBigQuery } from './tryWarehouse.helper.ts';
+import { createImportLoaderService } from '../../server/src/routes/import-loader/index.route.ts';
+import { createSiloStore } from '../../server/src/services/connect-runtime/siloStore.service.ts';
 
 if (skip !== false && skip !== 'no Chrome here') {
   console.error(`Cannot start: ${skip}.`);
@@ -115,6 +119,9 @@ if (reuse) {
   writeFileSync(keysFile, JSON.stringify(keys), { mode: 0o600 });
 }
 const keptStore = (name: string) => createKeptStore(path.join(kept, 'objects', name));
+// D400: the warehouse an Import Silo loads into and is read from, kept beside the rest.
+const warehouse = createKeptBigQuery(path.join(kept, 'bigquery.json'));
+const bigQueryEnv = { BIGQUERY_PROJECT_ID: 'silo-try-local', BIGQUERY_LOCATION: 'europe-west2' };
 // Files and imported Siloes are kept in memory; the buckets are named only.
 const s3 = { OBJECT_STORE: 's3', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true' };
 const silo = { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' };
@@ -203,9 +210,11 @@ const r = await startRecognitionCell([
   { definition: simulationService, name: 'simulation' },
   { definition: approvalsService, name: 'approvals' },
   { definition: createSchedulerService(), name: 'scheduler', env: { SCHEDULER_TICK_MS: '60000' } },
-  // Import Siloes before Files, which calls it.
-  // Files' text, transcripts and map tiles are read as they arrive; nothing is loaded into a warehouse (there is none here).
-  { definition: createSiloesImportService({ store: unsigned(), schedule: 'files' }), name: 'siloes-import', env: { ...s3, ...silo, OBJECT_BUCKET_SILOES: 'silo-test-siloes' } },
+  // D400: a stand-in warehouse, kept on disk (tryWarehouse.helper.ts): what an Import Silo reads (a file, a pipeline's
+  // kept table) is loaded into it and read back through the Silo, as a cell's BigQuery is. The loader first.
+  { definition: createImportLoaderService({ bigQuery: warehouse }), name: 'import-loader', env: bigQueryEnv },
+  // Import Siloes before Files, which calls it. Files are read into rows as they arrive, and their text, transcripts and map tiles.
+  { definition: createSiloesImportService({ store: unsigned(), schedule: 'local' }), name: 'siloes-import', env: { ...s3, ...silo, ...bigQueryEnv, OBJECT_BUCKET_SILOES: 'silo-test-siloes' } },
   { definition: createFilesService({ store: keptStore('files') }), name: 'files', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
   { definition: studioService, name: 'studio', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: silo },
@@ -274,6 +283,7 @@ const r = await startRecognitionCell([
   portBase,
   // Kept between runs, with the secrets they need; acme's two systems on a port of their own, as their connections name it.
   keep: { name: `silo_try_${port}`, reuse }, keys, apiPort: portBase + 900,
+  siloStore: createSiloStore(warehouse, 'silo-try-local'),
   // A cell's own row bounds, not the tests' small ones: real systems send pages of hundreds.
   bounds: {},
   ...(builderModel.length === 0 ? {} : { modelGatewayEnv: { ...(metadataHost === undefined ? {} : { GCE_METADATA_HOST: metadataHost }), HTTP_REQUEST_TIMEOUT_MS: '300000' } }),

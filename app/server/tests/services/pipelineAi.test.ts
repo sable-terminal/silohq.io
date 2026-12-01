@@ -9,11 +9,12 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { createImportSilo, createSource } from '../../src/contracts/siloes/import.contract.ts';
 import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
 import {
-  archivePipeline, createPipeline, getPipelineRun, makePipelineTable, previewPipeline, runPipeline, savePipeline, type PipelineDocument,
+  archivePipeline, createPipeline, getPipeline, getPipelineRun, makePipelineTable, previewPipeline, runPipeline, savePipeline, type PipelineDocument,
 } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { importTableOf } from '../../src/contracts/import-loader/load.contract.ts';
 import { listFiles } from '../../src/contracts/siloes/import.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
+import { declineTextFinding, findTextTables, listTextFindings } from '../../src/contracts/workspace/textFinding.contract.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
 import { createFilesService } from '../../src/routes/files/index.route.ts';
 import { createImportLoaderService } from '../../src/routes/import-loader/index.route.ts';
@@ -257,5 +258,50 @@ describe('a table kept by Silo (D385)', () => {
     assert.equal(r.modelRequests.length, sent);
     // Made once: it writes into its table now.
     await assert.rejects(gateway.call(makePipelineTable, { params: { pipelineId }, body: { name: 'Again' } }, r.keyed(r.root)), /writes into a Silo already/);
+  });
+});
+
+describe('Silo builds the table itself (D400)', () => {
+  test('what a system\'s text holds is found from a sample and, in a commercial cell with Siloes on, kept as a table without anyone asking', async () => {
+    // The stand-in calls every record a purchase, its registration the reference.
+    for (let i = 0; i < 10; i++) {
+      r.modelReplies.push((request: unknown) => {
+        const messages = (request as { messages: { content: unknown }[] }).messages;
+        const content = messages[1]!.content as { type: string; text: string }[];
+        const text = content.map((c) => c.text).join('\n');
+        // Only what it was asked for, as the gateway holds it to.
+        const asked = [...String(messages[0]!.content).matchAll(/^- ([a-z_]+) \(/gm)].map((m) => m[1]!);
+        return {
+          records: [...text.matchAll(/Record ([0-9a-f-]{36})\n([\s\S]*?)(?=\n\n---\n\nRecord |$)/g)].map(([, ref, body]) => {
+            const all: Record<string, unknown> = { kind: 'purchase', paid_to: /name: (.+)/.exec(body!)?.[1] ?? null, amount: 10, currency: 'GBP', reference: /registration: (\S+)/.exec(body!)?.[1] ?? null, paid_on: null };
+            return { ref, values: Object.fromEntries(asked.map((name) => [name, all[name] ?? null])) };
+          }),
+        };
+      });
+    }
+    const out = await gateway.call(findTextTables, { params: { connectionId: r.erp } }, r.keyed(r.root));
+    r.modelReplies.length = 0;
+    assert.equal(out.findings.length, 1, 'the one type the ERP feeds');
+    const finding = out.findings[0]!;
+    assert.equal(finding.objectTypeId, r.type('supplier').id);
+    assert.deepEqual([finding.state, finding.keptKind, finding.kinds[0]?.kind, finding.kinds[0]?.name], ['kept', 'purchase', 'purchase', 'Purchases'], JSON.stringify(finding));
+    assert.ok(finding.sampled >= 10 && finding.kinds[0]!.count === finding.sampled, 'every supplier read, and called a purchase');
+    // Its pipeline: every record's text read the same way, the kind kept, each reference once, written daily.
+    const pipeline = await gateway.call(getPipeline, { params: { pipelineId: finding.pipelineId! } }, r.cell.as(r.root));
+    assert.deepEqual(pipeline.document.steps.map((s) => s.op), ['extract', 'filter', 'extract', 'dedupe', 'select']);
+    assert.deepEqual(pipeline.document.steps[3], { op: 'dedupe', by: ['reference'], keepEmpty: true });
+    assert.equal(pipeline.schedule?.schedule, '0 6 * * *');
+    const manifest = await gateway.call(getManifest, { query: {} }, r.cell.as(r.root));
+    assert.ok(manifest.objectTypes.some((t) => t.contributingObjects.some((c) => c.sourceObject === 'purchases')), 'made an object type');
+    // Looked at again: it stands, nothing read again.
+    const sent = r.modelRequests.length;
+    const again = await gateway.call(findTextTables, { params: { connectionId: r.erp } }, r.keyed(r.root));
+    assert.deepEqual(again.findings.map((f) => [f.id, f.state]), [[finding.id, 'kept']]);
+    assert.equal(r.modelRequests.length, sent);
+    await assert.rejects(gateway.call(declineTextFinding, { params: { findingId: finding.id } }, r.cell.as(r.root)), { code: 'workspace.finding_kept' });
+    const listed = await gateway.call(listTextFindings, { params: { connectionId: r.erp } }, r.cell.as(r.root));
+    assert.deepEqual(listed.findings.map((f) => f.id), [finding.id]);
+    const { rows } = await sql(`select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'text_table%'`, [r.cell.org]);
+    assert.deepEqual([...new Set(rows.map((x) => x.event))].sort(), ['text_table_kept', 'text_tables_found']);
   });
 });

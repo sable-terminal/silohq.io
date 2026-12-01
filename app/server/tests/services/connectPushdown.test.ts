@@ -20,7 +20,7 @@ const sqlManifest = (dialect: string): Manifest => manifestSchema.parse({
       { name: 'note', type: 'string' }],
     source: { kind: 'sql', schema: 'sales', table: 'orders' },
     pushdown: {
-      filters: [{ field: 'id', ops: ['eq', 'in', 'gt'] }, { field: 'note', ops: ['contains'] }],
+      filters: [{ field: 'id', ops: ['eq', 'in', 'gt'] }, { field: 'note', ops: ['contains', 'search'] }],
       sort: [{ field: 'amount' }],
       aggregates: { functions: ['count', 'sum'], groupBy: true },
     },
@@ -132,6 +132,16 @@ describe('generated SQL in each dialect', () => {
     const bq = statement('bigquery');
     assert.match(bq.text, /`note` like @p3 order by/);
     assert.equal(bq.values[2], '%50\\%\\_off%');
+  });
+
+  test('D380 revised in D400: a database\'s search is every word in any case, as Silo matches it', () => {
+    const m = sqlManifest('postgres');
+    const s = selectStatement('postgres', objectOf(m, 'orders'), split(m, { object: 'orders', filters: [{ field: 'note', op: 'search', value: 'Royal MINT' }] }).native, fields(m), 10);
+    assert.match(s.text, /where \(lower\("note"\) like \$1 escape '!' and lower\("note"\) like \$2 escape '!'\)/);
+    assert.deepEqual(s.values.slice(0, 2), ['%royal%', '%mint%']);
+    const bq = sqlManifest('bigquery');
+    assert.match(selectStatement('bigquery', objectOf(bq, 'orders'), split(bq, { object: 'orders', filters: [{ field: 'note', op: 'search', value: 'Royal' }] }).native, fields(bq), 10).text,
+      /lower\(`note`\) like @p1/);
   });
 
   test('an aggregate statement: functions from the keyword list, aliases quoted, grouped by column', () => {

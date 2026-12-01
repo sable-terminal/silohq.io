@@ -40,6 +40,9 @@ function events(text: string, stop: string): string {
   ].join('');
 }
 
+let stallNext = 0;
+const stalled: { end(): void; destroyed: boolean }[] = [];
+
 before(async () => {
   dir = mkdtempSync(path.join(tmpdir(), 'silo-claude-'));
   server = createServer((req, res) => {
@@ -56,6 +59,12 @@ before(async () => {
       if (reply.status !== 200) {
         res.writeHead(reply.status, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }));
+        return;
+      }
+      // D399: a request that stalls, sending nothing back, as a provider's occasionally does.
+      if (stallNext > 0) {
+        stallNext -= 1;
+        stalled.push(res);
         return;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -118,6 +127,20 @@ describe('Claude routes (D387)', () => {
     });
     assert.equal(sent.body.thinking, undefined, 'the model\'s own thinking');
     assert.equal(sent.body.temperature, undefined);
+  });
+
+  test('D399: a request that sends nothing back is sent again beside it; the first to answer is taken, the other let go', async () => {
+    reply = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
+    stallNext = 1;
+    const provider = createModelProvider(claudeRoute({ hedgeAfterMs: 200 }), { metadataHost: '127.0.0.1:1' });
+    const before = received.length;
+    const started = Date.now();
+    const out = await provider.generate(request({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] }));
+    assert.equal(out.text, '{"answer":"yes"}');
+    assert.equal(received.length - before, 2, 'the stalled request, then the same again');
+    assert.ok(Date.now() - started < 5_000, 'never waiting out the stall');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(stalled.at(-1)!.destroyed, 'the stalled one let go');
   });
 
   test('D399: what precedes the question is cached, so the next question is not read from the start', async () => {

@@ -89,7 +89,8 @@ const SUBJECTS_OF: Readonly<Record<(typeof SUBJECT_TOOLS)[number], readonly Tool
   start_scenario: ['object'],
 };
 /** model_unavailable (D387): the AI model could not be reached, or refused Silo's credentials. */
-export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable'] as const;
+// source_unavailable: a system the plan reads could not be read just now (D400): said so, never an empty answer.
+export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable'] as const;
 
 /** A candidate offered by a clarification (36.9): a vocabulary element, never a value. */
 export const clarificationOption = z.object({

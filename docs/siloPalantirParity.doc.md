@@ -144,7 +144,7 @@ also add a network affect for connectors. in non secure enviroments only". In th
 1. **D399 Speed:** the fast model first and the strongest where it matters, what was read kept briefly, text read side by
    side, the vocabulary cached, the plan shown while it runs. *Built.*
 2. **D400 Silo builds the table itself:** a connection whose text holds records (receipts) gets a kept, deduplicated type
-   of them made and kept current without anyone asking, so the second question is instant and covers everything.
+   of them made and kept current without anyone asking, so the second question is instant and covers everything. *Built.*
 3. **D401 The evidence at once:** amounts with their currency; the records behind a figure under it, each opening its
    source.
 4. **D402 One box that searches everything:** text and meaning from the search at the top of every page.

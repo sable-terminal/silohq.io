@@ -32,6 +32,7 @@ import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
 import { createConnector, getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { applyTestedConnectionVersion } from '../../contracts/connect-registry/draft.contract.ts';
+import { findTextTables } from '../../contracts/workspace/textFinding.contract.ts';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
 import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
@@ -1427,6 +1428,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
             ...decisions.filter((d) => !d.accept).map((d) => ({ object: d.object, accept: false })),
           ]);
           await record(ctx, connectionId, connection.manifestId, 'verify', 'completed', { status: connection.status, tier: connection.trustTier, writes: connection.writesEnabled, types }, null);
+          // D400: what its text holds (receipts, invoices) found, and kept as a table where Silo may, after this answers.
+          if (types['outcome'] === 'applied') {
+            void deps.services.call(findTextTables, { params: { connectionId } }, call(ctx)).catch((error: unknown) => {
+              deps.logger.warn('what a connection\'s text holds was not looked for', { event: 'build.text_tables_failed', resourceId: connectionId, errorCode: isAppError(error) ? error.code : 'unknown' });
+            });
+          }
         } catch (error) {
           if (!isAppError(error)) throw error;
           await record(ctx, connectionId, connection.manifestId, 'verify', 'failed', null, { code: error.code });

@@ -77,6 +77,8 @@ interface Reading {
   sampled?: Sampled[] | undefined;
   /** A run: each AI step's key and the hashes of the texts it was given, kept after it completes, the rest let go. */
   seen?: Map<string, Set<string>> | undefined;
+  /** D400: a preview reading more rows than a person's (a sample of what a system's text holds). */
+  previewRows?: number | undefined;
 }
 
 /**
@@ -113,7 +115,7 @@ function textReader(deps: WorkspaceDeps, ctx: Context, connectionIds: readonly s
       }
     }
     const unread = [...unique.keys()].filter((h) => !known.has(h));
-    const limit = reading.sampled !== undefined ? Math.max(0, PREVIEW_EXTRACT_ROWS - known.size) : perRun;
+    const limit = reading.sampled !== undefined ? Math.max(0, (reading.previewRows ?? PREVIEW_EXTRACT_ROWS) - known.size) : perRun;
     const toRead = unread.slice(0, limit);
     if (toRead.length > 0 && connectionIds.length === 0) throw new Error('its inputs read no connected system, so no system lets Silo\'s AI read their text');
     if (toRead.length > 0 && connectionIds.length > 10) throw new Error(`its inputs read ${connectionIds.length} systems, and Silo's AI reads text from at most 10 at once`);
@@ -427,12 +429,12 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
 }
 
 /** A document previewed with nothing saved (D325): see previewPipelineDocument. As the caller, a person or the AI FDE's principal. */
-export async function previewDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument) {
+export async function previewDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, previewRows?: number) {
   await checkDocument(deps, ctx, doc);
   const read = await readInputs(deps, ctx, doc);
   const sampled: Sampled[] = [];
   try {
-    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, { sampled }));
+    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, { sampled, previewRows }));
     return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled };
   } catch (error) {
     if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [] };

@@ -436,9 +436,45 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
         ...(schema !== undefined || route.effort !== undefined
           ? { output_config: { ...(route.effort === undefined ? {} : { effort: route.effort }), ...(schema === undefined ? {} : { format: { type: 'json_schema' as const, schema } }) } } : {}),
       });
-      const send = async (schema: Record<string, unknown> | undefined) => (firstPartyClient !== undefined
-        ? firstPartyClient.beta.messages.stream({ ...bodyFor(schema), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal }).finalMessage()
-        : (await vertexClient()).messages.stream(bodyFor(schema), { signal }).finalMessage());
+      // A stream, its first event (or failure) awaited apart from its end, so a stalled request can be told apart.
+      const open = async (schema: Record<string, unknown> | undefined) => {
+        const own = new AbortController();
+        const sig = AbortSignal.any([signal, own.signal]);
+        const stream = firstPartyClient !== undefined
+          ? firstPartyClient.beta.messages.stream({ ...bodyFor(schema), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: sig })
+          : (await vertexClient()).messages.stream(bodyFor(schema), { signal: sig });
+        // Both stream kinds emit these; typed apart, they are told as one.
+        const events = stream as unknown as { once(event: 'streamEvent' | 'error', listener: (value: unknown) => void): unknown; on(event: 'error', listener: (value: unknown) => void): unknown };
+        // A stream let go (the other answered first) ends in an error nobody is waiting for: heard, and ignored.
+        events.on('error', () => undefined);
+        const started = new Promise<void>((resolve, reject) => {
+          events.once('streamEvent', () => resolve());
+          events.once('error', (error: unknown) => reject(error));
+        });
+        started.catch(() => undefined);
+        return {
+          stream, started,
+          // Let go: its end, an abort nobody waits for, heard and ignored.
+          abort: () => {
+            (stream.finalMessage() as Promise<unknown>).catch(() => undefined);
+            own.abort(new DOMException('hedged', 'AbortError'));
+          },
+        };
+      };
+      // D399: nothing back by route.hedgeAfterMs, the same request again beside it; the first to answer is taken.
+      const send = async (schema: Record<string, unknown> | undefined): Promise<Anthropic.Message | Anthropic.Beta.BetaMessage> => {
+        const first = await open(schema);
+        const hedge = route.hedgeAfterMs;
+        if (hedge <= 0) return first.stream.finalMessage() as Promise<Anthropic.Message | Anthropic.Beta.BetaMessage>;
+        let wait: NodeJS.Timeout | undefined;
+        const slow = new Promise<'slow'>((resolve) => { wait = setTimeout(() => resolve('slow'), hedge); });
+        const early = await Promise.race([first.started.then(() => 'started' as const), slow]).finally(() => clearTimeout(wait));
+        if (early === 'started') return first.stream.finalMessage() as Promise<Anthropic.Message | Anthropic.Beta.BetaMessage>;
+        const second = await open(schema);
+        const winner = await Promise.race([first.started.then(() => first), second.started.then(() => second)]);
+        (winner === first ? second : first).abort();
+        return winner.stream.finalMessage() as Promise<Anthropic.Message | Anthropic.Beta.BetaMessage>;
+      };
       let schema = converted !== undefined && !refusedSchemas.has(schemaKey) ? converted : undefined;
       let message: Anthropic.Message | Anthropic.Beta.BetaMessage;
       try {

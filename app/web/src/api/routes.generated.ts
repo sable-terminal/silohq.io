@@ -201,6 +201,7 @@ export const ROUTES = {
   declareFieldAuthority: { method: 'POST', path: '/api/v1/resolution/authorities', keyed: true, session: 'complete', access: { permission: 'authority.declare' }, writes: true },
   declarePurpose: { method: 'POST', path: '/api/v1/purpose-sessions', keyed: false, session: 'complete', access: 'own', writes: true },
   declareWritablePoint: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: 'service', writes: true },
+  declineTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/declined', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   deleteCron: { method: 'DELETE', path: '/api/v1/crons/:cronId', keyed: false, session: 'complete', access: 'own', writes: true },
   deleteFile: { method: 'DELETE', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   deprecateOntologyElement: { method: 'POST', path: '/api/v1/ontology/elements/:kind/:elementId/deprecation', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
@@ -241,6 +242,7 @@ export const ROUTES = {
   favouriteCanvasView: { method: 'PUT', path: '/api/v1/canvas/views/:canvasViewId/favourite', keyed: false, session: 'complete', access: 'own', writes: true },
   favouriteWorkspaceView: { method: 'PUT', path: '/api/v1/workspace/views/:viewId/favourite', keyed: false, session: 'complete', access: 'own', writes: true },
   fileDownloadLink: { method: 'POST', path: '/api/v1/files/:fileId/download-links', keyed: false, session: 'complete', access: 'own', writes: false },
+  findTextTables: { method: 'POST', path: '/api/v1/connections/:connectionId/text-findings', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true, timeoutMs: 270000 },
   followResource: { method: 'PUT', path: '/api/v1/workspace/follows', keyed: false, session: 'complete', access: 'own', writes: true },
   getActionSettings: { method: 'GET', path: '/api/v1/actions/settings', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   getActionType: { method: 'GET', path: '/api/v1/actions/types/:actionTypeId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -325,6 +327,7 @@ export const ROUTES = {
   issueAgentEnrolmentToken: { method: 'POST', path: '/api/v1/connect/agent-pools/:poolId/enrolment-tokens', keyed: false, session: 'complete', access: { permission: 'agent.enrol' }, writes: true },
   issueScimToken: { method: 'POST', path: '/api/v1/scim-tokens', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
+  keepTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/kept', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },
   listActionEventSubscriptions: { method: 'GET', path: '/api/v1/actions/event-subscriptions', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: false },
   listActionTypes: { method: 'GET', path: '/api/v1/actions/types', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -478,6 +481,7 @@ export const ROUTES = {
   listSupportTickets: { method: 'GET', path: '/api/v1/support/tickets', keyed: false, session: 'complete', access: 'service', writes: false },
   listTenantMigrations: { method: 'GET', path: '/api/v1/tenant-migrations', keyed: false, session: 'complete', access: { permission: 'org.residency.view' }, writes: false },
   listTerminologySkins: { method: 'GET', path: '/api/v1/workspace/terminology-skins', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  listTextFindings: { method: 'GET', path: '/api/v1/connections/:connectionId/text-findings', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: false },
   listTokenLedger: { method: 'GET', path: '/api/v1/token-ledger', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   listUseCases: { method: 'GET', path: '/api/v1/fde/engagements/:engagementId/use-cases', keyed: false, session: 'complete', access: { permission: 'fde.view' }, writes: false },
   listVirtualMediaItems: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/listing', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1043,6 +1047,7 @@ export interface Routes {
   declareFieldAuthority: typeof m23.declareFieldAuthority;
   declarePurpose: typeof m14.declarePurpose;
   declareWritablePoint: typeof m10.declareWritablePoint;
+  declineTextFinding: typeof m37.declineTextFinding;
   deleteCron: typeof m24.deleteCron;
   deleteFile: typeof m13.deleteFile;
   deprecateOntologyElement: typeof m19.deprecateOntologyElement;
@@ -1083,6 +1088,7 @@ export interface Routes {
   favouriteCanvasView: typeof m8.favouriteCanvasView;
   favouriteWorkspaceView: typeof m37.favouriteWorkspaceView;
   fileDownloadLink: typeof m13.fileDownloadLink;
+  findTextTables: typeof m37.findTextTables;
   followResource: typeof m37.followResource;
   getActionSettings: typeof m2.getActionSettings;
   getActionType: typeof m2.getActionType;
@@ -1167,6 +1173,7 @@ export interface Routes {
   issueAgentEnrolmentToken: typeof m10.issueAgentEnrolmentToken;
   issueScimToken: typeof m31.issueProvisioningToken;
   keepAskCheck: typeof m4.keepAskCheck;
+  keepTextFinding: typeof m37.keepTextFinding;
   linkMediaItem: typeof m13.linkMediaItem;
   listActionEventSubscriptions: typeof m2.listActionEventSubscriptions;
   listActionTypes: typeof m2.listActionTypes;
@@ -1320,6 +1327,7 @@ export interface Routes {
   listSupportTickets: typeof m34.listSupportTickets;
   listTenantMigrations: typeof m35.listTenantMigrations;
   listTerminologySkins: typeof m37.listTerminologySkins;
+  listTextFindings: typeof m37.listTextFindings;
   listTokenLedger: typeof m6.listTokenLedger;
   listUseCases: typeof m12.listUseCases;
   listVirtualMediaItems: typeof m13.listVirtualMediaItems;

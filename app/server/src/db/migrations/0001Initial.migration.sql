@@ -10562,7 +10562,7 @@ create table workspace.ask_turns (
   manifest_id           uuid,
   -- model_unavailable (D387): the AI model could not be reached or refused Silo's credentials.
   refusal_reason        text check (refusal_reason in ('no_plan', 'bound_exceeded', 'capability_missing',
-                                                       'unsupported', 'daily_limit', 'model_unavailable')),
+                                                       'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable')),
   clarification_options jsonb,
   -- A proposal (42.9): how the change would be made, as references (the Action types that fit,
   -- or the generic edit; the object type, operation and property names). Never the values.
@@ -10682,6 +10682,39 @@ select platform.enable_tenant_rls('workspace.ask_check_runs');
 
 grant select, insert on workspace.ask_check_runs to silo_app;
 grant update (same, results, tokens_charged, finished_at) on workspace.ask_check_runs to silo_app;
+
+-- ---------------------------------------------------------------------------
+-- workspace.text_findings (D400)
+-- What a system's text holds that people total or list (purchases, invoices, bookings), found by Silo's AI reading a
+-- sample of one object type's text as the person it was found for, and what became of it: kept as a table (a pipeline
+-- writing a Silo, made an object type), declined, or nothing found. One a type; never a value read.
+create table workspace.text_findings (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  connection_id       uuid not null,
+  object_type_id      uuid not null,
+  owner_membership_id uuid not null,
+  state               text not null check (state in ('found', 'kept', 'declined', 'nothing', 'failed')),
+  sampled             integer not null default 0 check (sampled >= 0),
+  -- [{ kind, name, count, referenced, amounts }]: counts only.
+  kinds               jsonb not null default '[]' check (jsonb_typeof(kinds) = 'array'),
+  reason              text check (reason is null or length(reason) <= 500),
+  pipeline_id         uuid,
+  silo_id             uuid,
+  kept_kind           text check (kept_kind is null or kept_kind in ('purchase', 'invoice', 'booking', 'payment', 'refund', 'subscription')),
+  created_at          timestamptz not null default now(),
+  decided_at          timestamptz,
+  decided_by          uuid,
+  unique (organisation_id, id),
+  unique (organisation_id, object_type_id),
+  foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.text_findings is
+  'D400: what one object type''s text holds that people total or list, found by Silo''s AI from a sample, and whether it was kept as a table. Counts only.';
+create index text_findings_by_connection on workspace.text_findings (organisation_id, connection_id);
+select platform.enable_tenant_rls('workspace.text_findings');
+grant select, insert on workspace.text_findings to silo_app;
+grant update (owner_membership_id, state, sampled, kinds, reason, pipeline_id, silo_id, kept_kind, decided_at, decided_by) on workspace.text_findings to silo_app;
 
 -- ---------------------------------------------------------------------------
 -- workspace.workbooks
