@@ -52,7 +52,7 @@ PUSHDOWN, only what the documentation says an endpoint supports:
 - sort: {"field": "created", "patch": "<CEL over field and direction, asc or desc>"}.
 - limit: CEL over limit giving the page size change, {"query": {"per_page": string(limit)}}, or null.
 
-ERRORS: only where the HTTP status misleads: {"when": "status == 200 && has(body.error)", "meaning": "upstream", "retryAfter": null}. Meanings: auth, rate_limit, not_found, upstream, bounds, conflict, validation.
+ERRORS: only where the HTTP status misleads: {"when": "status == 200 && has(body.error)", "meaning": "upstream", "retryAfter": null}. Meanings: auth, rate_limit, not_found, upstream, bounds, conflict, validation. CEL over status, headers, body (the reply parsed: an object, or null) and text (the reply as text): a word in the reply is text.contains("rateLimitExceeded"), never body.contains. Silo already takes 429, and a 403 whose reply says rate limit or quota, as rate_limit.
 LIMITS: requestsPerSecond and maxConcurrent only where the documentation states a limit in requests for one account (a limit per minute divided by 60; a quota in units divided by each call's stated cost, the most expensive call the connector makes); otherwise null, never a guess or a cautious figure. Silo already slows down when the system answers 429 or says to retry later, so a missing limit costs nothing and a guessed one makes every read slow.
 
 CONNECT GUIDE, the answer's own key: what the person must do outside Silo before connecting, as the documentation says, in order: steps, each a title, a detail and the https page where it is done (or null), and the documentation page that says so as source.

@@ -31,7 +31,7 @@ import { planGates, requireBuilder } from '../billing/planGates.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
 import { createConnector, getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
-import { getConformanceRun, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
+import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
 import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
   mappingProposal, type BuildStage, type BuildView, type Documentation, type MappingProposal,
@@ -325,6 +325,56 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       }
       await sleep(250, signal).catch(() => undefined);
     }
+  }
+
+  /**
+   * A build stopped at its tests carries on once a later run of the same version passes (the UI
+   * walkthrough: a person ran Gmail's tests again from the Tests tab, they passed, and the build
+   * still said they had not). The tests are recorded as passed by that run, and the mapping is
+   * proposed from a sample of each object, as for a described system.
+   */
+  async function carryOn(ctx: Call, connection: ConnectionView, run: ConformanceRunView): Promise<void> {
+    let stage: BuildStage = 'conform';
+    try {
+      await record(ctx, connection.id, connection.manifestId, 'conform', 'completed', {
+        runId: run.id, verified: true, passed: run.passedCount, failed: run.failedCount, failedClasses: [], removed: [],
+      }, null);
+      stage = 'propose_mapping';
+      const { manifest } = await manifestOf(ctx, connection);
+      const observed: InferredObject[] = [];
+      for (const o of manifest.objects) {
+        try {
+          const out = await deps.services.call(readObject, { body: { connectionId: connection.id, reason: 'probe', step: { object: o.name, limit: SAMPLE } } }, ctx);
+          observed.push(asObserved(o, out.rows.length, Object.fromEntries(o.fields.map((f) => [f.name, out.rows.filter((r) => r[f.name] !== null && r[f.name] !== undefined).length]))));
+        } catch (error) {
+          // It passed its tests: a sample the system will not give now (busy, slow) is proposed from its declared fields.
+          if (!isAppError(error)) throw error;
+          observed.push(asObserved(o, 0, {}));
+        }
+      }
+      await record(ctx, connection.id, connection.manifestId, 'propose_mapping', 'completed', { proposals: proposeMapping(manifest.objects, observed) }, null);
+    } catch (error) {
+      const code = isAppError(error) ? error.code : 'build.internal';
+      deps.logger.failure('a build stage failed', error, { event: 'build.stage_failed', resourceId: connection.id, outcome: stage });
+      await record(ctx, connection.id, connection.manifestId, stage, 'failed', null, { code }).catch(() => undefined);
+    }
+  }
+
+  /** Starts carryOn when the build stopped at its tests and the newest run of the same version, after it, passed. */
+  async function carryOnIfPassed(ctx: Context, connection: ConnectionView): Promise<void> {
+    if (running.has(connection.id)) return;
+    const last = (await rowsOf(ctx, connection.id)).at(-1);
+    if (last === undefined || last.stage !== 'conform' || last.status !== 'failed' || last.manifestId !== connection.manifestId) return;
+    const newest = (await deps.services.call(listConformanceRuns, { params: { connectionId: connection.id }, query: { limit: 1 } }, call(ctx))).runs[0];
+    if (newest === undefined || newest.status !== 'completed' || !newest.gate.verified || newest.manifestId !== connection.manifestId
+      || newest.completedAt === null || Date.parse(newest.completedAt) <= Date.parse(last.completedAt ?? last.startedAt)) return;
+    // Checked again with nothing awaited before it is set: two reads at once start it once.
+    if (running.has(connection.id)) return;
+    const abort = new AbortController();
+    const done = carryOn(call(ctx), connection, { ...newest, tests: [] })
+      .catch((error: unknown) => deps.logger.failure('a build failed', error, { event: 'build.failed', resourceId: connection.id }))
+      .finally(() => running.delete(connection.id));
+    running.set(connection.id, { abort, done });
   }
 
   /** Probe, reconcile, conform and propose (spec 16.3), after the reply. */
@@ -1177,7 +1227,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     },
 
     async get(ctx: Context, connectionId: string): Promise<BuildView> {
-      return view(ctx, await load(ctx, connectionId, 'member_or_principal'));
+      const connection = await load(ctx, connectionId, 'member_or_principal');
+      await carryOnIfPassed(ctx, connection);
+      return view(ctx, connection);
     },
 
     async preview(ctx: Context, connectionId: string, object: string, limit: number) {

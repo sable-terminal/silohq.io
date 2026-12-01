@@ -7,7 +7,7 @@ import type { EgressResponse, PreparedRequest, sendSftpRequest } from '../../con
 import type { z } from 'zod';
 import { SFTP_HOST_KEY_PARAMETER, type ErrorMeaning, type FieldType, type Manifest, type ManifestField, type ManifestObject } from '../../contracts/connect/manifest.contract.ts';
 import type { PushdownSplit, StepAggregate, StepFilter, StepSort } from '../../contracts/connect/step.contract.ts';
-import { AppError, type ErrorCategory } from '../../utils/errors.util.ts';
+import { AppError, isAppError, type ErrorCategory } from '../../utils/errors.util.ts';
 import { sleep } from '../../utils/time.util.ts';
 import { compileExpression } from '../expression-evaluator/evaluator.service.ts';
 import { HOST_KEY, sftpTarget } from '../../utils/sftpTarget.util.ts';
@@ -162,23 +162,44 @@ export interface ErrorInput {
   status: number;
   headers: Record<string, string>;
   body: unknown;
+  /** The reply as text, where it came as text (a word in it, whatever its form); made from body where not given. */
+  text?: string;
   sqlstate: string;
 }
+
+/** How much of a reply an error rule sees as text. */
+const ERROR_TEXT_CHARS = 65_536;
 
 /**
  * The manifest's rules in order, then the protocol's standard meaning (spec 14.5). Returns
  * the meaning and the delay before a retry, or undefined when the response is not an error.
+ *
+ * A rule that cannot be evaluated on this reply (the UI walkthrough: Gmail's `body.contains(…)`
+ * on a 403 whose body is JSON, not text) does not match it: the next rule, then the standard
+ * meaning, says what the reply is, rather than the read failing as the connector's expression.
  */
 export async function classify(manifest: Manifest, input: ErrorInput, standard: (input: ErrorInput) => ErrorMeaning | undefined, now: Date)
   : Promise<{ meaning: ErrorMeaning; retryAfterMs: number | undefined } | undefined> {
+  const text = (input.text ?? (typeof input.body === 'string' ? input.body : input.body === null || input.body === undefined ? '' : JSON.stringify(input.body)))
+    .slice(0, ERROR_TEXT_CHARS);
+  const scope = { status: input.status, headers: input.headers, body: input.body, text, sqlstate: input.sqlstate };
   for (const rule of manifest.errors.classify) {
-    if (await compileExpression('errors.when', 'cel', rule.when.cel).evaluate({ ...input }, now) === true) {
-      const seconds = rule.retryAfter === undefined ? undefined
-        : await compileExpression('errors.retryAfter', 'cel', rule.retryAfter.cel).evaluate({ ...input }, now) as number;
-      return { meaning: rule.meaning, retryAfterMs: seconds === undefined ? retryAfterHeader(input.headers, now) : seconds * 1000 };
+    let matched = false;
+    try {
+      matched = await compileExpression('errors.when', 'cel', rule.when.cel).evaluate({ ...scope }, now) === true;
+    } catch (error) {
+      if (!isAppError(error) || !error.code.startsWith('expression.')) throw error;
     }
+    if (!matched) continue;
+    let seconds: number | undefined;
+    try {
+      seconds = rule.retryAfter === undefined ? undefined : await compileExpression('errors.retryAfter', 'cel', rule.retryAfter.cel).evaluate({ ...scope }, now) as number;
+    } catch (error) {
+      if (!isAppError(error) || !error.code.startsWith('expression.')) throw error;
+    }
+    return { meaning: rule.meaning, retryAfterMs: seconds === undefined ? retryAfterHeader(input.headers, now) : seconds * 1000 };
   }
-  const meaning = standard(input);
+  const meaning = standard({ ...input, text });
   return meaning === undefined ? undefined : { meaning, retryAfterMs: retryAfterHeader(input.headers, now) };
 }
 

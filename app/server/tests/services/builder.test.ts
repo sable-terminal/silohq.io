@@ -26,6 +26,7 @@ import { createConnection, getConnection, setConnectionSecrets } from '../../src
 import { createConnector, createManifestVersion, getConnectorSetup, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, startConnectorDraft, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
+import { getConformanceRun, startConformanceRun } from '../../src/contracts/conformance/conformance.contract.ts';
 import { charge } from '../../src/contracts/metering/charge.contract.ts';
 import { route } from '../../src/infra/http.infra.ts';
 import { defineService } from '../../src/infra/service.infra.ts';
@@ -450,6 +451,24 @@ describe('from an OpenAPI document, without a model (Ledger)', () => {
     assert.deepEqual([result.matched, result.equalFields], [result.objects, result.fields]);
     const built = await currentManifest(build.connectionId, root);
     assert.deepEqual(built.objects.find((o) => o.name === 'invoices')!.pushdown.filters.map((f) => f.field), ['status'], 'the documented filter survives conformance');
+  });
+
+  test('stopped at its tests, the build carries on once a later run of the same version passes', async () => {
+    const { manifestId } = await gateway().call(getConnection, { params: { connectionId: build.connectionId } }, cell.as(root));
+    // As a run that failed leaves the build (the UI walkthrough: Gmail's first run met a rate limit; run again, they passed).
+    await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `insert into connect.probe_runs (id, organisation_id, connection_id, manifest_id, stage, status, completed_at, findings, errors)
+       values ($1, $2, $3, $4, 'conform', 'failed', now(), '{"failedClasses": ["read"]}', '{"code": "build.conformance_failed"}')`,
+      [uuidv7(), cell.org, build.connectionId, manifestId]));
+    const stopped = await gateway().call(getBuild, { params: { connectionId: build.connectionId } }, cell.as(root));
+    assert.deepEqual([stopped.stage, stopped.status, stopped.running], ['conform', 'failed', false], 'no later run yet: it stays stopped');
+
+    const started = await gateway().call(startConformanceRun, { body: { connectionId: build.connectionId, trigger: 'manual' } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    for (let i = 0; i < 600 && (await gateway().call(getConformanceRun, { params: { runId: started.id } }, cell.as(root))).status === 'running'; i++) await sleep(100);
+    build = await settled(build.connectionId, root);
+    assert.deepEqual(build.stages.slice(-2).map((s) => `${s.stage}:${s.status}`), ['conform:completed', 'propose_mapping:completed']);
+    assert.equal(build.conformanceRunId, started.id, 'the run that passed is the build\'s');
+    assert.deepEqual(build.proposals.map((p) => [p.object, p.objectType]), [['customers', 'Customer'], ['invoices', 'Invoice']]);
   });
 
   test('the person previews their records, confirms (with a correction) and the connection is verified', async () => {

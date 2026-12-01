@@ -41,9 +41,14 @@ import {
 import { decodeFeed, isFeed } from './feed.protocol.ts';
 
 /** HTTP's own meanings, after the manifest's rules (spec 14.5 errors.defaults: http_standard). */
+const RATE_LIMIT_WORDS = /rate[\s_-]?limit|ratelimit|quota exceeded|too many requests/i;
+
 export function httpStandard(input: ErrorInput): ErrorMeaning | undefined {
   const { status } = input;
   if (status >= 200 && status < 300) return undefined;
+  // A 403 that says it is a rate or quota limit is one (Google's rateLimitExceeded, GitHub's "API rate limit exceeded"):
+  // waited out and retried, never taken for a refused sign-in.
+  if (status === 403 && (input.headers['x-ratelimit-remaining'] === '0' || RATE_LIMIT_WORDS.test(input.text ?? ''))) return 'rate_limit';
   if (status === 401 || status === 403) return 'auth';
   if (status === 404 || status === 410) return 'not_found';
   if (status === 409 || status === 412) return 'conflict';
@@ -360,7 +365,7 @@ export async function sendOnce(ctx: ReadContext, request: Request, options: { fi
     }
     // D312: a conditional read of a file the server says has not changed.
     if (options.conditional === true && response.status === 304) return { status: 304, headers: response.headers, body: null, bytes: Buffer.alloc(0) };
-    const error = await classify(ctx.manifest, { status: response.status, headers: response.headers, body, sqlstate: '' }, httpStandard, ctx.now);
+    const error = await classify(ctx.manifest, { status: response.status, headers: response.headers, body, text, sqlstate: '' }, httpStandard, ctx.now);
     if (error === undefined) return { status: response.status, headers: response.headers, body, ...(bytes === undefined ? {} : { bytes }) };
     // A provider that rejects an expired token (not yet past its recorded expiry): refresh once.
     if (error.meaning === 'auth' && !refreshed && ctx.manifest.auth.strategy.startsWith('oauth2_')) {

@@ -101,11 +101,12 @@ export const BLOCKS: Readonly<Record<ExpressionBlock, Block>> = {
   },
   'pushdown.sort': { language: 'cel', inputs: { field: 'string', direction: 'string', params: 'dyn' }, result: requestPatch, ...CEL_DEFAULT },
   'pushdown.limit': { language: 'cel', inputs: { limit: 'int', params: 'dyn' }, result: requestPatch, ...CEL_DEFAULT },
+  // body is the reply parsed (JSON, or null); text the reply as it came, for a word in it (text.contains("rateLimitExceeded")).
   'errors.when': {
-    language: 'cel', inputs: { status: 'int', headers: 'dyn', body: 'dyn', sqlstate: 'string' }, result: z.boolean(), ...CEL_DEFAULT,
+    language: 'cel', inputs: { status: 'int', headers: 'dyn', body: 'dyn', text: 'string', sqlstate: 'string' }, result: z.boolean(), ...CEL_DEFAULT,
   },
   'errors.retryAfter': {
-    language: 'cel', inputs: { status: 'int', headers: 'dyn', body: 'dyn', sqlstate: 'string', now: 'timestamp' },
+    language: 'cel', inputs: { status: 'int', headers: 'dyn', body: 'dyn', text: 'string', sqlstate: 'string', now: 'timestamp' },
     result: z.number().int().min(0).max(3_600), ...CEL_DEFAULT,
   },
   'auth.sign': {
