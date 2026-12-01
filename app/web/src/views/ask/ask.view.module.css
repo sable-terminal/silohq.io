@@ -219,6 +219,23 @@
   min-width: 0;
 }
 
+/* D377: the thread's name, a button that renames it; the pencil shows it can be changed. */
+.titleButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.titleButton svg { color: var(--text-muted); flex: none; }
+.titleButton:hover svg, .titleButton:focus-visible svg { color: var(--accent); }
+.titleText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .threadHeading {
   overflow: hidden;
   font-size: var(--text-md);

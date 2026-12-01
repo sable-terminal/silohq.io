@@ -123,7 +123,7 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           const ran: RunOutcomeView | undefined = out.outcome === 'answer'
             ? resultOf(out.result)
             : undefined;
-          return { outcome: 'plan', manifestId: out.planId, compileClass: out.compileClass, tokensCharged, rephraseUncharged, ran };
+          return { outcome: 'plan', manifestId: out.planId, compileClass: out.compileClass, tokensCharged, rephraseUncharged, ran, ...(out.subject === undefined ? {} : { subject: out.subject }) };
         }
       }
     },

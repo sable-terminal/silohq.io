@@ -240,3 +240,17 @@ describe('merge through the entity graph, and one object id (spec 23, 24.7, 27.6
     assert.deepEqual(one.values.get(id(2)), { value: null, state: 'disputed' }, 'one call found it disputed: so is the whole, never a pick');
   });
 });
+
+test('D377: a plan is named from the ontology\'s words only, never a filter\'s value', async () => {
+  const { subjectOf } = await import('../../src/services/compile/compile.service.ts');
+  const T = '00000000-0000-7000-8000-000000000001';
+  const REGION = '00000000-0000-7000-8000-000000000002';
+  const RATING = '00000000-0000-7000-8000-000000000003';
+  const manifest = { objectTypes: [{ id: T, pluralName: 'Suppliers', displayName: 'Supplier',
+    properties: [{ identityId: REGION, displayName: 'Region' }, { identityId: RATING, displayName: 'Rating' }] }] } as never;
+  const base = { nodes: [{ objectTypeId: T, filters: [{ property: REGION, op: 'eq', value: { parameter: 'p1' } }] }], hops: [], select: [], sort: [] };
+  assert.equal(subjectOf({ ...base, aggregate: { groupBy: [], measures: [{ fn: 'count', node: 0, as: 'n' }] } } as never, manifest), 'Number of suppliers');
+  assert.equal(subjectOf({ ...base, aggregate: { groupBy: [{ property: REGION }], measures: [{ fn: 'avg', node: 0, property: RATING, as: 'r' }] } } as never, manifest),
+    'Average rating of suppliers by region');
+  assert.equal(subjectOf({ ...base, sort: [{ property: RATING, direction: 'desc' }] } as never, manifest), 'Suppliers by rating', 'the north in the question is not in the name');
+});

@@ -30,7 +30,7 @@ import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenari
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import {
-  ADVANCED_HOPS, explainPlan, PLAN_SCHEMA_VERSION, queryPlan, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
+  ADVANCED_HOPS, explainPlan, PLAN_SCHEMA_VERSION, queryPlan, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -607,10 +607,38 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
 
   const notices = deprecationNotices(plan, manifest);
   const noted = notices.length === 0 ? {} : { notices };
-  if (!input.execute) return { outcome: 'plan', planId, plan, parameters, compileClass, charge: charged, explanation, ...noted, ...narrowedTo };
+  const subject = subjectOf(plan, manifest);
+  const named = subject === undefined ? {} : { subject };
+  if (!input.execute) return { outcome: 'plan', planId, plan, parameters, compileClass, charge: charged, explanation, ...noted, ...narrowedTo, ...named };
   const ran = await execute(deps, ctx, plan, parameters, planId, 'authored', input.purposeSessionIds);
   if ('refusal' in ran) return refused(ran.refusal);
-  return { outcome: 'answer', planId, plan, parameters, compileClass, charge: charged, result: ran.result, ...noted, ...narrowedTo };
+  return { outcome: 'answer', planId, plan, parameters, compileClass, charge: charged, result: ran.result, ...noted, ...narrowedTo, ...named };
+}
+
+const MEASURE_WORDS: Readonly<Record<MeasureFunction, string>> = {
+  count: 'Number of', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', count_distinct: 'Distinct',
+};
+
+/**
+ * D377: what a plan is about, from the ontology's names only (types, properties, measures), never a filter's value: a
+ * thread is named by it, and a title is not sealed as a question is. "Number of suppliers by region", "Suppliers by rating".
+ */
+export function subjectOf(plan: QueryPlan, manifest: OntologyManifest): string | undefined {
+  const root = plan.nodes[0]?.objectTypeId === undefined ? undefined : manifest.objectTypes.find((t) => t.id === plan.nodes[0]!.objectTypeId);
+  if (root === undefined) return undefined;
+  const property = (id: string | undefined) => (id === undefined ? undefined : root.properties.find((p) => p.identityId === id)?.displayName);
+  let title: string;
+  const m = plan.aggregate?.measures[0];
+  if (plan.aggregate !== undefined && m !== undefined) {
+    title = m.fn === 'count' ? `Number of ${root.pluralName.toLowerCase()}` : `${MEASURE_WORDS[m.fn]} ${(property(m.property) ?? 'value').toLowerCase()} of ${root.pluralName.toLowerCase()}`;
+    const by = plan.aggregate.groupBy.map((g) => property(g.property)).filter((x): x is string => x !== undefined);
+    if (by.length > 0) title += ` by ${by.map((b) => b.toLowerCase()).join(' and ')}`;
+  } else {
+    title = root.pluralName;
+    const sorted = property(plan.sort[0]?.property);
+    if (sorted !== undefined) title += ` by ${sorted.toLowerCase()}`;
+  }
+  return title.slice(0, 120);
 }
 
 /** The deprecated object types and link types a plan uses, each once (spec 25.7). */

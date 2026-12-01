@@ -62,6 +62,8 @@ export type CompileOutcome =
     ran?: RunOutcomeView | undefined;
     /** A harder question compiled as a chain (37.8): its steps, which the holder records; the manifest is the chain's. */
     chain?: Omit<KeptStep, 'plans'>[] | undefined;
+    /** D377: what it was about, in the model's words: a new thread's name. */
+    subject?: string | undefined;
   }
   | { outcome: 'clarification'; options: ClarificationOption[] }
   /** A change the question asks for (42.9): compiled and charged, never executed; Ask makes it a draft. */

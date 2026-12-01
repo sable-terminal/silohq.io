@@ -198,7 +198,8 @@ function groupByAge<T extends ThreadRow>(threads: readonly T[]): { label: string
 }
 
 function ThreadHeader({ threadId, title, scope, archived, onArchived }: { threadId: string; title: string | undefined; scope: Scope; archived: boolean; onArchived: () => void }) {
-  const rename = useMutation('renameAskThread');
+  const rename = useMutation('renameAskThread', { invalidates: ['listAskThreads', 'readAskThread'] });
+  const say = useToast();
   const rescope = useAction('scopeAskThread', { failures: 'toast', said: 'This thread now asks about everything' });
   const archive = useMutation('archiveAskThread');
   const [renaming, setRenaming] = useState(false);
@@ -208,7 +209,14 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
   return (
     <header className={styles.threadHead}>
       <div className={styles.threadHeadText}>
-        <h2 className={styles.threadHeading}>{title ?? 'Thread'}</h2>
+        {/* D377: the name is where people look to change it: click it to rename. */}
+        <h2 className={styles.threadHeading}>
+          <button type="button" className={styles.titleButton} onClick={() => setRenaming(true)} disabled={rename.blocked !== undefined}
+            title="Rename this thread" aria-label={`${title ?? 'Thread'}: rename`}>
+            <span className={styles.titleText}>{title ?? 'Thread'}</span>
+            <Icon name="edit" size={13} />
+          </button>
+        </h2>
         <span className={styles.muted}>Scoped to: {scopeText(scope)} {archived ? <Badge>Archived</Badge> : null}</span>
       </div>
       <Menu label="Thread actions" items={[
@@ -221,7 +229,11 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
       <Dialog open={renaming} onClose={() => setRenaming(false)} title="Rename the thread" size="sm" busy={rename.pending}>
         <form onSubmit={(e) => {
           e.preventDefault();
-          void rename.run({ params: { threadId }, body: { title: name.trim() } }).then((r) => r.ok && setRenaming(false));
+          void rename.run({ params: { threadId }, body: { title: name.trim() } }).then((r) => {
+            if (!r.ok) return;
+            setRenaming(false);
+            say(`Renamed to “${r.data.title}”`);
+          });
         }}>
           <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           {rename.error !== undefined ? <ErrorMessage error={rename.error} /> : null}

@@ -46,6 +46,9 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import type { CompileOutcome, QueryEngine } from '../workspace/queryEngine.service.ts';
 import type { QuestionVault } from './questionVault.service.ts';
 
+
+/** A thread's name until a person names it or its first answer does (D377). */
+const NEW_THREAD = 'New thread';
 export interface AskDeps {
   databases: Databases;
   services: ServiceClient;
@@ -309,7 +312,7 @@ export async function createThread(deps: AskDeps, ctx: Context,
     await checkScope(db, me, input.scope);
     const agent = input.aiAgentId === undefined ? undefined : await askableAiAgent(db, me, input.aiAgentId, false);
     const thread = await askThreadRepo.insert(db, {
-      id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, title: input.title ?? agent?.name ?? 'New thread',
+      id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, title: input.title ?? agent?.name ?? NEW_THREAD,
       scopeKind: input.scope?.kind ?? null, scopeRef: input.scope ?? null, aiAgentId: agent?.id ?? null,
     });
     return threadViewOf(thread);
@@ -589,7 +592,10 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     // Counts only: never a file's name or a passage.
     const cited = documents !== null && (turn.outcome === 'answer' || turn.outcome === 'refusal');
     if (cited) await recordEvent(db, me, ctx.correlationId, 'ask_document_context_added', resource, { sequence, status: documents.status, results: documents.results.length });
-    const updated = (await askThreadRepo.update(db, thread.id, { lastSequence: sequence, lastActivityAt: now }))!;
+    // D377: a thread nobody has named is named by what its first answer was about, in the model's words (never the
+    // question's, which stays sealed); a name a person gave is never replaced.
+    const named = thread.title === NEW_THREAD && compiled.outcome === 'plan' && compiled.subject !== undefined ? { title: compiled.subject } : {};
+    const updated = (await askThreadRepo.update(db, thread.id, { lastSequence: sequence, lastActivityAt: now, ...named }))!;
     return {
       thread: threadViewOf(updated),
       turn: turnViewOf(turn, { narrowing, incompleteSources: incomplete, draft, chains: await chainsOf(db, [turn]), ...(cited ? { documents } : {}) }),

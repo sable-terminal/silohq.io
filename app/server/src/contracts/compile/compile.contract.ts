@@ -54,6 +54,11 @@ const compiled = {
    * narrowed (decision 2026-11-15), and whether it was widened to all of it once.
    */
   narrowing: z.object({ objectTypeIds: z.array(z.uuid()), widened: z.boolean() }).optional(),
+  /**
+   * D377: what the question was about, in the model's own words and never a value: "Number of suppliers by region",
+   * "Suppliers by rating". A new Ask thread is named by it.
+   */
+  subject: z.string().max(120).optional(),
 };
 
 /**
