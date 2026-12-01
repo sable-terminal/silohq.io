@@ -107,6 +107,7 @@ function IndexTypeDialog({ siloId, definition, held, onClose }: { siloId: string
   const [chosen, setChosen] = useState<string[]>(definition?.properties ?? []);
   const [schedule, setSchedule] = useState('0 2 * * *');
   const [stream, setStream] = useState(false);
+  const [meaning, setMeaning] = useState(definition?.meaning ?? false);
   const type = vocabulary?.objectTypes.find((t) => t.id === typeId);
   const pending = add.pending || change.pending;
   return (
@@ -114,8 +115,8 @@ function IndexTypeDialog({ siloId, definition, held, onClose }: { siloId: string
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const r = definition === undefined
-          ? await add.run({ params: { siloId }, body: { objectTypeId: typeId, properties: chosen, refreshSchedule: schedule, usesChangeStream: stream } })
-          : await change.run({ params: { siloId, definitionId: definition.id }, body: { properties: chosen } });
+          ? await add.run({ params: { siloId }, body: { objectTypeId: typeId, properties: chosen, refreshSchedule: schedule, usesChangeStream: stream, meaning } })
+          : await change.run({ params: { siloId, definitionId: definition.id }, body: { properties: chosen, meaning } });
         if (r.ok) {
           say(definition === undefined ? 'Added: it is built now' : 'Changed: it is rebuilt');
           onClose();
@@ -141,6 +142,8 @@ function IndexTypeDialog({ siloId, definition, held, onClose }: { siloId: string
             <Checkbox label="Also as changes arrive, where its system streams them" checked={stream} onChange={(e) => setStream(e.target.checked)} />
           </div>
         ) : null}
+        <Checkbox label="Search it by meaning too" checked={meaning} onChange={(e) => setMeaning(e.target.checked)}
+          hint="Silo's AI turns each object's text into a vector at each refresh, so a search finds what means the same, not only the same words. Only systems that let Silo's AI read their text; kept in this index, purged with it." />
         {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
         {change.error !== undefined ? <ErrorMessage error={change.error} /> : null}
         <FormActions>

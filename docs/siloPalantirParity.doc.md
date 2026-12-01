@@ -38,7 +38,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | AI-backed properties | D381 values read per question; D383 to D385 kept as a table's properties, read once | Match *check* | — |
 | Actions with write-back, approvals, undo | Actions (34, 40, 42), approvals, undo | Match *check* | — |
 | Object sets, saved searches | Object sets, saved views | Match | — |
-| Search over objects, full text and semantic | Title search, source search (D380) | **Partial** | **D389**: semantic search over object text (embeddings already used for compile) |
+| Search over objects, full text and semantic | Title search, source search (D380), search by meaning over the Object Index (D389) | Match *check* | — |
 
 ## Analysis and apps
 
@@ -83,7 +83,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 4. **D386:** Ask converses (Tommy, 2026-12-01: "treat ask like talking to claude"): built.
 5. **D387:** Claude as a model provider (Anthropic's API for local testing, Claude on Vertex AI in a cell): built.
 6. **D388:** answers name what they point at (titles, not identifiers): built.
-7. **D389:** semantic search over objects' text.
+7. **D389:** semantic search over objects' text: built.
 8. **D390:** AI functions without code (AIP Logic).
 9. **D391:** evaluations of AI steps.
 

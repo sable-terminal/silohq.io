@@ -18,6 +18,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Checkbox } from '../../components/field.component.tsx';
 import type { Output } from '../../api/client.api.ts';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
@@ -303,7 +304,9 @@ export function Search() {
   const [recent, remember, forget] = useRecent();
   const blocked = useBlocked('searchObjects');
   const asking = text.length >= 1 && blocked === undefined && v !== undefined && v.objectTypes.length > 0;
-  const objects = useQuery('searchObjects', asking ? { body: { text, surface: 'explorer' } } : null, { keepPrevious: true });
+  // D389: by meaning, for types an Object Index holds for it.
+  const meaning = params.get('by') === 'meaning';
+  const objects = useQuery('searchObjects', asking ? { body: { text, surface: 'explorer', meaning } } : null, { keepPrevious: true });
   const names = useQuery('searchVocabulary', asking ? { body: { text, limit: 10, surface: 'explorer' } } : null, { keepPrevious: true });
   const reply = asking ? objects.data : undefined;
   const latest = useRef('');
@@ -377,8 +380,10 @@ export function Search() {
       <div className={styles.workspace}>
         <div className={styles.bar}>
           <div className={styles.query}>
-            <SearchInput label="Search objects" placeholder="Search every object by its title" value={q} onChange={setQuery} delayMs={300} size="lg" autoFocus={q === ''} />
+            <SearchInput label="Search objects" placeholder={meaning ? 'Describe what you are looking for' : 'Search every object by its title'} value={q} onChange={setQuery} delayMs={300} size="lg" autoFocus={q === ''} />
           </div>
+          <Checkbox label="By meaning" checked={meaning} onChange={(e) => set({ by: e.target.checked ? 'meaning' : undefined, o: undefined }, { push: false })}
+            hint="Where an Object Index holds a type for it: what means the same, not only the same words." />
           <span className={styles.how}>
             {reply === undefined ? (text === '' ? '' : objects.fetching ? 'Searching…' : '')
               : <>{HOW[reply.method]}{reply.groups.some((g) => g.refreshedAt !== null) ? <>, index refreshed <Time value={reply.groups.find((g) => g.refreshedAt !== null)!.refreshedAt!} /></> : null}</>}

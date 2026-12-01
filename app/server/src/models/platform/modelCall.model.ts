@@ -23,8 +23,15 @@ export interface ModelCall {
     | 'connector-builder'
     | 'ontology'
     | 'executor'
-    | 'workspace';
-  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription' | 'record_extraction';
+    | 'workspace'
+    | 'index-builder';
+  requestType:
+    | 'vocabulary'
+    | 'document_extraction'
+    | 'embedding'
+    | 'transcription'
+    | 'record_extraction'
+    | 'record_embedding';
   model: string;
   modelRoute: string;
   inputTokens: number;
@@ -68,8 +75,15 @@ export interface NewModelCall {
     | 'connector-builder'
     | 'ontology'
     | 'executor'
-    | 'workspace';
-  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription' | 'record_extraction';
+    | 'workspace'
+    | 'index-builder';
+  requestType:
+    | 'vocabulary'
+    | 'document_extraction'
+    | 'embedding'
+    | 'transcription'
+    | 'record_extraction'
+    | 'record_embedding';
   model: string;
   modelRoute: string;
   inputTokens: number;

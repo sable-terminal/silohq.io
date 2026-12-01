@@ -5,7 +5,7 @@
 // Its database login is a member of silo_audit_writer (platform.model_calls) and
 // silo_app (the outbox, and the Siloes rows the extraction carve-out checks).
 
-import { embedTexts } from '../../contracts/model-gateway/embedding.contract.ts';
+import { embedRecords, embedTexts } from '../../contracts/model-gateway/embedding.contract.ts';
 import type { ModelRole } from '../../config/model.config.ts';
 import { AUDIT_EVENT_CATALOGUE } from '../../contracts/audit/auditEvent.contract.ts';
 import { callModel } from '../../contracts/model-gateway/call.contract.ts';
@@ -56,7 +56,7 @@ export const service = defineService({
     const handlers = callController(gateway);
     return {
       routes: [
-        route(callModel, handlers.callModel), route(extractDocument, handlers.extractDocument), route(extractRecords, handlers.extractRecords), route(embedTexts, handlers.embedTexts),
+        route(callModel, handlers.callModel), route(extractDocument, handlers.extractDocument), route(extractRecords, handlers.extractRecords), route(embedTexts, handlers.embedTexts), route(embedRecords, handlers.embedRecords),
         route(transcriptionRoute, handlers.transcriptionRoute), route(transcribeAudio, handlers.transcribeAudio),
       ],
     };

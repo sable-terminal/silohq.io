@@ -26,7 +26,9 @@ import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { IndexDefinition, Silo } from '../../models/siloes/index.model.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import { objectTypeMarkingRepo } from '../../repos/iam/index.repo.ts';
-import { indexDefinitionRepo, indexRefreshRepo } from '../../repos/siloes/index.repo.ts';
+import { indexDefinitionRepo, indexEmbeddingRepo, indexRefreshRepo } from '../../repos/siloes/index.repo.ts';
+import { embedRecords, MAX_EMBED_TEXTS, MAX_RECORD_EMBED_TEXT } from '../../contracts/model-gateway/embedding.contract.ts';
+import { readableText } from '../../utils/readableText.util.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -93,6 +95,53 @@ export async function startRefresh(deps: IndexDeps, definition: Pick<IndexDefini
     deps.logger.failure('an Object Index refresh failed outside its record', error, { event: 'index.refresh_crashed', organisationId: silo.organisationId });
   });
   return refreshId;
+}
+
+/**
+ * D389: an object's text as embedded: its nominated text properties, labelled by name and read as people read them
+ * (decoded, markup reduced); null where it has none. Only decided values: a disputed or withheld one is left out.
+ */
+export function embeddingText(o: ResultObject, properties: readonly NominatedProperty[], displayName: (apiName: string) => string): string | null {
+  const parts: string[] = [];
+  for (const p of properties) {
+    const value = o.values[p.apiName];
+    if (typeof value !== 'string' || value.trim() === '' || o.disputed.includes(p.apiName) || o.masked.includes(p.apiName) || o.redacted.includes(p.apiName)) continue;
+    parts.push(`${displayName(p.apiName)}: ${readableText(value)}`);
+  }
+  return parts.length === 0 ? null : parts.join('\n').slice(0, MAX_RECORD_EMBED_TEXT);
+}
+
+/** D389: the objects whose text changed since it was last embedded, embedded and kept; the rest marked observed. */
+async function embedObjects(deps: IndexDeps, ctx: Context, silo: Silo, definition: IndexDefinition, manifest: OntologyManifest,
+  properties: readonly NominatedProperty[], objects: readonly ResultObject[], connectionIds: readonly string[], observedAt: string): Promise<number> {
+  if (connectionIds.length === 0 || connectionIds.length > 10) {
+    throw new AppError('validation', 'search by meaning reads the text of at most ten systems for one type', { code: 'index.meaning_systems' });
+  }
+  const type = manifest.objectTypes.find((t) => t.id === definition.objectTypeId);
+  const nameOf = (apiName: string) => type?.properties.find((p) => p.apiName === apiName)?.displayName ?? apiName;
+  const pool = deps.databases.pool('control');
+  let embedded = 0;
+  for (let i = 0; i < objects.length; i += MAX_EMBED_TEXTS) {
+    const batch = objects.slice(i, i + MAX_EMBED_TEXTS).map((o) => {
+      const text = embeddingText(o, properties, nameOf);
+      return { o, text, hash: text === null ? null : createHash('sha256').update(text, 'utf8').digest('hex') };
+    }).filter((x): x is { o: ResultObject; text: string; hash: string } => x.text !== null);
+    if (batch.length === 0) continue;
+    const before = await inTransaction(pool, ctx.request, (db) => indexEmbeddingRepo.hashesFor(db, definition.id, batch.map((x) => x.o.id)), { readOnly: true });
+    const unchanged = batch.filter((x) => before.get(x.o.id)?.textHash === x.hash);
+    const changed = batch.filter((x) => before.get(x.o.id)?.textHash !== x.hash);
+    if (unchanged.length > 0) await inTransaction(pool, ctx.request, (db) => indexEmbeddingRepo.observed(db, definition.id, unchanged.map((x) => x.o.id), observedAt));
+    if (changed.length === 0) continue;
+    const out = await deps.services.call(embedRecords, { body: { connectionIds: [...connectionIds], texts: changed.map((x) => x.text), task: 'document' } },
+      { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 120_000 });
+    if (out.vectors.length !== changed.length) throw new AppError('upstream', 'the embedding model answered for some texts only', { code: 'index.meaning_partial' });
+    await inTransaction(pool, ctx.request, (db) => indexEmbeddingRepo.keep(db, changed.map((x, n) => ({
+      organisationId: silo.organisationId, siloId: silo.id, definitionId: definition.id, objectId: x.o.id, textHash: x.hash,
+      embedding: out.vectors[n]!, model: out.model, observedAt,
+    }))));
+    embedded += changed.length;
+  }
+  return embedded;
 }
 
 async function refresh(deps: IndexDeps, ctx: Context, silo: Silo, definition: IndexDefinition, refreshId: string, trigger: RefreshTrigger): Promise<void> {
@@ -169,9 +218,23 @@ async function refresh(deps: IndexDeps, ctx: Context, silo: Silo, definition: In
       await stillLive();
       await deps.bigQuery.run(ref, mergeEntries(ref, tableName, columns, rows), options);
     }
+    // D389: searched by meaning too: each changed object's text embedded, where its systems let Silo's AI read it.
+    // A failure here leaves the entries refreshed and the embeddings as they were, and the refresh says why.
+    let embedded = 0;
+    let meaning: string | null = null;
+    if (definition.meaning) {
+      try {
+        embedded = await embedObjects(deps, ctx, silo, definition, manifest, properties, objects, lineage._connection_ids, startedAt);
+      } catch (error) {
+        meaning = isAppError(error) ? error.code : 'index.meaning_failed';
+      }
+    }
     await stillLive();
     // Every entry this refresh observed carries its time: the rest were removed at the source.
     removed = (await deps.bigQuery.run(ref, removeUnobserved(ref, tableName, startedAt), options)).affectedRows ?? 0;
+    if (definition.meaning && meaning === null) {
+      await inTransaction(pool, ctx.request, (db) => indexEmbeddingRepo.removeUnobserved(db, definition.id, startedAt));
+    }
 
     await inTransaction(pool, ctx.request, async (db) => {
       await indexRefreshRepo.update(db, refreshId, {
@@ -181,7 +244,7 @@ async function refresh(deps: IndexDeps, ctx: Context, silo: Silo, definition: In
       if (current !== undefined && current.removedAt === null) await indexDefinitionRepo.update(db, definition.id, { lastRefreshedAt: startedAt });
       await recordEvent(db, ctx.request, ctx.correlationId, {
         event: 'index_refreshed', resource: { type: 'silo', id: silo.id },
-        detail: { definition_id: definition.id, trigger, objects: objects.length, written, removed },
+        detail: { definition_id: definition.id, trigger, objects: objects.length, written, removed, ...(definition.meaning ? { embedded, meaning_failure: meaning } : {}) },
       });
     });
   } catch (error) {

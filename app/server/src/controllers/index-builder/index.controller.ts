@@ -51,7 +51,7 @@ export function indexController(deps: index.IndexDeps): {
     },
     changeIndexProperties: {
       async handle(input, ctx) {
-        const changed = await index.changeIndexProperties(deps, ctx, input.params.siloId, input.params.definitionId, input.body.properties);
+        const changed = await index.changeIndexProperties(deps, ctx, input.params.siloId, input.params.definitionId, input.body.properties, input.body.meaning);
         await startRefresh(deps, changed.row, 'schedule', ctx.correlationId);
         return changed.definition;
       },

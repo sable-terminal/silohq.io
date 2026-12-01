@@ -81,7 +81,21 @@ export interface RecognitionCell {
   prop(typeName: string, apiName: string): string;
   link(apiName: string): OntologyManifest['linkTypes'][number];
   keyed(who: Signed): ReturnType<ConnectCell['as']>;
+  /** D389: the texts each embedding request carried. */
+  embedRequests: string[][];
   close(): Promise<void>;
+}
+
+/** D389: the stand-in's embedding: each word of three letters or more counted at a place of its own, the vector made unit length. */
+export function wordVector(text: string): number[] {
+  const v = new Array<number>(1536).fill(0);
+  for (const word of text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []) {
+    let h = 0;
+    for (const ch of word) h = (h * 31 + ch.charCodeAt(0)) % 1536;
+    v[h]! += 1;
+  }
+  const norm = Math.sqrt(v.reduce((n, x) => n + x * x, 0)) || 1;
+  return v.map((x) => x / norm);
 }
 
 export async function startRecognitionCell(services: {
@@ -106,6 +120,8 @@ export async function startRecognitionCell(services: {
      * cell's own (none): a mailbox's first page of 100 threads ran past the tests' 50 and Gmail's threads were dropped.
      */
     bounds?: Record<string, string>;
+    /** D389: an embedding route on the stand-in model (vectors of the text's words). */
+    embeddings?: boolean;
   } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
@@ -126,12 +142,21 @@ export async function startRecognitionCell(services: {
   const baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
 
   const modelRequests: { body: any }[] = [];
+  const embedRequests: string[][] = [];
   const modelReplies: unknown[] = [];
   const modelServer = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      // D389: embeddings, where asked: a vector of the text's words, so texts sharing words are near.
+      if (req.url === '/v1/embeddings') {
+        const texts = (Array.isArray(body.input) ? body.input : [body.input]) as string[];
+        embedRequests.push(texts);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ data: texts.map((t, index) => ({ index, embedding: wordVector(t) })), model: 'embedding-test', usage: { prompt_tokens: texts.length * 10 } }));
+        return;
+      }
       modelRequests.push({ body });
       // A reply may be made from the request (D381: values read from the records it was sent).
       const next = modelReplies.shift();
@@ -153,7 +178,10 @@ export async function startRecognitionCell(services: {
   writeFileSync(routesFile, JSON.stringify([...['recognition', 'document_extraction', 'fde'].filter((role) => !routed.has(role)).map((role) => ({
     role, provider: 'self_hosted', endpoint: `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`, model: 'open-weights-test',
     region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096,
-  })), ...(options.extraRoutes ?? [])]));
+  })), ...(options.embeddings === true && !routed.has('embedding') ? [{
+    role: 'embedding', provider: 'self_hosted', endpoint: `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`, model: 'embedding-test',
+    region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, dimensions: 1536, embedBatch: 50,
+  }] : []), ...(options.extraRoutes ?? [])]));
 
   const cell = await createConnectCell({
     ...(options.portBase === undefined ? {} : { portBase: options.portBase }),
@@ -180,7 +208,7 @@ export async function startRecognitionCell(services: {
   const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
   const type = (apiName: string) => manifest.objectTypes.find((t) => t.apiName === apiName)!;
   const made = (root: Signed, editor: Signed, viewer: Signed, crm: string, erp: string, manifest: OntologyManifest): RecognitionCell => ({
-    cell, gateway, root, editor, viewer, crm, erp, apiUrl: baseUrl, manifest, modelRequests, modelReplies, failing, keyed,
+    cell, gateway, root, editor, viewer, crm, erp, apiUrl: baseUrl, manifest, modelRequests, modelReplies, embedRequests, failing, keyed,
     type,
     prop: (typeName, apiName) => type(typeName).properties.find((p) => p.apiName === apiName)!.identityId,
     link: (apiName) => manifest.linkTypes.find((l) => l.apiName === apiName)!,

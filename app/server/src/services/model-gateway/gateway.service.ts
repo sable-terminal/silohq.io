@@ -14,7 +14,7 @@
 // Prompts, documents and outputs are never logged: the log carries the call id, route,
 // outcome, token count and duration.
 
-import { embedTexts } from '../../contracts/model-gateway/embedding.contract.ts';
+import { embedTexts, embedRecords } from '../../contracts/model-gateway/embedding.contract.ts';
 import type { transcribeAudio, transcriptionRoute } from '../../contracts/model-gateway/transcription.contract.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -50,6 +50,7 @@ export interface ModelGateway {
   call(input: ParsedInput<typeof callModel>['body'], ctx: HandlerContext): Promise<CallResult>;
   extract(input: ParsedInput<typeof extractDocument>['body'], ctx: HandlerContext): Promise<CallResult>;
   extractRecords(input: ParsedInput<typeof extractRecords>['body'], ctx: HandlerContext): Promise<z.input<typeof extractRecords.response>>;
+  embedRecords(input: ParsedInput<typeof embedRecords>['body'], ctx: HandlerContext): Promise<z.input<typeof embedRecords.response>>;
   embed(input: ParsedInput<typeof embedTexts>['body'], ctx: HandlerContext): Promise<z.input<typeof embedTexts.response>>;
   transcriptionRoute(): z.input<typeof transcriptionRoute.response>;
   transcribe(input: ParsedInput<typeof transcribeAudio>['body'], ctx: HandlerContext): Promise<z.input<typeof transcribeAudio.response>>;
@@ -182,17 +183,19 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
    * whole request), within the request bound, one slot, recorded with counts and the hash of
    * the texts, never the texts or the vectors.
    */
-  const embed = async (input: ParsedInput<typeof embedTexts>['body'], ctx: HandlerContext) => {
+  const embed = async (input: ParsedInput<typeof embedTexts>['body'], ctx: HandlerContext, records = false) => {
     const log = ctx.logger;
     const provider = providerFor('embedding');
     const joined = input.texts.join('\n');
     const base: Base = {
-      callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller: ledgerCaller(ctx.caller), role: 'embedding', requestType: 'embedding',
+      callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller: ledgerCaller(ctx.caller), role: 'embedding',
+      requestType: records ? 'record_embedding' : 'embedding',
       route: provider.route, model: provider.route.model, promptHash: createHash('sha256').update(`${input.task}\n${joined}`, 'utf8').digest(),
       engagementId: undefined, taskId: undefined,
     };
     const bytes = Buffer.byteLength(joined, 'utf8');
-    const refusal = redactionRefusal({ texts: input.texts })
+    // A record's text is the record's (D389): never screened for value patterns, which it is bound to hold.
+    const refusal = (records ? undefined : redactionRefusal({ texts: input.texts }))
       ?? (bytes > config.maxRequestBytes ? { category: 'length_bound' as const, error: refuse.bound('model_request_bytes', config.maxRequestBytes, { bytes }) } : undefined);
     if (refusal !== undefined) return refused(base, refusal, log);
     const slot = await deps.slots.acquire(base.request.organisationId!, base.callId, provider.route.timeoutMs + LEASE_MARGIN_MS);
@@ -383,6 +386,22 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
      * extraction route, under its bounds, the output checked and the call recorded as record_extraction; only from
      * connections whose super admin has not switched it off, checked here whatever the caller says.
      */
+    /** D389: records' text embedded under the carve-out (see embedRecords); a query as any query is. */
+    async embedRecords(input, ctx) {
+      if (input.task === 'query') return embed({ texts: input.texts, task: 'query' }, ctx);
+      const off = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+        for (const id of input.connectionIds) {
+          const c = await connectionRepo.findById(db, id);
+          if (c === undefined || !c.aiReadsText) return id;
+        }
+        return undefined;
+      }, { readOnly: true });
+      if (off !== undefined) {
+        throw new AppError('forbidden', 'refused: Silo\'s AI is not to read this system\'s text (its super admin switched it off); nothing was sent', { code: 'model.ai_text_off' });
+      }
+      return embed({ texts: input.texts, task: 'document' }, ctx, true);
+    },
+
     async extractRecords(input, ctx) {
       const caller = ledgerCaller(ctx.caller);
       const provider = providerFor('document_extraction');

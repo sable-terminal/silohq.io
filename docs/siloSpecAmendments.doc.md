@@ -419,3 +419,26 @@ fix for one question.
   - In an answer's table the title opens the object it names (`references.objects`).
 - **34, the object view names its references.** A property holding another object's key is shown by that object's title
   (`properties[].reference`: its type, id and title, read as the reader), opening it.
+
+## Search by meaning (D389, 2026-12-01)
+
+Palantir parity: search over objects by meaning, as well as by their words.
+
+- **69, an Object Index type may be searched by meaning.** A nomination may carry `meaning`.
+  - At each refresh, each object's title and nominated text (labelled, read as people read it, decided values only) is
+    embedded where it changed since it was last embedded (its SHA-256 says so).
+  - It goes through the model gateway's `embedRecords`, the second case of 62.5's carve-out, as values read from text
+    are (D381): only where every system the type reads lets Silo's AI read its text. The gateway checks this again, never
+    screens the record's own text, and records each call as `record_embedding`, never the text.
+  - The vectors are kept in `siloes.index_embeddings` with the index's Silo. An object a refresh no longer observes lets
+    its vector go; switching meaning off, removing the type or purging the index lets them all go.
+  - A failure to embed leaves the entries refreshed and the vectors as they were, and the refresh says why.
+- **Search by meaning.** A search may ask `meaning`.
+  - A type indexed for it is answered with the objects nearest the text's meaning (the question embedded as a query),
+    most similar first, each with its similarity and its refresh time.
+  - It goes through the same gates as a search by title: the type, its title, the reader's connections, and every marking
+    on each entry.
+  - Every other type is searched by its title as before.
+  - Explorer's search has a "By meaning" switch, and the index's type dialog a "Search it by meaning too" switch.
+- **Local Silo.** `npm run try` routes embeddings to Gemini's embedding model on Vertex AI in London, where a project is
+  named.

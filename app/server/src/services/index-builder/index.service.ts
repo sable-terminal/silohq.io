@@ -20,7 +20,7 @@ import { inTransaction, type Databases, type Queryable } from '../../infra/postg
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { IndexDefinition, IndexRefresh, Silo } from '../../models/siloes/index.model.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { indexDefinitionRepo, indexRefreshRepo, siloRepo } from '../../repos/siloes/index.repo.ts';
+import { indexDefinitionRepo, indexRefreshRepo, siloRepo, indexEmbeddingRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { checkSchedule, nextOccurrence, parseSchedule, validTimeZone } from '../scheduler/schedule.service.ts';
@@ -113,7 +113,7 @@ export function refreshView(r: IndexRefresh): NonNullable<IndexDefinitionView['l
 
 export function definitionView(d: IndexDefinition, last: IndexRefresh | undefined): IndexDefinitionView {
   return {
-    id: d.id, objectTypeId: d.objectTypeId, properties: d.nominatedProperties, refreshSchedule: d.refreshSchedule, usesChangeStream: d.usesChangeStream,
+    id: d.id, objectTypeId: d.objectTypeId, properties: d.nominatedProperties, refreshSchedule: d.refreshSchedule, usesChangeStream: d.usesChangeStream, meaning: d.meaning,
     tableName: indexTableOf(d.id), addedAt: d.addedAt, removedAt: d.removedAt, lastRefreshedAt: d.lastRefreshedAt, nextRefreshAt: d.nextRefreshAt,
     lastRefresh: last === undefined ? null : refreshView(last),
   };
@@ -212,7 +212,7 @@ async function grantReads(deps: IndexDeps, ctx: Context, silo: Silo, manifest: O
 }
 
 export async function addIndexType(deps: IndexDeps, ctx: Context, siloId: string, input: {
-  objectTypeId: string; properties: string[]; refreshSchedule: string; usesChangeStream: boolean;
+  objectTypeId: string; properties: string[]; refreshSchedule: string; usesChangeStream: boolean; meaning?: boolean | undefined;
 }): Promise<{ definition: IndexDefinitionView; row: IndexDefinition }> {
   const nominator = person(ctx);
   await requireSiloes(deps, ctx);
@@ -230,12 +230,12 @@ export async function addIndexType(deps: IndexDeps, ctx: Context, siloId: string
   const row = await inTransaction(pool, ctx.request, async (db) => {
     const inserted = await indexDefinitionRepo.insert(db, {
       id: uuidv7(), organisationId: silo.organisationId, siloId: silo.id, objectTypeId: input.objectTypeId, nominatedProperties: input.properties,
-      refreshSchedule: input.refreshSchedule, usesChangeStream: input.usesChangeStream, addedBy: nominator,
+      refreshSchedule: input.refreshSchedule, usesChangeStream: input.usesChangeStream, meaning: input.meaning === true, addedBy: nominator,
       nextRefreshAt: next === undefined ? null : new Date(next).toISOString(),
     });
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'index_type_added', resource: { type: 'silo', id: silo.id },
-      detail: { definition_id: inserted.id, object_type_id: input.objectTypeId, properties: input.properties.join(','), schedule: input.refreshSchedule },
+      detail: { definition_id: inserted.id, object_type_id: input.objectTypeId, properties: input.properties.join(','), schedule: input.refreshSchedule, meaning: input.meaning === true },
     });
     return inserted;
   }).catch((error: unknown) => {
@@ -245,7 +245,7 @@ export async function addIndexType(deps: IndexDeps, ctx: Context, siloId: string
   return { definition: definitionView(row, undefined), row };
 }
 
-export async function changeIndexProperties(deps: IndexDeps, ctx: Context, siloId: string, definitionId: string, properties: string[])
+export async function changeIndexProperties(deps: IndexDeps, ctx: Context, siloId: string, definitionId: string, properties: string[], meaning?: boolean)
   : Promise<{ definition: IndexDefinitionView; row: IndexDefinition }> {
   person(ctx);
   await requireSiloes(deps, ctx);
@@ -262,11 +262,16 @@ export async function changeIndexProperties(deps: IndexDeps, ctx: Context, siloI
   const manifest = await readManifest(deps, ctx);
   await cleared(deps, ctx, manifest, before.objectTypeId, properties);
   const row = await inTransaction(pool, ctx.request, async (db) => {
-    const updated = (await indexDefinitionRepo.update(db, definitionId, { nominatedProperties: properties }))!;
+    const updated = (await indexDefinitionRepo.update(db, definitionId, { nominatedProperties: properties, ...(meaning === undefined ? {} : { meaning }) }))!;
+    // Searched by meaning no more: its embeddings go now (D389).
+    if (meaning === false) await indexEmbeddingRepo.removeUnobserved(db, definitionId, null);
     // Read first by a reviewer: adding a property extends what is copied (69.10).
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'index_properties_changed', resource: { type: 'silo', id: silo.id },
-      detail: { definition_id: definitionId, previous: before.nominatedProperties.join(','), current: properties.join(',') },
+      detail: {
+        definition_id: definitionId, previous: before.nominatedProperties.join(','), current: properties.join(','),
+        ...(meaning === undefined || meaning === before.meaning ? {} : { meaning }),
+      },
     });
     return updated;
   });
@@ -284,6 +289,8 @@ export async function removeIndexType(deps: IndexDeps, ctx: Context, siloId: str
     if (before === undefined || before.siloId !== silo.id) throw new AppError('not_found', 'no such nomination', { code: 'index.definition_not_found' });
     if (before.removedAt !== null) return { silo, row: before };
     const row = (await indexDefinitionRepo.update(db, definitionId, { removedAt: new Date().toISOString(), nextRefreshAt: null }))!;
+    // Its embeddings go with it (D389).
+    await indexEmbeddingRepo.removeUnobserved(db, definitionId, null);
     await recordEvent(db, ctx.request, ctx.correlationId, {
       event: 'index_type_removed', resource: { type: 'silo', id: silo.id }, detail: { definition_id: definitionId, object_type_id: row.objectTypeId },
     });
@@ -310,7 +317,11 @@ export async function purgeObjectIndex(deps: IndexDeps, ctx: Context, siloId: st
     const silo = await loadIndexSilo(db, siloId);
     const live = (await indexDefinitionRepo.listForSilo(db, silo.id, true)).filter((d) => objectTypeId === undefined || d.objectTypeId === objectTypeId);
     const at = new Date().toISOString();
-    for (const d of live) await indexDefinitionRepo.update(db, d.id, { removedAt: at, nextRefreshAt: null });
+    for (const d of live) {
+      await indexDefinitionRepo.update(db, d.id, { removedAt: at, nextRefreshAt: null });
+      // Its embeddings go with the purge (D389).
+      await indexEmbeddingRepo.removeUnobserved(db, d.id, null);
+    }
     return { silo, ended: live };
   });
   const ref = datasetRef(deps, silo);

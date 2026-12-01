@@ -7049,6 +7049,13 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
     - query.test.ts: "hi" answered by the model through compile and Ask, charged; the conversation in the next model request.
     - web data.test.ts: a long rate limit said at once.
 - D387 (2026-12-01, Claude as a model provider): `workspace.ask_turns.refusal_reason` adds `model_unavailable` (the AI model could not be reached, or refused Silo's credentials). Model routes are configuration, not tables: `anthropic` and `vertex_claude` providers, `api_key_file` auth, `effort`, and `localTesting` (in config/model.config.ts and config/index.config.ts).
+- D389 (2026-12-01, search by meaning):
+  - `siloes.index_definitions.meaning` (default false).
+  - `siloes.index_embeddings`: organisation, Silo, nomination, object, text_hash (SHA-256, never the text), `embedding vector(1536)`, model and observed_at.
+    - Primary key (organisation, nomination, object); foreign keys to the nomination and the Silo; indexed by Silo; RLS standard.
+    - silo_app may select, insert, update and delete.
+  - `platform.model_calls` takes caller_service `index-builder` and request_type `record_embedding`.
+  - Tested: siloesBigQuery.test.ts (embedded at refresh, sealed to hashes, the nearest found through the marking gate, unchanged text not sent again, switched off and gone, audited).
   - Tested: infra claudeProvider.test.ts (the request as sent through the SDK against a stand-in streaming API, the schema as structured output or in the instructions, refusal, credentials refused, the routes' rules); architecture providers.test.ts (Claude's platforms only in config and infra).
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.

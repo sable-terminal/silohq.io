@@ -15,6 +15,7 @@ export interface IndexDefinition {
   /** Cron expression in the organisation's time zone. */
   refreshSchedule: string;
   usesChangeStream: boolean;
+  meaning: boolean;
   addedBy: string;
   addedAt: string;
   removedAt: string | null;
@@ -34,6 +35,7 @@ export interface NewIndexDefinition {
   nominatedProperties: string[];
   refreshSchedule: string;
   usesChangeStream: boolean;
+  meaning?: boolean;
   addedBy: string;
   addedAt?: string;
   removedAt?: string | null;
@@ -48,6 +50,7 @@ export type IndexDefinitionChanges = Partial<Pick<IndexDefinition,
   'nominatedProperties'
   | 'refreshSchedule'
   | 'usesChangeStream'
+  | 'meaning'
   | 'removedAt'
   | 'nextRefreshAt'
   | 'lastRefreshedAt'
@@ -67,6 +70,7 @@ export const indexDefinitionTable: TableSpec<IndexDefinition> = {
     nominatedProperties: '"nominated_properties"',
     refreshSchedule: '"refresh_schedule"',
     usesChangeStream: '"uses_change_stream"',
+    meaning: '"meaning"',
     addedBy: '"added_by"',
     addedAt: '"added_at"',
     removedAt: '"removed_at"',
@@ -85,6 +89,7 @@ export const indexDefinitionTable: TableSpec<IndexDefinition> = {
     '"nominated_properties" as "nominatedProperties"',
     '"refresh_schedule" as "refreshSchedule"',
     '"uses_change_stream" as "usesChangeStream"',
+    '"meaning"',
     '"added_by" as "addedBy"',
     '"added_at" as "addedAt"',
     '"removed_at" as "removedAt"',

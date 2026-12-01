@@ -296,6 +296,15 @@ export function createFakeBigQuery(location = 'europe-west2'): FakeBigQuery {
       found.sort((a, b) => String(a['_object_ref']).localeCompare(String(b['_object_ref'])));
       return outcome(found.slice(0, limit).map((row) => ({ _object_ref: row['_object_ref'], value: JSON.stringify(row[column]), refreshed_at: row['_refreshed_at'] })));
     }
+    // D389: the entries of objects found by meaning, under the same marking gate.
+    if (text.includes('as `value`') && /`_object_ref` in unnest\(@p1\)/.test(text) && text.includes('m not in unnest(@p2)')) {
+      const column = /to_json_string\(`([^`]+)`\) as `value`/.exec(text)![1]!;
+      const wanted = new Set((s.values[0] as string[]).map(String));
+      const satisfied = new Set((s.values[1] as string[]).map(String));
+      const found = [...t.rows.values()].filter((row) => wanted.has(String(row['_object_ref']))
+        && [...(row['_marking_ids'] as string[] ?? []), ...(row[`${column}__marking_ids`] as string[] ?? [])].every((m) => satisfied.has(m)));
+      return outcome(found.map((row) => ({ _object_ref: row['_object_ref'], value: JSON.stringify(row[column]), refreshed_at: row['_refreshed_at'] })));
+    }
     // A large aggregate over the Warehouse's current table (69.6), with the engine's rules for disputes.
     if (text.startsWith('with f as (select *') && text.includes('as `_state`')) {
       // Across one link (D116): the far side's measures over each group's distinct linked objects.

@@ -47,6 +47,8 @@ export const indexDefinitionView = z.object({
   properties: z.array(z.string()),
   refreshSchedule: z.string(),
   usesChangeStream: z.boolean(),
+  /** D389: searched by meaning too (each object's text embedded at refresh). */
+  meaning: z.boolean(),
   tableName: z.string(),
   addedAt: instant,
   removedAt: instant.nullable(),
@@ -105,6 +107,11 @@ export const addIndexType = defineContract({
     /** Five-field cron, read in the organisation's time zone; shown in the disclosure (69.4). */
     refreshSchedule: cron,
     usesChangeStream: z.boolean().default(false),
+    /**
+     * D389: search it by meaning too: each object's title and nominated text embedded at refresh, where the systems it
+     * comes from let Silo's AI read their text (the carve-out of 62.5, as values read from text are).
+     */
+    meaning: z.boolean().default(false),
   }),
   response: indexDefinitionView, status: 201,
 });
@@ -114,7 +121,8 @@ export const changeIndexProperties = defineContract({
   callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: definitionParams,
-  body: z.strictObject({ properties }),
+  /** D389: meaning switches search by meaning on or off; off lets its embeddings go. */
+  body: z.strictObject({ properties, meaning: z.boolean().optional() }),
   response: indexDefinitionView,
 });
 
@@ -215,13 +223,16 @@ export const searchObjectIndex = defineContract({
     text: z.string().min(1).max(200),
     objectTypeIds: z.array(z.uuid()).min(1).max(50),
     limit: z.int().min(1).max(1_000),
+    /** D389: by meaning: the objects nearest the text's meaning, of types indexed for it; the rest by their title as before. */
+    meaning: z.boolean().default(false),
   }),
   response: z.object({
     /** Types answered from the index: matched on their title, as last refreshed. */
     searched: z.array(z.object({ objectTypeId: z.uuid(), refreshedAt: instant, matches: z.int(), exact: z.boolean() })),
     /** Types the index did not answer, and why; the search service asks the sources for these. */
     notIndexed: z.array(z.object({ objectTypeId: z.uuid(), reason: z.enum(NOT_INDEXED_REASONS) })),
-    results: z.array(z.object({ objectTypeId: z.uuid(), objectId: z.uuid(), title: z.string().nullable(), refreshedAt: instant })),
+    /** similarity (D389): how near in meaning, 0 to 1, where found by meaning; null where by its title. */
+    results: z.array(z.object({ objectTypeId: z.uuid(), objectId: z.uuid(), title: z.string().nullable(), refreshedAt: instant, similarity: z.number().nullable().default(null) })),
   }),
 });
 

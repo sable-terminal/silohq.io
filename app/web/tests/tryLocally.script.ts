@@ -160,6 +160,13 @@ const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, e
   auth: { kind: 'api_key_file', file: claudeKeyFile }, timeoutMs, maxOutputTokens, effort,
 });
 const useClaude = claudeKeyFile !== undefined || claudeOnVertex;
+// D389: embeddings (search by meaning, a large vocabulary narrowed) on Vertex AI where a project is named: Gemini's
+// embedding model, in London, 1536 dimensions as the cell's vectors are; one text a request.
+const embeddingRoute = vertexProject === undefined ? [] : [{
+  role: 'embedding', provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
+  model: process.env['SILO_TRY_EMBEDDING_MODEL'] ?? 'gemini-embedding-001', zeroRetention: true, auth: { kind: 'workload_identity' },
+  timeoutMs: 60_000, dimensions: 1536, embedBatch: 1,
+}];
 const builderModel = useClaude ? [
   claudeRoute('connector_generation', 240_000, 64_000, 'high'), claudeRoute('compile', 120_000, 16_000, 'medium'),
   claudeRoute('compile_advanced', 180_000, 32_000, 'high'),
@@ -248,7 +255,7 @@ const r = await startRecognitionCell([
     },
   },
 ], {
-  extraRoutes: builderModel,
+  extraRoutes: [...builderModel, ...embeddingRoute],
   portBase,
   // Kept between runs, with the secrets they need; acme's two systems on a port of their own, as their connections name it.
   keep: { name: `silo_try_${port}`, reuse }, keys, apiPort: portBase + 900,

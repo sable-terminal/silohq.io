@@ -7,6 +7,7 @@ export * from './fileRaster.model.ts';
 export * from './fileText.model.ts';
 export * from './fileTextTerm.model.ts';
 export * from './indexDefinition.model.ts';
+export * from './indexEmbedding.model.ts';
 export * from './indexRefresh.model.ts';
 export * from './purgeReceipt.model.ts';
 export * from './purgeRequest.model.ts';

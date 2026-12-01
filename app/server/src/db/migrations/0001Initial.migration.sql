@@ -3130,9 +3130,13 @@ create table platform.model_calls (
                                                            -- D381: the executor, reading records' text for a question.
                                                            'executor',
                                                            -- D383: a pipeline's AI step, reading each row's text.
-                                                           'workspace')),
+                                                           'workspace',
+                                                           -- D389: the Object Index, embedding its objects' text.
+                                                           'index-builder')),
   -- record_extraction (D381): the text of records read for a question, sent so the AI can read a value from it.
-  request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction')),
+  -- record_embedding (D389): an Object Index entry's text embedded, to search by meaning.
+  request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction',
+                                                         'record_embedding')),
   model            text not null,
   model_route      text not null,
   input_tokens     integer not null check (input_tokens >= 0),
@@ -18400,6 +18404,8 @@ create table siloes.index_definitions (
                                 and array_position(nominated_properties, null) is null),
   refresh_schedule     text not null check (length(btrim(refresh_schedule)) > 0),
   uses_change_stream   boolean not null,
+  -- D389: its objects searched by meaning too: each one's text embedded at refresh (siloes.index_embeddings).
+  meaning              boolean not null default false,
   added_by             uuid not null,
   added_at             timestamptz not null default now(),
   removed_at           timestamptz,
@@ -18432,6 +18438,32 @@ create trigger index_definitions_frozen before update on siloes.index_definition
                                                          'object_type_id', 'added_by', 'added_at');
 
 grant select, insert, update on siloes.index_definitions to silo_app;
+
+-- ---------------------------------------------------------------------------
+-- siloes.index_embeddings (D389)
+-- An Object Index's objects searched by meaning: each indexed object's text (its title and nominated text, as people
+-- read it) embedded at refresh, where the systems it came from let Silo's AI read their text. Derived from record
+-- values: held as the index is, under its Silo's retention, purged with it, read only through the index's gates (the
+-- reader's markings on each entry). Never the text; the hash says when it changed.
+create table siloes.index_embeddings (
+  organisation_id uuid not null references iam.organisations (id),
+  silo_id         uuid not null,
+  definition_id   uuid not null,
+  object_id       uuid not null,
+  text_hash       text not null check (text_hash ~ '^[0-9a-f]{64}$'),
+  embedding       public.vector(1536) not null,
+  model           text not null check (length(btrim(model)) > 0),
+  observed_at     timestamptz not null,
+  primary key (organisation_id, definition_id, object_id),
+  foreign key (organisation_id, definition_id) references siloes.index_definitions (organisation_id, id),
+  foreign key (organisation_id, silo_id) references siloes.siloes (organisation_id, id)
+);
+comment on table siloes.index_embeddings is
+  'An Object Index entry''s text embedded, to search by meaning (D389). Derived from record values; never the text.';
+create index index_embeddings_by_silo on siloes.index_embeddings (organisation_id, silo_id);
+select platform.enable_tenant_rls('siloes.index_embeddings');
+
+grant select, insert, update, delete on siloes.index_embeddings to silo_app;
 
 -- -----------------------------------------------------------------------------
 -- siloes.series_holdings (D311)

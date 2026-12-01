@@ -80,6 +80,11 @@ export const searchObjects = defineContract({
     /** Matches allowed per source: more is refused for that source. */
     perSourceLimit: z.int().min(1).max(100).default(25),
     surface,
+    /**
+     * D389: by meaning: for types indexed for it, the objects nearest the text's meaning (from the Object Index, as last
+     * refreshed); every other type by its title, as before.
+     */
+    meaning: z.boolean().default(false),
   }),
   response: z.object({
     /**
@@ -99,6 +104,8 @@ export const searchObjects = defineContract({
       sources: z.array(z.object({ connectionId: z.uuid(), sourceObject: z.string() })),
       /** For an index result, its last refresh: never presented as live. Null for a live result. */
       refreshedAt: z.string().nullable(),
+      /** D389: found by meaning: how near, 0 to 1. Null where found by its title. */
+      similarity: z.number().nullable().default(null),
     })),
     /** Per type: how many results, and whether that is exact (every source answered within bounds). */
     groups: z.array(z.object({

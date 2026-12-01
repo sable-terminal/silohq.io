@@ -40,6 +40,8 @@ export interface ObjectQuery {
   objectTypeIds?: readonly string[] | undefined;
   perSourceLimit: number;
   surface: 'cmdk' | 'explorer';
+  /** D389: by meaning, where the index holds a type for it. */
+  meaning?: boolean | undefined;
 }
 
 interface SourceTask {
@@ -191,7 +193,7 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
   });
 
   const results: ObjectSearchResult['results'] = indexed.results.map((r) => ({
-    objectTypeId: r.objectTypeId, identifier: r.objectId, title: r.title, sources: [], refreshedAt: r.refreshedAt,
+    objectTypeId: r.objectTypeId, identifier: r.objectId, title: r.title, sources: [], refreshedAt: r.refreshedAt, similarity: r.similarity,
   }));
   const searched: ObjectSearchResult['searched'] = [];
   const merged = new Map<string, ObjectSearchResult['results'][number]>();
@@ -207,7 +209,7 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
       const key = single ? `${o.task.type.id}\u0000${r.identifier}` : `${o.task.type.id}\u0000${o.task.connectionId}\u0000${o.task.sourceObject}\u0000${r.identifier}`;
       const known = merged.get(key);
       if (known === undefined) {
-        const result = { objectTypeId: o.task.type.id, identifier: r.identifier, title: r.title, sources: [source], refreshedAt: null };
+        const result = { objectTypeId: o.task.type.id, identifier: r.identifier, title: r.title, sources: [source], refreshedAt: null, similarity: null };
         merged.set(key, result);
         results.push(result);
       } else if (!known.sources.some((s) => s.connectionId === source.connectionId && s.sourceObject === source.sourceObject)) {
@@ -241,7 +243,7 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
  */
 async function fromIndex(deps: SearchDeps, ctx: Context, q: ObjectQuery, typeIds: string[]): Promise<{
   searched: { objectTypeId: string; refreshedAt: string; exact: boolean }[];
-  results: { objectTypeId: string; objectId: string; title: string | null; refreshedAt: string }[];
+  results: { objectTypeId: string; objectId: string; title: string | null; refreshedAt: string; similarity: number | null }[];
 }> {
   const none = { searched: [], results: [] };
   if (typeIds.length === 0) return none;
@@ -249,7 +251,7 @@ async function fromIndex(deps: SearchDeps, ctx: Context, q: ObjectQuery, typeIds
   const ids = [...new Set(held.map((d) => d.objectTypeId))];
   if (ids.length === 0) return none;
   try {
-    return await deps.services.call(searchObjectIndex, { body: { text: q.text, objectTypeIds: ids, limit: q.perSourceLimit } },
+    return await deps.services.call(searchObjectIndex, { body: { text: q.text, objectTypeIds: ids, limit: q.perSourceLimit, meaning: q.meaning === true } },
       { request: ctx.request, correlationId: ctx.correlationId });
   } catch (error) {
     deps.logger.failure('the Object Index did not answer a search; its types are searched at their sources', error, { event: 'search.index_failed' });

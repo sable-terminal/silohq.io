@@ -7,6 +7,7 @@ export * from './fileRaster.repo.ts';
 export * from './fileText.repo.ts';
 export * from './fileTextTerm.repo.ts';
 export * from './indexDefinition.repo.ts';
+export * from './indexEmbedding.repo.ts';
 export * from './indexRefresh.repo.ts';
 export * from './purgeReceipt.repo.ts';
 export * from './purgeRequest.repo.ts';

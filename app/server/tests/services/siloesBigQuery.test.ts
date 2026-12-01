@@ -67,7 +67,8 @@ const auditEvents = async (prefix: string) => new Set((await sql(
 )).rows.map((r) => r.event as string));
 
 before(async () => {
-  rc = await startRecognitionCell([]);
+  // D389: an embedding route on the stand-in model, for search by meaning.
+  rc = await startRecognitionCell([], { embeddings: true });
   // Siloes are off until a super admin switches them on (spec 66.6).
   await sql('update iam.organisations set storage_enabled = true where id = $1', [rc.cell.org]);
   bq = createFakeBigQuery();
@@ -210,7 +211,7 @@ describe('the Object Index (spec 69.1 to 69.11)', () => {
     const last = view.definitions.find((d) => d.id === definitionId)?.lastRefresh;
     return last && last.status !== 'running' && (after === undefined || last.id !== after) ? last : undefined;
   });
-  const search = (text: string) => gateway.call(searchObjects, { body: { text, objectTypeIds: [rc.type('supplier').id] } as never }, rc.cell.as(rc.root));
+  const search = (text: string, meaning = false) => gateway.call(searchObjects, { body: { text, objectTypeIds: [rc.type('supplier').id], meaning } as never }, rc.cell.as(rc.root));
 
   test('only silo.create holders create one; it is a Silo with its own principal and dataset', async () => {
     await assert.rejects(gateway.call(createObjectIndex, { body: { name: 'Index', purpose: 'Search', retentionDays: 90 } }, rc.keyed(rc.viewer)),
@@ -379,6 +380,37 @@ describe('the Object Index (spec 69.1 to 69.11)', () => {
     }
   });
 
+  test('searched by meaning (D389): each object\'s text embedded at refresh, never kept as text; the nearest found, through the same gates; off, they go', async () => {
+    const before = await latestRefresh();
+    const changed = await gateway.call(changeIndexProperties, { params: { siloId: index.id, definitionId }, body: { properties: ['name', 'region'], meaning: true } }, rc.cell.as(rc.root));
+    assert.equal(changed.meaning, true);
+    const done = await latestRefresh(before.id);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    const { rows: kept } = await sql('select object_id, text_hash, model from siloes.index_embeddings where definition_id = $1', [definitionId]);
+    assert.ok(kept.length >= 10, `${kept.length} embedded`);
+    assert.ok(kept.every((r) => /^[0-9a-f]{64}$/.test(r.text_hash) && r.model === 'embedding-test'), 'a hash, never the text');
+    assert.ok(rc.embedRequests.flat().some((t) => t.includes('Name: Golf') && t.includes('Region: west')), 'its title and nominated text, labelled');
+    assert.ok(!rc.embedRequests.flat().some((t) => t.includes('Acme Ltd')), 'a disputed title is not sent');
+    const { rows: calls } = await sql(`select caller_service from platform.model_calls where request_type = 'record_embedding' order by occurred_at desc limit 1`);
+    assert.deepEqual(calls[0], { caller_service: 'index-builder' });
+    // The nearest in meaning first, from the index, with its refresh time.
+    const found = await search('golf', true);
+    assert.equal(found.groups[0]!.route, 'index');
+    assert.equal(found.results[0]!.title, 'Golf');
+    assert.ok((found.results[0]!.similarity ?? 0) > 0 && found.results[0]!.refreshedAt !== null);
+    // A refresh with nothing changed sends nothing.
+    const sent = rc.embedRequests.length;
+    await gateway.call(rebuildIndexType, { params: { siloId: index.id, definitionId } }, rc.cell.as(rc.root)).catch(() => undefined);
+    const again = await latestRefresh(done.id);
+    assert.equal(again.status, 'completed');
+    assert.equal(rc.embedRequests.length, sent, 'unchanged text is not embedded again');
+    // Off: its embeddings go, and a search by meaning is by title again.
+    await gateway.call(changeIndexProperties, { params: { siloId: index.id, definitionId }, body: { properties: ['name', 'region'], meaning: false } }, rc.cell.as(rc.root));
+    await latestRefresh(again.id);
+    assert.equal((await sql('select count(*)::int as n from siloes.index_embeddings where definition_id = $1', [definitionId])).rows[0].n, 0);
+    assert.equal((await search('golf', true)).results[0]!.similarity, null);
+  });
+
   test('a change stream\'s value updates an existing entry and clears its hash for the next refresh; an object not indexed waits for it (69.4)', async () => {
     const [key, entry] = [...entries().rows.entries()][0]!;
     const out = await rc.cell.client('siloes-capture').call(applyIndexObservations, { body: { siloId: index.id, entries: [
@@ -435,9 +467,10 @@ describe('the Object Index (spec 69.1 to 69.11)', () => {
     await gateway.call(changeIndexProperties, { params: { siloId: index.id, definitionId }, body: { properties: ['name'] } }, rc.cell.as(rc.root));
     await latestRefresh(before);
     assert.ok(!entries().columns.some((c) => c.name.startsWith('region')), 'a removed property drops its column and values');
-    const { rows } = await sql(`select payload -> 'detail' as detail from platform.outbox where organisation_id = $1 and payload ->> 'event' = 'index_properties_changed'`,
+    const { rows } = await sql(`select payload -> 'detail' as detail from platform.outbox where organisation_id = $1 and payload ->> 'event' = 'index_properties_changed' order by seq`,
       [rc.cell.org]);
-    assert.deepEqual([rows[0].detail.previous, rows[0].detail.current], ['name,region', 'name']);
+    assert.deepEqual([rows.at(-1).detail.previous, rows.at(-1).detail.current], ['name,region', 'name']);
+    assert.ok(rows.some((r) => r.detail.meaning === true) && rows.some((r) => r.detail.meaning === false), 'search by meaning switched on and off, audited');
   });
 
   test('a due schedule refreshes on its own', async () => {

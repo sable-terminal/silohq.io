@@ -184,3 +184,18 @@ export function searchEntries(ref: DatasetRef, name: string, column: string, tex
     order by ${ident(INDEX_KEY.name)} limit ${limit}`,
   ['STRING', ['STRING'], 'INT64']);
 }
+
+/**
+ * D389: the entries of these objects (found by meaning), with their title and refresh time, under the same marking gate
+ * as a search by title: an entry carrying a marking the reader lacks is never returned.
+ */
+export function entriesByIds(ref: DatasetRef, name: string, column: string, ids: string[], satisfied: string[]): WarehouseStatement {
+  const value = ident(column);
+  const markings = sql`array_concat(${ident('_marking_ids')}, ${ident(markingColumnOf(column))})`;
+  return statement(sql`select ${ident(INDEX_KEY.name)}, to_json_string(${value}) as ${ident('value')},
+    format_timestamp('%Y-%m-%dT%H:%M:%E6SZ', ${ident('_refreshed_at')}) as ${ident('refreshed_at')}
+    from ${table(ref, name)}
+    where ${ident(INDEX_KEY.name)} in unnest(${ids})
+    and not exists (select 1 from unnest(${markings}) m where m not in unnest(${satisfied}))`,
+  [['STRING'], ['STRING']]);
+}
