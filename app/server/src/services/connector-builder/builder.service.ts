@@ -979,7 +979,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       if (fixed.manifest !== undefined) {
         // A correction may change a base path or a scope, never where a secret goes: the hosts the person was shown stay.
         const moved = hostsOf(fixed.manifest).some((h) => !hostsOf(current.manifest).includes(h));
-        const kept = { ...fixed.manifest, ...(fixed.manifest.connectGuide === undefined && current.manifest.connectGuide !== undefined ? { connectGuide: current.manifest.connectGuide } : {}) };
+        // An object the correction kept by name keeps the name people were shown for it, where the correction gave none.
+        const labels = new Map(current.manifest.objects.flatMap((o) => (o.label === undefined ? [] : [[o.name, o.label] as const])));
+        const labelled = { ...fixed.manifest, objects: fixed.manifest.objects.map((o) => (o.label === undefined && labels.has(o.name) ? { ...o, label: labels.get(o.name)! } : o)) };
+        const kept = { ...labelled, ...(fixed.manifest.connectGuide === undefined && current.manifest.connectGuide !== undefined ? { connectGuide: current.manifest.connectGuide } : {}) };
         const manifest = moved ? { ...kept, transport: current.manifest.transport, auth: current.manifest.auth } : kept;
         return await saveAndFollow(ctx, connectionId, connection.connectorId, manifest, derivedKey(key, `repaired-r${round}`));
       }

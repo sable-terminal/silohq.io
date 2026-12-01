@@ -13,6 +13,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { useUnseenTypes } from '../../hooks/vocabulary.hook.ts';
 import { usePermit, useQuery, type QueryResult } from '../../data/query.data.ts';
 import styles from './estate.view.module.css';
 
@@ -131,6 +132,8 @@ export function Estate() {
   const vocabulary = useQuery('readVocabulary', can.ontology === true ? { query: {} } : null, { staleMs: 5 * 60_000 });
   const members = useQuery('listMembers', can.people === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
   const apps = usePublishedApps(can.apps);
+  // Types the organisation has from systems this person has no access to: not theirs to make again.
+  const unseen = useUnseenTypes();
 
   const columns = [
     can.connections === true ? connectionsColumn(connections) : undefined,
@@ -143,7 +146,9 @@ export function Estate() {
   const done = known.filter((c) => c.started).length;
   // Object types are made from a connected system: until one is live, that step waits on connecting.
   const live = (connections.data?.connections ?? []).some((c) => c.status === 'active');
-  const waitsOn = (c: Column) => (c.id === 'ontology' && can.connections === true && !live ? 'Connect a system first: object types are made from what it holds.' : undefined);
+  const waitsOn = (c: Column) => (c.id !== 'ontology' ? undefined
+    : unseen ? 'Your organisation has object types, but from systems you have no access to yet. Ask a connection\'s owner to give you access on its Access tab.'
+      : can.connections === true && !live ? 'Connect a system first: object types are made from what it holds.' : undefined);
   // The one step to take next, marked, so the card reads as an order rather than four equal asks.
   const next = known.find((c) => !c.started && waitsOn(c) === undefined)?.id;
 

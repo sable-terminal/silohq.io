@@ -157,6 +157,12 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
       const body = await response.json() as Record<string, unknown>;
       await route.fulfill({ response, json: { ...body, objectTypes: [], linkTypes: [], interfaces: [] } });
     });
+    // The UI walkthrough: types the organisation has that the person may not see are said as such; this one has none at all.
+    await page.route((url) => url.pathname === '/api/v1/ontology', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json() as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...body, objectTypes: [] } });
+    });
     await page.goto(`${origin}/explorer/types/`);
     // D342: the page is its setup screen; the connection step is done here, so deriving is next.
     const start = page.getByRole('region', { name: 'No object types yet' });
@@ -169,6 +175,17 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     assert.equal(await start.getByRole('link', { name: 'Open the ontology' }).count(), 0, 'only the next step offers its button');
     assert.equal(await page.getByRole('searchbox', { name: 'Find a type' }).count(), 0, 'no search over nothing');
     await shot(page, 'explorer-types-start');
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.route('**/api/v1/vocabulary', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json() as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...body, objectTypes: [], linkTypes: [], interfaces: [] } });
+    });
+    // With the organisation's types back but none the person may see: why, and where access is given.
+    await page.goto(`${origin}/explorer/types/`);
+    const unseen = page.getByRole('main').getByText('No object types you have access to yet');
+    await unseen.waitFor();
+    await page.getByRole('main').getByRole('link', { name: 'See the connections' }).waitFor();
     await page.unroute('**/api/v1/vocabulary');
     // The emptied answer is held by the page's cache: read the real one again.
     await page.goto(`${origin}/explorer/types/`);
@@ -185,12 +202,10 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.waitForURL(/\/explorer\/search\/\?q=Acme/);
     const results = page.getByRole('region', { name: 'Results for Acme' });
     await page.getByText(/\d+ sources? searched/).waitFor();
-    // These test systems declare no filter on their titles: nothing is searched, and each says why.
-    await results.getByText('No system could be searched for “Acme”').waitFor();
-    assert.ok(await results.getByRole('table', { name: 'Not searched' }).getByRole('row').count() > 1);
-    assert.match(await results.getByRole('table', { name: 'Not searched' }).innerText(), /cannot search by title/);
-    assert.equal(await page.getByRole('complementary', { name: 'Narrow by type' }).getByTitle('Not searched: see why above').count() > 0, true, 'a type not searched has no count');
-    await shot(page, 'explorer-search-unsearched');
+    // These test systems declare no filter on their titles: their titles are read and matched in Silo, and the page says so (the UI walkthrough).
+    await page.getByText(/by reading their titles/).waitFor();
+    await results.getByText('Acme Ltd').first().waitFor();
+    await shot(page, 'explorer-search-scanned');
     assert.deepEqual(problems, []);
   });
 

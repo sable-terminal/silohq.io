@@ -45,6 +45,10 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { recordConnectEvent } from '../connect-registry/connectEvents.service.ts';
 import { place, type OpenedValues } from './placement.service.ts';
 
+/** Sends that only read: one request of them waits READ_REQUEST_TIMEOUT_MS unless the connector says otherwise. */
+const READ_REASONS: ReadonlySet<string> = new Set(['query', 'probe', 'read_back', 'change_stream', 'connect']);
+const READ_REQUEST_TIMEOUT_MS = 12_000;
+
 export type ConnectionUnwrapReason = 'connect' | 'query' | 'mutation' | 'read_back' | 'refresh' | 'probe' | 'rotation' | 'change_stream' | 'action_event'
   | 'webhook';
 
@@ -380,7 +384,11 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
         const body = envelope ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
         const contentType = request.xml !== undefined ? request.xml.contentType : body === undefined ? undefined : 'application/json';
         const result = await deps.egress.send({
-          url, method: request.method, body, timeoutMs: manifest.transport.timeoutMs, minTlsVersion: manifest.transport.tls?.minVersion,
+          url, method: request.method, body, minTlsVersion: manifest.transport.tls?.minVersion,
+          // A read waits less on one request than a write may: a request a busy system holds is
+          // abandoned sooner and asked again (the read retries it), rather than spending half the
+          // read's time on it (the UI walkthrough: data.police.uk held one in every few for 30 seconds).
+          timeoutMs: manifest.transport.timeoutMs ?? (READ_REASONS.has(reason) ? READ_REQUEST_TIMEOUT_MS : undefined),
           privateLinks: loaded.privateLinks,
           headers: {
             accept: request.xml !== undefined ? 'text/xml, application/soap+xml' : request.binary === true ? '*/*' : 'application/json', ...callerHeaders(request.headers),

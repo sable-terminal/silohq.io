@@ -93,6 +93,8 @@ export async function startRecognitionCell(services: {
     siloStore?: SiloStoreChannel; seriesStore?: SeriesStoreChannel; executorEnv?: Record<string, string>; extraRoutes?: Record<string, unknown>[];
     /** The model gateway's own settings beside its routes: a metadata host for a Vertex AI route, a longer request bound (npm run try). */
     modelGatewayEnv?: Record<string, string>;
+    /** Fixed service ports from here, so every service knows every other (createConnectCell portBase; npm run try). */
+    portBase?: number;
   } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
@@ -137,7 +139,7 @@ export async function startRecognitionCell(services: {
     region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096,
   })), ...(options.extraRoutes ?? [])]));
 
-  const cell = await createConnectCell();
+  const cell = await createConnectCell(options.portBase === undefined ? {} : { portBase: options.portBase });
   const bounds = { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
   await cell.start(ontologyService, 'ontology', 'test_app');
   await cell.start(createConnectRuntimeService({

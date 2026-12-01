@@ -8,7 +8,7 @@
 import Link from 'next/link';
 import { Banner } from '../../components/banner.component.tsx';
 import { usePermit, useQuery } from '../../data/query.data.ts';
-import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { useUnseenTypes, useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { connectionHref } from '../../navigation/links.navigation.ts';
 import styles from './ask.view.module.css';
 
@@ -16,10 +16,18 @@ const SETTING_UP = new Set(['draft', 'probing', 'verified']);
 
 export function AskReadiness() {
   const { data: vocabulary } = useVocabulary();
+  const unseen = useUnseenTypes();
   const permit = usePermit('listConnections');
   const connections = useQuery('listConnections', permit.allowed === true ? { query: { limit: 500 } } : null);
   if (vocabulary === undefined) return null;
   const all = connections.data?.connections ?? [];
+  if (vocabulary.objectTypes.length === 0 && unseen) {
+    return (
+      <Banner tone="info" title="Nothing you may ask about yet">
+        Your organisation has object types, but each is read from connected systems, and you have access to none of them yet. Ask the owner of a connection to give you access on its Access tab (<Link href="/connect/connections/">Connections</Link>).
+      </Banner>
+    );
+  }
   if (vocabulary.objectTypes.length === 0) {
     return (
       <Banner tone="info" title="Nothing to ask about yet">

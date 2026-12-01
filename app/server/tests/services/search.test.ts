@@ -201,11 +201,13 @@ describe('federated object search (spec 24.5, 33.5)', () => {
     assert.deepEqual(own.groups, [{ objectTypeId: types['company'], count: 2, exact: true, mergedByIdentity: true, route: 'federated', refreshedAt: null }]);
   });
 
-  test('a type whose source cannot search is named, and its count is not exact', async () => {
+  test('a type whose source cannot filter by title is searched by reading its titles, and says so (the UI walkthrough)', async () => {
     await gateway.call(grantClearance, { body: { markingId: hr, holder: { kind: 'membership', id: root.membershipId } } }, cell.as(root));
     const found = await objects(root, 'ada', { objectTypeIds: [types['contact']!] });
-    assert.deepEqual(found.notSearched, [{ objectTypeId: types['contact'], connectionId: crm, sourceObject: 'contacts', reason: 'no_search_capability' }]);
-    assert.deepEqual(found.groups, [{ objectTypeId: types['contact'], count: 0, exact: false, mergedByIdentity: true, route: 'federated', refreshedAt: null }]);
+    assert.deepEqual(found.notSearched, []);
+    assert.deepEqual(found.searched.map((x) => [x.sourceObject, x.scanned]), [['contacts', true]]);
+    assert.equal(found.groups[0]!.exact, true);
+    assert.ok(found.results.every((r) => (r.title ?? '').toLowerCase().includes('ada')), 'only titles holding the words are returned');
   });
 
   test('more matches than the bound is refused for that source, never truncated', async () => {

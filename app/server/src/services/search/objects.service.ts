@@ -32,6 +32,8 @@ import { activeManifest, demandView, recordExplorerSearch, type Context, type Se
 type Reason = (typeof NOT_SEARCHED_REASONS)[number];
 const FIELD = /^[a-z][a-z0-9_]{0,62}$/;
 const PARALLEL = 8;
+/** The most records a source without a title filter has read, to be searched in Silo. */
+const SCAN_ROWS = 2_000;
 
 export interface ObjectQuery {
   text: string;
@@ -52,6 +54,8 @@ interface SourceOutcome {
   task: SourceTask;
   rows?: { identifier: string; title: string | null }[];
   reason?: Reason;
+  /** Its titles were read whole and matched in Silo, as it cannot filter by them. */
+  scanned?: boolean;
 }
 
 export interface ObjectSearchResult {
@@ -142,7 +146,27 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
           break;
         }
       }
-      if (filter === undefined) return { task, reason: 'no_search_capability' };
+      // No title filter at the source: its titles read whole, bounded, and matched here (the UI
+      // walkthrough: search found nothing in systems that cannot filter by text). Only the
+      // identifier and title are read; a source holding more than SCAN_ROWS is not scanned.
+      if (filter === undefined) {
+        const scanned = await deps.services.call(readObject, {
+          body: {
+            connectionId: task.connectionId, reason: 'query',
+            step: { object: task.sourceObject, fields: [...new Set([task.identifierField, task.titleField])], filters: [], sort: [], limit: SCAN_ROWS + 1 },
+          },
+        }, options);
+        if (scanned.rows.length > SCAN_ROWS) return { task, reason: 'no_search_capability' };
+        const needle = q.text.trim().toLocaleLowerCase('en-GB');
+        const rows = scanned.rows.flatMap((r) => {
+          const title = r[task.titleField];
+          const text = typeof title === 'string' ? title : title == null ? null : String(title);
+          const identifier = String(r[task.identifierField] ?? '');
+          return identifier.length > 0 && text !== null && text.toLocaleLowerCase('en-GB').includes(needle) ? [{ identifier, title: text }] : [];
+        });
+        if (rows.length > q.perSourceLimit) return { task, reason: 'over_bound' };
+        return { task, rows, scanned: true };
+      }
       const read = await deps.services.call(readObject, {
         body: {
           connectionId: task.connectionId, reason: 'query',
@@ -177,7 +201,7 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
       notSearched.push({ objectTypeId: o.task.type.id, ...source, reason: o.reason! });
       continue;
     }
-    searched.push({ objectTypeId: o.task.type.id, ...source, matches: o.rows.length });
+    searched.push({ objectTypeId: o.task.type.id, ...source, matches: o.rows.length, ...(o.scanned === true ? { scanned: true } : {}) });
     const single = o.task.type.resolutionClass === 'single_source';
     for (const r of o.rows) {
       const key = single ? `${o.task.type.id}\u0000${r.identifier}` : `${o.task.type.id}\u0000${o.task.connectionId}\u0000${o.task.sourceObject}\u0000${r.identifier}`;

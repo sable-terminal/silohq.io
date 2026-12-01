@@ -206,8 +206,9 @@ export async function withRetries<T>(ctx: ReadContext, attempt: () => Promise<T>
       return await attempt();
     } catch (error) {
       const slowDown = error instanceof SourceError && error.meaning === 'rate_limit';
+      // A request the system held past its timeout is a read's to ask again (reads change nothing).
       const retryable = slowDown || (error instanceof SourceError ? error.meaning === 'upstream'
-        : error instanceof AppError && error.category === 'source_unreachable');
+        : error instanceof AppError && (error.category === 'source_unreachable' || error.code === 'egress.timeout'));
       // A source that says to slow down is obeyed until the read's deadline (a few more times than a
       // failing one is retried), waiting a second and doubling where it does not say how long: many
       // public APIs rate-limit without a Retry-After (the UI walkthrough: data.police.uk).

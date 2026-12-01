@@ -7,7 +7,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import type pg from 'pg';
 import { loadConfig, type Config } from '../../src/config/index.config.ts';
-import type { ServiceName } from '../../src/config/service.config.ts';
+import { SERVICES, type ServiceName } from '../../src/config/service.config.ts';
 import { acceptInvitation, createInvitation } from '../../src/contracts/auth/invitation.contract.ts';
 import { login } from '../../src/contracts/auth/session.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
@@ -82,6 +82,12 @@ export interface ConnectCell {
 /** early: services auth calls, started before it so auth knows where they are (a service learns addresses as it starts). */
 export async function createConnectCell(options: {
   early?: { definition: ServiceDefinition; name: ServiceName; extra?: Record<string, string>; login?: 'test_app' | 'test_billing' }[];
+  /**
+   * Fixed ports from here, one a service in SERVICES order, so every service knows every other's
+   * address from the start, as in a cell; otherwise a service knows only those started before it
+   * (the local Silo, npm run try: a later service's calls from an earlier one failed).
+   */
+  portBase?: number;
 } = {})
   : Promise<ConnectCell> {
   const h = await createHarness();
@@ -115,8 +121,10 @@ export async function createConnectCell(options: {
   const invitations: { email: string; token: string }[] = [];
   const resets: { email: string; token: string }[] = [];
   const signups: { email: string; token: string }[] = [];
-  const serviceUrls = (): Record<string, string> =>
-    Object.fromEntries(Object.entries(ports).map(([name, port]) => [`SERVICE_URL_${name.toUpperCase().replaceAll('-', '_')}`, `http://127.0.0.1:${port}`]));
+  const fixedPort = (service: ServiceName) => (options.portBase === undefined ? undefined : options.portBase + SERVICES.indexOf(service));
+  const serviceUrls = (): Record<string, string> => Object.fromEntries(
+    (options.portBase === undefined ? Object.entries(ports) : SERVICES.map((name) => [name, fixedPort(name)] as const))
+      .map(([name, port]) => [`SERVICE_URL_${name.toUpperCase().replaceAll('-', '_')}`, `http://127.0.0.1:${port}`]));
   const env = (service: ServiceName, login: string, extra: Record<string, string> = {}): Config => loadConfig({
     SILO_ENV: 'test', SILO_SERVICE: service, SILO_CELL_ID: CELL_ID, SILO_CELL_KIND: 'commercial', SILO_RESIDENCY: 'uk', SILO_HOSTING: 'gke',
     SILO_BUILD_TARGET: 'commercial', HTTP_HOST: '127.0.0.1', HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0', PG_CONTROL_URL: h.url(login as never),
@@ -126,7 +134,8 @@ export async function createConnectCell(options: {
     DISCOVERY_SCAN_KEY: TEST_SCAN_KEYS.privateKey, DISCOVERY_SCAN_PUBLIC_KEY: TEST_SCAN_KEYS.publicKey, ...serviceUrls(), ...extra,
   });
   const start = async (definition: ServiceDefinition, service: ServiceName, login: string, extra: Record<string, string> = {}) => {
-    const running = await runProcess([definition], env(service, login, extra), { logger: quietAs(service) });
+    const port = fixedPort(service);
+    const running = await runProcess([definition], env(service, login, { ...(port === undefined ? {} : { HTTP_PORT: String(port) }), ...extra }), { logger: quietAs(service) });
     processes.push(running);
     ports[service] = running.port;
     return running;

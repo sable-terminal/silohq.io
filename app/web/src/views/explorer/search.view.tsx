@@ -43,7 +43,7 @@ type Names = Output<'searchVocabulary'>['hits'];
 const PER_SOURCE = 25;
 
 const WHY: Record<Reply['notSearched'][number]['reason'], string> = {
-  no_access: 'You have no access to it', withheld: 'Its titles are withheld from you', no_search_capability: 'It cannot search by title',
+  no_access: 'You have no access to it', withheld: 'Its titles are withheld from you', no_search_capability: 'It cannot search by title, and holds too many records to read through',
   not_mappable: 'Its title is not a field it can filter on', over_bound: `More than ${PER_SOURCE} matches: narrow the search`, source_unreachable: 'It did not answer',
 };
 
@@ -225,7 +225,8 @@ function Coverage({ reply }: { reply: Reply }) {
   const sources = new Set(reply.searched.map((s) => `${s.connectionId}:${s.sourceObject}`)).size;
   const indexed = reply.groups.filter((g) => g.route === 'index').length;
   const missed = reply.notSearched.length;
-  const read = [sources > 0 || indexed === 0 ? `${plural(sources, 'source')} searched live` : undefined, indexed > 0 ? `${plural(indexed, 'type')} from the Object Index` : undefined]
+  const scanned = new Set(reply.searched.filter((s) => s.scanned === true).map((s) => `${s.connectionId}:${s.sourceObject}`)).size;
+  const read = [sources > 0 || indexed === 0 ? `${plural(sources, 'source')} searched live${scanned > 0 ? ` (${scanned} by reading their titles, as ${scanned === 1 ? 'it cannot' : 'they cannot'} search by title)` : ''}` : undefined, indexed > 0 ? `${plural(indexed, 'type')} from the Object Index` : undefined]
     .filter(Boolean).join(' · ');
   return (
     <div className={styles.coverage} data-missed={missed > 0 ? '' : undefined}>

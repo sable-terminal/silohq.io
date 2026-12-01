@@ -154,3 +154,44 @@ account was touched) from its documentation, following each marked next step.
   (`force`), in test results and the read step.
 - **Empty catalogue** said "No connector matches" with nothing searched; it now says there are no
   ready-made connectors here yet, and offers the documentation route.
+- **Reading a busy public API, round two.** Even with fewer pages at once, some requests were held
+  for exactly 30 seconds, one in every few, and a held request was never asked again. Now:
+  - a read waits 12 seconds on one request (unless the connector says otherwise), then asks again
+    (reads change nothing, so asking again is safe);
+  - every connection keeps to six requests in flight unless its connector states a limit;
+  - when a system says to slow down, or holds a request until it times out, the whole connection
+    halves its rate for a minute and eases back after, instead of only retrying that request;
+  - objects a busy system would not give are tried again once, slower; if still refused they are
+    kept (marked "not read yet") rather than deleted from the connector or sent to be rewritten.
+  - A correction round kept objects but lost their names (`senior_officers`); names now carry
+    over.
+  - The read step says when it started and that it can take several minutes, and that the person
+    can leave the page.
+  - Objects that gave no records are named, not proposed as object types by default, and the
+    person told why; the object-type proposals use the objects' names, and "Told apart by" is a
+    choice of the object's fields instead of typing field names.
+  - Tested: `restChains.test.ts` reads a system that refuses more than four requests a second.
+
+### Explorer, and seeing nothing as a super admin
+
+Switched to the built-in demo organisation (`acme`, with a CRM and an ERP) for data-heavy areas,
+as its super admin.
+
+- **"No object types yet", beside an ontology with five.** A person sees a type only with access
+  to every connection it reads (need-to-know, right for defence), but nothing said so: Explorer,
+  Search and Analysis said there were no types, Home said to model the ontology, Ask said there was
+  nothing to ask about. Each now says the organisation has object types from systems the person
+  has no access to yet, and how to get it (the connection's Access tab), without naming them.
+  Granting the Super admin role read access on each connection's Access tab then showed all five.
+- **Where a value comes from** read "orders · connector 1.0.0" (the object's key and connector
+  version). It now names the system and what in it ("crm, its orders"), the version on hover.
+- **Search found nothing anywhere.** Search asked each system to filter by title, and none of
+  these could, so it searched no system at all, even for 12 suppliers. Now a system that cannot
+  filter by title has its titles read (up to 2,000 records) and matched in Silo, and the page says
+  which were searched that way. Tested in `search.test.ts`.
+
+### The local Silo itself
+
+- Each local service knew only the services started before it, so calls the other way failed
+  (the Estate map, policy's audit records). The local Silo now gives every service a fixed port
+  known to all from the start, as a cell does.

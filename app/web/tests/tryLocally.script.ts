@@ -190,6 +190,8 @@ const r = await startRecognitionCell([
   },
 ], {
   extraRoutes: builderModel,
+  // Each service on a fixed port, so every one knows every other's address from the start, as in a cell (a Silo on 4000 takes 20000 on, one on 4100 21000 on).
+  portBase: 20_000 + (port % 4_000) * 10,
   ...(metadataHost === undefined ? {} : { modelGatewayEnv: { GCE_METADATA_HOST: metadataHost, HTTP_REQUEST_TIMEOUT_MS: '300000' } }),
 });
 

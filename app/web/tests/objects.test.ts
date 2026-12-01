@@ -66,7 +66,7 @@ describe('the object view in a browser (spec 34)', { skip }, () => {
     assert.ok(await properties.getByText('Systems disagree').count() >= 1, 'the disagreement is stated');
     const readings = properties.getByRole('listitem');
     assert.ok(await readings.count() >= 2, 'each system\'s own value is shown');
-    assert.ok(await readings.filter({ hasText: /in crm|in erp|in suppliers|in vendors/i }).count() >= 1, 'with the system it came from');
+    assert.ok(await readings.filter({ hasText: /in (crm|erp|a connected system), its (suppliers|vendors)/i }).count() >= 1, 'with the system it came from, by name where the reader may list connections');
     await view.getByRole('heading', { level: 2, name: 'Links' }).waitFor();
     await shot(page, 'object-view');
     assert.deepEqual(problems, []);

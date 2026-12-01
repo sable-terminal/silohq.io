@@ -111,7 +111,11 @@ export const searchObjects = defineContract({
       /** The index's last refresh for an index-answered type; null when answered live. */
       refreshedAt: z.string().nullable(),
     })),
-    searched: z.array(z.object({ objectTypeId: z.uuid(), connectionId: z.uuid(), sourceObject: z.string(), matches: z.int().min(0) })),
+    searched: z.array(z.object({
+      objectTypeId: z.uuid(), connectionId: z.uuid(), sourceObject: z.string(), matches: z.int().min(0),
+      /** It cannot filter by title, so its titles were read (a bounded number) and matched in Silo. */
+      scanned: z.literal(true).optional(),
+    })),
     notSearched: z.array(z.object({
       objectTypeId: z.uuid(),
       connectionId: z.uuid().nullable(),

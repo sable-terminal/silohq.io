@@ -51,3 +51,15 @@ export function useVocabulary(): QueryResult<Vocabulary> & { lookup: Lookup | un
 
 /** A type's title property, where the reader may see it. */
 export const titleOf = (type: ObjectType): Property | undefined => type.properties.find((p) => p.identityId === type.titleProperty);
+
+/**
+ * Whether the organisation has object types this person may not see (the UI walkthrough): a type
+ * is the reader's only where they hold every connection it reads, so an admin new to a connection
+ * can see "no object types" beside an ontology full of them. The Ontology page lists every type to
+ * whoever may view it, so saying that some exist reveals nothing; their names are never given here.
+ */
+export function useUnseenTypes(): boolean {
+  const vocabulary = useQuery('readVocabulary', { query: {} }, { staleMs: 5 * 60_000 });
+  const ontology = useQuery('readOntology', vocabulary.data?.objectTypes.length === 0 ? { query: {} } : null, { staleMs: 5 * 60_000 });
+  return vocabulary.data?.objectTypes.length === 0 && (ontology.data?.objectTypes.length ?? 0) > 0;
+}

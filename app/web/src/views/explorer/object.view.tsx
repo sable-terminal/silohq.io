@@ -35,6 +35,7 @@ import { formatValue, type DataType } from '../../utils/value.util.ts';
 import { statementOf } from './findings.view.tsx';
 import { SeriesSection, seriesProperties } from './series.view.tsx';
 import { UndoConfirm, UndoNotice } from '../governance/undo.view.tsx';
+import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import styles from './object.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
@@ -68,6 +69,9 @@ export function addressOf(params: URLSearchParams): ObjectAddress | undefined {
 
 function PropertyRow({ property: p }: { property: Property }) {
   const disputed = p.state === 'disputed';
+  // Where a value comes from, as the reader knows it: the system's name and what in it, never a key and a connector version.
+  const connectionName = useConnectionNames();
+  const from = (r: Property['readings'][number]) => `${connectionName(r.connectionId)}, its ${humanise(r.sourceObject).toLowerCase()}`;
   return (
     <tr className={disputed ? styles.disputed : undefined}>
       <th scope="row">{p.displayName}{p.computed ? <Badge>computed</Badge> : null}</th>
@@ -80,7 +84,7 @@ function PropertyRow({ property: p }: { property: Property }) {
         {disputed ? (
           <ul className={styles.readings}>
             {p.readings.map((r) => (
-              <li key={`${r.connectionId}:${r.fieldPath}`}>{describe(r.value, p.dataType)} <span className={styles.muted}>in {r.sourceObject}, read <Time value={r.readAt} /></span></li>
+              <li key={`${r.connectionId}:${r.fieldPath}`}>{describe(r.value, p.dataType)} <span className={styles.muted}>in {from(r)}, read <Time value={r.readAt} /></span></li>
             ))}
           </ul>
         ) : null}
@@ -95,7 +99,7 @@ function PropertyRow({ property: p }: { property: Property }) {
       <td className={styles.source}>
         {p.authority !== null ? <>Decided by a field authority: {p.authority.reason}</>
           : p.state === 'agreed' ? 'Every system agrees'
-          : p.readings[0] !== undefined ? <>{p.readings[0].sourceObject}<span className={styles.muted}> · connector {p.readings[0].connectorVersion}</span></> : '—'}
+          : p.readings[0] !== undefined ? <span title={`Connector version ${p.readings[0].connectorVersion}`}>{from(p.readings[0])}</span> : '—'}
       </td>
     </tr>
   );

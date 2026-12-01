@@ -29,7 +29,7 @@ import { EmptyState, ErrorMessage, Loading } from '../../components/states.compo
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
-import { titleOf, useVocabulary, type ObjectType, type Property, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
+import { titleOf, useUnseenTypes, useVocabulary, type ObjectType, type Property, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
@@ -149,8 +149,21 @@ function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
   );
 }
 
+/** Object types exist, but none from systems this person has access to: why, and how to get access. */
+export function UnseenTypes() {
+  return (
+    <EmptyState icon="lock" title="No object types you have access to yet"
+      action={<LinkButton href="/connect/connections/" icon="plug">See the connections</LinkButton>}>
+      Your organisation has object types, but each is read from connected systems, and you see one only once you have access to every system it comes from.
+      Ask the owner of the connection, or a super admin, to give you access on the connection's Access tab.
+    </EmptyState>
+  );
+}
+
 /** No type the person may see yet: the page is its setup screen. */
 export function Start({ title = 'No object types yet', lead }: { title?: string; lead?: string }) {
+  const unseen = useUnseenTypes();
+  if (unseen) return <UnseenTypes />;
   return (
     <Tutorial of="explorer.types" icon="object" title={title} ghost="cards">
       {lead ?? 'An object type is one kind of thing your systems hold: a supplier, an order, an asset. Each appears here as a card, counted, ready to browse, filter and act on.'}
