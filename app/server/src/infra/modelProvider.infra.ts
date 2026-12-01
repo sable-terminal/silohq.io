@@ -12,7 +12,7 @@
 // error message and never kept. An endpoint's error body is dropped unread, because it
 // may echo the prompt.
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { request as plainRequest, type IncomingHttpHeaders } from 'node:http';
 import { request as tlsRequest } from 'node:https';
@@ -316,6 +316,7 @@ const CLAUDE_UNSUPPORTED = new Set([
   'uniqueItems', 'minProperties', 'maxProperties', 'propertyNames', 'default', '$schema', 'contentEncoding', 'contentMediaType',
 ]);
 const CLAUDE_FORMATS = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'uri', 'ipv4', 'ipv6', 'uuid']);
+const CLAUDE_INEXPRESSIBLE = new Set(['not', 'if', 'then', 'else', 'patternProperties', 'dependentSchemas', 'dependentRequired', 'prefixItems', 'contains']);
 
 /**
  * The output schema as Claude's structured outputs take it (constraints it does not take removed, every object closed),
@@ -333,7 +334,11 @@ export function claudeSchema(schema: unknown): Record<string, unknown> | undefin
     for (const [key, value] of Object.entries(n)) {
       if (CLAUDE_UNSUPPORTED.has(key)) continue;
       if (key === 'format' && (typeof value !== 'string' || !CLAUDE_FORMATS.has(value))) continue;
-      out[key] = key === 'properties' || key === '$defs' || key === 'definitions'
+      // Words it has no form for: said in the instructions instead.
+      if (CLAUDE_INEXPRESSIBLE.has(key)) expressible = false;
+      // A discriminated union (Zod writes oneOf): its branches exclude one another by their discriminator, so anyOf says the same.
+      const as = key === 'oneOf' ? 'anyOf' : key;
+      out[as] = key === 'properties' || key === '$defs' || key === 'definitions'
         ? Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, s]) => [name, walk(s)])) : walk(value);
     }
     if (out['type'] === 'object' || out['properties'] !== undefined) out['additionalProperties'] = false;
@@ -391,6 +396,8 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
     const token = await auth();
     return new AnthropicVertex({ projectId: route.project!, region: route.region, accessToken: token ?? null, ...options });
   };
+  // Schemas Anthropic refused as structured output (too many optional or union fields for it to compile): from then on in the instructions.
+  const refusedSchemas = new Set<string>();
   const unsupported = (what: string) => async (): Promise<never> => {
     throw new AppError('configuration', `model route ${route.name}: Claude does not ${what}`, { code: 'config.model.role' });
   };
@@ -399,9 +406,9 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
     embed: unsupported('make embeddings'),
     transcribe: unsupported('transcribe'),
     async generate(request) {
-      const schema = claudeSchema(request.output.schema);
-      const system = schema !== undefined ? request.system
-        : `${request.system}\n\nAnswer with one JSON value matching this JSON Schema, and nothing else:\n${JSON.stringify(request.output.schema)}`;
+      const converted = claudeSchema(request.output.schema);
+      const schemaKey = converted === undefined ? '' : createHash('sha256').update(JSON.stringify(converted)).digest('hex');
+      const inInstructions = `${request.system}\n\nAnswer with one JSON value matching this JSON Schema, and nothing else:\n${JSON.stringify(request.output.schema)}`;
       const content: Anthropic.ContentBlockParam[] = [];
       const doc = request.document;
       if (doc?.mediaType === 'application/pdf') {
@@ -415,16 +422,28 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
       const timer = new AbortController();
       const limit = setTimeout(() => timer.abort(new TimedOut(route.timeoutMs)), route.timeoutMs);
       const signal = AbortSignal.any([request.signal, timer.signal]);
-      const body = {
-        model: route.model, max_tokens: request.maxOutputTokens, system, messages: [{ role: 'user' as const, content }],
+      const bodyFor = (schema: Record<string, unknown> | undefined) => ({
+        model: route.model, max_tokens: request.maxOutputTokens, system: schema === undefined ? inInstructions : request.system,
+        messages: [{ role: 'user' as const, content }],
         ...(schema !== undefined || route.effort !== undefined
           ? { output_config: { ...(route.effort === undefined ? {} : { effort: route.effort }), ...(schema === undefined ? {} : { format: { type: 'json_schema' as const, schema } }) } } : {}),
-      };
+      });
+      const send = async (schema: Record<string, unknown> | undefined) => (firstPartyClient !== undefined
+        ? firstPartyClient.beta.messages.stream({ ...bodyFor(schema), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal }).finalMessage()
+        : (await vertexClient()).messages.stream(bodyFor(schema), { signal }).finalMessage());
+      let schema = converted !== undefined && !refusedSchemas.has(schemaKey) ? converted : undefined;
       let message: Anthropic.Message | Anthropic.Beta.BetaMessage;
       try {
-        message = firstPartyClient !== undefined
-          ? await firstPartyClient.beta.messages.stream({ ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal }).finalMessage()
-          : await (await vertexClient()).messages.stream(body, { signal }).finalMessage();
+        try {
+          message = await send(schema);
+        } catch (error) {
+          // A schema Anthropic will not compile as structured output is refused before anything is generated: sent again
+          // in the instructions, and so from now on.
+          if (schema === undefined || !(error instanceof Anthropic.BadRequestError)) throw error;
+          refusedSchemas.add(schemaKey);
+          schema = undefined;
+          message = await send(undefined);
+        }
       } catch (error) {
         throw claudeError(error, signal);
       } finally {

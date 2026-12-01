@@ -19,7 +19,7 @@ let server: Server;
 let url: string;
 let dir: string;
 const received: { path: string; headers: IncomingHttpHeaders; body: Record<string, any> }[] = [];
-let reply: { status: number; text: string; stop: string } = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
+let reply: { status: number; text: string; stop: string; refuseFormat?: boolean } = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
 
 /** The stream Anthropic's API sends for one message: a thinking block, then the text, then the stop and usage. */
 function events(text: string, stop: string): string {
@@ -46,7 +46,13 @@ before(async () => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      received.push({ path: req.url ?? '', headers: req.headers, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      received.push({ path: req.url ?? '', headers: req.headers, body });
+      if (reply.refuseFormat === true && body.output_config?.format !== undefined) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Schemas contains too many optional parameters' } }));
+        return;
+      }
       if (reply.status !== 200) {
         res.writeHead(reply.status, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }));
@@ -124,6 +130,20 @@ describe('Claude routes (D387)', () => {
     const sent = received.at(-1)!;
     assert.equal(sent.body.output_config.format, undefined);
     assert.match(sent.body.system, /Answer with one JSON value matching this JSON Schema/);
+  });
+
+  test('a schema Anthropic will not compile (too many optional fields) is sent again in the instructions, and so from then on; oneOf as anyOf', async () => {
+    reply = { status: 200, text: '{"outcome":"reply","text":"Hi"}', stop: 'end_turn', refuseFormat: true };
+    const provider = createModelProvider(claudeRoute(), { metadataHost: '127.0.0.1:1' });
+    const schema = { oneOf: [{ type: 'object', properties: { outcome: { const: 'reply' }, text: { type: 'string' } } }, { type: 'object', properties: { outcome: { const: 'plan' } } }] };
+    assert.deepEqual(Object.keys(claudeSchema(schema)!), ['anyOf'], 'a discriminated union as anyOf');
+    const before = received.length;
+    assert.equal((await provider.generate(request(schema))).text, '{"outcome":"reply","text":"Hi"}');
+    assert.equal(received.length, before + 2, 'refused, then sent again');
+    assert.equal(received.at(-1)!.body.output_config.format, undefined);
+    assert.match(received.at(-1)!.body.system, /matching this JSON Schema/);
+    await provider.generate(request(schema));
+    assert.equal(received.length, before + 3, 'remembered: in the instructions at once');
   });
 
   test('a recursive schema is not structured output; a refusal is filtered; refused credentials are the gateway\'s own error', async () => {
