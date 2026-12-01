@@ -38,7 +38,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | AI-backed properties | D381 values read per question; D383 to D385 kept as a table's properties, read once | Match *check* | — |
 | Actions with write-back, approvals, undo | Actions (34, 40, 42), approvals, undo | Match *check* | — |
 | Object sets, saved searches | Object sets, saved views | Match | — |
-| Search over objects, full text and semantic | Title search, source search (D380), search by meaning over the Object Index (D389), word search across systems from the Object Index (D397) | Match *check* | — |
+| Search over objects, full text and semantic | Title search, source search (D380), search by meaning over the Object Index (D389), word search across systems from the Object Index (D397) | Partial | Explorer searches titles only: an object's text is searched through Ask and the Object Index, not Explorer's search |
 
 ## Analysis and apps
 
@@ -94,3 +94,45 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 15. **D397:** word search over a type several systems feed, answered from the Object Index: built.
 
 Then go through each line marked *check* by hand, against the same task done in Foundry.
+
+## Checked by hand, 2026-12-01
+
+Done in the browser on a local Silo (`npm run try`, acme, Claude Opus 5.5), doing the task a Foundry user would do. Foundry
+itself was not to hand: each line is checked against what Foundry does for the task, not side by side. The test mailbox is
+26 demo emails served beside acme's systems (tests/tryMailbox.json): four Royal Mint orders, each with a confirmation and
+a dispatch email, a bank alert for one of them, a Royal Mint newsletter, other shops' receipts and ordinary mail. The right
+answer to "how much have I spent at the Royal Mint" is £3,787.45.
+
+A local Silo has no warehouse, so nothing loaded into BigQuery can be checked here: Import Silos' tables, a pipeline's
+output, Keep as a table, the Object Index and the Warehouse. Those lines need a cell with BigQuery (the hosted test cell).
+
+| Line | What was done | Result | Fixed on the way |
+|---|---|---|---|
+| Data Connection | Connected the mailbox from pasted documentation; credentials, read, tests, object types, live | Works | A setting the model declared but nothing read made the tests fail; settings asked for in the guided steps; the names chosen at confirm were ignored; the live page said to make types that existed. Open: the AI builder's plan limit is said only after the form is filled |
+| Pipeline "Use LLM" (D383) | Ask's Keep as a table drafted the pipeline; previewed | Works: 10 Royal Mint messages read into amount, receipt or not, order number and currency, correctly, one row per order | The preview timed out after 2.5 minutes with Claude: previews now wait as long as Ask |
+| Incremental pipelines (D384) | — | Not checkable here: a run writes into an Import Silo | — |
+| Keep as a table (D385) | The draft from the Royal Mint answer, and its dialog | The draft is right (search, values, duplicates by order number, currency); keeping it needs the warehouse | — |
+| Lineage | Page loads | Not exercised | — |
+| Functions (TypeScript, Python) | A TypeScript function (sender's domain) made, checked and applied in the editor; asked "which domains sent me most" | Works | There was no way to make a property computed by a function in the editor: now its values can come from one, and a new function is added to its type in the same step |
+| AI-backed properties | An AI function "Amount paid" over Body and Subject, made a property | Works: Explorer shows it for all 26 messages, correctly, labelled read by Silo's AI | (as above) |
+| Actions with write-back | — | Not checkable here: acme's systems are read only | Proposals now wait as long as values read by an AI function take |
+| Search | Ask's word search over the mailbox; Explorer search | Ask: works. Explorer searches titles only; by meaning needs the Object Index | Ask refused a word search over a system with no search of its own: now read within the bounds and matched (D380 revised). **Partial:** Explorer does not search an object's text |
+| Object references by title (D388) | Checked when built | Works | — |
+| Quiver, Contour | Pages load | Not exercised | — |
+| Workshop | An app from the metrics template over Messages | Works: metric, chart and table; not released or published by hand | — |
+| Vertex | Pages load | Not exercised | — |
+| Map | Pages load; acme has nothing located | Not exercised | — |
+| ML | Page loads | Not exercised | — |
+| AIP Assist | "How much have I spent at the Royal Mint?" | Works: £3,787.45, each order once, the Royal Mint's own receipts only | Refused at first (search); then 8,820.4, each order twice and the bank alert. Now a plan counts one thing once (D398), its total is named for the value read, a question taking minutes is waited for, and threads no answer named show their first question |
+| AIP Logic | As AI-backed properties | Works | Derived types now named for one (Message), titled by name or subject, with a usual time |
+| Agent Studio | An agent with a brief and the mailbox; "how much did I spend at John Lewis" | Works: £349. Action types not exercised (acme has none) | Its pipeline tool was shown by its key |
+| Evaluations | Three objects kept as checks of Amount paid, run on main; a Royal Mint answer kept as a check of Ask and run | Function checks: 3 of 3 right. Ask check ran | A run of Ask checks compiled every question in one request (minutes each with Claude): now in the background, results as each is checked. Plans are compared by meaning, so rewording what to read is not a change |
+| Document intelligence | — | Not checkable here: documents are read by the import worker, which loads into the warehouse | — |
+| Sovereign deployment | — | Not checkable on a laptop | — |
+| Automate | Pages load | Not exercised | — |
+
+Every page in Explorer, Clones, Studio, Scenarios, Governance, Ontology, Files, Siloes and Connect was opened: none failed to
+load or answered with an error. Still to do by hand, on the hosted test cell: D384, D385, Import Silos, document
+intelligence and the Object Index; Actions against a writable system; Quiver, Vertex, maps, ML and Automate as tasks, not
+pages; and searching an object's text in Explorer, which is a gap.
+
