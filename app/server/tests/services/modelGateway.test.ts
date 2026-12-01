@@ -318,6 +318,14 @@ describe('a vocabulary call (spec 7.8, 62.1)', () => {
       type: 'object', properties: { list: { type: 'array', items: { type: 'object', properties: { maxItems: { type: 'string' } } } } },
       $defs: { x: { type: 'array', items: { type: 'string' } } },
     });
+    // Gemini holds enum, not const: a union's discriminator is sent as a one-value enum (the UI walkthrough: it answered outcome "reason").
+    assert.deepEqual(vertexSchema({ anyOf: [
+      { type: 'object', properties: { outcome: { type: 'string', const: 'plan' } } },
+      { type: 'object', properties: { outcome: { type: 'string', const: 'unanswerable' }, const: { type: 'string' } } },
+    ] }), { anyOf: [
+      { type: 'object', properties: { outcome: { type: 'string', enum: ['plan'] } } },
+      { type: 'object', properties: { outcome: { type: 'string', enum: ['unanswerable'] }, const: { type: 'string' } } },
+    ] });
   });
 
   test('is recorded with tokens, route and outcome, and metered and audited through the outbox in the same transaction', async () => {

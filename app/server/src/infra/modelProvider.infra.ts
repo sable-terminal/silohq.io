@@ -211,12 +211,20 @@ function speechSegments(reply: z.infer<typeof speechReply>): { segments: TimedSe
  * The output schema as Vertex AI takes it: without maxItems, which it refuses ("invalid argument")
  * in a schema of a manifest's size (found 2026-11-30, D364). Nothing is lost: the gateway checks
  * every reply against the caller's full schema, bounds and all, before anyone uses it.
+ *
+ * And a const as a one-value enum: Gemini honours enum but not const, so a union's discriminator
+ * (outcome: "plan" | "unanswerable" | …) was not held, and it answered outcome "reason" (the UI
+ * walkthrough: "whats in my gmail" refused twice as output that did not match).
  */
 export function vertexSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(vertexSchema);
   if (schema === null || typeof schema !== 'object') return schema;
-  return Object.fromEntries(Object.entries(schema).filter(([key]) => key !== 'maxItems').map(([key, value]) => [key, key === 'properties' || key === '$defs'
-    ? Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, s]) => [name, vertexSchema(s)])) : vertexSchema(value)]));
+  const entries = Object.entries(schema).filter(([key]) => key !== 'maxItems').flatMap(([key, value]): [string, unknown][] => {
+    if (key === 'const') return 'enum' in schema ? [] : [['enum', [value]]];
+    return [[key, key === 'properties' || key === '$defs'
+      ? Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, s]) => [name, vertexSchema(s)])) : vertexSchema(value)]];
+  });
+  return Object.fromEntries(entries);
 }
 
 function vertexAi(route: ModelRoute, http: Http): ModelProvider {

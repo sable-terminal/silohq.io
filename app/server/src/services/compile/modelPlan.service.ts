@@ -225,7 +225,12 @@ export function translate(output: ModelOutput, access: ReaderAccess, chosen?: Ch
       cross_system_ordering: 'which happened first across two systems is not determined: each system keeps its own clock (spec 27.11)',
       not_a_question: 'that is not a question about your data',
     };
-    return { refusal: refuse(`compile.${output.reason}`, reasons[output.reason]) };
+    // What may be asked about instead, by name (the UI walkthrough: "whats in my gmail", with only Gmail's Labels applied,
+    // was refused with nothing to say what Silo could answer).
+    const names = [...access.types.values()].map((t) => t.type.pluralName ?? t.type.displayName);
+    const remedy = output.reason !== 'outside_vocabulary' ? undefined : names.length === 0 ? undefined
+      : `Silo can answer about ${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${names.length - 8} more` : ''}. To ask about anything else, connect the system that holds it and turn it into object types`;
+    return { refusal: refuse(`compile.${output.reason}`, reasons[output.reason], remedy === undefined ? {} : { remedy }) };
   }
   if (output.outcome === 'clarification') {
     const options: { id: string; name: string }[] = [];
