@@ -76,9 +76,9 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     await changes.waitFor();
     assert.match(await changes.getByRole('row').filter({ hasText: 'sales_region' }).innerText(), /New[\s\S]*Adds only/);
     await page.getByRole('heading', { level: 2, name: 'Impact' }).waitFor();
-    await page.getByRole('button', { name: 'Approve', exact: true }).click();
-    await page.getByRole('button', { name: 'Apply to the model' }).click();
-    await page.getByText(/^Applied: the model is now version \d+, and people can use it/).waitFor();
+    // Approving applies it in the same step, as the admin may change the model.
+    await page.getByRole('button', { name: 'Approve and apply', exact: true }).click();
+    await page.getByText(/^Approved and applied: the model is now version \d+/).waitFor();
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Versions', exact: true }).click();
     await page.getByRole('table', { name: 'Versions' }).getByRole('row').filter({ hasText: 'Current' }).filter({ hasText: 'A merged proposal' }).waitFor();
     assert.deepEqual(problems, []);

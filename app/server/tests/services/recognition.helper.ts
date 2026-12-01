@@ -101,6 +101,11 @@ export async function startRecognitionCell(services: {
      * run left it, not made again.
      */
     keep?: { name: string; reuse: boolean }; keys?: CellKeys; apiPort?: number;
+    /**
+     * The executor's and runtime's row bounds: the tests' small ones unless given. npm run try gives a
+     * cell's own (none): a mailbox's first page of 100 threads ran past the tests' 50 and Gmail's threads were dropped.
+     */
+    bounds?: Record<string, string>;
   } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
@@ -149,7 +154,7 @@ export async function startRecognitionCell(services: {
     ...(options.portBase === undefined ? {} : { portBase: options.portBase }),
     ...(options.keep === undefined ? {} : { keep: options.keep }), ...(options.keys === undefined ? {} : { keys: options.keys }),
   });
-  const bounds = { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
+  const bounds = options.bounds ?? { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
   await cell.start(ontologyService, 'ontology', 'test_app');
   await cell.start(createConnectRuntimeService({
     ...(options.siloStore === undefined ? {} : { siloStore: options.siloStore }), ...(options.seriesStore === undefined ? {} : { seriesStore: options.seriesStore }),

@@ -404,8 +404,19 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       remedy: 'ask an administrator for access to them, or ask in a thread without the agent',
     });
   }
+  // Nothing in the model at all is not a matter of access (the UI walkthrough: a super admin was told to ask an
+  // administrator, when Gmail's object types were approved but never applied).
+  if (manifest.objectTypes.length === 0) {
+    return refused({
+      code: 'compile.nothing_applied', reason: 'nothing has been added to the model yet',
+      remedy: 'turn a connection\'s records into object types, then approve and apply them (Ontology, Proposals)',
+    });
+  }
   if (access.types.size === 0) {
-    return refused({ code: 'compile.nothing_visible', reason: 'no object type is available to you to ask about', remedy: 'ask an administrator for access' });
+    return refused({
+      code: 'compile.nothing_visible', reason: 'no object type is available to you to ask about',
+      remedy: 'the object types come from connections you have not been given: ask an administrator for access to them',
+    });
   }
   await event('compile_requested', {
     ontology_version_id: versionId, question_length: input.question.length, prior_plans: input.priorPlanIds.length, ai_agent_id: input.aiAgent?.id ?? null,

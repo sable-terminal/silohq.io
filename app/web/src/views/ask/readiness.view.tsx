@@ -10,6 +10,7 @@ import { Banner } from '../../components/banner.component.tsx';
 import { usePermit, useQuery } from '../../data/query.data.ts';
 import { useUnseenTypes, useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { connectionHref } from '../../navigation/links.navigation.ts';
+import { hrefWith } from '../../utils/href.util.ts';
 import styles from './ask.view.module.css';
 
 const SETTING_UP = new Set(['draft', 'probing', 'verified']);
@@ -19,12 +20,26 @@ export function AskReadiness() {
   const unseen = useUnseenTypes();
   const permit = usePermit('listConnections');
   const connections = useQuery('listConnections', permit.allowed === true ? { query: { limit: 500 } } : null);
+  // With nothing in the model, object types waiting in a proposal are the one thing to finish (the UI walkthrough:
+  // Gmail's were approved and never applied, and Ask only said to connect a system).
+  const proposalsPermit = usePermit('listOntologyProposals');
+  const empty = vocabulary !== undefined && vocabulary.objectTypes.length === 0;
+  const proposals = useQuery('listOntologyProposals', empty && proposalsPermit.allowed === true ? { query: { status: 'open', limit: 20 } } : null);
   if (vocabulary === undefined) return null;
+  const waiting = (proposals.data?.proposals ?? []).find((p) => p.changes.some((c) => c.kind === 'object_type' && c.operation === 'create'));
   const all = connections.data?.connections ?? [];
   if (vocabulary.objectTypes.length === 0 && unseen) {
     return (
       <Banner tone="info" title="Nothing you may ask about yet">
         Your organisation has object types, but each is read from connected systems, and you have access to none of them yet. Ask the owner of a connection to give you access on its Access tab (<Link href="/connect/connections/">Connections</Link>).
+      </Banner>
+    );
+  }
+  if (vocabulary.objectTypes.length === 0 && waiting !== undefined) {
+    return (
+      <Banner tone="info" title="Nothing to ask about yet">
+        Object types are waiting in a proposal, <Link href={hrefWith('/ontology/proposals/', { proposal: waiting.id })}>{waiting.title}</Link>.{' '}
+        {waiting.status === 'approved' ? 'It is approved: apply it to the model' : 'Approve and apply it'}, and Ask can answer about them.
       </Banner>
     );
   }

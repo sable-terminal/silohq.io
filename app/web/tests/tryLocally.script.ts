@@ -226,6 +226,8 @@ const r = await startRecognitionCell([
   portBase,
   // Kept between runs, with the secrets they need; acme's two systems on a port of their own, as their connections name it.
   keep: { name: `silo_try_${port}`, reuse }, keys, apiPort: portBase + 900,
+  // A cell's own row bounds, not the tests' small ones: real systems send pages of hundreds.
+  bounds: {},
   ...(metadataHost === undefined ? {} : { modelGatewayEnv: { GCE_METADATA_HOST: metadataHost, HTTP_REQUEST_TIMEOUT_MS: '300000' } }),
 }).catch((error: unknown) => {
   if (!(error instanceof SchemaChangedError)) throw error;

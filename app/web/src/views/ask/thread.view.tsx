@@ -57,6 +57,12 @@ export function rememberQuestion(turnId: string, question: string): void {
   asked.set(turnId, question);
 }
 
+/**
+ * What a refused turn said to do, as its reply gave it: the thread keeps only the reason, so it is
+ * held here for this session (the UI walkthrough: the advice was gone once the thread was read again).
+ */
+const advice = new Map<string, string>();
+
 /** The stages an answer took and how long, kept in this session beside its question (D344). */
 type Stage = Output<'readAskProgress'>['stages'][number];
 const worked = new Map<string, { stages: Stage[]; ms: number }>();
@@ -158,7 +164,11 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
       {turn.outcome === 'answer' && turn.manifestId !== null ? <Answer threadId={threadId} turn={turn} /> : null}
       {turn.outcome === 'refusal' ? (
         <Banner tone="info" title={REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}>
-          {turn.narrowing !== null ? <>A narrower question would work: {turn.narrowing}</> : undefined}
+          {(() => {
+            const said = turn.narrowing ?? advice.get(turn.id) ?? null;
+            if (said === null) return undefined;
+            return turn.refusalReason === 'bound_exceeded' ? <>A narrower question would work: {said}</> : <>What to do: {said}.</>;
+          })()}
         </Banner>
       ) : null}
       {turn.outcome === 'clarification' && turn.clarificationOptions !== null ? (
@@ -410,6 +420,7 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
     const r = await ask.run({ params: { threadId }, body: { ...body, progressId } });
     if (r.ok) {
       if (body.clarification === undefined) rememberQuestion(r.data.turn.id, body.question);
+      if (r.data.turn.narrowing !== null) advice.set(r.data.turn.id, r.data.turn.narrowing);
       const stages = await data.api.call('readAskProgress', { params: { progressId } }).then((p) => p.stages).catch(() => []);
       worked.set(r.data.turn.id, { stages, ms: Date.now() - started });
     }

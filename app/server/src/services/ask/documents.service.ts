@@ -47,6 +47,9 @@ export async function documentContextFor(deps: { documents?: DocumentSearch | un
       })),
     };
   } catch (error) {
+    // Siloes switched off: there are no documents to search, which is not a failure to say (the UI walkthrough:
+    // every answer said "Your documents could not be searched just now" in an organisation that had none).
+    if (isAppError(error) && error.code === 'siloes.disabled') return null;
     deps.logger.warn('documents could not be searched for an answer', { event: 'ask.documents_unavailable', ...(isAppError(error) ? { errorCode: error.code } : {}) });
     return { status: 'unavailable', results: [] };
   }

@@ -153,8 +153,20 @@ function Review({ proposalId }: { proposalId: string }) {
             : <Button variant="primary" pending={approve.pending} blocked={approve.blocked ?? (mine && p.secondReviewer.required ? `Drafted from ${p.secondReviewer.system ?? 'a system'} that needs a second person: someone else approves it` : undecided.length > 0 ? 'Decide each drafted type first' : undefined)}
               onClick={async () => {
                 const r = await approve.run({ params: { proposalId }, body: { permission: p.requires.confirm && !approvedBy('ontology.confirm') ? 'ontology.confirm' : 'ontology.manage' } });
-                if (r.ok) say(r.data.status === 'approved' ? 'Approved: ready to apply' : 'Approved; as it changes what exists, it also needs someone who may manage the model');
-              }}>Approve</Button>}
+                if (!r.ok) return;
+                if (r.data.status !== 'approved') {
+                  say('Approved; as it changes what exists, it also needs someone who may manage the model');
+                  return;
+                }
+                // Approved and the approver may apply it: applied in the same step (the UI walkthrough: Gmail's types were
+                // approved and never applied, so Ask had nothing to answer from). Someone who may not is told it is ready.
+                if (merge.blocked !== undefined) {
+                  say('Approved: ready for someone who may change the model to apply');
+                  return;
+                }
+                const applied = await merge.run({ params: { proposalId } });
+                if (applied.ok) say(`Approved and applied: the model is now version ${applied.data.version.sequence}, and people can find, query and ask about it`);
+              }}>{merge.blocked === undefined ? 'Approve and apply' : 'Approve'}</Button>}
           {mine ? <Button variant="ghost" blocked={withdraw.blocked} onClick={() => setWithdrawing(true)}>Withdraw</Button>
             : <Button variant="ghost" blocked={reject.blocked} onClick={() => setRejecting(true)}>Reject</Button>}
         </>
