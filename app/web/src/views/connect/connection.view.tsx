@@ -34,7 +34,9 @@ import { Tests } from './tests.view.tsx';
 import { NEXT, STATUS, type Connection, type Move } from './words.view.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import { settingUp, SetupSteps } from './setupSteps.view.tsx';
+import { SettingsForm } from './settings.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
+import { typeHref } from '../../navigation/links.navigation.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import styles from './connect.view.module.css';
 
@@ -196,9 +198,23 @@ function ReadAgain({ connection, provider }: { connection: Connection; provider:
   );
 }
 
+/** What a connection reads that is an object type already, by its object's name, and what is not yet. */
+function useTypesOf(connectionId: string, objects: readonly string[]) {
+  const ontology = useQuery('readOntology', { query: {} }, { staleMs: 60_000 });
+  const typed = new Map<string, { id: string; name: string }>();
+  for (const t of ontology.data?.objectTypes ?? []) {
+    if (t.status === 'retired') continue;
+    for (const c of t.contributingObjects) if (c.connectionId === connectionId && !typed.has(c.sourceObject)) typed.set(c.sourceObject, { id: t.id, name: t.pluralName });
+  }
+  return { known: ontology.data !== undefined, typed, untyped: objects.filter((o) => !typed.has(o)) };
+}
+
 /** A live connection: what it is for now, and the next useful thing, never a dangerous button. */
-function Live({ connection }: { connection: Connection }) {
+function Live({ connection, setup }: { connection: Connection; setup: Setup | undefined }) {
   const say = useToast();
+  const { known, typed, untyped } = useTypesOf(connection.id, (setup?.objects ?? []).map((o) => o.name));
+  const types = [...new Map([...typed.values()].map((t) => [t.id, t])).values()];
+  const done = known && setup !== undefined && untyped.length === 0 && types.length > 0;
   // D379: its objects made types in one click, or a draft waits for someone and says so.
   const make = useMutation('deriveAndApplyOntology', { invalidates: ['readOntology', 'readVocabulary', 'listOntologyProposals', 'getBuild'] });
   return (
@@ -207,19 +223,21 @@ function Live({ connection }: { connection: Connection }) {
         <div>
           <h2 className={styles.subheading}>Live</h2>
           <p className={styles.muted}>
-            People can query {connection.name} now. To let them find its records by name and ask questions about them, turn what it reads into object types.
+            {done
+              ? <>People can find, query and ask about {connection.name}&apos;s {types.map((t, i) => <span key={t.id}>{i > 0 ? (i === types.length - 1 ? ' and ' : ', ') : ''}<Link href={typeHref(t.id) as never}>{t.name}</Link></span>)} now.</>
+              : <>People can query {connection.name} now. To let them find its records by name and ask questions about them, turn what it reads into object types.</>}
           </p>
         </div>
         <span className={styles.row}>
-          <LinkButton href="/ask/">Ask about it</LinkButton>
-          <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={async () => {
+          <LinkButton href="/ask/" {...(done ? { variant: 'primary' as const } : {})}>Ask about it</LinkButton>
+          {done ? null : <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={async () => {
             const out = await make.run({ body: { connectionId: connection.id } });
             if (!out.ok) return;
             say(out.data.outcome === 'applied' ? `${connection.name}'s objects are object types now: people can find and ask about them`
               : out.data.outcome === 'nothing_new' ? `Everything ${connection.name} reads is an object type already`
               : out.data.reason === 'second_reviewer' ? 'Drafted: a second person reviews them, as this connection asks'
               : 'Drafted: someone who may change the model applies them');
-          }}>Make its object types</Button>
+          }}>Make its object types</Button>}
         </span>
       </div>
       {make.data !== undefined && make.data.outcome === 'awaiting_review'
@@ -245,7 +263,7 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       ) : null}
       {!settingUp(connection) && (connection.status === 'active' || connection.status === 'verified') && setup !== undefined && /-draft\.\d+$/.test(setup.version)
         ? <ReadAgain connection={connection} provider={connection.provider} /> : null}
-      {settingUp(connection) ? <SetupSteps connection={connection} setup={setup} /> : connection.status === 'active' ? <Live connection={connection} /> : next !== undefined && next.move !== 'halt' ? (
+      {settingUp(connection) ? <SetupSteps connection={connection} setup={setup} /> : connection.status === 'active' ? <Live connection={connection} setup={setup} /> : next !== undefined && next.move !== 'halt' ? (
         <Panel>
           <div className={styles.next}>
             <div>
@@ -272,40 +290,22 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
           ['Created', <Time key="c" value={connection.createdAt} />],
         ]} />
       </Section>
-      {setup !== undefined && setup.objects.length > 0 && !settingUp(connection) ? (
-        <Section title="What it reads" description="What it reads from the system. Turn them into object types so people can find, query and ask about them.">
-          <ul className={styles.chips}>{setup.objects.map((o) => <li key={o.name}>{o.label ?? o.name}</li>)}</ul>
-          <p className={styles.muted}><Link href={`/ontology/derive/?connection=${connection.id}`}>Turn them into object types</Link></p>
-        </Section>
-      ) : null}
+      {setup !== undefined && setup.objects.length > 0 && !settingUp(connection) ? <WhatItReads connection={connection} setup={setup} /> : null}
     </div>
   );
 }
 
-function SettingsForm({ connection, setup }: { connection: Connection; setup: Setup }) {
-  const say = useToast();
-  const save = useMutation('setConnectionParameters', { invalidates: ['listConnections'] });
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(setup.params.map((p) => [p.name, connection.parameters[p.name] ?? ''])));
-  if (setup.params.length === 0) return null;
-  const changed = setup.params.some((p) => (values[p.name] ?? '') !== (connection.parameters[p.name] ?? ''));
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const parameters = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
-    const r = await save.run({ params: { connectionId: connection.id }, body: { parameters, version: connection.version } });
-    if (r.ok) say('Settings saved: test it again to check they work');
-  };
+/** What it reads, each object opening the type it is, and a way to make types of those that are not yet. */
+function WhatItReads({ connection, setup }: { connection: Connection; setup: Setup }) {
+  const { typed, untyped } = useTypesOf(connection.id, setup.objects.map((o) => o.name));
   return (
-    <Section title="Settings" description="As its connector declares them. Changing them takes effect on the next request.">
-      <form onSubmit={submit} className={styles.form}>
-        {setup.params.map((p) => (
-          <TextField key={p.name} label={p.label} required={p.required} value={values[p.name] ?? ''} pattern={p.pattern ?? undefined}
-            onChange={(e) => setValues({ ...values, [p.name]: e.target.value })} error={fieldError(save.error, `parameters.${p.name}`)} />
-        ))}
-        {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
-        <FormActions>
-          <Button type="submit" pending={save.pending} blocked={save.blocked} disabled={!changed}>Save settings</Button>
-        </FormActions>
-      </form>
+    <Section title="What it reads" description={untyped.length === 0 ? 'What it reads from the system, and the object type each is: open one to see its records.'
+      : 'What it reads from the system. Turn them into object types so people can find, query and ask about them.'}>
+      <ul className={styles.chips}>{setup.objects.map((o) => {
+        const t = typed.get(o.name);
+        return <li key={o.name}>{t === undefined ? o.label ?? o.name : <Link href={typeHref(t.id) as never}>{o.label ?? o.name}: {t.name}</Link>}</li>;
+      })}</ul>
+      {untyped.length > 0 ? <p className={styles.muted}><Link href={`/ontology/derive/?connection=${connection.id}`}>Turn {untyped.length === setup.objects.length ? 'them' : `the other ${untyped.length}`} into object types</Link></p> : null}
     </Section>
   );
 }

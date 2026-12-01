@@ -45,7 +45,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { protocolIssues } from '../connect-runtime/protocols/checks.protocol.ts';
 import { checkManifestExpressions } from '../expression-evaluator/evaluator.service.ts';
 import { recordConnectEvent } from './connectEvents.service.ts';
-import { checkParameters, missingParameters, parameterIssues } from './parameters.service.ts';
+import { checkParameters, missingParameters, parameterIssues, usedParameters } from './parameters.service.ts';
 
 export interface RegistryDeps {
   databases: Databases;
@@ -286,7 +286,8 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
     const m = manifestSchema.parse(row.document);
     return {
       connectorId, manifestId: row.id, version: row.version, protocol: m.protocol.kind, viaAgent: m.transport.viaAgent,
-      params: m.params.map((p) => ({ name: p.name, label: p.label, required: p.required, pattern: p.pattern ?? null })),
+      // A setting nothing in the connector reads is never asked for.
+      params: m.params.filter((p) => usedParameters(m as never).has(p.name)).map((p) => ({ name: p.name, label: p.label, required: p.required, pattern: p.pattern ?? null })),
       auth: { strategy: m.auth.strategy, fields: m.auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
       objects: m.objects.map((o) => ({ name: o.name, label: o.label ?? null })),
       signIn: tokenOrigin(m) === undefined ? null : { tokenOrigin: tokenOrigin(m)!, scopes: m.auth.scopes },

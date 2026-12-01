@@ -246,13 +246,24 @@ export const deriveAndApply = defineContract({
   callers: ['gateway', 'connector-builder', 'fde-orchestrator', 'workspace'],
   // A retry finds the objects the first call made types of, and makes nothing again (nothing_new).
   context: 'organisation', idempotency: 'none',
-  body: z.strictObject({ connectionId: z.uuid() }),
+  body: z.strictObject({
+    connectionId: z.uuid(),
+    /**
+     * The person's own choices where they made them (a connection's object types confirmed when it was connected): per
+     * source object, whether it becomes a type at all, what one is called, and the fields that tell one apart. An object
+     * not named here is decided as Silo would.
+     */
+    choices: z.array(z.strictObject({
+      object: z.string().min(1).max(200), accept: z.boolean(),
+      displayName: z.string().trim().min(1).max(200).optional(), identifier: z.array(z.string().min(1).max(500)).min(1).max(10).optional(),
+    })).max(200).optional(),
+  }),
   response: z.discriminatedUnion('outcome', [
     z.object({ outcome: z.literal('applied'), proposal: proposalView, version: versionView, followUpProposalId: z.uuid().nullable() }),
     z.object({ outcome: z.literal('nothing_new') }),
     z.object({ outcome: z.literal('awaiting_review'), proposal: proposalView, reason: z.enum(['second_reviewer', 'not_permitted', 'needs_manage']) }),
   ]),
-  status: 201, maxBodyBytes: 1024,
+  status: 201, maxBodyBytes: 64 * 1024,
 });
 
 /**

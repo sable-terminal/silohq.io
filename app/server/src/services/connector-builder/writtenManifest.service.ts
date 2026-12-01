@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { AUTH_STRATEGIES, FIELD_TYPES, FILTER_OPS, type Manifest } from '../../contracts/connect/manifest.contract.ts';
+import { usedParameters } from '../connect-registry/parameters.service.ts';
 
 const text = (max: number) => z.string().max(max);
 const pairs = z.array(z.strictObject({ name: text(200), value: text(4_096) })).max(50);
@@ -159,6 +160,9 @@ export function toManifestDocument(w: WrittenManifest, identity: { name: string;
     errors: { classify: w.errors.map((e) => ({ when: { cel: e.when }, meaning: e.meaning, ...(cel(e.retryAfter) === undefined ? {} : { retryAfter: cel(e.retryAfter) }) })) },
     limits: { maxAttempts: 3, ...(w.requestsPerSecond === null ? {} : { requestsPerSecond: w.requestsPerSecond }), ...(w.maxConcurrent === null ? {} : { maxConcurrent: w.maxConcurrent }) },
   };
+  // A setting the model declared that nothing reads (the address it was given already in baseUrl) is not asked for.
+  const used = usedParameters(document as never);
+  document['params'] = w.params.filter((p) => used.has(p.name));
   return { document, issues };
 }
 

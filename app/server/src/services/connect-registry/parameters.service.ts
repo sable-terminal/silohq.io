@@ -130,7 +130,21 @@ export function checkParameters(manifest: Manifest, values: ConnectionParameters
   return values;
 }
 
-/** Required parameters with no value. */
+/**
+ * The declared parameters something in the manifest reads: a template ({params.name}), CEL (params.name, params["name"])
+ * or JSONata ($params.name). A code step given params whole (read in ways no pattern sees) reads them all. A parameter
+ * nothing reads is never needed: a person is not asked for it, nor a connection held up for want of it.
+ */
+export function usedParameters(manifest: { params?: readonly { name: string }[] } & Record<string, unknown>): Set<string> {
+  const { params = [], ...rest } = manifest;
+  const text = JSON.stringify(rest);
+  // params on its own, as a code step may take it: not followed by a name.
+  if (/(?<![\w$])\$?params(?![\w.[])/.test(text)) return new Set(params.map((p) => p.name));
+  return new Set(params.filter((p) => new RegExp(`params(?:\\.|\\[\\s*\\\\?["'])${p.name}(?![A-Za-z0-9_])`).test(text)).map((p) => p.name));
+}
+
+/** Required parameters with no value: only those something reads. */
 export function missingParameters(manifest: Manifest, values: ConnectionParameters): string[] {
-  return manifest.params.filter((p) => p.required && values[p.name] === undefined).map((p) => p.name);
+  const used = usedParameters(manifest as never);
+  return manifest.params.filter((p) => p.required && used.has(p.name) && values[p.name] === undefined).map((p) => p.name);
 }

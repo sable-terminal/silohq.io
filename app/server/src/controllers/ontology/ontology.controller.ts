@@ -147,7 +147,7 @@ export function ontologyController(deps: OntologyDeps) {
       resultRef: (out) => out.id, replay: (ref, ctx) => versioning.getProposal(deps, ctx, ref!),
     } satisfies RouteHandlers<typeof startDerivation>,
     deriveAndApply: {
-      handle: ({ body }, ctx) => deriveApplied(deps, ctx, body.connectionId),
+      handle: ({ body }, ctx) => deriveApplied(deps, ctx, body.connectionId, body.choices),
     } satisfies RouteHandlers<typeof deriveAndApply>,
     deprecateElement: {
       handle: ({ params, body }, ctx) => deprecate(deps, ctx, params.kind, params.elementId, body),

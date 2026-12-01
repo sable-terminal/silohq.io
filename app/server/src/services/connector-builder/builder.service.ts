@@ -418,9 +418,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    * D379: a connection's objects that no type reads yet made types and applied, as the person building it; or drafted for
    * review, saying why. Never fails the build: a failure is said with it.
    */
-  async function automaticTypes(ctx: Call, connectionId: string): Promise<Record<string, string | null>> {
+  async function automaticTypes(ctx: Call, connectionId: string, choices?: { object: string; accept: boolean; displayName?: string; identifier?: string[] }[]): Promise<Record<string, string | null>> {
     try {
-      const out = await deps.services.call(deriveAndApply, { body: { connectionId } }, ctx);
+      const out = await deps.services.call(deriveAndApply, { body: { connectionId, ...(choices === undefined ? {} : { choices }) } }, ctx);
       if (out.outcome === 'nothing_new') return { outcome: 'nothing_new', proposalId: null, reason: null };
       return { outcome: out.outcome, proposalId: out.proposal.id, reason: out.outcome === 'awaiting_review' ? out.reason : null };
     } catch (error) {
@@ -1420,8 +1420,12 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           connection = await deps.services.call(changeConnectionStatus, {
             params: { connectionId }, body: { move: 'confirm', version: connection.version },
           }, call(ctx));
-          // D379: confirmed, its objects become types at once, as the person who confirmed it decided.
-          const types = await automaticTypes(call(ctx), connectionId);
+          // D379: confirmed, its objects become types at once, as the person who confirmed it decided: named and told
+          // apart as they said, and none they left out.
+          const types = await automaticTypes(call(ctx), connectionId, [
+            ...confirmed.map((c) => ({ object: c.object, accept: true, displayName: c.objectType, identifier: c.identifier })),
+            ...decisions.filter((d) => !d.accept).map((d) => ({ object: d.object, accept: false })),
+          ]);
           await record(ctx, connectionId, connection.manifestId, 'verify', 'completed', { status: connection.status, tier: connection.trustTier, writes: connection.writesEnabled, types }, null);
         } catch (error) {
           if (!isAppError(error)) throw error;

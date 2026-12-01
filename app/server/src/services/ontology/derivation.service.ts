@@ -479,11 +479,23 @@ export type AutoOutcome =
  * person who asked, in one step. Never where the connection asks for a second person (D375), where the person may not
  * decide and apply, or where it changes what exists (breaking): then the draft waits for review, and says why.
  */
-export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<AutoOutcome> {
+/** A person's choice for one source object when types are made of a connection's objects (deriveAndApply). */
+export interface TypeChoice { object: string; accept: boolean; displayName?: string | undefined; identifier?: string[] | undefined }
+
+/** A name's plural, as people write most: a box, boxes; a company, companies; an email, emails. */
+export function pluralOf(name: string): string {
+  if (/[^aeiou]y$/i.test(name)) return `${name.slice(0, -1)}ies`;
+  if (/(s|x|z|ch|sh)$/i.test(name)) return `${name}es`;
+  return `${name}s`;
+}
+
+export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string, choices: readonly TypeChoice[] = []): Promise<AutoOutcome> {
   await demand(deps, ctx, 'ontology.propose');
+  const chosen = new Map(choices.map((c) => [c.object, c]));
   const fresh = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const mapped = new Set(await contributingObjectRepo.sourceObjectsOf(db, connectionId));
-    return (await createSourceSchemas(db).of(connectionId)).objects.map((o) => o.name).filter((name) => !mapped.has(name));
+    // An object the person left out is not made a type.
+    return (await createSourceSchemas(db).of(connectionId)).objects.map((o) => o.name).filter((name) => !mapped.has(name) && chosen.get(name)?.accept !== false);
   }, { readOnly: true });
   if (fresh.length === 0) return { outcome: 'nothing_new' };
   const proposal = await startDerivation(deps, ctx, connectionId, { only: fresh });
@@ -505,8 +517,18 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
       joinedAny = true;
       inputs.push({ decisionId: join.id, action: 'accept' });
       if (own !== undefined) inputs.push({ decisionId: own.id, action: 'reject' });
-    } else if (own !== undefined) {
-      inputs.push({ decisionId: own.id, action: 'accept' });
+    } else if (own !== undefined && own.kind === 'object_type') {
+      // Called and told apart as the person said, where they said.
+      const choice = chosen.get(object);
+      const named = choice?.displayName !== undefined && choice.displayName !== own.definition.displayName;
+      const keyed = choice?.identifier?.length === 1 && own.definition.contributingObjects.some((c) => c.sourceObject === object && c.identifierFieldPath !== choice.identifier![0]);
+      inputs.push(named || keyed ? {
+        decisionId: own.id, action: 'correct', objectType: {
+          ...own.definition,
+          ...(named ? { displayName: choice.displayName!, pluralName: pluralOf(choice.displayName!) } : {}),
+          contributingObjects: own.definition.contributingObjects.map((c) => (keyed && c.sourceObject === object ? { ...c, identifierFieldPath: choice!.identifier![0]! } : c)),
+        },
+      } : { decisionId: own.id, action: 'accept' });
     }
   }
   if (!joinedAny) {

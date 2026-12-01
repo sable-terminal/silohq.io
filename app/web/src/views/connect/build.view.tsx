@@ -30,6 +30,7 @@ import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import { ApplicationSetup } from './beforeConnect.view.tsx';
 import { Rows, SandboxSecrets } from './buildParts.view.tsx';
 import { sayReason } from './testReasons.view.ts';
+import { SettingsForm } from './settings.view.tsx';
 import { TEST_CLASS } from './words.view.ts';
 import styles from './connect.view.module.css';
 
@@ -228,6 +229,16 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
     } : {
       id: 'app', title: `Sign-in app at ${provider}`, state: 'done',
       detail: r.client === 'silo' ? 'Silo\'s own app for this connector.' : 'Your organisation\'s app is registered.',
+    });
+  }
+
+  // Settings the connector needs before it can read (a tenant, a region): asked for here, beside the credentials.
+  const unset = (s?.params ?? []).filter((p) => p.required && (connection.data?.parameters[p.name] ?? '') === '');
+  if (s !== undefined && connection.data !== undefined && unset.length > 0) {
+    steps.push({
+      id: 'settings', title: 'Settings', state: before() ? 'todo' : 'waiting',
+      detail: `${provider} needs ${unset.map((p) => p.label).join(', ')} before Silo can read it.`,
+      body: before() ? <SettingsForm key={`s${connection.data.version}`} connection={connection.data} setup={s} /> : undefined,
     });
   }
 

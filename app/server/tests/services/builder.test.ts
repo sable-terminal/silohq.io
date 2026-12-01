@@ -493,6 +493,9 @@ describe('from an OpenAPI document, without a model (Ledger)', () => {
     assert.deepEqual((verified.findings as { types: { outcome: string } }).types.outcome, 'applied', JSON.stringify(verified.findings));
     const model = await gateway().call(getOntologyManifest, { query: {} }, cell.as(root));
     assert.ok(model.objectTypes.some((t) => t.contributingObjects.some((c) => c.connectionId === build.connectionId && c.sourceObject === 'customers')), 'customers are a type');
+    // Called as the person said when they confirmed it, not as Silo first proposed.
+    const customers = model.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === build.connectionId && c.sourceObject === 'customers'))!;
+    assert.deepEqual([customers.displayName, customers.pluralName], ['Client', 'Clients']);
     assert.ok(model.objectTypes.some((t) => t.contributingObjects.some((c) => c.connectionId === build.connectionId && c.sourceObject === 'invoices')), 'invoices are a type');
     assert.deepEqual(confirmed.stages.slice(-2).map((s) => `${s.stage}:${s.status}`), ['confirm:completed', 'verify:completed']);
     const connection = await gateway().call(getConnection, { params: { connectionId: build.connectionId } }, cell.as(root));
