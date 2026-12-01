@@ -133,6 +133,7 @@ const BLOCKS = [
   'what_if: the same pipeline over the changes staged in a scenario branch.',
   'optimise: choose values for decisions so constraints hold and an objective is best (scheduling, allocation, staggering, quantities).',
   'code: a TypeScript or Python function over the rows, for what no other block expresses.',
+  'extract: Silo\'s AI reads values from text (an email\'s body, a note, a description) into typed columns: an amount, a date, an order number, a name.',
   'version_match: versions compared as versions and matched against ranges (advisories against deployed software).',
   'action, cron and app: what people then do with the result (Actions staged for approval, a scheduled watch, an app).',
 ];
@@ -212,6 +213,8 @@ const BUILD_INSTRUCTIONS = [
   'Columns are the property names; a joined input\'s columns are prefixed with its id and an underscore.',
   'Steps are Silo\'s pipeline steps exactly as the schema gives them. Conditions and expressions are CEL over the columns, with sum, avg, min and max over lists',
   'and version_compare, version_in, version_max and version_min (version, range, scheme). A code step\'s source defines main(rows) and returns rows.',
+  'An extract step names the text columns Silo\'s AI reads (from) and each value it reads (as, a type, and find: what to read, said plainly, with the',
+  'format wanted, such as "the order total in pounds" or "the date the order was placed"). Put it after the filters that keep only the rows it needs.',
   'Follow every answer exactly: where a person said how something is worked out, work it out that way; never invent a rule they did not give.',
   'For each pipeline, name up to five figures a person would recognise (a total, a count, an average, for a period they know), each a measure over the',
   'pipeline\'s output: its function, its column (none for a count) and what it is in the business\'s words. Never invent an object type, property or link.',

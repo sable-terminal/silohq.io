@@ -74,3 +74,8 @@ test('code (D323) makes whatever its main returns: not known until it runs, and 
   ];
   assert.deepEqual(columnsThrough(['order_id', 'supplier'], steps, of), [['order_id', 'supplier'], undefined, undefined, ['supplier']]);
 });
+
+test('an AI step (D383) adds a column for each value it reads', () => {
+  const steps: Step[] = [{ op: 'extract', from: ['body'], fields: [{ as: 'order', type: 'string', find: 'the order number' }, { as: 'total', type: 'decimal', find: 'the total' }] }];
+  assert.deepEqual(columnsThrough(['subject', 'body'], steps, of).at(-1), ['subject', 'body', 'order', 'total']);
+});

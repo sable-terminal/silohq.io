@@ -22,7 +22,8 @@ export interface ModelCall {
     | 'ask'
     | 'connector-builder'
     | 'ontology'
-    | 'executor';
+    | 'executor'
+    | 'workspace';
   requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription' | 'record_extraction';
   model: string;
   modelRoute: string;
@@ -66,7 +67,8 @@ export interface NewModelCall {
     | 'ask'
     | 'connector-builder'
     | 'ontology'
-    | 'executor';
+    | 'executor'
+    | 'workspace';
   requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription' | 'record_extraction';
   model: string;
   modelRoute: string;

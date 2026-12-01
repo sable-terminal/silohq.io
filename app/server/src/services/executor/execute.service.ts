@@ -33,6 +33,7 @@ import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { readableText } from '../../utils/readableText.util.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
 import { buildProgram, GROUP_ROWS, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
@@ -246,23 +247,6 @@ export function textOf(object: MergedObject, inputs: readonly PropertyAccess[]):
     parts.push(`${p.property.displayName}: ${readableText(d.value)}`);
   }
   return parts.join('\n').slice(0, EXTRACT_TEXT);
-}
-
-/** Text as people read it: base64 (as mail systems send bodies) decoded where it decodes to text, markup reduced to words. */
-export function readableText(value: string): string {
-  let text = value;
-  const compact = value.trim();
-  if (compact.length >= 40 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(compact)) {
-    const decoded = Buffer.from(compact.replaceAll('-', '+').replaceAll('_', '/'), 'base64').toString('utf8');
-    const printable = decoded.replace(/[^\p{L}\p{N}\p{P}\p{S}\s]/gu, '');
-    if (decoded.length > 0 && printable.length / decoded.length > 0.9) text = decoded;
-  }
-  if (/<[a-z!/][^>]*>/i.test(text)) {
-    text = text.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6])>/gi, '\n').replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/g, ' ').replace(/&pound;|&#163;/g, '£').replace(/&euro;|&#8364;/g, '€').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
-  }
-  return text.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 }
 
 export class Run {

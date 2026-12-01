@@ -14,7 +14,7 @@ const columns = {
   correlationId: column.uuid(),
   engagementId: column.uuid().nullable(),
   taskId: column.uuid().nullable(),
-  callerService: z.enum(['compile', 'resolution', 'recognition', 'fde-orchestrator', 'siloes-import', 'connect-registry', 'ask', 'connector-builder', 'ontology', 'executor']),
+  callerService: z.enum(['compile', 'resolution', 'recognition', 'fde-orchestrator', 'siloes-import', 'connect-registry', 'ask', 'connector-builder', 'ontology', 'executor', 'workspace']),
   requestType: z.enum(['vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction']),
   model: column.text(),
   modelRoute: column.text(),

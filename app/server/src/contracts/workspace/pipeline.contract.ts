@@ -15,6 +15,7 @@
 
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
+import { EXTRACT_TYPES } from '../planner/plan.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
 const CALLERS = ['gateway'] as const;
@@ -95,6 +96,15 @@ export const pipelineStep = z.discriminatedUnion('op', [
     op: z.literal('code'), language: z.enum(['typescript', 'python']), source: z.string().min(1).max(100_000),
     seconds: z.int().min(1).max(60).default(10),
   }).refine((s) => s.source.trim() !== '', 'the code is empty'),
+  /**
+   * Values read from each row's text by Silo's AI (D383; Foundry's "Use LLM"): the columns it reads, labelled by name,
+   * and for each value its column, type and what to find. A value the text does not state is empty; the step fails whole
+   * where the AI cannot read a row (its system's super admin switched it off, the AI could not be reached), never half-done.
+   */
+  z.strictObject({
+    op: z.literal('extract'), from: z.array(ref).min(1).max(5),
+    fields: z.array(z.strictObject({ as: column, type: z.enum(EXTRACT_TYPES), find: z.string().trim().min(1).max(500) })).min(1).max(5),
+  }).refine((s) => new Set(s.fields.map((f) => f.as)).size === s.fields.length, 'each value has its own column'),
 ]);
 
 /** The other inputs a step reads, besides the table it is given: a join's, an as-of join's, a traversal's links, a union's rows. */
@@ -155,6 +165,8 @@ export const pipelinePreview = z.object({
     /** Output rows not in the baseline, and baseline rows not in the output. */
     added: z.int(), dropped: z.int(),
   }).nullable().default(null),
+  /** D383: AI steps that read only the first rows' text for this preview (a run reads every row): the step, rows read, rows with text. */
+  sampled: z.array(z.object({ step: z.int(), read: z.int(), of: z.int() })).default([]),
 });
 
 const params = z.strictObject({ pipelineId: z.uuid() });

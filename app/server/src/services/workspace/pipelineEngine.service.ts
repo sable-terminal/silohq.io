@@ -35,7 +35,12 @@
 //   to name its columns even when it returns no rows. Lists and objects in a value are kept as
 //   JSON, as unnest reads them. Its time limit is the step's; a fault fails the step with the line
 //   and what the code printed last. The sandbox is injected (StepTools), so this module stays pure.
+// - extract (D383): values read from each row's text by Silo's AI: the step's columns, labelled by
+//   name, given to the injected reader (StepTools.extract), which answers each row's values or
+//   fails the whole step. Each value becomes a column of its type, empty where the text does not
+//   state it or where the row has no text; a value the AI gives that is not of its type is empty too.
 
+import { readableText } from '../../utils/readableText.util.ts';
 import type { CodeLanguage, RunCode, SandboxResult } from '../../utils/sandbox.util.ts';
 import type { Solve } from '../../utils/solver.util.ts';
 
@@ -63,12 +68,21 @@ export type Step =
     constraints: { name: string; group: string[]; coefficient?: string | undefined; op: '<=' | '>=' | '='; rhs: string }[];
     seconds: number;
   }
-  | { op: 'code'; language: CodeLanguage; source: string; seconds: number };
+  | { op: 'code'; language: CodeLanguage; source: string; seconds: number }
+  | { op: 'extract'; from: string[]; fields: ExtractField[] };
+
+export type ExtractType = 'string' | 'integer' | 'decimal' | 'date' | 'boolean';
+export interface ExtractField { as: string; type: ExtractType; find: string }
+/**
+ * Reads the fields from each row's text (the step's columns labelled by name), answering each row's values by field name
+ * in the order given; null where the row has no text. It throws (a StepError's message) where the step cannot be done whole.
+ */
+export type ReadText = (fields: readonly ExtractField[], texts: readonly (string | null)[], step: number) => Promise<Record<string, unknown>[]>;
 
 export type { RunCode, Solve };
 
-/** What the steps that reach outside the table use: the solver (optimise) and the sandbox (code). */
-export interface StepTools { solve?: Solve | undefined; code?: RunCode | undefined }
+/** What the steps that reach outside the table use: the solver (optimise), the sandbox (code) and Silo's AI (extract). */
+export interface StepTools { solve?: Solve | undefined; code?: RunCode | undefined; extract?: ReadText | undefined }
 
 /** A code step returns at most this many columns. */
 export const MAX_CODE_COLUMNS = 500;
@@ -177,15 +191,16 @@ export function runSteps(inputs: ReadonlyMap<string, Table>, first: string, step
   return applySteps(startOf(inputs, first), inputs, steps, 0, compile, solve);
 }
 
-/** The steps with every tool they may need: the closed steps between code steps, each code step in the sandbox. */
+/** The steps with every tool they may need: the closed steps between code and extract steps, each of those with its tool. */
 export async function runStepsWith(inputs: ReadonlyMap<string, Table>, first: string, steps: readonly Step[], compile: Compile, tools: StepTools): Promise<Table> {
   let t = startOf(inputs, first);
   let from = 0;
   for (let i = 0; i <= steps.length; i++) {
     const s = steps[i];
-    if (s !== undefined && s.op !== 'code') continue;
+    if (s !== undefined && s.op !== 'code' && s.op !== 'extract') continue;
     t = applySteps(t, inputs, steps.slice(from, i), from, compile, tools.solve);
-    if (s !== undefined) t = await codeStep(t, s, i + 1, tools.code);
+    if (s?.op === 'code') t = await codeStep(t, s, i + 1, tools.code);
+    else if (s?.op === 'extract') t = await extractStep(t, s, i + 1, tools.extract);
     from = i + 1;
   }
   return t;
@@ -290,6 +305,7 @@ function applySteps(start: Table, inputs: ReadonlyMap<string, Table>, steps: rea
         t = optimise(t, s, step, compile, solve);
         break;
       case 'code': throw new StepError(step, 'code runs only where its sandbox is available');
+      case 'extract': throw new StepError(step, 'Silo\'s AI reads text only where a pipeline runs');
     }
   });
   return t;
@@ -316,6 +332,61 @@ async function codeStep(t: Table, s: Extract<Step, { op: 'code' }>, step: number
   const result = await code(s.language, s.source, t.rows.map((r) => record(t.columns, r)), { limits: { timeMs: s.seconds * 1000 } });
   if (!result.ok) throw new StepError(step, codeFailure(result, s.seconds));
   return tableFrom(result.value, step);
+}
+
+// ----------------------------------------------------------------------------- extract (D383)
+
+/** Rows one extract step reads, at most. */
+export const MAX_EXTRACT_ROWS = 2_000;
+/** Characters of one row's text the AI reads, at most. */
+export const MAX_EXTRACT_TEXT = 18_000;
+
+/** A row's text as the AI reads it: each column that has text, labelled by its name, as people read it (decoded, markup reduced). Null where none has. */
+export function rowText(t: Table, row: readonly Cell[], from: readonly number[]): string | null {
+  const parts: string[] = [];
+  for (const i of from) {
+    const v = row[i];
+    if (v === null || v === undefined) continue;
+    const text = typeof v === 'string' ? readableText(v) : String(v);
+    if (text.trim() !== '') parts.push(`${t.columns[i]}: ${text}`);
+  }
+  return parts.length === 0 ? null : parts.join('\n').slice(0, MAX_EXTRACT_TEXT);
+}
+
+/** A value the AI gave, as its type; null where it is none or not of the type. */
+export function extractedCell(value: unknown, type: ExtractType): Cell {
+  if (value === null || value === undefined) return null;
+  switch (type) {
+    case 'string': return typeof value === 'string' ? (value.trim() === '' ? null : value) : typeof value === 'number' || typeof value === 'boolean' ? String(value) : null;
+    case 'integer': {
+      const n = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : NaN;
+      return Number.isSafeInteger(n) ? n : null;
+    }
+    case 'decimal': {
+      const n = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value.trim().replaceAll(',', '')) ? Number(value.trim().replaceAll(',', '')) : NaN;
+      return Number.isFinite(n) ? n : null;
+    }
+    case 'date': return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value) ? value : null;
+    case 'boolean': return typeof value === 'boolean' ? value : null;
+  }
+}
+
+async function extractStep(t: Table, s: Extract<Step, { op: 'extract' }>, step: number, read: ReadText | undefined): Promise<Table> {
+  if (read === undefined) throw new StepError(step, 'Silo\'s AI reads text only where a pipeline runs');
+  const from = s.from.map((c) => index(t, c, step));
+  for (const f of s.fields) if (t.columns.includes(f.as)) throw new StepError(step, `there is already a column ${f.as}`);
+  if (new Set(s.fields.map((f) => f.as)).size !== s.fields.length) throw new StepError(step, 'two values would have the same column');
+  if (t.rows.length > MAX_EXTRACT_ROWS) {
+    throw new StepError(step, `Silo's AI reads at most ${MAX_EXTRACT_ROWS.toLocaleString('en-GB')} rows in one step, and this step has ${t.rows.length.toLocaleString('en-GB')}: keep fewer rows before it`);
+  }
+  const texts = t.rows.map((r) => rowText(t, r, from));
+  let values: Record<string, unknown>[];
+  try { values = await read(s.fields, texts, step); } catch (e) { throw new StepError(step, (e as Error).message); }
+  if (values.length !== t.rows.length) throw new StepError(step, 'Silo\'s AI did not answer every row');
+  return {
+    columns: [...t.columns, ...s.fields.map((f) => f.as)],
+    rows: t.rows.map((r, n) => [...r, ...s.fields.map((f) => extractedCell(values[n]![f.as], f.type))]),
+  };
 }
 
 const isRowObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);

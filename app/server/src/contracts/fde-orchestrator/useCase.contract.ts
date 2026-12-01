@@ -25,6 +25,8 @@ export const USE_CASE_STATUSES = ['compiling', 'asking', 'ready', 'building', 'c
 /** The building blocks a use case is made of: never a feature for one scenario. */
 export const BUILDING_BLOCKS = [
   'pipeline', 'series', 'window', 'as_of_join', 'traverse', 'what_if', 'optimise', 'code', 'version_match', 'aggregate', 'join', 'action', 'cron', 'app',
+  // D383: values read from text by Silo's AI.
+  'extract',
 ] as const;
 export const ANSWER_KINDS = ['text', 'number', 'choice', 'yes_no'] as const;
 

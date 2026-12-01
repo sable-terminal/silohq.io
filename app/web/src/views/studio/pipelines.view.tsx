@@ -410,6 +410,11 @@ function PreviewPanel({ pipelineId, doc, edited }: { pipelineId: string; doc: Do
         <>
           {shown.inputs.filter((i) => i.refused !== null).map((i) => <Banner key={i.id} tone="info" title={`${i.id} was not read for you`}>{i.refused}</Banner>)}
           <p className={styles.muted}>{shown.inputs.map((i) => `${i.id}: ${formatNumber(i.rows)} rows${i.truncated ? ' (cut at its limit)' : ''}${i.withheld > 0 ? `, ${plural(i.withheld, 'column')} withheld` : ''}`).join('; ')}</p>
+          {shown.sampled.map((x) => (
+            <Banner key={x.step} tone="info" title={`Step ${x.step} read ${formatNumber(x.read)} of ${plural(x.of, 'row')} for this preview`}>
+              Silo&apos;s AI read the first {formatNumber(x.read)} rows&apos; text; the others&apos; values are empty here, and so are figures worked out from them after it. A run reads every row.
+            </Banner>
+          ))}
           {shown.failedStep !== null ? <Banner tone="danger" title={`Step ${shown.failedStep.step} fails`}>{shown.failedStep.message}</Banner> : shown.whatIf !== null ? (
             <div className={styles.stackTight}>
               <Banner tone="info" title="In the branch">

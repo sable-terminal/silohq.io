@@ -45,6 +45,7 @@ export function columnsAfter(step: Step, columns: Columns, inputColumns: (input:
     }
     case 'optimise': return columns === undefined ? undefined : [...columns, step.as, `${step.as}_plan`];
     case 'code': return undefined;
+    case 'extract': return columns === undefined ? undefined : [...columns, ...step.fields.map((f) => f.as)];
   }
 }
 

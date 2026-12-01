@@ -3128,7 +3128,9 @@ create table platform.model_calls (
                                                            'fde-orchestrator', 'siloes-import',
                                                            'connect-registry', 'ask', 'connector-builder', 'ontology',
                                                            -- D381: the executor, reading records' text for a question.
-                                                           'executor')),
+                                                           'executor',
+                                                           -- D383: a pipeline's AI step, reading each row's text.
+                                                           'workspace')),
   -- record_extraction (D381): the text of records read for a question, sent so the AI can read a value from it.
   request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction')),
   model            text not null,

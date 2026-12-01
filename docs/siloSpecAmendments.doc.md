@@ -290,3 +290,21 @@ Tommy: "be real you need to get this up to palantir level depth… robust enough
   the person may not decide and apply, or the change is breaking.
 - **36, Ask threads (D377).** A thread nobody named takes the subject of its first answer, from the ontology's words
   only, never the sealed question; a person renames it from its title.
+
+## Matching Palantir: the AI step in pipelines (D383, 2026-12-01)
+
+Tommy: "i dont want to be closer to palantir i want to match palantir." The line-by-line comparison and the order of work
+are in docs/siloPalantirParity.doc.md.
+
+- **Pipelines (D235) gain an AI step (D383), as Foundry's Pipeline Builder "Use LLM".** extract names one to five text
+  columns and one to five values, each a new column with a type (text, number, whole number, date, yes or no) and what to
+  read. Each row's text, its columns labelled by name and read as people read it (decoded, markup reduced), goes to the
+  model gateway in tens, from the workspace as the person or the schedule's principal. The 62.5 carve-out's second case
+  (D381) covers it: the gateway refuses unless every system the pipeline's inputs read lets Silo's AI read its text
+  (one switched off fails the step: a joined column's text may be from any of them), and records each call (caller
+  workspace). A value the text does not state, or one not of its type, is empty. The step is whole or not at all: a call
+  that fails fails the step, and a run writes nothing. At most 2,000 rows a step. A preview reads the first 20 rows with
+  text and says so (pipelinePreview.sampled); a run reads every row. A person's run with an AI step is answered once
+  recorded as running and goes on; its run says how it ended. A run still running an hour after it started is shown as
+  stopped by a restart, and recorded so when the pipeline next runs. A notebook's transform has no AI step. The AI FDE
+  may build one (building block extract).

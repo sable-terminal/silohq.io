@@ -388,9 +388,13 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
       if (!provider.route.documentMediaTypes.includes('text/plain')) {
         throw new AppError('validation', 'this cell\'s extraction route does not read text', { code: 'model.media_type_unsupported', details: { mediaType: 'text/plain' } });
       }
+      // One query at a time: a transaction's client runs one.
       const off = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-        const found = await Promise.all(input.connectionIds.map((id) => connectionRepo.findById(db, id)));
-        return found.find((c) => c === undefined || !c.aiReadsText);
+        for (const id of input.connectionIds) {
+          const c = await connectionRepo.findById(db, id);
+          if (c === undefined || !c.aiReadsText) return id;
+        }
+        return undefined;
       }, { readOnly: true });
       if (off !== undefined || input.connectionIds.length === 0) {
         throw new AppError('forbidden', 'refused: Silo\'s AI is not to read this system\'s text (its super admin switched it off); nothing was sent', {

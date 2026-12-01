@@ -5,7 +5,8 @@
 // another input, group and measure, remove duplicates, sort and keep the first rows; and the
 // general steps (D319): spread a range over its periods, rank and running totals, join as of a
 // time, follow links to every level, one row per item of a list, and add another input's rows; a
-// plan chosen by the solver (D322); and code (D323), TypeScript or Python run sealed off. Each step
+// plan chosen by the solver (D322); code (D323), TypeScript or Python run sealed off; and values read
+// from text by Silo's AI (D383, pipelines only). Each step
 // knows the columns it is given (stepColumns.view.ts), so a column is chosen from them; where they
 // are not known yet it is typed. Conditions and expressions are CEL over the columns; the cell
 // checks them, not the browser. Under each step, the columns it makes.
@@ -23,7 +24,7 @@ export type Step = Output<'getPipeline'>['document']['steps'][number];
 export const STEP_LABEL: Record<Step['op'], string> = {
   filter: 'Keep rows where', compute: 'Add a column', select: 'Choose columns', join: 'Join', aggregate: 'Group and measure', dedupe: 'Remove duplicates', sort: 'Sort', limit: 'Keep the first',
   series: 'Spread over periods', window: 'Rank and running totals', as_of_join: 'Join as of a time', traverse: 'Follow links to every level', unnest: 'One row per item',
-  union: 'Add rows from', optimise: 'Choose a plan (optimise)', code: 'Run code',
+  union: 'Add rows from', optimise: 'Choose a plan (optimise)', code: 'Run code', extract: 'Read values from text (AI)',
 };
 
 type Code = Extract<Step, { op: 'code' }>;
@@ -52,6 +53,7 @@ export function blankStep(op: Step['op']): Step {
     case 'union': return { op, input: '' };
     case 'optimise': return { op, as: 'chosen', key: [], type: 'binary', objective: { sense: 'minimise', coefficient: '1' }, constraints: [], seconds: 10 };
     case 'code': return { op, language: 'python', source: CODE_START.python, seconds: 10 };
+    case 'extract': return { op, from: [], fields: [{ as: 'value', type: 'string', find: '' }] };
   }
 }
 
@@ -106,8 +108,8 @@ export function ColumnChecks({ legend, chosen, columns, onChange, hint }: {
 }
 
 /** Rows of a step (columns chosen, join keys, measures, sort keys): each with its fields and removed; another added. */
-function Rows<T>({ legend, rows, blank, add, least = 1, onChange, render }: {
-  legend: string; rows: readonly T[]; blank: () => T; add: string; least?: number; onChange: (rows: T[]) => void;
+function Rows<T>({ legend, rows, blank, add, least = 1, most, onChange, render }: {
+  legend: string; rows: readonly T[]; blank: () => T; add: string; least?: number; most?: number; onChange: (rows: T[]) => void;
   render: (row: T, set: (row: T) => void, i: number) => ReactNode;
 }) {
   return (
@@ -119,7 +121,7 @@ function Rows<T>({ legend, rows, blank, add, least = 1, onChange, render }: {
           <IconButton size="sm" icon="trash" label={`Remove ${legend.toLowerCase()} ${i + 1}`} disabled={rows.length <= least} onClick={() => onChange(rows.filter((_x, j) => j !== i))} />
         </li>
       ))}</ol>
-      <Button size="sm" variant="ghost" icon="plus" onClick={() => onChange([...rows, blank()])}>{add}</Button>
+      <Button size="sm" variant="ghost" icon="plus" disabled={most !== undefined && rows.length >= most} onClick={() => onChange([...rows, blank()])}>{add}</Button>
     </fieldset>
   );
 }
@@ -336,7 +338,39 @@ export function StepEditor({ step, inputs, columns, inputColumns, onChange }: {
       return <OptimiseEditor step={step} columns={columns} onChange={onChange} />;
     case 'code':
       return <CodeEditor step={step} columns={columns} onChange={onChange} />;
+    case 'extract':
+      return <ExtractEditor step={step} columns={columns} onChange={onChange} />;
   }
+}
+
+type Extracting = Extract<Step, { op: 'extract' }>;
+type ExtractValue = Extracting['fields'][number];
+const EXTRACT_TYPES: { value: ExtractValue['type']; label: string }[] = [
+  { value: 'string', label: 'Text' }, { value: 'decimal', label: 'Number' }, { value: 'integer', label: 'Whole number' },
+  { value: 'date', label: 'Date' }, { value: 'boolean', label: 'Yes or no' },
+];
+
+/** Values read from text (D383): the columns Silo's AI reads, and each value it fills a column with. */
+function ExtractEditor({ step, columns, onChange }: { step: Extracting; columns: Columns; onChange: (s: Step) => void }) {
+  return (
+    <div className={styles.stackTight}>
+      <p className={styles.muted}>
+        Silo&apos;s AI reads each row&apos;s text in the columns you tick and fills a column for each value you name. Where the text does not say it, the value is left empty: it never guesses.
+        It reads only systems whose super admin lets it read their text, and each read is recorded. A preview reads the first 20 rows; a run reads every row (at most 2,000), so keep only the rows you need before this step.
+      </p>
+      <ColumnChecks legend="Text to read" chosen={step.from} columns={columns} onChange={(from) => onChange({ ...step, from: from.slice(0, 5) })}
+        hint="Up to five columns, such as an email's subject and body." />
+      <Rows legend="Values to read" rows={step.fields} most={5} add="Add a value" onChange={(fields) => onChange({ ...step, fields })}
+        blank={(): ExtractValue => ({ as: `value_${step.fields.length + 1}`, type: 'string', find: '' })}
+        render={(f, set) => (
+          <div className={styles.fields}>
+            <TextField label="Column" className={styles.mono} value={f.as} onChange={(e) => set({ ...f, as: e.target.value.trim() })} />
+            <SelectField label="Type" value={f.type} onChange={(e) => set({ ...f, type: e.target.value as ExtractValue['type'] })} options={EXTRACT_TYPES} />
+            <TextField label="What to read" value={f.find} placeholder="The order total in pounds" maxLength={500} onChange={(e) => set({ ...f, find: e.target.value })} />
+          </div>
+        )} />
+    </div>
+  );
 }
 
 /** Code (D323): main(rows) in TypeScript or Python, run in the cell's sandbox. */
@@ -405,8 +439,10 @@ function OptimiseEditor({ step, columns, onChange }: { step: Optimise; columns: 
 }
 
 /** A list of steps: each with its editor, moved and removed; and a step added at the end. */
-export function Steps({ steps, inputs, start, inputColumns, onChange }: {
+export function Steps({ steps, inputs, start, inputColumns, onChange, without = [] }: {
   steps: readonly Step[]; inputs: readonly string[];
+  /** Steps not offered here (a notebook's transform has no AI step). */
+  without?: readonly Step['op'][];
   /** The columns the first step is given; undefined while they are not known. */
   start: Columns;
   inputColumns: (input: string) => Columns;
@@ -440,7 +476,7 @@ export function Steps({ steps, inputs, start, inputColumns, onChange }: {
         onChange([...steps, blankStep(adding)]);
       }}>
         <SelectField label="Step" value={adding} onChange={(e) => setAdding(e.target.value as Step['op'])}
-          options={(Object.keys(STEP_LABEL) as Step['op'][]).map((o) => ({ value: o, label: STEP_LABEL[o] }))} />
+          options={(Object.keys(STEP_LABEL) as Step['op'][]).filter((o) => !without.includes(o)).map((o) => ({ value: o, label: STEP_LABEL[o] }))} />
         <Button type="submit" icon="plus">Add the step</Button>
       </form>
     </div>

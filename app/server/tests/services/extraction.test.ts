@@ -2,21 +2,25 @@
 // to Gmail's receipts): a plan's extracted values, read through the model gateway from the text the asker sees in full,
 // used like properties, said with the answer, recorded as record_extraction, and never read where a super admin has
 // switched it off for the system. The demo cell's suppliers stand in for emails: their email address is the text.
+// D383: the same reading as a pipeline's AI step (Foundry's "Use LLM"): each row's text, by column, through the gateway as
+// the workspace; a preview reads the first rows and says so; a system switched off fails the step whole.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { getConnection, setConnectionAiText } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { compilePlan } from '../../src/contracts/compile/compile.contract.ts';
+import { createPipeline, previewPipeline, type PipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
 import type { QueryResult } from '../../src/contracts/executor/result.contract.ts';
 import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
+import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
 
 let r: RecognitionCell;
 
 before(async () => {
-  r = await startRecognitionCell([{ definition: compileService, name: 'compile' }]);
+  r = await startRecognitionCell([{ definition: compileService, name: 'compile' }, { definition: createWorkspaceService(), name: 'workspace' }]);
 });
 
 after(async () => {
@@ -42,6 +46,33 @@ function readsFirstLetters(): void {
     const records = [...text.matchAll(/Record ([0-9a-f-]{36})\nEmail: (\S+)/g)].map(([, ref, email]) => ({ ref, values: { first_letter: email!.slice(0, 1) } }));
     return { records };
   });
+}
+
+/** The stand-in model for a pipeline's rows: each row's text is its columns by name. */
+function readsColumns(): void {
+  r.modelReplies.push((request: unknown) => {
+    const content = (request as { messages: { content: unknown }[] }).messages[1]!.content as { type: string; text: string }[];
+    const text = content.map((c) => c.text).join('\n');
+    return { records: [...text.matchAll(/Record ([0-9a-f-]{36})\nemail: (\S+)/g)].map(([, ref, email]) => ({ ref, values: { first_letter: email!.slice(0, 1) } })) };
+  });
+}
+
+/** Suppliers (and, given, the same suppliers again: more rows than a preview reads), each email's first letter read. */
+function pipeline(again: boolean, steps: PipelineDocument['steps'] = []): PipelineDocument {
+  const input = (id: string) => ({ id, objectTypeId: r.type('supplier').id, propertyIds: [r.prop('supplier', 'name'), r.prop('supplier', 'email'), r.prop('supplier', 'region')], limit: 1000 });
+  return {
+    schemaVersion: '1', inputs: again ? [input('suppliers'), input('again')] : [input('suppliers')],
+    steps: [
+      ...steps, ...(again ? [{ op: 'union' as const, input: 'again' }] : []),
+      { op: 'extract', from: ['email'], fields: [{ as: 'first_letter', type: 'string', find: 'the first letter of the address' }] },
+      { op: 'sort', by: [{ column: 'email', direction: 'asc' }] },
+    ],
+  };
+}
+
+async function preview(document: PipelineDocument) {
+  const p = await r.gateway.call(createPipeline, { body: { name: `Letters ${Math.random()}`, document } }, r.keyed(r.root));
+  return r.gateway.call(previewPipeline, { params: { pipelineId: p.id }, body: {} }, r.cell.as(r.root));
 }
 
 async function run(parameters: Record<string, unknown>, p = plan()): Promise<QueryResult> {
@@ -76,6 +107,34 @@ describe('values read from text (D381)', () => {
     assert.deepEqual(result.page.objects.map((o) => o.values['email']), ['c@x.test']);
   });
 
+  test('a pipeline\'s AI step (D383): each row\'s text read into a typed column, as the workspace, recorded', async () => {
+    readsColumns();
+    const sent = r.modelRequests.length;
+    const out = await preview(pipeline(false, [{ op: 'filter', cel: 'region == "north"' }]));
+    assert.equal(out.failedStep, null, JSON.stringify(out.failedStep));
+    assert.deepEqual(out.columns, ['name', 'email', 'region', 'first_letter']);
+    assert.deepEqual(out.rows.map((row) => [row[1], row[3]]), [[null, null], ['a@x.test', 'a'], ['c@x.test', 'c'], ['f@x.test', 'f']], 'Kilo has no text to read');
+    assert.deepEqual(out.sampled, [], 'every row read');
+    assert.equal(r.modelRequests.length, sent + 1, 'one call for the three rows with text');
+    const body = JSON.stringify(r.modelRequests.at(-1)!.body);
+    assert.ok(body.includes('email: a@x.test') && !body.includes('north'), 'only the columns it reads, by name');
+    const { rows } = await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(
+      `select caller_service from platform.model_calls where organisation_id = $1 and request_type = 'record_extraction' order by occurred_at desc limit 1`, [r.cell.org]));
+    assert.deepEqual(rows[0], { caller_service: 'workspace' });
+  });
+
+  test('a preview reads the first rows only, and says so', async () => {
+    readsColumns();
+    readsColumns();
+    const sent = r.modelRequests.length;
+    const out = await preview(pipeline(true));
+    assert.equal(out.failedStep, null, JSON.stringify(out.failedStep));
+    assert.equal(out.total, 24);
+    assert.deepEqual(out.sampled, [{ step: 2, read: 20, of: 22 }], '22 rows have an address; 20 read');
+    assert.equal(r.modelRequests.length, sent + 2, 'two calls of ten');
+    assert.equal(out.rows.filter((row) => row[3] !== null).length, 20);
+  });
+
   test('a system whose super admin switched it off is never read: the values are unknown, and the answer says why', async () => {
     const crm = await r.gateway.call(getConnection, { params: { connectionId: r.crm } }, r.cell.as(r.editor));
     await r.gateway.call(setConnectionAiText, { params: { connectionId: r.crm }, body: { aiReadsText: false, version: crm.version } }, r.cell.as(r.editor));
@@ -87,5 +146,10 @@ describe('values read from text (D381)', () => {
     const { rows } = await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(
       `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'connection_ai_text_changed'`, [r.cell.org]));
     assert.deepEqual(rows.at(-1)!.detail, { from: 'ai_reads_text', to: 'never' });
+    // D383: a pipeline reading it fails its AI step whole, nothing sent.
+    const out = await preview(pipeline(false));
+    assert.equal(r.modelRequests.length, sent, 'nothing sent');
+    assert.equal(out.failedStep?.step, 1);
+    assert.match(out.failedStep!.message, /super admin switched it off/);
   });
 });

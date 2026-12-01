@@ -514,6 +514,41 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('a pipeline\'s AI step (D383): Silo\'s AI reads each supplier\'s email into a column, shown in the preview', async () => {
+    // The stand-in model reads the first letter of each address it is sent (eleven of twelve have one: two calls).
+    for (let i = 0; i < 2; i++) {
+      r.modelReplies.push((request: unknown) => {
+        const content = (request as { messages: { content: { text: string }[] }[] }).messages[1]!.content;
+        const text = content.map((c) => c.text).join('\n');
+        return { records: [...text.matchAll(/Record ([0-9a-f-]{36})\nemail: (\S+)/g)].map(([, ref, email]) => ({ ref, values: { letter: email!.slice(0, 1) } })) };
+      });
+    }
+    await page.goto(`${origin}/studio/pipelines/`);
+    await page.getByRole('button', { name: 'New pipeline' }).first().click();
+    const pipe = page.getByRole('dialog', { name: 'New pipeline' });
+    await pipe.getByLabel('Name', { exact: true }).first().fill('Supplier letters');
+    await pipe.getByLabel('Reads').selectOption({ label: 'All suppliers' });
+    await pipe.getByLabel('Email email').check();
+    await pipe.getByRole('button', { name: 'Make the pipeline' }).click();
+    await page.waitForURL(/\/studio\/pipelines\/\?pipeline=/);
+    const steps = section('Steps');
+    await steps.getByLabel('Step', { exact: true }).selectOption({ label: 'Read values from text (AI)' });
+    await steps.getByRole('button', { name: 'Add the step' }).click();
+    const step = steps.getByRole('listitem', { name: 'Step 1: Read values from text (AI)' });
+    await step.getByLabel('email', { exact: true }).check();
+    await step.getByLabel('Column', { exact: true }).fill('letter');
+    await step.getByLabel('What to read', { exact: true }).fill('the first letter of the address');
+    await step.getByText('Makes email, letter.').waitFor();
+    await shot(page, 'pipeline-ai-step-editor');
+    await page.getByRole('tab', { name: 'Preview' }).click();
+    await page.getByRole('button', { name: 'Preview it' }).click();
+    await page.getByRole('columnheader', { name: 'letter' }).waitFor();
+    const table = page.getByRole('table').last();
+    await table.getByRole('row').filter({ hasText: 'a@x.test' }).getByRole('cell', { name: 'a', exact: true }).waitFor();
+    await shot(page, 'pipeline-ai-step');
+    assert.deepEqual(problems, []);
+  });
+
   test('a notebook (D239): suppliers read, grouped by region in a transform, summarised and drawn, saved and run', async () => {
     await page.goto(`${origin}/studio/notebooks/`);
     await newThing('New notebook', 'Supplier review', 'Make the notebook');

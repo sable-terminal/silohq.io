@@ -121,4 +121,28 @@ describe('data pipelines (D235)', () => {
     assert.deepEqual((await f.gateway.call(listPipelineRuns, { params: { pipelineId } }, f.cell.as(f.root))).runs.map((r) => r.status), ['completed', 'failed', 'completed']);
   });
 
+  test('a run with an AI step (D383) is answered running and goes on; how it ends is on its run, and a run a restart stopped is said so', async () => {
+    const document = doc();
+    document.steps.splice(1, 0, { op: 'extract', from: ['customer'], fields: [{ as: 'letter', type: 'string', find: 'the first letter' }] });
+    const id = (await f.gateway.call(createPipeline, { body: { name: 'Letters', document } }, f.keyed(f.root))).id;
+    // A run left running two hours ago, as a restart leaves one.
+    const stale = '00000000-0000-7000-8000-00000000d383';
+    await f.cell.migrate.query(`insert into workspace.pipeline_runs (id, organisation_id, pipeline_id, status, started_by, started_at) values ($1, $2, $3, 'running', $4, now() - interval '2 hours')`,
+      [stale, f.cell.org, id, f.root.membershipId]);
+    const shown = (await f.gateway.call(listPipelineRuns, { params: { pipelineId: id } }, f.cell.as(f.root))).runs[0]!;
+    assert.deepEqual([shown.status, shown.failure], ['failed', 'the run stopped: Silo restarted while it ran; run it again']);
+    const started = await f.gateway.call(runPipeline, { params: { pipelineId: id } }, f.keyed(f.root));
+    assert.deepEqual([started.status, started.failure], ['running', null]);
+    let run = started;
+    for (let i = 0; i < 100 && run.status === 'running'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      run = await f.gateway.call(getPipelineRun, { params: { runId: started.id } }, f.cell.as(f.root));
+    }
+    // This cell has no model gateway: the step fails whole, and nothing is written.
+    assert.equal(run.status, 'failed');
+    assert.match(run.failure!, /^step 2: Silo's AI could not read the rows/);
+    assert.equal(run.siloFileId, null);
+    const { rows } = await f.cell.migrate.query(`select status from workspace.pipeline_runs where id = $1`, [stale]);
+    assert.deepEqual(rows[0], { status: 'failed' }, 'recorded as stopped when the next run started');
+  });
 });

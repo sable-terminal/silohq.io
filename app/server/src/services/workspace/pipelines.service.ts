@@ -26,6 +26,7 @@ import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { readBranchOverlay, stageAction } from '../../contracts/simulation/branch.contract.ts';
 import { runObjectSet } from '../../contracts/executor/result.contract.ts';
+import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Pipeline } from '../../models/workspace/pipeline.model.ts';
@@ -41,11 +42,71 @@ import { checkSchedule, missedBetween, nextOccurrence, parseSchedule, validTimeZ
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
 import { runSandboxed } from '../../utils/sandbox.util.ts';
 import { solverFor } from '../../utils/solver.util.ts';
-import { runStepsWith, StepError, type Step, type StepTools, toCsv, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
+import { runStepsWith, StepError, type ReadText, type StepTools, toCsv, type Cell, type Compile, type Table } from './pipelineEngine.service.ts';
 import { readRange, typesOf } from './workbooks.service.ts';
 
-/** The solver when a step optimises, and the sandbox for code steps (D323). */
-const stepTools = async (steps: readonly Step[]): Promise<StepTools> => ({ solve: await solverFor(steps), code: runSandboxed });
+/** D383: rows of each AI step a preview has Silo's AI read, at most (a run reads every row); rows sent in one call; calls at once. */
+const PREVIEW_EXTRACT_ROWS = 20;
+const EXTRACT_BATCH = 10;
+const EXTRACT_CONCURRENCY = 3;
+/** A run still running this long after it started was stopped (Silo restarted while it ran). */
+const STALE_RUN_MS = 60 * 60_000;
+
+/** D383: an AI step read only some rows for a preview: which step, how many rows it read, of how many with text. */
+interface Sampled { step: number; read: number; of: number }
+
+/**
+ * D383: Silo's AI reading each row's text, through the model gateway, as the caller: the gateway checks every system
+ * the inputs read lets the AI read its text (any one switched off refuses the whole step: a joined column's text may be
+ * from any of them) and records each call. A preview reads the first rows only and says so; a call that fails fails the
+ * step, so a run never writes values half-read.
+ */
+function textReader(deps: WorkspaceDeps, ctx: Context, connectionIds: readonly string[], sampled?: Sampled[]): ReadText {
+  return async (fields, texts, step) => {
+    if (connectionIds.length === 0) throw new Error('its inputs read no connected system, so no system lets Silo\'s AI read their text');
+    if (connectionIds.length > 10) throw new Error(`its inputs read ${connectionIds.length} systems, and Silo's AI reads text from at most 10 at once`);
+    const withText = texts.flatMap((t, n) => (t === null ? [] : [n]));
+    const reading = sampled === undefined ? withText : withText.slice(0, PREVIEW_EXTRACT_ROWS);
+    if (sampled !== undefined && reading.length < withText.length) sampled.push({ step, read: reading.length, of: withText.length });
+    const values: Record<string, unknown>[] = texts.map(() => ({}));
+    const batches: { ref: string; row: number }[][] = [];
+    for (let at = 0; at < reading.length; at += EXTRACT_BATCH) batches.push(reading.slice(at, at + EXTRACT_BATCH).map((row) => ({ ref: uuidv7(), row })));
+    let failure: Error | undefined;
+    const one = async (batch: { ref: string; row: number }[]) => {
+      if (failure !== undefined) return;
+      try {
+        const out = await deps.services.call(extractRecords, {
+          body: {
+            connectionIds: [...connectionIds], fields: fields.map((f) => ({ name: f.as, type: f.type, find: f.find })),
+            records: batch.map((b) => ({ ref: b.ref, text: texts[b.row]! })),
+          },
+        }, { request: ctx.request, correlationId: ctx.correlationId });
+        for (const r of out.records) {
+          const row = batch.find((b) => b.ref === r.ref)?.row;
+          if (row !== undefined) values[row] = r.values;
+        }
+      } catch (error) {
+        failure ??= new Error(isAppError(error) && error.code === 'model.ai_text_off'
+          ? 'Silo\'s AI is not to read the text of a system this pipeline reads: its super admin switched it off, so nothing more was sent'
+          : `Silo's AI could not read the rows: ${isAppError(error) ? error.message : 'it could not be reached'}`);
+      }
+    };
+    for (let at = 0; at < batches.length && failure === undefined; at += EXTRACT_CONCURRENCY) {
+      await Promise.all(batches.slice(at, at + EXTRACT_CONCURRENCY).map(one));
+    }
+    if (failure !== undefined) throw failure;
+    return values;
+  };
+}
+
+/** The solver when a step optimises, the sandbox for code steps (D323), and Silo's AI for AI steps (D383). */
+async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, sampled?: Sampled[]): Promise<StepTools> {
+  const reads = doc.steps.some((s) => s.op === 'extract');
+  return {
+    solve: await solverFor(doc.steps), code: runSandboxed,
+    extract: reads ? textReader(deps, ctx, await inputConnections(deps, ctx, doc), sampled) : undefined,
+  };
+}
 
 type Keyed = Context & Pick<HandlerContext, 'idempotencyKey'>;
 const notFound = () => new AppError('not_found', 'no such pipeline', { code: 'workspace.pipeline_not_found' });
@@ -63,8 +124,11 @@ const viewOf = (p: Pipeline, s?: PipelineSchedule | undefined) => ({
   createdAt: p.createdAt, updatedAt: p.updatedAt, archivedAt: p.archivedAt, lockVersion: p.lockVersion,
   schedule: s === undefined ? null : scheduleViewOf(s),
 });
+const STOPPED = 'the run stopped: Silo restarted while it ran; run it again';
+/** A run as it stands: one still running long after it started was stopped by a restart, and is shown so (and recorded so at the next run). */
 const runViewOf = (r: PipelineRun) => ({
-  id: r.id, pipelineId: r.pipelineId, status: r.status, rows: r.rows, siloFileId: r.siloFileId, failure: r.failure,
+  id: r.id, pipelineId: r.pipelineId, ...(r.status === 'running' && Date.parse(r.startedAt) < Date.now() - STALE_RUN_MS
+    ? { status: 'failed' as const, failure: STOPPED } : { status: r.status, failure: r.failure }), rows: r.rows, siloFileId: r.siloFileId,
   trigger: (r.startedBy === null ? 'schedule' : 'person') as 'schedule' | 'person', startedBy: r.startedBy, startedAt: r.startedAt, finishedAt: r.finishedAt,
 });
 const MIN_INTERVAL_MINUTES = 15;
@@ -233,15 +297,17 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
   const overlay = branchId === undefined ? undefined
     : await deps.services.call(readBranchOverlay, { params: { branchId } }, { request: ctx.request, correlationId: ctx.correlationId });
   const first = doc.inputs[0]!.id;
+  const sampled: Sampled[] = [];
+  const tools = await stepTools(deps, ctx, doc, sampled);
   try {
     if (overlay === undefined) {
-      const out = await runStepsWith(read.tables, first, doc.steps, compile, await stepTools(doc.steps));
-      return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null };
+      const out = await runStepsWith(read.tables, first, doc.steps, compile, tools);
+      return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled };
     }
     // The same steps over the inputs now and as the branch would leave them, compared row by row.
-    const baseline = await runStepsWith(read.tables, first, doc.steps, compile, await stepTools(doc.steps));
+    const baseline = await runStepsWith(read.tables, first, doc.steps, compile, tools);
     const laid = overlaid(read.tables, read.ids, overlay.objects as never);
-    const out = await runStepsWith(laid.tables, first, doc.steps, compile, await stepTools(doc.steps));
+    const out = await runStepsWith(laid.tables, first, doc.steps, compile, tools);
     const count = (rows: Cell[][]) => {
       const m = new Map<string, number>();
       for (const r of rows) m.set(JSON.stringify(r), (m.get(JSON.stringify(r)) ?? 0) + 1);
@@ -256,9 +322,11 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
         branchId: branchId!, baseline: { columns: baseline.columns, rows: baseline.rows.slice(0, 100), total: baseline.rows.length },
         changedRows: laid.changed, removedRows: laid.removed, created: overlay.created, added: surplus(after, before), dropped: surplus(before, after),
       },
+      // Each step's sampling as the branch's rows had it (the baseline's came first).
+      sampled: [...new Map(sampled.map((x) => [x.step, x])).values()],
     };
   } catch (error) {
-    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null };
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [] };
     throw error;
   }
 }
@@ -267,11 +335,12 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
 export async function previewDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument) {
   await checkDocument(deps, ctx, doc);
   const read = await readInputs(deps, ctx, doc);
+  const sampled: Sampled[] = [];
   try {
-    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(doc.steps));
-    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null };
+    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, sampled));
+    return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled };
   } catch (error) {
-    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null };
+    if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [] };
     throw error;
   }
 }
@@ -291,7 +360,7 @@ export async function stagePlan(deps: WorkspaceDeps, ctx: Keyed, id: string, inp
   const read = await readInputs(deps, ctx, doc);
   let table: Table;
   try {
-    table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(doc.steps));
+    table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc));
   } catch (error) {
     if (error instanceof StepError) throw refuse(`step ${error.step}: ${error.message}`, 'workspace.pipeline_step_failed');
     throw error;
@@ -325,20 +394,26 @@ export async function stagePlan(deps: WorkspaceDeps, ctx: Keyed, id: string, inp
   return { stagedActionId: staged.id, rows: chosen.length, objects: rowOf.size, targets: objects.length };
 }
 
+/**
+ * A person's run. One with an AI step (D383) takes as long as the AI takes to read its rows, so it is answered once
+ * recorded as running and goes on; the run's row says how it ended (the page follows it), a failure included.
+ */
 export async function run(deps: WorkspaceDeps, ctx: Keyed, id: string) {
   const me = member(ctx);
   const p = await owned(deps, me, id);
-  return execute(deps, ctx, p, me, ctx.idempotencyKey, true);
+  return execute(deps, ctx, p, me, ctx.idempotencyKey, true, documentOf(p).steps.some((s) => s.op === 'extract'));
 }
 
 type Starter = Member | { organisationId: string; servicePrincipalId: string };
 
 /** A run, by a person (who sees a failure as an error) or by the schedule's principal (who records it and goes on). */
-async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: Starter, idempotencyKey: string | undefined, rethrow: boolean) {
+async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: Starter, idempotencyKey: string | undefined, rethrow: boolean, background = false) {
   const doc = documentOf(p);
   if (doc.output === undefined) throw refuse('the pipeline has no output: choose an Import Silo source to write to', 'workspace.pipeline_no_output');
+  const output = doc.output;
   if (p.archivedAt !== null) throw new AppError('conflict', 'an archived pipeline does not run', { code: 'workspace.pipeline_archived' });
   const started = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    await pipelineRunRepo.failStale(db, p.id, new Date(Date.now() - STALE_RUN_MS).toISOString(), STOPPED);
     const r = await pipelineRunRepo.insert(db, {
       id: uuidv7(), organisationId: p.organisationId, pipelineId: p.id, status: 'running',
       ...('membershipId' in starter ? { startedBy: starter.membershipId } : { startedByPrincipal: starter.servicePrincipalId }),
@@ -357,35 +432,43 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
       });
       return runViewOf(done);
     });
-  try {
-    const read = await readInputs(deps, ctx, doc);
-    const refused = read.inputs.find((i) => i.refused !== null);
-    if (refused !== undefined) return finish({ status: 'failed', failure: `the input ${refused.id} was not read for you: ${refused.refused}` });
-    let table: Table;
+  const work = async () => {
     try {
-      table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(doc.steps));
+      const read = await readInputs(deps, ctx, doc);
+      const refused = read.inputs.find((i) => i.refused !== null);
+      if (refused !== undefined) return finish({ status: 'failed', failure: `the input ${refused.id} was not read for you: ${refused.refused}` });
+      let table: Table;
+      try {
+        table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc));
+      } catch (error) {
+        if (error instanceof StepError) return finish({ status: 'failed', failure: `step ${error.step}: ${error.message}` });
+        throw error;
+      }
+      // Never a declassification: the Silo must carry every marking of what the inputs read.
+      const options = { request: ctx.request, correlationId: ctx.correlationId };
+      const { markings } = read.lineage.length === 0 ? { markings: [] } : await deps.services.call(previewExportMarkings, { body: { inputs: read.lineage } }, options);
+      const siloMarkings = await inTransaction(deps.databases.pool('control'), ctx.request,
+        async (db) => new Set((await resourceMarkingRepo.markingsFor(db, 'silo', [output.siloId])).map((m) => m.markingId)), { readOnly: true });
+      const missing = markings.filter((m) => !siloMarkings.has(m.id));
+      if (missing.length > 0) return finish({ status: 'failed', failure: `the output Silo does not carry ${missing.map((m) => m.name).join(', ')}, which its inputs do` });
+      const csv = toCsv(table);
+      const file = await deps.services.call(uploadFile, {
+        params: { siloId: output.siloId, sourceId: output.sourceId }, body: { filename: output.filename, contentBase64: Buffer.from(csv, 'utf8').toString('base64') },
+      }, { ...options, idempotencyKey: `pipeline.${idempotencyKey ?? started.id}` });
+      return finish({ status: 'completed', rows: table.rows.length, siloFileId: file.id });
     } catch (error) {
-      if (error instanceof StepError) return finish({ status: 'failed', failure: `step ${error.step}: ${error.message}` });
-      throw error;
+      const reason = isAppError(error) ? error.message : 'the run stopped';
+      const failed = await finish({ status: 'failed', failure: reason });
+      if (rethrow || !isAppError(error)) throw error;
+      return failed;
     }
-    // Never a declassification: the Silo must carry every marking of what the inputs read.
-    const options = { request: ctx.request, correlationId: ctx.correlationId };
-    const { markings } = read.lineage.length === 0 ? { markings: [] } : await deps.services.call(previewExportMarkings, { body: { inputs: read.lineage } }, options);
-    const siloMarkings = await inTransaction(deps.databases.pool('control'), ctx.request,
-      async (db) => new Set((await resourceMarkingRepo.markingsFor(db, 'silo', [doc.output!.siloId])).map((m) => m.markingId)), { readOnly: true });
-    const missing = markings.filter((m) => !siloMarkings.has(m.id));
-    if (missing.length > 0) return finish({ status: 'failed', failure: `the output Silo does not carry ${missing.map((m) => m.name).join(', ')}, which its inputs do` });
-    const csv = toCsv(table);
-    const file = await deps.services.call(uploadFile, {
-      params: { siloId: doc.output.siloId, sourceId: doc.output.sourceId }, body: { filename: doc.output.filename, contentBase64: Buffer.from(csv, 'utf8').toString('base64') },
-    }, { ...options, idempotencyKey: `pipeline.${idempotencyKey ?? started.id}` });
-    return finish({ status: 'completed', rows: table.rows.length, siloFileId: file.id });
-  } catch (error) {
-    const reason = isAppError(error) ? error.message : 'the run stopped';
-    const failed = await finish({ status: 'failed', failure: reason });
-    if (rethrow || !isAppError(error)) throw error;
-    return failed;
-  }
+  };
+  if (!background) return work();
+  // Answered now; the run's row says how it ends.
+  void work().catch((error: unknown) => {
+    deps.logger.failure('a pipeline run stopped; its run records why', error, { event: 'workspace.pipeline_run_failed', organisationId: p.organisationId, resourceId: p.id });
+  });
+  return runViewOf(started);
 }
 
 // ----------------------------------------------------------------------------- schedules (D241)

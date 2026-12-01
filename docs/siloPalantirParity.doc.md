@@ -23,7 +23,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 |---|---|---|---|
 | Data Connection: sources, agents, syncs | Connect: 60+ protocols, the Silo Agent, connectors written from documentation | Match *check* | — |
 | Pipeline Builder: visual transforms, joins, aggregates | Pipelines (D235): filter, compute, join, aggregate, dedupe, window, series, as-of join, traverse, union, optimise, code | Match | — |
-| Pipeline Builder "Use LLM": AI reads text into columns | — | **Missing** | **D383**: an AI step in pipelines (values read from text, typed, per row) |
+| Pipeline Builder "Use LLM": AI reads text into columns | AI step in pipelines (D383): typed values per row, previewed on 20 rows, run whole | Match *check* | Built 2026-12-01; check against Foundry on real mail |
 | Incremental pipelines: only new rows processed | Schedules (D241) rerun whole | **Partial** | **D384**: incremental runs keyed on the source's identifier, an AI step never re-reading a row it has read |
 | Datasets backing object types, materialised | Pipelines write into an Import Silo, mapped by hand | **Partial** | **D385**: a pipeline's output made an object type automatically (D379) and kept current |
 | Data lineage across pipelines | Lineage (spec 59) | Match *check* | — |

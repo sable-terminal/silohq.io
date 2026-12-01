@@ -275,7 +275,7 @@ function CellEditor({ cell, tables, columnsOf, onChange, ask }: {
       return (
         <div className={styles.stackTight}>
           <div className={styles.fields}>{nameField}{source(cell.input, (v) => onChange({ ...cell, input: v }), 'From')}</div>
-          <Steps steps={cell.steps} inputs={tables} start={columnsOf(cell.input)} inputColumns={columnsOf} onChange={(steps) => onChange({ ...cell, steps })} />
+          <Steps steps={cell.steps} inputs={tables} start={columnsOf(cell.input)} inputColumns={columnsOf} without={['extract']} onChange={(steps) => onChange({ ...cell, steps })} />
         </div>
       );
     case 'stats':

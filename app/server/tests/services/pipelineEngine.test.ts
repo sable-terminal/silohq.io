@@ -1,12 +1,13 @@
 // Pipeline steps (D235): filter, compute, join, aggregate, sort, select, dedupe and limit; an error
 // naming its step; CSV that cannot run as a spreadsheet formula. The general steps (D319): series,
-// window, as-of join, traverse, unnest and union. Optimise (D322); code in the sandbox (D323).
+// window, as-of join, traverse, unnest and union. Optimise (D322); code in the sandbox (D323); values read from text by
+// Silo's AI (D383), the AI stood in for.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { overlaid } from '../../src/services/workspace/pipelines.service.ts';
-import { periodsBetween, periodStart, runSteps, runStepsWith, StepError, tableFrom, toCsv, type Compile, type RunCode, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
+import { extractedCell, MAX_EXTRACT_ROWS, periodsBetween, periodStart, type ReadText, runSteps, runStepsWith, StepError, tableFrom, toCsv, type Compile, type RunCode, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
 import { runSandboxed } from '../../src/utils/sandbox.util.ts';
 
 // A tiny stand-in for CEL: column names and number literals with > and *, enough to test the steps.
@@ -249,4 +250,69 @@ test('code (D323): the document accepts a code step, its limit 1 to 60 seconds',
   assert.equal(doc({ op: 'code', language: 'python', source: 'x', seconds: 61 }).success, false);
   assert.equal(doc({ op: 'code', language: 'ruby', source: 'x' }).success, false);
   assert.equal(doc({ op: 'code', language: 'python', source: '   ' }).success, false);
+});
+
+const mail: Table = {
+  columns: ['subject', 'body', 'id'],
+  rows: [
+    ['Your order', 'Order RM-1 total £120.50 placed 2026-03-02', 'm1'],
+    ['Dispatched', Buffer.from('<p>Order RM-1 has shipped &amp; total &pound;120.50</p>', 'utf8').toString('base64'), 'm2'],
+    [null, null, 'm3'],
+  ],
+};
+const extracting = (fields: { as: string; type: 'string' | 'integer' | 'decimal' | 'date' | 'boolean'; find: string }[]) =>
+  [{ op: 'extract' as const, from: ['subject', 'body'], fields }];
+
+test('extract (D383): each row\'s text, labelled by column and as people read it, given to the AI; its values typed into new columns', async () => {
+  const seen: (string | null)[][] = [];
+  const read: ReadText = async (_fields, texts) => {
+    seen.push([...texts]);
+    return texts.map((t) => (t === null ? {} : { order: /RM-\d+/.exec(t)?.[0] ?? null, total: '120.50', placed: t.includes('placed') ? '2026-03-02' : 'last week' }));
+  };
+  const out = await runStepsWith(new Map([['mail', mail]]), 'mail', extracting([
+    { as: 'order', type: 'string', find: 'the order number' }, { as: 'total', type: 'decimal', find: 'the total in pounds' }, { as: 'placed', type: 'date', find: 'when it was placed' },
+  ]), compile, { extract: read });
+  assert.deepEqual(out.columns, ['subject', 'body', 'id', 'order', 'total', 'placed']);
+  assert.deepEqual(out.rows.map((r) => r.slice(3)), [['RM-1', 120.5, '2026-03-02'], ['RM-1', 120.5, null], [null, null, null]], 'a date not given as a date is empty');
+  assert.equal(seen[0]![0], 'subject: Your order\nbody: Order RM-1 total £120.50 placed 2026-03-02');
+  assert.equal(seen[0]![1], 'subject: Dispatched\nbody: Order RM-1 has shipped & total £120.50', 'base64 decoded, markup reduced');
+  assert.equal(seen[0]![2], null, 'no text: nothing to read');
+});
+
+test('extract (D383): whole or not at all: no AI, a failed read, too many rows, a column taken', async () => {
+  const inputs = new Map([['mail', mail]]);
+  const steps = extracting([{ as: 'order', type: 'string', find: 'the order number' }]);
+  await assert.rejects(runStepsWith(inputs, 'mail', steps, compile, {}), (e: unknown) => e instanceof StepError && e.step === 1 && /only where a pipeline runs/.test(e.message));
+  assert.throws(() => runSteps(inputs, 'mail', steps, compile), /only where a pipeline runs/);
+  await assert.rejects(runStepsWith(inputs, 'mail', steps, compile, { extract: async () => { throw new Error('its super admin switched it off'); } }),
+    (e: unknown) => e instanceof StepError && /switched it off/.test(e.message));
+  await assert.rejects(runStepsWith(inputs, 'mail', steps, compile, { extract: async () => [{}] }), /did not answer every row/);
+  const many: Table = { columns: ['body'], rows: Array.from({ length: MAX_EXTRACT_ROWS + 1 }, (_, i) => [`m${i}`]) };
+  await assert.rejects(runStepsWith(new Map([['m', many]]), 'm', [{ op: 'extract', from: ['body'], fields: [{ as: 'x', type: 'string', find: 'x' }] }], compile, { extract: async (_f, t) => t.map(() => ({})) }),
+    /at most 2,000 rows/);
+  await assert.rejects(runStepsWith(inputs, 'mail', extracting([{ as: 'id', type: 'string', find: 'x' }]), compile, { extract: async (_f, t) => t.map(() => ({})) }), /already a column id/);
+  await assert.rejects(runStepsWith(inputs, 'mail', [{ op: 'extract', from: ['nope'], fields: [{ as: 'x', type: 'string', find: 'x' }] }], compile, { extract: async (_f, t) => t.map(() => ({})) }), /no column nope/);
+});
+
+test('extract (D383): a value the AI gives that is not of its type is empty, never coerced into a wrong one', () => {
+  assert.equal(extractedCell('12', 'integer'), 12);
+  assert.equal(extractedCell('12.5', 'integer'), null);
+  assert.equal(extractedCell('1,234.50', 'decimal'), 1234.5);
+  assert.equal(extractedCell('£12', 'decimal'), null);
+  assert.equal(extractedCell('2026-02-30', 'date'), null);
+  assert.equal(extractedCell('2026-02-28', 'date'), '2026-02-28');
+  assert.equal(extractedCell('yes', 'boolean'), null);
+  assert.equal(extractedCell(true, 'boolean'), true);
+  assert.equal(extractedCell('  ', 'string'), null);
+  assert.equal(extractedCell(42, 'string'), '42');
+});
+
+test('extract (D383): the document takes one to five columns and values, each value its own column', () => {
+  const doc = (step: Record<string, unknown>) => pipelineDocument.safeParse({ schemaVersion: '1', inputs: [{ id: 'a', objectSetId: '00000000-0000-4000-8000-000000000001', propertyIds: ['00000000-0000-4000-8000-000000000002'] }], steps: [step] });
+  const field = { as: 'total', type: 'decimal', find: 'the total' };
+  assert.ok(doc({ op: 'extract', from: ['body'], fields: [field] }).success);
+  assert.equal(doc({ op: 'extract', from: [], fields: [field] }).success, false);
+  assert.equal(doc({ op: 'extract', from: ['body'], fields: [field, field] }).success, false);
+  assert.equal(doc({ op: 'extract', from: ['body'], fields: [{ ...field, find: ' ' }] }).success, false);
+  assert.equal(doc({ op: 'extract', from: ['body'], fields: [{ ...field, type: 'money' }] }).success, false);
 });

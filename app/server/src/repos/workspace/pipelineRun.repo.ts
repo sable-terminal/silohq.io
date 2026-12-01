@@ -28,6 +28,14 @@ export const pipelineRunRepo = {
     return updateRow(db, pipelineRunTable, { id }, changes);
   },
 
+  /** D383: a pipeline's runs still running that started before the time given, recorded as stopped (Silo restarted while they ran). */
+  async failStale(db: Queryable, pipelineId: string, before: string, failure: string): Promise<number> {
+    const { rowCount } = await db.query(
+      `update workspace.pipeline_runs set status = 'failed', failure = $3, finished_at = now()
+        where pipeline_id = $1 and status = 'running' and started_at < $2`, [pipelineId, before, failure]);
+    return rowCount ?? 0;
+  },
+
   /** A pipeline's runs, newest first. */
   async listForPipeline(db: Queryable, pipelineId: string): Promise<PipelineRun[]> {
     const { rows } = await db.query(
