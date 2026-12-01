@@ -74,10 +74,10 @@ export type Step =
 export type ExtractType = 'string' | 'integer' | 'decimal' | 'date' | 'boolean';
 export interface ExtractField { as: string; type: ExtractType; find: string }
 /**
- * Reads the fields from each row's text (the step's columns labelled by name), answering each row's values by field name
+ * Reads the step's fields from each row's text (its columns labelled by name), answering each row's values by field name
  * in the order given; null where the row has no text. It throws (a StepError's message) where the step cannot be done whole.
  */
-export type ReadText = (fields: readonly ExtractField[], texts: readonly (string | null)[], step: number) => Promise<Record<string, unknown>[]>;
+export type ReadText = (step: { from: readonly string[]; fields: readonly ExtractField[] }, texts: readonly (string | null)[], at: number) => Promise<Record<string, unknown>[]>;
 
 export type { RunCode, Solve };
 
@@ -336,8 +336,6 @@ async function codeStep(t: Table, s: Extract<Step, { op: 'code' }>, step: number
 
 // ----------------------------------------------------------------------------- extract (D383)
 
-/** Rows one extract step reads, at most. */
-export const MAX_EXTRACT_ROWS = 2_000;
 /** Characters of one row's text the AI reads, at most. */
 export const MAX_EXTRACT_TEXT = 18_000;
 
@@ -376,12 +374,9 @@ async function extractStep(t: Table, s: Extract<Step, { op: 'extract' }>, step: 
   const from = s.from.map((c) => index(t, c, step));
   for (const f of s.fields) if (t.columns.includes(f.as)) throw new StepError(step, `there is already a column ${f.as}`);
   if (new Set(s.fields.map((f) => f.as)).size !== s.fields.length) throw new StepError(step, 'two values would have the same column');
-  if (t.rows.length > MAX_EXTRACT_ROWS) {
-    throw new StepError(step, `Silo's AI reads at most ${MAX_EXTRACT_ROWS.toLocaleString('en-GB')} rows in one step, and this step has ${t.rows.length.toLocaleString('en-GB')}: keep fewer rows before it`);
-  }
   const texts = t.rows.map((r) => rowText(t, r, from));
   let values: Record<string, unknown>[];
-  try { values = await read(s.fields, texts, step); } catch (e) { throw new StepError(step, (e as Error).message); }
+  try { values = await read(s, texts, step); } catch (e) { throw new StepError(step, (e as Error).message); }
   if (values.length !== t.rows.length) throw new StepError(step, 'Silo\'s AI did not answer every row');
   return {
     columns: [...t.columns, ...s.fields.map((f) => f.as)],

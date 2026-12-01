@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { overlaid } from '../../src/services/workspace/pipelines.service.ts';
-import { extractedCell, MAX_EXTRACT_ROWS, periodsBetween, periodStart, type ReadText, runSteps, runStepsWith, StepError, tableFrom, toCsv, type Compile, type RunCode, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
+import { extractedCell, periodsBetween, periodStart, type ReadText, runSteps, runStepsWith, StepError, tableFrom, toCsv, type Compile, type RunCode, type Table } from '../../src/services/workspace/pipelineEngine.service.ts';
 import { runSandboxed } from '../../src/utils/sandbox.util.ts';
 
 // A tiny stand-in for CEL: column names and number literals with > and *, enough to test the steps.
@@ -279,7 +279,7 @@ test('extract (D383): each row\'s text, labelled by column and as people read it
   assert.equal(seen[0]![2], null, 'no text: nothing to read');
 });
 
-test('extract (D383): whole or not at all: no AI, a failed read, too many rows, a column taken', async () => {
+test('extract (D383): whole or not at all: no AI, a failed read, a row unanswered, a column taken', async () => {
   const inputs = new Map([['mail', mail]]);
   const steps = extracting([{ as: 'order', type: 'string', find: 'the order number' }]);
   await assert.rejects(runStepsWith(inputs, 'mail', steps, compile, {}), (e: unknown) => e instanceof StepError && e.step === 1 && /only where a pipeline runs/.test(e.message));
@@ -287,9 +287,6 @@ test('extract (D383): whole or not at all: no AI, a failed read, too many rows, 
   await assert.rejects(runStepsWith(inputs, 'mail', steps, compile, { extract: async () => { throw new Error('its super admin switched it off'); } }),
     (e: unknown) => e instanceof StepError && /switched it off/.test(e.message));
   await assert.rejects(runStepsWith(inputs, 'mail', steps, compile, { extract: async () => [{}] }), /did not answer every row/);
-  const many: Table = { columns: ['body'], rows: Array.from({ length: MAX_EXTRACT_ROWS + 1 }, (_, i) => [`m${i}`]) };
-  await assert.rejects(runStepsWith(new Map([['m', many]]), 'm', [{ op: 'extract', from: ['body'], fields: [{ as: 'x', type: 'string', find: 'x' }] }], compile, { extract: async (_f, t) => t.map(() => ({})) }),
-    /at most 2,000 rows/);
   await assert.rejects(runStepsWith(inputs, 'mail', extracting([{ as: 'id', type: 'string', find: 'x' }]), compile, { extract: async (_f, t) => t.map(() => ({})) }), /already a column id/);
   await assert.rejects(runStepsWith(inputs, 'mail', [{ op: 'extract', from: ['nope'], fields: [{ as: 'x', type: 'string', find: 'x' }] }], compile, { extract: async (_f, t) => t.map(() => ({})) }), /no column nope/);
 });

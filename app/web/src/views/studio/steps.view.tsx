@@ -356,7 +356,7 @@ function ExtractEditor({ step, columns, onChange }: { step: Extracting; columns:
     <div className={styles.stackTight}>
       <p className={styles.muted}>
         Silo&apos;s AI reads each row&apos;s text in the columns you tick and fills a column for each value you name. Where the text does not say it, the value is left empty: it never guesses.
-        It reads only systems whose super admin lets it read their text, and each read is recorded. A preview reads the first 20 rows; a run reads every row (at most 2,000), so keep only the rows you need before this step.
+        It reads only systems whose super admin lets it read their text, and each read is recorded. A text it has read is never sent again. A preview reads up to 20 rows&apos; text; a run reads every row, at most 2,000 new texts a run (run it again for the rest), so keep only the rows you need before this step.
       </p>
       <ColumnChecks legend="Text to read" chosen={step.from} columns={columns} onChange={(from) => onChange({ ...step, from: from.slice(0, 5) })}
         hint="Up to five columns, such as an email's subject and body." />

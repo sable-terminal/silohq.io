@@ -39,6 +39,8 @@ export interface WorkspaceOptions {
   /** How often the sweep looks; default 15 seconds. */
   sweepTickMs?: number;
   now?: () => number;
+  /** D384: rows' text an AI step has Silo's AI read in one run, at most (default 2,000); the rest in later runs. */
+  extractRowsPerRun?: number;
 }
 
 export function createWorkspaceService(options: WorkspaceOptions = {}) {
@@ -50,6 +52,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
       const workspace = {
         databases: deps.databases, services: deps.services, data: deps.redis.data!, logger: deps.logger,
         engine: options.engine ?? createContractEngine(deps.services),
+        ...(options.extractRowsPerRun === undefined ? {} : { extractRowsPerRun: options.extractRowsPerRun }),
       };
       const c = workspaceController(workspace);
       const metrology = metrologyController(workspace);

@@ -28,6 +28,7 @@ export * from './objectViewLayout.schema.ts';
 export * from './pipeline.schema.ts';
 export * from './pipelineRun.schema.ts';
 export * from './pipelineSchedule.schema.ts';
+export * from './pipelineTextRead.schema.ts';
 export * from './processAnalysis.schema.ts';
 export * from './pushDevice.schema.ts';
 export * from './recentItem.schema.ts';

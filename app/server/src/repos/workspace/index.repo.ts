@@ -28,6 +28,7 @@ export * from './objectViewLayout.repo.ts';
 export * from './pipeline.repo.ts';
 export * from './pipelineRun.repo.ts';
 export * from './pipelineSchedule.repo.ts';
+export * from './pipelineTextRead.repo.ts';
 export * from './processAnalysis.repo.ts';
 export * from './pushDevice.repo.ts';
 export * from './recentItem.repo.ts';

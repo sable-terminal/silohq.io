@@ -123,16 +123,25 @@ describe('values read from text (D381)', () => {
     assert.deepEqual(rows[0], { caller_service: 'workspace' });
   });
 
-  test('a preview reads the first rows only, and says so', async () => {
+  test('a preview reads the first rows\' text only, and says so; the same text in two rows is read once', async () => {
+    readsColumns();
     readsColumns();
     readsColumns();
     const sent = r.modelRequests.length;
-    const out = await preview(pipeline(true));
+    // Every supplier twice: the same text twice is read once (ten texts, one call).
+    const twice = await preview(pipeline(true));
+    assert.deepEqual([twice.total, twice.sampled], [24, []]);
+    assert.equal(r.modelRequests.length, sent + 1);
+    // Each row numbered into its text: twenty-four texts, twenty read.
+    const numbered = pipeline(true);
+    numbered.steps.splice(1, 0, { op: 'window', partition: [], order: [{ column: 'email', direction: 'asc' }], functions: [{ as: 'n', fn: 'row_number' }] });
+    numbered.steps[2] = { op: 'extract', from: ['email', 'n'], fields: [{ as: 'first_letter', type: 'string', find: 'the first letter of the address' }] };
+    const out = await preview(numbered);
     assert.equal(out.failedStep, null, JSON.stringify(out.failedStep));
-    assert.equal(out.total, 24);
-    assert.deepEqual(out.sampled, [{ step: 2, read: 20, of: 22 }], '22 rows have an address; 20 read');
-    assert.equal(r.modelRequests.length, sent + 2, 'two calls of ten');
-    assert.equal(out.rows.filter((row) => row[3] !== null).length, 20);
+    assert.deepEqual(out.sampled, [{ step: 3, read: 20, of: 24 }]);
+    assert.equal(r.modelRequests.length, sent + 3, 'two calls of ten');
+    const letters = out.rows.filter((row) => row[out.columns.indexOf('first_letter')] !== null).length;
+    assert.ok(letters >= 18 && letters <= 20, `${letters}: at most the twenty read, less any without an address`);
   });
 
   test('a system whose super admin switched it off is never read: the values are unknown, and the answer says why', async () => {

@@ -21,6 +21,8 @@ export interface WorkspaceDeps {
   data: RedisStore;
   logger: Logger;
   engine: QueryEngine;
+  /** D384: rows' text an AI step has Silo's AI read in one run, at most; default 2,000. */
+  extractRowsPerRun?: number;
 }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'>;

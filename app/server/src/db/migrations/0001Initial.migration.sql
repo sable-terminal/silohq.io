@@ -10870,6 +10870,31 @@ grant select, insert, update on workspace.pipeline_runs to silo_app;
 grant select on workspace.pipeline_runs to silo_report;
 
 -- ---------------------------------------------------------------------------
+-- workspace.pipeline_text_reads (D384)
+-- What Silo's AI read from a row's text for a pipeline's AI step (D383), so a later run or preview of the pipeline never
+-- has it read the same text again: keyed by the step (a hash of the columns it reads and the values it reads) and a hash
+-- of the text, never the text. The values are record values, sealed. A completed run keeps only what its rows' text
+-- still needs; archiving the pipeline removes them.
+create table workspace.pipeline_text_reads (
+  organisation_id uuid not null references iam.organisations (id),
+  pipeline_id     uuid not null,
+  step_key        text not null check (step_key ~ '^[0-9a-f]{64}$'),
+  text_hash       text not null check (text_hash ~ '^[0-9a-f]{64}$'),
+  "values"        bytea not null,
+  model           text not null check (length(model) between 1 and 200),
+  read_at         timestamptz not null default now(),
+  primary key (organisation_id, pipeline_id, step_key, text_hash),
+  foreign key (organisation_id, pipeline_id) references workspace.pipelines (organisation_id, id)
+);
+comment on table workspace.pipeline_text_reads is 'What Silo''s AI read from a row''s text for a pipeline''s AI step (D384): never the text.';
+comment on column workspace.pipeline_text_reads."values" is
+  'Encrypted envelope of the values read, by name (JSON). AAD (organisation_id, pipeline_id, step_key, text_hash).';
+comment on column workspace.pipeline_text_reads.text_hash is 'SHA-256 of the text as it was read. Not the text.';
+select platform.enable_tenant_rls('workspace.pipeline_text_reads');
+
+grant select, insert, delete on workspace.pipeline_text_reads to silo_app;
+
+-- ---------------------------------------------------------------------------
 -- workspace.measurement_plans, workspace.measurement_runs (D315)
 -- A part's nominal features (planes, holes, cylinders, spheres: position, direction, size and tolerances), the
 -- datums a scan is aligned by, and the Import Silo source its results are written to as rows (objects the customer

@@ -14,6 +14,7 @@
 // backfilled; each failed run tells the owner; after the failures it allows in a row it pauses, and
 // an archived pipeline's schedule pauses too. Removing a schedule revokes its principal.
 
+import { createHash } from 'node:crypto';
 import { processLoad } from '../../infra/load.infra.ts';
 import { tenantMigrationRepo } from '../../repos/platform/tenantMigration.repo.ts';
 import { previewExportMarkings } from '../../contracts/files/file.contract.ts';
@@ -27,6 +28,7 @@ import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contr
 import { readBranchOverlay, stageAction } from '../../contracts/simulation/branch.contract.ts';
 import { runObjectSet } from '../../contracts/executor/result.contract.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
+import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { Pipeline } from '../../models/workspace/pipeline.model.ts';
@@ -34,7 +36,7 @@ import type { PipelineRun } from '../../models/workspace/pipelineRun.model.ts';
 import type { PipelineSchedule } from '../../models/workspace/pipelineSchedule.model.ts';
 import { organisationRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
-import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo } from '../../repos/workspace/index.repo.ts';
+import { pipelineRepo, pipelineRunRepo, pipelineScheduleRepo, pipelineTextReadRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
@@ -49,62 +51,121 @@ import { readRange, typesOf } from './workbooks.service.ts';
 const PREVIEW_EXTRACT_ROWS = 20;
 const EXTRACT_BATCH = 10;
 const EXTRACT_CONCURRENCY = 3;
+/** D384: texts an AI step has Silo's AI read in one run, at most (WorkspaceDeps.extractRowsPerRun); the rest in the next. */
+const EXTRACT_ROWS_PER_RUN = 2_000;
 /** A run still running this long after it started was stopped (Silo restarted while it ran). */
 const STALE_RUN_MS = 60 * 60_000;
 
 /** D383: an AI step read only some rows for a preview: which step, how many rows it read, of how many with text. */
 interface Sampled { step: number; read: number; of: number }
 
+/** D384: an AI step's key: what it reads and the values it reads, so a changed step reads again. */
+const stepKeyOf = (step: { from: readonly string[]; fields: readonly { as: string; type: string; find: string }[] }) =>
+  sha256Hex(JSON.stringify({ from: step.from, fields: step.fields.map((f) => [f.as, f.type, f.find]) }));
+const sha256Hex = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const textReadBinding = (pipelineId: string, stepKey: string, textHash: string) =>
+  ({ table: 'workspace.pipeline_text_reads', pipeline_id: pipelineId, step_key: stepKey, text_hash: textHash });
+
+/** How an AI step reads: for a saved pipeline, what was read before is kept and used again (D384); a preview reads its first rows only. */
+interface Reading {
+  pipelineId?: string | undefined;
+  /** A preview: what it left unread is said here. */
+  sampled?: Sampled[] | undefined;
+  /** A run: each AI step's key and the hashes of the texts it was given, kept after it completes, the rest let go. */
+  seen?: Map<string, Set<string>> | undefined;
+}
+
 /**
  * D383: Silo's AI reading each row's text, through the model gateway, as the caller: the gateway checks every system
  * the inputs read lets the AI read its text (any one switched off refuses the whole step: a joined column's text may be
- * from any of them) and records each call. A preview reads the first rows only and says so; a call that fails fails the
- * step, so a run never writes values half-read.
+ * from any of them) and records each call. A call that fails fails the step, so a run never writes values half-read.
+ *
+ * D384: a saved pipeline keeps what its AI steps read, sealed, by the step and the text's hash (never the text), as each
+ * call answers; a text read before is not sent again, and the same text in two rows is read once. A run reads at most
+ * extractRowsPerRun texts it has not read before: more, and it keeps those it read and fails, saying to run it again for
+ * the rest (each run reads further). Switching a system off stops Silo's AI reading its text from then on; values read
+ * before stay with the pipeline, as they stay in the output it wrote.
  */
-function textReader(deps: WorkspaceDeps, ctx: Context, connectionIds: readonly string[], sampled?: Sampled[]): ReadText {
-  return async (fields, texts, step) => {
-    if (connectionIds.length === 0) throw new Error('its inputs read no connected system, so no system lets Silo\'s AI read their text');
-    if (connectionIds.length > 10) throw new Error(`its inputs read ${connectionIds.length} systems, and Silo's AI reads text from at most 10 at once`);
-    const withText = texts.flatMap((t, n) => (t === null ? [] : [n]));
-    const reading = sampled === undefined ? withText : withText.slice(0, PREVIEW_EXTRACT_ROWS);
-    if (sampled !== undefined && reading.length < withText.length) sampled.push({ step, read: reading.length, of: withText.length });
-    const values: Record<string, unknown>[] = texts.map(() => ({}));
-    const batches: { ref: string; row: number }[][] = [];
-    for (let at = 0; at < reading.length; at += EXTRACT_BATCH) batches.push(reading.slice(at, at + EXTRACT_BATCH).map((row) => ({ ref: uuidv7(), row })));
+function textReader(deps: WorkspaceDeps, ctx: Context, connectionIds: readonly string[], reading: Reading): ReadText {
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const perRun = deps.extractRowsPerRun ?? EXTRACT_ROWS_PER_RUN;
+  return async (step, texts, at) => {
+    const stepKey = stepKeyOf(step);
+    const hashOf = texts.map((t) => (t === null ? null : sha256Hex(t)));
+    const unique = new Map<string, string>();
+    hashOf.forEach((h, n) => { if (h !== null && !unique.has(h)) unique.set(h, texts[n]!); });
+    reading.seen?.set(stepKey, new Set(unique.keys()));
+    // What was read before.
+    const known = new Map<string, Record<string, unknown>>();
+    if (reading.pipelineId !== undefined && unique.size > 0) {
+      const kept = await inTransaction(deps.databases.pool('control'), ctx.request,
+        (db) => pipelineTextReadRepo.readFor(db, reading.pipelineId!, stepKey, [...unique.keys()]), { readOnly: true });
+      for (let i = 0; i < kept.length; i += 5_000) {
+        const part = kept.slice(i, i + 5_000);
+        const opened = await deps.services.call(openRecordValues, {
+          body: { items: part.map((k) => ({ binding: textReadBinding(k.pipelineId, k.stepKey, k.textHash), sealed: k.values.toString('base64') })) },
+        }, options);
+        part.forEach((k, n) => known.set(k.textHash, JSON.parse(Buffer.from(opened.items[n]!, 'base64').toString('utf8')) as Record<string, unknown>));
+      }
+    }
+    const unread = [...unique.keys()].filter((h) => !known.has(h));
+    const limit = reading.sampled !== undefined ? Math.max(0, PREVIEW_EXTRACT_ROWS - known.size) : perRun;
+    const toRead = unread.slice(0, limit);
+    if (toRead.length > 0 && connectionIds.length === 0) throw new Error('its inputs read no connected system, so no system lets Silo\'s AI read their text');
+    if (toRead.length > 0 && connectionIds.length > 10) throw new Error(`its inputs read ${connectionIds.length} systems, and Silo's AI reads text from at most 10 at once`);
+    const batches: { ref: string; hash: string }[][] = [];
+    for (let i = 0; i < toRead.length; i += EXTRACT_BATCH) batches.push(toRead.slice(i, i + EXTRACT_BATCH).map((hash) => ({ ref: uuidv7(), hash })));
     let failure: Error | undefined;
-    const one = async (batch: { ref: string; row: number }[]) => {
+    const one = async (batch: { ref: string; hash: string }[]) => {
       if (failure !== undefined) return;
       try {
         const out = await deps.services.call(extractRecords, {
           body: {
-            connectionIds: [...connectionIds], fields: fields.map((f) => ({ name: f.as, type: f.type, find: f.find })),
-            records: batch.map((b) => ({ ref: b.ref, text: texts[b.row]! })),
+            connectionIds: [...connectionIds], fields: step.fields.map((f) => ({ name: f.as, type: f.type, find: f.find })),
+            records: batch.map((b) => ({ ref: b.ref, text: unique.get(b.hash)! })),
           },
-        }, { request: ctx.request, correlationId: ctx.correlationId });
-        for (const r of out.records) {
-          const row = batch.find((b) => b.ref === r.ref)?.row;
-          if (row !== undefined) values[row] = r.values;
-        }
+        }, options);
+        const answered = batch.map((b) => ({ hash: b.hash, values: out.records.find((r) => r.ref === b.ref)?.values ?? {} }));
+        for (const a of answered) known.set(a.hash, a.values);
+        if (reading.pipelineId !== undefined) await keepReads(deps, ctx, reading.pipelineId, stepKey, out.model, answered);
       } catch (error) {
         failure ??= new Error(isAppError(error) && error.code === 'model.ai_text_off'
           ? 'Silo\'s AI is not to read the text of a system this pipeline reads: its super admin switched it off, so nothing more was sent'
           : `Silo's AI could not read the rows: ${isAppError(error) ? error.message : 'it could not be reached'}`);
       }
     };
-    for (let at = 0; at < batches.length && failure === undefined; at += EXTRACT_CONCURRENCY) {
-      await Promise.all(batches.slice(at, at + EXTRACT_CONCURRENCY).map(one));
+    for (let i = 0; i < batches.length && failure === undefined; i += EXTRACT_CONCURRENCY) {
+      await Promise.all(batches.slice(i, i + EXTRACT_CONCURRENCY).map(one));
     }
     if (failure !== undefined) throw failure;
-    return values;
+    const withText = hashOf.filter((h) => h !== null).length;
+    if (unread.length > toRead.length) {
+      if (reading.sampled !== undefined) reading.sampled.push({ step: at, read: hashOf.filter((h) => h !== null && known.has(h)).length, of: withText });
+      else {
+        throw new Error(`Silo's AI read ${toRead.length.toLocaleString('en-GB')} of the ${unread.length.toLocaleString('en-GB')} texts it had not read before, the most it reads in one run. `
+          + 'It keeps what it read: run it again to read the next, until every row is read');
+      }
+    }
+    return hashOf.map((h) => (h === null ? {} : known.get(h) ?? {}));
   };
 }
 
+/** D384: what one call read, sealed and kept with the pipeline. */
+async function keepReads(deps: WorkspaceDeps, ctx: Context, pipelineId: string, stepKey: string, model: string, answered: { hash: string; values: Record<string, unknown> }[]) {
+  const sealed = await deps.services.call(sealRecordValues, {
+    body: { items: answered.map((a) => ({ binding: textReadBinding(pipelineId, stepKey, a.hash), value: Buffer.from(JSON.stringify(a.values), 'utf8').toString('base64') })) },
+  }, { request: ctx.request, correlationId: ctx.correlationId });
+  await inTransaction(deps.databases.pool('control'), ctx.request, (db) => pipelineTextReadRepo.keep(db, answered.map((a, n) => ({
+    organisationId: ctx.request.organisationId!, pipelineId, stepKey, textHash: a.hash, values: Buffer.from(sealed.items[n]!, 'base64'), model: model.slice(0, 200),
+  }))));
+}
+
 /** The solver when a step optimises, the sandbox for code steps (D323), and Silo's AI for AI steps (D383). */
-async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, sampled?: Sampled[]): Promise<StepTools> {
+async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, reading: Reading = {}): Promise<StepTools> {
   const reads = doc.steps.some((s) => s.op === 'extract');
   return {
     solve: await solverFor(doc.steps), code: runSandboxed,
-    extract: reads ? textReader(deps, ctx, await inputConnections(deps, ctx, doc), sampled) : undefined,
+    extract: reads ? textReader(deps, ctx, await inputConnections(deps, ctx, doc), reading) : undefined,
   };
 }
 
@@ -298,7 +359,7 @@ export async function preview(deps: WorkspaceDeps, ctx: Context, id: string, dra
     : await deps.services.call(readBranchOverlay, { params: { branchId } }, { request: ctx.request, correlationId: ctx.correlationId });
   const first = doc.inputs[0]!.id;
   const sampled: Sampled[] = [];
-  const tools = await stepTools(deps, ctx, doc, sampled);
+  const tools = await stepTools(deps, ctx, doc, { pipelineId: id, sampled });
   try {
     if (overlay === undefined) {
       const out = await runStepsWith(read.tables, first, doc.steps, compile, tools);
@@ -337,7 +398,7 @@ export async function previewDocument(deps: WorkspaceDeps, ctx: Context, doc: Pi
   const read = await readInputs(deps, ctx, doc);
   const sampled: Sampled[] = [];
   try {
-    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, sampled));
+    const out = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, { sampled }));
     return { columns: out.columns, rows: out.rows.slice(0, 100), total: out.rows.length, inputs: read.inputs, failedStep: null, whatIf: null, sampled };
   } catch (error) {
     if (error instanceof StepError) return { columns: [], rows: [], total: 0, inputs: read.inputs, failedStep: { step: error.step, message: error.message }, whatIf: null, sampled: [] };
@@ -360,7 +421,7 @@ export async function stagePlan(deps: WorkspaceDeps, ctx: Keyed, id: string, inp
   const read = await readInputs(deps, ctx, doc);
   let table: Table;
   try {
-    table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc));
+    table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, { pipelineId: id }));
   } catch (error) {
     if (error instanceof StepError) throw refuse(`step ${error.step}: ${error.message}`, 'workspace.pipeline_step_failed');
     throw error;
@@ -432,6 +493,8 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
       });
       return runViewOf(done);
     });
+  /** D384: each AI step's key and the texts it was given, so a completed run keeps only what they still need. */
+  const seen = new Map<string, Set<string>>();
   const work = async () => {
     try {
       const read = await readInputs(deps, ctx, doc);
@@ -439,7 +502,7 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
       if (refused !== undefined) return finish({ status: 'failed', failure: `the input ${refused.id} was not read for you: ${refused.refused}` });
       let table: Table;
       try {
-        table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc));
+        table = await runStepsWith(read.tables, doc.inputs[0]!.id, doc.steps, compile, await stepTools(deps, ctx, doc, { pipelineId: p.id, seen }));
       } catch (error) {
         if (error instanceof StepError) return finish({ status: 'failed', failure: `step ${error.step}: ${error.message}` });
         throw error;
@@ -455,6 +518,8 @@ async function execute(deps: WorkspaceDeps, ctx: Context, p: Pipeline, starter: 
       const file = await deps.services.call(uploadFile, {
         params: { siloId: output.siloId, sourceId: output.sourceId }, body: { filename: output.filename, contentBase64: Buffer.from(csv, 'utf8').toString('base64') },
       }, { ...options, idempotencyKey: `pipeline.${idempotencyKey ?? started.id}` });
+      await inTransaction(deps.databases.pool('control'), ctx.request,
+        (db) => pipelineTextReadRepo.prune(db, p.id, [...seen].map(([stepKey, hashes]) => ({ stepKey, textHashes: [...hashes] }))));
       return finish({ status: 'completed', rows: table.rows.length, siloFileId: file.id });
     } catch (error) {
       const reason = isAppError(error) ? error.message : 'the run stopped';
@@ -664,6 +729,8 @@ export async function archive(deps: WorkspaceDeps, ctx: Context, id: string) {
       s = await pipelineScheduleRepo.update(db, { organisationId: me.organisationId, pipelineId: id }, { status: 'paused', pausedReason: 'archived', nextRunAt: null });
       await recordEvent(db, me, ctx.correlationId, { event: 'pipeline_schedule_paused', resource: { type: 'pipeline', id }, detail: { reason: 'archived' } });
     }
+    // What its AI steps read goes with it (D384).
+    await pipelineTextReadRepo.removeForPipeline(db, id);
     return viewOf(done, s);
   });
 }

@@ -1,0 +1,175 @@
+// A pipeline's AI step kept current (D384): what Silo's AI read for a saved pipeline is kept with it, sealed, by the step
+// and a hash of the text (never the text), so a later preview or run sends only text it has not read; the same text in
+// two rows is read once; a run reads at most so many new texts and says to run it again for the rest; a completed run
+// keeps only what its rows still need, and archiving the pipeline lets it all go. The demo cell's suppliers stand in for
+// emails, their address the text; the full Import Silo stack takes the runs' output.
+
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { createImportSilo, createSource } from '../../src/contracts/siloes/import.contract.ts';
+import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
+import {
+  archivePipeline, createPipeline, getPipelineRun, previewPipeline, runPipeline, savePipeline, type PipelineDocument,
+} from '../../src/contracts/workspace/pipeline.contract.ts';
+import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
+import { createFilesService } from '../../src/routes/files/index.route.ts';
+import { createImportLoaderService } from '../../src/routes/import-loader/index.route.ts';
+import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
+import { createSiloesImportService } from '../../src/routes/siloes-import/index.route.ts';
+import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
+import { createSiloStore } from '../../src/services/connect-runtime/siloStore.service.ts';
+import { inTx } from '../db/harness.helper.ts';
+import { createMemoryStore } from './memoryStore.helper.ts';
+import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+import { createFakeBigQuery } from './warehouse.helper.ts';
+import { freePort } from './writeback.helper.ts';
+
+let r: RecognitionCell;
+let gateway: RecognitionCell['gateway'];
+let siloId: string;
+let sourceId: string;
+const store = createMemoryStore();
+const sql = (text: string, values: unknown[] = []) => inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(text, values));
+
+before(async () => {
+  const bq = createFakeBigQuery();
+  r = await startRecognitionCell([], { siloStore: createSiloStore(bq, 'silo-test-proj') });
+  const env = {
+    BIGQUERY_PROJECT_ID: 'silo-test-proj', BIGQUERY_LOCATION: 'europe-west2', SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20',
+    SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02', SILOES_PURGE_POLL_SECONDS: '1', SILOES_IMPORT_PROCESS_SECONDS: '1', SILOES_TEXT_SECONDS: '1',
+    SILOES_CAPTURE_DRAIN_SECONDS: '1', SILOES_RETENTION_SWEEP_SECONDS: '604800', OBJECT_STORE: 's3', OBJECT_BUCKET_SILOES: 'silo-test-siloes',
+    OBJECT_BUCKET_FILES: 'silo-test-files', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true',
+  };
+  await r.cell.start(approvalsService, 'approvals', 'test_app');
+  await r.cell.start(createImportLoaderService({ bigQuery: bq }), 'import-loader', 'test_app', env);
+  const filesPort = await freePort();
+  await r.cell.start(createSiloesCaptureService({ store }), 'siloes-capture', 'test_app', { ...env, SERVICE_URL_FILES: `http://127.0.0.1:${filesPort}` });
+  const big = { HTTP_MAX_BODY_BYTES: String(8 * 1024 * 1024) };
+  await r.cell.start(createSiloesImportService({ store }), 'siloes-import', 'test_app', { ...env, ...big });
+  await r.cell.start(createFilesService({ store, mediaSyncs: false }), 'files', 'test_app', { ...env, ...big, HTTP_PORT: String(filesPort) });
+  // After the Siloes, so it can write into one; four new texts a run.
+  await r.cell.start(createWorkspaceService({ sweep: false, extractRowsPerRun: 4 }), 'workspace', 'test_app');
+  // A client made now knows the services just started.
+  gateway = r.cell.client('gateway');
+  await gateway.call(setSiloesEnabled, { body: { enabled: true } }, r.cell.as(r.root));
+  await sql('update iam.organisations set storage_enabled = true where id = $1', [r.cell.org]);
+  siloId = (await gateway.call(createImportSilo, { body: { name: 'Derived', purpose: 'Pipeline outputs', retentionDays: 365 } }, r.keyed(r.root))).id;
+  sourceId = (await gateway.call(createSource, { params: { siloId }, body: { kind: 'upload' } }, r.cell.as(r.root))).id;
+});
+
+after(async () => {
+  await r?.close();
+});
+
+/** The stand-in model: each email's first letter, for every record it is sent; it counts what it was sent. */
+let textsSent = 0;
+function readsLetters(calls: number): void {
+  for (let i = 0; i < calls; i++) {
+    r.modelReplies.push((request: unknown) => {
+      const content = (request as { messages: { content: unknown }[] }).messages[1]!.content as { type: string; text: string }[];
+      const text = content.map((c) => c.text).join('\n');
+      const records = [...text.matchAll(/Record ([0-9a-f-]{36})\nemail: (\S+)/g)].map(([, ref, email]) => ({ ref, values: { letter: email!.slice(0, 1) } }));
+      textsSent += records.length;
+      return { records };
+    });
+  }
+}
+
+const doc = (region?: string): PipelineDocument => ({
+  schemaVersion: '1',
+  inputs: [{ id: 'suppliers', objectTypeId: r.type('supplier').id, propertyIds: [r.prop('supplier', 'email'), r.prop('supplier', 'region')], limit: 1000 }],
+  steps: [
+    ...(region === undefined ? [] : [{ op: 'filter' as const, cel: `region == "${region}"` }]),
+    { op: 'extract', from: ['email'], fields: [{ as: 'letter', type: 'string', find: 'the first letter of the address' }] },
+    { op: 'sort', by: [{ column: 'email', direction: 'asc' }] },
+  ],
+  output: { siloId, sourceId, filename: 'letters.csv' },
+});
+
+async function ran(pipelineId: string) {
+  const started = await gateway.call(runPipeline, { params: { pipelineId } }, r.keyed(r.root));
+  let run = started;
+  for (let i = 0; i < 200 && run.status === 'running'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    run = await gateway.call(getPipelineRun, { params: { runId: started.id } }, r.cell.as(r.root));
+  }
+  return run;
+}
+
+const kept = async (pipelineId: string) => (await sql('select text_hash, "values", model from workspace.pipeline_text_reads where pipeline_id = $1', [pipelineId])).rows;
+
+describe('a pipeline\'s AI step kept current (D384)', () => {
+  let id: string;
+
+  test('a preview keeps what it read: previewed again, nothing is sent', async () => {
+    id = (await gateway.call(createPipeline, { body: { name: 'Letters', document: doc('north') } }, r.keyed(r.root))).id;
+    readsLetters(1);
+    textsSent = 0;
+    const first = await gateway.call(previewPipeline, { params: { pipelineId: id }, body: {} }, r.cell.as(r.root));
+    assert.equal(first.failedStep, null, JSON.stringify(first.failedStep));
+    assert.deepEqual(first.rows.map((row) => row[2]), [null, 'a', 'c', 'f']);
+    assert.equal(textsSent, 3);
+    const sent = r.modelRequests.length;
+    const again = await gateway.call(previewPipeline, { params: { pipelineId: id }, body: {} }, r.cell.as(r.root));
+    assert.deepEqual(again.rows, first.rows, 'the same values');
+    assert.equal(r.modelRequests.length, sent, 'nothing sent');
+    // Kept sealed, by hashes: never the text, never a value in the clear.
+    const rows = await kept(id);
+    assert.equal(rows.length, 3);
+    for (const row of rows) {
+      assert.match(row.text_hash, /^[0-9a-f]{64}$/);
+      assert.ok(!(row.values as Buffer).toString('latin1').includes('"letter"'), 'sealed');
+      assert.equal(row.model.length > 0, true);
+    }
+  });
+
+  test('a run reads at most so many new texts: it keeps them and says to run it again; the next reads the rest, and the one after sends nothing', async () => {
+    const p = (await gateway.call(createPipeline, { body: { name: 'All letters', document: doc() } }, r.keyed(r.root))).id;
+    readsLetters(3);
+    textsSent = 0;
+    // Eleven addresses, two the same: ten texts; four a run.
+    const first = await ran(p);
+    assert.equal(first.status, 'failed');
+    assert.match(first.failure!, /^step 1: Silo's AI read 4 of the 10 texts it had not read before, the most it reads in one run\. It keeps what it read: run it again/);
+    assert.equal(textsSent, 4);
+    assert.equal((await kept(p)).length, 4);
+    readsLetters(3);
+    const second = await ran(p);
+    assert.equal(second.status, 'failed');
+    assert.match(second.failure!, /read 4 of the 6 texts/);
+    readsLetters(1);
+    const third = await ran(p);
+    assert.equal(third.status, 'completed', third.failure ?? '');
+    assert.equal(third.rows, 12);
+    assert.equal(textsSent, 10, 'each text read once, the shared address once for its two rows');
+    const sent = r.modelRequests.length;
+    const fourth = await ran(p);
+    assert.equal(fourth.status, 'completed');
+    assert.equal(r.modelRequests.length, sent, 'nothing sent');
+  });
+
+  test('a completed run keeps only what its rows still need; a changed step reads again; archived, it all goes', async () => {
+    readsLetters(1);
+    const run = await ran(id);
+    assert.equal(run.status, 'completed', run.failure ?? '');
+    assert.equal((await kept(id)).length, 3);
+    // Fewer rows: what they no longer need goes.
+    const current = (await gateway.call(savePipeline, { params: { pipelineId: id }, body: { document: doc('west'), lockVersion: 1 } }, r.keyed(r.root)));
+    readsLetters(1);
+    textsSent = 0;
+    assert.equal((await ran(id)).status, 'completed');
+    assert.equal(textsSent, 2, 'Golf and Hotel, new to this pipeline');
+    assert.equal((await kept(id)).length, 2);
+    // What it reads changed: read again.
+    const changed = doc('west');
+    changed.steps[1] = { op: 'extract', from: ['email'], fields: [{ as: 'letter', type: 'string', find: 'the first letter, in capitals' }] };
+    await gateway.call(savePipeline, { params: { pipelineId: id }, body: { document: changed, lockVersion: current.lockVersion } }, r.keyed(r.root));
+    readsLetters(1);
+    textsSent = 0;
+    assert.equal((await ran(id)).status, 'completed');
+    assert.equal(textsSent, 2);
+    assert.equal((await kept(id)).length, 2, 'the earlier step\'s reads let go');
+    await gateway.call(archivePipeline, { params: { pipelineId: id } }, r.keyed(r.root));
+    assert.equal((await kept(id)).length, 0);
+  });
+});

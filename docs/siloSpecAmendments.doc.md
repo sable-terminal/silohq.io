@@ -308,3 +308,11 @@ are in docs/siloPalantirParity.doc.md.
   recorded as running and goes on; its run says how it ended. A run still running an hour after it started is shown as
   stopped by a restart, and recorded so when the pipeline next runs. A notebook's transform has no AI step. The AI FDE
   may build one (building block extract).
+- **What an AI step read is kept with its pipeline (D384), as Foundry's incremental pipelines.** A saved pipeline keeps
+  each value its AI steps read (workspace.pipeline_text_reads), sealed under the organisation's data key, by the step (a
+  hash of the columns it reads and the values it reads) and a SHA-256 of the text, never the text. A preview or run sends
+  only text the pipeline has not read; the same text in two rows is read once. A run reads at most 2,000 new texts: more,
+  and it keeps those it read and fails, saying to run it again for the rest, so a large mailbox is read over several
+  runs. A completed run keeps only what its rows still need; a changed step reads again; archiving the pipeline lets it
+  all go. Switching a system off stops Silo's AI reading its text from then on; values read before stay with the
+  pipeline, as they stay in the output it wrote.
