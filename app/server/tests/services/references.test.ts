@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { compilePlan } from '../../src/contracts/compile/compile.contract.ts';
+import { readObjectView } from '../../src/contracts/executor/objectView.contract.ts';
 import type { QueryResult } from '../../src/contracts/executor/result.contract.ts';
 import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
@@ -47,5 +48,18 @@ describe('answers name what they point at (D388)', () => {
     });
     assert.equal(result.columns.find((c) => c.apiName === 'supplier_id')?.references?.titles['s01'], 'Acme Ltd / Acme Ltd (erp)');
     assert.equal(result.columns.find((c) => c.apiName === 'order_id')?.references, undefined);
+  });
+
+  test('an order\'s own page: its supplier by name, opening the supplier; the answer\'s named values open theirs too', async () => {
+    const list = await run({
+      nodes: [{ objectTypeId: r.type('order').id }],
+      select: [{ node: 0, property: r.prop('order', 'order_id') }, { node: 0, property: r.prop('order', 'supplier_id') }],
+    });
+    const named = list.columns.find((c) => c.apiName === 'supplier_id')!.references!;
+    const order = list.page.objects.find((o) => o.values['supplier_id'] === 's01')!;
+    const out = await r.gateway.call(readObjectView, { body: { objectTypeId: r.type('order').id, object: { objectId: order.id } } }, r.cell.as(r.root));
+    assert.equal(out.outcome, 'object', JSON.stringify(out).slice(0, 300));
+    const supplier = out.outcome === 'object' ? out.view.properties.find((p) => p.apiName === 'supplier_id') : undefined;
+    assert.deepEqual(supplier?.reference, { objectTypeId: r.type('supplier').id, objectId: named.objects!['s01'], title: 'Acme Ltd / Acme Ltd (erp)' });
   });
 });

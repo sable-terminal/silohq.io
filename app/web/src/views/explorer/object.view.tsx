@@ -79,6 +79,8 @@ function PropertyRow({ property: p }: { property: Property }) {
         {disputed ? <strong className={styles.dispute}>Systems disagree</strong>
           : p.state === 'unchecked' ? <span className={styles.muted}>Not checked: a system holding it did not answer</span>
           : p.state === 'empty' ? <span className={styles.muted}>Empty</span>
+          // D388: another object's key, shown as that object and opened from here.
+          : p.reference !== undefined ? <Link href={objectHref({ objectTypeId: p.reference.objectTypeId, objectId: p.reference.objectId }) as never}>{p.reference.title}</Link>
           : describe(p.value, p.dataType)}
         {p.effect !== 'allow' ? <> <Badge tone="warn">{p.effect === 'mask' ? 'masked' : 'redacted'}</Badge></> : null}
         {disputed ? (

@@ -45,7 +45,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | Palantir | Silo | Standing | Closes it |
 |---|---|---|---|
 | Object Explorer | Explorer | Match | — |
-| Object references shown by title | Answers name what they point at (D388): an order's supplier as its name, from the link types | Match *check* | The object view's own properties next |
+| Object references shown by title | Answers and object views name what they point at (D388): an order's supplier as its name, opening it | Match *check* | — |
 | Quiver, Contour: analysis without code | Analysis chains (37.8), charts | Match *check* | — |
 | Workshop: operational apps | Studio | Match *check* | — |
 | Vertex: graph, scenarios, simulation | Canvas, Scenarios, Simulation | Match *check* | — |

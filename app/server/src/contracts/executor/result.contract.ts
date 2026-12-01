@@ -162,7 +162,11 @@ export const resultColumn = z.object({
    * D388: a property that holds another object's key (an order's supplier), with the titles of the objects its values
    * point at, by value, as the asker may read them: shown in place of the identifiers. Record values.
    */
-  references: z.object({ objectTypeId: z.uuid(), titles: recordValue(z.record(z.string(), z.string())) }).optional(),
+  references: z.object({
+    objectTypeId: z.uuid(), titles: recordValue(z.record(z.string(), z.string())),
+    /** Each named one's object, by value: to open it. */
+    objects: recordValue(z.record(z.string(), z.uuid())).optional(),
+  }).optional(),
 });
 
 export const queryResult = z.object({

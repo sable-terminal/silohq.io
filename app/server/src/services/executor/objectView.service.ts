@@ -34,7 +34,8 @@ import { callOptions, type PlanCall } from '../planner/deps.service.ts';
 import { activeVersion } from '../planner/manifests.service.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { recordQueryEvent } from './events.service.ts';
-import { computeProperties, Refused, Run, show, type ExecutorDeps } from './execute.service.ts';
+import { computeProperties, Refused, Run, runPlan, show, type ExecutorDeps } from './execute.service.ts';
+import { lookupTitles } from './references.service.ts';
 import { mergeSingleSource, type MergedObject, type Row } from './merge.service.ts';
 import { masked, typed, type Json } from './values.service.ts';
 
@@ -383,6 +384,19 @@ async function viewOf(deps: ExecutorDeps, call: Call, input: { objectTypeId: str
     incomplete: failed.map((f) => ({ connectionId: f.step.source.connectionId, sourceObject: f.step.source.sourceObject, reason: f.reason })),
     actions,
   };
+  // D388: a property holding another object's key is shown by that object's title, read as the reader.
+  for (const p of view.properties) {
+    const property = type.properties.find((x) => x.identityId === p.identityId);
+    if (property === undefined || p.effect !== 'allow' || (typeof p.value !== 'string' && typeof p.value !== 'number')) continue;
+    const named = await lookupTitles(program.manifest, type.id, property, [p.value], async ({ plan, parameters, references: refs }) => {
+      const out = await runPlan(deps, { ...call, signal: AbortSignal.timeout(deps.bounds.wallTimeMs) }, {
+        plan, parameters: parameters as never, trigger: 'object_view', useCache: true, names: false, references: refs,
+      });
+      return out.outcome === 'answer' ? out.result : undefined;
+    }).catch(() => undefined);
+    const key = String(p.value);
+    if (named?.titles[key] !== undefined && named.ids[key] !== undefined) p.reference = { objectTypeId: named.objectTypeId, objectId: named.ids[key]!, title: named.titles[key]! };
+  }
   await recordQueryEvent(deps.databases, call.request, call.correlationId, 'object_view_opened', {
     object_type_id: type.id, object_id: object.id, withheld: view.withheld.length,
   });

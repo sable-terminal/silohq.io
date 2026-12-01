@@ -416,3 +416,6 @@ fix for one question.
   - A title the asker may not see is not shown; the identifier stays.
   - Where the systems disagree on a title, each value is shown ("Acme Ltd / Acme Ltd (erp)").
   - The web shows the title wherever an answer shows the value: its table, its chart labels and its sentence.
+  - In an answer's table the title opens the object it names (`references.objects`).
+- **34, the object view names its references.** A property holding another object's key is shown by that object's title
+  (`properties[].reference`: its type, id and title, read as the reader), opening it.

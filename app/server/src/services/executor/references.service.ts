@@ -67,9 +67,42 @@ function titleOf(o: ResultObject, apiName: string): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
+/** The titles of the objects these values point at, by value, and each one's id: undefined where none is found. */
+export async function lookupTitles(manifest: Manifest & { version: { id: string } }, typeId: string, property: PropertyView,
+  rawValues: readonly unknown[], read: ReadTitles): Promise<{ objectTypeId: string; titles: Record<string, string>; ids: Record<string, string> } | undefined> {
+  const target = referenceOf(manifest, typeId, property);
+  if (target === undefined || target.type.titlePropertyIdentityId === target.key?.identityId) return undefined;
+  const title = target.type.properties.find((p) => p.identityId === target.type.titlePropertyIdentityId);
+  if (title === undefined) return undefined;
+  const values = [...new Set(rawValues.filter((v): v is string | number => typeof v === 'string' || typeof v === 'number'))].slice(0, MAX_NAMED);
+  if (values.length === 0) return undefined;
+  const key = target.key;
+  // By the key property where there is one (found at the source); else the type's objects, matched by their records.
+  const plan = queryPlan.parse({
+    schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: manifest.version.id,
+    nodes: [{ objectTypeId: target.type.id, filters: key === undefined ? [] : [{ property: key.identityId, op: 'in', value: { param: 'p1' } }] }],
+    select: [{ node: 0, property: title.identityId }, ...(key === undefined ? [] : [{ node: 0, property: key.identityId }])],
+    limit: key === undefined ? MAX_SCANNED : MAX_NAMED,
+  });
+  const found = await read({ plan, parameters: key === undefined ? {} : { p1: values }, references: key === undefined }).catch(() => undefined);
+  if (found === undefined || (key === undefined && found.population > MAX_SCANNED)) return undefined;
+  const wanted = new Set(values.map(String));
+  const titles: Record<string, string> = {};
+  const ids: Record<string, string> = {};
+  for (const o of found.page.objects) {
+    const name = titleOf(o, title.apiName);
+    if (name === undefined) continue;
+    const keys = key !== undefined
+      ? [o.values[key.apiName]].filter((v): v is string | number => typeof v === 'string' || typeof v === 'number').map(String)
+      : (o.records ?? []).filter((r) => r.connectionId === target.identifier!.connectionId && r.sourceObject === target.identifier!.sourceObject && wanted.has(r.reference)).map((r) => r.reference);
+    for (const k of keys) { titles[k] = name; ids[k] = o.id; }
+  }
+  return Object.keys(titles).length === 0 ? undefined : { objectTypeId: target.type.id, titles, ids };
+}
+
 /**
  * Each column that points at another type named: its distinct values (at most MAX_NAMED) looked up there by key, and
- * each found one's title kept beside the column. A column whose type has no title, or that the asker cannot read, is left.
+ * each found one's title and id kept beside the column. A column whose type has no title, or that the asker cannot read, is left.
  */
 export async function nameReferences(manifest: Manifest & { version: { id: string } }, nodeTypes: readonly (string | undefined)[],
   header: Pick<QueryResult, 'columns'>, items: readonly (ResultObject | ResultGroup)[], read: ReadTitles): Promise<void> {
@@ -78,37 +111,8 @@ export async function nameReferences(manifest: Manifest & { version: { id: strin
     const type = manifest.objectTypes.find((t) => t.id === typeId);
     const property = type?.properties.find((p) => p.identityId === column.property);
     if (type === undefined || property === undefined || column.effect !== 'allow') continue;
-    const target = referenceOf(manifest, type.id, property);
-    if (target === undefined || target.type.titlePropertyIdentityId === target.key?.identityId) continue;
-    const title = target.type.properties.find((p) => p.identityId === target.type.titlePropertyIdentityId);
-    if (title === undefined) continue;
-    const values = [...new Set(items.map((item) => ('key' in item ? item.key : item.values)[column.apiName])
-      .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number'))].slice(0, MAX_NAMED);
-    if (values.length === 0) continue;
-    const key = target.key;
-    // By the key property where there is one (found at the source); else the type's objects, matched by their records.
-    const plan = queryPlan.parse({
-      schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: manifest.version.id,
-      nodes: [{ objectTypeId: target.type.id, filters: key === undefined ? [] : [{ property: key.identityId, op: 'in', value: { param: 'p1' } }] }],
-      select: [{ node: 0, property: title.identityId }, ...(key === undefined ? [] : [{ node: 0, property: key.identityId }])],
-      limit: key === undefined ? MAX_SCANNED : MAX_NAMED,
-    });
-    const found = await read({ plan, parameters: key === undefined ? {} : { p1: values }, references: key === undefined }).catch(() => undefined);
-    if (found === undefined || (key === undefined && found.population > MAX_SCANNED)) continue;
-    const wanted = new Set(values.map(String));
-    const titles: Record<string, string> = {};
-    for (const o of found.page.objects) {
-      const name = titleOf(o, title.apiName);
-      if (name === undefined) continue;
-      if (key !== undefined) {
-        const value = o.values[key.apiName];
-        if (typeof value === 'string' || typeof value === 'number') titles[String(value)] = name;
-        continue;
-      }
-      for (const r of o.records ?? []) {
-        if (r.connectionId === target.identifier!.connectionId && r.sourceObject === target.identifier!.sourceObject && wanted.has(r.reference)) titles[r.reference] = name;
-      }
-    }
-    if (Object.keys(titles).length > 0) column.references = { objectTypeId: target.type.id, titles };
+    const values = items.map((item) => ('key' in item ? item.key : item.values)[column.apiName]);
+    const named = await lookupTitles(manifest, type.id, property, values, read);
+    if (named !== undefined) column.references = { objectTypeId: named.objectTypeId, titles: named.titles, objects: named.ids };
   }
 }

@@ -18,6 +18,14 @@ import styles from './result.component.module.css';
 export type ResultPage = Output<'readResultPage'>;
 type ResultColumn = Output<'readResult'>['columns'][number];
 
+/** D388: a value as shown, opening the object it names where it names one. */
+function Shown({ column, value }: { column: { dataType?: string | undefined; references?: ResultColumn['references'] | undefined } | undefined; value: unknown }) {
+  const text = columnValue(column, value);
+  const id = (typeof value === 'string' || typeof value === 'number') ? column?.references?.objects?.[String(value)] : undefined;
+  return id !== undefined && column?.references !== undefined
+    ? <Link href={objectHref({ objectTypeId: column.references.objectTypeId, objectId: id }) as never}>{text}</Link> : <>{text}</>;
+}
+
 export function ResultTable({ page, label = 'Result', selected, columns: resultColumns }: {
   page: ResultPage; label?: string;
   /** The answer's columns: a value that points at another object is shown by its title (D388). */
@@ -40,7 +48,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
           <tbody ref={body}>
             {page.groups.map((g, i) => (
               <tr key={i} aria-selected={selected !== undefined ? JSON.stringify(g.key) === selected : undefined} className={selected !== undefined && JSON.stringify(g.key) === selected ? styles.selected : undefined}>
-                {keys.map((k) => <td key={k}>{columnValue(resultColumns?.find((c) => c.apiName === k), g.key[k])}</td>)}
+                {keys.map((k) => <td key={k}><Shown column={resultColumns?.find((c) => c.apiName === k)} value={g.key[k]} /></td>)}
                 {measures.map((m) => <td key={m} className={styles.number}>{formatValue('decimal', g.measures[m])}</td>)}
               </tr>
             ))}
@@ -66,7 +74,8 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
                 const text = o.disputed.includes(c)
                   ? <span className={styles.disputed} title="The systems disagree: each value is shown, none is chosen">{held ?? 'Systems disagree'}</span>
                   : o.masked.includes(c) || o.redacted.includes(c) ? <span className={styles.muted}>Not visible to you</span>
-                  : columnValue({ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references }, o.values[c]);
+                  : i === 0 ? columnValue({ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references }, o.values[c])
+                  : <Shown column={{ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references }} value={o.values[c]} />;
                 return i === 0
                   ? <th key={c} scope="row"><Link href={objectHref({ objectTypeId: o.objectTypeId, objectId: o.id }) as never}>{text}</Link></th>
                   : <td key={c}>{text}</td>;
