@@ -33,11 +33,14 @@ export const connectionCredentialRepo = {
     return updateRow(db, connectionCredentialTable, { id }, changes);
   },
 
-  /** The live rows of a connection, sealed columns included: the credential service only. */
-  async liveForConnection(db: Queryable, connectionId: string): Promise<ConnectionCredential[]> {
+  /**
+   * The live rows of a connection's sign-in, sealed columns included: the credential service only.
+   * whose: a person's own sign-in (D376), or null for the shared one.
+   */
+  async liveForConnection(db: Queryable, connectionId: string, whose: string | null = null): Promise<ConnectionCredential[]> {
     const { rows } = await db.query(
       `select ${connectionCredentialTable.select} from connect.connection_credentials
-       where connection_id = $1 and revoked_at is null order by field_name`, [connectionId]);
+       where connection_id = $1 and revoked_at is null and membership_id is not distinct from $2 order by field_name`, [connectionId, whose]);
     return rows as ConnectionCredential[];
   },
 
@@ -45,12 +48,14 @@ export const connectionCredentialRepo = {
    * Revokes live rows and crypto-shreds them in the same statement: the sealed columns are
    * nulled as revoked_at is set, and the row stays for audit. All fields, or one.
    */
-  async revokeLive(db: Queryable, connectionId: string, fieldName?: string): Promise<number> {
+  async revokeLive(db: Queryable, connectionId: string, fieldName?: string, whose: string | null | 'everyone' = null): Promise<number> {
+    // whose: one sign-in (a person's, or the shared one when null), or every sign-in of the connection.
     const { rowCount } = await db.query(
       `update connect.connection_credentials
           set revoked_at = now(), ciphertext = null, nonce = null, dek_wrapped = null
-        where connection_id = $1 and revoked_at is null and ($2::text is null or field_name = $2)`,
-      [connectionId, fieldName ?? null]);
+        where connection_id = $1 and revoked_at is null and ($2::text is null or field_name = $2)
+          and ($3::boolean or membership_id is not distinct from $4::uuid)`,
+      [connectionId, fieldName ?? null, whose === 'everyone', whose === 'everyone' ? null : whose]);
     return rowCount ?? 0;
   },
 
@@ -77,7 +82,8 @@ export const connectionCredentialRepo = {
     await db.query(
       `insert into connect.connection_credentials (id, organisation_id, connection_id, purpose, field_name, custody, auth_strategy)
        values ($1, $2, $3, 'connection_auth', $4, 'agent', $5)
-       on conflict (organisation_id, connection_id, field_name) where revoked_at is null and connection_id is not null do nothing`,
+       on conflict (organisation_id, connection_id, coalesce(membership_id, '00000000-0000-0000-0000-000000000000'::uuid), field_name)
+         where revoked_at is null and connection_id is not null do nothing`,
       [row.id, row.organisationId, row.connectionId, row.fieldName, row.authStrategy]);
   },
 
@@ -93,11 +99,20 @@ export const connectionCredentialRepo = {
   },
 
   /** Live rows without the sealed columns, through the safe view: what any service may read. */
-  async liveMetadata(db: Queryable, connectionId: string): Promise<CredentialMetadata[]> {
+  async liveMetadata(db: Queryable, connectionId: string, whose: string | null = null): Promise<CredentialMetadata[]> {
     const { rows } = await db.query(
       `select field_name as "fieldName", expires_at as "expiresAt", refreshed_at as "refreshedAt", refresh_failure_count as "refreshFailureCount"
-       from connect.connection_credentials_safe where connection_id = $1 and revoked_at is null order by field_name`, [connectionId]);
+       from connect.connection_credentials_safe where connection_id = $1 and revoked_at is null and membership_id is not distinct from $2
+       order by field_name`, [connectionId, whose]);
     return rows as CredentialMetadata[];
+  },
+
+  /** D376: the people signed in to a per-person connection, each once, through the safe view. */
+  async peopleSignedIn(db: Queryable, connectionId: string): Promise<{ membershipId: string; since: string }[]> {
+    const { rows } = await db.query(
+      `select membership_id as "membershipId", min(created_at) as since from connect.connection_credentials_safe
+       where connection_id = $1 and revoked_at is null and membership_id is not null group by membership_id order by min(created_at)`, [connectionId]);
+    return (rows as { membershipId: string; since: Date | string }[]).map((r) => ({ membershipId: r.membershipId, since: new Date(r.since).toISOString() }));
   },
 
   /** Connections among these whose live credentials record a failed refresh, through the safe view (the Estate map's warning). */

@@ -328,7 +328,7 @@ export const AREAS: readonly Area[] = [
           'Heal proposals and rechecks', 'Earn and enable writes', 'Who may use a connection', 'Rename a connection'],
         keywords: ['integrations', 'sources', 'systems', 'credentials', 'oauth', 'change stream', 'cdc'],
         routes: ['listConnections', 'getConnection', 'createConnection', 'renameConnection', 'changeConnectionStatus', 'setConnectionParameters', 'setConnectionSecrets',
-          'setConnectionPolicyAuthority', 'setConnectionDraftReview', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'getOAuthReadiness', 'startConformanceRun', 'listConformanceRuns',
+          'setConnectionPolicyAuthority', 'setConnectionDraftReview', 'setConnectionSignIn', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'getOAuthReadiness', 'startConformanceRun', 'listConformanceRuns',
           'getConformanceRun', 'listHealProposals', 'getHealProposal', 'decideHealProposal', 'listRechecks', 'getRecheck', 'requestRecheck', 'readStream', 'enableStream',
           'disableStream', 'pauseStream', 'resumeStream', 'setChangeCapture', 'dropChangeCapture', 'setPollingFallback', 'rotateWebhookSecret', 'startChangeStreamClass',
           'grantConnection', 'listConnectionGrants', 'revokeConnectionGrant', 'listPrivateLinks', 'runWriteClass', 'getWriteClassStatus', 'setConnectionWrites'],

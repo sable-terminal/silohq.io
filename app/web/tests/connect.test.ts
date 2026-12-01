@@ -141,6 +141,21 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('D376: a super admin has each person sign in with their own account; every sign-in held ends, and the credentials become each person\'s own', async () => {
+    const shared = page.getByRole('radio', { name: 'One account for everyone' });
+    assert.equal(await shared.isChecked(), true, 'one account for everyone by default');
+    await page.getByRole('radio', { name: 'Each person signs in with their own' }).click(); // asks first: it stays unchosen until confirmed
+    const confirm = page.getByRole('dialog', { name: 'Have each person sign in with their own account?' });
+    await confirm.getByText(/Every sign-in held for Sales CRM ends now/).waitFor();
+    await confirm.getByRole('button', { name: 'Change and end every sign-in' }).click();
+    await page.getByText('Each person now signs in with their own account. Every earlier sign-in has ended.').waitFor();
+    await page.getByText('Nobody has signed in yet. Each person signs in on Settings and credentials.').waitFor();
+    assert.equal(await page.getByRole('radio', { name: 'Each person signs in with their own' }).isChecked(), true);
+    await page.getByRole('tab', { name: 'Settings and credentials' }).click();
+    await page.getByRole('heading', { name: 'Your own sign-in' }).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
   test('a Silo Agent pool, and an enrolment token shown once', async () => {
     await page.goto(`${origin}/connect/?tab=agents`);
     await page.waitForURL(`${origin}/connect/agents/`);

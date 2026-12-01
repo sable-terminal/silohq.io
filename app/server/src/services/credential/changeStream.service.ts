@@ -41,7 +41,7 @@ export function createChangeStreamCredentials(deps: ChangeStreamCredentialDeps) 
 
   return {
     async seal(caller: Caller, connectionId: string, given: string | undefined) {
-      const loaded = await deps.credentials.load(caller, connectionId);
+      const loaded = await deps.credentials.load(caller, connectionId, 'shared');
       if (loaded.connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection takes no new secrets', { code: 'connection.revoked' });
       if (loaded.manifest.changeStream?.webhook === undefined) {
         throw new AppError('validation', 'the connector declares no change stream webhook', { code: 'stream.webhook_not_declared' });
@@ -78,7 +78,7 @@ export function createChangeStreamCredentials(deps: ChangeStreamCredentialDeps) 
 
     async verify(caller: Caller, input: { connectionId: string; credentialId: string; body: string; headers: Record<string, string> },
       now: Date = new Date()): Promise<VerifyOutcome> {
-      const loaded = await deps.credentials.load(caller, input.connectionId);
+      const loaded = await deps.credentials.load(caller, input.connectionId, 'shared');
       if (loaded.connection.status !== 'active') return { valid: false, reason: 'connection_unusable' };
       const block = loaded.manifest.changeStream?.webhook;
       if (block === undefined) return { valid: false, reason: 'not_declared' };

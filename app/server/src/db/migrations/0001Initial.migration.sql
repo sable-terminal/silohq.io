@@ -5302,6 +5302,11 @@ create table connect.connections (
   drafts_need_second_reviewer    boolean not null default false,
   drafts_review_set_by           uuid,
   drafts_review_set_at           timestamptz,
+  -- D376: one sign-in for everyone (shared), or each person their own (per_person: email and other
+  -- personal data, read with the asking person's own credentials). A super admin's decision.
+  sign_in                        text not null default 'shared' check (sign_in in ('shared', 'per_person')),
+  sign_in_set_by                 uuid,
+  sign_in_set_at                 timestamptz,
   status                         text not null default 'draft'
                                    check (status in ('draft', 'probing', 'verified', 'active', 'halted', 'revoked')),
   writes_enabled                 boolean not null default false,
@@ -5329,6 +5334,7 @@ create table connect.connections (
   foreign key (organisation_id, policy_authority_granted_to) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, policy_authority_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, drafts_review_set_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, sign_in_set_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
   constraint connections_created_by_service_principal_fkey
     foreign key (organisation_id, created_by_service_principal_id) references iam.service_principals (organisation_id, id),
@@ -5433,6 +5439,8 @@ create table connect.connection_credentials (
                           check (purpose in ('connection_auth', 'oauth_client_secret', 'oauth_registration_token',
                                              'action_event_secret', 'outbound_webhook_secret', 'opcua_application_key')),
   field_name            text not null check (length(btrim(field_name)) > 0),
+  -- D376: a person's own sign-in to a connection set to per_person; null for a shared one.
+  membership_id         uuid,
   custody               text not null default 'cell' check (custody in ('cell', 'agent')),
   ciphertext            bytea,
   nonce                 bytea check (nonce is null or octet_length(nonce) = 12),
@@ -5450,6 +5458,8 @@ create table connect.connection_credentials (
   updated_at            timestamptz not null default now(),
   unique (organisation_id, id),
   foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  check (membership_id is null or (purpose = 'connection_auth' and custody = 'cell')),
   check (custody <> 'cell' or revoked_at is not null
          or (ciphertext is not null and nonce is not null and dek_wrapped is not null and key_version_id is not null)),
   check (custody <> 'agent'
@@ -5473,9 +5483,12 @@ comment on column connect.connection_credentials.custody is
 comment on column connect.connection_credentials.last_four is
   'The only clear-text fragment, computed inside the credential service. Null when custody is agent.';
 
+-- One live value of a field for a connection's shared sign-in, and one for each person's own (D376).
 create unique index connection_credentials_live_field
-  on connect.connection_credentials (organisation_id, connection_id, field_name)
+  on connect.connection_credentials (organisation_id, connection_id, coalesce(membership_id, '00000000-0000-0000-0000-000000000000'::uuid), field_name)
   where revoked_at is null and connection_id is not null;
+-- The connection's rows, and each person's within them (the unique index above is partial and by expression, so it does not serve the foreign key).
+create index connection_credentials_connection on connect.connection_credentials (organisation_id, connection_id, membership_id);
 create index connection_credentials_refresh_sweep on connect.connection_credentials (organisation_id, expires_at)
   where revoked_at is null and expires_at is not null;
 create index connection_credentials_key_version on connect.connection_credentials (organisation_id, key_version_id)
@@ -5486,12 +5499,12 @@ select platform.enable_tenant_rls('connect.connection_credentials');
 -- The AAD columns never change, or the ciphertext could not be opened.
 create trigger connection_credentials_frozen before update on connect.connection_credentials
   for each row execute function platform.freeze_columns(
-    'id', 'organisation_id', 'connection_id', 'purpose', 'field_name');
+    'id', 'organisation_id', 'connection_id', 'purpose', 'field_name', 'membership_id');
 
 -- Single mediator, enforced in the database: only silo_credential reads the sealed
 -- columns and writes the table. Every other service reads the safe view.
 grant select, insert, update on connect.connection_credentials to silo_credential;
-grant select (id, organisation_id, connection_id, purpose, field_name, custody, key_version_id, last_four,
+grant select (id, organisation_id, connection_id, purpose, field_name, membership_id, custody, key_version_id, last_four,
               auth_strategy, granted_scopes, expires_at, refreshed_at, refresh_failure_count, last_used_at,
               revoked_at, created_at, updated_at)
   on connect.connection_credentials to silo_app, silo_report;
@@ -5499,7 +5512,7 @@ grant select (id, organisation_id, connection_id, purpose, field_name, custody, 
 -- security_invoker: the caller's privileges and RLS apply, so the view shows only the
 -- caller's organisation and never the sealed columns.
 create view connect.connection_credentials_safe with (security_invoker = true) as
-  select id, organisation_id, connection_id, purpose, field_name, custody, key_version_id, last_four,
+  select id, organisation_id, connection_id, purpose, field_name, membership_id, custody, key_version_id, last_four,
          auth_strategy, granted_scopes, expires_at, refreshed_at, refresh_failure_count, last_used_at,
          revoked_at, created_at, updated_at
   from connect.connection_credentials;

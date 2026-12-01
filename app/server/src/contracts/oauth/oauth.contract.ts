@@ -24,6 +24,9 @@ export const getOAuthReadiness = defineContract({
     tokenOrigin: z.string().nullable(),
     /** What the connection holds now, never a value: live credential fields, the access token's lapse, failed refreshes. */
     credentials: z.object({ fields: z.int().min(0), expiresAt: z.string().nullable(), refreshFailures: z.int().min(0) }),
+    /** D376: one sign-in for everyone, or each person their own (credentials above are then the asker's); how many people have signed in. */
+    signIn: z.enum(['shared', 'per_person']),
+    peopleSignedIn: z.int().min(0).nullable(),
   }),
 });
 

@@ -19,6 +19,7 @@ export interface ConnectionCredential {
     | 'outbound_webhook_secret'
     | 'opcua_application_key';
   fieldName: string;
+  membershipId: string | null;
   /**
    * cell: sealed here. agent: the secret stays in the customer's key store and the cell holds none
    * (10.7).
@@ -66,6 +67,7 @@ export interface NewConnectionCredential {
     | 'outbound_webhook_secret'
     | 'opcua_application_key';
   fieldName: string;
+  membershipId?: string | null;
   custody?: 'cell' | 'agent';
   ciphertext?: Buffer | null;
   nonce?: Buffer | null;
@@ -110,6 +112,7 @@ export const connectionCredentialTable: TableSpec<ConnectionCredential> = {
     connectionId: '"connection_id"',
     purpose: '"purpose"',
     fieldName: '"field_name"',
+    membershipId: '"membership_id"',
     custody: '"custody"',
     ciphertext: '"ciphertext"',
     nonce: '"nonce"',
@@ -133,6 +136,7 @@ export const connectionCredentialTable: TableSpec<ConnectionCredential> = {
     '"connection_id" as "connectionId"',
     '"purpose"',
     '"field_name" as "fieldName"',
+    '"membership_id" as "membershipId"',
     '"custody"',
     '"ciphertext"',
     '"nonce"',

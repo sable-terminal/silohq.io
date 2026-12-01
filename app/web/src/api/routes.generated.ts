@@ -758,6 +758,7 @@ export const ROUTES = {
   setConnectionParameters: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/parameters', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionPolicyAuthority: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/policy-authority', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionSecrets: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/secrets', keyed: false, session: 'complete', access: 'service', writes: true },
+  setConnectionSignIn: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/sign-in', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionWrites: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/writes', keyed: false, session: 'complete', access: { permission: 'connector.enable_writes' }, writes: true },
   setDiscoveryEnabled: { method: 'PUT', path: '/api/v1/discovery/settings', keyed: false, session: 'complete', access: { permission: 'discovery.manage' }, writes: true },
   setEngagementLimits: { method: 'PATCH', path: '/api/v1/fde/engagements/:engagementId/limits', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1576,6 +1577,7 @@ export interface Routes {
   setConnectionParameters: typeof m10.setConnectionParametersRoute;
   setConnectionPolicyAuthority: typeof m10.setConnectionPolicyAuthorityRoute;
   setConnectionSecrets: typeof m10.setConnectionSecretsRoute;
+  setConnectionSignIn: typeof m10.setConnectionSignInRoute;
   setConnectionWrites: typeof m2.setConnectionWrites;
   setDiscoveryEnabled: typeof m11.setDiscoveryEnabled;
   setEngagementLimits: typeof m12.setEngagementLimits;

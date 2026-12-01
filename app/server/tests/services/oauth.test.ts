@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
-import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { changeConnectionStatus, createConnection, getConnection, setConnectionSecrets, setConnectionSignIn } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { completeOAuthFlow, discoverOAuthProvider, getOAuthReadiness, listOAuthClients, refreshConnectionToken, registerOAuthClient, registerSiloOAuthClient, revokeOAuthClient, startOAuthFlow } from '../../src/contracts/oauth/oauth.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
@@ -117,7 +117,8 @@ before(async () => {
       if (url.pathname === '/v1/contacts') {
         const token = req.headers.authorization?.replace(/^Bearer /, '') ?? '';
         if (!as.liveAccess.has(token)) return json(401, { message: 'expired' });
-        return json(200, { results: [{ id: 'c1', properties: { email: 'a@example.com', first: 'A', last: 'B', score: 1 } }], next: null });
+        // The record carries the token it was read with, so a test can see whose sign-in a read used (D376).
+        return json(200, { results: [{ id: 'c1', properties: { email: `${token}@example.com`, first: 'A', last: 'B', score: 1 } }], next: null });
       }
       return json(404, {});
     });
@@ -158,8 +159,8 @@ async function draftConnection(document = oauthManifest()): Promise<{ connection
   return { connectionId: connection.id, connectorId: connector.id };
 }
 
-async function activate(connectionId: string): Promise<void> {
-  let version = 1;
+async function activate(connectionId: string, from = 1): Promise<void> {
+  let version = from;
   for (const move of ['probe', 'confirm', 'activate'] as const) {
     if (move === 'confirm') await cell.passConformance(connectionId);
     version = (await gateway.call(changeConnectionStatus, { params: { connectionId }, body: { move, version } }, cell.as(root))).version;
@@ -375,7 +376,7 @@ describe('clients by sign-in server (D365)', () => {
     }));
     assert.deepEqual(await gateway.call(getOAuthReadiness, { params: { connectionId: fresh.connectionId } }, cell.as(root)),
       { signsIn: true, client: 'none', redirectUri: 'https://cell.example/oauth/callback', tokenOrigin: 'https://unregistered.example',
-        credentials: { fields: 0, expiresAt: null, refreshFailures: 0 } });
+        credentials: { fields: 0, expiresAt: null, refreshFailures: 0 }, signIn: 'shared', peopleSignedIn: null });
     const atTheirs = await draftConnection(atServer());
     assert.equal((await gateway.call(getOAuthReadiness, { params: { connectionId: atTheirs.connectionId } }, cell.as(root))).client, 'server');
     await register(atTheirs.connectorId);
@@ -389,6 +390,52 @@ describe('clients by sign-in server (D365)', () => {
       baseUrl, auth: { strategy: 'oauth2_code_pkce', fields: [], scopes: ['contacts.read'], endpoints: { authorise: 'https://idp.example/authorize', token: 'https://other.example/token' } },
     }));
     await assert.rejects(gateway.call(startOAuthFlow, { body: { connectionId: elsewhere.connectionId } }, cell.as(root)), { code: 'oauth.client_missing' });
+  });
+});
+
+describe('each person their own sign-in (D376)', () => {
+  let connectionId: string;
+  let connectorId: string;
+  let own: Signed;
+  let ownUser: string;
+  const read = (who: Signed) => executor.call(readObject, { body: { connectionId, reason: 'query', step: { object: 'contacts' } } }, cell.as(who));
+  const tokenOf = (out: { rows: Record<string, unknown>[] }) => String(out.rows[0]!['email']).split('@')[0];
+  const version = async () => (await gateway.call(getConnection, { params: { connectionId } }, cell.as(root))).version;
+
+  before(async () => {
+    ({ connectionId, connectorId } = await draftConnection());
+    await register(connectorId);
+    own = await cell.member('own-mail@acme.example', 'Admin', 'engineering');
+    ownUser = (await cell.migrate.query('select user_id from iam.memberships where id = $1', [own.membershipId])).rows[0].user_id as string;
+  });
+
+  test('who signs in is a super admin\'s to set, and changing it ends every sign-in held', async () => {
+    const { state, code } = await consent(connectionId);
+    await callback(state, code);
+    assert.equal((await liveFields(connectionId)).length, 2);
+    await assert.rejects(gateway.call(setConnectionSignIn, { params: { connectionId }, body: { mode: 'per_person', version: await version() } }, cell.as(own)),
+      { code: 'connect.not_permitted' });
+    const set = await gateway.call(setConnectionSignIn, { params: { connectionId }, body: { mode: 'per_person', version: await version() } }, cell.as(root));
+    assert.equal(set.signIn, 'per_person');
+    assert.equal(set.signInSetBy, root.membershipId);
+    assert.deepEqual(await liveFields(connectionId), [], 'the shared sign-in was revoked, so nobody reads through it as someone else');
+  });
+
+  test('each person reads through their own sign-in only; someone not signed in is told how', async () => {
+    const mine = await consent(connectionId);
+    await callback(mine.state, mine.code);
+    await activate(connectionId, await version());
+    await assert.rejects(read(own), { code: 'credential.personal_sign_in_needed' });
+    const { authorisationUrl } = await gateway.call(startOAuthFlow, { body: { connectionId } }, cell.as(own));
+    const theirs = new URL(authorisationUrl);
+    const code = `code-${uuidv7()}`;
+    as.codes.set(code, { challenge: theirs.searchParams.get('code_challenge') });
+    await gateway.call(completeOAuthFlow, { body: { state: theirs.searchParams.get('state')!, code } }, { request: { userId: ownUser, sessionId: own.sessionId } });
+    const [rootToken, ownToken] = [tokenOf(await read(root)), tokenOf(await read(own))];
+    assert.ok(rootToken?.startsWith('at-') && ownToken?.startsWith('at-'));
+    assert.notEqual(rootToken, ownToken, 'two people, two accounts');
+    const readiness = await gateway.call(getOAuthReadiness, { params: { connectionId } }, cell.as(own));
+    assert.deepEqual([readiness.signIn, readiness.peopleSignedIn, readiness.credentials.fields], ['per_person', 2, 2]);
   });
 });
 

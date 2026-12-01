@@ -20,7 +20,7 @@ import * as ind from '../connect-registry/industrial.contract.ts';
 import * as wp from '../connect-registry/writablePoint.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun } from '../conformance/conformance.contract.ts';
 import {
-  changeConnectionStatus, setConnectionDraftReview, setConnectionPolicyAuthority, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
+  changeConnectionStatus, setConnectionDraftReview, setConnectionPolicyAuthority, setConnectionSignIn, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
 } from '../connect-registry/connection.contract.ts';
 import { getConnector, getConnectorSetup, listConnectors } from '../connect-registry/connector.contract.ts';
 import { listPrivateLinks } from '../connect-registry/privateLink.contract.ts';
@@ -209,6 +209,13 @@ export const setConnectionDraftReviewRoute = definePublicRoute({
     forwards: setConnectionDraftReview, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
   });
 
+export const setConnectionSignInRoute = definePublicRoute({
+    name: 'setConnectionSignIn', method: 'PUT', path: '/connect/connections/:connectionId/sign-in', session: 'complete',
+    decidedByService: 'connect-registry checks connection.policy_authority organisation-wide: a super admin\'s decision (D376)',
+    params: setConnectionSignIn.params, body: setConnectionSignIn.body, response: setConnectionSignIn.response,
+    forwards: setConnectionSignIn, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
 export const setConnectionPolicyAuthorityRoute = definePublicRoute({
     name: 'setConnectionPolicyAuthority', method: 'PUT', path: '/connect/connections/:connectionId/policy-authority', session: 'complete',
     decidedByService: 'connect-registry checks connection.policy_authority organisation-wide: a super admin\'s decision (14.7, 44.4)',
@@ -272,7 +279,7 @@ export const listPrivateLinksRoute = definePublicRoute({
   });
 
 export const CONNECTION_ROUTES = [
-  setConnectionPolicyAuthorityRoute, setConnectionDraftReviewRoute,
+  setConnectionPolicyAuthorityRoute, setConnectionDraftReviewRoute, setConnectionSignInRoute,
   createAgentPool,
   listAgentPools,
   issueAgentEnrolmentToken,

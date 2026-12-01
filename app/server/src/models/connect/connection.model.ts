@@ -29,6 +29,9 @@ export interface Connection {
   draftsNeedSecondReviewer: boolean;
   draftsReviewSetBy: string | null;
   draftsReviewSetAt: string | null;
+  signIn: 'shared' | 'per_person';
+  signInSetBy: string | null;
+  signInSetAt: string | null;
   status: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   /** True only after the write-verify-undo conformance class passes (17.1). */
   writesEnabled: boolean;
@@ -78,6 +81,9 @@ export interface NewConnection {
   draftsNeedSecondReviewer?: boolean;
   draftsReviewSetBy?: string | null;
   draftsReviewSetAt?: string | null;
+  signIn?: 'shared' | 'per_person';
+  signInSetBy?: string | null;
+  signInSetAt?: string | null;
   status?: 'draft' | 'probing' | 'verified' | 'active' | 'halted' | 'revoked';
   writesEnabled?: boolean;
   maxPhysicalWritesPerMinute?: number | null;
@@ -111,6 +117,9 @@ export type ConnectionChanges = Partial<Pick<Connection,
   | 'draftsNeedSecondReviewer'
   | 'draftsReviewSetBy'
   | 'draftsReviewSetAt'
+  | 'signIn'
+  | 'signInSetBy'
+  | 'signInSetAt'
   | 'status'
   | 'writesEnabled'
   | 'maxPhysicalWritesPerMinute'
@@ -147,6 +156,9 @@ export const connectionTable: TableSpec<Connection> = {
     draftsNeedSecondReviewer: '"drafts_need_second_reviewer"',
     draftsReviewSetBy: '"drafts_review_set_by"',
     draftsReviewSetAt: '"drafts_review_set_at"',
+    signIn: '"sign_in"',
+    signInSetBy: '"sign_in_set_by"',
+    signInSetAt: '"sign_in_set_at"',
     status: '"status"',
     writesEnabled: '"writes_enabled"',
     maxPhysicalWritesPerMinute: '"max_physical_writes_per_minute"',
@@ -182,6 +194,9 @@ export const connectionTable: TableSpec<Connection> = {
     '"drafts_need_second_reviewer" as "draftsNeedSecondReviewer"',
     '"drafts_review_set_by" as "draftsReviewSetBy"',
     '"drafts_review_set_at" as "draftsReviewSetAt"',
+    '"sign_in" as "signIn"',
+    '"sign_in_set_by" as "signInSetBy"',
+    '"sign_in_set_at" as "signInSetAt"',
     '"status"',
     '"writes_enabled" as "writesEnabled"',
     '"max_physical_writes_per_minute" as "maxPhysicalWritesPerMinute"',

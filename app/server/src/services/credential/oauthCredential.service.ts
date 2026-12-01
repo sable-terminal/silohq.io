@@ -137,7 +137,7 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
   }
 
   /** Seals the tokens and replaces the live rows, in one transaction. */
-  async function storeTokens(caller: Caller, connectionId: string, strategy: string, tokens: Tokens): Promise<void> {
+  async function storeTokens(caller: Caller, connectionId: string, strategy: string, tokens: Tokens, whose: string | null): Promise<void> {
     const organisationId = caller.request.organisationId!;
     const rows: { id: string; field: string; sealed: SealedSecret; expiresAt: string | null }[] = [];
     for (const [field, value, expiresAt] of [['access_token', tokens.access, tokens.expiresAt], ['refresh_token', tokens.refresh, null]] as const) {
@@ -152,9 +152,10 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
     }
     await inTransaction(control, caller.request, async (db) => {
       for (const row of rows) {
-        await connectionCredentialRepo.revokeLive(db, connectionId, row.field);
+        // D376: a person's own tokens on a per-person connection; the shared ones otherwise.
+        await connectionCredentialRepo.revokeLive(db, connectionId, row.field, whose);
         await connectionCredentialRepo.insert(db, {
-          id: row.id, organisationId, connectionId, purpose: 'connection_auth', fieldName: row.field, custody: 'cell',
+          id: row.id, organisationId, connectionId, purpose: 'connection_auth', fieldName: row.field, membershipId: whose, custody: 'cell',
           ciphertext: row.sealed.ciphertext, nonce: row.sealed.nonce, dekWrapped: row.sealed.dekWrapped, keyVersionId: row.sealed.keyVersionId,
           authStrategy: strategy, grantedScopes: tokens.scopes, expiresAt: row.expiresAt, refreshedAt: new Date().toISOString(),
         });
@@ -186,7 +187,7 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
     async exchange(caller: Caller, input: {
       connectionId: string; code: string; redirectUri: string; stateHash: string; verifierSealed: Buffer | null; client: OAuthClientRef;
     }): Promise<{ grantedScopes: string[]; expiresAt: string | null }> {
-      const { manifest, connection } = await deps.credentials.load(caller, input.connectionId);
+      const { manifest, connection, whose } = await deps.credentials.load(caller, input.connectionId, 'connect');
       const { auth } = manifest;
       if (auth.strategy !== 'oauth2_code' && auth.strategy !== 'oauth2_code_pkce') {
         throw new AppError('validation', 'the connection does not use an authorisation code strategy', { code: 'oauth.strategy' });
@@ -211,12 +212,12 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
           code: 'oauth.scope_missing', details: { missing: missing.join(' ').slice(0, 500) },
         });
       }
-      await storeTokens(caller, input.connectionId, auth.strategy, tokens);
+      await storeTokens(caller, input.connectionId, auth.strategy, tokens, whose);
       return { grantedScopes: tokens.scopes, expiresAt: tokens.expiresAt };
     },
 
     async refresh(caller: Caller, connectionId: string, client: OAuthClientRef | null): Promise<{ expiresAt: string | null; rotated: boolean }> {
-      const { manifest, connection, rows } = await deps.credentials.load(caller, connectionId);
+      const { manifest, connection, rows, whose } = await deps.credentials.load(caller, connectionId, 'refresh');
       const { auth } = manifest;
       if (connection.status === 'revoked') throw new AppError('forbidden', 'the connection is revoked', { code: 'connection.revoked' });
       const byRole = (role: string): ConnectionCredential | undefined => {
@@ -260,7 +261,7 @@ export function createOAuthCredentials(deps: OAuthCredentialDeps) {
       }
       // A provider that does not rotate keeps the refresh token it has.
       const rotated = tokens.refresh !== undefined;
-      await storeTokens(caller, connectionId, auth.strategy, tokens);
+      await storeTokens(caller, connectionId, auth.strategy, tokens, whose);
       return { expiresAt: tokens.expiresAt, rotated };
     },
 

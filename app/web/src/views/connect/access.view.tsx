@@ -237,11 +237,74 @@ function DraftReview({ connection }: { connection: Connection }) {
   );
 }
 
+type SignIn = Connection['signIn'];
+const SIGN_IN: Record<SignIn, { label: string; hint: string }> = {
+  shared: {
+    label: 'One account for everyone',
+    hint: 'Someone signs in once and everyone who may use the system reads through that account. For shared records: a parts database, a CRM, a warehouse.',
+  },
+  per_person: {
+    label: 'Each person signs in with their own',
+    hint: 'Each person signs in to their own account and reads only what it holds; nobody reads through anyone else\'s. For private records: email, calendars, personal drives.',
+  },
+};
+
+/**
+ * D376: whose account the system is read through. One sign-in for everyone it serves, or each
+ * person's own, so nobody reads another's mailbox. A super admin sets it; changing it ends every
+ * sign-in held, so nobody keeps reading through an account given under the other rule.
+ */
+function WhoSignsIn({ connection }: { connection: Connection }) {
+  const people = useDirectory();
+  const blocked = useBlocked('setConnectionSignIn');
+  const readiness = useQuery('getOAuthReadiness', { params: { connectionId: connection.id } });
+  const [choosing, setChoosing] = useState<SignIn | undefined>(undefined);
+  const set = useAction('setConnectionSignIn', {
+    invalidates: ['getConnection', 'listConnections', 'getOAuthReadiness'],
+    said: (d) => (d.signIn === 'per_person'
+      ? 'Each person now signs in with their own account. Every earlier sign-in has ended.'
+      : 'Everyone now reads through one account. Every earlier sign-in has ended: someone signs in once on Settings and credentials.'),
+  });
+  const viaAgent = connection.agentPoolId !== null;
+  const signedIn = readiness.data?.peopleSignedIn;
+  return (
+    <Section title="Who signs in" description="Whose account Silo reads this system through.">
+      <Panel>
+        <div className={styles.stack} data-grow-host="">
+          <RadioGroup name="sign-in" label="Signs in" value={connection.signIn} onChange={(mode) => { if (mode !== connection.signIn) setChoosing(mode); }}
+            options={(Object.keys(SIGN_IN) as SignIn[]).map((m) => ({
+              value: m, label: SIGN_IN[m].label, hint: SIGN_IN[m].hint,
+              disabled: blocked !== undefined || (m === 'per_person' && viaAgent),
+            }))} />
+          {viaAgent ? <p className={styles.muted}>It is reached through the Silo Agent, which holds one login, so each person cannot sign in with their own.</p> : null}
+          {connection.signIn === 'per_person' && signedIn !== undefined && signedIn !== null
+            ? <p>{signedIn === 0 ? 'Nobody has signed in yet.' : `${signedIn} ${signedIn === 1 ? 'person has' : 'people have'} signed in with their own account.`} Each person signs in on Settings and credentials.</p>
+            : null}
+          <p className={styles.muted}>
+            {connection.signInSetAt !== null ? <>Set by {people.nameOf(connection.signInSetBy)}, <Time value={connection.signInSetAt} />. </> : null}
+            {blocked !== undefined ? blocked.message : 'Only a super admin changes it.'}
+          </p>
+        </div>
+      </Panel>
+      <ConfirmDialog open={choosing !== undefined} onClose={() => setChoosing(undefined)} tone="danger"
+        title={choosing === 'per_person' ? 'Have each person sign in with their own account?' : 'Read everyone through one account?'}
+        confirmLabel="Change and end every sign-in"
+        onConfirm={() => set.run({ params: { connectionId: connection.id }, body: { mode: choosing!, version: connection.version } })}>
+        <p>Every sign-in held for {connection.name} ends now, so nobody keeps reading through an account given under the old rule.</p>
+        <p>{choosing === 'per_person'
+          ? 'Until each person signs in with their own account, it reads nothing for them.'
+          : 'Until someone signs in once on Settings and credentials, it reads nothing for anyone.'}</p>
+      </ConfirmDialog>
+    </Section>
+  );
+}
+
 export function Access({ connection }: { connection: Connection }) {
   return (
     <div className={styles.stack} data-grow-host="">
       <Grants connection={connection} />
       <PolicyAuthority connection={connection} />
+      {connection.status !== 'revoked' ? <WhoSignsIn connection={connection} /> : null}
       {connection.status !== 'revoked' ? <DraftReview connection={connection} /> : null}
     </div>
   );

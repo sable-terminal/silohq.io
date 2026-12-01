@@ -229,6 +229,8 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
   const readiness = useQuery('getOAuthReadiness', OAUTH_SIGN_IN.has(setup.auth.strategy) ? { params: { connectionId: connection.id } } : null);
   const held = readiness.data?.credentials;
   const signedIn = held === undefined ? 'unknown' : held.fields === 0 ? 'no' : held.refreshFailures > 0 ? 'lapsed' : 'yes';
+  // D376: on a system each person reads through their own account, what is shown here is yours alone.
+  const own = connection.signIn === 'per_person';
   if (connection.credentialCustody === 'agent') {
     return (
       <Section title="Credentials">
@@ -255,14 +257,16 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
     if (r.ok) goToSignIn(r.data.authorisationUrl);
   };
   return (
-    <Section title="Credentials" description={`${AUTH[setup.auth.strategy]}. Sealed when saved: Silo shows only the last four characters of a secret, never the secret.`}>
+    <Section title={own ? 'Your own sign-in' : 'Credentials'} description={own
+      ? `Each person reads ${connection.provider} through their own account, so what you give here is yours: nobody else reads through it. Sealed when saved; Silo never shows a secret again.`
+      : `${AUTH[setup.auth.strategy]}. Sealed when saved: Silo shows only the last four characters of a secret, never the secret.`}>
       {signedIn !== 'yes' ? <BeforeYouConnect connectionId={connection.id} setup={setup} /> : null}
       {OAUTH_SIGN_IN.has(setup.auth.strategy) ? (
         <Panel>
           {signedIn === 'yes' ? (
             <div className={styles.next}>
               <div>
-                <h3 className={styles.subheading}>Signed in to {connection.provider}</h3>
+                <h3 className={styles.subheading}>{own ? `You are signed in to ${connection.provider} with your own account` : `Signed in to ${connection.provider}`}</h3>
                 <p className={styles.muted}>Silo keeps the sign-in sealed and renews it itself: there is nothing to do. Sign in again only to use a different {connection.provider} account.</p>
               </div>
               <Button icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>Sign in again</Button>
@@ -270,9 +274,11 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
           ) : (
             <div className={styles.next}>
               <p className={styles.muted}>{signedIn === 'lapsed'
-                ? `Renewing the sign-in failed, so Silo cannot read ${connection.provider} until someone signs in again.`
-                : `You are sent to ${connection.provider} to allow access, then brought back here. Silo keeps the sign-in sealed.`}</p>
-              <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>Sign in to {connection.provider}</Button>
+                ? (own ? `Renewing your sign-in failed, so Silo cannot read your ${connection.provider} account until you sign in again.`
+                  : `Renewing the sign-in failed, so Silo cannot read ${connection.provider} until someone signs in again.`)
+                : (own ? `You have not signed in to your own ${connection.provider} account yet, so it reads nothing for you. You are sent to ${connection.provider} to allow access, then brought back here.`
+                  : `You are sent to ${connection.provider} to allow access, then brought back here. Silo keeps the sign-in sealed.`)}</p>
+              <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={() => void signIn()}>{own ? `Sign in with your ${connection.provider} account` : `Sign in to ${connection.provider}`}</Button>
             </div>
           )}
           {oauth.error !== undefined ? <ErrorMessage error={oauth.error} /> : null}
@@ -285,7 +291,7 @@ function CredentialsForm({ connection, setup }: { connection: Connection; setup:
             return (
               <TextField key={f.name} label={f.label} type={f.kind === 'secret' ? 'password' : 'text'} autoComplete={f.kind === 'secret' ? 'new-password' : 'off'}
                 spellCheck={false} value={values[f.name] ?? ''} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
-                hint={last != null ? `Sealed; ends ${last}` : f.kind === 'secret' ? 'Leave empty to keep what is sealed.' : undefined}
+                hint={last != null ? `Sealed; ends ${last}` : f.kind === 'secret' ? (own ? 'Your own: nobody else reads through it. Leave empty to keep what is sealed.' : 'Leave empty to keep what is sealed.') : undefined}
                 error={fieldError(save.error, `values.${f.name}`)} />
             );
           })}

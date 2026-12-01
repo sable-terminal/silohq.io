@@ -66,6 +66,8 @@ export interface Loaded {
   connection: Connection;
   manifest: Manifest;
   rows: ConnectionCredential[];
+  /** D376: whose sign-in the rows are: a person's own, on a connection set to per_person, else null (the shared one). */
+  whose: string | null;
   /** The ranges of the organisation's live private links, read with the connection, so a removed link stops at once. */
   privateLinks: string[];
 }
@@ -97,21 +99,43 @@ function invalidValues(manifest: Manifest): Map<string, Buffer> {
   return values;
 }
 
+/**
+ * D376: whose sign-in a request uses. A shared connection's, for anyone it serves. On a connection
+ * set to per_person, the asking person's own: nobody else's is ever opened for them. With nobody
+ * asking (a weekly re-check, a test the service runs, a token refresh), its owner's, for counts and
+ * outcomes only; a read that would show or keep records (a query, a capture) is refused instead.
+ */
+export function whoseSignIn(connection: Pick<Connection, 'signIn' | 'owningMembershipId' | 'name'>, caller: Caller, reason?: ConnectionUnwrapReason): string | null {
+  if (connection.signIn !== 'per_person') return null;
+  if (caller.request.membershipId !== undefined) return caller.request.membershipId;
+  if (reason === undefined || reason === 'probe' || reason === 'refresh' || reason === 'rotation') return connection.owningMembershipId;
+  throw new AppError('forbidden', `${connection.name} reads each person's own account, so it is read only for a person who asks`, {
+    code: 'credential.no_person', details: { reason },
+  });
+}
+
 export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
   const control = deps.databases.pool('control');
 
-  async function load(caller: Caller, connectionId: string): Promise<Loaded> {
+  /** reason 'shared': the connection's own rows whoever asks (a change stream's webhook secret is the connection's, never a person's). */
+  async function load(caller: Caller, connectionId: string, reason?: ConnectionUnwrapReason | 'shared'): Promise<Loaded> {
     return inTransaction(control, caller.request, async (db) => {
       const connection = await connectionRepo.findById(db, connectionId);
       if (!connection) throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
       const row = await connectorManifestRepo.findById(db, connection.manifestId);
       if (!row) throw new AppError('integrity', 'the connection names a missing manifest', { code: 'connection.manifest_missing' });
+      const whose = reason === 'shared' ? null : whoseSignIn(connection, caller, reason);
       return {
-        connection, manifest: manifestSchema.parse(row.document), rows: await connectionCredentialRepo.liveForConnection(db, connectionId),
-        privateLinks: await privateLinkRepo.liveNetworks(db),
+        connection, manifest: manifestSchema.parse(row.document), rows: await connectionCredentialRepo.liveForConnection(db, connectionId, whose),
+        privateLinks: await privateLinkRepo.liveNetworks(db), whose,
       };
     }, { readOnly: true });
   }
+
+  /** D376: a person who has not signed in to a connection that reads each person's own account, told how. */
+  const signInYourself = (connection: Connection): AppError => new AppError('unauthenticated',
+    `${connection.name} reads each person's own account, and you have not signed in to yours yet: sign in on its page (Connections, ${connection.name}, Settings and credentials) to see your records`,
+    { code: 'credential.personal_sign_in_needed', details: { connectionId: connection.id } });
 
   /**
    * Opens the given rows, hands their values to use, and zeroes them when it settles. One
@@ -207,9 +231,9 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
       }
       await inTransaction(control, caller.request, async (db) => {
         for (const p of prepared) {
-          const replaced = await connectionCredentialRepo.revokeLive(db, connectionId, p.name);
+          const replaced = await connectionCredentialRepo.revokeLive(db, connectionId, p.name, loaded.whose);
           await connectionCredentialRepo.insert(db, {
-            id: p.row, organisationId, connectionId, purpose: 'connection_auth', fieldName: p.name, custody: 'cell',
+            id: p.row, organisationId, connectionId, purpose: 'connection_auth', fieldName: p.name, membershipId: loaded.whose, custody: 'cell',
             ciphertext: p.sealed.ciphertext, nonce: p.sealed.nonce, dekWrapped: p.sealed.dekWrapped, keyVersionId: p.sealed.keyVersionId,
             lastFour: p.four, authStrategy: loaded.manifest.auth.strategy,
           });
@@ -231,7 +255,8 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
 
     async revoke(caller: Caller, connectionId: string): Promise<number> {
       return inTransaction(control, caller.request, async (db) => {
-        const revoked = await connectionCredentialRepo.revokeLive(db, connectionId);
+        // Every sign-in of it: the shared one and each person's own (D376).
+        const revoked = await connectionCredentialRepo.revokeLive(db, connectionId, undefined, 'everyone');
         if (revoked > 0) {
           await recordConnectEvent(db, { service: 'credential',
             organisationId: caller.request.organisationId!, correlationId: caller.correlationId, event: 'credential_revoked',
@@ -338,9 +363,10 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
 
     async send(caller: Caller, connectionId: string, reason: ConnectionUnwrapReason, request: PreparedRequest,
       options: { invalidCredentials?: boolean } = {}): Promise<EgressResponse> {
-      const loaded = await load(caller, connectionId);
+      const loaded = await load(caller, connectionId, reason);
       usable(loaded, reason);
       const { manifest } = loaded;
+      if (loaded.whose !== null && loaded.rows.length === 0 && options.invalidCredentials !== true && manifest.auth.strategy !== 'none') throw signInYourself(loaded.connection);
       if (manifest.transport.viaAgent || manifest.transport.baseUrl === undefined) {
         throw new AppError('validation', 'this connection is not reached from the cell', { code: 'connection.not_cell_reachable' });
       }

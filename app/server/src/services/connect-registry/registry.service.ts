@@ -119,7 +119,8 @@ export const manifestView = (m: ConnectorManifest): ManifestVersionView => ({
 export const connectionView = (c: Connection): ConnectionView => ({
   id: c.id, connectorId: c.connectorId, manifestId: c.manifestId, name: c.name, provider: c.provider, trustTier: c.trustTier,
   owningScopeId: c.owningScopeId, owningMembershipId: c.owningMembershipId, policyAuthority: c.policyAuthority,
-  draftsNeedSecondReviewer: c.draftsNeedSecondReviewer, draftsReviewSetBy: c.draftsReviewSetBy, draftsReviewSetAt: c.draftsReviewSetAt, status: c.status,
+  draftsNeedSecondReviewer: c.draftsNeedSecondReviewer, draftsReviewSetBy: c.draftsReviewSetBy, draftsReviewSetAt: c.draftsReviewSetAt,
+  signIn: c.signIn, signInSetBy: c.signInSetBy, signInSetAt: c.signInSetAt, status: c.status,
   writesEnabled: c.writesEnabled, agentPoolId: c.agentPoolId, credentialCustody: c.credentialCustody, createdAt: c.createdAt, lastHealthyAt: c.lastHealthyAt,
   haltedReason: c.haltedReason, haltedAt: c.haltedAt, revokedAt: c.revokedAt, version: c.version,
   parameters: parametersOf(c.parameters),
@@ -517,6 +518,38 @@ export async function setDraftReview(deps: RegistryDeps, ctx: Context, connectio
     await recordConnectEvent(db, {
       organisationId, correlationId: ctx.correlationId, event: 'connection_draft_review_changed', membershipId, resourceType: 'connection', resourceId: connectionId,
       detail: { from: connection.draftsNeedSecondReviewer ? 'second_reviewer' : 'author_may_approve', to: input.secondReviewer ? 'second_reviewer' : 'author_may_approve' },
+    });
+    return connectionView(updated);
+  });
+}
+
+/**
+ * D376: who signs in to a connection, a super admin's decision. Not for a system reached through
+ * the Silo Agent (its login is one). Every sign-in it has is revoked with the change, so nobody's
+ * carries over into the other way; connection_sign_in_changed records it, from and to.
+ */
+export async function setSignIn(deps: RegistryDeps, ctx: Context, connectionId: string, input: { mode: 'shared' | 'per_person'; version: number }): Promise<ConnectionView> {
+  const { organisationId, membershipId } = actor(ctx);
+  const decision = await deps.services.call(authorise, { body: { permission: 'connection.policy_authority', organisationWide: true } },
+    { request: ctx.request, correlationId: ctx.correlationId });
+  if (decision.decision !== 'allow') {
+    throw new AppError('forbidden', 'who signs in to a system is a super admin\'s to set', { code: 'connect.not_permitted', details: { permission: 'connection.policy_authority' } });
+  }
+  const connection = await loadConnection(deps, ctx, connectionId);
+  if (input.mode === 'per_person' && connection.agentPoolId !== null) {
+    throw new AppError('validation', 'a system reached through the Silo Agent has one login: each person cannot sign in with their own', { code: 'connection.per_person_agent' });
+  }
+  if (connection.signIn !== input.mode) {
+    await deps.services.call(revokeConnectionCredentials, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId });
+  }
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const updated = await connectionRepo.updateAtVersion(db, connectionId, input.version, {
+      signIn: input.mode, signInSetBy: membershipId, signInSetAt: new Date().toISOString(),
+    });
+    if (!updated) throw stale();
+    await recordConnectEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'connection_sign_in_changed', membershipId, resourceType: 'connection', resourceId: connectionId,
+      detail: { from: connection.signIn, to: input.mode },
     });
     return connectionView(updated);
   });

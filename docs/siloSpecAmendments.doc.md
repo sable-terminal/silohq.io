@@ -58,10 +58,10 @@ to the customer at once, and is never `tenant_act`.
   in 24.9, as chapter 30 does and the code raises.
 - **Remove** `connector_promotion_requested`, `connector_promotion_reviewed` and
   `trust_tier_promoted`: the marketplace is dropped (decision 23 November 2026; D224).
-- **Add** these 131 events, which the code raises. Each is standard retention (seven years)
+- **Add** these 132 events, which the code raises. Each is standard retention (seven years)
   unless marked high volume (400 days).
 
-- **Connections, connectors and agents (chapters 10, 14 to 20):** `connection_parameters_changed`, `connection_probing`, `connection_verified`, `connection_activated`, `connection_renamed`, `connection_version_changed`, `private_link_added`, `private_link_removed`, `outbound_webhook_revoked`, `industrial_endpoint_verified`, `agent_target_refused`, `agent_update_policy_set`, `agent_update_approved`, `inference_settings_changed`, `stream_paused`, `stream_resumed`, `polling_fallback_enabled`, `polling_fallback_disabled`.
+- **Connections, connectors and agents (chapters 10, 14 to 20):** `connection_parameters_changed`, `connection_probing`, `connection_verified`, `connection_activated`, `connection_renamed`, `connection_version_changed`, `private_link_added`, `private_link_removed`, `outbound_webhook_revoked`, `industrial_endpoint_verified`, `agent_target_refused`, `agent_update_policy_set`, `agent_update_approved`, `inference_settings_changed`, `stream_paused`, `stream_resumed`, `polling_fallback_enabled`, `polling_fallback_disabled`, `connection_sign_in_changed` (D376: whether a system is read through one account for everyone or each person's own).
 - **Governance: scopes, roles, purposes, declassifiers, principals (56 to 58):** `operator_access_policy_changed`, `scope_renamed`, `role_defined`, `role_changed`, `role_retired`, `purpose_retired`, `purpose_session_approved`, `declassifier_granted`, `declassifier_approved`, `declassifier_revoked`, `service_principal_role_removed`.
 - **Ontology and resolution (21 to 25):** `ontology_change_committed`, `resolution_run_started`, `resolution_run_completed`, `connection_draft_review_changed` (D375: whether a second person reviews what is drafted from a system).
 - **Actions, actuation and Siloes (42 to 48, 66 to 70):** `generic_edit_policy_set`, `canary_sample_set`, `purge_rejected`, `allowlist_entry_requested`, `allowlist_entry_rejected`, `physical_dry_run_policy_set`, `purge_failed`.

@@ -19,7 +19,8 @@ const CALLERS = ['gateway', 'connector-builder', 'visual-builder', 'conformance'
 
 export const connectionView = connectionSchema.pick({
   id: true, connectorId: true, manifestId: true, name: true, provider: true, trustTier: true, owningScopeId: true,
-  owningMembershipId: true, policyAuthority: true, draftsNeedSecondReviewer: true, draftsReviewSetBy: true, draftsReviewSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
+  owningMembershipId: true, policyAuthority: true, draftsNeedSecondReviewer: true, draftsReviewSetBy: true, draftsReviewSetAt: true,
+  signIn: true, signInSetBy: true, signInSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
   lastHealthyAt: true, haltedReason: true, haltedAt: true, revokedAt: true, version: true,
 }).extend({ parameters: connectionParameters });
 export type ConnectionView = z.infer<typeof connectionView>;
@@ -116,6 +117,19 @@ export const setConnectionDraftReview = defineContract({
   callers: CALLERS, context: 'organisation', idempotency: 'none',
   params: connectionId,
   body: z.strictObject({ secondReviewer: z.boolean(), version: z.int().min(1) }),
+  response: connectionView,
+});
+
+/**
+ * D376: who signs in to the system: one account for everyone (shared), or each person their own
+ * (per_person: email and other personal data, read with the asking person's own sign-in, never
+ * another's). A super admin's decision; changing it revokes every sign-in it has.
+ */
+export const setConnectionSignIn = defineContract({
+  service: 'connect-registry', name: 'setConnectionSignIn', method: 'PUT', path: '/v1/connections/:connectionId/sign-in',
+  callers: CALLERS, context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({ mode: z.enum(['shared', 'per_person']), version: z.int().min(1) }),
   response: connectionView,
 });
 

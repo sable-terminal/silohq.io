@@ -181,6 +181,9 @@ async function allowed(deps: OAuthDeps, ctx: Context, permission: string, scopeI
 
 /** D367: who may connect a connection: the person creating it, its owner, or connection.reconnect at its owning scope (spec 15.6). */
 async function mayConnect(deps: OAuthDeps, ctx: Context, connection: Connection): Promise<void> {
+  // D376: on a connection each person signs in to, any member signs in with their own account: it
+  // reads only their own data, and what they may read through it is still decided when they read.
+  if (connection.signIn === 'per_person' && ctx.request.membershipId !== undefined) return;
   const creating = connection.status === 'draft' && connection.createdBy === ctx.request.membershipId;
   if (!creating && connection.owningMembershipId !== ctx.request.membershipId && !await allowed(deps, ctx, 'connection.reconnect', connection.owningScopeId)) {
     throw new AppError('forbidden', 'you may not reconnect this connection', { code: 'connect.not_permitted', details: { permission: 'connection.reconnect' } });
@@ -194,19 +197,24 @@ async function mayConnect(deps: OAuthDeps, ctx: Context, connection: Connection)
  */
 export async function readiness(deps: OAuthDeps, ctx: Context, connectionId: string)
   : Promise<{ signsIn: boolean; client: 'connector' | 'server' | 'silo' | 'dynamic' | 'none'; redirectUri: string; tokenOrigin: string | null;
-    credentials: { fields: number; expiresAt: string | null; refreshFailures: number } }> {
+    credentials: { fields: number; expiresAt: string | null; refreshFailures: number }; signIn: 'shared' | 'per_person'; peopleSignedIn: number | null }> {
   const { connection, manifest } = await loadConnection(deps, ctx.request, connectionId);
   await mayConnect(deps, ctx, connection);
   const { auth } = manifest;
   const origin = tokenOriginOf(auth);
   const control = deps.databases.pool('control');
-  const held = await inTransaction(control, ctx.request, (db) => connectionCredentialRepo.liveMetadata(db, connectionId), { readOnly: true });
+  // D376: on a connection each person signs in to, the asking person's own sign-in, and how many people have signed in.
+  const whose = connection.signIn === 'per_person' ? ctx.request.membershipId ?? null : null;
+  const [held, people] = await inTransaction(control, ctx.request, async (db) => [
+    await connectionCredentialRepo.liveMetadata(db, connectionId, whose),
+    connection.signIn === 'per_person' ? (await connectionCredentialRepo.peopleSignedIn(db, connectionId)).length : null,
+  ] as const, { readOnly: true });
   const access = held.find((m) => m.fieldName === 'access_token');
   const credentials = {
     fields: held.length, expiresAt: access?.expiresAt == null ? null : iso(access.expiresAt),
     refreshFailures: Math.max(0, ...held.map((m) => m.refreshFailureCount ?? 0)),
   };
-  const base = { redirectUri: redirectUri(deps), tokenOrigin: origin ?? null, credentials };
+  const base = { redirectUri: redirectUri(deps), tokenOrigin: origin ?? null, credentials, signIn: connection.signIn, peopleSignedIn: people };
   if (auth.strategy !== 'oauth2_code' && auth.strategy !== 'oauth2_code_pkce') return { signsIn: false, client: 'none', ...base };
   const own = await inTransaction(control, ctx.request, async (db) => {
     if (await oauthClientRepo.activeForConnector(db, connection.connectorId)) return 'connector' as const;
@@ -321,7 +329,8 @@ export async function refreshToken(deps: OAuthDeps, ctx: Context, connectionId: 
   }
   try {
     // A refresh that finished while this one waited is the answer.
-    const access = (await inTransaction(deps.databases.pool('control'), ctx.request, (db) => connectionCredentialRepo.liveMetadata(db, connectionId),
+    const whose = connection.signIn === 'per_person' ? ctx.request.membershipId ?? connection.owningMembershipId : null;
+    const access = (await inTransaction(deps.databases.pool('control'), ctx.request, (db) => connectionCredentialRepo.liveMetadata(db, connectionId, whose),
       { readOnly: true })).find((m) => m.fieldName === 'access_token');
     if (access?.refreshedAt != null && Date.parse(access.refreshedAt) > requestedAt) return { expiresAt: iso(access.expiresAt) };
 
