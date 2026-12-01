@@ -50,7 +50,8 @@ export interface PropertyAccess {
    * D381: a value read from the object's text by Silo's AI for one question (its inputs are computed.inputs): what to find.
    * The executor reads it after merge, from text the reader sees plainly, where the connection lets the AI read text.
    */
-  extracted?: { find: string } | undefined;
+  /** function (D390): an AI-backed property of the ontology, read for whatever asks; else asked for by this question. */
+  extracted?: { find: string; function?: boolean | undefined } | undefined;
 }
 
 export interface TypeAccess {
@@ -208,7 +209,7 @@ export async function readerAccess(deps: PlannerDeps, call: PlanCall, manifest: 
     // held (21.15). A function over links is not evaluated here yet.
     for (const p of t.properties) {
       if (p.status === 'retired' || p.computedFunctionVersionId === null) continue;
-      const fn = manifest.functions.find((f) => f.version.id === p.computedFunctionVersionId && f.kind === 'computed_property');
+      const fn = manifest.functions.find((f) => f.version.id === p.computedFunctionVersionId && (f.kind === 'computed_property' || f.kind === 'ai'));
       if (fn === undefined || functionVisible.get(fn.id) !== true) continue;
       if (fn.version.inputs.linkTypeIds.length > 0) {
         overLinks.push({ type: t, property: p, fn });
@@ -220,6 +221,8 @@ export async function readerAccess(deps: PlannerDeps, call: PlanCall, manifest: 
       if (effect === 'deny') continue;
       properties.set(p.identityId, {
         property: p, effect, computed: { functionVersionId: fn.version.id, expression: fn.version.expression, inputs, costLimit: fn.version.costLimit },
+        // D390: an AI function's property is read from the object's text by Silo's AI, as a question's values are (D381).
+        ...(fn.kind === 'ai' ? { extracted: { find: fn.version.expression, function: true } } : {}),
       });
     }
     // A resolvable type is merged by its match keys: without them, it cannot be resolved for this reader.

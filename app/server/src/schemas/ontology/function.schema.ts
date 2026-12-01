@@ -15,7 +15,7 @@ const columns = {
   organisationId: column.uuid(),
   apiName: column.text(),
   description: column.text().nullable(),
-  kind: z.enum(['computed_property', 'validation', 'ranking']),
+  kind: z.enum(['computed_property', 'validation', 'ranking', 'ai']),
   latestVersionId: column.uuid().nullable(),
   ownerMembershipId: column.uuid(),
   status: z.enum(['active', 'deprecated', 'retired']),

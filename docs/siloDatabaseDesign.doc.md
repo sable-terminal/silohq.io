@@ -2550,7 +2550,7 @@ Purpose: a named deterministic CEL function (computed property, validation or ra
 Columns:
 - `id`, `organisation_id` uuid, not null.
 - `api_name` text, not null; `description` text, null. `api_name` unique per organisation.
-- `kind` text, not null. Check in (`computed_property`, `validation`, `ranking`).
+- `kind` text, not null. Check in (`computed_property`, `validation`, `ranking`, `ai`) (`ai`: D390).
 - `latest_version_id` uuid, null. Null only until the first version is published.
 - `owner_membership_id` uuid, not null.
 - `status` text, not null, default `'active'`. Check in (`active`, `deprecated`, `retired`). Added (functions are ontology elements and follow section 25.7).
@@ -7057,6 +7057,9 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
   - `platform.model_calls` takes caller_service `index-builder` and request_type `record_embedding`.
   - Tested: siloesBigQuery.test.ts (embedded at refresh, sealed to hashes, the nearest found through the marking gate, unchanged text not sent again, switched off and gone, audited).
   - Tested: infra claudeProvider.test.ts (the request as sent through the SDK against a stand-in streaming API, the schema as structured output or in the instructions, refusal, credentials refused, the routes' rules); architecture providers.test.ts (Claude's platforms only in config and infra).
+- D390 (2026-12-01, AI functions):
+  - `ontology.functions.kind` takes `ai` beside computed_property, validation and ranking. Its version's expression holds the instructions; its inputs name one type and its text properties. No new table.
+  - Tested: aiFunctions.test.ts (made and refused on a branch; a property computed by one read in an answer, never from the cache; on the object's page; past 100 objects the rest unknown; a pipeline's AI step using it; an input naming it refused; an answer kept as a table).
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.
   - Changing it revokes every sign-in held for the connection first, so nobody keeps reading through an account given under the other rule.

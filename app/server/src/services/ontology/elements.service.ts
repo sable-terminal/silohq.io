@@ -19,7 +19,7 @@ import type {
   FunctionDefinition, InterfaceDefinition, LinkTypeDefinition, ObjectTypeDefinition, SharedPropertyDefinition,
 } from '../../contracts/ontology/element.contract.ts';
 import {
-  mapParams, timeSeriesParams, type FunctionView, type InterfaceView, type LinkTypeView, type ObjectTypeView, type SharedPropertyView, type TimeSeriesParams, type VersionView,
+  mapParams, timeSeriesParams, type FunctionView, type InterfaceView, type LinkTypeView, type ObjectTypeView, type SharedPropertyView, type TimeSeriesParams, type VersionView, AI_FUNCTION_TYPES,
 } from '../../contracts/ontology/manifest.contract.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -28,6 +28,7 @@ import { functionVersionRepo, ontologyBranchRepo, ontologyProposalRepo, ontology
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
+import { findValuePatterns } from '../../utils/redaction.util.ts';
 import {
   classify, diff, findByApiName, findById, routeKey, toView, withEntries, type AnyEntry, type Content, type MappingEntry, type ObjectTypeEntry,
   type PropertyEntry,
@@ -124,7 +125,7 @@ export async function resolveObjectType(def: Omit<ObjectTypeDefinition, 'expecte
     }
     if (p.computedFunctionVersionId !== undefined) {
       const fn = a.content.functions.find((f) => f.version.id === p.computedFunctionVersionId);
-      if (!fn || fn.kind !== 'computed_property') {
+      if (!fn || (fn.kind !== 'computed_property' && fn.kind !== 'ai')) {
         throw refuse('ontology.function_unknown', `${p.apiName} names no computed-property function version on this branch`, { property: p.apiName });
       }
       if (fn.version.outputType.dataType !== p.dataType) {
@@ -352,7 +353,21 @@ export async function resolveFunction(db: Queryable, def: FunctionDefinition, na
     if (!found) throw refuse('ontology.link_type_unknown', `no link type ${l}`, { name: l });
     return found.id;
   });
-  checkCel(def.expression, { object: 'map', links: 'map', params: 'map', now: 'timestamp' }, 'ontology.function_invalid');
+  if (def.kind === 'ai') {
+    // D390: instructions, not CEL: what to read from one type's text properties, typed as a value read from text is.
+    if (typeIds.length > 1 || linkIds.length > 0 || Object.keys(def.inputs.parameters).length > 0 || propertyIds.length === 0 || propertyIds.length > 5) {
+      throw refuse('ontology.function_invalid', 'an AI function reads one to five text properties of one type, nothing else');
+    }
+    if (!(AI_FUNCTION_TYPES as readonly string[]).includes(def.outputType.dataType)) {
+      throw refuse('ontology.function_output_type', `an AI function returns ${AI_FUNCTION_TYPES.join(', ')}`);
+    }
+    if (def.expression.length > 500) throw refuse('ontology.function_invalid', 'an AI function\'s instructions are at most 500 characters');
+    if (findValuePatterns(def.expression).length > 0) {
+      throw refuse('ontology.value_in_definition', 'the instructions hold what looks like a record value: say what to find, never a value');
+    }
+  } else {
+    checkCel(def.expression, { object: 'map', links: 'map', params: 'map', now: 'timestamp' }, 'ontology.function_invalid');
+  }
   return {
     id: before?.id ?? uuidv7(), apiName: name, status: before?.status ?? 'proposed', kind: def.kind, description: def.description ?? null,
     version: {

@@ -138,6 +138,8 @@ export const objectView = z.object({
     partial: z.boolean(),
     /** A computed property (spec 21.11): computed from the object's own properties. */
     computed: z.boolean(),
+    /** D390: computed by an AI function: read from the object's text by Silo's AI, so it may be wrong; never from a system. */
+    readByAi: z.boolean().optional(),
     /** D388: where the value is another object's key (an order's supplier), that object: its title and id, as the reader may see it. */
     reference: z.object({ objectTypeId: z.uuid(), objectId: z.uuid(), title: z.string() }).optional(),
   })),

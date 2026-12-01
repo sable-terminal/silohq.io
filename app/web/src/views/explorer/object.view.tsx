@@ -74,7 +74,7 @@ function PropertyRow({ property: p }: { property: Property }) {
   const from = (r: Property['readings'][number]) => `${connectionName(r.connectionId)}, its ${humanise(r.sourceObject).toLowerCase()}`;
   return (
     <tr className={disputed ? styles.disputed : undefined}>
-      <th scope="row">{p.displayName}{p.computed ? <Badge>computed</Badge> : null}</th>
+      <th scope="row">{p.displayName}{p.readByAi === true ? <Badge>read by Silo's AI</Badge> : p.computed ? <Badge>computed</Badge> : null}</th>
       <td>
         {disputed ? <strong className={styles.dispute}>Systems disagree</strong>
           : p.state === 'unchecked' ? <span className={styles.muted}>Not checked: a system holding it did not answer</span>

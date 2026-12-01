@@ -113,7 +113,15 @@ export const pipelineStep = z.discriminatedUnion('op', [
    */
   z.strictObject({
     op: z.literal('extract'), from: z.array(ref).min(1).max(5),
-    fields: z.array(z.strictObject({ as: column, type: z.enum(EXTRACT_TYPES), find: z.string().trim().min(1).max(500) })).min(1).max(5),
+    fields: z.array(z.strictObject({
+      as: column, type: z.enum(EXTRACT_TYPES), find: z.string().trim().min(1).max(500),
+      /**
+       * D390: an AI function of the ontology whose instructions and type these are: filled from its current version each
+       * time the pipeline is saved, previewed with a draft or run with one, and the version recorded; a saved pipeline keeps
+       * the version it was saved with until saved again.
+       */
+      function: z.strictObject({ apiName: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), versionId: z.uuid().optional() }).optional(),
+    })).min(1).max(5),
   }).refine((s) => new Set(s.fields.map((f) => f.as)).size === s.fields.length, 'each value has its own column'),
 ]);
 

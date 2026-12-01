@@ -18,6 +18,7 @@ import { Checkbox, SelectField, TextArea, TextField } from '../../components/fie
 import { columnsThrough, type Columns } from './stepColumns.view.ts';
 import styles from './studio.view.module.css';
 import { EmptyNote } from '../../components/states.component.tsx';
+import { useQuery } from '../../data/query.data.ts';
 
 export type Step = Output<'getPipeline'>['document']['steps'][number];
 
@@ -360,6 +361,9 @@ const EXTRACT_TYPES: { value: ExtractValue['type']; label: string }[] = [
 
 /** Values read from text (D383): the columns Silo's AI reads, and each value it fills a column with. */
 function ExtractEditor({ step, columns, onChange }: { step: Extracting; columns: Columns; onChange: (s: Step) => void }) {
+  // D390: the ontology's AI functions, each usable as a value: its instructions and type, kept as they are when saved.
+  const ontology = useQuery('readOntology', { query: {} });
+  const functions = (ontology.data?.functions ?? []).filter((f) => f.kind === 'ai' && f.status !== 'retired');
   return (
     <div className={styles.stackTight}>
       <p className={styles.muted}>
@@ -373,8 +377,21 @@ function ExtractEditor({ step, columns, onChange }: { step: Extracting; columns:
         render={(f, set) => (
           <div className={styles.fields}>
             <TextField label="Column" className={styles.mono} value={f.as} onChange={(e) => set({ ...f, as: e.target.value.trim() })} />
-            <SelectField label="Type" value={f.type} onChange={(e) => set({ ...f, type: e.target.value as ExtractValue['type'] })} options={EXTRACT_TYPES} />
-            <TextField label="What to read" value={f.find} placeholder="The order total in pounds" maxLength={500} onChange={(e) => set({ ...f, find: e.target.value })} />
+            {functions.length > 0 ? (
+              <SelectField label="Read as" value={f.function?.apiName ?? ''} onChange={(e) => {
+                const fn = functions.find((x) => x.apiName === e.target.value);
+                if (fn === undefined) {
+                  const { function: _f, ...rest } = f;
+                  set(rest);
+                  return;
+                }
+                const type = EXTRACT_TYPES.find((t) => t.value === fn.version.outputType.dataType)?.value ?? 'string';
+                set({ ...f, as: /^value_\d+$/.test(f.as) ? fn.apiName : f.as, type, find: fn.version.expression, function: { apiName: fn.apiName } });
+              }} options={[{ value: '', label: 'What I say here' }, ...functions.map((x) => ({ value: x.apiName, label: `The AI function ${x.apiName.replaceAll('_', ' ')}` }))]} />
+            ) : null}
+            <SelectField label="Type" value={f.type} disabled={f.function !== undefined} onChange={(e) => set({ ...f, type: e.target.value as ExtractValue['type'] })} options={EXTRACT_TYPES} />
+            <TextField label="What to read" value={f.find} placeholder="The order total in pounds" maxLength={500} disabled={f.function !== undefined}
+              hint={f.function !== undefined ? 'From the AI function, as it is when the pipeline is saved.' : undefined} onChange={(e) => set({ ...f, find: e.target.value })} />
           </div>
         )} />
     </div>

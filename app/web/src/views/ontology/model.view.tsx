@@ -165,7 +165,7 @@ function ElementView({ element, manifest, elements }: { element: Element; manife
       {shared !== undefined ? <p>{shared.description ?? 'A property several types share.'} Its type is {DATA_TYPE[shared.dataType].toLowerCase()}.</p> : null}
       {fn !== undefined ? (
         <>
-          <p>{fn.description ?? `A ${fn.kind.replaceAll('_', ' ')} function.`} Version {fn.version.version}, giving {DATA_TYPE[fn.version.outputType.dataType].toLowerCase()}.</p>
+          <p>{fn.description ?? (fn.kind === 'ai' ? "Read from each object's text by Silo's AI." : `A ${fn.kind.replaceAll('_', ' ')} function.`)} Version {fn.version.version}, giving {DATA_TYPE[fn.version.outputType.dataType].toLowerCase()}.</p>
           <pre className={styles.code}>{fn.version.expression}</pre>
         </>
       ) : null}
@@ -554,22 +554,41 @@ function InterfaceEditor({ branchId, headVersionId, manifest, existing, open, on
   );
 }
 
+/** What an AI function may give (D390): a value read from text is one of these. */
+const AI_TYPES: readonly DataType[] = ['string', 'integer', 'decimal', 'date', 'boolean'];
+/** The text an AI function may read: written words, at most five fields of one type. */
+const TEXT_TYPES: readonly DataType[] = ['string'];
+
 function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onClose }: { branchId: string; headVersionId: string | null; manifest: Manifest; existing: Manifest['functions'][number] | undefined; open: boolean; onClose: () => void }) {
   const say = useToast();
   const put = useMutation('putOntologyFunction', { invalidates: ['readOntology', 'readOntologyBranch', 'readOntologyBranchChanges'] });
   const [name, setName] = useState(existing?.apiName ?? '');
-  const [kind, setKind] = useState<'computed_property' | 'ranking' | 'validation'>(existing?.kind ?? 'computed_property');
+  const [kind, setKind] = useState<'computed_property' | 'ranking' | 'validation' | 'ai'>(existing?.kind ?? 'computed_property');
   const [description, setDescription] = useState(existing?.description ?? '');
   const [expression, setExpression] = useState(existing?.version.expression ?? '');
   const [output, setOutput] = useState<DataType>(existing?.version.outputType.dataType ?? 'decimal');
   const [types, setTypes] = useState<Set<string>>(() => new Set((existing?.version.inputs.objectTypeIds ?? []).map((id) => manifest.objectTypes.find((t) => t.id === id)?.apiName ?? '').filter(Boolean)));
+  const live = manifest.objectTypes.filter((t) => t.status !== 'retired');
+  // An AI function reads one type's text fields.
+  const [aiType, setAiType] = useState<string>(() => manifest.objectTypes.find((t) => t.id === existing?.version.inputs.objectTypeIds[0])?.apiName ?? live[0]?.apiName ?? '');
+  const [fields, setFields] = useState<Set<string>>(() => new Set((existing?.version.inputs.propertyIdentityIds ?? [])
+    .map((id) => manifest.objectTypes.flatMap((t) => t.properties).find((p) => p.identityId === id)?.apiName ?? '').filter(Boolean)));
+  const ai = kind === 'ai';
+  const aiTypeOf = live.find((t) => t.apiName === aiType);
+  const textFields = (aiTypeOf?.properties ?? []).filter((p) => p.status !== 'retired' && p.computedFunctionVersionId === null && TEXT_TYPES.includes(p.dataType as DataType));
+  const ready = name.trim() !== '' && expression.trim() !== '' && (ai ? fields.size > 0 && fields.size <= 5 : types.size > 0);
   return (
     <Dialog open={open} onClose={onClose} title={existing === undefined ? 'New function' : `Edit ${existing.apiName.replaceAll('_', ' ')}`} size="lg" busy={put.pending}
-      description="A CEL expression over an object's properties: a computed property, a ranking or a validation. Each save is a new version; what used the old one keeps it until changed.">
+      description={ai
+        ? "Silo's AI reads each object's text and gives one value, such as a contract's notice period. Use it for a property computed by this function. Values it reads may be wrong, and are labelled as read by Silo's AI."
+        : "A CEL expression over an object's properties: a computed property, a ranking or a validation. Each save is a new version; what used the old one keeps it until changed."}>
       <form className={styles.form} onSubmit={async (event) => {
         event.preventDefault();
+        const inputs = ai
+          ? { objectTypes: [aiType], properties: [...fields].map((property) => ({ objectType: aiType, property })) }
+          : { objectTypes: [...types] };
         const r = await put.run({ params: { branchId, apiName: existing?.apiName ?? apiNameOf(name) }, body: {
-          kind, expression, ...(description.trim() !== '' ? { description: description.trim() } : {}), inputs: { objectTypes: [...types] }, outputType: { dataType: output },
+          kind, expression: expression.trim(), ...(description.trim() !== '' ? { description: description.trim() } : {}), inputs, outputType: { dataType: output },
           ...(headVersionId !== null ? { expectedHeadVersionId: headVersionId } : {}),
         } });
         if (r.ok) {
@@ -579,26 +598,53 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
       }}>
         <div className={styles.split}>
           <TextField label="Name" required value={name} disabled={existing !== undefined} onChange={(e) => setName(e.target.value)} data-autofocus />
-          <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} options={[
+          <SelectField label="Kind" value={kind} disabled={existing !== undefined} onChange={(e) => {
+            const next = e.target.value as typeof kind;
+            setKind(next);
+            if (next === 'ai' && !AI_TYPES.includes(output)) setOutput('string');
+          }} options={[
             { value: 'computed_property', label: 'Computed property' }, { value: 'ranking', label: 'Ranking' }, { value: 'validation', label: 'Validation' },
+            { value: 'ai', label: "Read by Silo's AI" },
           ]} />
-          <SelectField label="Gives" value={output} onChange={(e) => setOutput(e.target.value as DataType)} options={DATA_TYPES.map((d) => ({ value: d, label: DATA_TYPE[d] }))} />
+          <SelectField label="Gives" value={output} onChange={(e) => setOutput(e.target.value as DataType)} options={(ai ? AI_TYPES : DATA_TYPES).map((d) => ({ value: d, label: DATA_TYPE[d] }))} />
         </div>
         <TextArea label="Description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
-        <TextArea label="Expression (CEL)" required rows={6} spellCheck={false} className={styles.code} value={expression} onChange={(e) => setExpression(e.target.value)} placeholder="object.amount * object.quantity" />
-        <fieldset className={styles.choices}>
-          <legend>Types it reads</legend>
-          {manifest.objectTypes.filter((t) => t.status !== 'retired').map((t) => (
-            <Checkbox key={t.id} label={t.displayName} checked={types.has(t.apiName)} onChange={() => {
-              const next = new Set(types);
-              if (next.has(t.apiName)) next.delete(t.apiName);
-              else next.add(t.apiName);
-              setTypes(next);
-            }} />
-          ))}
-        </fieldset>
+        {ai ? (
+          <>
+            <TextArea label="What to find" required rows={3} maxLength={500} value={expression} onChange={(e) => setExpression(e.target.value)}
+              placeholder="The notice period the contract states, in days" hint="Say what to find, never a value. If the text does not state it, the value is left unknown." />
+            <SelectField label="Type it reads" value={aiType} onChange={(e) => { setAiType(e.target.value); setFields(new Set()); }}
+              options={live.map((t) => ({ value: t.apiName, label: t.displayName }))} />
+            <fieldset className={styles.choices}>
+              <legend>Text it reads (up to five)</legend>
+              {textFields.length === 0 ? <p className={styles.muted}>{aiTypeOf?.displayName ?? 'This type'} has no text properties to read.</p> : textFields.map((p) => (
+                <Checkbox key={p.identityId} label={p.displayName} checked={fields.has(p.apiName)} disabled={!fields.has(p.apiName) && fields.size >= 5} onChange={() => {
+                  const next = new Set(fields);
+                  if (next.has(p.apiName)) next.delete(p.apiName);
+                  else next.add(p.apiName);
+                  setFields(next);
+                }} />
+              ))}
+            </fieldset>
+          </>
+        ) : (
+          <>
+            <TextArea label="Expression (CEL)" required rows={6} spellCheck={false} className={styles.code} value={expression} onChange={(e) => setExpression(e.target.value)} placeholder="object.amount * object.quantity" />
+            <fieldset className={styles.choices}>
+              <legend>Types it reads</legend>
+              {live.map((t) => (
+                <Checkbox key={t.id} label={t.displayName} checked={types.has(t.apiName)} onChange={() => {
+                  const next = new Set(types);
+                  if (next.has(t.apiName)) next.delete(t.apiName);
+                  else next.add(t.apiName);
+                  setTypes(next);
+                }} />
+              ))}
+            </fieldset>
+          </>
+        )}
         {put.error !== undefined ? <ErrorMessage error={put.error} /> : null}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={put.pending} blocked={put.blocked} disabled={name.trim() === '' || expression.trim() === '' || types.size === 0}>Save on the branch</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={put.pending} blocked={put.blocked} disabled={!ready}>Save on the branch</Button></FormActions>
       </form>
     </Dialog>
   );

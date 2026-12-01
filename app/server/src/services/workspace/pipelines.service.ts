@@ -27,6 +27,7 @@ import { applyMarking } from '../../contracts/policy/governance.contract.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import { pipelineDocument, stepInputs, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
+import { EXTRACT_TYPES } from '../../contracts/planner/plan.contract.ts';
 import { readBranchOverlay, stageAction } from '../../contracts/simulation/branch.contract.ts';
 import { runObjectSet } from '../../contracts/executor/result.contract.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
@@ -208,7 +209,10 @@ async function owned(deps: WorkspaceDeps, me: Member, id: string): Promise<Pipel
   return p;
 }
 
-/** Inputs over sets and properties the owner may see, joins naming inputs that exist. */
+/**
+ * Inputs over sets and properties the owner may see, joins naming inputs that exist. An AI step's value naming an AI
+ * function is filled here with that function's instructions and type (D390): the document is changed in place.
+ */
 async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument): Promise<void> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const manifest = await deps.services.call(getManifest, { query: {} }, options);
@@ -226,8 +230,32 @@ async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: PipelineDoc
         throw error;
       }
     }
-    const known = new Set(manifest.objectTypes.find((t) => t.id === set.baseTypeId)?.properties.map((p) => p.identityId) ?? []);
+    const properties = manifest.objectTypes.find((t) => t.id === set.baseTypeId)?.properties ?? [];
+    const known = new Set(properties.map((p) => p.identityId));
     if (input.propertyIds.some((p) => !known.has(p))) throw refuse(`the input ${input.id} names a property its set's type does not have`, 'workspace.pipeline_property_unknown');
+    // D390: a property Silo's AI reads is read for at most 100 objects of a question; a pipeline reads every row, by an AI step.
+    for (const id of input.propertyIds) {
+      const p = properties.find((x) => x.identityId === id)!;
+      const fn = p.computedFunctionVersionId === null ? undefined : manifest.functions.find((f) => f.version.id === p.computedFunctionVersionId && f.kind === 'ai');
+      if (fn !== undefined) {
+        throw refuse(`${p.displayName} is read from text by Silo's AI: read its text in the input and add an AI step using the function ${fn.apiName}, so every row is read`,
+          'workspace.pipeline_ai_property');
+      }
+    }
+  }
+  // D390: an AI step's value named by an AI function takes the function's instructions and type as they are now.
+  for (const s of doc.steps) {
+    if (s.op !== 'extract') continue;
+    for (const f of s.fields) {
+      if (f.function === undefined) continue;
+      const fn = manifest.functions.find((x) => x.apiName === f.function!.apiName && x.kind === 'ai' && x.status !== 'retired');
+      if (fn === undefined) throw refuse(`no AI function ${f.function.apiName} you may use`, 'workspace.pipeline_function_unknown');
+      const type = fn.version.outputType.dataType;
+      if (!(EXTRACT_TYPES as readonly string[]).includes(type)) throw refuse(`the AI function ${fn.apiName} gives ${type}, which a pipeline's AI step does not`, 'workspace.pipeline_function_unknown');
+      f.type = type as (typeof EXTRACT_TYPES)[number];
+      f.find = fn.version.expression;
+      f.function = { apiName: fn.apiName, versionId: fn.version.id };
+    }
   }
   const names = new Set(doc.inputs.map((i) => i.id));
   for (const s of doc.steps) {

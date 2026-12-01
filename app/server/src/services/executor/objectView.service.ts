@@ -81,7 +81,10 @@ async function findRoot(run: Run, node: NodeProgram, ref: ObjectReference): Prom
       const objects = mergeSingleSource(organisationId, node, [{ source: step.source, rows }]);
       computeProperties(node, objects, run.now);
       const object = objects.find((o) => matches(o, ref));
-      if (object !== undefined) return { object, failed: [] };
+      if (object !== undefined) {
+        await run.extractValues(node, [object]);
+        return { object, failed: [] };
+      }
     }
     return undefined;
   }
@@ -109,7 +112,10 @@ async function findRoot(run: Run, node: NodeProgram, ref: ObjectReference): Prom
   const objects = node.access.type.resolutionClass === 'resolvable' ? await run.resolve(node, reads) : mergeSingleSource(organisationId, node, reads);
   computeProperties(node, objects, run.now);
   const object = objects.find((o) => matches(o, ref));
-  return object === undefined ? undefined : { object, failed };
+  if (object === undefined) return undefined;
+  // D390: an AI-backed property, read from this one object's text.
+  await run.extractValues(node, [object]);
+  return { object, failed };
 }
 
 /** The title of an object at a node, as the reader may see it. */
@@ -183,7 +189,7 @@ function propertiesOf(run: Run, node: NodeProgram, object: MergedObject, shown: 
         id: authority.id, winningConnectionId: authority.winningConnectionId, condition: authority.condition, reason: authority.reason,
         declaredBy: authority.declaredBy, declaredAt: authority.declaredAt,
       },
-      readings, partial, computed: p.computed !== undefined,
+      readings, partial, computed: p.computed !== undefined, ...(p.extracted !== undefined ? { readByAi: true } : {}),
     };
   });
 }

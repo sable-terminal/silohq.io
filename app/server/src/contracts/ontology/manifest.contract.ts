@@ -87,7 +87,10 @@ export type MapParams = z.output<typeof mapParams>;
 
 export const ELEMENT_STATUSES = ['proposed', 'active', 'deprecated', 'retired'] as const;
 export const CARDINALITIES = ['one_to_one', 'one_to_many', 'many_to_many'] as const;
-export const FUNCTION_KINDS = ['computed_property', 'validation', 'ranking'] as const;
+/** ai (D390): plain-language instructions read by Silo's AI over an object's text properties, its result typed: an AI-backed property. */
+export const FUNCTION_KINDS = ['computed_property', 'validation', 'ranking', 'ai'] as const;
+/** D390: what an AI function may return: a value read from text. */
+export const AI_FUNCTION_TYPES = ['string', 'integer', 'decimal', 'date', 'boolean'] as const;
 export const RESOLUTION_CLASSES = ['resolvable', 'single_source'] as const;
 
 /** An element's API name: stable once confirmed, used in plans, functions and apps. */

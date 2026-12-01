@@ -31,7 +31,7 @@ import type { OntologyManifest } from '../../contracts/ontology/manifest.contrac
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import { findValuePatterns } from '../../utils/redaction.util.ts';
 import {
-  ADVANCED_HOPS, explainPlan, PLAN_SCHEMA_VERSION, queryPlan, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
+  ADVANCED_HOPS, explainPlan, EXTRACT_TYPES, PLAN_SCHEMA_VERSION, queryPlan, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -792,15 +792,30 @@ export async function draftTable(deps: CompileDeps, ctx: HandlerContext, planId:
   const parameters = await boundParameters(deps, ctx, planId, bindingId);
   if (isRefusal(parameters)) throw new AppError('integrity', parameters.reason, { code: parameters.code });
   const root = plan.nodes[0];
-  const extract = plan.extract ?? [];
   if (root?.objectTypeId === undefined) throw new AppError('validation', 'a table is kept of one type\'s records, and this answer read an interface', { code: 'compile.table_unsupported' });
-  if (extract.length === 0) {
-    throw new AppError('validation', 'this answer read no values from text: a table is kept of what Silo\'s AI reads; make a pipeline in Studio for the rest', { code: 'compile.table_no_text' });
-  }
   const manifest = await manifestOf(plannerDeps(deps), callOf(ctx), plan.ontologyVersionId);
   const type = manifest.objectTypes.find((t) => t.id === root.objectTypeId);
   if (type === undefined) throw new AppError('not_found', 'the type the answer read is not in the ontology now', { code: 'compile.table_type_unknown' });
   const property = (id: string) => type.properties.find((p) => p.identityId === id);
+  // D390: a property of the type computed by an AI function, read by the answer, is read again by the table's AI step.
+  const aiFunction = (id: string) => {
+    const p = property(id);
+    return p?.computedFunctionVersionId == null ? undefined : manifest.functions.find((f) => f.version.id === p.computedFunctionVersionId && f.kind === 'ai');
+  };
+  const readByAi = [...new Set([...plan.select.filter((x) => x.node === 0 && x.property !== undefined).map((x) => x.property!), ...root.filters.map((f) => f.property)])]
+    .filter((id) => aiFunction(id) !== undefined);
+  const extract: { id: string; apiName: string; displayName: string; dataType: (typeof EXTRACT_TYPES)[number]; from: string[]; find: string; function?: { apiName: string; versionId: string } }[] = [
+    ...(plan.extract ?? []),
+    ...readByAi.map((id) => {
+      const p = property(id)!;
+      const fn = aiFunction(id)!;
+      return { id, apiName: p.apiName, displayName: p.displayName, dataType: fn.version.outputType.dataType as (typeof EXTRACT_TYPES)[number],
+        from: fn.version.inputs.propertyIdentityIds, find: fn.version.expression, function: { apiName: fn.apiName, versionId: fn.version.id } };
+    }),
+  ];
+  if (extract.length === 0) {
+    throw new AppError('validation', 'this answer read no values from text: a table is kept of what Silo\'s AI reads; make a pipeline in Studio for the rest', { code: 'compile.table_no_text' });
+  }
   const extracted = new Set(extract.map((x) => x.id));
   // Every property the answer read of the root, its title, and what the AI reads from.
   const read = [
@@ -817,7 +832,9 @@ export async function draftTable(deps: CompileDeps, ctx: HandlerContext, planId:
     else notCarried.push(`${name} ${f.op === 'search' ? 'mentions' : f.op.replaceAll('_', ' ')} the value you gave: the table keeps every one; ask about it of the table`);
   }
   if (plan.hops.length > 0) notCarried.push('the links the answer followed: the table keeps the records it read; link it in the ontology');
-  const fields = extract.map((x) => ({ as: x.apiName, type: x.dataType, find: x.find }));
+  const fields: Extract<PipelineDocument['steps'][number], { op: 'extract' }>['fields'] = extract.map((x) => ({
+    as: x.apiName, type: x.dataType, find: x.find, ...(x.function !== undefined ? { function: x.function } : {}),
+  }));
   const added: { column: string; why: string }[] = [];
   const taken = new Set([...fields.map((f) => f.as), ...propertyIds.map((id) => property(id)!.apiName)]);
   const money = extract.some((x) => x.dataType === 'decimal' && (MONEY_WORDS.test(x.displayName) || MONEY_WORDS.test(x.find)));

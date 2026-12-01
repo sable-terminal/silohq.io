@@ -7589,7 +7589,8 @@ create table ontology.functions (
   organisation_id     uuid not null references iam.organisations (id),
   api_name            text not null,
   description         text,
-  kind                text not null check (kind in ('computed_property', 'validation', 'ranking')),
+  -- ai (D390): plain-language instructions read by Silo's AI over an object's text, its result typed (an AI-backed property).
+  kind                text not null check (kind in ('computed_property', 'validation', 'ranking', 'ai')),
   latest_version_id   uuid,
   owner_membership_id uuid not null,
   status              text not null default 'active' check (status in ('active', 'deprecated', 'retired')),

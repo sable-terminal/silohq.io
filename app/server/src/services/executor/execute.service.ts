@@ -268,7 +268,7 @@ export class Run {
   excludedByDispute = 0;
   bytes = 0;
   /** D381: for each value read from the text, how many objects' text was read, how many said it, and why any were not. */
-  readonly extractions: { apiName: string; displayName: string; read: number; found: number; unread: number; reason: 'ai_text_off' | 'failed' | null }[] = [];
+  readonly extractions: { apiName: string; displayName: string; read: number; found: number; unread: number; reason: 'ai_text_off' | 'failed' | 'too_many' | null }[] = [];
 
   /**
    * D381: values read from each object's text by Silo's AI: the text the reader sees in full, labelled by property, sent in
@@ -279,7 +279,10 @@ export class Run {
    */
   async extractValues(node: NodeProgram, objects: MergedObject[]): Promise<MergedObject[]> {
     const fields = [...node.access.properties.values()].filter((p) => p.extracted !== undefined && node.reads.has(p.property.identityId));
-    if (objects.length > EXTRACT_MAX) {
+    // D390: an AI-backed property of the ontology reads the first objects and says the rest are unknown; only a question
+    // that asked for values from text is refused, saying how to narrow it.
+    const asked = fields.some((p) => p.extracted!.function !== true);
+    if (objects.length > EXTRACT_MAX && asked) {
       throw new Refused({
         code: 'query.bound_extract_rows', element: { kind: 'object_type', id: node.access.type.id, name: node.access.type.apiName },
         reason: `${objects.length} ${node.access.type.pluralName.toLowerCase()} match, and Silo's AI reads at most ${EXTRACT_MAX} of them for one question`,
@@ -290,10 +293,10 @@ export class Run {
     const inputs = [...new Set(fields.flatMap((p) => p.computed!.inputs))].map((id) => node.access.properties.get(id)!).filter((p) => p !== undefined);
     const connectionIds = [...new Set(node.sources.map((s) => s.source.connectionId))];
     for (const o of objects) for (const p of fields) o.values.set(p.property.identityId, { value: null, state: 'unchecked' });
-    const records = objects.map((object) => ({ object, text: textOf(object, inputs) })).filter((r) => r.text !== '');
+    const records = objects.slice(0, EXTRACT_MAX).map((object) => ({ object, text: textOf(object, inputs) })).filter((r) => r.text !== '');
     const found = new Map<string, number>();
     let read = 0;
-    let reason: 'ai_text_off' | 'failed' | null = null;
+    let reason: 'ai_text_off' | 'failed' | 'too_many' | null = null;
     const batches: (typeof records)[] = [];
     for (let at = 0; at < records.length; at += EXTRACT_BATCH) batches.push(records.slice(at, at + EXTRACT_BATCH));
     const one = async (batch: typeof records) => {
@@ -324,6 +327,7 @@ export class Run {
       await Promise.all(batches.slice(at, at + EXTRACT_CONCURRENCY).map(one));
       if (reason === 'ai_text_off') break;
     }
+    if (reason === null && objects.length > EXTRACT_MAX) reason = 'too_many';
     for (const p of fields) {
       this.extractions.push({ apiName: p.property.apiName, displayName: p.property.displayName, read, found: found.get(p.property.identityId) ?? 0, unread: objects.length - read, reason });
     }
@@ -1322,7 +1326,9 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
 
   // D381: an answer with values the AI read is never served again from the cache: a super admin's switch-off, or a record's
   // text changing, holds from the next question.
-  if (input.useCache && (input.plan.extract ?? []).length === 0) {
+  // D390: so too an answer reading an AI-backed property.
+  const readsText = program.nodes.some((n) => [...n.access.properties.values()].some((p) => p.extracted !== undefined && n.reads.has(p.property.identityId)));
+  if (input.useCache && (input.plan.extract ?? []).length === 0 && !readsText) {
     const hit = await deps.results.cached(request, cache);
     if (hit !== undefined) {
       await executed(hit);

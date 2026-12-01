@@ -181,7 +181,8 @@ export const queryResult = z.object({
    * were not read and why (the connection does not let the AI read its text; the AI could not be reached). Said with the answer.
    */
   extracted: z.array(z.object({
-    apiName: z.string(), displayName: z.string(), read: z.int(), found: z.int(), unread: z.int(), reason: z.enum(['ai_text_off', 'failed']).nullable(),
+    // too_many (D390): an AI-backed property over more objects than one answer reads: the first read, the rest unknown.
+    apiName: z.string(), displayName: z.string(), read: z.int(), found: z.int(), unread: z.int(), reason: z.enum(['ai_text_off', 'failed', 'too_many']).nullable(),
   })).optional(),
   /** How the rows are ordered, as asked: a property by API name or a measure by alias. A ranking is drawn only of rows ordered by their figure. */
   orderedBy: z.array(z.object({ apiName: z.string(), direction: z.enum(['asc', 'desc']) })).optional(),

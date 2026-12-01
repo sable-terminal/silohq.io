@@ -442,3 +442,29 @@ Palantir parity: search over objects by meaning, as well as by their words.
   - Explorer's search has a "By meaning" switch, and the index's type dialog a "Search it by meaning too" switch.
 - **Local Silo.** `npm run try` routes embeddings to Gemini's embedding model on Vertex AI in London, where a project is
   named.
+
+## AI functions (D390, 2026-12-01)
+
+Palantir parity: AIP Logic's functions that read text and give a typed value, made without code.
+
+- **Spec 21, a function may be of kind `ai`.** Its body is instructions (at most 500 characters), not CEL.
+  - It reads one to five properties of one type: their text, as the reader sees it. It reads no links and takes no parameters.
+  - It gives text, a whole number, a decimal, a date or yes/no: what a value read from text can be.
+  - The instructions say what to find, never a value: one holding what looks like a record value is refused
+    (`ontology.value_in_definition`), as an extracted value's are.
+  - Each save is a new version, reviewed on a branch like any function. The ontology's function dialog offers "Read by
+    Silo's AI", with "What to find", the type it reads and the text it reads.
+- **A property computed by an AI function** is read wherever the property is read: an answer, a saved view, an app, the
+  object's own page.
+  - It is read through the model gateway as values read from text are (D381): only where every system the type reads lets
+    Silo's AI read its text, recorded as `record_extraction`, and never from the cache.
+  - The answer says it was read by Silo's AI, how many were read and how many stated it. The object page labels the value
+    "read by Silo's AI".
+  - An answer over more than 100 objects reads the first 100 and says the rest are unknown (`too_many`), with how to read
+    them. It is not refused: a question that asked for values from text is still refused past 100, saying how to narrow it.
+- **Pipelines.** A value in a pipeline's AI step may name an AI function.
+  - Its instructions and type are the function's as they are when the pipeline is saved (or previewed or run with a
+    draft), with the version recorded. A saved pipeline keeps that version until it is saved again.
+  - A pipeline's input naming a property computed by an AI function is refused, saying to read its text and use the
+    function in an AI step, so every row is read (`workspace.pipeline_ai_property`).
+  - An answer that read one, kept as a table (D385), reads its text and drafts an AI step using the function.

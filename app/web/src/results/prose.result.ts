@@ -146,6 +146,7 @@ export function contextOf(result: Result, names: Names): string[] {
     const unread = x.unread === 0 ? '' : x.reason === 'ai_text_off'
       ? `; ${formatNumber(x.unread)} were not read, as a super admin has switched off Silo's AI reading this system's text (its Access tab)`
       : x.reason === 'failed' ? `; ${formatNumber(x.unread)} could not be read just now, so their values are unknown, not zero`
+      : x.reason === 'too_many' ? `; ${formatNumber(x.unread)} were not read, as Silo's AI reads at most 100 for one answer, so their values are unknown; narrow the question to read them`
       : `; ${formatNumber(x.unread)} had no text to read`;
     out.push(`${said}${unread}.`);
   }
