@@ -45,10 +45,13 @@ const REFUSALS: Record<string, string> = {
   model_unavailable: 'Silo\'s AI model could not be reached, so nothing was asked of it.',
 };
 
-export const TOOL_LABEL: Record<string, string> = {
+/** Every tool Ask knows, worded: a new one cannot be left out. */
+type AskTool = (typeof import('../../../../server/src/contracts/ask/thread.contract.ts'))['ASK_TOOLS'][number];
+export const TOOL_LABEL: Record<AskTool, string> = {
   answer: 'Answer questions', find_objects: 'Find objects', propose_action: 'Propose changes (a person submits them)',
   propose_cron: 'Propose Crons (a person saves them)', explain_finding: 'Explain findings', explain_lineage: 'Explain lineage',
   open_clone: 'Open the canvas', start_scenario: 'Start scenarios', clarify: 'Ask what you meant',
+  run_pipeline: 'Offer your own pipelines to run (you press Run it)',
 };
 
 /**
