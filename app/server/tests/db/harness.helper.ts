@@ -39,6 +39,8 @@ export interface Harness {
   directory: string;
   /** Kept databases opened again (createHarness keep): migrated and filled by an earlier run, so nothing is to be made. */
   reused: boolean;
+  /** Kept databases whose schema had changed, carried over to the new one (npm run try): what was copied. */
+  carried?: CarryReport;
   connect(login: Login, database?: 'cell' | 'directory'): Promise<pg.Client>;
   migrateUrl(database: 'cell' | 'directory'): string;
   /** A login's connection URL, for a service process under test. */
@@ -89,6 +91,112 @@ const dropDatabases = (names: string[]) => withAdmin(async (admin) => {
   }
 });
 
+export interface CarryReport { tables: number; rows: number }
+
+/**
+ * Kept data carried to a changed schema (npm run try): the kept databases are set aside, made again from the migration as it
+ * now is, and every row copied into the columns of the same name that are still there; then the set-aside ones are removed.
+ * A table that cannot take its rows (a new required column with no default) stops it: the new databases are removed and the
+ * kept ones put back exactly as they were, and SchemaChangedError says which table. Triggers and foreign keys are not run for
+ * the copy (session_replication_role replica): the rows were checked when first written.
+ */
+async function carryOver(names: [string, string], cause: string): Promise<CarryReport> {
+  const [cell, directory] = names;
+  const setAside = names.map((n) => `${n}_prev`);
+  await dropDatabases(setAside);
+  await withAdmin(async (admin) => {
+    for (const [i, n] of names.entries()) {
+      await admin.query('select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()', [n]);
+      await admin.query(`alter database ${n} rename to ${setAside[i]}`);
+    }
+  });
+  const putBack = async () => {
+    await dropDatabases(names);
+    await withAdmin(async (admin) => {
+      for (const [i, n] of names.entries()) await admin.query(`alter database ${setAside[i]} rename to ${n}`);
+    });
+  };
+  const report: CarryReport = { tables: 0, rows: 0 };
+  try {
+    await bootstrapDatabase(ADMIN_URL, cell, 'cell');
+    await bootstrapDatabase(ADMIN_URL, directory, 'directory');
+    const quiet = (): void => undefined;
+    await migrate('cell', urlFor(ADMIN_URL, cell, 'test_migrate', PASSWORD), quiet);
+    await migrate('directory', urlFor(ADMIN_URL, directory, 'test_dir_migrate', PASSWORD), quiet);
+    for (const [i, n] of names.entries()) {
+      const copied = await copyRows(setAside[i]!, n);
+      report.tables += copied.tables;
+      report.rows += copied.rows;
+    }
+  } catch (error) {
+    await putBack();
+    throw new SchemaChangedError(`${cause}; carrying the kept data over failed: ${(error as Error).message}`);
+  }
+  await dropDatabases(setAside);
+  return report;
+}
+
+/** Every row of every table (a partitioned table through its parent) copied into the columns of the same name. */
+async function copyRows(from: string, to: string): Promise<CarryReport> {
+  // Every value read as Postgres writes it, and given back as that text: nothing parsed, nothing shifted (dates, times,
+  // numbers, json, arrays, bytes all round-trip exactly).
+  const source = new pg.Client({ connectionString: urlFor(ADMIN_URL, from), types: { getTypeParser: () => (value: string) => value } });
+  const target = new pg.Client({ connectionString: urlFor(ADMIN_URL, to) });
+  await source.connect();
+  await target.connect();
+  try {
+    await target.query("set session_replication_role = 'replica'");
+    const tablesOf = async (db: pg.Client) => (await db.query<{ schema: string; name: string }>(
+      `select n.nspname as schema, c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where c.relkind in ('r', 'p') and not c.relispartition and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')
+          and c.relname <> 'schema_migrations'`)).rows;
+    const columnsOf = async (db: pg.Client, schema: string, name: string) => (await db.query<{ name: string; generated: string; identity: string; type: string }>(
+      `select a.attname as name, a.attgenerated as generated, a.attidentity as identity, format_type(a.atttypid, null) as type from pg_attribute a
+         join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = $1 and c.relname = $2 and a.attnum > 0 and not a.attisdropped`, [schema, name])).rows;
+    const present = new Set((await tablesOf(target)).map((t) => `${t.schema}.${t.name}`));
+    const report: CarryReport = { tables: 0, rows: 0 };
+    for (const t of await tablesOf(source)) {
+      const key = `${t.schema}.${t.name}`;
+      if (!present.has(key)) continue;
+      const had = new Set((await columnsOf(source, t.schema, t.name)).map((c) => c.name));
+      const shared = (await columnsOf(target, t.schema, t.name)).filter((c) => c.generated === '' && had.has(c.name));
+      if (shared.length === 0) continue;
+      const list = shared.map((c) => `"${c.name}"`).join(', ');
+      const overriding = shared.some((c) => c.identity === 'a') ? ' overriding system value' : '';
+      const { rows } = await source.query(`select ${list} from "${t.schema}"."${t.name}"`);
+      if (rows.length === 0) continue;
+      try {
+        for (let at = 0; at < rows.length; at += 200) {
+          const values: unknown[] = [];
+          const tuples = rows.slice(at, at + 200).map((row: Record<string, unknown>) => `(${shared.map((c) => {
+            values.push(row[c.name]);
+            return `$${values.length}`;
+          }).join(', ')})`);
+          await target.query(`insert into "${t.schema}"."${t.name}" (${list})${overriding} values ${tuples.join(', ')} on conflict do nothing`, values);
+        }
+      } catch (error) {
+        throw new Error(`${key} could not take its rows (${(error as Error).message})`);
+      }
+      report.tables += 1;
+      report.rows += rows.length;
+    }
+    // Sequences carry on from the copied rows.
+    const sequences = (await target.query<{ schema: string; seq: string; tab: string; col: string }>(
+      `select n.nspname as schema, s.relname as seq, t.relname as tab, a.attname as col from pg_depend d
+         join pg_class s on s.oid = d.objid and s.relkind = 'S' join pg_class t on t.oid = d.refobjid
+         join pg_namespace n on n.oid = t.relnamespace join pg_attribute a on a.attrelid = t.oid and a.attnum = d.refobjsubid
+        where d.deptype in ('a', 'i')`)).rows;
+    for (const q of sequences) {
+      await target.query(`select setval('"${q.schema}"."${q.seq}"', greatest((select coalesce(max("${q.col}"), 0) from "${q.schema}"."${q.tab}"), 1))`);
+    }
+    return report;
+  } finally {
+    await source.end();
+    await target.end();
+  }
+}
+
 /**
  * keep (npm run try): databases under a fixed name that outlive the run, so the next one carries
  * on where it stopped. reuse opens them again where both are there; otherwise they are made afresh
@@ -112,13 +220,15 @@ export async function createHarness(options: { keep?: { name: string; reuse: boo
   await ensureLogins();
 
   const quiet = (): void => undefined;
+  let carried: CarryReport | undefined;
   try {
     await migrate('cell', urlFor(ADMIN_URL, cell, 'test_migrate', PASSWORD), quiet);
     await migrate('directory', urlFor(ADMIN_URL, directory, 'test_dir_migrate', PASSWORD), quiet);
   } catch (error) {
     const message = (error as Error).message;
-    if (reused && /changed after it was applied|recorded as applied but its file is missing/.test(message)) throw new SchemaChangedError(message);
-    throw error;
+    if (!reused || !/changed after it was applied|recorded as applied but its file is missing/.test(message)) throw error;
+    // The schema changed since the kept data was made: it is carried over to the new one, or left exactly as it was.
+    carried = await carryOver([cell, directory], message);
   }
 
   const clients: pg.Client[] = [];
@@ -127,6 +237,7 @@ export async function createHarness(options: { keep?: { name: string; reuse: boo
     cell,
     directory,
     reused,
+    ...(carried === undefined ? {} : { carried }),
     migrateUrl(database) {
       return database === 'cell'
         ? urlFor(ADMIN_URL, cell, 'test_migrate', PASSWORD)

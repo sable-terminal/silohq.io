@@ -232,8 +232,11 @@ const r = await startRecognitionCell([
 }).catch((error: unknown) => {
   if (!(error instanceof SchemaChangedError)) throw error;
   console.error(`
-Silo can't open your saved data: the way Silo stores its data has changed since it was saved
-(the code has been updated). Nothing has been deleted.
+Silo can't open your saved data: the way Silo stores its data has changed since it was saved,
+and carrying it over to the new layout did not work. Nothing has been deleted: your saved data
+is exactly as it was.
+
+  ${error.message.split('carrying the kept data over failed: ')[1] ?? error.message}
 
 To start again with a clean Silo, run:
 
@@ -244,6 +247,10 @@ sets up acme and your own accounts again.
 `);
   process.exit(1);
 });
+
+if (r.cell.h.carried !== undefined) {
+  console.log(`The way Silo stores its data had changed: your saved data was carried over (${r.cell.h.carried.rows} rows in ${r.cell.h.carried.tables} tables).`);
+}
 
 if (!r.cell.h.reused) {
   // One saved set to start from, as an analyst would have made.
