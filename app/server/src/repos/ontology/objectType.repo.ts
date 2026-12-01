@@ -31,6 +31,12 @@ export const objectTypeRepo = {
     return updateRow(db, objectTypeTable, { id }, changes);
   },
 
+  /** Every name the organisation's object types hold, on main or on a branch: a name is the organisation's once. */
+  async apiNames(db: Queryable, organisationId: ObjectType['organisationId']): Promise<string[]> {
+    const { rows } = await db.query<{ api_name: string }>('select api_name from ontology.object_types where organisation_id = $1', [organisationId]);
+    return rows.map((r) => r.api_name);
+  },
+
   async listByIds(db: Queryable, ids: readonly string[]): Promise<ObjectType[]> {
     if (ids.length === 0) return [];
     const { rows } = await db.query(`select ${objectTypeTable.select} from ontology.object_types where id = any($1::uuid[])`, [ids]);

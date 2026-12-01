@@ -29,7 +29,7 @@ import type { LinkTypeDefinition, ObjectTypeDefinition } from '../../contracts/o
 import type { VersionView } from '../../contracts/ontology/manifest.contract.ts';
 import type { DecisionView, ProposalView } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { conceptTemplateRepo, fieldAliasRepo, fieldProfileRepo, ontologyBranchRepo, ontologyProposalRepo } from '../../repos/ontology/index.repo.ts';
+import { conceptTemplateRepo, fieldAliasRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo } from '../../repos/ontology/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { classify, diff, findById, highest, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
@@ -284,7 +284,10 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       profiles.get(p.sourceObject)!.set(p.fieldPath, p);
     }
     const mainContent = await readContent(db, actor.organisationId, main.headVersionId!);
-    const taken = new Set([...mainContent.objectTypes, ...mainContent.linkTypes].map((e) => e.apiName));
+    // Names held anywhere, main or a branch: a type proposed and not yet applied holds its name too (the UI walkthrough:
+    // a second "Derived from gmail" proposed Labels again, and accepting it met the first's type as a database conflict).
+    const taken = new Set([...mainContent.objectTypes, ...mainContent.linkTypes].map((e) => e.apiName)
+      .concat(await objectTypeRepo.apiNames(db, actor.organisationId), await linkTypeRepo.apiNames(db, actor.organisationId)));
     const typeOf = new Map<string, DecisionView & { kind: 'object_type' }>();
     const templates = await conceptTemplateRepo.listReviewed(db);
     // The organisation's names for the connection's columns (21.6): each property built over one is named by it.

@@ -6,6 +6,7 @@
 // branch, each decision with its confidence and evidence, for a person to accept, correct or
 // reject. Profiling first gives derivation the fields' shapes, counts only.
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Banner } from '../../components/banner.component.tsx';
@@ -39,6 +40,10 @@ export function Derive() {
   const [overlap, setOverlap] = useState(true);
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Derive types' });
   const objects = [...new Set((profiles.data?.profiles ?? []).map((p) => p.sourceObject))];
+  // A draft from this system already waiting is the one to finish: drafting again proposes its types a second time
+  // (the UI walkthrough: a second "Derived from gmail" proposed Labels again beside the first).
+  const open = useQuery('listOntologyProposals', { query: { status: 'open', limit: 50 } });
+  const waiting = connectionId === undefined ? undefined : (open.data?.proposals ?? []).find((p) => p.origin === 'derivation' && p.sourceConnectionId === connectionId);
   return (
     <Page title="Turn a system into object types" description="Silo drafts object types (suppliers, orders, messages…) and how they link from what a connected system holds. Once someone has reviewed and applied them, people can find, query and ask about them."
       crumbs={[{ label: 'Ontology' }]}>
@@ -47,6 +52,12 @@ export function Derive() {
         {() => (
           <div className={styles.stack} data-grow-host="">
             <SelectField label="The system" value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={usable.map((c) => ({ value: c.id, label: c.name }))} />
+            {waiting !== undefined ? (
+              <Banner tone="warn" title="A draft from this system is already waiting">
+                <Link href={hrefWith('/ontology/proposals/', { proposal: waiting.id })}>{waiting.title}</Link>, {waiting.status === 'approved' ? 'approved and waiting to be applied' : 'waiting for review'}.
+                {' '}Finish that one ({waiting.status === 'approved' ? 'apply it' : 'decide, approve and apply it'}), or withdraw it first: drafting again proposes the same types a second time.
+              </Banner>
+            ) : null}
             <Section title="Its fields (optional)" description="Look at each field's shape first, counts only: how many values, how many different, how many empty. Silo uses this to name and type the drafts better."
               actions={connectionId !== undefined ? <Button icon="refresh" pending={profile.pending} blocked={profile.blocked} onClick={async () => {
                 const r = await profile.run({ params: { connectionId }, body: {} }, { timeoutMs: 120_000 });

@@ -30,4 +30,10 @@ export const linkTypeRepo = {
   update(db: Queryable, id: LinkType['id'], changes: LinkTypeChanges): Promise<LinkType | undefined> {
     return updateRow(db, linkTypeTable, { id }, changes);
   },
+
+  /** Every name the organisation's link types hold, on main or on a branch. */
+  async apiNames(db: Queryable, organisationId: LinkType['organisationId']): Promise<string[]> {
+    const { rows } = await db.query<{ api_name: string }>('select api_name from ontology.link_types where organisation_id = $1', [organisationId]);
+    return rows.map((r) => r.api_name);
+  },
 };

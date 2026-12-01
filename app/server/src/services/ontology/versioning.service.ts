@@ -371,6 +371,7 @@ export async function proposalView(db: Queryable, p: OntologyProposal): Promise<
     approvals: approvals.map((a) => ({ membershipId: a.membershipId, permission: a.permission as ProposalView['approvals'][number]['permission'], approvedAt: a.approvedAt })),
     requires: { confirm: !confirmed, manage: p.highestChangeClass === 'breaking' && !managed },
     secondReviewer: await secondReviewerOf(db, p),
+    sourceConnectionId: sourceOf(p).sourceConnectionId ?? null,
     submittedAt: p.submittedAt, decidedAt: p.decidedAt, mergedBy: p.mergedBy, mergedAt: p.mergedAt, createdAt: p.createdAt,
   };
 }

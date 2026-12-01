@@ -324,6 +324,13 @@ async function writeObjectType(db: Queryable, at: Place, entry: ObjectTypeEntry,
   const { organisationId } = at;
   const existing = await objectTypeRepo.findById(db, entry.id);
   if (!existing) {
+    // A name is the organisation's once, on main or any branch: said plainly, not as a database conflict.
+    const holder = await objectTypeRepo.findByApiName(db, { organisationId, apiName: entry.apiName });
+    if (holder !== undefined) {
+      throw new AppError('conflict', `an object type named ${entry.apiName} already exists${holder.status === 'proposed' ? ', proposed and not yet applied' : ''}: apply or withdraw that one, or give this one another name`, {
+        code: 'ontology.name_taken', details: { apiName: entry.apiName, objectTypeId: holder.id },
+      });
+    }
     await objectTypeRepo.insert(db, {
       id: entry.id, organisationId, apiName: entry.apiName, status: 'proposed', currentVersionId: null, ...createdBy(at.actor),
       originBranchId: at.onMain ? null : at.branch.id, templateId: templateId ?? null,

@@ -145,3 +145,19 @@ describe('field aliases (21.6)', () => {
       [['field_alias_set', books, null], ['field_alias_set', books, first.id], ['field_alias_removed', books, null]], 'each change audited, never the alias\'s words');
   });
 });
+
+describe('drafting again from a system whose types wait unapplied (the UI walkthrough)', () => {
+  test('the second draft names its types apart from the first\'s, so accepting it is never a database conflict', async () => {
+    const sourceOf = (d: { kind: string; definition?: unknown }) => (d as { definition: { contributingObjects: { sourceObject: string }[] } }).definition.contributingObjects[0]?.sourceObject;
+    const first = await gateway.call(startDerivation, { body: { connectionId: books, profile: false, overlap: false } }, keyed(editor));
+    const widgets = first.decisions.find((d) => d.kind === 'object_type' && sourceOf(d) === 'widgets')!;
+    await gateway.call(confirmDecisions, { params: { proposalId: first.id }, body: { decisions: [{ decisionId: widgets.id, action: 'accept' }] } }, keyed(root));
+
+    // Not applied: the first's Widgets holds its name on its branch. Gmail's Labels, drafted twice, met it as a conflict.
+    const second = await gateway.call(startDerivation, { body: { connectionId: books, profile: false, overlap: false } }, keyed(editor));
+    assert.equal(second.sourceConnectionId, books, 'the draft says which system it came from');
+    const again = second.decisions.find((d) => d.kind === 'object_type' && sourceOf(d) === 'widgets')!;
+    assert.notEqual(again.apiName, widgets.apiName);
+    await gateway.call(confirmDecisions, { params: { proposalId: second.id }, body: { decisions: [{ decisionId: again.id, action: 'accept' }] } }, keyed(root));
+  });
+});
