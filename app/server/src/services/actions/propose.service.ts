@@ -34,7 +34,8 @@ import type { ActionTypeVersionView, ParameterDefinition, ValueSource } from '..
 import type { CheckOutcome, MutationView, ObjectReference, Preview, PreviewRow, Promotion } from '../../contracts/actions/mutation.contract.ts';
 import { requestApproval } from '../../contracts/approvals/approval.contract.ts';
 import { readRecords } from '../../contracts/connect-runtime/write.contract.ts';
-import type { ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
+import type { ObjectTypeView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { runSandboxed } from '../../utils/sandbox.util.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { tenantMigrationRepo } from '../../repos/platform/tenantMigration.repo.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
@@ -116,9 +117,60 @@ export function resolveParameters(defs: readonly ParameterDefinition[], given: R
   return values;
 }
 
-function valueOf(source: ValueSource, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}): unknown {
+function valueOf(source: Exclude<ValueSource, { function: string }>, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}): unknown {
   if ('parameter' in source) return params[source.parameter] ?? null;
   return compileCel(source.cel, { params: 'map', current: 'map', row: 'map' }).evaluate({ params, current, row }, CEL_BOUNDS);
+}
+
+/** D392: a code function's run for one proposal, at most (milliseconds from when the code starts). */
+const CODE_TIME_MS = 10_000;
+
+/**
+ * D392: the values a proposal writes, a code function's left pending as each target is planned, then each function run
+ * once in the sandbox over every target waiting on it (main(items), each { object: current, params, row }) and the values
+ * filled where they wait. Code that fails or gives the wrong number of values refuses the Action, saying why.
+ */
+class Values {
+  private readonly pending: { values: Record<string, unknown>; key: string; fn: string; item: { object: Record<string, unknown>; params: Record<string, unknown>; row: Record<string, unknown> } }[] = [];
+  private readonly functions: OntologyManifest['functions'];
+  constructor(functions: OntologyManifest['functions']) {
+    this.functions = functions;
+  }
+
+  set(values: Record<string, unknown>, key: string, source: ValueSource, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}): void {
+    if ('function' in source) {
+      values[key] = null;
+      this.pending.push({ values, key, fn: source.function, item: { object: current, params, row } });
+    } else {
+      values[key] = valueOf(source, params, current, row);
+    }
+  }
+
+  all(sources: Record<string, ValueSource>, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}): Record<string, unknown> {
+    const values: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(sources)) this.set(values, k, v, params, current, row);
+    return values;
+  }
+
+  /** A target's values copied into another object (a full update's): what waits on the first is filled in the second. */
+  moved(from: Record<string, unknown>, to: Record<string, unknown>): void {
+    for (const p of this.pending) if (p.values === from) p.values = to;
+  }
+
+  async fill(now: number): Promise<void> {
+    const byFunction = new Map<string, typeof this.pending>();
+    for (const p of this.pending.splice(0)) byFunction.set(p.fn, [...(byFunction.get(p.fn) ?? []), p]);
+    for (const [name, waiting] of byFunction) {
+      const fn = this.functions.find((f) => f.apiName === name && f.kind === 'code');
+      if (fn === undefined || fn.version.language === undefined) throw new Refusal('plan', `the code function ${name} is not in the Action type's ontology version`);
+      const out = await runSandboxed(fn.version.language, fn.version.expression, waiting.map((w) => w.item), { now, limits: { timeMs: CODE_TIME_MS } });
+      if (!out.ok) throw new Refusal('plan', `the code function ${name} failed: ${out.message}${out.line !== undefined ? ` (line ${out.line})` : ''}`);
+      if (!Array.isArray(out.value) || out.value.length !== waiting.length) {
+        throw new Refusal('plan', `the code function ${name} gave ${Array.isArray(out.value) ? out.value.length : 'no list of'} values for ${waiting.length} targets`);
+      }
+      waiting.forEach((w, n) => { w.values[w.key] = (out.value as unknown[])[n] ?? null; });
+    }
+  }
 }
 
 /** A custom action's preview rows: the inputs sent, then each field it changes with its prior value, proposed unknown. */
@@ -308,6 +360,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
 
       // read prior state, then the submission criteria and the values
       const targets: PlannedTarget[] = [];
+      const planned = new Values(ontology.functions);
       // Each read record's values now by property, for the approval policies' value conditions (D303).
       const currentOf = new Map<string, Record<string, unknown>>();
       const notRestored: Preview['notRestored'] = [];
@@ -350,7 +403,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             targets.push({
               id: targetId, objectId: objectIdentity(organisationId, objectType.id, connectionId, sourceObject, ref.reference), connectionId, sourceObject,
               entityReference: ref.reference, operation: 'custom', customAction: custom.customAction, fields: [], properties: [],
-              newValues: Object.fromEntries(Object.entries(custom.inputs).map(([k, v]) => [k, valueOf(v, params, {}, ref.row ?? {})])),
+              newValues: planned.all(custom.inputs, params, {}, ref.row ?? {}),
               prior: {}, idempotencyKey: `${id}:${targetId}`, connectorVersion: found.manifest.identity.version,
             });
           }
@@ -391,7 +444,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             const changes = changesOf(connectionId);
             targets.push({
               id: targetId, objectId, connectionId, sourceObject, entityReference: ref.reference, operation: 'custom', customAction: custom.customAction,
-              fields: changes, properties: [], newValues: Object.fromEntries(Object.entries(custom.inputs).map(([k, v]) => [k, valueOf(v, params, current, ref.row ?? {})])),
+              fields: changes, properties: [], newValues: planned.all(custom.inputs, params, current, ref.row ?? {}),
               prior: Object.fromEntries(changes.map((f) => [f, record[f] ?? null])), idempotencyKey: `${id}:${targetId}`, connectorVersion: read.connectorVersion,
             });
             continue;
@@ -409,7 +462,8 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             if (rule.kind !== 'set_property' && rule.kind !== 'clear_property') continue;
             const field = fieldOf(objectType, rule.property, connectionId);
             if (field === undefined || keptCurrent(connectionId, ref.reference, rule.property)) continue;
-            newValues[field] = rule.kind === 'clear_property' ? null : valueOf(rule.value, params, current, ref.row ?? {});
+            if (rule.kind === 'clear_property') newValues[field] = null;
+            else planned.set(newValues, field, rule.value, params, current, ref.row ?? {});
             properties.push(rule.property);
           }
           if (Object.keys(newValues).length === 0) {
@@ -424,9 +478,11 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             // Every field but the identifier is sent, each the new value or its current one, and each is prior state.
             const sent = object.fields.map((f) => f.name).filter((f) => f !== object.identifier[0]);
             const before = Object.fromEntries(sent.map((f) => [f, record[f] ?? null]));
+            const whole = { ...before, ...newValues };
+            planned.moved(newValues, whole);
             targets.push({
               id: targetId, objectId, connectionId, sourceObject, entityReference: ref.reference, operation: 'update_full', fields: sent,
-              properties, newValues: { ...before, ...newValues }, prior: before, idempotencyKey: `${id}:${targetId}`, connectorVersion: read.connectorVersion,
+              properties, newValues: whole, prior: before, idempotencyKey: `${id}:${targetId}`, connectorVersion: read.connectorVersion,
             });
             continue;
           }
@@ -437,6 +493,8 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
           });
         }
       }
+      // D392: every target's values from code, each function run once over them all.
+      await planned.fill(Date.now());
       if (excluded.some((e) => e.reason === 'record_not_found') && input.resolutionPolicy === 'strict') {
         throw new Refusal('resolve', `${excluded.filter((e) => e.reason === 'record_not_found').length} record(s) were not found in their source`);
       }
@@ -449,9 +507,10 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         for (const [property, source] of Object.entries(rule.values)) {
           const field = fieldOf(objectType, property, createOn!);
           if (field === undefined) continue;
-          newValues[field] = valueOf(source, params, {});
+          planned.set(newValues, field, source, params, {});
           properties.push(property);
         }
+        await planned.fill(Date.now());
         const targetId = uuidv7();
         const sourceObject = version.permittedOperations[createOn!]!.sourceObject;
         if (version.permittedOperations[createOn!]!.operations.includes('upsert')) {

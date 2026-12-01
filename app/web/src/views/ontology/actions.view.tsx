@@ -46,7 +46,7 @@ const REVERT: Record<'three_way' | 'compensating' | 'state_only' | 'not_revertib
 const PARAM_TYPES: readonly Parameter['type'][] = ['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'enumeration', 'object_reference', 'object_set_reference', 'attachment_reference'];
 
 function ruleText(r: NonNullable<ActionType['current']>['rules'][number]): string {
-  const value = (v: { parameter: string } | { cel: string }) => ('parameter' in v ? `the ${v.parameter} given` : v.cel);
+  const value = (v: { parameter: string } | { cel: string } | { function: string }) => ('parameter' in v ? `the ${v.parameter} given` : 'function' in v ? `what the code function ${v.function.replaceAll('_', ' ')} gives` : v.cel);
   switch (r.kind) {
     case 'set_property': return `Set ${r.property} to ${value(r.value)}`;
     case 'clear_property': return `Clear ${r.property}`;
@@ -151,7 +151,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
           </div>
         </Section>
         <TextArea label="Rules (JSON)" required rows={8} spellCheck={false} className={styles.code} value={rules} onChange={(e) => setRules(e.target.value)} error={rulesProblem}
-          hint={`Each a change to the object: set_property, clear_property, create_object, delete_object, add_link, remove_link or invoke_custom. A value is a parameter, or CEL over params, current (the record as it is now) and row (what the question or set that chose it read, computed properties included).${type !== undefined ? ` ${type.displayName} has ${type.properties.map((p) => p.apiName).slice(0, 12).join(', ')}.` : ''}`} />
+          hint={`Each a change to the object: set_property, clear_property, create_object, delete_object, add_link, remove_link or invoke_custom. A value is a parameter, CEL over params, current (the record as it is now) and row (what the question or set that chose it read, computed properties included), or { "function": "name" }: a code function, given every record at once.${type !== undefined ? ` ${type.displayName} has ${type.properties.map((p) => p.apiName).slice(0, 12).join(', ')}.` : ''}`} />
         <TextField label="Submission criteria (CEL, optional)" value={criteria} onChange={(e) => setCriteria(e.target.value)} spellCheck={false} hint="When it may be proposed at all, over the object and its parameters." />
         <fieldset className={styles.choices}>
           <legend>Connections it writes through</legend>

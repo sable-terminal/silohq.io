@@ -29,6 +29,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { findValuePatterns } from '../../utils/redaction.util.ts';
+import { runSandboxed } from '../../utils/sandbox.util.ts';
 import {
   classify, diff, findByApiName, findById, routeKey, toView, withEntries, type AnyEntry, type Content, type MappingEntry, type ObjectTypeEntry,
   type PropertyEntry,
@@ -125,7 +126,7 @@ export async function resolveObjectType(def: Omit<ObjectTypeDefinition, 'expecte
     }
     if (p.computedFunctionVersionId !== undefined) {
       const fn = a.content.functions.find((f) => f.version.id === p.computedFunctionVersionId);
-      if (!fn || (fn.kind !== 'computed_property' && fn.kind !== 'ai')) {
+      if (!fn || (fn.kind !== 'computed_property' && fn.kind !== 'ai' && fn.kind !== 'code')) {
         throw refuse('ontology.function_unknown', `${p.apiName} names no computed-property function version on this branch`, { property: p.apiName });
       }
       if (fn.version.outputType.dataType !== p.dataType) {
@@ -368,13 +369,25 @@ export async function resolveFunction(db: Queryable, def: FunctionDefinition, na
     if (findValuePatterns(def.expression).length > 0) {
       throw refuse('ontology.value_in_definition', 'the instructions hold what looks like a record value: say what to find, never a value');
     }
+  } else if (def.kind === 'code') {
+    // D392: code over a batch of objects of one type (their properties by API name) and an Action's parameters: main(items)
+    // gives one value per item. Run in the cell's sandbox; checked to run before it is kept (putFunction).
+    if (def.language === undefined) throw refuse('ontology.function_invalid', 'a code function names its language: typescript or python');
+    const owners = new Set([...typeIds, ...def.inputs.properties.map(({ objectType }) => findByApiName(a.content, 'object_type', objectType)!.id)]);
+    if (owners.size > 1 || linkIds.length > 0 || propertyIds.length > 50) {
+      throw refuse('ontology.function_invalid', 'a code function reads at most 50 properties of one type, and no links');
+    }
+    typeIds.splice(0, typeIds.length, ...owners);
   } else {
+    if (def.expression.length > 4_000) throw refuse('ontology.function_invalid', 'a CEL function is at most 4,000 characters');
     checkCel(def.expression, { object: 'map', links: 'map', params: 'map', now: 'timestamp' }, 'ontology.function_invalid');
   }
+  if (def.kind !== 'code' && def.language !== undefined) throw refuse('ontology.function_invalid', 'only a code function names a language');
   return {
     id: before?.id ?? uuidv7(), apiName: name, status: before?.status ?? 'proposed', kind: def.kind, description: def.description ?? null,
     version: {
       id: uuidv7(), version: before ? (await functionVersionRepo.maxVersion(db, before.id)) + 1 : 1, expression: def.expression,
+      ...(def.kind === 'code' ? { language: def.language } : {}),
       inputs: { objectTypeIds: typeIds, propertyIdentityIds: propertyIds, linkTypeIds: linkIds, parameters: def.inputs.parameters },
       outputType: { dataType: def.outputType.dataType, typeParams: def.outputType.typeParams },
       costLimit: def.costLimit,
@@ -576,10 +589,23 @@ export async function putInterface(deps: OntologyDeps, ctx: Context, branchId: s
   return putSimple(deps, ctx, branchId, 'interface', def.expectedHeadVersionId, (head) => resolveInterface(def, name, head), 'interface_created');
 }
 
+/**
+ * D392: a code function runs before it is kept: given no items, its main must answer with a list (of none), so code that
+ * does not parse, defines no main, or fails at once is refused with the sandbox's own words and line.
+ */
+async function checkCode(def: FunctionDefinition): Promise<void> {
+  const out = await runSandboxed(def.language!, def.expression, [], { limits: { timeMs: 5_000 } });
+  if (!out.ok) {
+    throw refuse('ontology.function_invalid', `the code does not run: ${out.message}${out.line !== undefined ? ` (line ${out.line})` : ''}`);
+  }
+  if (!Array.isArray(out.value)) throw refuse('ontology.function_invalid', 'main(items) gives a list: one value for each item it is given');
+}
+
 export async function putFunction(deps: OntologyDeps, ctx: Context, branchId: string, name: string, def: FunctionDefinition)
   : Promise<{ version: VersionView; element: FunctionView }> {
   const actor = person(ctx, 'publishing a function');
   await demand(deps, ctx, 'function.author');
+  if (def.kind === 'code') await checkCode(def);
   const others = await mayCommitToOthers(deps, ctx);
   let entryId = '';
   const result = await commitOnBranch(deps, ctx, actor, branchId, { expectedHeadVersionId: def.expectedHeadVersionId, mayCommitToOthers: others },
@@ -587,7 +613,8 @@ export async function putFunction(deps: OntologyDeps, ctx: Context, branchId: st
       const entry = await resolveFunction(db, def, name, head);
       entryId = entry.id;
       const before = findById(head.content, 'function', entry.id);
-      if (before && before.version.expression === entry.version.expression && JSON.stringify(before.version.inputs) === JSON.stringify(entry.version.inputs)
+      if (before && before.version.expression === entry.version.expression && before.version.language === entry.version.language
+        && JSON.stringify(before.version.inputs) === JSON.stringify(entry.version.inputs)
         && JSON.stringify(before.version.outputType) === JSON.stringify(entry.version.outputType) && before.version.costLimit === entry.version.costLimit) {
         // The same version again: nothing new to publish.
         return { writes: [{ kind: 'function', entry: { ...entry, version: before.version } }], events: [] };

@@ -11,6 +11,7 @@ export interface FunctionVersion {
   version: number;
   ontologyVersionId: string;
   expression: string;
+  language: 'typescript' | 'python' | null;
   /**
    * Declared object types, property identity ids, link type ids and parameter types; mirrored into
    * ontology_dependencies.
@@ -33,6 +34,7 @@ export interface NewFunctionVersion {
   version: number;
   ontologyVersionId: string;
   expression: string;
+  language?: 'typescript' | 'python' | null;
   inputs: JsonValue;
   outputType: JsonValue;
   costLimit: string;
@@ -57,6 +59,7 @@ export const functionVersionTable: TableSpec<FunctionVersion> = {
     version: '"version"',
     ontologyVersionId: '"ontology_version_id"',
     expression: '"expression"',
+    language: '"language"',
     inputs: '"inputs"',
     outputType: '"output_type"',
     costLimit: '"cost_limit"',
@@ -73,6 +76,7 @@ export const functionVersionTable: TableSpec<FunctionVersion> = {
     '"version"',
     '"ontology_version_id" as "ontologyVersionId"',
     '"expression"',
+    '"language"',
     '"inputs"',
     '"output_type" as "outputType"',
     '"cost_limit" as "costLimit"',

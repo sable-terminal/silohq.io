@@ -535,7 +535,7 @@ async function writeElement(db: Queryable, at: Place, w: Write & { entry: AnyEnt
     if (w.publishesFunctionVersion) {
       await functionVersionRepo.insert(db, {
         id: e.version.id, organisationId, functionId: id, version: e.version.version, ontologyVersionId: at.versionId,
-        expression: e.version.expression, inputs: e.version.inputs, outputType: e.version.outputType, costLimit: String(e.version.costLimit),
+        expression: e.version.expression, language: e.version.language ?? null, inputs: e.version.inputs, outputType: e.version.outputType, costLimit: String(e.version.costLimit),
         checkedAt: at.now, publishedBy: at.actor.membershipId!, publishedAt: at.now,
       });
     }

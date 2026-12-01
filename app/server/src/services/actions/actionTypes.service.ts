@@ -164,9 +164,16 @@ export function checkDefinition(def: VersionDefinition, ontology: OntologyManife
   const listed = (property: string, at: string) => {
     if (properties[property] === undefined) throw refused(`${property} is not listed among the properties the type may change`, 'action_type.property_not_listed', { at });
   };
-  const source = (value: { parameter: string } | { cel: string }, at: string) => {
+  const source = (value: { parameter: string } | { cel: string } | { function: string }, at: string) => {
     if ('parameter' in value) {
       if (!names.has(value.parameter)) throw refused(`${value.parameter} is not a parameter`, 'action_type.parameter_unknown', { at });
+    } else if ('function' in value) {
+      // D392: a code function of the same ontology version, over this type's objects (or none).
+      const fn = ontology.functions.find((f) => f.apiName === value.function && f.kind === 'code' && f.status !== 'retired');
+      if (fn === undefined) throw refused(`${value.function} is not a code function in that ontology version`, 'action_type.function_unknown', { at });
+      if (fn.version.inputs.objectTypeIds.length > 0 && !fn.version.inputs.objectTypeIds.includes(type.id)) {
+        throw refused(`${value.function} reads another type's objects`, 'action_type.function_unknown', { at });
+      }
     } else {
       checkCel(value.cel, { params: 'map', current: 'map', row: 'map' }, at);
     }

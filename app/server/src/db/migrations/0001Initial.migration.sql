@@ -7590,7 +7590,8 @@ create table ontology.functions (
   api_name            text not null,
   description         text,
   -- ai (D390): plain-language instructions read by Silo's AI over an object's text, its result typed (an AI-backed property).
-  kind                text not null check (kind in ('computed_property', 'validation', 'ranking', 'ai')),
+  -- code (D392): TypeScript or Python run in the cell's sandbox over a batch of objects (a computed property, an Action's value).
+  kind                text not null check (kind in ('computed_property', 'validation', 'ranking', 'ai', 'code')),
   latest_version_id   uuid,
   owner_membership_id uuid not null,
   status              text not null default 'active' check (status in ('active', 'deprecated', 'retired')),
@@ -7631,6 +7632,8 @@ create table ontology.function_versions (
   version               integer not null check (version >= 1),
   ontology_version_id   uuid not null,
   expression            text not null check (length(btrim(expression)) > 0),
+  -- D392: a code function's language; its expression is the code. Null for every other kind.
+  language              text check (language is null or language in ('typescript', 'python')),
   inputs                jsonb not null,
   output_type           jsonb not null,
   cost_limit            bigint not null check (cost_limit > 0),

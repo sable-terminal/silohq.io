@@ -47,6 +47,7 @@ import { pageOf, type CacheParts, type Results } from './results.service.ts';
 import { bucketStart } from '../planner/period.service.ts';
 import { compareTyped, masked, satisfies, typed, type Json } from './values.service.ts';
 import { compileCel, type CompiledCel } from '../expression-evaluator/cel.service.ts';
+import { runSandboxed } from '../../utils/sandbox.util.ts';
 
 export interface ExecutorDeps extends PlannerDeps {
   results: Results;
@@ -200,7 +201,7 @@ const COMPUTED_MAPPING = { valueMap: null, sourceTimeZone: null } as unknown as 
 export function computeProperties(node: NodeProgram, objects: readonly MergedObject[], now: Date): void {
   // Over links: computed once the linked objects are read (computeLinked).
   const computed = [...node.access.properties.values()].filter((p) => p.computed !== undefined && p.computed.links === undefined && p.extracted === undefined
-    && node.reads.has(p.property.identityId));
+    && p.sandboxed === undefined && node.reads.has(p.property.identityId));
   for (const p of computed) {
     const spec = p.computed!;
     let program = computeCache.get(spec.functionVersionId);
@@ -230,6 +231,9 @@ export function computeProperties(node: NodeProgram, objects: readonly MergedObj
     }
   }
 }
+
+/** D392: a code function's run over a node's objects, at most (milliseconds from when the code starts). */
+const CODE_TIME_MS = 10_000;
 
 /** D381: objects whose text one question may have the AI read, at most; records sent in one call; calls at once. */
 const EXTRACT_MAX = 100;
@@ -332,6 +336,47 @@ export class Run {
       this.extractions.push({ apiName: p.property.apiName, displayName: p.property.displayName, read, found: found.get(p.property.identityId) ?? 0, unread: objects.length - read, reason });
     }
     const filters = node.filters.filter((f) => f.property.extracted !== undefined);
+    if (filters.length === 0) return objects;
+    return objects.filter((o) => filters.every((f) => {
+      const decided = o.values.get(f.property.property.identityId) ?? { value: null, state: 'empty' as const };
+      return !undecided(decided.state) && satisfies(decided.value, f.op, f.value, f.property.property.dataType);
+    }));
+  }
+  /**
+   * D392: properties computed by a code function, each function run once in the sandbox over every object: main(items),
+   * each item { object: its inputs by API name, params: {} }, gives one value per item, typed by the property. As a CEL
+   * function's, an object with an input disputed, unchecked or empty is not given and its value is unchecked; code that
+   * fails, runs past its time or gives the wrong number of values leaves every value unchecked. Then the filters on them.
+   */
+  async codeValues(node: NodeProgram, objects: MergedObject[]): Promise<MergedObject[]> {
+    const fields = [...node.access.properties.values()].filter((p) => p.sandboxed !== undefined && node.reads.has(p.property.identityId));
+    if (fields.length === 0 || objects.length === 0) return objects;
+    await Promise.all(fields.map(async (p) => {
+      const inputs = p.computed!.inputs.map((id) => node.access.properties.get(id)!).filter((x) => x !== undefined);
+      const given: { object: MergedObject; values: Record<string, Json> }[] = [];
+      for (const o of objects) {
+        const values: Record<string, Json> = {};
+        let missing = false;
+        for (const input of inputs) {
+          const d = o.values.get(input.property.identityId);
+          if (d === undefined || undecided(d.state) || d.value === null) { missing = true; break; }
+          values[input.property.apiName] = d.value;
+        }
+        if (missing) o.values.set(p.property.identityId, { value: null, state: 'unchecked' });
+        else given.push({ object: o, values });
+      }
+      if (given.length === 0) return;
+      const out = await runSandboxed(p.sandboxed!.language, p.computed!.expression, given.map((g) => ({ object: g.values, params: {} })),
+        { now: this.now.getTime(), limits: { timeMs: CODE_TIME_MS } });
+      const results = out.ok && Array.isArray(out.value) && out.value.length === given.length ? out.value as unknown[] : undefined;
+      given.forEach((g, n) => {
+        const raw = results?.[n];
+        if (results === undefined) { g.object.values.set(p.property.identityId, { value: null, state: 'unchecked' }); return; }
+        const value = raw === null || raw === undefined ? null : typed(raw as Json, p.property.dataType, COMPUTED_MAPPING, p.property.typeParams);
+        g.object.values.set(p.property.identityId, value === null ? { value: null, state: 'empty' } : { value, state: 'only' });
+      });
+    }));
+    const filters = node.filters.filter((f) => f.property.sandboxed !== undefined);
     if (filters.length === 0) return objects;
     return objects.filter((o) => filters.every((f) => {
       const decided = o.values.get(f.property.property.identityId) ?? { value: null, state: 'empty' as const };
@@ -654,7 +699,7 @@ export class Run {
       for (const f of node.filters) {
         // A filter on a property computed over links waits for the linked objects (computeLinked); one on a value read from the
         // text, for the AI to read it (D381, extractValues).
-        if (f.property.computed?.links !== undefined || f.property.extracted !== undefined) continue;
+        if (f.property.computed?.links !== undefined || f.property.extracted !== undefined || f.property.sandboxed !== undefined) continue;
         const decided = object.values.get(f.property.property.identityId) ?? { value: null, state: 'empty' as const };
         if (decided.state === 'disputed') {
           this.excludedByDispute += 1;
@@ -908,6 +953,10 @@ export class Run {
     // Properties computed over links, now their linked objects are read (21.11), and the filters on them.
     for (const n of nodes) {
       if (!n.hidden && this.population[n.node] !== undefined) this.population[n.node] = this.computeLinked(n, this.population[n.node]!);
+    }
+    // D392: properties computed by code, every node's objects at once, and the filters on them.
+    for (const n of nodes) {
+      if (!n.hidden && this.population[n.node] !== undefined) this.population[n.node] = await this.codeValues(n, this.population[n.node]!);
     }
     // D381: values the root's text holds, read by Silo's AI, and the filters on them.
     if (this.population[0] !== undefined && [...nodes[0]!.access.properties.values()].some((p) => p.extracted !== undefined && nodes[0]!.reads.has(p.property.identityId))) {

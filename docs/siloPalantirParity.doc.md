@@ -34,7 +34,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 |---|---|---|---|
 | Object types, link types, interfaces, shared properties | Ontology (21) | Match | — |
 | Ontology built from data | Derivation (22) and D379 automatic types | Match | — |
-| Functions (TypeScript, Python) | Computed properties (CEL), code steps | **Partial** | Code functions callable from Actions and apps |
+| Functions (TypeScript, Python) | Computed properties (CEL), code steps; code functions (D392): TypeScript or Python over every object at once, as computed properties (answers, apps, object pages) and Action values | Match *check* | — |
 | AI-backed properties | D381 values read per question; D383 to D385 kept as a table's properties, read once | Match *check* | — |
 | Actions with write-back, approvals, undo | Actions (34, 40, 42), approvals, undo | Match *check* | — |
 | Object sets, saved searches | Object sets, saved views | Match | — |
@@ -86,5 +86,6 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 7. **D389:** semantic search over objects' text: built.
 8. **D390:** AI functions without code (AIP Logic): built.
 9. **D391:** evaluations of AI functions: built.
+10. **D392:** code functions (TypeScript, Python) for properties, apps and Actions: built.
 
 Then go through each line marked *check* by hand, against the same task done in Foundry.

@@ -324,6 +324,8 @@ async function viewOf(deps: ExecutorDeps, call: Call, input: { objectTypeId: str
   // Properties computed over links (21.11): the root's hidden hops, then their values.
   try {
     await read.run.readHidden(program.nodes[0]!, [read.object]);
+    // D392: a property computed by code, for this one object.
+    await read.run.codeValues(program.nodes[0]!, [read.object]);
     // D390: a property computed by an AI function, read from this one object's text, unless the caller reads the text itself (D391).
     if (input.aiValues !== false) await read.run.extractValues(program.nodes[0]!, [read.object]);
   } catch (error) {

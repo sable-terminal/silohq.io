@@ -13,7 +13,7 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import {
-  apiName, CARDINALITIES, DATA_TYPES, FUNCTION_KINDS, functionView, interfaceView, linkTypeView, objectTypeView, sharedPropertyView,
+  apiName, CARDINALITIES, DATA_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, functionView, interfaceView, linkTypeView, objectTypeView, sharedPropertyView,
   versionView,
 } from './manifest.contract.ts';
 
@@ -146,9 +146,12 @@ export const functionDefinition = z.strictObject({
   /**
    * CEL over `object` (the object's properties by API name), `links` (linked objects by
    * link type API name), `params` (Action parameters) and `now`. No network, no clock but
-   * `now`, no randomness (spec 21.11).
+   * `now`, no randomness (spec 21.11). An AI function's instructions (D390, at most 500
+   * characters); a code function's code (D392, at most 20,000), in its language.
    */
-  expression: cel,
+  expression: z.string().trim().min(1).max(20_000),
+  /** D392: a code function's language. */
+  language: z.enum(FUNCTION_CODE_LANGUAGES).optional(),
   inputs: z.strictObject({
     objectTypes: z.array(apiName).max(20).default([]),
     properties: z.array(z.strictObject({ objectType: apiName, property: apiName })).max(200).default([]),

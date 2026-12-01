@@ -88,7 +88,9 @@ export type MapParams = z.output<typeof mapParams>;
 export const ELEMENT_STATUSES = ['proposed', 'active', 'deprecated', 'retired'] as const;
 export const CARDINALITIES = ['one_to_one', 'one_to_many', 'many_to_many'] as const;
 /** ai (D390): plain-language instructions read by Silo's AI over an object's text properties, its result typed: an AI-backed property. */
-export const FUNCTION_KINDS = ['computed_property', 'validation', 'ranking', 'ai'] as const;
+export const FUNCTION_KINDS = ['computed_property', 'validation', 'ranking', 'ai', 'code'] as const;
+/** D392: the languages a code function is written in, run in the cell's sandbox (utils/sandbox.util.ts). */
+export const FUNCTION_CODE_LANGUAGES = ['typescript', 'python'] as const;
 /** D390: what an AI function may return: a value read from text. */
 export const AI_FUNCTION_TYPES = ['string', 'integer', 'decimal', 'date', 'boolean'] as const;
 export const RESOLUTION_CLASSES = ['resolvable', 'single_source'] as const;
@@ -256,6 +258,8 @@ export const functionView = z.object({
     id: z.uuid(),
     version: z.int().min(1),
     expression: z.string(),
+    /** D392: a code function's language; its expression is the code. */
+    language: z.enum(FUNCTION_CODE_LANGUAGES).optional(),
     inputs: functionInputs,
     outputType: z.object({ dataType: z.enum(DATA_TYPES), typeParams }),
     costLimit: z.int().min(1),

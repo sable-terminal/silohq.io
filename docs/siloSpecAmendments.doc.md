@@ -497,3 +497,27 @@ Palantir parity: AIP Evals, evaluating an AI function against known answers, by 
 - **Drift.** A run that gets wrong a case the run before it with the same version got right is said to have drifted: the
   model's reading changed under the version. The page says so in words.
 - **A branch's version** may be checked before it is proposed, beside main's: each run says its version and where it ran.
+
+## Code functions (D392, 2026-12-01)
+
+Palantir parity: functions written in TypeScript or Python, used by object types, apps and Actions.
+
+- **Spec 21.11, a function may be of kind `code`.** Its body is TypeScript or Python (at most 20,000 characters; its
+  `language` on the version), run in the cell's sandbox (D323): no network, no files, the clock the run's moment, seeded
+  randomness.
+  - `main(items)` is given every object at once and gives a list with one value for each.
+  - Each item is `{ object, params }`: the properties it reads (at most 50, of one type) by API name, and what an Action
+    gives it (its declared parameters).
+  - It is run once with no items before it is kept: code that does not parse, defines no main, fails or does not give a
+    list is refused, with the sandbox's own words and line.
+  - CEL functions stay at most 4,000 characters.
+- **A property computed by a code function** is read as any computed property is: in answers, apps, saved views and the
+  object's own page.
+  - The function runs once over each node's objects after they are read and merged; filters on the property apply after
+    that (never pushed down).
+  - As with CEL, an object with an input disputed, unchecked or empty is not given, and its value is unchecked.
+  - Code that fails, runs past 10 seconds or gives the wrong number of values leaves every value unchecked.
+- **Spec 42.4, an Action rule's value may come from a code function** of the Action type's ontology version
+  (`{ function: name }`), checked when the version is published.
+  - The function runs once over every target of the proposal, each item `{ object: current, params, row }`.
+  - Code that fails, or gives a different number of values from the targets, refuses the Action at plan, saying why.

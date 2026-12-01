@@ -12,7 +12,7 @@ export interface OntologyFunction {
   organisationId: string;
   apiName: string;
   description: string | null;
-  kind: 'computed_property' | 'validation' | 'ranking' | 'ai';
+  kind: 'computed_property' | 'validation' | 'ranking' | 'ai' | 'code';
   /** Null only until the first version is published. */
   latestVersionId: string | null;
   ownerMembershipId: string;
@@ -31,7 +31,7 @@ export interface NewOntologyFunction {
   organisationId: string;
   apiName: string;
   description?: string | null;
-  kind: 'computed_property' | 'validation' | 'ranking' | 'ai';
+  kind: 'computed_property' | 'validation' | 'ranking' | 'ai' | 'code';
   latestVersionId?: string | null;
   ownerMembershipId: string;
   status?: 'active' | 'deprecated' | 'retired';

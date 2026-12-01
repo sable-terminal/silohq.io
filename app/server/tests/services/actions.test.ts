@@ -17,6 +17,8 @@ import { service as approvalsService } from '../../src/routes/approvals/index.ro
 import { canonicalJsonBytes } from '../../src/utils/canonicalJson.util.ts';
 import { sha256 } from '../../src/utils/crypto.util.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
+import { putFunction } from '../../src/contracts/ontology/element.contract.ts';
+import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import type { Signed } from './connect.helper.ts';
 import { createWritebackCell, freePort, type WritebackCell } from './writeback.helper.ts';
 
@@ -385,5 +387,43 @@ describe('rejecting and blocking an Action type (42.10, 42.11)', () => {
     assert.deepEqual(rows.map((r) => [r.detail.connection_id, r.detail.operation]), [[wb.restConnection, 'upsert']]);
     const republished = await gateway.call(publishActionTypeVersion, { params: { actionTypeId: id }, body: setScore(wb) }, keyed(root));
     assert.equal(republished.status, 'confirmed', 'a new version, checked against the manifest as it is, unblocks it');
+  });
+});
+
+describe('an Action\'s value from a code function (D392)', () => {
+  test('run once over every target, each its own value; an unknown function refused; code giving the wrong count refuses the Action', async () => {
+    const branch = await gateway.call(openBranch, { body: { name: 'bumps' } }, keyed(root));
+    const fn = (apiName: string, expression: string) => gateway.call(putFunction, { params: { branchId: branch.id, apiName }, body: {
+      kind: 'code', language: 'typescript', expression, inputs: { properties: [{ objectType: 'contact', property: 'score' }], parameters: { by: 'integer' } },
+      outputType: { dataType: 'integer' },
+    } as never }, keyed(root));
+    await fn('bumped_score', 'function main(items) { return items.map((i) => Math.min(100, Number(i.object.score ?? 0) + Number(i.params.by))); }');
+    await fn('miscounted_score', 'function main(items) { return items.length > 0 ? [1] : []; }');
+    const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Bumps' } }, keyed(root));
+    await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, wb.cell.as(root));
+    const merged = await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));
+    const bump = (name: string): ((w: WritebackCell) => VersionDefinitionInput) => (w) => ({
+      ontologyVersionId: merged.version.id, objectTypeId: w.contactTypeId, properties: ['score'],
+      parameters: [{ name: 'by', type: 'integer', required: true }],
+      rules: [{ kind: 'set_property', property: 'score', value: { function: name } }],
+      permittedConnections: [w.restConnection],
+    });
+    const type = await gateway.call(proposeActionType, { body: { apiName: 'bump_unknown', displayName: 'x', owningScopeId: wb.cell.scopes['engineering']! } }, keyed(root));
+    await assert.rejects(gateway.call(publishActionTypeVersion, { params: { actionTypeId: type.id }, body: bump('no_such')(wb) }, keyed(root)), { code: 'action_type.function_unknown' });
+
+    const bumpType = await actionType('bump_score', bump('bumped_score'));
+    const scores = ['c4', 'c5'].map((c) => Number((wb.contacts.get(c)!.properties as { score: number }).score));
+    const m = await gateway.call(proposeMutation, {
+      body: { actionTypeId: bumpType, parameters: { by: 5 }, objects: [{ connectionId: wb.restConnection, reference: 'c4' }, { connectionId: wb.restConnection, reference: 'c5' }] },
+    }, keyed(root));
+    assert.equal(m.status, 'awaiting_approval', JSON.stringify([m.refusedStage, m.refusalReason]));
+    assert.deepEqual(m.preview!.rows.map((r) => [r.prior, r.proposed]), scores.map((s) => [s, Math.min(100, s + 5)]));
+
+    const miscounted = await actionType('bump_miscounted', bump('miscounted_score'));
+    const refused = await gateway.call(proposeMutation, {
+      body: { actionTypeId: miscounted, parameters: { by: 5 }, objects: [{ connectionId: wb.restConnection, reference: 'c4' }, { connectionId: wb.restConnection, reference: 'c5' }] },
+    }, keyed(root));
+    assert.equal(refused.refusedStage, 'plan');
+    assert.match(refused.refusalReason!, /miscounted_score gave 1 values for 2 targets/);
   });
 });

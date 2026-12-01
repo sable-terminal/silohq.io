@@ -29,7 +29,7 @@ export function fit(version: ActionTypeVersionView, intent: Pick<TranslatedInten
   if (version.objectTypeId !== intent.objectTypeId) return undefined;
   const kinds = new Set(version.rules.map((r) => r.kind));
   const parameters: Record<string, Value> = {};
-  const fromParameter = (source: { parameter: string } | { cel: string } | undefined, value: Value): boolean => {
+  const fromParameter = (source: { parameter: string } | { cel: string } | { function: string } | undefined, value: Value): boolean => {
     if (source === undefined || !('parameter' in source)) return false;
     parameters[source.parameter] = value;
     return true;

@@ -2550,7 +2550,7 @@ Purpose: a named deterministic CEL function (computed property, validation or ra
 Columns:
 - `id`, `organisation_id` uuid, not null.
 - `api_name` text, not null; `description` text, null. `api_name` unique per organisation.
-- `kind` text, not null. Check in (`computed_property`, `validation`, `ranking`, `ai`) (`ai`: D390).
+- `kind` text, not null. Check in (`computed_property`, `validation`, `ranking`, `ai`, `code`) (`ai`: D390; `code`: D392).
 - `latest_version_id` uuid, null. Null only until the first version is published.
 - `owner_membership_id` uuid, not null.
 - `status` text, not null, default `'active'`. Check in (`active`, `deprecated`, `retired`). Added (functions are ontology elements and follow section 25.7).
@@ -2567,7 +2567,8 @@ Columns:
 - `function_id` uuid, not null.
 - `version` integer, not null. Monotonic per function.
 - `ontology_version_id` uuid, not null. Added: the ontology version that introduced it (section 25.1 lists function version references in the snapshot).
-- `expression` text, not null. CEL source.
+- `expression` text, not null. CEL source; an AI function's instructions (D390); a code function's code (D392).
+- `language` text, nullable. Check in (`typescript`, `python`). A code function's language (D392); null for every other kind.
 - `inputs` jsonb, not null. Declared object types, property identity ids, link type ids, parameter types. Mirrored into `ontology_dependencies`.
 - `output_type` jsonb, not null.
 - `cost_limit` bigint, not null. Check `> 0`.
@@ -7066,6 +7067,10 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
   - `workspace.function_eval_runs`: the version run (id and number), the branch or null, completed or failed (with why), the model, total and passed, each case's outcome by id (`results`, never a value), and sealed what was expected and read (`got`). Frozen; silo_app may select and insert.
   - All three: RLS standard; foreign keys by (organisation, id). Audit events `function_eval_created`, `function_eval_case_added`, `function_eval_case_removed`, `function_eval_run` (status, total, passed, version), `function_eval_archived`.
   - Tested: aiFunctions.test.ts (cases from objects, sealed, one a text, of the function's type; a run on main scored and kept with outcomes by id; drift; a branch's version; the owner's alone; a system switched off fails the run with nothing sent).
+- D392 (2026-12-01, code functions):
+  - `ontology.functions.kind` takes `code`.
+  - `ontology.function_versions.language` (typescript or python; null for every other kind); its expression holds the code.
+  - Tested: codeFunctions.test.ts (refused when it does not run; TypeScript and Python computed properties in answers, filtered on, on the object's page); actions.test.ts (an Action's value from a code function, run once over two targets; an unknown function refused; a miscount refuses the Action).
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.
   - Changing it revokes every sign-in held for the connection first, so nobody keeps reading through an account given under the other rule.
