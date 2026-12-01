@@ -26,6 +26,10 @@ export const AUTH_EVENTS = [
   'domain_added', 'domain_verified', 'domain_removed',
   // Single logout with a SAML provider (spec 55.5): who started it and how many sessions it ended.
   'single_logout',
+  // An open invitation withdrawn, or sent again with a new link (the UI walkthrough, 2026-12-01).
+  'invitation_revoked', 'invitation_resent',
+  // The organisation's sign-in rules changed: second factor, single sign-on, session time-outs (the UI walkthrough).
+  'sign_in_rules_changed',
 ] as const;
 
 export const authEventMessage = {

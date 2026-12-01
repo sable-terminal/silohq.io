@@ -92,7 +92,11 @@ export const listMyPermissions = defineContract({
   callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   response: z.object({
-    permissions: z.array(z.object({ id: z.string(), description: z.string(), held: z.boolean() })),
+    permissions: z.array(z.object({
+      id: z.string(), description: z.string(), held: z.boolean(),
+      /** Whether a role the organisation makes may hold it: not Silo staff's, nor one kept to Super admin. */
+      inCustomRoles: z.boolean(),
+    })),
   }),
 });
 

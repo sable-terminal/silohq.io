@@ -40,3 +40,46 @@ export const acceptInvitation = defineContract({
   status: 201,
   maxBodyBytes: 4096,
 });
+
+const timestamp = z.iso.datetime({ offset: true });
+
+/** An invitation not yet accepted or withdrawn: to whom, as what, where, by whom and until when. Never its link. */
+export const invitationView = z.object({
+  id: z.uuid(),
+  email: z.string(),
+  roleId: z.uuid(),
+  scopeId: z.uuid().nullable(),
+  invitedBy: z.uuid(),
+  createdAt: timestamp,
+  expiresAt: timestamp,
+  /** Its link no longer works; resend it, or withdraw it. */
+  expired: z.boolean(),
+});
+
+/**
+ * The organisation's open invitations (the UI walkthrough, 2026-12-01): an open invitation is a
+ * way in, so an admin sees each one and can withdraw it. Someone who may invite organisation-wide
+ * sees all; anyone else, the ones they sent.
+ */
+export const listInvitations = defineContract({
+  service: 'auth', name: 'listInvitations', method: 'GET', path: '/v1/invitations', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ invitations: z.array(invitationView) }),
+});
+
+/** Withdraws an open invitation: its link stops working at once. Withdrawing one already closed changes nothing. */
+export const revokeInvitation = defineContract({
+  service: 'auth', name: 'revokeInvitation', method: 'POST', path: '/v1/invitations/:invitationId/revoke', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ invitationId: z.uuid() }),
+  response: z.object({ revoked: z.boolean() }),
+});
+
+/** Sends an open invitation again with a new link and a new expiry; the old link stops working. */
+export const resendInvitation = defineContract({
+  service: 'auth', name: 'resendInvitation', method: 'POST', path: '/v1/invitations/:invitationId/resend', callers: ['gateway'],
+  context: 'organisation', idempotency: 'keyed',
+  params: z.strictObject({ invitationId: z.uuid() }),
+  response: z.object({ invitationId: z.uuid(), expiresAt: timestamp }),
+  status: 201,
+});

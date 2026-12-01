@@ -21,6 +21,8 @@ export interface MemberSummary {
   suspendedAt: string | null;
   removedAt: string | null;
   scopeIds: string[];
+  /** The roles they hold now, anywhere (not revoked, not expired), so a list says what each person may do. */
+  roleIds: string[];
 }
 
 /** A member as SCIM shows them: iam.member_profiles (the organisation's people) and the membership. */
@@ -113,7 +115,10 @@ export const membershipRepo = {
     const { rows } = await db.query(
       `select m.id as "membershipId", m.status, m.joined_at as "joinedAt", m.suspended_at as "suspendedAt",
               m.removed_at as "removedAt", btrim(p.first_name || ' ' || p.last_name) as "displayName", p.email::text as email,
-              coalesce(array_agg(sm.scope_id order by sm.scope_id) filter (where sm.scope_id is not null), '{}') as "scopeIds"
+              coalesce(array_agg(sm.scope_id order by sm.scope_id) filter (where sm.scope_id is not null), '{}') as "scopeIds",
+              array(select distinct ra.role_id from iam.role_assignments ra
+                    where ra.organisation_id = m.organisation_id and ra.membership_id = m.id and ra.revoked_at is null
+                      and (ra.expires_at is null or ra.expires_at > now())) as "roleIds"
        from iam.memberships m
        join iam.member_profiles p on p.membership_id = m.id
        left join iam.scope_memberships sm on sm.organisation_id = m.organisation_id and sm.membership_id = m.id

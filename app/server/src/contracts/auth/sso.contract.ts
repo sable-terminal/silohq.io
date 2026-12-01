@@ -205,3 +205,38 @@ export const receiveSamlLogoutMessage = defineContract({
   response: z.object({ redirectUrl: z.url({ protocol: /^https?$/ }) }),
   maxBodyBytes: 600_000,
 });
+
+const signInRules = z.object({
+  mfaRequired: z.boolean(),
+  ssoRequired: z.boolean(),
+  sessionIdleMinutes: z.int().positive().nullable(),
+  sessionAbsoluteMinutes: z.int().positive().nullable(),
+  cellIdleMinutes: z.int().positive(),
+  cellAbsoluteMinutes: z.int().positive(),
+  activeProviders: z.int().min(0),
+  callerHasFactor: z.boolean(),
+  callerHasProviderIdentity: z.boolean(),
+  version: z.int().min(1),
+});
+
+/** The organisation's sign-in rules (the UI walkthrough, 2026-12-01): second factor, single sign-on, session time-outs. org.sso.manage. */
+export const readSignInRules = defineContract({
+  service: 'auth', name: 'readSignInRules', method: 'GET', path: '/v1/sign-in-rules', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: signInRules,
+});
+
+/** Sets them, guarded so the admin cannot lock the organisation out. */
+export const setSignInRules = defineContract({
+  service: 'auth', name: 'setSignInRules', method: 'PUT', path: '/v1/sign-in-rules', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    mfaRequired: z.boolean(),
+    ssoRequired: z.boolean(),
+    sessionIdleMinutes: z.int().min(5).max(24 * 60).nullable(),
+    sessionAbsoluteMinutes: z.int().min(30).max(30 * 24 * 60).nullable(),
+    version: z.int().min(1),
+  }),
+  response: signInRules,
+  maxBodyBytes: 512,
+});

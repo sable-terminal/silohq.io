@@ -24,8 +24,10 @@ export const permissionRepo = {
   },
 
   /** The catalogue with each permission's description, for a person reading what they may do. */
-  async listDescribed(db: Queryable): Promise<{ id: string; description: string }[]> {
-    const { rows } = await db.query('select id, description from iam.permissions order by id');
-    return rows as { id: string; description: string }[];
+  async listDescribed(db: Queryable): Promise<{ id: string; description: string; inCustomRoles: boolean }[]> {
+    // A role an organisation makes holds neither Silo staff's permissions nor the organisation-wide-only ones (Super admin's).
+    const { rows } = await db.query(
+      `select id, description, (category <> 'silo_staff' and scopeable) as "inCustomRoles" from iam.permissions order by id`);
+    return rows as { id: string; description: string; inCustomRoles: boolean }[];
   },
 };

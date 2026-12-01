@@ -22,7 +22,9 @@ import { type TabDef, TabPanel, Tabs, useTab } from '../../components/tabs.compo
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
+import { useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom } from '../studio/kit.view.tsx';
@@ -34,6 +36,16 @@ const STATUS: Record<Member['status'], { label: string; tone: Tone }> = {
   active: { label: 'Active', tone: 'ok' }, invited: { label: 'Invited', tone: 'info' }, suspended: { label: 'Suspended', tone: 'warn' }, removed: { label: 'Removed', tone: 'neutral' },
 };
 const WHO: TabDef<'current' | 'removed'>[] = [{ id: 'current', label: 'Current' }, { id: 'removed', label: 'Removed' }];
+/** What each built-in role lets a person do, said where a role is chosen. */
+const ROLE_HINT: Record<string, string> = {
+  'Super admin': 'Everything, everywhere: sign-in, security, markings, billing and every setting. Keep it to two or three people.',
+  Admin: 'Runs their part of the organisation: invites and suspends people, manages connections, agents, apps and Siloes, and reads the audit log. Choose the scope they run in In.',
+  Member: 'Uses Silo: searches, asks, opens apps, builds their own and proposes changes, within what they are granted.',
+  'Security reviewer': 'Reads and exports the audit log and lineage, and sees the AI FDE\'s work. Changes nothing; give Member as well for everyday use.',
+  Billing: 'Manages the plan, invoices, tokens and seats, and nothing else.',
+  'Physical operations': 'Approves Actions that move physical equipment. Give Member as well for everyday use.',
+};
+type Invitation = Output<'listInvitations'>['invitations'][number];
 
 /** /settings/people/: members and invitations; a member's roles in a drawer (?member=). */
 export function Members() {
@@ -46,7 +58,9 @@ export function Members() {
   const suspend = useMutation('suspendMember', { invalidates: ['listMembers', 'readDirectory'] });
   const reinstate = useMutation('reinstateMember', { invalidates: ['listMembers', 'readDirectory'] });
   const remove = useMutation('removeMember', { invalidates: ['listMembers', 'readDirectory'] });
-  const invite = useMutation('createInvitation', { invalidates: ['listMembers'] });
+  const invite = useMutation('createInvitation', { invalidates: ['listMembers', 'listInvitations'] });
+  const workspace = useWorkspace();
+  const me = workspace.session.membershipId;
   const [email, setEmail] = useState('');
   const [roleId, setRoleId] = useState('');
   const [scopeId, setScopeId] = useState('');
@@ -62,7 +76,7 @@ export function Members() {
             e.preventDefault();
             const r = await invite.run({ body: { email: email.trim(), roleId, ...(scopeId === '' ? {} : { scopeId }) } });
             if (r.ok) {
-              say(`Invitation sent to ${email.trim()}.`);
+              say(`Invitation sent to ${email.trim()}. It shows under Invitations waiting until they accept.`);
               setEmail('');
             }
           }}>
@@ -73,8 +87,10 @@ export function Members() {
               options={[{ value: '', label: 'The whole organisation' }, ...(scopes.data?.scopes ?? []).filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name }))]} />
             <Button type="submit" variant="primary" pending={invite.pending} blocked={invite.blocked} disabled={email.trim() === '' || roleId === ''}>Invite</Button>
           </form>
+          {roleId !== '' ? <p className={styles.muted}>{roleHint(roles.data?.roles.find((r) => r.id === roleId))}</p> : null}
           {invite.error !== undefined ? <ErrorMessage error={invite.error} /> : null}
         </Section>
+        <Invitations roleName={(id) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role'} scopeName={scopeName} />
         <Tabs label="Which members" tabs={WHO} current={who} onChange={setWho} />
         <TabPanel id={who}>
           {error !== undefined ? <ErrorMessage error={error} /> : null}
@@ -82,13 +98,14 @@ export function Members() {
             {(d) => (
               <DataTable label="Members" rows={d.members.filter((m) => (who === 'removed') === (m.status === 'removed'))} rowKey={(m) => m.membershipId}
                 rowHref={(m) => hrefWith('/settings/people/', { who: who === 'current' ? undefined : who, member: m.membershipId })} columns={[
-                  { id: 'name', header: 'Name', primary: true, sortValue: (m) => m.displayName, cell: (m) => m.displayName },
+                  { id: 'name', header: 'Name', primary: true, sortValue: (m) => m.displayName, cell: (m) => (m.membershipId === me ? <>{m.displayName} <Badge tone="neutral">You</Badge></> : m.displayName) },
                   { id: 'email', header: 'Email', cell: (m) => m.email },
                   { id: 'status', header: 'Status', width: 'sm', cell: (m) => <Badge tone={STATUS[m.status].tone}>{STATUS[m.status].label}</Badge> },
+                  { id: 'roles', header: 'Roles', cell: (m) => m.roleIds.map((id) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role').sort().join(', ') || '—' },
                   { id: 'scopes', header: 'Scopes', cell: (m) => m.scopeIds.map(scopeName).join(', ') || '—' },
                   { id: 'joined', header: 'Joined', width: 'sm', cell: (m) => (m.joinedAt === null ? '—' : <Time value={m.joinedAt} />) },
                   { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (m) => (
-                    <span className={styles.row}>
+                    m.membershipId === me ? null : <span className={styles.row}>
                       {m.status === 'active' ? <Button size="sm" blocked={suspend.blocked} onClick={() => void suspend.run({ params: { membershipId: m.membershipId } }).then((r) => r.ok && say(`${m.displayName} suspended: their grants are silenced, not revoked; ${plural(r.data.sessionsRevoked, 'session')} ended.`))}>Suspend</Button> : null}
                       {m.status === 'suspended' ? <Button size="sm" blocked={reinstate.blocked} onClick={() => void reinstate.run({ params: { membershipId: m.membershipId } }).then((r) => r.ok && say(`${m.displayName} reinstated.`))}>Reinstate</Button> : null}
                       {m.status !== 'removed' ? (
@@ -111,6 +128,51 @@ export function Members() {
           return r;
         })}><p>Their access ends at once. What they owned goes to the administrator above them, who decides what happens to it.</p></ConfirmDialog>
     </Page>
+  );
+}
+
+const roleHint = (role: { name: string; permissions: readonly string[] } | undefined) => (role === undefined ? ''
+  : ROLE_HINT[role.name] ?? `A role your organisation made: ${plural(role.permissions.length, 'permission')}. See Roles for what it allows.`);
+
+/**
+ * Invitations sent and not yet accepted (the UI walkthrough, 2026-12-01). An open invitation is a
+ * way in, so each one is listed with who sent it and until when, and can be sent again with a new
+ * link or withdrawn, its link then working no more.
+ */
+function Invitations({ roleName, scopeName }: { roleName: (id: string) => string; scopeName: (id: string) => string }) {
+  const say = useToast();
+  const people = useDirectory();
+  const list = useQuery('listInvitations', {});
+  const resend = useMutation('resendInvitation', { invalidates: ['listInvitations'] });
+  const revoke = useMutation('revokeInvitation', { invalidates: ['listInvitations'] });
+  const [withdrawing, setWithdrawing] = useState<Invitation | undefined>();
+  if (list.data !== undefined && list.data.invitations.length === 0) return null;
+  return (
+    <Section title="Invitations waiting" description="Sent and not yet accepted. Each link works once, until it expires; withdraw any sent to the wrong address.">
+      {resend.error !== undefined ? <ErrorMessage error={resend.error} /> : null}
+      <QueryView query={list} what="Invitations">
+        {(d) => (
+          <DataTable label="Invitations waiting" rows={d.invitations} rowKey={(i) => i.id} columns={[
+            { id: 'email', header: 'Email', primary: true, cell: (i) => i.email },
+            { id: 'as', header: 'As', cell: (i) => `${roleName(i.roleId)}${i.scopeId === null ? '' : ` in ${scopeName(i.scopeId)}`}` },
+            { id: 'by', header: 'Sent by', cell: (i) => people.nameOf(i.invitedBy) },
+            { id: 'until', header: 'Link works until', width: 'sm', cell: (i) => (i.expired ? <Badge tone="warn">Expired</Badge> : <Time value={i.expiresAt} />) },
+            { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (i) => (
+              <span className={styles.row}>
+                <Button size="sm" blocked={resend.blocked} onClick={() => void resend.run({ params: { invitationId: i.id } })
+                  .then((r) => r.ok && say(`Sent again to ${i.email} with a new link. The old link no longer works.`))}>Send again</Button>
+                <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => setWithdrawing(i)}>Withdraw</Button>
+              </span>
+            ) },
+          ]} />
+        )}
+      </QueryView>
+      <ConfirmDialog open={withdrawing !== undefined} onClose={() => setWithdrawing(undefined)} title={`Withdraw the invitation to ${withdrawing?.email ?? ''}?`}
+        confirmLabel="Withdraw" tone="danger" onConfirm={() => revoke.run({ params: { invitationId: withdrawing!.id } }).then((r) => {
+          if (r.ok) say(r.data.revoked ? `Invitation to ${withdrawing!.email} withdrawn: its link no longer works.` : 'It was already accepted or withdrawn.');
+          return r;
+        })}><p>Its link stops working at once. You can invite them again later.</p></ConfirmDialog>
+    </Section>
   );
 }
 
@@ -178,6 +240,8 @@ export function Seats() {
   const [scopeId, setScopeId] = useState('');
   const [tier, setTier] = useState<'business' | 'enterprise'>('business');
   const [count, setCount] = useState('1');
+  // The free seats are many and alike: counted, and listed only when asked.
+  const [showFree, setShowFree] = useState(false);
   const name = (id: string | null) => (id === null ? '—' : members.data?.members.find((m) => m.membershipId === id)?.displayName ?? 'A member');
   const scopeName = (id: string | null) => (id === null ? '—' : scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a scope');
   const holders = new Set((seats.data?.seats ?? []).filter((s) => s.status === 'assigned').map((s) => s.membershipId));
@@ -208,9 +272,10 @@ export function Seats() {
                 ]} />
               </Section>
             ) : null}
-            <Section title="Seats">
+            <Section title="Seats" description={d.counts.unassigned > 0 ? `${plural(d.counts.unassigned, 'seat')} free to assign.` : undefined}
+              actions={d.counts.unassigned > 0 ? <Button size="sm" variant="ghost" onClick={() => setShowFree(!showFree)}>{showFree ? 'Hide free seats' : 'Show free seats'}</Button> : undefined}>
               {d.seats.length === 0 ? <EmptyState icon="user" title="No seats yet">Buy seats to assign them.</EmptyState> : (
-                <DataTable label="Seats" rows={d.seats.filter((s) => s.status !== 'released')} rowKey={(s) => s.id} columns={[
+                <DataTable label="Seats" rows={d.seats.filter((s) => s.status !== 'released' && (showFree || s.status !== 'unassigned'))} rowKey={(s) => s.id} columns={[
                   { id: 'who', header: 'Held by', primary: true, cell: (s) => (s.status === 'assigned' ? name(s.membershipId) : <span className={styles.muted}>No one</span>) },
                   { id: 'tier', header: 'Plan', width: 'sm', cell: (s) => humanise(s.planTier) },
                   { id: 'pool', header: 'Pool', cell: (s) => scopeName(s.allocatedScopeId) },

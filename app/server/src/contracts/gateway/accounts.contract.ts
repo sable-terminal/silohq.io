@@ -4,7 +4,7 @@
 // keyed, so a retried click sends one invitation.
 
 import { z } from 'zod';
-import { acceptInvitation as accept, createInvitation as invite } from '../auth/invitation.contract.ts';
+import { acceptInvitation as accept, createInvitation as invite, listInvitations as listOpen, resendInvitation as resend, revokeInvitation as revoke } from '../auth/invitation.contract.ts';
 import { requestPasswordReset as requestReset, resetPassword as consumeReset } from '../auth/password.contract.ts';
 import { sessionView } from '../auth/session.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -49,4 +49,35 @@ export const acceptInvitation = definePublicRoute({
   call: (input, ctx) => ({ body: { ...input.body, client: clientOf(ctx.client) } }),
   reply: (output) => viewOf(output),
   establishes: (output) => ({ token: output.sessionToken, absoluteExpiresAt: output.absoluteExpiresAt }),
+});
+
+// Open invitations (the UI walkthrough, 2026-12-01): auth decides who sees and changes which.
+export const listInvitations = definePublicRoute({
+  name: 'listInvitations', method: 'GET', path: '/invitations', session: 'complete',
+  decidedByService: 'auth shows a member the invitations they sent, and all of them to someone who may invite organisation-wide',
+  response: listOpen.response,
+  forwards: listOpen,
+  call: () => ({}),
+  reply: (output) => output,
+});
+
+export const revokeInvitation = definePublicRoute({
+  name: 'revokeInvitation', method: 'POST', path: '/invitations/:invitationId/revoke', session: 'complete',
+  decidedByService: 'auth shows a member the invitations they sent, and all of them to someone who may invite organisation-wide',
+  params: revoke.params,
+  response: revoke.response,
+  forwards: revoke,
+  call: (input) => ({ params: input.params }),
+  reply: (output) => output,
+});
+
+export const resendInvitation = definePublicRoute({
+  name: 'resendInvitation', method: 'POST', path: '/invitations/:invitationId/resend', session: 'complete',
+  decidedByService: 'auth shows a member the invitations they sent, and all of them to someone who may invite organisation-wide',
+  params: resend.params,
+  response: resend.response,
+  status: 201,
+  forwards: resend,
+  call: (input) => ({ params: input.params }),
+  reply: (output) => output,
 });

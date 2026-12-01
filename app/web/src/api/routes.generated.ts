@@ -376,6 +376,7 @@ export const ROUTES = {
   listIndustrialEndpoints: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/industrial-endpoints', keyed: false, session: 'complete', access: 'service', writes: false },
   listInheritedApps: { method: 'GET', path: '/api/v1/studio/inherited-apps', keyed: false, session: 'complete', access: 'own', writes: false },
   listInheritedViews: { method: 'GET', path: '/api/v1/workspace/inherited-views', keyed: false, session: 'complete', access: 'own', writes: false },
+  listInvitations: { method: 'GET', path: '/api/v1/invitations', keyed: false, session: 'complete', access: 'service', writes: false },
   listMarkings: { method: 'GET', path: '/api/v1/governance/markings', keyed: false, session: 'complete', access: 'service', writes: false },
   listMeasurementPlans: { method: 'GET', path: '/api/v1/measurement-plans', keyed: false, session: 'complete', access: 'own', writes: false },
   listMeasurementRuns: { method: 'GET', path: '/api/v1/measurement-plans/:planId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -587,6 +588,7 @@ export const ROUTES = {
   readSeries: { method: 'POST', path: '/api/v1/objects/series', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readSeriesSiloTotals: { method: 'GET', path: '/api/v1/series-siloes/:siloId/totals', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: false },
   readSharingPolicy: { method: 'GET', path: '/api/v1/workspace/sharing-policy', keyed: false, session: 'complete', access: 'own', writes: false },
+  readSignInRules: { method: 'GET', path: '/api/v1/sign-in-rules', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
   readSimulationBranch: { method: 'GET', path: '/api/v1/simulation/branches/:branchId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationRun: { method: 'GET', path: '/api/v1/simulation/runs/:runId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSimulationScenario: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -648,6 +650,7 @@ export const ROUTES = {
   requestScanAuthorisation: { method: 'POST', path: '/api/v1/discovery/authorisations', keyed: true, session: 'complete', access: { permission: 'discovery.authorise' }, writes: true },
   requestTenantMigration: { method: 'POST', path: '/api/v1/tenant-migrations', keyed: false, session: 'complete', access: { permission: 'org.migration.request' }, writes: true },
   rerunAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/runs', keyed: false, session: 'complete', access: 'own', writes: true },
+  resendInvitation: { method: 'POST', path: '/api/v1/invitations/:invitationId/resend', keyed: true, session: 'complete', access: 'service', writes: true },
   resetPassword: { method: 'POST', path: '/api/v1/password-resets/consume', keyed: false, session: 'none', access: 'open', writes: false },
   resolveActionTargets: { method: 'POST', path: '/api/v1/objects/action-targets', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   resolveFdeEscalation: { method: 'POST', path: '/api/v1/fde/escalations/:escalationId/resolution', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -686,6 +689,7 @@ export const ROUTES = {
   revokeDeclassifier: { method: 'POST', path: '/api/v1/governance/declassifiers/:declassifierId/revoke', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   revokeFieldAuthority: { method: 'POST', path: '/api/v1/resolution/authorities/:authorityId/revoke', keyed: false, session: 'complete', access: { permission: 'authority.declare' }, writes: true },
   revokeFileShare: { method: 'POST', path: '/api/v1/files/:fileId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
+  revokeInvitation: { method: 'POST', path: '/api/v1/invitations/:invitationId/revoke', keyed: false, session: 'complete', access: 'service', writes: true },
   revokeMediaSetShare: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeMlModelShare: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeNotebookShare: { method: 'POST', path: '/api/v1/notebooks/:notebookId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -778,6 +782,7 @@ export const ROUTES = {
   setPurposeDefinitionStatus: { method: 'POST', path: '/api/v1/governance/purpose-definitions/:purposeDefinitionId/status', keyed: false, session: 'complete', access: { permission: 'purpose.define' }, writes: true },
   setRolePermissions: { method: 'PUT', path: '/api/v1/admin/roles/:roleId/permissions', keyed: false, session: 'complete', access: { permission: 'admin.delegate' }, writes: true },
   setScopeSharingPolicy: { method: 'PUT', path: '/api/v1/workspace/scopes/:scopeId/sharing-policy', keyed: false, session: 'complete', access: { permission: 'scope.sharing.narrow' }, writes: true },
+  setSignInRules: { method: 'PUT', path: '/api/v1/sign-in-rules', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   setSiloesEnabled: { method: 'POST', path: '/api/v1/siloes/setting', keyed: false, session: 'complete', access: { permission: 'silo.enable' }, writes: true },
   setSpatialAnchor: { method: 'POST', path: '/api/v1/canvas/spatial-anchors', keyed: true, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   setStalenessThreshold: { method: 'PUT', path: '/api/v1/clones/staleness/:connectionId', keyed: false, session: 'complete', access: { permission: 'state_rule.manage' }, writes: true },
@@ -1195,6 +1200,7 @@ export interface Routes {
   listIndustrialEndpoints: typeof m10.listIndustrialEndpoints;
   listInheritedApps: typeof m33.listInheritedApps;
   listInheritedViews: typeof m37.listInheritedViews;
+  listInvitations: typeof m1.listInvitations;
   listMarkings: typeof m14.listMarkings;
   listMeasurementPlans: typeof m37.listMeasurementPlans;
   listMeasurementRuns: typeof m37.listMeasurementRuns;
@@ -1406,6 +1412,7 @@ export interface Routes {
   readSeries: typeof m21.readSeries;
   readSeriesSiloTotals: typeof m29.readSeriesSiloTotals;
   readSharingPolicy: typeof m37.readSharingPolicy;
+  readSignInRules: typeof m31.readSignInRules;
   readSimulationBranch: typeof m30.readSimulationBranch;
   readSimulationRun: typeof m30.readSimulationRun;
   readSimulationScenario: typeof m30.readSimulationScenario;
@@ -1467,6 +1474,7 @@ export interface Routes {
   requestScanAuthorisation: typeof m11.requestScanAuthorisation;
   requestTenantMigration: typeof m35.requestTenantMigration;
   rerunAskTurn: typeof m4.rerunAskTurn;
+  resendInvitation: typeof m1.resendInvitation;
   resetPassword: typeof m1.resetPassword;
   resolveActionTargets: typeof m21.resolveActionTargets;
   resolveFdeEscalation: typeof m12.resolveFdeEscalation;
@@ -1505,6 +1513,7 @@ export interface Routes {
   revokeDeclassifier: typeof m3.revokeDeclassifier;
   revokeFieldAuthority: typeof m23.revokeFieldAuthority;
   revokeFileShare: typeof m13.revokeFileShare;
+  revokeInvitation: typeof m1.revokeInvitation;
   revokeMediaSetShare: typeof m13.revokeMediaSetShare;
   revokeMlModelShare: typeof m37.revokeMlModelShare;
   revokeNotebookShare: typeof m37.revokeNotebookShare;
@@ -1597,6 +1606,7 @@ export interface Routes {
   setPurposeDefinitionStatus: typeof m3.setPurposeDefinitionStatus;
   setRolePermissions: typeof m3.setRolePermissions;
   setScopeSharingPolicy: typeof m37.setScopeSharingPolicy;
+  setSignInRules: typeof m31.setSignInRules;
   setSiloesEnabled: typeof m29.setSiloesEnabled;
   setSpatialAnchor: typeof m8.setSpatialAnchor;
   setStalenessThreshold: typeof m8.setStalenessThreshold;

@@ -20,7 +20,7 @@ export function CreateMenu() {
     <Popover label="Create" side="bottom" align="start" className={styles.panel}
       open={workspace.panel?.name === 'create'}
       onOpenChange={(open) => (open ? workspace.panel?.name !== 'create' && workspace.openPanel('create') : workspace.panel?.name === 'create' && workspace.closePanel())}
-      renderTrigger={(props) => <Button {...props} variant="primary" icon="plus" aria-label="Create"><span className={styles.newText}>New</span></Button>}>
+      renderTrigger={(props) => <Button {...props} variant="primary" icon="plus" aria-label="New"><span className={styles.newText}>New</span></Button>}>
       {(close) => (
         <div className={styles.grid}>
           {CREATE.map((group) => (

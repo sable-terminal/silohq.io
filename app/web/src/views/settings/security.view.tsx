@@ -13,7 +13,7 @@ import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
-import { Page, Section } from '../../components/page.component.tsx';
+import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
@@ -27,6 +27,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { plural } from '../../utils/format.util.ts';
 import { StaffAccessPolicy } from '../governance/staff.view.tsx';
 import { idFrom } from '../studio/kit.view.tsx';
+import { useWorkspace } from '../../shell/context.shell.tsx';
 import styles from './settings.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
@@ -49,6 +50,13 @@ export function Markings() {
   );
 }
 
+/** The UK Government Security Classifications above OFFICIAL, lowest first, for an organisation starting out. */
+const UK_CLASSIFICATIONS: readonly [string, string][] = [
+  ['OFFICIAL-SENSITIVE', 'OFFICIAL information that could cause damage if lost, stolen or published; shared on a need-to-know basis.'],
+  ['SECRET', 'Very sensitive information that needs enhanced protection against highly capable threats.'],
+  ['TOP SECRET', 'The most sensitive information, needing the highest protection against the most serious threats.'],
+];
+
 function MarkingList() {
   const say = useToast();
   const markings = useQuery('listMarkings', {});
@@ -62,6 +70,22 @@ function MarkingList() {
   const [description, setDescription] = useState('');
   return (
     <Section title="Markings" actions={<Button icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New marking</Button>}>
+      {markings.data !== undefined && markings.data.markings.length === 0 ? (
+        <div data-setup-keep="">
+        <Panel>
+          <div className={styles.next}>
+            <p className={styles.muted}>Working to the UK Government Security Classifications? Add them in one go: OFFICIAL-SENSITIVE, SECRET and TOP SECRET, ranked so that clearance for a higher one covers the lower.</p>
+            <Button pending={create.pending} blocked={create.blocked} onClick={async () => {
+              for (const [rank, [n, means]] of UK_CLASSIFICATIONS.entries()) {
+                const r = await create.run({ body: { name: n, kind: 'classification', rank: rank + 1, description: means } });
+                if (!r.ok) return;
+              }
+              say('OFFICIAL-SENSITIVE, SECRET and TOP SECRET added. Next, clear people for them on Clearances.');
+            }}>Add the UK classifications</Button>
+          </div>
+        </Panel>
+        </div>
+      ) : null}
       <QueryView query={markings} what="Markings" isEmpty={(d) => d.markings.length === 0} empty={<Tutorial of="settings.markings" icon="shield" title="No markings" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New marking</Button>}>Mark what only some may see.</Tutorial>}>
         {(d) => (
           <DataTable label="Markings" rows={d.markings} rowKey={(m) => m.id} columns={[
@@ -79,13 +103,13 @@ function MarkingList() {
           if (r.ok) {
             setMaking(false);
             setName('');
-            say('Marking made');
+            say(`${name.trim()} made. Next, clear people for it on Clearances; only they will see what carries it.`);
           }
         }}>
           <TextField label="Name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
           <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as Marking['kind'])}
             options={[{ value: 'classification', label: 'Classification: ranked, a higher rank clears a lower' }, { value: 'compartment', label: 'Compartment: held one by one' }, { value: 'purpose', label: 'Purpose: used once a purpose is declared' }]} />
-          {kind === 'classification' ? <TextField label="Rank" type="number" min={1} value={rank} onChange={(e) => setRank(e.target.value)} /> : null}
+          {kind === 'classification' ? <TextField label="Rank" type="number" min={1} value={rank} onChange={(e) => setRank(e.target.value)} hint="Higher is more sensitive. Someone cleared for a rank sees everything ranked at or below it." /> : null}
           <TextArea label="What it means" rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
           <FormActions><Button onClick={() => setMaking(false)}>Cancel</Button><Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === ''}>Make it</Button></FormActions>
@@ -93,7 +117,7 @@ function MarkingList() {
       </Dialog>
       <ConfirmDialog open={retiring !== undefined} onClose={() => setRetiring(undefined)} title={`Retire ${retiring?.name ?? 'the marking'}?`} confirmLabel="Retire" tone="danger"
         onConfirm={() => retire.run({ params: { markingId: retiring!.id } }).then((r) => {
-          if (r.ok) say('Retired');
+          if (r.ok) say(`${retiring!.name} retired: it can no longer be applied.`);
           return r;
         })}><p>It can no longer be applied. Where it is applied already, it still applies until declassified.</p></ConfirmDialog>
     </Section>
@@ -120,8 +144,9 @@ function Clearances() {
         const [kind, id] = holder.split(':') as ['membership' | 'service_principal', string];
         const r = await grant.run({ body: { markingId, holder: { kind, id }, ...(expires === '' ? {} : { expiresAt: new Date(expires).toISOString() }) } });
         if (r.ok) {
+          const who = holder.startsWith('membership:') ? people.nameOf(id) : principalName(id);
           setHolder('');
-          say('Cleared');
+          say(`${who} cleared for ${markingName(markingId)}${expires === '' ? '' : ` until ${new Date(expires).toLocaleDateString('en-GB')}`}.`);
         }
       }}>
         <SelectField label="Clear" required value={holder} placeholder="Choose who" onChange={(e) => setHolder(e.target.value)} options={[
@@ -140,7 +165,7 @@ function Clearances() {
             { id: 'marking', header: 'For', cell: (c) => markingName(c.markingId) },
             { id: 'by', header: 'By', cell: (c) => people.nameOf(c.grantedBy) },
             { id: 'until', header: 'Until', width: 'sm', cell: (c) => (c.expiresAt === null ? '—' : <Time value={c.expiresAt} />) },
-            { id: 'act', header: <span className="visually-hidden">Revoke</span>, align: 'end', cell: (c) => <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { clearanceId: c.id } }).then((r) => r.ok && say('Revoked'))}>Revoke</Button> },
+            { id: 'act', header: <span className="visually-hidden">Revoke</span>, align: 'end', cell: (c) => <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { clearanceId: c.id } }).then((r) => r.ok && say(`Clearance for ${markingName(c.markingId)} revoked: what carries it is hidden from them now.`))}>Revoke</Button> },
           ]} />
         )}
       </QueryView>
@@ -210,6 +235,7 @@ const DECL_STATUS: Record<'active' | 'awaiting_approval' | 'expired' | 'revoked'
 export function Declassifiers() {
   const say = useToast();
   const people = useDirectory();
+  const me = useWorkspace().session.membershipId;
   const list = useQuery('listDeclassifiers', {});
   const markings = useQuery('listMarkings', {});
   const grant = useMutation('grantDeclassifier', { invalidates: ['listDeclassifiers'] });
@@ -235,8 +261,9 @@ export function Declassifiers() {
               { id: 'state', header: 'State', width: 'md', cell: (x) => <Badge tone={DECL_STATUS[x.status].tone}>{DECL_STATUS[x.status].label}</Badge> },
               { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (x) => (
                 <span className={styles.row}>
-                  {x.status === 'awaiting_approval' ? <Button size="sm" blocked={approve.blocked} onClick={() => void approve.run({ params: { declassifierId: x.id } }).then((r) => r.ok && say('Approved'))}>Approve</Button> : null}
-                  {x.status === 'active' || x.status === 'awaiting_approval' ? <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { declassifierId: x.id } }).then((r) => r.ok && say('Revoked'))}>Revoke</Button> : null}
+                  {x.status === 'awaiting_approval' && x.grantedBy === me ? <span className={styles.muted}>Someone else approves it</span> : null}
+                  {x.status === 'awaiting_approval' && x.grantedBy !== me ? <Button size="sm" blocked={approve.blocked} onClick={() => void approve.run({ params: { declassifierId: x.id } }).then((r) => r.ok && say(`Approved: they may now remove ${markingName(x.markingId)}.`))}>Approve</Button> : null}
+                  {x.status === 'active' || x.status === 'awaiting_approval' ? <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { declassifierId: x.id } }).then((r) => r.ok && say(`Revoked: they may no longer remove ${markingName(x.markingId)}.`))}>Revoke</Button> : null}
                 </span>
               ) },
             ]} />

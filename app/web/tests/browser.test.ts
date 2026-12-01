@@ -121,7 +121,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Seats' }).waitFor();
 
     // The + menu: everything that can be made, grouped.
-    await page.getByRole('button', { name: 'Create' }).click();
+    await page.getByRole('button', { name: 'New', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'Create' });
     for (const group of ['Connect', 'Model', 'Analyse', 'Build and operate', 'Files and storage', 'People and help']) {
       await create.getByRole('heading', { name: group }).waitFor();
@@ -426,7 +426,7 @@ describe('the web client in a browser', { skip }, () => {
     await shot(page, 'member-sidebar');
     assert.equal(await scenarios.count(), 1);
     assert.match((await scenarios.textContent())!, /Needs the simulation permission class/);
-    await page.getByRole('button', { name: 'Create' }).click();
+    await page.getByRole('button', { name: 'New', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'Create' });
     const invitation = create.locator('[aria-disabled="true"]', { hasText: 'Invitation' });
     await invitation.waitFor();

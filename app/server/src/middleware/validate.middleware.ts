@@ -15,8 +15,57 @@ export interface RequestShape {
   body: z.ZodType;
 }
 
+// Zod's own wording ("Too small: expected string to have >=1 characters") is for developers. A
+// person reads the issue beside the field they typed in, so each rule is said in plain words; a
+// schema's own message ("must be a domain name") is kept as written.
+const ZOD_DEFAULT = /^(Invalid|Too (small|big)|Unrecognized|Expected|Required)\b/;
+const NOUN: Record<string, [string, string]> = { string: ['character', 'characters'], array: ['item', 'items'], set: ['item', 'items'], file: ['byte', 'bytes'] };
+const FORMAT: Record<string, string> = {
+  email: 'must be an email address, such as name@example.com', url: 'must be a web address, such as https://example.com', uuid: 'is not a valid reference',
+  guid: 'is not a valid reference', datetime: 'must be a date and time', date: 'must be a date', time: 'must be a time', ipv4: 'must be an IP address',
+  ipv6: 'must be an IP address', cidrv4: 'must be a network range, such as 10.0.0.0/8', cidrv6: 'must be a network range', base64: 'is not valid encoded data',
+  base64url: 'is not valid encoded data', regex: 'is not in the expected form', starts_with: 'does not start as expected', ends_with: 'does not end as expected',
+  includes: 'is not in the expected form', lowercase: 'must be in lower case', uppercase: 'must be in upper case', jwt: 'is not a valid token',
+};
+const KIND: Record<string, string> = {
+  string: 'must be text', number: 'must be a number', int: 'must be a whole number', boolean: 'must be yes or no', array: 'must be a list',
+  object: 'is not in the expected form', date: 'must be a date', bigint: 'must be a whole number',
+};
+
+/** One rule broken, in the words a person reads beside the field. */
+export function plainIssue(issue: z.core.$ZodIssue): string {
+  if (!ZOD_DEFAULT.test(issue.message)) return issue.message;
+  const i = issue as z.core.$ZodIssue & { expected?: string; origin?: string; minimum?: number | bigint; maximum?: number | bigint;
+    inclusive?: boolean; format?: string; values?: readonly unknown[]; keys?: readonly string[]; divisor?: number };
+  switch (i.code) {
+    // An issue carries no input unless asked to, so a missing value is told by Zod's own wording.
+    case 'invalid_type': return /received (undefined|null)$/.test(i.message) ? 'is required' : KIND[i.expected ?? ''] ?? 'is not the right kind of value';
+    case 'too_small': {
+      const n = Number(i.minimum);
+      const noun = NOUN[i.origin ?? ''];
+      if (noun !== undefined) return n <= 1 && i.origin === 'string' ? 'is required' : `needs at least ${n} ${n === 1 ? noun[0] : noun[1]}`;
+      return i.inclusive === false ? `must be more than ${n}` : `must be at least ${n}`;
+    }
+    case 'too_big': {
+      const n = Number(i.maximum);
+      const noun = NOUN[i.origin ?? ''];
+      if (noun !== undefined) return `may have at most ${n} ${n === 1 ? noun[0] : noun[1]}`;
+      return i.inclusive === false ? `must be less than ${n}` : `must be at most ${n}`;
+    }
+    case 'invalid_format': return FORMAT[i.format ?? ''] ?? 'is not in the expected form';
+    case 'invalid_value': {
+      const values = (i.values ?? []).map(String);
+      return values.length > 0 && values.length <= 8 ? `must be one of: ${values.join(', ')}` : 'is not one of the allowed choices';
+    }
+    case 'not_multiple_of': return `must be a multiple of ${i.divisor}`;
+    case 'unrecognized_keys': return `has ${(i.keys ?? []).length === 1 ? 'a field' : 'fields'} Silo does not know: ${(i.keys ?? []).join(', ')}`;
+    case 'invalid_union': return 'is not in any of the accepted forms';
+    default: return 'is not accepted';
+  }
+}
+
 export const issuesOf = (part: string, error: z.ZodError): Issue[] =>
-  error.issues.slice(0, 20).map((issue) => ({ path: [part, ...issue.path.map(String)].join('.'), code: issue.code, message: issue.message }));
+  error.issues.slice(0, 20).map((issue) => ({ path: [part, ...issue.path.map(String)].join('.'), code: issue.code, message: plainIssue(issue) }));
 
 const isEmptyObject = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;

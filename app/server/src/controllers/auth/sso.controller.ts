@@ -2,11 +2,12 @@
 
 import type {
   completeOidcSignIn, completeSamlSignIn, configureIdentityProvider, listIdentityProviders, listSignInOptions, readIdentityProviderConfig,
-  beginSingleLogout, readSamlMetadata, receiveSamlLogoutMessage, receiveSamlResponse, startSso, startSsoLink,
+  beginSingleLogout, readSamlMetadata, readSignInRules, receiveSamlLogoutMessage, receiveSamlResponse, setSignInRules, startSso, startSsoLink,
 } from '../../contracts/auth/sso.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { AuthDeps } from '../../services/auth/deps.service.ts';
 import * as sso from '../../services/auth/sso.service.ts';
+import * as rules from '../../services/auth/signInRules.service.ts';
 
 export function ssoController(deps: AuthDeps): {
   listSignInOptions: RouteHandlers<typeof listSignInOptions>;
@@ -21,6 +22,8 @@ export function ssoController(deps: AuthDeps): {
   listIdentityProviders: RouteHandlers<typeof listIdentityProviders>;
   readIdentityProviderConfig: RouteHandlers<typeof readIdentityProviderConfig>;
   configureIdentityProvider: RouteHandlers<typeof configureIdentityProvider>;
+  readSignInRules: RouteHandlers<typeof readSignInRules>;
+  setSignInRules: RouteHandlers<typeof setSignInRules>;
 } {
   return {
     listSignInOptions: { handle: (input) => sso.signInOptions(deps, input.query.organisationSlug) },
@@ -35,5 +38,7 @@ export function ssoController(deps: AuthDeps): {
     listIdentityProviders: { handle: (_input, ctx) => sso.listProviders(deps, ctx) },
     readIdentityProviderConfig: { handle: (input, ctx) => sso.readProvider(deps, ctx, input.params.providerId) },
     configureIdentityProvider: { handle: (input, ctx) => sso.configureProvider(deps, ctx, input.params.providerId, input.body) },
+    readSignInRules: { handle: (_input, ctx) => rules.readSignInRules(deps, ctx) },
+    setSignInRules: { handle: (input, ctx) => rules.setSignInRules(deps, ctx, input.body) },
   };
 }

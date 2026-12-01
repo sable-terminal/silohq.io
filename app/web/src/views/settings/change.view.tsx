@@ -180,11 +180,15 @@ export function ChangePolicy() {
   const error = end.error ?? except.error;
   return (
     <Page title="Change policy and freezes" description="When a new release of Silo may reach your dedicated Silo, who may allow one during a freeze, and the freezes themselves." crumbs={crumbs} width="full"
-      actions={<Button variant="primary" icon="plus" blocked={freeze.blocked} onClick={() => setFreezing(true)}>Freeze changes</Button>}>
+      actions={p?.applies === true ? <Button variant="primary" icon="plus" blocked={freeze.blocked} onClick={() => setFreezing(true)}>Freeze changes</Button> : undefined}>
       <QueryView query={read} what="The change policy">
-        {(c) => (
+        {(c) => !c.applies ? (
+          // On a shared Silo there is nothing here to set: say so, and how to get it, rather than offer forms that would do nothing.
+          <Banner tone="info" title="Releases arrive as Silo ships them">
+            Change windows and freezes apply to a dedicated Silo, which runs for your organisation alone. Yours shares Silo with others, so releases arrive as Silo ships them, each tested before it reaches you. To have a dedicated Silo, with releases only inside your own windows, contact Silo support.
+          </Banner>
+        ) : (
           <div className={styles.stack} data-grow-host="">
-            {!c.applies ? <Banner tone="info" title="Releases arrive as Silo ships them">A change policy applies to a dedicated Silo; your organisation shares Silo with others, so releases arrive as Silo ships them.</Banner> : null}
             {error !== undefined ? <ErrorMessage error={error} /> : null}
             <Section title="Change windows" description="Releases reach the cell only inside these windows, in its time zone.">
               {f !== undefined ? (
@@ -193,7 +197,7 @@ export function ChangePolicy() {
                   const r = await set.run({ body: { timeZone: f.timeZone, windows: f.windows, changeAuthorityMembershipId: f.authority === '' ? null : f.authority } });
                   if (r.ok) {
                     setForm(undefined);
-                    say('Saved');
+                    say('Change windows saved. Releases reach your Silo only inside them.');
                   }
                 }}>
                   <div className={styles.fields}>

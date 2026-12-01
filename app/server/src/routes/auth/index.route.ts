@@ -11,7 +11,7 @@ import { completeSignup, startSignup } from '../../contracts/auth/signup.contrac
 import { sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import { allocateSeatPool, assignSeat, listSeats, releaseSeat, unassignSeat } from '../../contracts/auth/seats.contract.ts';
 import { seatsController } from '../../controllers/auth/seats.controller.ts';
-import { acceptInvitation, createInvitation } from '../../contracts/auth/invitation.contract.ts';
+import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
 import { issueClientSession, resolveClientSession } from '../../contracts/auth/clientSession.contract.ts';
 import { issueSyntheticSession, provisionSyntheticTenant } from '../../contracts/auth/synthetic.contract.ts';
 import {
@@ -25,6 +25,7 @@ import {
 import { listMyMemberships, login, readOwnProfile, resolveSession, revokeSession, switchMembership } from '../../contracts/auth/session.contract.ts';
 import {
   completeOidcSignIn, completeSamlSignIn, configureIdentityProvider, listIdentityProviders, listSignInOptions, readIdentityProviderConfig,
+  readSignInRules, setSignInRules,
   beginSingleLogout, readSamlMetadata, receiveSamlLogoutMessage, receiveSamlResponse, startSso, startSsoLink,
 } from '../../contracts/auth/sso.contract.ts';
 import type { CallInput } from '../../contracts/endpoint.contract.ts';
@@ -139,6 +140,8 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(resetPassword, controller.resetPassword),
           route(createInvitation, controller.createInvitation),
           route(acceptInvitation, controller.acceptInvitation),
+          route(listInvitations, controller.listInvitations), route(revokeInvitation, controller.revokeInvitation),
+          route(resendInvitation, controller.resendInvitation),
           route(listSignInOptions, federation.listSignInOptions),
           route(startSso, federation.startSso),
           route(startSsoLink, federation.startSsoLink),
@@ -150,6 +153,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(listIdentityProviders, federation.listIdentityProviders),
           route(readIdentityProviderConfig, federation.readIdentityProviderConfig),
           route(configureIdentityProvider, federation.configureIdentityProvider),
+          route(readSignInRules, federation.readSignInRules), route(setSignInRules, federation.setSignInRules),
           route(startSignup, signups.startSignup), route(completeSignup, signups.completeSignup),
           route(listDomains, domains.listDomains), route(addDomain, domains.addDomain), route(verifyDomain, domains.verifyDomain),
           route(removeDomain, domains.removeDomain),

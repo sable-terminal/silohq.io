@@ -28,7 +28,8 @@ import { uuidv7 } from '../../server/src/utils/id.util.ts';
 import { CELL_ID } from '../../server/tests/db/fixtures.helper.ts';
 import type { startRecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 
-export const ACCOUNTS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tryAccounts.local.json');
+// SILO_TRY_ACCOUNTS_FILE: another list (a second Silo with accounts of its own).
+export const ACCOUNTS_FILE = process.env['SILO_TRY_ACCOUNTS_FILE'] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), 'tryAccounts.local.json');
 
 export interface TryAccount {
   organisation: { name: string; slug: string };

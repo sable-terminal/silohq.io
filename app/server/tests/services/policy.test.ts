@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import type pg from 'pg';
 import { loadConfig, type Config } from '../../src/config/index.config.ts';
-import { acceptInvitation, createInvitation } from '../../src/contracts/auth/invitation.contract.ts';
+import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../src/contracts/auth/invitation.contract.ts';
 import { login } from '../../src/contracts/auth/session.contract.ts';
 import { authorise } from '../../src/contracts/policy/decision.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
@@ -211,6 +211,40 @@ describe('invitations and decisions (spec 55.6, 56.7, 57)', () => {
     assert.equal((await may(member, 'query.compile', 'sales')).decision, 'deny');
     assert.equal((await may(member, 'member.invite', 'platform')).decision, 'deny');
     await assert.rejects(invite(member, 'zoe@acme.example', 'Member', 'platform'), { code: 'auth.not_permitted' });
+  });
+
+  test('open invitations are listed, withdrawn and resent: a withdrawn or replaced link stops working, an expired one frees its address', async () => {
+    await invite(admin, 'ann@acme.example', 'Member', 'platform');
+    await invite(root, 'bob@acme.example', 'Member', 'platform');
+    const mine = await gateway.call(listInvitations, {}, as(admin));
+    assert.deepEqual(mine.invitations.map((i) => i.email), ['ann@acme.example'], 'a scope admin sees the invitations they sent');
+    const all = await gateway.call(listInvitations, {}, as(root));
+    assert.ok(['ann@acme.example', 'bob@acme.example'].every((e) => all.invitations.some((i) => i.email === e)), 'a super admin sees every open one');
+    const bob = all.invitations.find((i) => i.email === 'bob@acme.example')!;
+    assert.deepEqual([bob.roleId, bob.scopeId, bob.invitedBy, bob.expired], [roles['Member'], scopes['platform'], root.membershipId, false]);
+    await assert.rejects(gateway.call(revokeInvitation, { params: { invitationId: bob.id } }, as(admin)), { code: 'auth.not_permitted' });
+
+    const ann = mine.invitations[0]!;
+    const first = invitations.findLast((i) => i.email === 'ann@acme.example')!.token;
+    const resent = await gateway.call(resendInvitation, { params: { invitationId: ann.id } }, { ...as(admin), idempotencyKey: uuidv7() });
+    assert.notEqual(resent.invitationId, ann.id);
+    assert.notEqual(invitations.findLast((i) => i.email === 'ann@acme.example')!.token, first, 'a new link is sent');
+    await assert.rejects(gateway.call(acceptInvitation, { body: { organisationSlug: 'acme', token: first, password: PASSWORD, firstName: 'A', lastName: 'N' } }),
+      { code: 'auth.invitation_invalid' }, 'the old link stops working');
+
+    assert.deepEqual(await gateway.call(revokeInvitation, { params: { invitationId: bob.id } }, as(root)), { revoked: true });
+    assert.deepEqual(await gateway.call(revokeInvitation, { params: { invitationId: bob.id } }, as(root)), { revoked: false });
+    await assert.rejects(accept('bob@acme.example'), { code: 'auth.invitation_invalid' });
+    await assert.rejects(gateway.call(resendInvitation, { params: { invitationId: bob.id } }, { ...as(root), idempotencyKey: uuidv7() }), { code: 'invitation.closed' });
+
+    await migrate.query(`insert into iam.invitations (id, organisation_id, email, token_hash, role_id, scope_id, invited_by, created_at, expires_at)
+      values ($1, $2, 'cy@acme.example', $3, $4, $5, $6, now() - interval '9 days', now() - interval '2 days')`,
+      [uuidv7(), org, randomBytes(32), roles['Member'], scopes['platform'], admin.membershipId]);
+    const listed = (await gateway.call(listInvitations, {}, as(admin))).invitations;
+    assert.deepEqual(listed.map((i) => [i.email, i.expired]), [['ann@acme.example', false], ['cy@acme.example', true]]);
+    await invite(admin, 'cy@acme.example', 'Member', 'platform');
+    assert.deepEqual((await gateway.call(listInvitations, {}, as(admin))).invitations.map((i) => [i.email, i.expired]),
+      [['cy@acme.example', false], ['ann@acme.example', false]], 'inviting an address whose invitation expired withdraws the expired one');
   });
 
   test('a decision needs the membership\'s own live session', async () => {

@@ -83,7 +83,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     const drawer = page.getByRole('dialog', { name: 'payments' });
     await drawer.getByText('No one is in it directly.').waitFor();
     const add = drawer.getByRole('form', { name: 'Add a member' });
-    await add.getByLabel('Add').selectOption({ index: 1 });
+    await add.getByLabel('Person').selectOption({ index: 1 });
     await add.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByText('Added to the scope').waitFor();
     await drawer.getByRole('table', { name: 'Scope members' }).getByRole('row').nth(1).waitFor();
@@ -99,7 +99,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await making.getByLabel('Name').fill('Payroll');
     await making.getByLabel('Kind').selectOption('purpose');
     await making.getByRole('button', { name: 'Make it' }).click();
-    await page.getByText('Marking made').waitFor();
+    await page.getByText(/^Payroll made. Next, clear people for it/).waitFor();
     await nav().getByRole('link', { name: 'Purposes' }).click();
     await page.getByRole('button', { name: 'New purpose' }).click();
     const draft = page.getByRole('dialog', { name: 'New purpose' });

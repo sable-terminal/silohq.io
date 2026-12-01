@@ -97,7 +97,7 @@ describe('the API client', () => {
     assert.equal(error.kind, 'validation');
     assert.equal(error.correlationId, 'corr-1');
     assert.equal(error.issueFor('name')?.message, 'Too small');
-    assert.equal(error.sentence, 'The request does not match its contract.');
+    assert.equal(error.sentence, 'Name too small.', 'which field, and what to change: never "its contract"');
   });
 
   test('the session ending, writes pausing, and the network going and returning are each announced', async () => {

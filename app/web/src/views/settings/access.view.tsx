@@ -7,6 +7,7 @@
 // roles, a secret shown once); and SCIM provisioning (tokens for the identity provider, and its
 // groups mapped to roles in scopes).
 
+import Link from 'next/link';
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
@@ -35,6 +36,28 @@ type Role = Output<'listRoles'>['roles'][number];
 type Scope = Output<'listScopes'>['scopes'][number];
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 
+/** Each permission area by the name a person uses for it. */
+const AREA: Record<string, string> = {
+  action: 'Actions', action_type: 'Actions', actuation: 'Physical equipment', admin: 'Administration', agent: 'Silo Agents', ai_agent: 'AI agents',
+  app: 'Apps', ask: 'Ask', asset: 'Files', audit: 'Audit log', authority: 'Authority', automation: 'Automations', billing: 'Billing',
+  calendar: 'Organisation', canvas: 'Canvases', clearance: 'Markings and clearances', clone: 'Clones', connect: 'Connections', connection: 'Connections',
+  connector: 'Connections', contract: 'Billing', discovery: 'Discovery', estate: 'Clones', fde: 'AI FDE', file: 'Files', finding: 'Findings',
+  fleet: 'Releases', function: 'Functions', gov: 'Lineage', graph: 'Dependency graph', iam: 'Audit log', industrial: 'Industrial systems',
+  key: 'Encryption keys', lens: 'Lenses', lineage: 'Lineage', live: 'Live state', marking: 'Markings and clearances', member: 'People',
+  model: 'Models', mutation: 'Changes to connected systems', notebook: 'Notebooks', oauth_client: 'Connections', object: 'Objects',
+  object_set: 'Saved sets', ontology: 'Ontology', operator_access: 'Silo staff access', org: 'Organisation', outcome: 'Scenarios', payment: 'Billing',
+  pipeline: 'Pipelines', platform: 'Audit log', process: 'Processes', purpose: 'Purposes', query: 'Querying', recognition: 'Findings',
+  report: 'Reports', resolution: 'Ontology', scenario: 'Scenarios', scope: 'Scopes', scope_type: 'Scopes', seat: 'Seats', service_principal: 'Automations',
+  session: 'People', silo: 'Siloes', simulation: 'Scenarios', state_rule: 'Ontology', stream: 'Change streams', tokens: 'Billing',
+  warehouse: 'Warehouse', webhook: 'Connections', workbook: 'Workbooks', workspace: 'Ask',
+};
+/** A permission's description without the spec's chapter references, which mean nothing to the person choosing. */
+const plainPermission = (text: string) => text
+  .replace(/\s*\((?:spec |ch(?:apter)? )?\d+(?:\.\d+)*(?:,\s*\d+(?:\.\d+)*)*\)/gi, '')
+  .replace(/,?\s*(?:subject to|per|under|see) (?:spec )?\d+(?:\.\d+)*/gi, '')
+  .replace(/\bPart [IVX]+ permissions\b/g, 'their own permissions')
+  .replace(/\s{2,}/g, ' ').replace(/\s+([.,;])/g, '$1').trim();
+
 /** The permissions there are, with what each allows: from the person's own permission read. */
 function usePermissionCatalogue() {
   const held = useQuery('readMyPermissions', {}, { staleMs: 5 * 60_000 });
@@ -62,7 +85,7 @@ export function Roles() {
               { id: 'name', header: 'Role', primary: true, cell: (r) => <span className={styles.row}>{r.name}{r.systemRole ? <Badge>System</Badge> : null}{r.retiredAt !== null ? <Badge>Retired</Badge> : null}</span> },
               { id: 'perms', header: 'May', cell: (r) => plural(r.permissions.length, 'permission') },
               { id: 'grants', header: 'May grant', cell: (r) => r.grantableRoleIds.map(roleName).join(', ') || '—' },
-              { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (r) => (r.systemRole || r.retiredAt !== null ? <Button size="sm" variant="ghost" onClick={() => setEditing(r)}>View</Button> : (
+              { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (r) => (r.systemRole || r.retiredAt !== null ? <Button size="sm" variant="ghost" onClick={() => setEditing(r)}>View<span className="visually-hidden"> {r.name}</span></Button> : (
                 <Menu label={r.name} items={[
                   { label: 'Change what it may do', icon: 'edit', onSelect: () => setEditing(r) },
                   { label: 'Retire', icon: 'trash', tone: 'danger', blocked: retire.blocked, onSelect: () => setRetiring(r) },
@@ -103,9 +126,18 @@ function RoleDialog({ role, roles, onClose }: { role: Role | undefined; roles: r
   const [name, setName] = useState(role?.name ?? '');
   const [chosen, setChosen] = useState<string[]>(role?.permissions ?? []);
   const [grantable, setGrantable] = useState<string[]>(role?.grantableRoleIds ?? []);
+  const [filter, setFilter] = useState('');
   const fixed = role !== undefined && (role.systemRole || role.retiredAt !== null);
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const groups = new Map<string, typeof catalogue>();
-  for (const p of catalogue) groups.set(p.id.split('.')[0]!, [...(groups.get(p.id.split('.')[0]!) ?? []), p]);
+  for (const p of catalogue) {
+    const area = AREA[p.id.split('.')[0]!] ?? humanise(p.id.split('.')[0]!);
+    if (fixed && !chosen.includes(p.id)) continue;
+    // A role made here cannot hold Silo staff's permissions or Super admin's own, so they are not offered.
+    if (!fixed && !p.inCustomRoles) continue;
+    if (!words.every((w) => `${area} ${p.id} ${p.description}`.toLowerCase().includes(w))) continue;
+    groups.set(area, [...(groups.get(area) ?? []), p]);
+  }
   const pending = create.pending || setPermissions.pending;
   return (
     <Dialog open onClose={onClose} title={role === undefined ? 'New role' : role.name} size="lg" busy={pending}>
@@ -114,19 +146,30 @@ function RoleDialog({ role, roles, onClose }: { role: Role | undefined; roles: r
         const r = role === undefined ? await create.run({ body: { name: name.trim(), permissions: chosen, grantableRoleIds: grantable } })
           : await setPermissions.run({ params: { roleId: role.id }, body: { permissions: chosen } });
         if (r.ok) {
-          say(role === undefined ? 'Role made' : 'Saved: its holders may do this now');
+          say(role === undefined ? `${name.trim()} made. Give it to people from Members and invitations.` : 'Saved: its holders may do this now');
           onClose();
         }
       }}>
         {role === undefined ? <TextField label="Name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /> : null}
-        {fixed ? <Banner tone="info" title={role.systemRole ? 'A system role' : 'Retired'}>What it may do is fixed.</Banner> : null}
+        {role === undefined ? (
+          <SelectField label="Start from" value="" placeholder="Nothing chosen" hint="Copies what an existing role may do; then add or take away."
+            onChange={(e) => {
+              const from = roles.find((r) => r.id === e.target.value);
+              const allowed = new Set(catalogue.filter((p) => p.inCustomRoles).map((p) => p.id));
+              if (from !== undefined) setChosen(from.permissions.filter((p) => allowed.has(p)));
+            }}
+            options={roles.filter((r) => r.retiredAt === null).map((r) => ({ value: r.id, label: r.name }))} />
+        ) : null}
+        {fixed ? <Banner tone="info" title={role.systemRole ? 'A system role' : 'Retired'}>What it may do is fixed: {plural(chosen.length, 'permission')}, listed below. To give different access, make a role of your own.</Banner> : null}
+        {!fixed ? <p className={styles.muted}>A role you make cannot hold what is kept to Super admin (organisation-wide settings, billing, keys), so those are not listed.</p> : null}
+        <TextField label="Find a permission" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Such as connections, audit or invite" />
         <fieldset className={styles.fieldset} disabled={fixed}>
-          <legend>It may</legend>
-          <div className={styles.stack} data-grow-host="">{[...groups.entries()].map(([group, perms]) => (
+          <legend>It may{fixed ? '' : ` (${plural(chosen.length, 'permission')} chosen)`}</legend>
+          <div className={styles.stack} data-grow-host="">{groups.size === 0 ? <p className={styles.muted}>No permission matches.</p> : [...groups.entries()].map(([group, perms]) => (
             <div key={group} className={styles.stackTight}>
-              <strong>{humanise(group)}</strong>
+              <strong>{group}</strong>
               <div className={styles.checks}>{perms.map((p) => (
-                <Checkbox key={p.id} label={p.id} hint={p.description} checked={chosen.includes(p.id)}
+                <Checkbox key={p.id} label={plainPermission(p.description)} hint={<span className={styles.mono}>{p.id}</span>} checked={chosen.includes(p.id)}
                   onChange={(e) => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />
               ))}</div>
             </div>
@@ -150,6 +193,9 @@ function RoleDialog({ role, roles, onClose }: { role: Role | undefined; roles: r
     </Dialog>
   );
 }
+
+/** The kinds of scope most organisations start with, added in one go on a fresh organisation. */
+const STARTER_SCOPE_TYPES = ['Department', 'Site', 'Team', 'Programme'];
 
 /** /settings/scopes/: the tree of teams and areas; a scope opens (?scope=) with its members. */
 export function Scopes() {
@@ -187,17 +233,30 @@ export function Scopes() {
         <QueryView query={scopes} what="Scopes" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="ontology" title="No scopes yet">Scopes give roles a place: a team, a site, a department.</Tutorial>}>
           {() => tree(null)}
         </QueryView>
+        {types.data !== undefined && types.data.scopeTypes.length === 0 ? (
+          <Section keep title="First, the kinds of scope you use" description="Each scope is of a kind: a department, a site, a team, a programme. Add the usual ones, or name your own below.">
+            <div className={styles.row}>
+              <Button variant="primary" pending={createType.pending} blocked={createType.blocked} onClick={async () => {
+                for (const kind of STARTER_SCOPE_TYPES) {
+                  const r = await createType.run({ body: { name: kind } });
+                  if (!r.ok) return;
+                }
+                say(`${STARTER_SCOPE_TYPES.join(', ')} added. Now make your first scope.`);
+              }}>Add {STARTER_SCOPE_TYPES.join(', ')}</Button>
+            </div>
+          </Section>
+        ) : null}
         <Section title="New scope">
           <form className={styles.rowEnd} aria-label="New scope" data-setup-keep="" onSubmit={async (e) => {
             e.preventDefault();
             const r = await create.run({ body: { name: name.trim(), scopeTypeId: typeId, ...(parentId === '' ? {} : { parentScopeId: parentId }) } });
             if (r.ok) {
-              say(`${name.trim()} created.`);
+              say(`${name.trim()} created. Open it to add people, or invite people into it from Members and invitations.`);
               setName('');
             }
           }}>
             <TextField label="New scope" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-            <SelectField label="Of type" required value={typeId} placeholder="Choose…" onChange={(e) => setTypeId(e.target.value)} options={(types.data?.scopeTypes ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+            <SelectField label="Of type" required value={typeId} placeholder={types.data?.scopeTypes.length === 0 ? 'Add a kind first' : 'Choose…'} onChange={(e) => setTypeId(e.target.value)} options={(types.data?.scopeTypes ?? []).map((t) => ({ value: t.id, label: t.name }))} />
             <SelectField label="Beneath" value={parentId} onChange={(e) => setParentId(e.target.value)} options={[{ value: '', label: 'The top level' }, ...all.map((s) => ({ value: s.id, label: s.name }))]} />
             <Button type="submit" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || typeId === ''}>Create</Button>
           </form>
@@ -210,7 +269,7 @@ export function Scopes() {
               setTypeName('');
             }
           }}>
-            <TextField label="New scope type" maxLength={100} placeholder="Department, Site…" value={typeName} onChange={(e) => setTypeName(e.target.value)} />
+            <TextField label="New kind of scope" maxLength={100} placeholder="Such as Squadron or Programme" value={typeName} onChange={(e) => setTypeName(e.target.value)} />
             <Button type="submit" pending={createType.pending} blocked={createType.blocked} disabled={typeName.trim() === ''}>Add</Button>
           </form>
           {createType.error !== undefined ? <ErrorMessage error={createType.error} /> : null}
@@ -274,11 +333,12 @@ function ScopeDrawer({ scope, all, onClose }: { scope: Scope | undefined; all: r
               say('Added to the scope');
             }
           }}>
-            <SelectField label="Add" value={who} placeholder="Choose a member" onChange={(e) => setWho(e.target.value)}
+            <SelectField label="Person" value={who} placeholder="Choose a member" onChange={(e) => setWho(e.target.value)}
               options={people.members.filter((m) => m.status === 'active' && !held.has(m.membershipId)).map((m) => ({ value: m.membershipId, label: m.displayName }))} />
             <Checkbox label="Their primary scope" checked={primary} onChange={(e) => setPrimary(e.target.checked)} />
             <Button type="submit" pending={add.pending} blocked={add.blocked} disabled={who === ''}>Add</Button>
           </form>
+          <p className={styles.muted}>Being in a scope places someone; what they may do there comes from a role. To give someone a role in {scope.name}, open them in <Link href={'/settings/people/' as never}>Members and invitations</Link> and choose Roles and scopes.</p>
           {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
           {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
         </Section>

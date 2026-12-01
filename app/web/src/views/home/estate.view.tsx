@@ -141,6 +141,11 @@ export function Estate() {
   if (columns.length === 0) return null;
   const known = columns.filter((c) => c.read.data !== undefined);
   const done = known.filter((c) => c.started).length;
+  // Object types are made from a connected system: until one is live, that step waits on connecting.
+  const live = (connections.data?.connections ?? []).some((c) => c.status === 'active');
+  const waitsOn = (c: Column) => (c.id === 'ontology' && can.connections === true && !live ? 'Connect a system first: object types are made from what it holds.' : undefined);
+  // The one step to take next, marked, so the card reads as an order rather than four equal asks.
+  const next = known.find((c) => !c.started && waitsOn(c) === undefined)?.id;
 
   return (
     <section className={styles.estate} aria-labelledby={id}>
@@ -150,13 +155,13 @@ export function Estate() {
           ? <span className={styles.progress}>{done} of {columns.length} set up</span> : null}
       </div>
       <div className={styles.columns} data-count={columns.length}>
-        {columns.map((c) => <EstateColumn key={c.id} column={c} />)}
+        {columns.map((c) => <EstateColumn key={c.id} column={c} next={c.id === next} waitsOn={waitsOn(c)} />)}
       </div>
     </section>
   );
 }
 
-function EstateColumn({ column: c }: { column: Column }) {
+function EstateColumn({ column: c, next, waitsOn }: { column: Column; next: boolean; waitsOn: string | undefined }) {
   const id = useId();
   const failed = c.read.status === 'error' && c.read.data === undefined;
   const starting = c.read.data !== undefined && !c.started;
@@ -166,10 +171,11 @@ function EstateColumn({ column: c }: { column: Column }) {
         <div className={styles.columnHead}>
           <span className={[styles.tile, styles.tileStart].join(' ')} aria-hidden="true"><Icon name={c.icon} size={18} /></span>
           <h3 id={id} className={styles.columnTitle}>{c.start.title}</h3>
+          {next ? <span className={styles.nextTag}>Next</span> : null}
         </div>
-        <p className={styles.copy}>{c.start.copy}</p>
+        <p className={styles.copy}>{waitsOn ?? c.start.copy}</p>
         <div className={styles.actions}>
-          <LinkButton href={c.start.href} variant="primary" icon="plus">{c.start.action}</LinkButton>
+          {waitsOn === undefined ? <LinkButton href={c.start.href} variant={next ? 'primary' : 'secondary'} icon="plus">{c.start.action}</LinkButton> : null}
         </div>
       </section>
     );

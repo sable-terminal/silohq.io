@@ -66,6 +66,8 @@ export async function createInvitation(deps: AuthDeps, ctx: HandlerContext, inpu
         throw new AppError('conflict', 'that person is already a member', { code: 'invitation.already_member' });
       }
     }
+    // An expired invitation to the address is withdrawn, so it can be invited again.
+    await invitationRepo.revokeExpiredFor(db, email);
     let row;
     try {
       row = await invitationRepo.insert(db, {
@@ -87,6 +89,75 @@ export async function createInvitation(deps: AuthDeps, ctx: HandlerContext, inpu
   });
   await deps.invitationDelivery.deliver({ organisationId, invitationId, email, token, expiresAt: stored, correlationId: ctx.correlationId });
   return { invitationId, expiresAt: stored };
+}
+
+const viewOf = (i: Invitation) => ({
+  id: i.id, email: i.email, roleId: i.roleId, scopeId: i.scopeId, invitedBy: i.invitedBy, createdAt: i.createdAt, expiresAt: i.expiresAt,
+  expired: Date.parse(i.expiresAt) <= Date.now(),
+});
+
+/** Whether the caller may invite organisation-wide, and so see and withdraw any invitation, not only their own. */
+async function invitesEverywhere(deps: AuthDeps, ctx: HandlerContext): Promise<boolean> {
+  const decision = await deps.services.call(authorise, { body: { permission: 'member.invite', organisationWide: true } },
+    { request: ctx.request, correlationId: ctx.correlationId });
+  return decision.decision === 'allow';
+}
+
+/** The open invitations the caller may see: all of them for someone who invites organisation-wide, else their own. */
+export async function listInvitations(deps: AuthDeps, ctx: HandlerContext): Promise<{ invitations: ReturnType<typeof viewOf>[] }> {
+  const me = ctx.request.membershipId;
+  if (me === undefined) throw new AppError('forbidden', 'invitations are a member\'s to see', { code: 'auth.not_permitted' });
+  const everyone = await invitesEverywhere(deps, ctx);
+  const rows = await inTransaction(deps.databases.pool('control'), { organisationId: ctx.request.organisationId!, membershipId: me },
+    (db) => invitationRepo.listOpen(db, everyone ? undefined : me), { readOnly: true });
+  return { invitations: rows.map(viewOf) };
+}
+
+/** An open invitation the caller may act on: one they sent, or any for someone who invites organisation-wide. */
+async function ownInvitation(deps: AuthDeps, ctx: HandlerContext, db: Queryable, invitationId: string): Promise<Invitation | undefined> {
+  const invitation = await invitationRepo.findById(db, invitationId);
+  if (!invitation) throw new AppError('not_found', 'no such invitation', { code: 'invitation.not_found' });
+  if (invitation.invitedBy !== ctx.request.membershipId && !await invitesEverywhere(deps, ctx)) {
+    throw new AppError('forbidden', 'only whoever sent an invitation, or a super admin, may change it', { code: 'auth.not_permitted' });
+  }
+  return invitation.acceptedAt === null && invitation.revokedAt === null ? invitation : undefined;
+}
+
+export async function revokeInvitation(deps: AuthDeps, ctx: HandlerContext, invitationId: string): Promise<{ revoked: boolean }> {
+  const organisationId = ctx.request.organisationId!;
+  const me = ctx.request.membershipId;
+  if (me === undefined) throw new AppError('forbidden', 'an invitation is withdrawn by a member', { code: 'auth.not_permitted' });
+  return inTransaction(deps.databases.pool('control'), { organisationId, membershipId: me }, async (db) => {
+    const open = await ownInvitation(deps, ctx, db, invitationId);
+    if (open === undefined || !await invitationRepo.revoke(db, invitationId)) return { revoked: false };
+    await recordAuthEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'invitation_revoked', membershipId: me, detail: { invitation_id: invitationId },
+    });
+    return { revoked: true };
+  });
+}
+
+/** The same invitation with a new link and a new expiry, delivered again; the old link stops working. */
+export async function resendInvitation(deps: AuthDeps, ctx: HandlerContext, invitationId: string): Promise<{ invitationId: string; expiresAt: string }> {
+  const organisationId = ctx.request.organisationId!;
+  const me = ctx.request.membershipId;
+  if (me === undefined) throw new AppError('forbidden', 'an invitation is sent by a member', { code: 'auth.not_permitted' });
+  const { token, hash } = issueToken('invitation');
+  const expiresAt = new Date(Date.now() + deps.config.security.invitationDays * 86_400_000).toISOString();
+  const resent = await inTransaction(deps.databases.pool('control'), { organisationId, membershipId: me }, async (db) => {
+    const open = await ownInvitation(deps, ctx, db, invitationId);
+    if (open === undefined) throw new AppError('conflict', 'that invitation was accepted or withdrawn, so there is nothing to resend', { code: 'invitation.closed' });
+    await invitationRepo.revoke(db, open.id);
+    const row = await invitationRepo.insert(db, {
+      id: uuidv7(), organisationId, email: open.email, tokenHash: hash, roleId: open.roleId, scopeId: open.scopeId, invitedBy: open.invitedBy, expiresAt,
+    });
+    await recordAuthEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'invitation_resent', membershipId: me, detail: { invitation_id: row.id, replaces: open.id },
+    });
+    return row;
+  });
+  await deps.invitationDelivery.deliver({ organisationId, invitationId: resent.id, email: resent.email, token, expiresAt: resent.expiresAt, correlationId: ctx.correlationId });
+  return { invitationId: resent.id, expiresAt: resent.expiresAt };
 }
 
 export async function readInvitation(deps: AuthDeps, ctx: HandlerContext, invitationId: string)

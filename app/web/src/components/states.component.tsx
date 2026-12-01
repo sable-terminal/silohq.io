@@ -97,7 +97,7 @@ export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (()
       <Icon name={said.icon} size={16} className={styles.inlineIcon} />
       <div className={styles.inlineText}>
         <span>{detail}</span>
-        {ref !== undefined ? <span className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></span> : null}
+        {ref !== undefined && said.support ? <span className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></span> : null}
       </div>
       {onRetry !== undefined && said.retry ? <Button size="sm" onClick={onRetry}>Try again</Button> : null}
     </div>

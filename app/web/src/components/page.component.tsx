@@ -61,9 +61,14 @@ export function Page({ title, description, crumbs, actions, meta, children, widt
 }
 
 /** A titled part of a page. */
-export function Section({ title, description, actions, children }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function Section({ title, description, actions, keep, children }: {
+  title: ReactNode; description?: ReactNode; actions?: ReactNode;
+  /** Shown while the page is its setup screen (D342), for what applies before anything is set up. */
+  keep?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className={styles.section} data-section="">
+    <section className={styles.section} data-section="" data-setup-keep={keep === true ? '' : undefined}>
       <div className={styles.sectionHead}>
         <div className={styles.sectionText}>
           <h2 className={styles.sectionTitle}>{title}</h2>

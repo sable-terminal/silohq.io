@@ -41,6 +41,11 @@ export const organisationRepo = {
     return updateRow(db, organisationTable, { id }, changes);
   },
 
+  /** Changes the organisation at the version the caller read, so a change made meanwhile is not overwritten. */
+  updateAtVersion(db: Queryable, id: Organisation['id'], version: number, changes: OrganisationChanges): Promise<Organisation | undefined> {
+    return updateRow(db, organisationTable, { id, version }, { ...changes, version: version + 1 });
+  },
+
   // The organisation a login names, by slug, before app.org_id can be set (definer function).
   async findForLogin(db: Queryable, slug: string): Promise<LoginOrganisation | undefined> {
     const { rows } = await db.query(

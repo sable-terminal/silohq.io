@@ -7,6 +7,7 @@
 // sign-in with a default role and scope; the provider's second factor may be trusted. A client
 // secret is written, never shown again.
 
+import Link from 'next/link';
 import { useState } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
@@ -14,12 +15,13 @@ import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, RadioGroup, SelectField, Switch, TextArea, TextField } from '../../components/field.component.tsx';
-import { Page } from '../../components/page.component.tsx';
+import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useAction } from '../../hooks/action.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useWorkspace } from '../../shell/context.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
@@ -39,19 +41,79 @@ function SpMetadata({ providerId }: { providerId: string }) {
   return <p className={styles.muted}>Give your identity provider Silo&apos;s metadata: <a href={url} className={styles.mono}>{url}</a></p>;
 }
 
+type Rules = Output<'readSignInRules'>;
+
+/**
+ * The organisation's sign-in rules (the UI walkthrough, 2026-12-01): a second factor for everyone,
+ * single sign-on for everyone, and how long a session lasts. Each switch says why it cannot be
+ * turned on yet (the admin's own factor first; a provider turned on and used once first), so no
+ * one locks the organisation out.
+ */
+function SignInRules() {
+  const read = useQuery('readSignInRules', {});
+  return (
+    <Section keep title="Sign-in rules" description="What everyone in the organisation must do to sign in, and how long a session lasts before Silo asks again.">
+      <QueryView query={read} what="The sign-in rules">{(r) => <SignInRulesForm key={r.version} rules={r} />}</QueryView>
+    </Section>
+  );
+}
+
+function SignInRulesForm({ rules }: { rules: Rules }) {
+  const set = useAction('setSignInRules', { invalidates: ['readSignInRules', 'signInOptions'], failures: 'toast' });
+  const say = useToast();
+  const [idle, setIdle] = useState(rules.sessionIdleMinutes === null ? '' : String(rules.sessionIdleMinutes));
+  const [hours, setHours] = useState(rules.sessionAbsoluteMinutes === null ? '' : String(rules.sessionAbsoluteMinutes / 60));
+  const save = (change: Partial<Input<'setSignInRules'>['body']>, said: string) => void set.run({ body: {
+    mfaRequired: rules.mfaRequired, ssoRequired: rules.ssoRequired, sessionIdleMinutes: rules.sessionIdleMinutes, sessionAbsoluteMinutes: rules.sessionAbsoluteMinutes,
+    ...change, version: rules.version,
+  } }).then((r) => r.ok && say(said));
+  const idleValue = idle.trim() === '' ? null : Math.round(Number(idle));
+  const absoluteValue = hours.trim() === '' ? null : Math.round(Number(hours) * 60);
+  const timesChanged = idleValue !== rules.sessionIdleMinutes || absoluteValue !== rules.sessionAbsoluteMinutes;
+  const factorBlocked = !rules.mfaRequired && !rules.callerHasFactor ? 'Set up a second factor of your own first, under your account\'s Security, so you are not locked out.' : undefined;
+  const ssoBlocked = rules.ssoRequired ? undefined : rules.activeProviders === 0 ? 'Add an identity provider below and turn it on first.'
+    : !rules.callerHasProviderIdentity ? 'Sign in through your identity provider once yourself first (your account, Security, Link), so you know it works.' : undefined;
+  return (
+    <Panel>
+      <div className={styles.stack} data-grow-host="">
+        <Switch label="Everyone must use a second factor" checked={rules.mfaRequired} blocked={factorBlocked ?? set.blocked}
+          hint={rules.mfaRequired ? 'On. Anyone without a second factor is asked to set one up the next time they sign in.' : 'Recommended. Anyone without a second factor is asked to set one up the next time they sign in.'}
+          onChange={(on) => save({ mfaRequired: on }, on ? 'Everyone must now use a second factor. People without one set one up at their next sign-in.' : 'A second factor is now each person\'s choice.')} />
+        {factorBlocked !== undefined ? <p className={styles.muted}><Link href={'/account/security/' as never}>Set up your second factor</Link></p> : null}
+        <Switch label="Everyone must sign in through your identity provider" checked={rules.ssoRequired} blocked={ssoBlocked ?? set.blocked}
+          hint={rules.ssoRequired ? 'On. Passwords no longer work here; people sign in through your identity provider.' : 'Passwords stop working; people sign in through your identity provider, which applies its own rules.'}
+          onChange={(on) => save({ ssoRequired: on }, on ? 'Everyone now signs in through your identity provider.' : 'People may sign in with a password again.')} />
+        <form className={styles.rowEnd} aria-label="Session time-outs" onSubmit={(e) => {
+          e.preventDefault();
+          save({ sessionIdleMinutes: idleValue, sessionAbsoluteMinutes: absoluteValue }, 'Session time-outs saved. They apply to sessions from now on.');
+        }}>
+          <TextField label="Sign out after idle for (minutes)" type="number" min={5} max={rules.cellIdleMinutes} value={idle} onChange={(e) => setIdle(e.target.value)}
+            placeholder={`${rules.cellIdleMinutes}, Silo's longest`} />
+          <TextField label="Sign out after, however active (hours)" type="number" min={1} max={rules.cellAbsoluteMinutes / 60} step="0.5" value={hours} onChange={(e) => setHours(e.target.value)}
+            placeholder={`${rules.cellAbsoluteMinutes / 60}, Silo's longest`} />
+          <Button type="submit" pending={set.pending} blocked={set.blocked} disabled={!timesChanged}>Save time-outs</Button>
+        </form>
+        <p className={styles.muted}>Leave a time-out empty to use Silo's: {rules.cellIdleMinutes} minutes idle, {rules.cellAbsoluteMinutes / 60} hours at most. Yours can only be shorter.</p>
+      </div>
+    </Panel>
+  );
+}
+
 export function SingleSignOn() {
   const [params, set] = useParams();
   const providers = useQuery('listIdentityProviders', {});
   const [making, setMaking] = useState<'oidc' | 'saml' | undefined>();
   const open = idFrom(params.get('provider'));
   return (
-    <Page title="Single sign-on" description="How your people sign in. Without a provider, they use a password and a second factor." crumbs={crumbs} width="full"
+    <Page title="Sign-in and single sign-on" description="How your people sign in: a second factor, your identity provider, and how long a session lasts." crumbs={crumbs} width="full"
       actions={
         <div className={styles.row}>
           <Button onClick={() => setMaking('saml')}>Add a SAML provider</Button>
           <Button variant="primary" onClick={() => setMaking('oidc')}>Add an OpenID Connect provider</Button>
         </div>
       }>
+      <SignInRules />
+      <Section title="Identity providers" description="Your organisation's own sign-in service, such as Microsoft Entra ID, Okta or Google Workspace. Without one, people sign in with a password.">
       <QueryView query={providers} what="Identity providers" isEmpty={(d) => d.providers.length === 0}
         empty={<Tutorial of="settings.sso" icon="lock" title="No identity provider" action={<Button size="sm" variant="primary" onClick={() => setMaking('oidc')}>Add an OpenID Connect provider</Button>}>Members sign in with a password and a second factor.</Tutorial>}>
         {(d) => (
@@ -63,6 +125,7 @@ export function SingleSignOn() {
           ]} />
         )}
       </QueryView>
+      </Section>
       {making !== undefined ? <ProviderDialog kind={making} onClose={() => setMaking(undefined)} /> : null}
       {open !== undefined ? <ProviderDrawer providerId={open} onClose={() => set({ provider: undefined })} /> : null}
     </Page>

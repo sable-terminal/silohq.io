@@ -112,6 +112,8 @@ export class ApiError extends Error {
 
   /** The message as a sentence: the gateway writes them in lower case for logs and people alike. */
   get sentence(): string {
+    // A request the API refused for what was entered: which field, and what to change, never "its contract".
+    if (this.code === 'contract.request_invalid') return entrySentence(this.issues);
     const text = this.message.trim();
     if (text === '') return 'Something went wrong.';
     const first = text.charAt(0).toUpperCase() + text.slice(1);
@@ -125,6 +127,24 @@ export class ApiError extends Error {
 }
 
 export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** A field's name from its path: body.values.apiKey is "Api key"; a list's position is skipped. */
+const fieldWords = (path: string) => {
+  const name = path.split('.').slice(1).filter((p) => !/^\d+$/.test(p)).at(-1);
+  return name === undefined ? undefined : capital(name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase());
+};
+
+/** What was entered and refused, as a person reads it: each field with what to change. */
+export function entrySentence(issues: readonly Issue[]): string {
+  if (issues.some((i) => i.path.startsWith('params.'))) return 'The address of this page is not valid. Go back and open it again from its list.';
+  const said = [...new Set(issues.slice(0, 3).map((i) => {
+    const field = fieldWords(i.path);
+    return field === undefined ? capital(i.message) : `${field} ${i.message.charAt(0).toLowerCase()}${i.message.slice(1)}`;
+  }))];
+  if (said.length === 0) return 'Some of what was entered was not accepted. Check it and try again.';
+  return `${said.join('. ')}.${issues.length > 3 ? ' Check the other fields too.' : ''}`;
+}
 
 /** The path with its :name segments filled from params, each encoded. */
 export function pathOf(template: string, params: Readonly<Record<string, unknown>> | undefined): string {

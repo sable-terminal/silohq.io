@@ -2,7 +2,7 @@
 // a service that gains a browser-facing endpoint adds its public route definition and
 // lists it here.
 
-import { acceptInvitation, createInvitation, requestPasswordReset, resetPassword } from './accounts.contract.ts';
+import { acceptInvitation, createInvitation, listInvitations, requestPasswordReset, resendInvitation, resetPassword, revokeInvitation } from './accounts.contract.ts';
 import { ACTION_ROUTES } from './actionRoutes.contract.ts';
 import { ADMIN_ROUTES } from './adminRoutes.contract.ts';
 import { listAuditEvents, listAuthEvents, listChainHeads, listCredentialUnwraps, listPartitionSeals, readAuditChain } from './auditRoutes.contract.ts';
@@ -49,7 +49,7 @@ import { SUPPORT_ROUTES } from './supportRoutes.contract.ts';
 
 export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   signIn, currentSession, signOut, signOutWithProvider, verifyMfa, startTotpEnrolment, confirmTotpEnrolment,
-  requestPasswordReset, resetPassword, createInvitation, acceptInvitation,
+  requestPasswordReset, resetPassword, createInvitation, acceptInvitation, listInvitations, revokeInvitation, resendInvitation,
   listAuditEvents, listAuthEvents, listCredentialUnwraps, listChainHeads, readAuditChain, listPartitionSeals,
   listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice, readWebPushKey,
   readBilling, listSiloCharges, buySeats, setAutoTopup, startCheckout, changeSubscription, startPilot, openBillingPortal, purchase, readOwnAllowance, readMemberAllowance, listTokenLedger, readEngagementCost,

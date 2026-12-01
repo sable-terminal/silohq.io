@@ -15,8 +15,9 @@
 // machine, its token handed to the gateway by a stand-in for the metadata server a cell has.
 //
 // Not here: a language model for Ask (Ask and typed questions are refused, as in a cell with none
-// configured), and the services of audit, billing, discovery, the FDE,
-// exports, migrations and warehouses: their pages say they could not load. Without billing, a
+// configured), and the services of billing and warehouses: their pages say they could not load.
+// The audit log, lineage, undo, live state, discovery, the AI FDE, exit exports, residency and
+// rendering run as in a cell. Without billing, a
 // sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
 // (`npm run db:up` and `npm run infra:up` in app/server).
 
@@ -38,6 +39,17 @@ import { service as visualBuilderService } from '../../server/src/routes/visual-
 import { createConnectorMaintenanceService } from '../../server/src/routes/connector-maintenance/index.route.ts';
 import { createChangeStreamService } from '../../server/src/routes/change-stream/index.route.ts';
 import { createOAuthService } from '../../server/src/routes/oauth/index.route.ts';
+import { createAuditService } from '../../server/src/routes/audit/index.route.ts';
+import { createDiscoveryService } from '../../server/src/routes/discovery/index.route.ts';
+import { service as evaluatorService } from '../../server/src/routes/expression-evaluator/index.route.ts';
+import { createFdeOrchestratorService } from '../../server/src/routes/fde-orchestrator/index.route.ts';
+import { createLineageService } from '../../server/src/routes/lineage/index.route.ts';
+import { createOrgExportService } from '../../server/src/routes/org-export/index.route.ts';
+import { createOutboxRelayService } from '../../server/src/routes/outbox-relay/index.route.ts';
+import { service as renderService } from '../../server/src/routes/render/index.route.ts';
+import { service as revertService } from '../../server/src/routes/revert/index.route.ts';
+import { createStatePlaneService } from '../../server/src/routes/state-plane/index.route.ts';
+import { createTenantMigrationsService } from '../../server/src/routes/tenant-migrations/index.route.ts';
 import { service as inferenceService } from '../../server/src/routes/schema-inference/index.route.ts';
 import { service as canvasLayoutService } from '../../server/src/routes/canvas-layout/index.route.ts';
 import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
@@ -139,6 +151,25 @@ const r = await startRecognitionCell([
   // A connection's Health (its weekly re-checks and the repairs they propose) and its Change stream.
   { definition: createConnectorMaintenanceService({ weekly: { intervalMs: 3_600_000 } }), name: 'connector-maintenance' },
   { definition: createChangeStreamService(), name: 'change-stream', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2`, NATS_LIVE_URL: LOCAL.natsUrl } },
+  // Undo, lineage, the expression evaluator, server-side rendering and live object state.
+  { definition: revertService, name: 'revert' },
+  { definition: createLineageService(), name: 'lineage', env: { REDIS_DATA_URL: `${LOCAL.redisUrl}/1` } },
+  { definition: evaluatorService, name: 'expression-evaluator' },
+  { definition: renderService, name: 'render' },
+  { definition: createStatePlaneService(), name: 'state-plane', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2`, NATS_LIVE_URL: LOCAL.natsUrl } },
+  // The audit log: the relay carries every service's events to the durable bus, audit keeps them.
+  { definition: createOutboxRelayService(), name: 'outbox-relay', role: 'test_relay', env: { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl } },
+  { definition: createAuditService(), name: 'audit', role: 'test_audit_service', env: { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl } },
+  // Discovery of systems on the network, and the AI FDE (its scheduled passes off: started by hand here).
+  { definition: createDiscoveryService({ sweep: false }), name: 'discovery' },
+  { definition: createFdeOrchestratorService({ schedule: false }), name: 'fde-orchestrator' },
+  // An organisation's exit export, into memory.
+  { definition: createOrgExportService({ objects: createMemoryStore() }), name: 'org-export', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
+  // Where the organisation's data lives (residency) and moving it to another cell, though there is no other cell here.
+  {
+    definition: createTenantMigrationsService({ objects: createMemoryStore() }), name: 'tenant-migrations',
+    env: (cell) => ({ ...s3, MAINTENANCE_DATABASE_URL: cell.h.url('test_migrate'), TENANT_MIGRATIONS_TICK_SECONDS: '3600', OBJECT_BUCKET_BACKUP: 'silo-test-backup', OBJECT_BUCKET_FILES: 'silo-test-files' }),
+  },
   // Support tickets, staff access and Enterprise enquiries; no member of staff signs in here.
   {
     definition: createAdminPortalService({ sweep: false }), name: 'admin-portal', env: {

@@ -176,12 +176,12 @@ async function readRole(db: Queryable, roleId: string): Promise<RoleWithPermissi
 function checkCatalogue(deps: AdminDeps, permissions: readonly string[]): void {
   const unknown = permissions.filter((p) => !deps.catalogue.has(p));
   if (unknown.length > 0) {
-    throw new AppError('validation', 'not permissions of the catalogue (spec 76)', { code: 'role.unknown_permission', details: { count: String(unknown.length) } });
+    throw new AppError('validation', 'some of those are not permissions Silo has', { code: 'role.unknown_permission', details: { count: String(unknown.length) } });
   }
 }
 
 const roleRefused = (): AppError => new AppError('forbidden',
-  'a customer role holds no Silo staff permission, and organisation-wide-only permissions stay in Super admin (spec 56.7 rule 4)',
+  'a role you make cannot hold Silo staff\'s permissions, nor the ones kept to Super admin (organisation-wide settings, billing, keys); take those out and save again',
   { code: 'role.permission_refused' });
 
 // Roles are the organisation's: defining one is an organisation-wide act of delegation.

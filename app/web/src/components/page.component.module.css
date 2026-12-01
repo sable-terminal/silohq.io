@@ -36,7 +36,9 @@
 @media (min-width: 1100px) and (min-height: 640px) {
   .fill {
     height: 100%;
-    padding-bottom: 16px;
+    /* Clear of the floating Ask button (ask.shell.module.css: 52px, 44px from the bottom), so the
+       last row of a page that fills the window is never under it. */
+    padding-bottom: 76px;
     gap: 14px;
   }
 

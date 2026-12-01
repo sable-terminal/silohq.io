@@ -85,7 +85,7 @@ export interface RecognitionCell {
 }
 
 export async function startRecognitionCell(services: {
-  definition: ServiceDefinition; name: ServiceName;
+  definition: ServiceDefinition; name: ServiceName; /** Its database role, where not the app's (audit's, the relay's). */ role?: string;
   /** A service's settings; or, where they name the cell's own databases (a migration login), made from the cell as it starts. */
   env?: Record<string, string> | ((cell: ConnectCell) => Record<string, string>);
 }[],
@@ -154,7 +154,7 @@ export async function startRecognitionCell(services: {
   await cell.start(plannerService, 'planner', 'test_app', bounds);
   // A service learns the addresses of those started before it: executorEnv names one started later.
   await cell.start(executorService, 'executor', 'test_app', { ...bounds, ...options.executorEnv });
-  for (const s of services) await cell.start(s.definition, s.name, 'test_app', typeof s.env === 'function' ? s.env(cell) : s.env);
+  for (const s of services) await cell.start(s.definition, s.name, (s.role ?? 'test_app') as 'test_app', typeof s.env === 'function' ? s.env(cell) : s.env);
   const gateway = cell.client('gateway');
   const root = await cell.signIn('root@acme.example');
   const editor = await cell.member('editor@acme.example', 'Super admin');

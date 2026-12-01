@@ -56,7 +56,7 @@ export function decisionController(deps: AdminDeps): {
         const resolved = await deps.policy.resolve(actorOf(ctx));
         const held = resolved.reason === 'allowed' ? await deps.policy.heldAnywhere(resolved.subject) : new Set<string>();
         const described = await inTransaction(deps.databases.pool('control'), {}, (db) => permissionRepo.listDescribed(db), { readOnly: true });
-        return { permissions: described.map((p) => ({ id: p.id, description: p.description, held: held.has(p.id) })) };
+        return { permissions: described.map((p) => ({ id: p.id, description: p.description, held: held.has(p.id), inCustomRoles: p.inCustomRoles })) };
       },
     },
     listPermittedScopes: {

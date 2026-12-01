@@ -33,8 +33,8 @@ export const SETTINGS: readonly SettingsGroup[] = [
     items: [
       {
         id: 'people', label: 'Members and invitations', href: '/settings/people/', icon: 'people', purpose: 'Who is in your organisation.',
-        does: ['Invite people', 'Suspend, reinstate and remove members'], keywords: ['users', 'members', 'invite', 'team'],
-        routes: ['listMembers', 'createInvitation', 'suspendMember', 'reinstateMember', 'removeMember'],
+        does: ['Invite people', 'See, resend and withdraw invitations', 'Suspend, reinstate and remove members'], keywords: ['users', 'members', 'invite', 'team', 'invitation'],
+        routes: ['listMembers', 'createInvitation', 'listInvitations', 'resendInvitation', 'revokeInvitation', 'suspendMember', 'reinstateMember', 'removeMember'],
       },
       {
         id: 'seats', label: 'Seats', href: '/settings/seats/', icon: 'user', purpose: 'Who holds a seat, and your seat pool.',
@@ -67,9 +67,10 @@ export const SETTINGS: readonly SettingsGroup[] = [
     id: 'signin', label: 'Sign-in',
     items: [
       {
-        id: 'sso', label: 'Single sign-on', href: '/settings/sso/', icon: 'lock', purpose: 'How your people sign in.',
-        does: ['Configure OIDC and SAML providers', 'Require single sign-on'], keywords: ['saml', 'oidc', 'entra', 'google', 'okta', 'identity provider'],
-        routes: ['listIdentityProviders', 'readIdentityProvider', 'configureIdentityProvider'],
+        id: 'sso', label: 'Sign-in and SSO', href: '/settings/sso/', icon: 'lock', purpose: 'Second factor, single sign-on and session time-outs.',
+        does: ['Require a second factor for everyone', 'Configure OIDC and SAML providers', 'Require single sign-on', 'Set session time-outs'],
+        keywords: ['saml', 'oidc', 'entra', 'google', 'okta', 'identity provider', 'mfa', '2fa', 'two factor', 'second factor', 'timeout', 'session'],
+        routes: ['listIdentityProviders', 'readIdentityProvider', 'configureIdentityProvider', 'readSignInRules', 'setSignInRules'],
       },
     ],
   },

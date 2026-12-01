@@ -16,6 +16,7 @@ import { addDomain, listDomains, removeDomain, verifyDomain } from '../auth/doma
 import { z } from 'zod';
 import {
   completeOidcSignIn, completeSamlSignIn, configureIdentityProvider, listIdentityProviders, listSignInOptions, readIdentityProviderConfig,
+  readSignInRules as readRules, setSignInRules as setRules,
   startSso, startSsoLink as startLink,
 } from '../auth/sso.contract.ts';
 import {
@@ -263,10 +264,30 @@ export const changeOwnPassword = definePublicRoute({
   reply: (output) => output,
 });
 
+// The organisation's sign-in rules (the UI walkthrough, 2026-12-01): second factor, single sign-on, time-outs.
+export const readSignInRules = definePublicRoute({
+  name: 'readSignInRules', method: 'GET', path: '/sign-in-rules', session: 'complete',
+  permission: { permission: 'org.sso.manage' },
+  response: readRules.response,
+  forwards: readRules,
+  call: () => ({}),
+  reply: (output) => output,
+});
+
+export const setSignInRules = definePublicRoute({
+  name: 'setSignInRules', method: 'PUT', path: '/sign-in-rules', session: 'complete',
+  permission: { permission: 'org.sso.manage' },
+  body: setRules.body,
+  response: setRules.response,
+  forwards: setRules,
+  call: (input) => ({ body: input.body }),
+  reply: (output) => output,
+});
+
 export const SSO_ROUTES = [
   signInOptions, startSignInBySso, startSsoLink, completeOidc, completeSaml, listProviders, readProvider, configureProvider,
   issueProvisioningToken, listProvisioningTokens, revokeProvisioningToken, listProvisionedGroups, mapProvisionedGroup, unmapProvisionedGroup,
-  listOrganisationDomains, addOrganisationDomain, verifyOrganisationDomain, removeOrganisationDomain,
+  listOrganisationDomains, addOrganisationDomain, verifyOrganisationDomain, removeOrganisationDomain, readSignInRules, setSignInRules,
   startSecurityKeyRegistration, confirmSecurityKeyRegistration, startSecurityKeyAssertion, verifySecurityKeyAssertion, changeOwnPassword,
 ] as const;
 

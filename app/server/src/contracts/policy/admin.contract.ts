@@ -40,6 +40,8 @@ export const memberView = z.object({
   suspendedAt: z.string().nullable(),
   removedAt: z.string().nullable(),
   scopeIds: z.array(z.uuid()),
+  /** The roles they hold now, anywhere. */
+  roleIds: z.array(z.uuid()),
 });
 
 // ----------------------------------------------------------------------------- scopes
