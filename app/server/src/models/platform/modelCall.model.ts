@@ -21,8 +21,9 @@ export interface ModelCall {
     | 'connect-registry'
     | 'ask'
     | 'connector-builder'
-    | 'ontology';
-  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription';
+    | 'ontology'
+    | 'executor';
+  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription' | 'record_extraction';
   model: string;
   modelRoute: string;
   inputTokens: number;
@@ -64,8 +65,9 @@ export interface NewModelCall {
     | 'connect-registry'
     | 'ask'
     | 'connector-builder'
-    | 'ontology';
-  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription';
+    | 'ontology'
+    | 'executor';
+  requestType: 'vocabulary' | 'document_extraction' | 'embedding' | 'transcription' | 'record_extraction';
   model: string;
   modelRoute: string;
   inputTokens: number;

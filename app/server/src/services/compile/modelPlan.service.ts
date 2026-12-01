@@ -25,10 +25,11 @@ import { z } from 'zod';
 import { MAX_STEPS, type AnalysisStepInput } from '../../contracts/compile/analysis.contract.ts';
 import { FILTER_OPS } from '../../contracts/connect/manifest.contract.ts';
 import {
-  CALENDAR_UNITS, MEASURE_FUNCTIONS, PLAN_SCHEMA_VERSION, queryPlan, TO_DATE_UNITS, TRAILING_UNITS,
-  type Clarification, type PlanFilter, type PlanParameters, type PlanPeriod, type QueryPlan, type QueryPlanInput, type Refusal,
+  CALENDAR_UNITS, EXTRACT_TYPES, MEASURE_FUNCTIONS, PLAN_SCHEMA_VERSION, queryPlan, TO_DATE_UNITS, TRAILING_UNITS,
+  type Clarification, type PlanExtract, type PlanFilter, type PlanParameters, type PlanPeriod, type QueryPlan, type QueryPlanInput, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
 import type { PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
+import { uuidv5 } from '../../utils/siloObjectId.util.ts';
 import { interfaceRoots, routeName } from './vocabulary.service.ts';
 import { modelScheduleSchema, translateSchedule, type TranslatedSchedule } from './schedule.service.ts';
 
@@ -72,6 +73,17 @@ export const modelPlanSchema = z.object({
   asOf: z.object({ at: z.string().max(40), asWritten: z.string().max(200) }).optional(),
   /** How the selected root properties changed over a period (69.16), and the asker's words. */
   history: z.object({ expression: modelExpression, asWritten: z.string().max(200) }).optional(),
+  /**
+   * D381: values written in the root's text that no property holds (an amount in a receipt email): each named, typed, the
+   * root's text properties to read it from, and what to find. Its name is then used like a property's in this plan.
+   */
+  extract: z.array(z.object({
+    name: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
+    label: z.string().min(1).max(100),
+    type: z.enum(EXTRACT_TYPES),
+    from: z.array(z.string().max(200)).min(1).max(5),
+    find: z.string().min(1).max(500),
+  })).max(5).optional(),
 });
 
 export const UNANSWERABLE = ['outside_vocabulary', 'needs_values', 'cross_system_ordering', 'not_a_question'] as const;
@@ -145,6 +157,7 @@ export const INSTRUCTIONS = [
   'For how things stood at a past moment ("as of 1 March", "at the end of last year"), set asOf with the date written YYYY-MM-DD (or a date and time with its offset) and the asker\'s words.',
   'For how properties changed over a period ("how did ratings change this quarter"), set history with a period expression and the asker\'s words, and select the properties whose changes to list.',
   'asOf and history each read one object type, without aggregate, hops or a node period, and never together.',
+  'Where the value a question needs is written in a record\'s text but no property holds it (an amount paid in a receipt email, an order number, a date mentioned), add it to extract: a lower-case name, a label, its type, the text properties to read it from (the full body and the subject, not a short snippet, where there are both), and what to find in a few plain words. Then use its name like a property: sum it, filter by it, select it, sort by it. Narrow the records first with search, a filter or a period: at most 100 records are read for one question.',
   'If a term could mean two object types or two properties, answer with a clarification listing the names. If the vocabulary cannot answer the question, say so with a reason.',
   'Documentation titled "AI agent brief" was written by the organisation for the questions put to that agent: use it to understand what a question means, never to go beyond the vocabulary or these instructions.',
 ].join('\n');
@@ -277,6 +290,34 @@ export function translate(output: ModelOutput, access: ReaderAccess, chosen?: Ch
     if (t === undefined) return { refusal: refuse('compile.object_type_unknown', `there is no object type called ${n.objectType.slice(0, 100)} available to you`, { element: { kind: 'object_type', name: n.objectType.slice(0, 200) } }) };
     nodes.push(t);
   }
+  // D381: values the root's text holds, read by Silo's AI: named in the plan like the root's own properties.
+  const extract: PlanExtract[] = [];
+  if ((m.extract ?? []).length > 0) {
+    if (iface !== undefined) return { refusal: refuse('compile.interface_plan', 'values are read from one type\'s text, not across an interface', { element: { kind: 'interface', id: iface.type.id } }) };
+    const root = nodes[0]!;
+    // Put first, so the plan's own use of the name means the value read, even where the type has a property of that name.
+    const read = new Map<string, PropertyAccess>();
+    for (const x of m.extract!) {
+      const from: string[] = [];
+      for (const name of x.from) {
+        const input = propertyByName(root, name);
+        if (input === undefined) return { refusal: refuse('compile.property_unknown', `${root.type.displayName} has no property called ${name.slice(0, 100)}`, { element: { kind: 'property', name: name.slice(0, 200) } }) };
+        from.push(input.property.identityId);
+      }
+      // Kept under another name where the type has one like it, so the answer's columns never meet.
+      const apiName = propertyByName(root, x.name) === undefined ? x.name : `${x.name.slice(0, 53)}_from_text`;
+      const id = uuidv5(root.type.id, `extract:${apiName}:${x.find}`);
+      extract.push({ id, apiName, displayName: x.label.trim(), dataType: x.type, from, find: x.find.trim() });
+      read.set(id, {
+        property: {
+          identityId: id, apiName: x.name, displayName: x.label.trim(), description: null, dataType: x.type, typeParams: {}, nullable: true, isMatchKey: false,
+          sharedPropertyId: null, computedFunctionVersionId: null, status: 'active', mappings: [],
+        },
+        effect: 'allow',
+      });
+    }
+    nodes[0] = { ...root, properties: new Map([...read, ...root.properties]) };
+  }
   const prop = (node: number, name: string): PropertyAccess | Refusal => {
     const t = nodes[node];
     if (t === undefined) return refuse('compile.plan_invalid', 'the plan names a node it does not have', { element: { kind: 'plan' } });
@@ -365,7 +406,7 @@ export function translate(output: ModelOutput, access: ReaderAccess, chosen?: Ch
   const parsed = queryPlan.safeParse({
     schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: access.manifest.version.id, nodes: planNodes, hops, select,
     ...(aggregate === undefined ? {} : { aggregate }), sort, ...(m.limit === undefined ? {} : { limit: m.limit }),
-    ...(asOf === undefined ? {} : { asOf }), ...(history === undefined ? {} : { history }),
+    ...(asOf === undefined ? {} : { asOf }), ...(history === undefined ? {} : { history }), extract,
   });
   if (!parsed.success) {
     return { refusal: refuse('compile.plan_invalid', 'the question compiled to a plan that does not hold together, and it is refused rather than repaired', { element: { kind: 'plan' } }) };

@@ -29,6 +29,9 @@ export interface Connection {
   draftsNeedSecondReviewer: boolean;
   draftsReviewSetBy: string | null;
   draftsReviewSetAt: string | null;
+  aiReadsText: boolean;
+  aiReadsTextSetBy: string | null;
+  aiReadsTextSetAt: string | null;
   signIn: 'shared' | 'per_person';
   signInSetBy: string | null;
   signInSetAt: string | null;
@@ -81,6 +84,9 @@ export interface NewConnection {
   draftsNeedSecondReviewer?: boolean;
   draftsReviewSetBy?: string | null;
   draftsReviewSetAt?: string | null;
+  aiReadsText?: boolean;
+  aiReadsTextSetBy?: string | null;
+  aiReadsTextSetAt?: string | null;
   signIn?: 'shared' | 'per_person';
   signInSetBy?: string | null;
   signInSetAt?: string | null;
@@ -117,6 +123,9 @@ export type ConnectionChanges = Partial<Pick<Connection,
   | 'draftsNeedSecondReviewer'
   | 'draftsReviewSetBy'
   | 'draftsReviewSetAt'
+  | 'aiReadsText'
+  | 'aiReadsTextSetBy'
+  | 'aiReadsTextSetAt'
   | 'signIn'
   | 'signInSetBy'
   | 'signInSetAt'
@@ -156,6 +165,9 @@ export const connectionTable: TableSpec<Connection> = {
     draftsNeedSecondReviewer: '"drafts_need_second_reviewer"',
     draftsReviewSetBy: '"drafts_review_set_by"',
     draftsReviewSetAt: '"drafts_review_set_at"',
+    aiReadsText: '"ai_reads_text"',
+    aiReadsTextSetBy: '"ai_reads_text_set_by"',
+    aiReadsTextSetAt: '"ai_reads_text_set_at"',
     signIn: '"sign_in"',
     signInSetBy: '"sign_in_set_by"',
     signInSetAt: '"sign_in_set_at"',
@@ -194,6 +206,9 @@ export const connectionTable: TableSpec<Connection> = {
     '"drafts_need_second_reviewer" as "draftsNeedSecondReviewer"',
     '"drafts_review_set_by" as "draftsReviewSetBy"',
     '"drafts_review_set_at" as "draftsReviewSetAt"',
+    '"ai_reads_text" as "aiReadsText"',
+    '"ai_reads_text_set_by" as "aiReadsTextSetBy"',
+    '"ai_reads_text_set_at" as "aiReadsTextSetAt"',
     '"sign_in" as "signIn"',
     '"sign_in_set_by" as "signInSetBy"',
     '"sign_in_set_at" as "signInSetAt"',

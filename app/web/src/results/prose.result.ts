@@ -139,6 +139,16 @@ export function contextOf(result: Result, names: Names): string[] {
   }
   const read = readFrom(result, names);
   if (read !== undefined) out.push(read);
+  // D381: what Silo's AI read from the text, and what it could not; a value it was not given is unknown, never zero.
+  for (const x of result.extracted ?? []) {
+    const noun = (result.subjectTypeId === undefined ? undefined : names.type(result.subjectTypeId, true))?.toLowerCase() ?? 'records';
+    const said = `${x.displayName} was read from the text by Silo's AI: ${formatNumber(x.found)} of ${formatNumber(x.read)} ${noun} read stated it`;
+    const unread = x.unread === 0 ? '' : x.reason === 'ai_text_off'
+      ? `; ${formatNumber(x.unread)} were not read, as a super admin has switched off Silo's AI reading this system's text (its Access tab)`
+      : x.reason === 'failed' ? `; ${formatNumber(x.unread)} could not be read just now, so their values are unknown, not zero`
+      : `; ${formatNumber(x.unread)} had no text to read`;
+    out.push(`${said}${unread}.`);
+  }
   const served = result.lineage.find((l) => l.servedBy !== undefined)?.servedBy;
   if (served !== undefined) out.push(`Answered from the ${served.kind === 'index' ? 'Object Index' : 'Warehouse'} as of ${formatDateTime(served.asOf)}: ${served.reason}.`);
   const disputed = Object.entries(result.coverage.disputed).filter(([, n]) => n > 0);

@@ -20,6 +20,7 @@ const CALLERS = ['gateway', 'connector-builder', 'visual-builder', 'conformance'
 export const connectionView = connectionSchema.pick({
   id: true, connectorId: true, manifestId: true, name: true, provider: true, trustTier: true, owningScopeId: true,
   owningMembershipId: true, policyAuthority: true, draftsNeedSecondReviewer: true, draftsReviewSetBy: true, draftsReviewSetAt: true,
+  aiReadsText: true, aiReadsTextSetBy: true, aiReadsTextSetAt: true,
   signIn: true, signInSetBy: true, signInSetAt: true, status: true, writesEnabled: true, agentPoolId: true, credentialCustody: true, createdAt: true,
   lastHealthyAt: true, haltedReason: true, haltedAt: true, revokedAt: true, version: true,
 }).extend({ parameters: connectionParameters });
@@ -117,6 +118,18 @@ export const setConnectionDraftReview = defineContract({
   callers: CALLERS, context: 'organisation', idempotency: 'none',
   params: connectionId,
   body: z.strictObject({ secondReviewer: z.boolean(), version: z.int().min(1) }),
+  response: connectionView,
+});
+
+/**
+ * D381: whether Silo's AI may read the text of this system's records to answer from what they say (an amount in a receipt
+ * email). On unless a super admin switches it off; each use is a recorded model call.
+ */
+export const setConnectionAiText = defineContract({
+  service: 'connect-registry', name: 'setConnectionAiText', method: 'PUT', path: '/v1/connections/:connectionId/ai-text',
+  callers: CALLERS, context: 'organisation', idempotency: 'none',
+  params: connectionId,
+  body: z.strictObject({ aiReadsText: z.boolean(), version: z.int().min(1) }),
   response: connectionView,
 });
 

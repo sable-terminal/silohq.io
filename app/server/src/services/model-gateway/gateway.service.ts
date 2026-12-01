@@ -19,8 +19,9 @@ import type { transcribeAudio, transcriptionRoute } from '../../contracts/model-
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { DocumentMediaType, ModelConfig, ModelRole } from '../../config/model.config.ts';
-import { ROLE_CALLERS, type callModel, type modelCallResult } from '../../contracts/model-gateway/call.contract.ts';
-import type { extractDocument } from '../../contracts/model-gateway/extraction.contract.ts';
+import { outputSpec, ROLE_CALLERS, type callModel, type modelCallResult } from '../../contracts/model-gateway/call.contract.ts';
+import type { extractDocument, extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
+import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import type { ParsedInput } from '../../contracts/endpoint.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
@@ -48,6 +49,7 @@ export interface ModelGatewayDeps {
 export interface ModelGateway {
   call(input: ParsedInput<typeof callModel>['body'], ctx: HandlerContext): Promise<CallResult>;
   extract(input: ParsedInput<typeof extractDocument>['body'], ctx: HandlerContext): Promise<CallResult>;
+  extractRecords(input: ParsedInput<typeof extractRecords>['body'], ctx: HandlerContext): Promise<z.input<typeof extractRecords.response>>;
   embed(input: ParsedInput<typeof embedTexts>['body'], ctx: HandlerContext): Promise<z.input<typeof embedTexts.response>>;
   transcriptionRoute(): z.input<typeof transcriptionRoute.response>;
   transcribe(input: ParsedInput<typeof transcribeAudio>['body'], ctx: HandlerContext): Promise<z.input<typeof transcribeAudio.response>>;
@@ -373,6 +375,64 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         ?? await carveOutRefusal(deps.databases, ctx.request.organisationId!, input.siloId, input.fileId, 'document extraction');
       if (refusal) return refused(base, refusal, ctx.logger);
       return send(base, provider, prompt, tokens.tokens, ctx, check, { mediaType, data });
+    },
+
+    /**
+     * D381: values read from records' text for a question. The records go as one plain-text document through the
+     * extraction route, under its bounds, the output checked and the call recorded as record_extraction; only from
+     * connections whose super admin has not switched it off, checked here whatever the caller says.
+     */
+    async extractRecords(input, ctx) {
+      const caller = ledgerCaller(ctx.caller);
+      const provider = providerFor('document_extraction');
+      if (!provider.route.documentMediaTypes.includes('text/plain')) {
+        throw new AppError('validation', 'this cell\'s extraction route does not read text', { code: 'model.media_type_unsupported', details: { mediaType: 'text/plain' } });
+      }
+      const off = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+        const found = await Promise.all(input.connectionIds.map((id) => connectionRepo.findById(db, id)));
+        return found.find((c) => c === undefined || !c.aiReadsText);
+      }, { readOnly: true });
+      if (off !== undefined || input.connectionIds.length === 0) {
+        throw new AppError('forbidden', 'refused: Silo\'s AI is not to read this system\'s text (its super admin switched it off); nothing was sent', {
+          code: 'model.ai_text_off',
+        });
+      }
+      const nullable = (type: string) => (type === 'integer' ? z.int() : type === 'decimal' ? z.number() : type === 'boolean' ? z.boolean() : z.string().max(1_000)).nullable();
+      const schema = z.object({
+        records: z.array(z.object({ ref: z.string(), values: z.object(Object.fromEntries(input.fields.map((f) => [f.name, nullable(f.type)]))) })),
+      });
+      const output = outputSpec('RecordValues', schema);
+      const instructions = [
+        'These are records from the organisation\'s own systems, each beginning "Record" and its reference, its properties labelled.',
+        'For every record, read the values below from that record\'s text alone, and give one entry with its reference.',
+        'Give null where the text does not state a value. Never guess, compute, convert or carry a value from one record to another.',
+        'Amounts are numbers without a currency sign; dates are written YYYY-MM-DD.',
+        'Values:',
+        ...input.fields.map((f) => `- ${f.name} (${f.type}): ${f.find}`),
+      ].join('\n');
+      const data = Buffer.from(input.records.map((r) => `Record ${r.ref}\n${r.text}`).join('\n\n---\n\n'), 'utf8');
+      const check = outputCheck(output.schema);
+      const prompt = assemblePrompt({ role: 'document_extraction', instructions, output, document: { mediaType: 'text/plain', bytes: data.length } });
+      const base: Base = {
+        callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role: 'document_extraction',
+        requestType: 'record_extraction', route: provider.route, model: provider.route.model, promptHash: prompt.hash,
+      };
+      const tokens = tokensBound(provider, undefined);
+      const refusal = (prompt.bytes > config.maxRequestBytes
+        ? { category: 'length_bound' as const, error: refuse.bound('model_request_bytes', config.maxRequestBytes, { bytes: prompt.bytes }) }
+        : undefined)
+        ?? (data.length > config.maxDocumentBytes
+          ? { category: 'length_bound' as const, error: refuse.bound('model_document_bytes', config.maxDocumentBytes, { bytes: data.length }) }
+          : undefined)
+        ?? tokens.refusal;
+      if (refusal) return refused(base, refusal, ctx.logger);
+      const result = await send(base, provider, prompt, tokens.tokens, ctx, check, { mediaType: 'text/plain', data });
+      const parsed = schema.parse(result.output);
+      const refs = new Set(input.records.map((r) => r.ref));
+      return {
+        model: result.model,
+        records: parsed.records.filter((r) => refs.has(r.ref)).map((r) => ({ ref: r.ref, values: r.values as Record<string, z.core.util.JSONType> })),
+      };
     },
   };
 }

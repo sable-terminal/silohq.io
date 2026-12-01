@@ -18,6 +18,8 @@ export const CONNECT_EVENTS = [
   'policy_authority_changed',
   // D375: whether types drafted from a system need a second reviewer, from and to.
   'connection_draft_review_changed',
+  // D381: whether Silo's AI reads a system's text.
+  'connection_ai_text_changed',
   // D376: who signs in to a connection, from and to (every sign-in it had is revoked with it).
   'connection_sign_in_changed',
   'connection_halted', 'connection_resumed', 'connection_revoked', 'connection_parameters_changed',

@@ -131,8 +131,11 @@ export async function startRecognitionCell(services: {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      modelRequests.push({ body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
-      const output = modelReplies.shift() ?? { ranking: [] };
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      modelRequests.push({ body });
+      // A reply may be made from the request (D381: values read from the records it was sent).
+      const next = modelReplies.shift();
+      const output = typeof next === 'function' ? (next as (request: unknown) => unknown)(body) : next ?? { ranking: [] };
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(output) }, finish_reason: 'stop' }],
@@ -145,7 +148,9 @@ export async function startRecognitionCell(services: {
   const tokenFile = path.join(dir, 'token');
   writeFileSync(tokenFile, 'model-token\n');
   const routesFile = path.join(dir, 'routes.json');
-  writeFileSync(routesFile, JSON.stringify([...['recognition', 'document_extraction', 'fde'].map((role) => ({
+  // The stand-in model answers each role a caller does not route itself (npm run try routes extraction to Gemini, D381).
+  const routed = new Set((options.extraRoutes ?? []).map((r) => r['role']));
+  writeFileSync(routesFile, JSON.stringify([...['recognition', 'document_extraction', 'fde'].filter((role) => !routed.has(role)).map((role) => ({
     role, provider: 'self_hosted', endpoint: `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`, model: 'open-weights-test',
     region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096,
   })), ...(options.extraRoutes ?? [])]));

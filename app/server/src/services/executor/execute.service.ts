@@ -34,6 +34,7 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
+import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
 import { buildProgram, GROUP_ROWS, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from '../planner/deps.service.ts';
 import { isInterfacePlan } from '../planner/interfacePlans.service.ts';
@@ -194,7 +195,8 @@ const COMPUTED_MAPPING = { valueMap: null, sourceTimeZone: null } as unknown as 
  */
 export function computeProperties(node: NodeProgram, objects: readonly MergedObject[], now: Date): void {
   // Over links: computed once the linked objects are read (computeLinked).
-  const computed = [...node.access.properties.values()].filter((p) => p.computed !== undefined && p.computed.links === undefined && node.reads.has(p.property.identityId));
+  const computed = [...node.access.properties.values()].filter((p) => p.computed !== undefined && p.computed.links === undefined && p.extracted === undefined
+    && node.reads.has(p.property.identityId));
   for (const p of computed) {
     const spec = p.computed!;
     let program = computeCache.get(spec.functionVersionId);
@@ -225,6 +227,44 @@ export function computeProperties(node: NodeProgram, objects: readonly MergedObj
   }
 }
 
+/** D381: objects whose text one question may have the AI read, at most; records sent in one call; calls at once. */
+const EXTRACT_MAX = 100;
+const EXTRACT_BATCH = 10;
+const EXTRACT_CONCURRENCY = 3;
+/** Text the AI reads of one object, at most (characters). */
+const EXTRACT_TEXT = 18_000;
+
+/**
+ * D381: an object's text as the AI reads it: each input labelled by its property's name, text a system sends encoded
+ * (a mail body in base64) decoded, markup reduced to its words; only decided values (never a disputed or hidden one).
+ */
+export function textOf(object: MergedObject, inputs: readonly PropertyAccess[]): string {
+  const parts: string[] = [];
+  for (const p of inputs) {
+    const d = object.values.get(p.property.identityId);
+    if (d === undefined || undecided(d.state) || typeof d.value !== 'string' || d.value.trim() === '') continue;
+    parts.push(`${p.property.displayName}: ${readableText(d.value)}`);
+  }
+  return parts.join('\n').slice(0, EXTRACT_TEXT);
+}
+
+/** Text as people read it: base64 (as mail systems send bodies) decoded where it decodes to text, markup reduced to words. */
+export function readableText(value: string): string {
+  let text = value;
+  const compact = value.trim();
+  if (compact.length >= 40 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(compact)) {
+    const decoded = Buffer.from(compact.replaceAll('-', '+').replaceAll('_', '/'), 'base64').toString('utf8');
+    const printable = decoded.replace(/[^\p{L}\p{N}\p{P}\p{S}\s]/gu, '');
+    if (decoded.length > 0 && printable.length / decoded.length > 0.9) text = decoded;
+  }
+  if (/<[a-z!/][^>]*>/i.test(text)) {
+    text = text.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6])>/gi, '\n').replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ').replace(/&pound;|&#163;/g, '£').replace(/&euro;|&#8364;/g, '€').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
+  }
+  return text.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+}
+
 export class Run {
   readonly deps: ExecutorDeps;
   readonly call: PlanCall;
@@ -240,6 +280,73 @@ export class Run {
   readonly links = new Map<string, Map<number, MergedObject[]>>();
   excludedByDispute = 0;
   bytes = 0;
+  /** D381: for each value read from the text, how many objects' text was read, how many said it, and why any were not. */
+  readonly extractions: { apiName: string; displayName: string; read: number; found: number; unread: number; reason: 'ai_text_off' | 'failed' | null }[] = [];
+
+  /**
+   * D381: values read from each object's text by Silo's AI: the text the reader sees in full, labelled by property, sent in
+   * batches through the model gateway (which checks again that the connection lets the AI read it, and records each call).
+   * A value the text does not state is empty; one not read (the connection says no, the AI could not be reached) is
+   * unknown, never a guess, and the answer says how many. More objects than one question may read is refused, saying how
+   * to narrow it. Then the filters on these values.
+   */
+  async extractValues(node: NodeProgram, objects: MergedObject[]): Promise<MergedObject[]> {
+    const fields = [...node.access.properties.values()].filter((p) => p.extracted !== undefined && node.reads.has(p.property.identityId));
+    if (objects.length > EXTRACT_MAX) {
+      throw new Refused({
+        code: 'query.bound_extract_rows', element: { kind: 'object_type', id: node.access.type.id, name: node.access.type.apiName },
+        reason: `${objects.length} ${node.access.type.pluralName.toLowerCase()} match, and Silo's AI reads at most ${EXTRACT_MAX} of them for one question`,
+        bound: { name: 'extract_rows', limit: EXTRACT_MAX, observed: objects.length },
+        remedy: 'narrow it: a period, a sender, or more words to search for',
+      });
+    }
+    const inputs = [...new Set(fields.flatMap((p) => p.computed!.inputs))].map((id) => node.access.properties.get(id)!).filter((p) => p !== undefined);
+    const connectionIds = [...new Set(node.sources.map((s) => s.source.connectionId))];
+    for (const o of objects) for (const p of fields) o.values.set(p.property.identityId, { value: null, state: 'unchecked' });
+    const records = objects.map((object) => ({ object, text: textOf(object, inputs) })).filter((r) => r.text !== '');
+    const found = new Map<string, number>();
+    let read = 0;
+    let reason: 'ai_text_off' | 'failed' | null = null;
+    const batches: (typeof records)[] = [];
+    for (let at = 0; at < records.length; at += EXTRACT_BATCH) batches.push(records.slice(at, at + EXTRACT_BATCH));
+    const one = async (batch: typeof records) => {
+      try {
+        const out = await this.deps.services.call(extractRecords, {
+          body: {
+            connectionIds, fields: fields.map((p) => ({ name: p.property.apiName, type: p.property.dataType as 'string', find: p.extracted!.find })),
+            records: batch.map((r) => ({ ref: r.object.id, text: r.text })),
+          },
+        }, { ...callOptions(this.call), signal: this.signal, timeoutMs: this.program.bounds.wallTimeMs });
+        read += batch.length;
+        for (const r of out.records) {
+          const object = batch.find((b) => b.object.id === r.ref)?.object;
+          if (object === undefined) continue;
+          for (const p of fields) {
+            const raw = r.values[p.property.apiName];
+            const value = raw === null || raw === undefined ? null : typed(raw as Json, p.property.dataType, COMPUTED_MAPPING, p.property.typeParams);
+            object.values.set(p.property.identityId, value === null ? { value: null, state: 'empty' } : { value, state: 'only' });
+            if (value !== null) found.set(p.property.identityId, (found.get(p.property.identityId) ?? 0) + 1);
+          }
+        }
+      } catch (error) {
+        if (isAppError(error) && error.code === 'model.ai_text_off') reason = 'ai_text_off';
+        else reason ??= 'failed';
+      }
+    };
+    for (let at = 0; at < batches.length; at += EXTRACT_CONCURRENCY) {
+      await Promise.all(batches.slice(at, at + EXTRACT_CONCURRENCY).map(one));
+      if (reason === 'ai_text_off') break;
+    }
+    for (const p of fields) {
+      this.extractions.push({ apiName: p.property.apiName, displayName: p.property.displayName, read, found: found.get(p.property.identityId) ?? 0, unread: objects.length - read, reason });
+    }
+    const filters = node.filters.filter((f) => f.property.extracted !== undefined);
+    if (filters.length === 0) return objects;
+    return objects.filter((o) => filters.every((f) => {
+      const decided = o.values.get(f.property.property.identityId) ?? { value: null, state: 'empty' as const };
+      return !undecided(decided.state) && satisfies(decided.value, f.op, f.value, f.property.property.dataType);
+    }));
+  }
   /** The evaluation time computed properties read (spec 21.11): one for the whole run. */
   readonly now = new Date();
   /**
@@ -554,8 +661,9 @@ export class Run {
     if (node.filters.length === 0) return objects;
     return objects.filter((object) => {
       for (const f of node.filters) {
-        // A filter on a property computed over links waits for the linked objects (computeLinked).
-        if (f.property.computed?.links !== undefined) continue;
+        // A filter on a property computed over links waits for the linked objects (computeLinked); one on a value read from the
+        // text, for the AI to read it (D381, extractValues).
+        if (f.property.computed?.links !== undefined || f.property.extracted !== undefined) continue;
         const decided = object.values.get(f.property.property.identityId) ?? { value: null, state: 'empty' as const };
         if (decided.state === 'disputed') {
           this.excludedByDispute += 1;
@@ -809,6 +917,10 @@ export class Run {
     // Properties computed over links, now their linked objects are read (21.11), and the filters on them.
     for (const n of nodes) {
       if (!n.hidden && this.population[n.node] !== undefined) this.population[n.node] = this.computeLinked(n, this.population[n.node]!);
+    }
+    // D381: values the root's text holds, read by Silo's AI, and the filters on them.
+    if (this.population[0] !== undefined && [...nodes[0]!.access.properties.values()].some((p) => p.extracted !== undefined && nodes[0]!.reads.has(p.property.identityId))) {
+      this.population[0] = await this.extractValues(nodes[0]!, this.population[0]);
     }
     // A filtered linked node narrows its parent to the objects that reach it, deepest first.
     const narrows = nodes.map((n) => n.restricted);
@@ -1120,6 +1232,7 @@ export class Run {
     return {
       header: {
         queryId, planHash, ontologyVersionId: this.program.manifest.version.id, kind, subjectTypeId: this.program.nodes[0]!.access.type.id, columns,
+        ...(this.extractions.length === 0 ? {} : { extracted: this.extractions }),
         orderedBy: plan.sort.flatMap((o) => {
           const apiName = o.measure ?? (o.property === undefined ? undefined : this.program.nodes[0]!.access.properties.get(o.property)?.property.apiName);
           return apiName === undefined ? [] : [{ apiName, direction: o.direction }];
@@ -1220,7 +1333,9 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
     }
   };
 
-  if (input.useCache) {
+  // D381: an answer with values the AI read is never served again from the cache: a super admin's switch-off, or a record's
+  // text changing, holds from the next question.
+  if (input.useCache && (input.plan.extract ?? []).length === 0) {
     const hit = await deps.results.cached(request, cache);
     if (hit !== undefined) {
       await executed(hit);

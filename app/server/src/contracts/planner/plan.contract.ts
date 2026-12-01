@@ -179,6 +179,24 @@ export const planSort = z.strictObject({
 }).refine((s) => (s.property === undefined) !== (s.measure === undefined), 'a sort names a property or a measure');
 export type PlanSort = z.infer<typeof planSort>;
 
+/** D381: the types an extracted value is read as. */
+export const EXTRACT_TYPES = ['string', 'integer', 'decimal', 'date', 'boolean'] as const;
+
+/**
+ * D381: a value read from the root's text by Silo's AI, for this question only (an amount in a receipt email): its id is
+ * referred to like a property's by the plan's filters, select, aggregate and sort. It reads the root's text properties in
+ * from, and finds what find says; where the text does not say, it has no value (never a guess).
+ */
+export const planExtract = z.strictObject({
+  id: z.uuid(),
+  apiName: alias,
+  displayName: z.string().min(1).max(100),
+  dataType: z.enum(EXTRACT_TYPES),
+  from: z.array(z.uuid()).min(1).max(5),
+  find: z.string().min(1).max(500),
+});
+export type PlanExtract = z.infer<typeof planExtract>;
+
 export const queryPlan = z.strictObject({
   schemaVersion: z.literal(PLAN_SCHEMA_VERSION),
   ontologyVersionId: z.uuid(),
@@ -193,8 +211,15 @@ export const queryPlan = z.strictObject({
   limit: z.int().min(1).max(100_000).optional(),
   asOf: planAsOf.optional(),
   history: planHistory.optional(),
+  /** D381: values read from the root's text by Silo's AI, for this question. */
+  extract: z.array(planExtract).max(5).default([]),
 }).superRefine((plan, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+  if (plan.extract.length > 0) {
+    if (plan.nodes[0]?.interfaceId !== undefined) issue(['extract'], 'values are read from one object type\'s text, not an interface\'s');
+    if (plan.asOf !== undefined || plan.history !== undefined) issue(['extract'], 'values are read from the text as it is now');
+    if (new Set(plan.extract.map((x) => x.apiName)).size !== plan.extract.length) issue(['extract'], 'each value read has its own name');
+  }
   if (plan.history !== undefined) {
     if (plan.nodes.length !== 1) issue(['history'], 'a history question reads one object type');
     if (plan.aggregate !== undefined) issue(['history'], 'a history question lists changes, not aggregates');

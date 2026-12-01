@@ -3126,8 +3126,11 @@ create table platform.model_calls (
   task_id          uuid,
   caller_service   text not null check (caller_service in ('compile', 'resolution', 'recognition',
                                                            'fde-orchestrator', 'siloes-import',
-                                                           'connect-registry', 'ask', 'connector-builder', 'ontology')),
-  request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription')),
+                                                           'connect-registry', 'ask', 'connector-builder', 'ontology',
+                                                           -- D381: the executor, reading records' text for a question.
+                                                           'executor')),
+  -- record_extraction (D381): the text of records read for a question, sent so the AI can read a value from it.
+  request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction')),
   model            text not null,
   model_route      text not null,
   input_tokens     integer not null check (input_tokens >= 0),
@@ -5302,6 +5305,11 @@ create table connect.connections (
   drafts_need_second_reviewer    boolean not null default false,
   drafts_review_set_by           uuid,
   drafts_review_set_at           timestamptz,
+  -- D381: Silo's AI may read the text of this system's records to answer from what they say (an amount in a receipt
+  -- email); on unless a super admin switches it off here. Each use is a recorded model call (record_extraction).
+  ai_reads_text                  boolean not null default true,
+  ai_reads_text_set_by           uuid,
+  ai_reads_text_set_at           timestamptz,
   -- D376: one sign-in for everyone (shared), or each person their own (per_person: email and other
   -- personal data, read with the asking person's own credentials). A super admin's decision.
   sign_in                        text not null default 'shared' check (sign_in in ('shared', 'per_person')),

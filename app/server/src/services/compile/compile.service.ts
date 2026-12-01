@@ -626,7 +626,8 @@ const MEASURE_WORDS: Readonly<Record<MeasureFunction, string>> = {
 export function subjectOf(plan: QueryPlan, manifest: OntologyManifest): string | undefined {
   const root = plan.nodes[0]?.objectTypeId === undefined ? undefined : manifest.objectTypes.find((t) => t.id === plan.nodes[0]!.objectTypeId);
   if (root === undefined) return undefined;
-  const property = (id: string | undefined) => (id === undefined ? undefined : root.properties.find((p) => p.identityId === id)?.displayName);
+  const property = (id: string | undefined) => (id === undefined ? undefined
+    : root.properties.find((p) => p.identityId === id)?.displayName ?? (plan.extract ?? []).find((x) => x.id === id)?.displayName);
   let title: string;
   const m = plan.aggregate?.measures[0];
   if (plan.aggregate !== undefined && m !== undefined) {

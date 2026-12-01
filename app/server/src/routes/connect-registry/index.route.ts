@@ -9,7 +9,7 @@ import {
 } from '../../contracts/connect-registry/writablePoint.contract.ts';
 import {
   cellConnectionCount, changeConnectionStatus, createConnection, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
-  setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn,
+  setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn, setConnectionAiText,
 } from '../../contracts/connect-registry/connection.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { connectionRepo } from '../../repos/connect/index.repo.ts';
@@ -68,6 +68,7 @@ export const service = defineService({
         route(renameConnection, c.renameConnection), route(changeConnectionStatus, c.changeConnectionStatus),
         route(setConnectionPolicyAuthority, c.setConnectionPolicyAuthority),
         route(setConnectionDraftReview, c.setConnectionDraftReview),
+        route(setConnectionAiText, c.setConnectionAiText),
         route(setConnectionSignIn, c.setConnectionSignIn),
         route(setConnectionSecrets, c.setConnectionSecrets), route(setConnectionParameters, c.setConnectionParameters),
         route(setDraftConnectionVersion, d.setDraftConnectionVersion),

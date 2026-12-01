@@ -142,6 +142,8 @@ const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number) =
 });
 const builderModel = vertexProject === undefined ? [] : [
   vertexRoute('connector_generation', 240_000, 65_535), vertexRoute('compile', 120_000, 16_384), vertexRoute('compile_advanced', 120_000, 16_384),
+  // D381: values read from records' text (an amount in a receipt email), sent as plain text.
+  { ...vertexRoute('document_extraction', 120_000, 16_384), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
 ];
 
 console.log('Building the web client…');

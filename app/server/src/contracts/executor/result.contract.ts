@@ -166,6 +166,13 @@ export const queryResult = z.object({
   kind: z.enum(['objects', 'groups']),
   /** The object type the answer is about (the plan's root): what a count counts, so it is named ("14 labels", never "Objects is 14"). */
   subjectTypeId: z.uuid().optional(),
+  /**
+   * D381: values read from the text by Silo's AI: for each, how many objects' text was read, how many stated it, how many
+   * were not read and why (the connection does not let the AI read its text; the AI could not be reached). Said with the answer.
+   */
+  extracted: z.array(z.object({
+    apiName: z.string(), displayName: z.string(), read: z.int(), found: z.int(), unread: z.int(), reason: z.enum(['ai_text_off', 'failed']).nullable(),
+  })).optional(),
   /** How the rows are ordered, as asked: a property by API name or a measure by alias. A ranking is drawn only of rows ordered by their figure. */
   orderedBy: z.array(z.object({ apiName: z.string(), direction: z.enum(['asc', 'desc']) })).optional(),
   columns: z.array(resultColumn),

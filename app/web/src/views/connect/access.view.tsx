@@ -237,6 +237,35 @@ function DraftReview({ connection }: { connection: Connection }) {
   );
 }
 
+/**
+ * D381: whether Silo's AI may read the text of this system's records, to answer from what they say (an amount in a receipt
+ * email). On by default; a super admin switches it off here. Each use is recorded, never the text.
+ */
+function AiReadsText({ connection }: { connection: Connection }) {
+  const people = useDirectory();
+  const set = useAction('setConnectionAiText', {
+    invalidates: ['getConnection', 'listConnections'], failures: 'toast',
+    said: (d) => (d.aiReadsText ? 'Silo\'s AI may now read its text to answer questions' : 'Silo\'s AI no longer reads its text: questions that need it say so'),
+  });
+  return (
+    <Section title="Silo's AI and its text" description="Whether Silo's AI may read what this system's records say, to answer questions about it: an amount in a receipt email, an order number in a note.">
+      <Panel>
+        <div className={styles.stack} data-grow-host="">
+          <Switch label="Silo's AI may read the text of its records" checked={connection.aiReadsText} blocked={set.blocked}
+            hint={connection.aiReadsText
+              ? 'For a question that needs a value written in the text, Silo sends the text of the matching records (only what the asker may see in full) to its AI model, which keeps none of it. Each use is recorded.'
+              : 'Questions that need a value written in its text are answered without it, and say so. Its other properties are read as usual.'}
+            onChange={(on) => void set.run({ params: { connectionId: connection.id }, body: { aiReadsText: on, version: connection.version } })} />
+          <p className={styles.muted}>
+            {connection.aiReadsTextSetAt !== null ? <>Set by {people.nameOf(connection.aiReadsTextSetBy)}, <Time value={connection.aiReadsTextSetAt} />. </> : null}
+            Only a super admin changes it.
+          </p>
+        </div>
+      </Panel>
+    </Section>
+  );
+}
+
 type SignIn = Connection['signIn'];
 const SIGN_IN: Record<SignIn, { label: string; hint: string }> = {
   shared: {
@@ -306,6 +335,7 @@ export function Access({ connection }: { connection: Connection }) {
       <PolicyAuthority connection={connection} />
       {connection.status !== 'revoked' ? <WhoSignsIn connection={connection} /> : null}
       {connection.status !== 'revoked' ? <DraftReview connection={connection} /> : null}
+      {connection.status !== 'revoked' ? <AiReadsText connection={connection} /> : null}
     </div>
   );
 }

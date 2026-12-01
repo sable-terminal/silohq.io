@@ -36,3 +36,35 @@ export const extractDocument = defineContract({
   // The process limit (HTTP_MAX_BODY_BYTES) applies when lower.
   maxBodyBytes: 64 * 1024 * 1024,
 });
+
+/**
+ * D381, record extraction: the text of records read for a question, sent so the AI reads named values from it (an amount
+ * in a receipt email). The second disclosed carve-out from "no record values in a prompt": only from the executor, only
+ * text the asker sees in full, only from connections whose super admin has not switched it off (on by default), checked
+ * here again; recorded as request type record_extraction with the connections and how many records, never the text.
+ * Where a record's text does not say a value, it is null: never a guess.
+ */
+export const extractRecords = defineContract({
+  service: 'model-gateway', name: 'extractRecords', method: 'POST', path: '/v1/record-extractions',
+  callers: ['executor'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 180_000,
+  body: z.strictObject({
+    connectionIds: z.array(z.uuid()).min(1).max(10),
+    fields: z.array(z.strictObject({
+      name: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
+      type: z.enum(['string', 'integer', 'decimal', 'date', 'boolean']),
+      find: z.string().min(1).max(500),
+    })).min(1).max(5),
+    records: z.array(z.strictObject({
+      ref: z.uuid(),
+      /** The record's text, its properties labelled. Record values: never logged, hashed or kept. */
+      text: recordValue(z.string().min(1).max(20_000)),
+    })).min(1).max(10),
+  }),
+  response: z.object({
+    model: z.string(),
+    records: z.array(z.object({ ref: z.uuid(), values: z.record(z.string(), z.json()) })),
+  }),
+  maxBodyBytes: 512 * 1024,
+});

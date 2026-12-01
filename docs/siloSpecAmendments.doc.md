@@ -61,7 +61,7 @@ to the customer at once, and is never `tenant_act`.
 - **Add** these 132 events, which the code raises. Each is standard retention (seven years)
   unless marked high volume (400 days).
 
-- **Connections, connectors and agents (chapters 10, 14 to 20):** `connection_parameters_changed`, `connection_probing`, `connection_verified`, `connection_activated`, `connection_renamed`, `connection_version_changed`, `private_link_added`, `private_link_removed`, `outbound_webhook_revoked`, `industrial_endpoint_verified`, `agent_target_refused`, `agent_update_policy_set`, `agent_update_approved`, `inference_settings_changed`, `stream_paused`, `stream_resumed`, `polling_fallback_enabled`, `polling_fallback_disabled`, `connection_sign_in_changed` (D376: whether a system is read through one account for everyone or each person's own).
+- **Connections, connectors and agents (chapters 10, 14 to 20):** `connection_parameters_changed`, `connection_probing`, `connection_verified`, `connection_activated`, `connection_renamed`, `connection_version_changed`, `private_link_added`, `private_link_removed`, `outbound_webhook_revoked`, `industrial_endpoint_verified`, `agent_target_refused`, `agent_update_policy_set`, `agent_update_approved`, `inference_settings_changed`, `stream_paused`, `stream_resumed`, `polling_fallback_enabled`, `polling_fallback_disabled`, `connection_sign_in_changed` (D376: whether a system is read through one account for everyone or each person's own), `connection_ai_text_changed` (D381: whether Silo's AI may read the text of a system's records).
 - **Governance: scopes, roles, purposes, declassifiers, principals (56 to 58):** `operator_access_policy_changed`, `scope_renamed`, `role_defined`, `role_changed`, `role_retired`, `purpose_retired`, `purpose_session_approved`, `declassifier_granted`, `declassifier_approved`, `declassifier_revoked`, `service_principal_role_removed`.
 - **Ontology and resolution (21 to 25):** `ontology_change_committed`, `resolution_run_started`, `resolution_run_completed`, `connection_draft_review_changed` (D375: whether a second person reviews what is drafted from a system).
 - **Actions, actuation and Siloes (42 to 48, 66 to 70):** `generic_edit_policy_set`, `canary_sample_set`, `purge_rejected`, `allowlist_entry_requested`, `allowlist_entry_rejected`, `physical_dry_run_policy_set`, `purge_failed`.
@@ -263,3 +263,30 @@ permission to chapter 76:
 
 The coverage doc's "Beyond the spec" section summarises each, and is the starting point for that
 part.
+
+## Depth for questions about what text says (D377 to D382, 2026-12-01)
+
+Tommy: "be real you need to get this up to palantir level depth… robust enough to work in defence environments", after
+"how much have I spent at the Royal Mint" over Gmail went unanswered.
+
+- **62.5, the carve-out from "no record values in a prompt", gains a second case (D381).** Besides a file a person imported
+  into an Import Silo, the text of records read for a question may be sent to the AI to read a named value from it
+  (request type record_extraction): only from the executor, only text the asker sees in full, at most 100 records a
+  question, and only from a connection whose super admin has not switched it off (connect.connections.ai_reads_text, on
+  by default by Tommy's decision, set on the Access tab and recorded as connection_ai_text_changed). The model gateway
+  checks the switch again itself, and records each call (caller, connections, record count, never the text). A value the
+  text does not state is empty, one not read is unknown and the answer says how many and why; such answers are never
+  served again from the result cache.
+- **26, the query plan gains extracted values (D381).** A plan may name up to five values read from the root's text, each
+  with a type, the text properties it reads and what to find, used like properties by its filters, select, aggregate and
+  sort. Their lineage is the text they were read from.
+- **14.3 and 27.3, a source's own search (D380).** A filter operator, search: words found by the system's own search
+  (Gmail's q, a search= parameter). Answered only by the source; a system with none refuses the question, saying so.
+  Conformance tests it by finding records for a word from one and none for a word no record holds.
+- **16 and 22, building and the ontology (D378, D379).** A live connection Silo wrote may be read again: its connector
+  built again from its documentation as a candidate, tested on the connection while it serves its current version, and
+  moved to in one step once it passes. Confirming a build, or a read again that gains objects, makes the new objects
+  object types and applies them as the person who confirmed it, unless the connection asks for a second person (D375),
+  the person may not decide and apply, or the change is breaking.
+- **36, Ask threads (D377).** A thread nobody named takes the subject of its first answer, from the ontology's words
+  only, never the sealed question; a person renames it from its title.

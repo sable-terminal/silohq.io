@@ -229,3 +229,13 @@ test('a list is named by its rows\' titles, in the order asked; without its titl
   const regions = rows(undefined, [column(4, 'region', 'string')]);
   assert.equal(proseOf(regions, shapeOf(regions), titled)[0], '3 suppliers match.', 'no title in the answer: counted, not named by another column');
 });
+
+test('D381: an answer says what Silo\'s AI read from the text, and why any was not read', () => {
+  const read = (reason: 'ai_text_off' | 'failed' | null, unread: number) => result({
+    kind: 'objects', subjectTypeId: T, total: 4, page: { index: 0, count: 1, groups: [], objects: [] },
+    extracted: [{ apiName: 'amount', displayName: 'Amount', read: 4 - unread, found: 2, unread, reason }],
+  });
+  assert.ok(proseOf(read(null, 0), shapeOf(read(null, 0)), names).includes('Amount was read from the text by Silo\'s AI: 2 of 4 suppliers read stated it.'));
+  assert.ok(proseOf(read('ai_text_off', 4), shapeOf(read('ai_text_off', 4)), names).some((s) => s.includes('switched off Silo\'s AI reading this system\'s text')));
+  assert.ok(proseOf(read('failed', 1), shapeOf(read('failed', 1)), names).some((s) => s.includes('unknown, not zero')));
+});

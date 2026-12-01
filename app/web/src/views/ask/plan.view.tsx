@@ -13,7 +13,7 @@ type Plan = Output<'readCompiledPlan'>['plan'];
 
 const OPS: Record<string, string> = {
   eq: 'is', ne: 'is not', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most', in: 'is one of', contains: 'contains',
-  starts_with: 'starts with', is_null: 'is empty', is_not_null: 'is not empty',
+  starts_with: 'starts with', is_null: 'is empty', is_not_null: 'is not empty', search: 'mentions',
 };
 const FNS: Record<string, string> = { count: 'counted', sum: 'the sum of', min: 'the lowest', max: 'the highest', avg: 'the average of', count_distinct: 'the number of different' };
 
@@ -23,15 +23,23 @@ export function planWords(plan: Plan, lookup: Lookup | undefined): string[] {
     if (node === undefined) return 'objects';
     return node.objectTypeId !== undefined ? lookup?.typeName(node.objectTypeId, true) ?? 'objects' : lookup?.interfaces.get(node.interfaceId ?? '')?.displayName ?? 'objects';
   };
-  const prop = (id: string | undefined) => (id === undefined ? 'objects' : lookup?.propertyName(id) ?? 'a property');
+  // D381: a value read from the text is named as the plan names it.
+  const extracted = new Map((plan.extract ?? []).map((x) => [x.id, x.displayName]));
+  const prop = (id: string | undefined) => (id === undefined ? 'objects' : extracted.get(id) ?? lookup?.propertyName(id) ?? 'a property');
   const lines: string[] = [];
   lines.push(`Read ${nodeName(0)}.`);
+  for (const x of plan.extract ?? []) {
+    lines.push(`Had Silo's AI read ${x.displayName} from each one's ${x.from.map((id) => prop(id)).join(' and ')}: “${x.find}”.`);
+  }
   plan.hops.forEach((hop) => {
     const link = lookup?.links.get(hop.linkTypeId);
     lines.push(`Followed ${link === undefined ? 'a link' : `“${link.forwardName}”`} to ${nodeName(hop.to)}.`);
   });
   plan.nodes.forEach((node, i) => {
-    for (const f of node.filters) lines.push(`Kept ${nodeName(i)} where ${prop(f.property)} ${OPS[f.op] ?? f.op}${f.value !== undefined ? ' a value you gave' : ''}.`);
+    for (const f of node.filters) {
+      lines.push(f.op === 'search' ? `Kept the ${nodeName(i).toLowerCase()} the system's own search finds for words you gave (in ${prop(f.property)}).`
+        : `Kept ${nodeName(i)} where ${prop(f.property)} ${OPS[f.op] ?? f.op}${f.value !== undefined ? ' a value you gave' : ''}.`);
+    }
     if (node.period !== undefined) lines.push(`Limited ${nodeName(i)} by ${prop(node.period.property)} to “${node.period.asWritten}”.`);
   });
   if (plan.aggregate !== undefined) {

@@ -120,6 +120,7 @@ export const connectionView = (c: Connection): ConnectionView => ({
   id: c.id, connectorId: c.connectorId, manifestId: c.manifestId, name: c.name, provider: c.provider, trustTier: c.trustTier,
   owningScopeId: c.owningScopeId, owningMembershipId: c.owningMembershipId, policyAuthority: c.policyAuthority,
   draftsNeedSecondReviewer: c.draftsNeedSecondReviewer, draftsReviewSetBy: c.draftsReviewSetBy, draftsReviewSetAt: c.draftsReviewSetAt,
+  aiReadsText: c.aiReadsText, aiReadsTextSetBy: c.aiReadsTextSetBy, aiReadsTextSetAt: c.aiReadsTextSetAt,
   signIn: c.signIn, signInSetBy: c.signInSetBy, signInSetAt: c.signInSetAt, status: c.status,
   writesEnabled: c.writesEnabled, agentPoolId: c.agentPoolId, credentialCustody: c.credentialCustody, createdAt: c.createdAt, lastHealthyAt: c.lastHealthyAt,
   haltedReason: c.haltedReason, haltedAt: c.haltedAt, revokedAt: c.revokedAt, version: c.version,
@@ -518,6 +519,33 @@ export async function setDraftReview(deps: RegistryDeps, ctx: Context, connectio
     await recordConnectEvent(db, {
       organisationId, correlationId: ctx.correlationId, event: 'connection_draft_review_changed', membershipId, resourceType: 'connection', resourceId: connectionId,
       detail: { from: connection.draftsNeedSecondReviewer ? 'second_reviewer' : 'author_may_approve', to: input.secondReviewer ? 'second_reviewer' : 'author_may_approve' },
+    });
+    return connectionView(updated);
+  });
+}
+
+/**
+ * D381: whether Silo's AI may read the text of a connection's records, a super admin's decision (on by default).
+ * connection_ai_text_changed records each change, from and to; who set it, and when, is kept on the connection.
+ */
+export async function setAiText(deps: RegistryDeps, ctx: Context, connectionId: string, input: { aiReadsText: boolean; version: number }): Promise<ConnectionView> {
+  const { organisationId, membershipId } = actor(ctx);
+  const decision = await deps.services.call(authorise, { body: { permission: 'connection.policy_authority', organisationWide: true } },
+    { request: ctx.request, correlationId: ctx.correlationId });
+  if (decision.decision !== 'allow') {
+    throw new AppError('forbidden', 'whether Silo\'s AI reads a system\'s text is a super admin\'s to set', {
+      code: 'connect.not_permitted', details: { permission: 'connection.policy_authority' },
+    });
+  }
+  const connection = await loadConnection(deps, ctx, connectionId);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const updated = await connectionRepo.updateAtVersion(db, connectionId, input.version, {
+      aiReadsText: input.aiReadsText, aiReadsTextSetBy: membershipId, aiReadsTextSetAt: new Date().toISOString(),
+    });
+    if (!updated) throw stale();
+    await recordConnectEvent(db, {
+      organisationId, correlationId: ctx.correlationId, event: 'connection_ai_text_changed', membershipId, resourceType: 'connection', resourceId: connectionId,
+      detail: { from: connection.aiReadsText ? 'ai_reads_text' : 'never', to: input.aiReadsText ? 'ai_reads_text' : 'never' },
     });
     return connectionView(updated);
   });

@@ -563,6 +563,33 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     }
     nodeTypes.push(type);
   }
+  // D381: values the root's text holds, read by Silo's AI for this question: property-like, computed from the text
+  // properties they read, which the reader must see plainly (the AI never reads what the reader may not).
+  if (plan.extract.length > 0) {
+    const root = nodeTypes[0]!;
+    const properties = new Map(root.properties);
+    for (const x of plan.extract) {
+      for (const id of x.from) {
+        const input = root.properties.get(id);
+        if (input === undefined || input.effect !== 'allow' || input.property.dataType !== 'string') {
+          return refuse('plan.extract_input', `${x.displayName} is read from text you see in full, and ${input?.property.apiName ?? 'that property'} is not`, {
+            element: input === undefined ? { kind: 'property', id } : propertyElement(input),
+          });
+        }
+      }
+      properties.set(x.id, {
+        property: {
+          identityId: x.id, apiName: x.apiName, displayName: x.displayName, description: `Read from the text by Silo's AI: ${x.find}`,
+          dataType: x.dataType, typeParams: {}, nullable: true, isMatchKey: false, sharedPropertyId: null, computedFunctionVersionId: null,
+          status: 'active', mappings: [],
+        },
+        effect: 'allow',
+        computed: { functionVersionId: x.id, expression: '', inputs: x.from, costLimit: 0 },
+        extracted: { find: x.find },
+      });
+    }
+    nodeTypes[0] = { ...root, properties };
+  }
   const propertyOf = (node: number, id: string, use: 'shown' | 'computed'): PropertyAccess | Refusal => {
     const p = nodeTypes[node]!.properties.get(id);
     if (p === undefined) {
@@ -632,6 +659,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     if (isRefusal(p)) return p;
     reads[s.node]!.add(p.property.identityId);
   }
+  // D381: every value asked to be read is read, used anywhere or not.
+  for (const x of plan.extract) reads[0]!.add(x.id);
   // A list of the root's objects says which they are (the executor shows its title first): the title is read with what was
   // chosen, where the reader may see it (the UI walkthrough: a saved set of north suppliers listed with no names).
   if (plan.aggregate === undefined && plan.select.some((s) => s.node === 0)) {

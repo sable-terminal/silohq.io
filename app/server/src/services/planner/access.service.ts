@@ -46,6 +46,11 @@ export interface PropertyAccess {
     functionVersionId: string; expression: string; inputs: string[]; costLimit: number;
     links?: { linkTypeId: string; apiName: string; otherTypeId: string; properties: { identityId: string; apiName: string }[] }[] | undefined;
   } | undefined;
+  /**
+   * D381: a value read from the object's text by Silo's AI for one question (its inputs are computed.inputs): what to find.
+   * The executor reads it after merge, from text the reader sees plainly, where the connection lets the AI read text.
+   */
+  extracted?: { find: string } | undefined;
 }
 
 export interface TypeAccess {
