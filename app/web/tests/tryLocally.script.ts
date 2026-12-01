@@ -1,10 +1,15 @@
 // Silo on this machine, for a person to use by hand (`npm run try`): the web client served by a
 // gateway at http://localhost:4000 (PORT to change it) over the recognition cell the browser tests
 // use, its suppliers held in two systems (a CRM and an ERP) with orders, deliveries and notes. The
-// export is built first, as a release builds it. Everything lives in a throwaway database that is
-// dropped on Ctrl-C, so each run starts from the same place. People's own accounts, listed in
-// tests/tryAccounts.local.json (not committed), are made afresh each run as Enterprise
-// organisations of their own (tryAccounts.helper.ts).
+// export is built first, as a release builds it. People's own accounts, listed in
+// tests/tryAccounts.local.json (not committed), are made as Enterprise organisations of their own
+// (tryAccounts.helper.ts).
+//
+// It keeps its data, as a Silo does: the databases (silo_try_<port>_cell and _dir), the secrets
+// that seal connections' credentials and sign sessions, and uploaded files, in
+// tests/tryData.local/<port>/ (not committed). Stopping it and starting it again carries on where
+// it was; `npm run try -- --fresh` starts again from nothing. Until release the schema is one
+// migration edited in place: after it changes, saved data cannot be opened and Silo says so.
 //
 // Connecting real systems (D366): the connector builder, OAuth sign-in (the provider sends the
 // person back to http://localhost:4000/connect/oauth/), schema inference and conformance run, with
@@ -23,10 +28,11 @@
 
 import { execFile } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { saveObjectSet } from '../../server/src/contracts/ontology/objectSet.contract.ts';
 import { createAdminPortalService } from '../../server/src/routes/admin-portal/index.route.ts';
@@ -65,11 +71,12 @@ import { service as studioService } from '../../server/src/routes/studio/index.r
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
-import { PASSWORD } from '../../server/tests/services/connect.helper.ts';
-import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
+import { SchemaChangedError } from '../../server/tests/db/harness.helper.ts';
+import { newCellKeys, PASSWORD, type CellKeys } from '../../server/tests/services/connect.helper.ts';
 import { startRecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, skip, WEB_DIR } from './browser.helper.ts';
 import { ACCOUNTS_FILE, readAccounts, seedAccounts } from './tryAccounts.helper.ts';
+import { createKeptStore } from './tryStore.helper.ts';
 
 if (skip !== false && skip !== 'no Chrome here') {
   console.error(`Cannot start: ${skip}.`);
@@ -81,11 +88,32 @@ const accounts = process.env['SILO_TRY_NO_ACCOUNTS'] === '1' ? [] : readAccounts
 
 const port = Number(process.env['PORT'] ?? 4000);
 const origin = `http://localhost:${port}`;
+// Each service on a fixed port, so every one knows every other's address from the start, as in a cell (a Silo on 4000 takes 20000 on, one on 4100 21000 on).
+const portBase = 20_000 + (port % 4_000) * 10;
+
+// What is kept between runs, a folder for each port (tests/tryData.local/4000/): the secrets, files,
+// and a note written once a first run has made everything, without which the data is not reused.
+const fresh = process.argv.includes('--fresh');
+const kept = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tryData.local', String(port));
+const keysFile = path.join(kept, 'keys.json');
+const savedFile = path.join(kept, 'saved.json');
+const reuse = !fresh && existsSync(savedFile) && existsSync(keysFile);
+interface KeptKeys extends CellKeys { gatewayHashKey: string; adminPortalHashKey: string }
+let keys: KeptKeys;
+if (reuse) {
+  keys = JSON.parse(readFileSync(keysFile, 'utf8')) as KeptKeys;
+} else {
+  rmSync(kept, { recursive: true, force: true });
+  mkdirSync(kept, { recursive: true });
+  keys = { ...newCellKeys(), gatewayHashKey: randomBytes(32).toString('base64'), adminPortalHashKey: randomBytes(32).toString('base64') };
+  writeFileSync(keysFile, JSON.stringify(keys), { mode: 0o600 });
+}
+const keptStore = (name: string) => createKeptStore(path.join(kept, 'objects', name));
 // Files and imported Siloes are kept in memory; the buckets are named only.
 const s3 = { OBJECT_STORE: 's3', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true' };
 const silo = { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' };
 // Storage that signs no reads, as S3 here: an imported item opens in the reply, shown from a blob.
-const unsigned = () => { const { signRead: _never, ...rest } = createMemoryStore(); return rest; };
+const unsigned = () => { const { signRead: _never, ...rest } = keptStore('siloes'); return rest; };
 
 // D366: the builder's model on Vertex AI, when a project is named; its access token from gcloud,
 // served as a cell's metadata server serves its own (fetched again before it expires).
@@ -118,7 +146,7 @@ const builderModel = vertexProject === undefined ? [] : [
 
 console.log('Building the web client…');
 await buildExport();
-console.log('Starting the cell…');
+console.log(reuse ? 'Starting Silo with your saved data…' : fresh ? 'Starting a fresh Silo (your saved data has been cleared)…' : 'Starting Silo for the first time…');
 const r = await startRecognitionCell([
   { definition: compileService, name: 'compile' },
   // Findings, Lenses and detectors (spec 38), against the cell's stand-in model.
@@ -130,7 +158,7 @@ const r = await startRecognitionCell([
   // Import Siloes before Files, which calls it.
   // Files' text, transcripts and map tiles are read as they arrive; nothing is loaded into a warehouse (there is none here).
   { definition: createSiloesImportService({ store: unsigned(), schedule: 'files' }), name: 'siloes-import', env: { ...s3, ...silo, OBJECT_BUCKET_SILOES: 'silo-test-siloes' } },
-  { definition: createFilesService({ store: createMemoryStore() }), name: 'files', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
+  { definition: createFilesService({ store: keptStore('files') }), name: 'files', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
   { definition: studioService, name: 'studio', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: silo },
   { definition: createWorkspaceService(), name: 'workspace' },
@@ -169,16 +197,16 @@ const r = await startRecognitionCell([
   { definition: createDiscoveryService({ sweep: false }), name: 'discovery' },
   { definition: createFdeOrchestratorService({ schedule: false }), name: 'fde-orchestrator' },
   // An organisation's exit export, into memory.
-  { definition: createOrgExportService({ objects: createMemoryStore() }), name: 'org-export', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
+  { definition: createOrgExportService({ objects: keptStore('exports') }), name: 'org-export', env: { ...s3, OBJECT_BUCKET_FILES: 'silo-test-files' } },
   // Where the organisation's data lives (residency) and moving it to another cell, though there is no other cell here.
   {
-    definition: createTenantMigrationsService({ objects: createMemoryStore() }), name: 'tenant-migrations',
+    definition: createTenantMigrationsService({ objects: keptStore('backups') }), name: 'tenant-migrations',
     env: (cell) => ({ ...s3, MAINTENANCE_DATABASE_URL: cell.h.url('test_migrate'), TENANT_MIGRATIONS_TICK_SECONDS: '3600', OBJECT_BUCKET_BACKUP: 'silo-test-backup', OBJECT_BUCKET_FILES: 'silo-test-files' }),
   },
   // Support tickets, staff access and Enterprise enquiries; no member of staff signs in here.
   {
     definition: createAdminPortalService({ sweep: false }), name: 'admin-portal', env: {
-      IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ADMIN_PORTAL_PUBLIC_ORIGIN: 'https://staff.silo.test', ADMIN_PORTAL_PUBLIC_HOST: '127.0.0.1',
+      IDENTIFIER_HASH_KEY: keys.adminPortalHashKey, ADMIN_PORTAL_PUBLIC_ORIGIN: 'https://staff.silo.test', ADMIN_PORTAL_PUBLIC_HOST: '127.0.0.1',
       ADMIN_PORTAL_PUBLIC_PORT: '0', ADMIN_PORTAL_IDP_ISSUER: 'https://idp.silo.test', ADMIN_PORTAL_IDP_CLIENT_ID: 'silo-staff-portal',
       ADMIN_PORTAL_IDP_CLIENT_SECRET: randomBytes(24).toString('base64url'), ADMIN_PORTAL_IDP_REDIRECT_URI: 'https://staff.silo.test/sso/callback',
       ADMIN_PORTAL_GROUP_CAPABILITIES: '{}',
@@ -186,7 +214,7 @@ const r = await startRecognitionCell([
   },
   {
     definition: createGatewayService(), name: 'gateway', env: {
-      NATS_LIVE_URL: LOCAL.natsUrl, IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'),
+      NATS_LIVE_URL: LOCAL.natsUrl, IDENTIFIER_HASH_KEY: keys.gatewayHashKey,
       GATEWAY_PUBLIC_ORIGIN: origin, GATEWAY_PUBLIC_HOST: '127.0.0.1', GATEWAY_PUBLIC_PORT: String(port), TRUST_PROXY_HOPS: '0',
       GATEWAY_WEB_ROOT: path.join(WEB_DIR, 'out'),
       // One person clicking about; the per-session limit is the gateway's own suite's to test.
@@ -195,19 +223,38 @@ const r = await startRecognitionCell([
   },
 ], {
   extraRoutes: builderModel,
-  // Each service on a fixed port, so every one knows every other's address from the start, as in a cell (a Silo on 4000 takes 20000 on, one on 4100 21000 on).
-  portBase: 20_000 + (port % 4_000) * 10,
+  portBase,
+  // Kept between runs, with the secrets they need; acme's two systems on a port of their own, as their connections name it.
+  keep: { name: `silo_try_${port}`, reuse }, keys, apiPort: portBase + 900,
   ...(metadataHost === undefined ? {} : { modelGatewayEnv: { GCE_METADATA_HOST: metadataHost, HTTP_REQUEST_TIMEOUT_MS: '300000' } }),
+}).catch((error: unknown) => {
+  if (!(error instanceof SchemaChangedError)) throw error;
+  console.error(`
+Silo can't open your saved data: the way Silo stores its data has changed since it was saved
+(the code has been updated). Nothing has been deleted.
+
+To start again with a clean Silo, run:
+
+  npm run try -- --fresh
+
+This deletes the data saved for port ${port} (connections, files and anything else you made) and
+sets up acme and your own accounts again.
+`);
+  process.exit(1);
 });
 
-// One saved set to start from, as an analyst would have made.
-const region = r.prop('supplier', 'region');
-await r.gateway.call(saveObjectSet, {
-  body: { name: 'North suppliers', definition: { kind: 'filter', base: { objectTypeId: r.type('supplier').id }, predicate: { cel: 'object.region == "north"', properties: [region] } } },
-}, r.keyed(r.root));
+if (!r.cell.h.reused) {
+  // One saved set to start from, as an analyst would have made.
+  const region = r.prop('supplier', 'region');
+  await r.gateway.call(saveObjectSet, {
+    body: { name: 'North suppliers', definition: { kind: 'filter', base: { objectTypeId: r.type('supplier').id }, predicate: { cel: 'object.region == "north"', properties: [region] } } },
+  }, r.keyed(r.root));
+}
 
-// People's own accounts, each an Enterprise organisation of its own (tryAccounts.helper.ts).
+// People's own accounts, each an Enterprise organisation of its own (tryAccounts.helper.ts); one already made is left as it is.
 const seeded = await seedAccounts(r, accounts);
+const saved = existsSync(savedFile) ? (JSON.parse(readFileSync(savedFile, 'utf8')) as { since: string }).since : new Date().toISOString();
+writeFileSync(savedFile, JSON.stringify({ since: saved, databases: [r.cell.h.cell, r.cell.h.directory] }));
 const own = seeded.map((s) => `
   Organisation  ${s.slug}  (Enterprise, ${s.seats} seats)
   Sign in as    ${s.email.padEnd(21)} (Super admin, ${s.name})
@@ -224,7 +271,8 @@ Silo is running at ${origin}/  (open it in Chrome)
                 viewer@acme.example   (Member)
 ${own}
 ${vertexProject === undefined ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n' : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
-Ctrl-C stops it and throws its data away.`);
+Your data is kept (since ${new Date(saved).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}): Ctrl-C stops Silo, and the next
+\`npm run try\` carries on from here. \`npm run try -- --fresh\` deletes it and starts again.`);
 
 let stopping = false;
 const stop = async () => {

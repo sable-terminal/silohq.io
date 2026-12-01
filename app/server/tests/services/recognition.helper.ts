@@ -31,7 +31,7 @@ import type { ServiceName } from '../../src/config/service.config.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { LOCAL } from '../infra/services.helper.ts';
-import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
+import { createConnectCell, doc, type CellKeys, type ConnectCell, type Signed } from './connect.helper.ts';
 
 export const SUPPLIERS = [
   // id, name, registration, rating, email, region
@@ -95,6 +95,12 @@ export async function startRecognitionCell(services: {
     modelGatewayEnv?: Record<string, string>;
     /** Fixed service ports from here, so every service knows every other (createConnectCell portBase; npm run try). */
     portBase?: number;
+    /**
+     * npm run try keeps its data: databases that outlive the run and the secrets they need (createConnectCell keep, keys),
+     * and the fake systems on a fixed port, as crm's and erp's connections name it. Reused, acme is found as an earlier
+     * run left it, not made again.
+     */
+    keep?: { name: string; reuse: boolean }; keys?: CellKeys; apiPort?: number;
   } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
@@ -111,7 +117,7 @@ export async function startRecognitionCell(services: {
     const found = (rows[url.pathname] ?? []) as { id: string }[];
     res.end(JSON.stringify({ results: ids === undefined ? found : found.filter((r) => ids.includes(String(r.id))) }));
   });
-  await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => api.listen(options.apiPort ?? 0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
 
   const modelRequests: { body: any }[] = [];
@@ -139,7 +145,10 @@ export async function startRecognitionCell(services: {
     region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096,
   })), ...(options.extraRoutes ?? [])]));
 
-  const cell = await createConnectCell(options.portBase === undefined ? {} : { portBase: options.portBase });
+  const cell = await createConnectCell({
+    ...(options.portBase === undefined ? {} : { portBase: options.portBase }),
+    ...(options.keep === undefined ? {} : { keep: options.keep }), ...(options.keys === undefined ? {} : { keys: options.keys }),
+  });
   const bounds = { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
   await cell.start(ontologyService, 'ontology', 'test_app');
   await cell.start(createConnectRuntimeService({
@@ -158,10 +167,36 @@ export async function startRecognitionCell(services: {
   await cell.start(executorService, 'executor', 'test_app', { ...bounds, ...options.executorEnv });
   for (const s of services) await cell.start(s.definition, s.name, (s.role ?? 'test_app') as 'test_app', typeof s.env === 'function' ? s.env(cell) : s.env);
   const gateway = cell.client('gateway');
+  const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
+  const type = (apiName: string) => manifest.objectTypes.find((t) => t.apiName === apiName)!;
+  const made = (root: Signed, editor: Signed, viewer: Signed, crm: string, erp: string, manifest: OntologyManifest): RecognitionCell => ({
+    cell, gateway, root, editor, viewer, crm, erp, apiUrl: baseUrl, manifest, modelRequests, modelReplies, failing, keyed,
+    type,
+    prop: (typeName, apiName) => type(typeName).properties.find((p) => p.apiName === apiName)!.identityId,
+    link: (apiName) => manifest.linkTypes.find((l) => l.apiName === apiName)!,
+    async close() {
+      await cell.close();
+      api.close();
+      modelServer.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  });
+  let manifest: OntologyManifest;
+
+  if (cell.h.reused) {
+    // As an earlier run left it: acme's three people signed in again (one whose password has been
+    // changed is not, and is not needed: they only made what is already here), its two systems found by name.
+    const signedIn = async (email: string): Promise<Signed> => cell.signIn(email).catch(() => ({ membershipId: '', sessionId: '', mfa: '' }));
+    const root = await signedIn('root@acme.example');
+    const named = async (name: string) => (await inTx(cell.app, { orgId: cell.org }, () =>
+      cell.app.query<{ id: string }>('select id from connect.connections where name = $1 order by created_at limit 1', [name]))).rows[0]?.id ?? '';
+    manifest = root.sessionId === '' ? { objectTypes: [], linkTypes: [] } as unknown as OntologyManifest : await gateway.call(getManifest, { query: {} }, cell.as(root));
+    return made(root, await signedIn('editor@acme.example'), await signedIn('viewer@acme.example'), await named('crm'), await named('erp'), manifest);
+  }
+
   const root = await cell.signIn('root@acme.example');
   const editor = await cell.member('editor@acme.example', 'Super admin');
   const viewer = await cell.member('viewer@acme.example', 'Member');
-  const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
   const source = (p: string) => ({ kind: 'rest', request: { method: 'GET', path: p, query: {} }, records: { jsonata: 'results' } });
   const field = (name: string, type = 'string', nullable = true) => ({ name, type, nullable });
 
@@ -246,7 +281,7 @@ export async function startRecognitionCell(services: {
   const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Estate' } }, keyed(editor));
   await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
   await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));
-  const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+  manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
 
   // What billing writes from a verified subscription, so simulations can be charged.
   const subscription = uuidv7();
@@ -273,17 +308,5 @@ export async function startRecognitionCell(services: {
     await cell.app.query(`update billing.simulation_allowances set simulations_granted = 5 where organisation_id = $1`, [cell.org]);
   });
 
-  const type = (apiName: string) => manifest.objectTypes.find((t) => t.apiName === apiName)!;
-  return {
-    cell, gateway, root, editor, viewer, crm, erp, apiUrl: baseUrl, manifest, modelRequests, modelReplies, failing, keyed,
-    type,
-    prop: (typeName, apiName) => type(typeName).properties.find((p) => p.apiName === apiName)!.identityId,
-    link: (apiName) => manifest.linkTypes.find((l) => l.apiName === apiName)!,
-    async close() {
-      await cell.close();
-      api.close();
-      modelServer.close();
-      rmSync(dir, { recursive: true, force: true });
-    },
-  };
+  return made(root, editor, viewer, crm, erp, manifest);
 }

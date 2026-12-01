@@ -13,6 +13,7 @@ import { login } from '../../src/contracts/auth/session.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
 import { createLogger } from '../../src/infra/logger.infra.ts';
 import { withTransaction } from '../../src/infra/postgres.infra.ts';
+import { organisationRepo } from '../../src/repos/iam/index.repo.ts';
 import { createServiceClient, type CallOptions, type ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import type { ServiceDefinition } from '../../src/infra/service.infra.ts';
 import { runProcess, type RunningProcess } from '../../src/process.ts';
@@ -36,6 +37,15 @@ export const quietAs = (service: string) => createLogger({ service, cell: CELL_I
 
 export interface Signed { membershipId: string; sessionId: string; mfa: string }
 
+export interface KeyPair { privateKey: string; publicKey: string }
+
+/**
+ * The cell's secrets, where they must outlive a run (npm run try keeps its data): the key sealing
+ * connections' credentials, the one hashing identifiers, and the grant and scan signing pairs.
+ * A test makes its own each time.
+ */
+export interface CellKeys { kmsLocalKey: string; identifierHashKey: string; grant: KeyPair; scan: KeyPair }
+
 const keyPair = () => {
   const pair = generateKeyPairSync('ed25519');
   return {
@@ -48,6 +58,11 @@ const keyPair = () => {
 export const TEST_GRANT_KEYS = keyPair();
 /** The discovery scan key pair of every test cell (spec 10.5): discovery signs, connect-runtime and agents check. */
 export const TEST_SCAN_KEYS = keyPair();
+
+/** A new set of cell secrets, for a cell whose data is kept (npm run try saves them beside it). */
+export const newCellKeys = (): CellKeys => ({
+  kmsLocalKey: randomBytes(32).toString('base64'), identifierHashKey: randomBytes(32).toString('base64'), grant: keyPair(), scan: keyPair(),
+});
 
 export interface ConnectCell {
   h: Harness;
@@ -88,32 +103,48 @@ export async function createConnectCell(options: {
    * (the local Silo, npm run try: a later service's calls from an earlier one failed).
    */
   portBase?: number;
+  /** Databases that outlive the run (npm run try): reused, the cell and acme are found as an earlier run left them, not made. */
+  keep?: { name: string; reuse: boolean };
+  /** Secrets kept with them, so what they sealed and signed still opens. */
+  keys?: CellKeys;
 } = {})
   : Promise<ConnectCell> {
-  const h = await createHarness();
+  const h = await createHarness(options.keep === undefined ? {} : { keep: options.keep });
   const migrate = await h.connect('test_migrate');
   const app = await h.connect('test_app');
   const credentialDb = await h.connect('test_credential');
-  await createLocalCell(migrate);
-  await migrate.query(`insert into iam.kms_key_versions (id, provider, key_uri, version, status, activated_at) values ($1, 'local', 'local:t', 1, 'active', now())`, [uuidv7()]);
-  const created = await withTransaction(migrate, {}, (db) => provisionOrganisation(db, {
-    slug: 'acme', name: 'Acme', email: 'root@acme.example', firstName: 'Root', lastName: 'Admin', password: PASSWORD, cellId: CELL_ID,
-    plan: 'business', timeZone: 'Europe/London',
-  }, { ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1' }));
-  const org = created.organisationId;
+  const grantKeys = options.keys?.grant ?? TEST_GRANT_KEYS;
+  const scanKeys = options.keys?.scan ?? TEST_SCAN_KEYS;
+  let org: string;
+  if (h.reused) {
+    const acme = await withTransaction(migrate, {}, (db) => organisationRepo.findBySlug(db, 'acme'));
+    if (acme === undefined) throw new Error(`the kept databases ${h.cell} and ${h.directory} hold no acme organisation`);
+    org = acme.id;
+  } else {
+    await createLocalCell(migrate);
+    await migrate.query(`insert into iam.kms_key_versions (id, provider, key_uri, version, status, activated_at) values ($1, 'local', 'local:t', 1, 'active', now())`, [uuidv7()]);
+    const created = await withTransaction(migrate, {}, (db) => provisionOrganisation(db, {
+      slug: 'acme', name: 'Acme', email: 'root@acme.example', firstName: 'Root', lastName: 'Admin', password: PASSWORD, cellId: CELL_ID,
+      plan: 'business', timeZone: 'Europe/London',
+    }, { ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1' }));
+    org = created.organisationId;
+    const type = uuidv7();
+    await inTx(app, { orgId: org }, async () => {
+      await app.query('insert into iam.scope_types (id, organisation_id, name) values ($1, $2, $3)', [type, org, 'Department']);
+      const made: Record<string, string> = {};
+      for (const [name, parent] of [['engineering', null], ['platform', 'engineering'], ['sales', null]] as const) {
+        made[name] = uuidv7();
+        await app.query(
+          'insert into iam.scopes (id, organisation_id, scope_type_id, name, parent_scope_id, path, depth, created_by) values ($1, $2, $3, $4, $5, $6, 1, $7)',
+          [made[name], org, type, name, parent ? made[parent] : null, 'x', created.membershipId]);
+      }
+    });
+  }
   const roles: Record<string, string> = {};
   const scopes: Record<string, string> = {};
-  const { rows } = await inTx(app, { orgId: org }, () => app.query('select id, name from iam.roles where organisation_id = $1', [org]));
-  for (const row of rows) roles[row.name as string] = row.id as string;
-  const type = uuidv7();
   await inTx(app, { orgId: org }, async () => {
-    await app.query('insert into iam.scope_types (id, organisation_id, name) values ($1, $2, $3)', [type, org, 'Department']);
-    for (const [name, parent] of [['engineering', null], ['platform', 'engineering'], ['sales', null]] as const) {
-      scopes[name] = uuidv7();
-      await app.query(
-        'insert into iam.scopes (id, organisation_id, scope_type_id, name, parent_scope_id, path, depth, created_by) values ($1, $2, $3, $4, $5, $6, 1, $7)',
-        [scopes[name], org, type, name, parent ? scopes[parent] : null, 'x', created.membershipId]);
-    }
+    for (const row of (await app.query('select id, name from iam.roles where organisation_id = $1', [org])).rows) roles[row.name as string] = row.id as string;
+    for (const row of (await app.query('select id, name from iam.scopes where organisation_id = $1', [org])).rows) scopes[row.name as string] = row.id as string;
   });
 
   const processes: RunningProcess[] = [];
@@ -130,8 +161,8 @@ export async function createConnectCell(options: {
     SILO_BUILD_TARGET: 'commercial', HTTP_HOST: '127.0.0.1', HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0', PG_CONTROL_URL: h.url(login as never),
     REDIS_SESSION_URL: `${LOCAL.redisUrl}/0`, REDIS_DATA_URL: `${LOCAL.redisUrl}/1`,
     CONNECT_EGRESS_ALLOW_PRIVATE: 'true', CONNECT_EGRESS_ALLOW_HTTP: 'true',
-    EXECUTION_GRANT_KEY: TEST_GRANT_KEYS.privateKey, EXECUTION_GRANT_PUBLIC_KEY: TEST_GRANT_KEYS.publicKey,
-    DISCOVERY_SCAN_KEY: TEST_SCAN_KEYS.privateKey, DISCOVERY_SCAN_PUBLIC_KEY: TEST_SCAN_KEYS.publicKey, ...serviceUrls(), ...extra,
+    EXECUTION_GRANT_KEY: grantKeys.privateKey, EXECUTION_GRANT_PUBLIC_KEY: grantKeys.publicKey,
+    DISCOVERY_SCAN_KEY: scanKeys.privateKey, DISCOVERY_SCAN_PUBLIC_KEY: scanKeys.publicKey, ...serviceUrls(), ...extra,
   });
   const start = async (definition: ServiceDefinition, service: ServiceName, login: string, extra: Record<string, string> = {}) => {
     const port = fixedPort(service);
@@ -142,7 +173,7 @@ export async function createConnectCell(options: {
   };
 
   try {
-    await start(credentialService, 'credential', 'test_credential', { KMS_PROVIDER: 'local', KMS_LOCAL_KEY: randomBytes(32).toString('base64') });
+    await start(credentialService, 'credential', 'test_credential', { KMS_PROVIDER: 'local', KMS_LOCAL_KEY: options.keys?.kmsLocalKey ?? randomBytes(32).toString('base64') });
     await start(policyService, 'policy', 'test_app');
     for (const e of options.early ?? []) await start(e.definition, e.name, e.login ?? 'test_app', e.extra);
     await start(createAuthService({
@@ -150,7 +181,7 @@ export async function createConnectCell(options: {
       resetDelivery: { async deliver(reset) { resets.push({ email: reset.email, token: reset.token }); } },
       signupDelivery: { async deliver(signup) { signups.push({ email: signup.email, token: signup.token }); } },
     }), 'auth', 'test_auth', {
-      IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1',
+      IDENTIFIER_HASH_KEY: options.keys?.identifierHashKey ?? randomBytes(32).toString('base64'), ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1',
     });
     await start(registryService, 'connect-registry', 'test_app');
   } catch (error) {

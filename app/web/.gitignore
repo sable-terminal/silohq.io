@@ -6,3 +6,5 @@ public/maplibre/
 public/three/
 # People's own accounts for npm run try (tests/tryAccounts.helper.ts): they hold passwords.
 tests/*.local.json
+# What npm run try keeps between runs (tests/tryLocally.script.ts): its secrets and uploaded files.
+tests/tryData.local/

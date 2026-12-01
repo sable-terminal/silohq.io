@@ -37,6 +37,8 @@ export type Login = keyof typeof LOGINS;
 export interface Harness {
   cell: string;
   directory: string;
+  /** Kept databases opened again (createHarness keep): migrated and filled by an earlier run, so nothing is to be made. */
+  reused: boolean;
   connect(login: Login, database?: 'cell' | 'directory'): Promise<pg.Client>;
   migrateUrl(database: 'cell' | 'directory'): string;
   /** A login's connection URL, for a service process under test. */
@@ -64,24 +66,67 @@ async function ensureLogins(): Promise<void> {
   }
 }
 
-export async function createHarness(): Promise<Harness> {
-  const suffix = `${process.pid}_${randomBytes(3).toString('hex')}`;
-  const cell = `silo_test_cell_${suffix}`;
-  const directory = `silo_test_dir_${suffix}`;
+/**
+ * Kept databases made by an earlier version of the schema: the one migration has been edited since
+ * (it is edited in place until release), so they cannot be brought up to date (npm run try --fresh).
+ */
+export class SchemaChangedError extends Error {}
 
-  await bootstrapDatabase(ADMIN_URL, cell, 'cell');
-  await bootstrapDatabase(ADMIN_URL, directory, 'directory');
+async function withAdmin<T>(fn: (admin: pg.Client) => Promise<T>): Promise<T> {
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  await admin.connect();
+  try {
+    return await fn(admin);
+  } finally {
+    await admin.end();
+  }
+}
+
+const dropDatabases = (names: string[]) => withAdmin(async (admin) => {
+  for (const db of names) {
+    await admin.query('select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()', [db]);
+    await admin.query(`drop database if exists ${db}`);
+  }
+});
+
+/**
+ * keep (npm run try): databases under a fixed name that outlive the run, so the next one carries
+ * on where it stopped. reuse opens them again where both are there; otherwise they are made afresh
+ * (any left by an earlier run dropped first). A test's own databases go with it.
+ */
+export async function createHarness(options: { keep?: { name: string; reuse: boolean } } = {}): Promise<Harness> {
+  const suffix = `${process.pid}_${randomBytes(3).toString('hex')}`;
+  const cell = options.keep === undefined ? `silo_test_cell_${suffix}` : `${options.keep.name}_cell`;
+  const directory = options.keep === undefined ? `silo_test_dir_${suffix}` : `${options.keep.name}_dir`;
+
+  let reused = false;
+  if (options.keep !== undefined) {
+    const found = await withAdmin(async (admin) => (await admin.query('select 1 from pg_database where datname = any($1)', [[cell, directory]])).rowCount);
+    reused = options.keep.reuse && found === 2;
+    if (!reused) await dropDatabases([cell, directory]);
+  }
+  if (!reused) {
+    await bootstrapDatabase(ADMIN_URL, cell, 'cell');
+    await bootstrapDatabase(ADMIN_URL, directory, 'directory');
+  }
   await ensureLogins();
 
   const quiet = (): void => undefined;
-  await migrate('cell', urlFor(ADMIN_URL, cell, 'test_migrate', PASSWORD), quiet);
-  await migrate('directory', urlFor(ADMIN_URL, directory, 'test_dir_migrate', PASSWORD), quiet);
+  try {
+    await migrate('cell', urlFor(ADMIN_URL, cell, 'test_migrate', PASSWORD), quiet);
+    await migrate('directory', urlFor(ADMIN_URL, directory, 'test_dir_migrate', PASSWORD), quiet);
+  } catch (error) {
+    const message = (error as Error).message;
+    if (reused && /changed after it was applied|recorded as applied but its file is missing/.test(message)) throw new SchemaChangedError(message);
+    throw error;
+  }
 
   const clients: pg.Client[] = [];
 
   return {
     cell,
     directory,
+    reused,
     migrateUrl(database) {
       return database === 'cell'
         ? urlFor(ADMIN_URL, cell, 'test_migrate', PASSWORD)
@@ -105,19 +150,8 @@ export async function createHarness(): Promise<Harness> {
     },
     async close() {
       await Promise.all(clients.map((c) => c.end().catch(() => undefined)));
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      await admin.connect();
-      try {
-        for (const db of [cell, directory]) {
-          await admin.query(
-            'select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()',
-            [db],
-          );
-          await admin.query(`drop database if exists ${db}`);
-        }
-      } finally {
-        await admin.end();
-      }
+      // Kept databases stay for the next run.
+      if (options.keep === undefined) await dropDatabases([cell, directory]);
     },
   };
 }

@@ -21,7 +21,7 @@ import { withTransaction } from '../../server/src/infra/postgres.infra.ts';
 import {
   contractRepo, entitlementRepo, seatRepo, simulationAllowanceRepo, tokenAllowanceRepo,
 } from '../../server/src/repos/billing/index.repo.ts';
-import { membershipRepo, userRepo } from '../../server/src/repos/iam/index.repo.ts';
+import { membershipRepo, organisationRepo, userRepo } from '../../server/src/repos/iam/index.repo.ts';
 import { operatorRepo } from '../../server/src/repos/platform/index.repo.ts';
 import { ENTERPRISE_CAPABILITIES } from '../../server/src/services/billing/plans.service.ts';
 import { uuidv7 } from '../../server/src/utils/id.util.ts';
@@ -65,11 +65,19 @@ export function readAccounts(): TryAccount[] {
   return parsed.map(check);
 }
 
-/** Creates each account in the running cell, as Enterprise. */
+/**
+ * Creates each account in the running cell, as Enterprise. One whose organisation is already there
+ * (Silo keeps its data between runs) is left as its people have made it.
+ */
 export async function seedAccounts(r: Awaited<ReturnType<typeof startRecognitionCell>>, accounts: TryAccount[]): Promise<Seeded[]> {
   const seeded: Seeded[] = [];
   for (const account of accounts) {
     const seats = account.contract?.seats ?? 25;
+    const there = await withTransaction(r.cell.migrate, {}, (db) => organisationRepo.findBySlug(db, account.organisation.slug));
+    if (there !== undefined) {
+      seeded.push({ slug: account.organisation.slug, email: account.person.email, name: `${account.person.firstName} ${account.person.lastName}`, seats });
+      continue;
+    }
     const tokensPerSeat = account.contract?.tokensPerSeat ?? 5_000;
     const simulationsPerSeat = account.contract?.simulationsPerSeat ?? 50;
     // 4% of a month's tokens a day, as Business's limit is reckoned (D301).
