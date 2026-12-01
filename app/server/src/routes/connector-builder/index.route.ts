@@ -4,7 +4,7 @@
 // connect.probe_runs; the person confirms, and a holder of connector.verify verifies.
 
 import {
-  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, startConnectorDraft,
+  confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, startConnectorDraft,
 } from '../../contracts/connector-builder/build.contract.ts';
 import { buildController } from '../../controllers/connector-builder/build.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -21,7 +21,7 @@ export const service = defineService({
     return {
       routes: [
         route(draftConnector, c.draftConnector), route(startConnectorDraft, c.startConnectorDraft), route(getConnectorDraft, c.getConnectorDraft),
-        route(probeBuild, c.probeBuild), route(getBuild, c.getBuild),
+        route(probeBuild, c.probeBuild), route(rebuildConnection, c.rebuildConnection), route(getBuild, c.getBuild),
         route(previewBuild, c.previewBuild), route(confirmBuild, c.confirmBuild),
       ],
       close: () => builder.close(),

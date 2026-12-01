@@ -8,7 +8,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -22,7 +22,9 @@ import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.compo
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { isApiError } from '../../api/client.api.ts';
-import { useMutation, usePermits, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
+import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
+import { sayReason } from './testReasons.view.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { Access } from './access.view.tsx';
@@ -120,6 +122,70 @@ function RenameDialog({ connection, open, onClose }: { connection: Connection; o
   );
 }
 
+type Stage = Output<'getBuild'>['stages'][number];
+const lastOf = (stages: Stage[], stage: Stage['stage']) => [...stages].reverse().find((s) => s.stage === stage);
+
+/**
+ * D378: a connector Silo wrote, read again while the connection stays live: what was left out before, the button, the run as
+ * it goes, and how it ended (switched over, or kept its version and why).
+ */
+function ReadAgain({ connection, provider }: { connection: Connection; provider: string }) {
+  const say = useToast();
+  const { cache } = useData();
+  const build = useQuery('getBuild', { params: { connectionId: connection.id } });
+  const rebuild = useMutation('rebuildConnection', { invalidates: ['getBuild'] });
+  const b = build.data;
+  useRefreshWhile(b?.running === true, build.refetch, 2000);
+  // Once it ends, what the connection reads is read again: the Overview's objects, its version, its tests.
+  const was = useRef(false);
+  useEffect(() => {
+    if (b === undefined) return;
+    if (was.current && !b.running) {
+      cache.invalidate((name) => name === 'getConnection' || name === 'getConnectorSetup' || name === 'listConformanceRuns');
+      const verified = lastOf(b.stages, 'verify');
+      say(verified !== undefined && (verified.findings as { rebuilt?: boolean } | null)?.rebuilt === true && Date.parse(verified.completedAt ?? '') > Date.now() - 120_000
+        ? `${connection.name} was read again and switched to its new version`
+        : `${connection.name} kept its version: see how the reading ended`);
+    }
+    was.current = b.running;
+  }, [b, cache, connection.name, say]);
+  if (b === undefined) return null;
+  const probe = lastOf(b.stages, 'probe');
+  const dropped = ((probe?.findings as { dropped?: { object: string; reason: string }[] } | null)?.dropped ?? []);
+  const verify = lastOf(b.stages, 'verify');
+  const last = b.stages.at(-1);
+  // The latest reading's ending: a failure after the last switch-over means it kept its version.
+  const failedLast = !b.running && last !== undefined && last.status === 'failed';
+  const rebuilt = verify !== undefined && (verify.findings as { rebuilt?: boolean } | null)?.rebuilt === true
+    && !(failedLast && Date.parse(last.startedAt) > Date.parse(verify.completedAt ?? verify.startedAt));
+  const kept = failedLast && !rebuilt;
+  return (
+    <Panel>
+      <div className={styles.next}>
+        <div>
+          <h2 className={styles.subheading}>Read {provider} again</h2>
+          <p className={styles.muted}>
+            Silo builds what it reads from {provider} again, from the same documentation, with every fix since. {connection.name} stays live while the
+            new version is read and tested, and switches over only if it passes.
+          </p>
+          {b.running ? <p>Reading {provider} again: {last?.stage === 'conform' ? 'testing the new version' : 'reading each object'}…</p> : null}
+          {!b.running && dropped.length > 0 && !rebuilt ? (
+            <p>Left out when it was built: {dropped.map((d) => `${d.object} (${sayReason('failed', `error:${d.reason}`).says.replace(/\.$/, '').toLowerCase()})`).join('; ')}.</p>
+          ) : null}
+          {!b.running && rebuilt ? <p>Read again <Time value={verify!.completedAt!} />: it switched to the new version.</p> : null}
+          {kept ? <p>The last reading did not finish ({last!.stage === 'conform' ? 'its tests did not pass' : 'see Tests'}): {connection.name} kept its version.</p> : null}
+        </div>
+        <Button variant={dropped.length > 0 && !rebuilt ? 'primary' : 'secondary'} icon="refresh" pending={rebuild.pending || b.running} blocked={rebuild.blocked}
+          onClick={async () => {
+            const r = await rebuild.run({ params: { connectionId: connection.id } });
+            if (r.ok) say(`Reading ${provider} again: ${connection.name} stays live meanwhile`);
+          }}>Read it again</Button>
+      </div>
+      {rebuild.error !== undefined ? <ErrorMessage error={rebuild.error} /> : null}
+    </Panel>
+  );
+}
+
 /** A live connection: what it is for now, and the next useful thing, never a dangerous button. */
 function Live({ connection }: { connection: Connection }) {
   return (
@@ -154,6 +220,8 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       {connection.status === 'revoked' ? (
         <Banner tone="danger" title="Revoked">Its credentials were destroyed and it serves nothing. Its history stays.</Banner>
       ) : null}
+      {!settingUp(connection) && (connection.status === 'active' || connection.status === 'verified') && setup !== undefined && /-draft\.\d+$/.test(setup.version)
+        ? <ReadAgain connection={connection} provider={connection.provider} /> : null}
       {settingUp(connection) ? <SetupSteps connection={connection} setup={setup} /> : connection.status === 'active' ? <Live connection={connection} /> : next !== undefined && next.move !== 'halt' ? (
         <Panel>
           <div className={styles.next}>

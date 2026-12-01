@@ -19,3 +19,18 @@ export const setDraftConnectionVersion = defineContract({
   response: connectionView,
   maxBodyBytes: 1_024,
 });
+
+/**
+ * D378: a live connection moves to a version of its own connector that its tests passed while the connection served the
+ * version it runs ("Read it again" on a connection already in use): never a version untested on this connection, and only
+ * from the version read (a compare-and-swap, as a repair is applied, spec 17.3). Its status is unchanged.
+ */
+export const applyTestedConnectionVersion = defineContract({
+  service: 'connect-registry', name: 'applyTestedConnectionVersion', method: 'POST', path: '/v1/connections/:connectionId/tested-versions',
+  callers: ['connector-builder'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ connectionId: z.uuid() }),
+  body: z.strictObject({ fromManifestId: z.uuid(), toManifestId: z.uuid() }),
+  response: connectionView,
+  maxBodyBytes: 1_024,
+});

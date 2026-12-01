@@ -214,8 +214,9 @@ export function createConformance(deps: ConformanceDeps) {
       // An AI FDE's Integration principal runs a build's suite as the builder's probe does (51.4), under connector.build.
       const asBuilder = input.trigger === 'build' && ctx.request.membershipId === undefined && ctx.request.servicePrincipalId !== undefined;
       const membershipId = asService || asBuilder ? undefined : member(ctx);
-      if (input.manifestId !== undefined && (ctx.caller !== 'connector-maintenance' || input.trigger !== 'self_heal')) {
-        throw new AppError('forbidden', 'only connector-maintenance tests a repair before it is applied', { code: 'conformance.sandbox_refused' });
+      // A version not yet applied is tested by connector-maintenance (a repair) and (D378) the builder (a live connection read again).
+      if (input.manifestId !== undefined && !((ctx.caller === 'connector-maintenance' && input.trigger === 'self_heal') || (ctx.caller === 'connector-builder' && input.trigger === 'build'))) {
+        throw new AppError('forbidden', 'only a repair or a rebuild tests a version before it is applied', { code: 'conformance.sandbox_refused' });
       }
       const connection = await loadConnection(ctx, input.connectionId);
       if (asBuilder) await mayBuild(ctx, connection);

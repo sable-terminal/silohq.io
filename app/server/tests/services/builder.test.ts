@@ -24,7 +24,7 @@ import { after, before, describe, test } from 'node:test';
 import { readObject } from '../../src/contracts/connect-runtime/read.contract.ts';
 import { createConnection, getConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion, getConnectorSetup, getManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
-import { confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, startConnectorDraft, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
+import { confirmBuild, draftConnector, getBuild, getConnectorDraft, previewBuild, probeBuild, rebuildConnection, startConnectorDraft, type BuildView } from '../../src/contracts/connector-builder/build.contract.ts';
 import { manifestSchema, type Manifest } from '../../src/contracts/connect/manifest.contract.ts';
 import { getConformanceRun, startConformanceRun } from '../../src/contracts/conformance/conformance.contract.ts';
 import { charge } from '../../src/contracts/metering/charge.contract.ts';
@@ -397,6 +397,9 @@ describe('parse, in memory', () => {
   });
 });
 
+/** The Ledger build, once verified: read again in D378. */
+let ledgerBuild: BuildView | undefined;
+
 describe('from an OpenAPI document, without a model (Ledger)', () => {
   let build: BuildView;
 
@@ -480,6 +483,7 @@ describe('from an OpenAPI document, without a model (Ledger)', () => {
       body: { decisions: [{ object: 'customers', accept: true, objectType: 'Client' }, { object: 'invoices', accept: true }] },
     }, { ...cell.as(root), idempotencyKey: uuidv7() });
     assert.equal(confirmed.connectionStatus, 'verified');
+    ledgerBuild = confirmed;
     assert.deepEqual(confirmed.stages.slice(-2).map((s) => `${s.stage}:${s.status}`), ['confirm:completed', 'verify:completed']);
     const connection = await gateway().call(getConnection, { params: { connectionId: build.connectionId } }, cell.as(root));
     assert.deepEqual([connection.trustTier, connection.writesEnabled], ['private', false]);
@@ -489,6 +493,30 @@ describe('from an OpenAPI document, without a model (Ledger)', () => {
        order by payload->'detail'->>'object'`, [cell.org, build.connectionId]));
     assert.deepEqual(rows.map((r) => [r.by, r.type]), [[root.membershipId, 'Client'], [root.membershipId, 'Invoice']], 'mapping_confirmed names who decided');
   });
+});
+
+describe('D378: a connection in use, read again', () => {
+  test('its connector is built again as a candidate, read and tested while it stays in use, then it moves to it in one step', async () => {
+    const before = await gateway().call(getConnection, { params: { connectionId: ledgerBuild!.connectionId } }, cell.as(root));
+    assert.equal(before.status, 'verified');
+    const started = await gateway().call(rebuildConnection, { params: { connectionId: before.id } }, { ...cell.as(root), idempotencyKey: uuidv7() });
+    assert.equal(started.running, true);
+    // While it is read again the connection keeps its status and the version it serves.
+    const during = await gateway().call(getConnection, { params: { connectionId: before.id } }, cell.as(root));
+    assert.deepEqual([during.status, during.manifestId], ['verified', before.manifestId]);
+    const built = await settled(before.id, root);
+    const verify = [...built.stages].reverse().find((s) => s.stage === 'verify')!;
+    assert.deepEqual([verify.status, (verify.findings as { rebuilt?: boolean }).rebuilt], ['completed', true]);
+    const after = await gateway().call(getConnection, { params: { connectionId: before.id } }, cell.as(root));
+    assert.equal(after.status, 'verified', 'still in use');
+    assert.notEqual(after.manifestId, before.manifestId, 'on the version its tests passed');
+    assert.equal(after.manifestId, (verify.findings as { toManifestId: string }).toManifestId);
+    const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `select payload->'detail'->>'conformance_run_id' as run from platform.outbox where organisation_id = $1 and payload->>'event' = 'connection_version_changed'
+         and payload->'resource'->>'id' = $2 and payload->'detail' ? 'conformance_run_id'`, [cell.org, before.id]));
+    assert.equal(rows.length, 1, 'the switch names the test run that allowed it');
+  });
+
 });
 
 describe('from pasted documentation, the model writing the manifest (Tasks; D364)', () => {

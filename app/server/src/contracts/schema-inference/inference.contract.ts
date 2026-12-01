@@ -120,6 +120,11 @@ export const inferConnection = defineContract({
     connectionId: z.uuid(),
     /** The manifest objects to read; all when absent. */
     objects: z.array(name).min(1).max(100).optional(),
+    /**
+     * D378, connector-builder only: a candidate version of the connection's own connector, read while the connection serves
+     * the version it runs (a live connection read again). The probe run is recorded against the candidate.
+     */
+    manifestId: z.uuid().optional(),
     /** Records read per object (records mode). */
     sampleSize: z.int().min(1).max(500).default(100),
     /**

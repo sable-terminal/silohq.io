@@ -41,6 +41,8 @@ type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 export interface InferInput {
   connectionId: string;
   objects?: string[] | undefined;
+  /** D378: a candidate version of the connection's own connector to read instead of the one it runs. */
+  manifestId?: string | undefined;
   sampleSize: number;
   schemas?: string[] | undefined;
 }
@@ -60,6 +62,10 @@ const failureOf = (object: string, error: unknown): ProbeFailure => {
   return { object, code: error.code, meaning };
 };
 
+
+/** The candidate version a probe reads (D378), where it is not the version the connection runs. */
+const candidateOf = (connection: { manifestId: string }, input: InferInput): string | undefined =>
+  (input.manifestId !== undefined && input.manifestId !== connection.manifestId ? input.manifestId : undefined);
 export function createSchemaInference(deps: SchemaInferenceDeps) {
   const control = deps.databases.pool('control');
 
@@ -80,8 +86,9 @@ export function createSchemaInference(deps: SchemaInferenceDeps) {
     }
   }
 
-  const read = (ctx: Context, connectionId: string, step: Record<string, unknown>) => deps.services.call(readObject, {
-    body: { connectionId, reason: 'probe', step: step as never },
+  // Through the candidate version where one is named (D378); otherwise the version the connection runs.
+  const read = (ctx: Context, connectionId: string, step: Record<string, unknown>, candidate: string | undefined) => deps.services.call(readObject, {
+    body: { connectionId, reason: 'probe', step: step as never, ...(candidate === undefined ? {} : { manifestId: candidate }) },
   }, { request: ctx.request, correlationId: ctx.correlationId });
 
   async function records(ctx: Context, connection: Connection, manifest: Manifest, input: InferInput)
@@ -98,7 +105,7 @@ export function createSchemaInference(deps: SchemaInferenceDeps) {
       let rows: Row[];
       let typeMismatches = 0;
       try {
-        const out = await read(ctx, connection.id, { object: name, limit: input.sampleSize });
+        const out = await read(ctx, connection.id, { object: name, limit: input.sampleSize }, candidateOf(connection, input));
         rows = out.rows;
         typeMismatches = out.stats.typeMismatches;
       } catch (error) {
@@ -153,7 +160,7 @@ export function createSchemaInference(deps: SchemaInferenceDeps) {
     for (const [key, object] of Object.entries(CATALOGUE_OBJECTS) as [keyof CatalogueRows, string][]) {
       try {
         const field = key === 'references' ? 'constraint_schema' : 'table_schema';
-        rows[key] = (await read(ctx, connection.id, { object, filters: schemaFilter(field) })).rows;
+        rows[key] = (await read(ctx, connection.id, { object, filters: schemaFilter(field) }, candidateOf(connection, input))).rows;
       } catch (error) {
         failures.push(failureOf(object, error));
       }
@@ -172,9 +179,12 @@ export function createSchemaInference(deps: SchemaInferenceDeps) {
       const { connection, manifestRow } = await inTransaction(control, ctx.request, async (db) => {
         const connection = await connectionRepo.findById(db, input.connectionId);
         if (!connection) throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
-        return { connection, manifestRow: await connectorManifestRepo.findById(db, connection.manifestId) };
+        return { connection, manifestRow: await connectorManifestRepo.findById(db, input.manifestId ?? connection.manifestId) };
       }, { readOnly: true });
       if (!manifestRow) throw new AppError('integrity', 'the connection names a missing manifest', { code: 'connection.manifest_missing' });
+      if (manifestRow.connectorId !== connection.connectorId) {
+        throw new AppError('validation', 'a candidate is a version of the connection\'s own connector', { code: 'inference.candidate_foreign' });
+      }
       await mayProbe(ctx, connection);
       const manifest = manifestSchema.parse(manifestRow.document);
       const mode = manifest.protocol.kind === 'sql' ? 'catalogue' as const : 'records' as const;

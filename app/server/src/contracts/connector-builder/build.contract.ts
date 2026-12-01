@@ -166,6 +166,18 @@ export const probeBuild = defineContract({
   status: 202,
 });
 
+/**
+ * D378, "Read it again" on a connection in use: its connector built again from its documentation as a candidate, read and
+ * tested while the connection serves the version it runs, and applied once it passes. Read the build to follow it.
+ */
+export const rebuildConnection = defineContract({
+  service: 'connector-builder', name: 'rebuildConnection', method: 'POST', path: '/v1/connector-builds/:connectionId/rebuilds', callers: [...CALLERS, 'fde-orchestrator'],
+  context: 'organisation', idempotency: 'keyed',
+  params: connectionId,
+  response: buildView,
+  status: 202,
+});
+
 export const getBuild = defineContract({
   service: 'connector-builder', name: 'getBuild', method: 'GET', path: '/v1/connector-builds/:connectionId', callers: [...CALLERS, 'fde-orchestrator'],
   context: 'organisation', idempotency: 'none',

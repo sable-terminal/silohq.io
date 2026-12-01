@@ -9,6 +9,7 @@
 
 import {
   confirmBuild as confirm, draftConnector as draft, getBuild as get, getConnectorDraft as readDraft, previewBuild as preview, probeBuild as probe,
+  rebuildConnection as rebuild,
   startConnectorDraft as startDraft,
 } from '../connector-builder/build.contract.ts';
 import { getOwnManifestDocument as ownDocument, listManifestVersions as versions } from '../connect-registry/connector.contract.ts';
@@ -38,6 +39,13 @@ export const getConnectorDraft = definePublicRoute({
   name: 'getConnectorDraft', method: 'GET', path: '/connect/drafts/:draftId', session: 'complete', permission: build,
   params: readDraft.params, response: readDraft.response,
   forwards: readDraft, call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+/** D378: "Read it again" on a connection in use. */
+export const rebuildConnection = definePublicRoute({
+  name: 'rebuildConnection', method: 'POST', path: '/connect/builds/:connectionId/rebuilds', session: 'complete', permission: build,
+  params: rebuild.params, response: rebuild.response, status: 202,
+  forwards: rebuild, call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
 export const probeBuild = definePublicRoute({
@@ -121,6 +129,6 @@ export const getConnectorDocument = definePublicRoute({
 });
 
 export const BUILDER_ROUTES = [
-  draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
+  draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
   inferConnection, listConnectorVersions, getConnectorDocument,
 ] as const;

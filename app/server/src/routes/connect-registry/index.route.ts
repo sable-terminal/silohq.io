@@ -16,7 +16,7 @@ import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import {
   createConnector, createManifestVersion, getConnector, getConnectorSetup, getManifestVersion, getOwnManifestDocument, listConnectors, listManifestVersions,
 } from '../../contracts/connect-registry/connector.contract.ts';
-import { setDraftConnectionVersion } from '../../contracts/connect-registry/draft.contract.ts';
+import { applyTestedConnectionVersion, setDraftConnectionVersion } from '../../contracts/connect-registry/draft.contract.ts';
 import { registerSiloSource, retireSiloSource } from '../../contracts/connect-registry/siloSource.contract.ts';
 import { transferOwnedConnections } from '../../contracts/connect-registry/ownership.contract.ts';
 import { transferOwnedConnections as transferOwned } from '../../services/connect-registry/ownership.service.ts';
@@ -71,6 +71,8 @@ export const service = defineService({
         route(setConnectionSignIn, c.setConnectionSignIn),
         route(setConnectionSecrets, c.setConnectionSecrets), route(setConnectionParameters, c.setConnectionParameters),
         route(setDraftConnectionVersion, d.setDraftConnectionVersion),
+        // D378: a live connection moves to a version tested on it ("Read it again").
+        route(applyTestedConnectionVersion, d.applyTestedConnectionVersion),
         route(listPrivateLinks, p.listPrivateLinks), route(addPrivateLink, p.addPrivateLink), route(removePrivateLink, p.removePrivateLink),
         route(agentContracts.createAgentPool, a.createAgentPool), route(agentContracts.listAgentPools, a.listAgentPools),
         route(agentContracts.issueAgentEnrolmentToken, a.issueAgentEnrolmentToken), route(agentContracts.revokeAgent, a.revokeAgent),

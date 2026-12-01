@@ -31,6 +31,7 @@ import { planGates, requireBuilder } from '../billing/planGates.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { changeConnectionStatus, getConnection, type ConnectionView } from '../../contracts/connect-registry/connection.contract.ts';
 import { createConnector, getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
+import { applyTestedConnectionVersion } from '../../contracts/connect-registry/draft.contract.ts';
 import { getConformanceRun, listConformanceRuns, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
 import { chainPlaceholders, connectGuide, MANIFEST_SCHEMA_VERSION, manifestSchema, type Manifest, type RestSource } from '../../contracts/connect/manifest.contract.ts';
 import {
@@ -254,6 +255,17 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   const maxRounds = deps.maxRounds ?? 2;
   const conformanceWaitMs = deps.conformanceWaitMs ?? 5 * 60_000;
   const running = new Map<string, { abort: AbortController; done: Promise<void> }>();
+  /**
+   * D378: live connections being read again. While here, the build reads, infers and tests a candidate version of the
+   * connector (live: the version the connection serves meanwhile; candidate: the latest saved), saving a version never
+   * moves the connection, and a candidate that passes its tests is applied in one step.
+   */
+  const rebuilds = new Map<string, { live: string; candidate: string }>();
+  /** A rebuild's reads and tests go through its candidate; anything else through the version the connection runs. */
+  const sandboxed = (connectionId: string): { manifestId?: string } => {
+    const r = rebuilds.get(connectionId);
+    return r === undefined ? {} : { manifestId: r.candidate };
+  };
   const call = (ctx: Context | Call): Call => ({ request: ctx.request, correlationId: ctx.correlationId });
 
   async function mayBuild(ctx: Context | Call, connection: ConnectionView): Promise<void> {
@@ -311,7 +323,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         issues.slice(0, 50).map((i) => ({ path: i.path, code: i.code, message: i.message })));
     }
     const saved = await saveVersion(deps.services, ctx, connectorId, manifest, key, 'draft');
-    await sandboxOn(deps.services, ctx, connectorId, saved.id, key, { connectionId });
+    // A live connection read again keeps serving its version: the candidate moves, the connection does not (D378).
+    const rebuild = rebuilds.get(connectionId);
+    if (rebuild !== undefined) rebuild.candidate = saved.id;
+    else await sandboxOn(deps.services, ctx, connectorId, saved.id, key, { connectionId });
     return { ...saved, manifest };
   }
 
@@ -377,11 +392,33 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     running.set(connection.id, { abort, done });
   }
 
+  /** A version of the connection's own connector, by id. */
+  async function versionOf(ctx: Call, connection: ConnectionView, manifestId: string): Promise<{ id: string; version: string; manifest: Manifest }> {
+    const v = await deps.services.call(getManifestVersion, { params: { connectorId: connection.connectorId, versionId: manifestId } }, ctx);
+    return { id: v.id, version: v.version, manifest: manifestSchema.parse(v.document) };
+  }
+
+  /**
+   * D378: a live connection read again moves to its candidate once the candidate passed its tests on it, from the version it
+   * served meanwhile (a compare-and-swap: a connection moved on by anything else is not moved). Recorded as the build's verify.
+   */
+  async function applyRebuild(ctx: Call, connectionId: string, candidateId: string): Promise<void> {
+    const rebuild = rebuilds.get(connectionId);
+    if (rebuild === undefined) return;
+    const moved = await deps.services.call(applyTestedConnectionVersion, {
+      params: { connectionId }, body: { fromManifestId: rebuild.live, toManifestId: candidateId },
+    }, ctx);
+    await record(ctx, connectionId, candidateId, 'verify', 'completed', { rebuilt: true, fromManifestId: rebuild.live, toManifestId: moved.manifestId }, null);
+  }
+
   /** Probe, reconcile, conform and propose (spec 16.3), after the reply. */
   async function pipeline(ctx: Call, connectionId: string, key: string, signal: AbortSignal): Promise<void> {
     let stage: BuildStage = 'probe';
     let connection = await deps.services.call(getConnection, { params: { connectionId } }, ctx);
-    let current = await manifestOf(ctx, connection);
+    // A live connection read again starts from the version its documentation was written as (D378): every object it
+    // documented, those left out before read again with what has been fixed since.
+    const rebuild = rebuilds.get(connectionId);
+    let current = rebuild === undefined ? await manifestOf(ctx, connection) : await versionOf(ctx, connection, rebuild.candidate);
     try {
       const parse = parseOf(await rowsOf(ctx, connectionId));
       if (parse.described === true && current.manifest.protocol.kind === 'email') {
@@ -402,7 +439,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         })) };
         current = await saveAndFollow(ctx, connectionId, connection.connectorId, raw, derivedKey(key, `raw${round}`));
         const out = await deps.services.call(inferConnection, {
-          body: { connectionId, sampleSize: SAMPLE, ...(only === undefined ? {} : { objects: only }) },
+          body: { connectionId, sampleSize: SAMPLE, ...(only === undefined ? {} : { objects: only }), ...sandboxed(connectionId) },
         }, ctx);
         return { compiled, out };
       };
@@ -439,7 +476,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const unreadable: string[] = [];
       for (const o of current.manifest.objects) {
         try {
-          await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: VERIFY_ROWS } } }, ctx);
+          await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: VERIFY_ROWS }, ...sandboxed(connectionId) } }, ctx);
         } catch (error) {
           if (!isAppError(error)) throw error;
           unreadable.push(o.name);
@@ -460,8 +497,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
 
       // 3. Conform: the suite, and again without any pushdown that failed it.
       stage = 'conform';
-      connection = await toProbing(deps.services, ctx, await deps.services.call(getConnection, { params: { connectionId } }, ctx));
-      let run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build' } },
+      // A live connection read again stays live while its candidate is tested (D378).
+      if (!rebuilds.has(connectionId)) connection = await toProbing(deps.services, ctx, await deps.services.call(getConnection, { params: { connectionId } }, ctx));
+      let run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build', ...sandboxed(connectionId) } },
         { ...ctx, idempotencyKey: derivedKey(key, 'conform1') })).id, signal);
       const removed = run.gate.failingOperators;
       if (removed.length > 0) {
@@ -470,7 +508,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           ...o, filters: o.filters.filter((f) => !removed.some((r) => r.object === names[i] && r.op === 'eq' && r.field === f.field)),
         })) };
         current = await saveAndFollow(ctx, connectionId, connection.connectorId, compile(final, current.manifest).document, derivedKey(key, 'conformed'));
-        run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build' } },
+        run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build', ...sandboxed(connectionId) } },
           { ...ctx, idempotencyKey: derivedKey(key, 'conform2') })).id, signal);
       }
       const conform = {
@@ -481,6 +519,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return;
       }
       await record(ctx, connectionId, current.id, 'conform', 'completed', conform, null);
+      await applyRebuild(ctx, connectionId, current.id);
 
       // 4. Propose mapping.
       stage = 'propose_mapping';
@@ -514,7 +553,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         // dropped or sent to be corrected (the UI walkthrough: data.police.uk).
         const slow: { object: string; reason: string }[] = [];
         const readOne = async (o: Manifest['objects'][number]) => {
-          const out = await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: SAMPLE } } }, ctx);
+          const out = await deps.services.call(readObject, { body: { connectionId, reason: 'probe', step: { object: o.name, limit: SAMPLE }, ...sandboxed(connectionId) } }, ctx);
           const filled = Object.fromEntries(o.fields.map((f) => [f.name, out.rows.filter((r) => r[f.name] !== null && r[f.name] !== undefined).length]));
           probed.push({ object: o.name, sampled: out.rows.length, filled });
           observed.push(asObserved(o, out.rows.length, filled));
@@ -584,8 +623,9 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       if (signal.aborted) return;
 
       stage = 'conform';
-      connection = await toProbing(deps.services, ctx, await deps.services.call(getConnection, { params: { connectionId } }, ctx));
-      let run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build' } },
+      // A live connection read again stays live while its candidate is tested (D378).
+      if (!rebuilds.has(connectionId)) connection = await toProbing(deps.services, ctx, await deps.services.call(getConnection, { params: { connectionId } }, ctx));
+      let run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build', ...sandboxed(connectionId) } },
         { ...ctx, idempotencyKey: derivedKey(key, 'conform1') })).id, signal);
       const removed = run.gate.failingOperators;
       if (removed.length > 0) {
@@ -600,7 +640,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
             },
           })),
         }, derivedKey(key, 'conformed'));
-        run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build' } },
+        run = await waitForRun(ctx, (await deps.services.call(startConformanceRun, { body: { connectionId, trigger: 'build', ...sandboxed(connectionId) } },
           { ...ctx, idempotencyKey: derivedKey(key, 'conform2') })).id, signal);
       }
       const conform = { runId: run.id, verified: run.gate.verified, passed: run.passedCount, failed: run.failedCount, failedClasses: run.gate.failedClasses, removed };
@@ -609,6 +649,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         return;
       }
       await record(ctx, connectionId, current.id, 'conform', 'completed', conform, null);
+      await applyRebuild(ctx, connectionId, current.id);
 
       stage = 'propose_mapping';
       const proposals = proposeMapping(current.manifest.objects, observed.filter((o) => current.manifest.objects.some((x) => x.name === o.object)));
@@ -1017,7 +1058,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
             return rawObject(o.name, { method: request.method, path: request.path, query: request.query, headers: request.headers, ...(request.body === undefined ? {} : { body: request.body }) });
           }),
         }, derivedKey(key, `raw-r${round}`));
-        const out = await deps.services.call(inferConnection, { body: { connectionId, sampleSize: SAMPLE } }, ctx);
+        const out = await deps.services.call(inferConnection, { body: { connectionId, sampleSize: SAMPLE, ...sandboxed(connectionId) } }, ctx);
         for (const o of out.schema.objects) {
           const at = o.recordsPath === null || o.recordsPath === '' || o.recordsPath === '$' ? 'the body itself' : o.recordsPath;
           found.push(`${o.object}: its first request's records sit at ${at}; their fields: ${o.fields.slice(0, FIELDS_TOLD).map((f) => `${f.path} (${f.type})`).join(', ')}`);
@@ -1222,6 +1263,41 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const done = pipeline(call(ctx), connectionId, ctx.idempotencyKey!, abort.signal)
         .catch((error: unknown) => deps.logger.failure('a build failed', error, { event: 'build.failed', resourceId: connectionId }))
         .finally(() => running.delete(connectionId));
+      running.set(connectionId, { abort, done });
+      return view(ctx, connection);
+    },
+
+    /**
+     * D378, "Read it again" on a connection in use: its connector is built again from the documentation it was written from,
+     * every object it documented (those left out before included), as a candidate version read, inferred and tested while
+     * the connection keeps serving the version it runs; once the candidate passes, the connection moves to it in one step.
+     * Only a connector Silo wrote from documentation; anything else is repaired from its Health.
+     */
+    async rebuild(ctx: Context, connectionId: string): Promise<BuildView> {
+      const connection = await load(ctx, connectionId, 'member_or_principal');
+      if (connection.status !== 'active' && connection.status !== 'verified') {
+        throw new AppError('conflict', 'Read it again rebuilds a connection in use; one still being built is read again from its build', {
+          code: 'build.not_live', details: { status: connection.status },
+        });
+      }
+      const rows = await rowsOf(ctx, connectionId);
+      const written = rows.find((r) => r.stage === 'parse' && r.status === 'completed');
+      if (written === undefined) {
+        throw new AppError('conflict', 'only a connector Silo wrote from documentation can be read again: repair this one from its Health, or connect the system again', {
+          code: 'build.not_written',
+        });
+      }
+      if (running.has(connectionId) || rows.some((r) => r.status === 'running' && Date.now() - Date.parse(r.startedAt) < STALE_MS)) {
+        throw new AppError('conflict', 'this connection is already being read', { code: 'build.running' });
+      }
+      rebuilds.set(connectionId, { live: connection.manifestId, candidate: written.manifestId });
+      const abort = new AbortController();
+      const done = pipeline(call(ctx), connectionId, ctx.idempotencyKey!, abort.signal)
+        .catch((error: unknown) => deps.logger.failure('a rebuild failed', error, { event: 'build.failed', resourceId: connectionId }))
+        .finally(() => {
+          running.delete(connectionId);
+          rebuilds.delete(connectionId);
+        });
       running.set(connectionId, { abort, done });
       return view(ctx, connection);
     },

@@ -601,6 +601,7 @@ export const ROUTES = {
   readWorkbookRanges: { method: 'GET', path: '/api/v1/workbooks/:workbookId/ranges', keyed: false, session: 'complete', access: 'own', writes: false },
   readWorkspaceAnalysis: { method: 'GET', path: '/api/v1/workspace/analyses/:manifestId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   rebaseOntologyBranch: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/rebase', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
+  rebuildConnection: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/rebuilds', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   rebuildIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/rebuild', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   reconcileWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/reconciliations', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   recordCanvasInteraction: { method: 'POST', path: '/api/v1/canvas/interactions', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
@@ -1425,6 +1426,7 @@ export interface Routes {
   readWorkbookRanges: typeof m37.readWorkbookRanges;
   readWorkspaceAnalysis: typeof m37.readWorkspaceAnalysis;
   rebaseOntologyBranch: typeof m19.rebaseOntologyBranch;
+  rebuildConnection: typeof m7.rebuildConnection;
   rebuildIndexType: typeof m18.rebuildIndexTypeRoute;
   reconcileWarehouse: typeof m36.reconcileWarehouseRoute;
   recordCanvasInteraction: typeof m8.recordCanvasInteraction;
