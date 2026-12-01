@@ -539,3 +539,16 @@ Palantir parity: AIP Agent Studio's tools: an agent's Actions chosen by its buil
     turn offers "Run it", which runs it as the asker, through runPipeline (pipeline.save, silo.import on its output
     Silo).
   - An agent without the tool is not told of the pipelines, and a run asked of it is refused.
+
+## Action values read by an AI function (D394, 2026-12-01)
+
+Palantir parity: AIP Logic functions used by Actions.
+
+- **Spec 42.4, an Action rule's value may come from an AI function** (D390) of the Action type's ontology version, as
+  it may from a code function (D392). It is checked when the version is published.
+  - Each target's text (the function's input properties as read now, labelled) is read by Silo's AI through the
+    gateway's `extractRecords`, as a question's values are (D381). The targets of one system go ten to a call, only where
+    that system lets Silo's AI read its text. Recorded as `record_extraction` with caller `actions`.
+  - Where the text does not state it, there is no value. A system switched off, or the AI not answering, refuses the Action
+    at plan, saying why.
+  - The values are in the preview, so the approvers see what Silo's AI read before anything is written.

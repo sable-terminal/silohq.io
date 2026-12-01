@@ -168,9 +168,10 @@ export function checkDefinition(def: VersionDefinition, ontology: OntologyManife
     if ('parameter' in value) {
       if (!names.has(value.parameter)) throw refused(`${value.parameter} is not a parameter`, 'action_type.parameter_unknown', { at });
     } else if ('function' in value) {
-      // D392: a code function of the same ontology version, over this type's objects (or none).
-      const fn = ontology.functions.find((f) => f.apiName === value.function && f.kind === 'code' && f.status !== 'retired');
-      if (fn === undefined) throw refused(`${value.function} is not a code function in that ontology version`, 'action_type.function_unknown', { at });
+      // D392: a code function of the same ontology version, over this type's objects (or none); D394: or an AI function
+      // reading this type's text.
+      const fn = ontology.functions.find((f) => f.apiName === value.function && (f.kind === 'code' || f.kind === 'ai') && f.status !== 'retired');
+      if (fn === undefined) throw refused(`${value.function} is not a code or AI function in that ontology version`, 'action_type.function_unknown', { at });
       if (fn.version.inputs.objectTypeIds.length > 0 && !fn.version.inputs.objectTypeIds.includes(type.id)) {
         throw refused(`${value.function} reads another type's objects`, 'action_type.function_unknown', { at });
       }

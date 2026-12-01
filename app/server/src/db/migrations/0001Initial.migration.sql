@@ -3132,7 +3132,9 @@ create table platform.model_calls (
                                                            -- D383: a pipeline's AI step, reading each row's text.
                                                            'workspace',
                                                            -- D389: the Object Index, embedding its objects' text.
-                                                           'index-builder')),
+                                                           'index-builder',
+                                                           -- D394: an Action's value read by an AI function from the target's text.
+                                                           'actions')),
   -- record_extraction (D381): the text of records read for a question, sent so the AI can read a value from it.
   -- record_embedding (D389): an Object Index entry's text embedded, to search by meaning.
   request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction',

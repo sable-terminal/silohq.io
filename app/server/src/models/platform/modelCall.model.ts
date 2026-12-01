@@ -24,7 +24,8 @@ export interface ModelCall {
     | 'ontology'
     | 'executor'
     | 'workspace'
-    | 'index-builder';
+    | 'index-builder'
+    | 'actions';
   requestType:
     | 'vocabulary'
     | 'document_extraction'
@@ -76,7 +77,8 @@ export interface NewModelCall {
     | 'ontology'
     | 'executor'
     | 'workspace'
-    | 'index-builder';
+    | 'index-builder'
+    | 'actions';
   requestType:
     | 'vocabulary'
     | 'document_extraction'

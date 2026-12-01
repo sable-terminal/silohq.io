@@ -21,6 +21,11 @@ import { putFunction } from '../../src/contracts/ontology/element.contract.ts';
 import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import type { Signed } from './connect.helper.ts';
 import { createWritebackCell, freePort, type WritebackCell } from './writeback.helper.ts';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { service as modelGatewayService } from '../../src/routes/model-gateway/index.route.ts';
 
 let wb: WritebackCell;
 let gateway: ServiceClient;
@@ -61,6 +66,35 @@ const setScore = (w: WritebackCell): VersionDefinitionInput => ({
 });
 
 let setScoreType: string;
+/** D394: the stand-in model's requests; it reads each record's email's name part. */
+const modelRequests: unknown[] = [];
+let modelServer: Server | undefined;
+
+/** A stand-in for Silo's AI: for each record sent, the part of its email before the @. */
+async function standInModel(): Promise<string> {
+  modelServer = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      modelRequests.push(body);
+      const text = (body.messages[1].content as { text: string }[]).map((c) => c.text).join('\n');
+      const records = [...text.matchAll(/Record ([0-9a-f-]{36})\nEmail: ([^@\s]+)@/g)].map(([, ref, local]) => ({ ref, values: { name_from_email: local } }));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ records }) }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }));
+    });
+  });
+  await new Promise<void>((resolve) => modelServer!.listen(0, '127.0.0.1', resolve));
+  const dir = mkdtempSync(path.join(tmpdir(), 'silo-actions-model-'));
+  const token = path.join(dir, 'token');
+  writeFileSync(token, 'model-token\n');
+  const routes = path.join(dir, 'routes.json');
+  writeFileSync(routes, JSON.stringify([{
+    role: 'document_extraction', provider: 'self_hosted', endpoint: `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`, model: 'open-weights-test',
+    region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: token }, maxOutputTokens: 4096,
+  }]));
+  return routes;
+}
 
 async function approve(m: MutationView, who: Signed): Promise<void> {
   await gateway.call(decideApproval, { params: { chainId: m.chain!.id }, body: { decision: 'approved', diffHash: m.diffHash! } }, wb.cell.as(who));
@@ -70,6 +104,8 @@ before(async () => {
   wb = await createWritebackCell({
     start: async (cell) => {
       // actions and approvals call each other: each is told the other's address.
+      // D394: Silo's AI, for an Action's value read from the target's text: started first, so actions knows where it is.
+      await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: await standInModel() });
       const [actionsPort, approvalsPort] = [await freePort(), await freePort()];
       await cell.start(createActionsService(), 'actions', 'test_app', { HTTP_PORT: String(actionsPort), SERVICE_URL_APPROVALS: `http://127.0.0.1:${approvalsPort}` });
       await cell.start(approvalsService, 'approvals', 'test_app', { HTTP_PORT: String(approvalsPort) });
@@ -87,6 +123,7 @@ before(async () => {
 
 after(async () => {
   await wb?.close();
+  modelServer?.close();
 });
 
 describe('Action types (spec 42)', () => {
@@ -425,5 +462,33 @@ describe('an Action\'s value from a code function (D392)', () => {
     }, keyed(root));
     assert.equal(refused.refusedStage, 'plan');
     assert.match(refused.refusalReason!, /miscounted_score gave 1 values for 2 targets/);
+  });
+});
+
+describe('an Action\'s value read by an AI function from the target\'s text (D394)', () => {
+  test('each target\'s text read through the gateway, the values in the preview before approval, recorded as the Action\'s', async () => {
+    const branch = await gateway.call(openBranch, { body: { name: 'names' } }, keyed(root));
+    await gateway.call(putFunction, { params: { branchId: branch.id, apiName: 'name_from_email' }, body: {
+      kind: 'ai', expression: 'the person\'s name as their email address gives it', inputs: { properties: [{ objectType: 'contact', property: 'email' }] },
+      outputType: { dataType: 'string' },
+    } as never }, keyed(root));
+    const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Names' } }, keyed(root));
+    await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, wb.cell.as(root));
+    const merged = await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));
+    const typeId = await actionType('name_from_email', (w) => ({
+      ontologyVersionId: merged.version.id, objectTypeId: w.contactTypeId, properties: ['name'], parameters: [],
+      rules: [{ kind: 'set_property', property: 'name', value: { function: 'name_from_email' } }],
+      permittedConnections: [w.restConnection],
+    }));
+    const sent = modelRequests.length;
+    const m = await gateway.call(proposeMutation, {
+      body: { actionTypeId: typeId, parameters: {}, objects: [{ connectionId: wb.restConnection, reference: 'c4' }, { connectionId: wb.restConnection, reference: 'c5' }] },
+    }, keyed(root));
+    assert.equal(m.status, 'awaiting_approval', JSON.stringify([m.refusedStage, m.refusalReason]));
+    assert.equal(modelRequests.length, sent + 1, 'both targets in one call');
+    assert.deepEqual(m.preview!.rows.map((r) => r.proposed).sort(), ['p4', 'p5'], 'what the AI read, shown before anyone approves');
+    const { rows } = await inTx(wb.cell.app, { orgId: wb.cell.org }, () => wb.cell.app.query(
+      `select caller_service, request_type from platform.model_calls where organisation_id = $1 order by occurred_at desc limit 1`, [wb.cell.org]));
+    assert.deepEqual(rows[0], { caller_service: 'actions', request_type: 'record_extraction' });
   });
 });

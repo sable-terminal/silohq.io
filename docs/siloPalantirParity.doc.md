@@ -58,7 +58,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | Palantir | Silo | Standing | Closes it |
 |---|---|---|---|
 | AIP Assist / chat over the ontology | Ask: questions over the data, and (D386) a conversation, replies in words where a message is not about the data, a plan the vocabulary refused sent back to the model once | Match *check* | — |
-| AIP Logic: AI functions without code | AI functions (D390): instructions over one type's text, a typed value; a property computed by one, read in answers, apps and object pages; used by pipelines' AI steps | Match *check* | Action parameters filled by an AI function |
+| AIP Logic: AI functions without code | AI functions (D390): instructions over one type's text, a typed value; a property computed by one, read in answers, apps and object pages; used by pipelines' AI steps | Match *check* | — (D394: an Action's values read by an AI function, shown before approval) |
 | AIP Agent Studio: agents with tools over the ontology | AI agents (D236): brief, types, tools; the Action types each may propose with, and pipelines run from a conversation, the person confirming (D393) | Match *check* | Agents used from Studio apps |
 | Evaluations of AI outputs | Compile canary, tuning (Bayesian work); checks of AI functions (D391): cases from objects with known answers, run by version on main or a branch, scored and kept, drift said | Match *check* | Checks of Ask's compile on a person's own questions |
 | Document intelligence (PDF, scans) | Import Silo extraction (62.5), transcription | Match *check* | — |
@@ -88,5 +88,6 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 9. **D391:** evaluations of AI functions: built.
 10. **D392:** code functions (TypeScript, Python) for properties, apps and Actions: built.
 11. **D393:** agents' Action types, and pipelines run from Ask, confirmed by the person: built.
+12. **D394:** Action values read by an AI function from each target's text, in the preview before approval: built.
 
 Then go through each line marked *check* by hand, against the same task done in Foundry.

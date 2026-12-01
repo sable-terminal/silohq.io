@@ -46,8 +46,11 @@ export const extractDocument = defineContract({
  */
 export const extractRecords = defineContract({
   service: 'model-gateway', name: 'extractRecords', method: 'POST', path: '/v1/record-extractions',
-  /** The executor for a question (D381); the workspace for a pipeline's AI step (D383). */
-  callers: ['executor', 'workspace'],
+  /**
+   * The executor for a question (D381); the workspace for a pipeline's AI step (D383) and a check of an AI function (D391);
+   * actions for an Action's value read by an AI function from the target's text, shown in the preview before approval (D394).
+   */
+  callers: ['executor', 'workspace', 'actions'],
   context: 'organisation', idempotency: 'none',
   timeoutMs: 180_000,
   body: z.strictObject({

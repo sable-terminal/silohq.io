@@ -39,8 +39,10 @@ import { runSandboxed } from '../../utils/sandbox.util.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { tenantMigrationRepo } from '../../repos/platform/tenantMigration.repo.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { AppError } from '../../utils/errors.util.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { readableText } from '../../utils/readableText.util.ts';
+import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { CEL_TYPE, stillDeclared, WRITING_PROTOCOLS, type ActionTypes } from './actionTypes.service.ts';
 import { MESSAGE_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
@@ -124,31 +126,62 @@ function valueOf(source: Exclude<ValueSource, { function: string }>, params: Rec
 
 /** D392: a code function's run for one proposal, at most (milliseconds from when the code starts). */
 const CODE_TIME_MS = 10_000;
+/** D394: targets' texts sent to Silo's AI in one call; text of one target, at most (characters). */
+const AI_BATCH = 10;
+const AI_TEXT = 18_000;
+
+type ReadText = (body: { connectionIds: string[]; fields: { name: string; type: 'string' | 'integer' | 'decimal' | 'date' | 'boolean'; find: string }[]; records: { ref: string; text: string }[] })
+  => Promise<{ records: { ref: string; values: Record<string, unknown> }[] }>;
+
+/** D394: a value Silo's AI read, as its function's type gives it; anything else is no value. */
+function readAs(value: unknown, type: string): unknown {
+  if (value === null || value === undefined) return null;
+  switch (type) {
+    case 'string': return typeof value === 'string' && value.trim() !== '' ? value : null;
+    case 'integer': return typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
+    case 'decimal': return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    case 'date': return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+    case 'boolean': return typeof value === 'boolean' ? value : null;
+    default: return null;
+  }
+}
 
 /**
- * D392: the values a proposal writes, a code function's left pending as each target is planned, then each function run
- * once in the sandbox over every target waiting on it (main(items), each { object: current, params, row }) and the values
- * filled where they wait. Code that fails or gives the wrong number of values refuses the Action, saying why.
+ * D392: the values a proposal writes, a function's left pending as each target is planned, then each function run once
+ * over every target waiting on it and the values filled where they wait.
+ * - A code function runs in the sandbox: main(items), each { object: current, params, row }. Code that fails or gives
+ *   the wrong number of values refuses the Action, saying why.
+ * - D394: an AI function has Silo's AI read each target's text (its input properties as read now, labelled), through
+ *   the model gateway as a question's values are (D381), only where the target's system lets it read text; where the
+ *   text does not state it, no value. The values are in the preview the approvers see before anything is written.
  */
 class Values {
-  private readonly pending: { values: Record<string, unknown>; key: string; fn: string; item: { object: Record<string, unknown>; params: Record<string, unknown>; row: Record<string, unknown> } }[] = [];
+  private readonly pending: {
+    values: Record<string, unknown>; key: string; fn: string; connectionId: string | undefined;
+    item: { object: Record<string, unknown>; params: Record<string, unknown>; row: Record<string, unknown> };
+  }[] = [];
   private readonly functions: OntologyManifest['functions'];
-  constructor(functions: OntologyManifest['functions']) {
+  private readonly type: ObjectTypeView;
+  private readonly readText: ReadText;
+  constructor(functions: OntologyManifest['functions'], type: ObjectTypeView, readText: ReadText) {
     this.functions = functions;
+    this.type = type;
+    this.readText = readText;
   }
 
-  set(values: Record<string, unknown>, key: string, source: ValueSource, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}): void {
+  set(values: Record<string, unknown>, key: string, source: ValueSource, params: Record<string, unknown>, current: Record<string, unknown>,
+    row: Record<string, unknown> = {}, connectionId?: string): void {
     if ('function' in source) {
       values[key] = null;
-      this.pending.push({ values, key, fn: source.function, item: { object: current, params, row } });
+      this.pending.push({ values, key, fn: source.function, connectionId, item: { object: current, params, row } });
     } else {
       values[key] = valueOf(source, params, current, row);
     }
   }
 
-  all(sources: Record<string, ValueSource>, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}): Record<string, unknown> {
+  all(sources: Record<string, ValueSource>, params: Record<string, unknown>, current: Record<string, unknown>, row: Record<string, unknown> = {}, connectionId?: string): Record<string, unknown> {
     const values: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(sources)) this.set(values, k, v, params, current, row);
+    for (const [k, v] of Object.entries(sources)) this.set(values, k, v, params, current, row, connectionId);
     return values;
   }
 
@@ -161,14 +194,48 @@ class Values {
     const byFunction = new Map<string, typeof this.pending>();
     for (const p of this.pending.splice(0)) byFunction.set(p.fn, [...(byFunction.get(p.fn) ?? []), p]);
     for (const [name, waiting] of byFunction) {
-      const fn = this.functions.find((f) => f.apiName === name && f.kind === 'code');
-      if (fn === undefined || fn.version.language === undefined) throw new Refusal('plan', `the code function ${name} is not in the Action type's ontology version`);
+      const fn = this.functions.find((f) => f.apiName === name && (f.kind === 'code' || f.kind === 'ai'));
+      if (fn === undefined) throw new Refusal('plan', `the function ${name} is not in the Action type's ontology version`);
+      if (fn.kind === 'ai') {
+        await this.read(fn, waiting);
+        continue;
+      }
+      if (fn.version.language === undefined) throw new Refusal('plan', `the code function ${name} names no language`);
       const out = await runSandboxed(fn.version.language, fn.version.expression, waiting.map((w) => w.item), { now, limits: { timeMs: CODE_TIME_MS } });
       if (!out.ok) throw new Refusal('plan', `the code function ${name} failed: ${out.message}${out.line !== undefined ? ` (line ${out.line})` : ''}`);
       if (!Array.isArray(out.value) || out.value.length !== waiting.length) {
         throw new Refusal('plan', `the code function ${name} gave ${Array.isArray(out.value) ? out.value.length : 'no list of'} values for ${waiting.length} targets`);
       }
       waiting.forEach((w, n) => { w.values[w.key] = (out.value as unknown[])[n] ?? null; });
+    }
+  }
+
+  /** D394: each target's text, read by Silo's AI with the function's instructions, the targets of one system together. */
+  private async read(fn: OntologyManifest['functions'][number], waiting: typeof this.pending): Promise<void> {
+    const inputs = fn.version.inputs.propertyIdentityIds.map((id) => this.type.properties.find((p) => p.identityId === id)).filter((p) => p !== undefined);
+    const type = fn.version.outputType.dataType as 'string' | 'integer' | 'decimal' | 'date' | 'boolean';
+    const texts = waiting.map((w) => inputs.flatMap((p) => {
+      const v = w.item.object[p.apiName];
+      return typeof v === 'string' && v.trim() !== '' ? [`${p.displayName}: ${readableText(v)}`] : [];
+    }).join('\n').slice(0, AI_TEXT));
+    const groups = new Map<string, number[]>();
+    waiting.forEach((w, n) => {
+      if (texts[n] === '' || w.connectionId === undefined) return;
+      groups.set(w.connectionId, [...(groups.get(w.connectionId) ?? []), n]);
+    });
+    for (const [connectionId, indexes] of groups) {
+      for (let at = 0; at < indexes.length; at += AI_BATCH) {
+        const batch = indexes.slice(at, at + AI_BATCH).map((n) => ({ n, ref: uuidv7() }));
+        let out: Awaited<ReturnType<ReadText>>;
+        try {
+          out = await this.readText({ connectionIds: [connectionId], fields: [{ name: fn.apiName, type, find: fn.version.expression }], records: batch.map((b) => ({ ref: b.ref, text: texts[b.n]! })) });
+        } catch (error) {
+          throw new Refusal('plan', isAppError(error) && error.code === 'model.ai_text_off'
+            ? `Silo's AI may not read the text of a system this Action writes to (its super admin switched it off), so ${fn.apiName} has no value`
+            : `Silo's AI could not read the records for ${fn.apiName}: ${isAppError(error) ? error.message : 'it could not be reached'}`);
+        }
+        for (const b of batch) waiting[b.n]!.values[waiting[b.n]!.key] = readAs(out.records.find((r) => r.ref === b.ref)?.values[fn.apiName], type);
+      }
     }
   }
 }
@@ -360,7 +427,8 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
 
       // read prior state, then the submission criteria and the values
       const targets: PlannedTarget[] = [];
-      const planned = new Values(ontology.functions);
+      const planned = new Values(ontology.functions, objectType,
+        (body) => deps.services.call(extractRecords, { body }, callOptions(ctx)) as Promise<{ records: { ref: string; values: Record<string, unknown> }[] }>);
       // Each read record's values now by property, for the approval policies' value conditions (D303).
       const currentOf = new Map<string, Record<string, unknown>>();
       const notRestored: Preview['notRestored'] = [];
@@ -403,7 +471,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             targets.push({
               id: targetId, objectId: objectIdentity(organisationId, objectType.id, connectionId, sourceObject, ref.reference), connectionId, sourceObject,
               entityReference: ref.reference, operation: 'custom', customAction: custom.customAction, fields: [], properties: [],
-              newValues: planned.all(custom.inputs, params, {}, ref.row ?? {}),
+              newValues: planned.all(custom.inputs, params, {}, ref.row ?? {}, connectionId),
               prior: {}, idempotencyKey: `${id}:${targetId}`, connectorVersion: found.manifest.identity.version,
             });
           }
@@ -444,7 +512,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             const changes = changesOf(connectionId);
             targets.push({
               id: targetId, objectId, connectionId, sourceObject, entityReference: ref.reference, operation: 'custom', customAction: custom.customAction,
-              fields: changes, properties: [], newValues: planned.all(custom.inputs, params, current, ref.row ?? {}),
+              fields: changes, properties: [], newValues: planned.all(custom.inputs, params, current, ref.row ?? {}, connectionId),
               prior: Object.fromEntries(changes.map((f) => [f, record[f] ?? null])), idempotencyKey: `${id}:${targetId}`, connectorVersion: read.connectorVersion,
             });
             continue;
@@ -463,7 +531,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
             const field = fieldOf(objectType, rule.property, connectionId);
             if (field === undefined || keptCurrent(connectionId, ref.reference, rule.property)) continue;
             if (rule.kind === 'clear_property') newValues[field] = null;
-            else planned.set(newValues, field, rule.value, params, current, ref.row ?? {});
+            else planned.set(newValues, field, rule.value, params, current, ref.row ?? {}, connectionId);
             properties.push(rule.property);
           }
           if (Object.keys(newValues).length === 0) {
@@ -507,7 +575,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         for (const [property, source] of Object.entries(rule.values)) {
           const field = fieldOf(objectType, property, createOn!);
           if (field === undefined) continue;
-          planned.set(newValues, field, source, params, {});
+          planned.set(newValues, field, source, params, {}, {}, createOn!);
           properties.push(property);
         }
         await planned.fill(Date.now());
