@@ -17,6 +17,8 @@ import { readFileSync } from 'node:fs';
 import { request as plainRequest, type IncomingHttpHeaders } from 'node:http';
 import { request as tlsRequest } from 'node:https';
 import { z } from 'zod';
+import Anthropic from '@anthropic-ai/sdk';
+import { AnthropicVertex } from '@anthropic-ai/vertex-sdk';
 import type { DocumentMediaType, ModelRoute, TranscriptionMediaType } from '../config/model.config.ts';
 import { AppError, isAppError } from '../utils/errors.util.ts';
 import type { TimedSegment, TimedWord } from '../utils/transcript.util.ts';
@@ -98,6 +100,8 @@ export interface ModelProvider {
 export const TRANSCRIPTION_CODECS: Readonly<Record<ModelRoute['provider'], readonly string[]>> = {
   vertex_ai: ['aac', 'opus', 'flac', 'pcm_s16le', 'pcm_mulaw', 'pcm_alaw', 'mp3'],
   self_hosted: ['aac', 'alac', 'opus', 'vorbis', 'flac', 'pcm_s16le', 'pcm_s24le', 'pcm_s32le', 'pcm_f32le', 'pcm_u8', 'pcm_mulaw', 'pcm_alaw', 'mp3'],
+  // D387: Claude does not transcribe (config refuses a Claude transcription route).
+  anthropic: [], vertex_claude: [],
 };
 
 /** Vectors as the route promises them: one per text, each of its dimensions; anything else is refused, never padded. */
@@ -134,6 +138,9 @@ export function createModelProvider(route: ModelRoute, options: ModelProviderOpt
       return vertexAi(route, http);
     case 'self_hosted':
       return chatCompletions(route, http, form);
+    case 'anthropic':
+    case 'vertex_claude':
+      return claudeProvider(route, auth);
   }
 }
 
@@ -299,6 +306,164 @@ function vertexAi(route: ModelRoute, http: Http): ModelProvider {
       };
     },
   };
+}
+
+// ----------------------------------------------------------------------------- Claude (D387)
+
+/** Words Claude's structured outputs do not take: the gateway checks every reply against the caller's full schema anyway. */
+const CLAUDE_UNSUPPORTED = new Set([
+  'minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'pattern', 'minItems', 'maxItems',
+  'uniqueItems', 'minProperties', 'maxProperties', 'propertyNames', 'default', '$schema', 'contentEncoding', 'contentMediaType',
+]);
+const CLAUDE_FORMATS = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'uri', 'ipv4', 'ipv6', 'uuid']);
+
+/**
+ * The output schema as Claude's structured outputs take it (constraints it does not take removed, every object closed),
+ * or undefined where it cannot be said that way (a map of any keys, a schema that refers to itself): then the schema is
+ * given in the instructions instead, and the reply checked as every reply is.
+ */
+export function claudeSchema(schema: unknown): Record<string, unknown> | undefined {
+  let expressible = true;
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (node === null || typeof node !== 'object') return node;
+    const n = node as Record<string, unknown>;
+    if (n['additionalProperties'] !== undefined && n['additionalProperties'] !== false) expressible = false;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(n)) {
+      if (CLAUDE_UNSUPPORTED.has(key)) continue;
+      if (key === 'format' && (typeof value !== 'string' || !CLAUDE_FORMATS.has(value))) continue;
+      out[key] = key === 'properties' || key === '$defs' || key === 'definitions'
+        ? Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, s]) => [name, walk(s)])) : walk(value);
+    }
+    if (out['type'] === 'object' || out['properties'] !== undefined) out['additionalProperties'] = false;
+    return out;
+  };
+  const converted = walk(schema) as Record<string, unknown>;
+  // A definition that refers to itself, directly or through others, is recursive.
+  const defs = (converted['$defs'] ?? converted['definitions'] ?? {}) as Record<string, unknown>;
+  const refsOf = (node: unknown): string[] => {
+    const text = JSON.stringify(node);
+    return [...text.matchAll(/"\$ref":"#\/(?:\$defs|definitions)\/([^"]+)"/g)].map((m) => m[1]!);
+  };
+  const recursive = (name: string, seen: Set<string>): boolean => {
+    if (seen.has(name)) return true;
+    const next = new Set(seen).add(name);
+    return refsOf(defs[name]).some((r) => recursive(r, next));
+  };
+  if (Object.keys(defs).some((name) => recursive(name, new Set()))) expressible = false;
+  if (JSON.stringify(converted).includes('"$ref":"#"')) expressible = false;
+  return expressible ? converted : undefined;
+}
+
+const CLAUDE_FINISH: Readonly<Record<string, FinishReason>> = { end_turn: 'stop', max_tokens: 'length', refusal: 'filtered', model_context_window_exceeded: 'length' };
+
+/** A reply's JSON, where the model wrote it as text (a schema given in the instructions): fences and words around it dropped. */
+function jsonText(text: string): string {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
+  const body = (fenced?.[1] ?? text).trim();
+  const start = body.search(/[{[]/);
+  return start <= 0 ? body : body.slice(start);
+}
+
+/**
+ * Claude, through Anthropic's official SDK (D387): Anthropic's own API with a key read from a file, or Claude on Vertex AI
+ * with the cell's workload identity (the same token the Gemini routes use). The task as the system prompt, the vocabulary
+ * and question (and a document, where one is sent) as the message; the caller's schema as structured output where it can
+ * be said that way. Thinking is the model's own, at the route's effort. On Anthropic's API a refusal is answered by the
+ * fallback model Anthropic chooses (server-side fallbacks); a refusal that stands is a filtered reply, as on any route.
+ */
+function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
+  const firstParty = route.provider === 'anthropic';
+  const apiKey = firstParty ? (route.auth as { kind: 'api_key_file'; file: string }).file : undefined;
+  let key: string | undefined;
+  if (apiKey !== undefined) {
+    try {
+      key = readFileSync(apiKey, 'utf8').trim();
+    } catch {
+      throw new AppError('configuration', `model route ${route.name}: cannot read its API key file`, { code: 'config.model.token_file' });
+    }
+    if (key === '') throw new AppError('configuration', `model route ${route.name}: its API key file is empty`, { code: 'config.model.token_file' });
+  }
+  const options = { timeout: route.timeoutMs, maxRetries: 1 };
+  const firstPartyClient = firstParty ? new Anthropic({ apiKey: key!, baseURL: route.endpoint, ...options }) : undefined;
+  const vertexClient = async () => {
+    const token = await auth();
+    return new AnthropicVertex({ projectId: route.project!, region: route.region, accessToken: token ?? null, ...options });
+  };
+  const unsupported = (what: string) => async (): Promise<never> => {
+    throw new AppError('configuration', `model route ${route.name}: Claude does not ${what}`, { code: 'config.model.role' });
+  };
+  return {
+    route,
+    embed: unsupported('make embeddings'),
+    transcribe: unsupported('transcribe'),
+    async generate(request) {
+      const schema = claudeSchema(request.output.schema);
+      const system = schema !== undefined ? request.system
+        : `${request.system}\n\nAnswer with one JSON value matching this JSON Schema, and nothing else:\n${JSON.stringify(request.output.schema)}`;
+      const content: Anthropic.ContentBlockParam[] = [];
+      const doc = request.document;
+      if (doc?.mediaType === 'application/pdf') {
+        content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: doc.data.toString('base64') } });
+      } else if (doc?.mediaType === 'image/png' || doc?.mediaType === 'image/jpeg') {
+        content.push({ type: 'image', source: { type: 'base64', media_type: doc.mediaType, data: doc.data.toString('base64') } });
+      }
+      content.push({ type: 'text', text: request.user });
+      if (doc?.mediaType === 'text/plain') content.push({ type: 'text', text: `The document:\n${doc.data.toString('utf8')}` });
+      // The route's own time, told apart from the caller going away.
+      const timer = new AbortController();
+      const limit = setTimeout(() => timer.abort(new TimedOut(route.timeoutMs)), route.timeoutMs);
+      const signal = AbortSignal.any([request.signal, timer.signal]);
+      const body = {
+        model: route.model, max_tokens: request.maxOutputTokens, system, messages: [{ role: 'user' as const, content }],
+        ...(schema !== undefined || route.effort !== undefined
+          ? { output_config: { ...(route.effort === undefined ? {} : { effort: route.effort }), ...(schema === undefined ? {} : { format: { type: 'json_schema' as const, schema } }) } } : {}),
+      };
+      let message: Anthropic.Message | Anthropic.Beta.BetaMessage;
+      try {
+        message = firstPartyClient !== undefined
+          ? await firstPartyClient.beta.messages.stream({ ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal }).finalMessage()
+          : await (await vertexClient()).messages.stream(body, { signal }).finalMessage();
+      } catch (error) {
+        throw claudeError(error, signal);
+      } finally {
+        clearTimeout(limit);
+      }
+      const text = (message.content as { type: string; text?: string }[]).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
+      const usage = message.usage as { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+      return {
+        text: schema !== undefined ? text : jsonText(text),
+        model: modelOf(message.model, route),
+        usage: {
+          inputTokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
+          outputTokens: usage.output_tokens, thinkingTokens: 0,
+        },
+        finish: CLAUDE_FINISH[message.stop_reason ?? ''] ?? 'other',
+      };
+    },
+  };
+}
+
+/** The SDK's failure as the gateway's, by its typed class: never a body or a message read into the error. */
+function claudeError(error: unknown, signal: AbortSignal): unknown {
+  if (signal.aborted) return abortError(signal);
+  if (isAppError(error)) return error;
+  if (error instanceof Anthropic.RateLimitError) {
+    return new AppError('capacity', 'the model endpoint is at capacity', { code: 'model.provider_capacity', details: { status: 429 }, retryAfterSeconds: 2 });
+  }
+  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
+    return new AppError('configuration', 'the model endpoint refused the gateway\'s credentials', { code: 'model.provider_auth', details: { status: error.status } });
+  }
+  if (error instanceof Anthropic.APIConnectionError) {
+    return new AppError('unavailable', 'the model endpoint could not be reached', { code: 'model.provider_unreachable', cause: error });
+  }
+  if (error instanceof Anthropic.APIError && typeof error.status === 'number') {
+    return error.status >= 500
+      ? new AppError('upstream', `the model endpoint failed (${error.status})`, { code: 'model.provider_error', details: { status: error.status }, retryable: true })
+      : new AppError('upstream', `the model endpoint rejected the request (${error.status})`, { code: 'model.provider_rejected', details: { status: error.status } });
+  }
+  return new AppError('unavailable', 'the model endpoint could not be reached', { code: 'model.provider_unreachable', cause: error });
 }
 
 // ----------------------------------------------------------------------------- self-hosted

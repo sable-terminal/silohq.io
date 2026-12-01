@@ -24,7 +24,14 @@ export interface AskTurn {
   documentContext: JsonValue | null;
   outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply';
   manifestId: string | null;
-  refusalReason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | null;
+  refusalReason:
+    | 'no_plan'
+    | 'bound_exceeded'
+    | 'capability_missing'
+    | 'unsupported'
+    | 'daily_limit'
+    | 'model_unavailable'
+    | null;
   /** Vocabulary references offered. */
   clarificationOptions: JsonValue | null;
   proposal: JsonValue | null;
@@ -51,7 +58,14 @@ export interface NewAskTurn {
   documentContext?: JsonValue | null;
   outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply';
   manifestId?: string | null;
-  refusalReason?: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | null;
+  refusalReason?:
+    | 'no_plan'
+    | 'bound_exceeded'
+    | 'capability_missing'
+    | 'unsupported'
+    | 'daily_limit'
+    | 'model_unavailable'
+    | null;
   clarificationOptions?: JsonValue | null;
   proposal?: JsonValue | null;
   subject?: JsonValue | null;

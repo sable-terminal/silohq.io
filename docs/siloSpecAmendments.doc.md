@@ -372,3 +372,28 @@ claude", after "hi" was refused as not a question over the data.
   named a measure as a property. A plan is still never repaired by compile itself.
 - **Web client: a limit the cell says not to retry, or one longer than the client waits, is said at once.** Too many
   sign-ins showed a spinner for up to a minute before saying so.
+
+## Claude as a model provider (D387, 2026-12-01)
+
+Tommy: "can we use claude locally instead of vertex for more power and then request access to claude through vertex",
+and on Anthropic's API keeping what it is sent for a time: "its fine for local testing".
+
+- **7.8 and 62.7, two more model providers.** Claude reaches the gateway through Anthropic's official TypeScript SDK in
+  two ways:
+  - *Anthropic's own API (`anthropic`)*, with an API key read from a file.
+  - *Claude on Vertex AI (`vertex_claude`)*, with the cell's workload identity, as Gemini's routes use. It is held to the
+    residency check as Vertex AI's other routes are.
+- **Generation only.** Claude routes generate: never embeddings or transcription.
+- **What is sent.**
+  - The caller's schema goes as structured output where Claude takes it: constraints it does not take are removed and
+    every object is closed. A map of any keys, or a schema that refers to itself, goes in the instructions instead.
+  - Every reply is checked against the full schema, as on every route.
+  - Each route may name an effort.
+  - On Anthropic's API a refusal is answered by the fallback model Anthropic chooses (server-side fallbacks).
+- **62.7, a route for local testing only (`localTesting`).** It may keep what it is sent (no zero retention), and
+  production refuses it.
+  - Anthropic's own API is allowed only on such a route until a zero-retention agreement is in place.
+  - A cell reaches Claude on Vertex AI, and the sovereign cell never reaches Anthropic's API.
+- **36, Ask says when the model is unreachable.** A turn refused because the AI model could not be reached, or refused
+  Silo's credentials, is refused as `model_unavailable`, saying who renews the key or sign-in. Before, it read as
+  "something went wrong".

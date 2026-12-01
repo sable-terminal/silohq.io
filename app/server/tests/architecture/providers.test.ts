@@ -36,6 +36,8 @@ const PROTOCOLS = ['rest', 'graphql', 'soap', 'sql', 'odata', 'sap_rfc', 'sap_id
 // Silo's own deployment adapters, chosen by configuration (spec 6.5), in config and infra only.
 const PLATFORM_ADAPTERS = ['local', 'vault_transit', 'gcp_kms', 'pkcs11_hsm', 'uk_hsm', 's3', 'gcs', 'pubsub', 'jetstream',
   'vertex_ai', 'self_hosted',
+  // D387: Claude through Anthropic's own API (local testing) and on Vertex AI: model platforms, as Vertex AI's Gemini is.
+  'anthropic', 'vertex_claude',
   // Mobile push and Ask's web search (decision 2026-11-14), and an adapter switched off.
   'fcm', 'apns', 'brave', 'none'];
 const PLATFORM_HOMES = ['config/', 'infra/'];

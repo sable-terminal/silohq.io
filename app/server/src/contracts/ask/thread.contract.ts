@@ -81,7 +81,8 @@ const SUBJECTS_OF: Readonly<Record<(typeof SUBJECT_TOOLS)[number], readonly Tool
   // The object that fails (39.4); the question says how.
   start_scenario: ['object'],
 };
-export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit'] as const;
+/** model_unavailable (D387): the AI model could not be reached, or refused Silo's credentials. */
+export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable'] as const;
 
 /** A candidate offered by a clarification (36.9): a vocabulary element, never a value. */
 export const clarificationOption = z.object({

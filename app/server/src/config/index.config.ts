@@ -317,9 +317,16 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
 
   for (const route of c.model?.routes ?? []) {
     const where = `MODEL_ROUTES_FILE (${route.role})`;
-    if (route.provider === 'vertex_ai' && !has('vertex_ai')) problems.push(`${where}: Vertex AI is not in this build (spec 6.5)`);
-    if (!route.zeroRetention) problems.push(`${where}: only zero-retention endpoints are permitted (spec 62.7)`);
-    if (route.provider === 'vertex_ai' && !regionInResidency(route.region, c.cell.residency)) {
+    const onVertex = route.provider === 'vertex_ai' || route.provider === 'vertex_claude';
+    if (onVertex && !has('vertex_ai')) problems.push(`${where}: Vertex AI is not in this build (spec 6.5)`);
+    // D387: a route that may keep what it is sent is for trying Silo on one machine, never a cell's.
+    if (route.localTesting && production) problems.push(`${where}: a local testing route is refused in production`);
+    if (!route.zeroRetention && !route.localTesting) problems.push(`${where}: only zero-retention endpoints are permitted (spec 62.7)`);
+    if (route.provider === 'anthropic' && !route.localTesting) {
+      problems.push(`${where}: Anthropic's own API is for local testing until a zero-retention agreement is in place; a cell reaches Claude on Vertex AI`);
+    }
+    if (route.provider === 'anthropic' && sovereign) problems.push(`${where}: the sovereign cell's models run in the cell (spec 6.5)`);
+    if (onVertex && !regionInResidency(route.region, c.cell.residency)) {
       problems.push(`${where}: region ${route.region} is outside the ${c.cell.residency} residency (spec 7.8)`);
     }
   }

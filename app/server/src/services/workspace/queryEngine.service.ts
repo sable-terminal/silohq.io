@@ -77,7 +77,7 @@ export type CompileOutcome =
   | { outcome: 'intent'; intent: CompiledIntent; compileClass: 'standard' | 'advanced'; tokensCharged: number; rephraseUncharged: boolean }
   /** A Cron asked for (36.4): the schedule compile wrote; Ask makes it a draft a person saves. */
   | { outcome: 'schedule'; schedule: CompiledSchedule; compileClass: 'standard' | 'advanced'; tokensCharged: number; rephraseUncharged: boolean }
-  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit'; narrowing: string | null };
+  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable'; narrowing: string | null };
 
 /** A stored plan with the binding of its values (the holder's id: a turn, a view), or a saved object set. */
 export type RunTarget = { manifestId: string; bindingId?: string | undefined } | { objectSetId: string };
@@ -85,7 +85,7 @@ export type RunTarget = { manifestId: string; bindingId?: string | undefined } |
 /** Start a scenario (36.4): the failure the question states, or a refusal in Ask's closed set. */
 export type FailureOutcome =
   | { outcome: 'failure'; failure: CompiledFailure; tokensCharged: number }
-  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit'; narrowing: string | null };
+  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable'; narrowing: string | null };
 
 export interface QueryEngine {
   compile(request: CompileRequest, caller: EngineCaller): Promise<CompileOutcome>;

@@ -34,6 +34,7 @@ type RunRefusal = Extract<RunOutcomeView, { outcome: 'refused' }>['reason'];
 export function askRefusalOf(refusal: Refusal): AskRefusal {
   const code = refusal.code;
   if (code.startsWith('metering.')) return 'daily_limit';
+  if (code === 'compile.model_unavailable') return 'model_unavailable';
   if (code.startsWith('query.bound_')) return 'bound_exceeded';
   if (code.includes('capability') || code.includes('pushdown')) return 'capability_missing';
   if (code.includes('unsupported') || code.includes('join')) return 'unsupported';

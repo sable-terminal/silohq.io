@@ -41,6 +41,7 @@ const REFUSALS: Record<string, string> = {
   capability_missing: 'A system it needs cannot answer that kind of question.',
   unsupported: 'That kind of question is not supported yet.',
   daily_limit: 'Your organisation has reached its daily limit for questions.',
+  model_unavailable: 'Silo\'s AI model could not be reached, so nothing was asked of it.',
 };
 
 export const TOOL_LABEL: Record<string, string> = {

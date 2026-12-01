@@ -10545,8 +10545,9 @@ create table workspace.ask_turns (
   document_context      jsonb check (document_context is null or jsonb_typeof(document_context) = 'object'),
   outcome               text not null check (outcome in ('answer', 'refusal', 'clarification', 'proposal', 'reply')),
   manifest_id           uuid,
+  -- model_unavailable (D387): the AI model could not be reached or refused Silo's credentials.
   refusal_reason        text check (refusal_reason in ('no_plan', 'bound_exceeded', 'capability_missing',
-                                                       'unsupported', 'daily_limit')),
+                                                       'unsupported', 'daily_limit', 'model_unavailable')),
   clarification_options jsonb,
   -- A proposal (42.9): how the change would be made, as references (the Action types that fit,
   -- or the generic edit; the object type, operation and property names). Never the values.

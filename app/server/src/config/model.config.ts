@@ -19,12 +19,21 @@ export const TRANSCRIPTION_MEDIA_TYPES = ['audio/mp4', 'audio/ogg', 'audio/flac'
 
 // How the gateway authenticates to the endpoint. workload_identity: an access token from
 // the cell's metadata server (Vertex AI on GKE). bearer_file: a token read from a mounted
-// file (a self-hosted model). none: the endpoint is reachable only inside the cell.
+// file (a self-hosted model). api_key_file: an Anthropic API key read from a file (D387).
+// none: the endpoint is reachable only inside the cell.
 const routeAuth = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none') }),
   z.object({ kind: z.literal('workload_identity') }),
   z.object({ kind: z.literal('bearer_file'), file: z.string().min(1) }),
+  z.object({ kind: z.literal('api_key_file'), file: z.string().min(1) }),
 ]);
+
+/**
+ * D387, where a route's model runs: Gemini on Vertex AI; a self-hosted open-weight model (an OpenAI-compatible server);
+ * Claude through Anthropic's own API; Claude on Vertex AI. Claude routes generate only: no embeddings, no transcription.
+ */
+export const MODEL_PROVIDERS = ['vertex_ai', 'self_hosted', 'anthropic', 'vertex_claude'] as const;
+export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 const money = z.string().regex(/^\d{1,6}(\.\d{1,6})?$/);
 /** BCP-47, as Speech-to-Text takes it (en-GB); auto lets the model tell. */
@@ -32,11 +41,18 @@ const language = z.string().regex(/^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2})$/)
 
 const route = z.object({
   role: z.enum(MODEL_ROLES),
-  provider: z.enum(['vertex_ai', 'self_hosted']),
+  provider: z.enum(MODEL_PROVIDERS),
   endpoint: z.url(),
   model: z.string().min(1).max(200),
   region: z.string().min(1),
   zeroRetention: z.boolean(),
+  /**
+   * D387: a route for trying Silo on one machine (npm run try): it may keep what it is sent (an endpoint without zero
+   * retention, such as Anthropic's API on a personal key). Refused in production.
+   */
+  localTesting: z.boolean().default(false),
+  /** Claude routes: how much the model thinks (its own default where absent). */
+  effort: z.enum(CLAUDE_EFFORTS).optional(),
   /** The Fleet route name recorded with every call (platform.model_calls.model_route). Default: the role. */
   name: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,62}$/).optional(),
   /** Vertex AI: the Google Cloud project that holds the endpoint. */
@@ -78,6 +94,17 @@ const route = z.object({
     z.strictObject({ perAudioMinute: money }),
   ]).optional(),
 }).superRefine((r, ctx) => {
+  const claude = r.provider === 'anthropic' || r.provider === 'vertex_claude';
+  if (claude && (r.role === 'embedding' || r.role === 'transcription')) {
+    ctx.addIssue({ code: 'custom', path: ['provider'], message: 'Claude generates: embedding and transcription are routed to another model' });
+  }
+  if (r.provider === 'anthropic' && r.auth.kind !== 'api_key_file') {
+    ctx.addIssue({ code: 'custom', path: ['auth'], message: 'Anthropic\'s API is reached with an API key read from a file (api_key_file)' });
+  }
+  if (r.provider === 'vertex_claude' && r.project === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['project'], message: 'a Vertex AI route names its project' });
+  }
+  if (r.effort !== undefined && !claude) ctx.addIssue({ code: 'custom', path: ['effort'], message: 'effort is for Claude routes' });
   const audio = r.pricing !== undefined && 'perAudioMinute' in r.pricing;
   if (r.pricing !== undefined && audio !== (r.role === 'transcription')) {
     ctx.addIssue({ code: 'custom', path: ['pricing'], message: r.role === 'transcription' ? 'a transcription route is priced per audio minute' : 'only a transcription route is priced per audio minute' });

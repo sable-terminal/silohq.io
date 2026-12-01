@@ -306,7 +306,8 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
       const route = deps.providers.get('transcription')?.route;
       if (route === undefined) return { configured: false as const };
       return {
-        configured: true as const, route: route.name, provider: route.provider, chunkMs: route.chunkSeconds * 1000, overlapMs: Math.round(route.overlapSeconds * 1000),
+        // A transcription route is never Claude's (config refuses it), so its provider is one of these two.
+        configured: true as const, route: route.name, provider: route.provider as 'vertex_ai' | 'self_hosted', chunkMs: route.chunkSeconds * 1000, overlapMs: Math.round(route.overlapSeconds * 1000),
         maxChunkBytes: route.maxChunkBytes, codecs: [...TRANSCRIPTION_CODECS[route.provider]], languages: route.languages,
       };
     },

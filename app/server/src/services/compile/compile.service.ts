@@ -320,6 +320,13 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
           remedy: 'ask it with the names of what you mean, and filter on values afterwards',
         };
       }
+      // D387: the model refused Silo's own credentials (a key gone stale, a sign-in expired): said, with who fixes it.
+      if (error.code === 'model.provider_auth' || error.code === 'model.credentials_unavailable') {
+        return {
+          code: 'compile.model_unavailable', reason: 'Silo\'s AI model refused Silo\'s credentials, so the question was not sent',
+          remedy: 'an administrator renews the model\'s key or sign-in (running Silo on this machine: the key file, or gcloud auth login)',
+        };
+      }
       if (['unavailable', 'upstream', 'timeout', 'bounds'].includes(error.category)) {
         return { code: 'compile.model_unavailable', reason: 'the model is not available to compile the question just now', remedy: 'try again shortly' };
       }

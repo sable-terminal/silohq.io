@@ -19,6 +19,12 @@
 // default gemini-2.5-flash, the strongest served in London), signed in as gcloud is on this
 // machine, its token handed to the gateway by a stand-in for the metadata server a cell has.
 //
+// D387: Claude instead, for Ask, the builder and values read from text: SILO_TRY_CLAUDE_KEY_FILE names a file
+// holding an Anthropic API key (Anthropic's own API: for local testing only, as it keeps what it is sent for a time),
+// or SILO_TRY_CLAUDE_VERTEX=1 reaches Claude on Vertex AI in SILO_TRY_VERTEX_PROJECT (SILO_TRY_CLAUDE_REGION, default
+// europe-west1, where the project has been granted Claude in Model Garden). SILO_TRY_CLAUDE_MODEL, default
+// claude-opus-5-5. Embeddings stay with Vertex AI's Gemini routes or the stand-in.
+//
 // Not here: a language model for Ask unless a Vertex project is named (without one, Ask and typed
 // questions are refused, as in a cell with none configured), and the services of billing and warehouses: their pages say they could not load.
 // The audit log, lineage, undo, live state, discovery, the AI FDE, exit exports, residency and
@@ -140,7 +146,25 @@ const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number) =
   role, provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
   model: process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash', zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens,
 });
-const builderModel = vertexProject === undefined ? [] : [
+const claudeKeyFile = process.env['SILO_TRY_CLAUDE_KEY_FILE'];
+const claudeOnVertex = process.env['SILO_TRY_CLAUDE_VERTEX'] === '1' && vertexProject !== undefined;
+const claudeModel = process.env['SILO_TRY_CLAUDE_MODEL'] ?? 'claude-opus-5-5';
+const claudeRegion = process.env['SILO_TRY_CLAUDE_REGION'] ?? 'europe-west1';
+if (claudeKeyFile !== undefined && !existsSync(claudeKeyFile)) throw new Error(`SILO_TRY_CLAUDE_KEY_FILE: there is no file at ${claudeKeyFile}`);
+const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, effort: string) => (claudeOnVertex ? {
+  role, provider: 'vertex_claude', endpoint: `https://${claudeRegion}-aiplatform.googleapis.com`, project: vertexProject, region: claudeRegion,
+  model: claudeModel, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort,
+} : {
+  // Anthropic's own API on a personal key keeps what it is sent for a time: a route for this machine only (refused in production).
+  role, provider: 'anthropic', endpoint: 'https://api.anthropic.com', region: 'global', model: claudeModel, zeroRetention: false, localTesting: true,
+  auth: { kind: 'api_key_file', file: claudeKeyFile }, timeoutMs, maxOutputTokens, effort,
+});
+const useClaude = claudeKeyFile !== undefined || claudeOnVertex;
+const builderModel = useClaude ? [
+  claudeRoute('connector_generation', 240_000, 64_000, 'high'), claudeRoute('compile', 120_000, 16_000, 'medium'),
+  claudeRoute('compile_advanced', 180_000, 32_000, 'high'),
+  { ...claudeRoute('document_extraction', 180_000, 16_000, 'medium'), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
+] : vertexProject === undefined ? [] : [
   vertexRoute('connector_generation', 240_000, 65_535), vertexRoute('compile', 120_000, 16_384), vertexRoute('compile_advanced', 120_000, 16_384),
   // D381: values read from records' text (an amount in a receipt email), sent as plain text.
   { ...vertexRoute('document_extraction', 120_000, 16_384), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
@@ -166,7 +190,7 @@ const r = await startRecognitionCell([
   { definition: createWorkspaceService(), name: 'workspace' },
   { definition: canvasLayoutService, name: 'canvas-layout', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
   // Ask compiles questions with the model above where a Vertex project is named; without one, questions are refused, as in a cell with no model.
-  { definition: createAskService({ ...(vertexProject === undefined ? { engine: unavailableEngine } : {}), webSearch: { search: async () => [] } }), name: 'ask' },
+  { definition: createAskService({ ...(builderModel.length === 0 ? { engine: unavailableEngine } : {}), webSearch: { search: async () => [] } }), name: 'ask' },
   // The connector catalogue a connection is made from, and the connectors listed beside OAuth clients.
   {
     definition: catalogueService, name: 'catalogue', env: (cell) => {
@@ -230,7 +254,7 @@ const r = await startRecognitionCell([
   keep: { name: `silo_try_${port}`, reuse }, keys, apiPort: portBase + 900,
   // A cell's own row bounds, not the tests' small ones: real systems send pages of hundreds.
   bounds: {},
-  ...(metadataHost === undefined ? {} : { modelGatewayEnv: { GCE_METADATA_HOST: metadataHost, HTTP_REQUEST_TIMEOUT_MS: '300000' } }),
+  ...(builderModel.length === 0 ? {} : { modelGatewayEnv: { ...(metadataHost === undefined ? {} : { GCE_METADATA_HOST: metadataHost }), HTTP_REQUEST_TIMEOUT_MS: '300000' } }),
 }).catch((error: unknown) => {
   if (!(error instanceof SchemaChangedError)) throw error;
   console.error(`
@@ -281,7 +305,9 @@ Silo is running at ${origin}/  (open it in Chrome)
                 editor@acme.example   (Super admin)
                 viewer@acme.example   (Member)
 ${own}
-${vertexProject === undefined ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n' : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
+${builderModel.length === 0 ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n'
+  : useClaude ? `  The connector builder and Ask use ${claudeModel} ${claudeOnVertex ? `on Vertex AI (${claudeRegion})` : 'through Anthropic\'s API (for local testing: it keeps what it is sent for a time)'}.\n`
+    : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
 Your data is kept (since ${new Date(saved).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}): Ctrl-C stops Silo, and the next
 \`npm run try\` carries on from here. \`npm run try -- --fresh\` deletes it and starts again.`);
 
