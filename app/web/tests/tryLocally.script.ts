@@ -79,7 +79,7 @@ import { unavailableEngine } from '../../server/src/services/workspace/queryEngi
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
 import { SchemaChangedError } from '../../server/tests/db/harness.helper.ts';
 import { newCellKeys, PASSWORD, type CellKeys } from '../../server/tests/services/connect.helper.ts';
-import { startRecognitionCell } from '../../server/tests/services/recognition.helper.ts';
+import { EXTRA_ROWS, startRecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, skip, WEB_DIR } from './browser.helper.ts';
 import { ACCOUNTS_FILE, readAccounts, seedAccounts } from './tryAccounts.helper.ts';
 import { createKeptStore } from './tryStore.helper.ts';
@@ -176,6 +176,18 @@ const builderModel = useClaude ? [
   // D381: values read from records' text (an amount in a receipt email), sent as plain text.
   { ...vertexRoute('document_extraction', 120_000, 16_384), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
 ];
+
+// A mailbox beside acme's two systems, served as GET /v1/messages on their port (bearer tok_valid), for trying what
+// reads text (Ask's answers from mail, pipelines' AI steps, AI functions) without a real mailbox: receipts and the
+// rest, as tests/tryMailbox.json holds them, or tryData.local/<port>/mailbox.json once it exists, read again at each
+// request, so mail added there arrives as new mail does. Not connected: connect it as a person would (its address is
+// printed below).
+const mailboxFile = path.join(kept, 'mailbox.json');
+const demoMailbox = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tryMailbox.json');
+Object.defineProperty(EXTRA_ROWS, '/v1/messages', {
+  enumerable: true, configurable: true,
+  get: () => JSON.parse(readFileSync(existsSync(mailboxFile) ? mailboxFile : demoMailbox, 'utf8')) as unknown[],
+});
 
 console.log('Building the web client…');
 await buildExport();
@@ -312,6 +324,9 @@ Silo is running at ${origin}/  (open it in Chrome)
                 editor@acme.example   (Super admin)
                 viewer@acme.example   (Member)
 ${own}
+  A mailbox to connect (receipts and the rest): GET ${r.apiUrl}/v1/messages, bearer token tok_valid, the
+  messages under "results"; add mail in ${path.relative(process.cwd(), mailboxFile)} (a copy of tests/tryMailbox.json).
+
 ${builderModel.length === 0 ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n'
   : useClaude ? `  The connector builder and Ask use ${claudeModel} ${claudeOnVertex ? `on Vertex AI (${claudeRegion})` : 'through Anthropic\'s API (for local testing: it keeps what it is sent for a time)'}.\n`
     : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}

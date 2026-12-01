@@ -1,0 +1,184 @@
+[
+ {
+  "id": "m001",
+  "from": "The Royal Mint <orders@royalmint.com>",
+  "subject": "Thank you for your order RM-104233",
+  "received_at": "2026-03-04T09:12:00Z",
+  "body": "Dear Alex,\n\nThank you for shopping with The Royal Mint. Your order RM-104233 has been received.\n\n1 x 2026 Britannia 1oz Gold Bullion Coin\n\nOrder total: £1,245.50 (including VAT where applicable)\nPayment: Visa ending 4821\n\nWe will email you again when your order is on its way.\n\nThe Royal Mint, Llantrisant, Pontyclun CF72 8YT"
+ },
+ {
+  "id": "m002",
+  "from": "The Royal Mint <dispatch@royalmint.com>",
+  "subject": "Your order RM-104233 is on its way",
+  "received_at": "2026-03-06T15:40:00Z",
+  "body": "Good news: your order RM-104233 has been dispatched with Royal Mail Special Delivery.\n\nTracking: SD447712782GB\n\nOrder total: £1,245.50\n\nThe Royal Mint"
+ },
+ {
+  "id": "m003",
+  "from": "The Royal Mint <orders@royalmint.com>",
+  "subject": "Thank you for your order RM-118790",
+  "received_at": "2026-05-19T09:12:00Z",
+  "body": "Dear Alex,\n\nThank you for shopping with The Royal Mint. Your order RM-118790 has been received.\n\n2 x 2026 Kings Coronation 50p Brilliant Uncirculated\n\nOrder total: £86.00 (including VAT where applicable)\nPayment: Visa ending 4821\n\nWe will email you again when your order is on its way.\n\nThe Royal Mint, Llantrisant, Pontyclun CF72 8YT"
+ },
+ {
+  "id": "m004",
+  "from": "The Royal Mint <dispatch@royalmint.com>",
+  "subject": "Your order RM-118790 is on its way",
+  "received_at": "2026-05-21T15:40:00Z",
+  "body": "Good news: your order RM-118790 has been dispatched with Royal Mail Special Delivery.\n\nTracking: SD261973069GB\n\nOrder total: £86.00\n\nThe Royal Mint"
+ },
+ {
+  "id": "m005",
+  "from": "The Royal Mint <orders@royalmint.com>",
+  "subject": "Thank you for your order RM-120115",
+  "received_at": "2026-08-02T09:12:00Z",
+  "body": "Dear Alex,\n\nThank you for shopping with The Royal Mint. Your order RM-120115 has been received.\n\n1 x 1kg Silver Bar\n\nOrder total: £2,410.00 (including VAT where applicable)\nPayment: Visa ending 4821\n\nWe will email you again when your order is on its way.\n\nThe Royal Mint, Llantrisant, Pontyclun CF72 8YT"
+ },
+ {
+  "id": "m006",
+  "from": "The Royal Mint <dispatch@royalmint.com>",
+  "subject": "Your order RM-120115 is on its way",
+  "received_at": "2026-08-04T15:40:00Z",
+  "body": "Good news: your order RM-120115 has been dispatched with Royal Mail Special Delivery.\n\nTracking: SD523938499GB\n\nOrder total: £2,410.00\n\nThe Royal Mint"
+ },
+ {
+  "id": "m007",
+  "from": "The Royal Mint <orders@royalmint.com>",
+  "subject": "Thank you for your order RM-131402",
+  "received_at": "2026-10-28T09:12:00Z",
+  "body": "Dear Alex,\n\nThank you for shopping with The Royal Mint. Your order RM-131402 has been received.\n\n1 x Royal Mint Gift Tin\n\nOrder total: £45.95 (including VAT where applicable)\nPayment: Visa ending 4821\n\nWe will email you again when your order is on its way.\n\nThe Royal Mint, Llantrisant, Pontyclun CF72 8YT"
+ },
+ {
+  "id": "m008",
+  "from": "The Royal Mint <dispatch@royalmint.com>",
+  "subject": "Your order RM-131402 is on its way",
+  "received_at": "2026-10-30T15:40:00Z",
+  "body": "Good news: your order RM-131402 has been dispatched with Royal Mail Special Delivery.\n\nTracking: SD798935572GB\n\nOrder total: £45.95\n\nThe Royal Mint"
+ },
+ {
+  "id": "m009",
+  "from": "The Royal Mint <news@royalmint.com>",
+  "subject": "New: 2026 gold sovereigns from £640",
+  "received_at": "2026-09-10T08:00:00Z",
+  "body": "Discover the 2026 Gold Sovereign, from £640. Free UK delivery on orders over £50. This is a marketing email; unsubscribe at any time."
+ },
+ {
+  "id": "m010",
+  "from": "Amazon.co.uk <auto-confirm@amazon.co.uk>",
+  "subject": "Your Amazon.co.uk order #204-7781123-5512345",
+  "received_at": "2026-01-01T11:00:00Z",
+  "body": "Thanks for your order.\n\nUSB-C cable, 2m\n\nTotal paid: £23.99\n\nKeep this email for your records."
+ },
+ {
+  "id": "m011",
+  "from": "John Lewis <orders@johnlewis.co.uk>",
+  "subject": "Order confirmation 7001234567",
+  "received_at": "2026-02-04T11:00:00Z",
+  "body": "Thanks for your order.\n\nDyson V8 vacuum cleaner\n\nTotal paid: £349.00\n\nKeep this email for your records."
+ },
+ {
+  "id": "m012",
+  "from": "Trainline <tickets@trainline.com>",
+  "subject": "Your tickets: London Paddington to Cardiff Central",
+  "received_at": "2026-03-07T11:00:00Z",
+  "body": "Thanks for your order.\n\nOff-Peak Return, 1 adult\n\nTotal paid: £67.40\n\nKeep this email for your records."
+ },
+ {
+  "id": "m013",
+  "from": "Apple <no_reply@email.apple.com>",
+  "subject": "Your receipt from Apple",
+  "received_at": "2026-04-10T11:00:00Z",
+  "body": "Thanks for your order.\n\niCloud+ 50GB monthly\n\nTotal paid: £2.99\n\nKeep this email for your records."
+ },
+ {
+  "id": "m014",
+  "from": "Screwfix <orders@screwfix.com>",
+  "subject": "Screwfix order SFX9921833 confirmed",
+  "received_at": "2026-05-13T11:00:00Z",
+  "body": "Thanks for your order.\n\nDeWalt drill bits set, wall plugs\n\nTotal paid: £58.47\n\nKeep this email for your records."
+ },
+ {
+  "id": "m015",
+  "from": "Ocado <customerservices@ocado.com>",
+  "subject": "Your Ocado receipt for 14 Jun",
+  "received_at": "2026-06-16T11:00:00Z",
+  "body": "Thanks for your order.\n\nWeekly groceries, 61 items\n\nTotal paid: £112.36\n\nKeep this email for your records."
+ },
+ {
+  "id": "m016",
+  "from": "British Airways <ba@email.ba.com>",
+  "subject": "Your booking confirmation: XK7Q2M",
+  "received_at": "2026-07-19T11:00:00Z",
+  "body": "Thanks for your order.\n\nLondon Heathrow to Edinburgh, return\n\nTotal paid: £412.80\n\nKeep this email for your records."
+ },
+ {
+  "id": "m017",
+  "from": "HMRC <noreply@tax.service.gov.uk>",
+  "subject": "Your Self Assessment payment has been received",
+  "received_at": "2026-08-22T11:00:00Z",
+  "body": "Thanks for your order.\n\nPayment on account\n\nTotal paid: £1,830.00\n\nKeep this email for your records."
+ },
+ {
+  "id": "m018",
+  "from": "Sam Patel <sam@example.org>",
+  "subject": "Lunch Thursday?",
+  "received_at": "2026-01-01T18:30:00Z",
+  "body": "Are you free for lunch on Thursday? The usual place near the station."
+ },
+ {
+  "id": "m019",
+  "from": "GitHub <noreply@github.com>",
+  "subject": "[silohq] Build passed on main",
+  "received_at": "2026-02-06T18:30:00Z",
+  "body": "All checks have passed."
+ },
+ {
+  "id": "m020",
+  "from": "Mum <mum@example.net>",
+  "subject": "Christmas plans",
+  "received_at": "2026-03-11T18:30:00Z",
+  "body": "Are you coming home on the 23rd? Let me know about the train."
+ },
+ {
+  "id": "m021",
+  "from": "Royal Mail <no-reply@royalmail.com>",
+  "subject": "Your parcel has been delivered",
+  "received_at": "2026-04-16T18:30:00Z",
+  "body": "Your Special Delivery parcel was delivered and signed for by A. MORGAN."
+ },
+ {
+  "id": "m022",
+  "from": "The Royal Mint <service@royalmint.com>",
+  "subject": "Your account details have changed",
+  "received_at": "2026-05-21T18:30:00Z",
+  "body": "The email address on your Royal Mint account was updated. If this was not you, call us."
+ },
+ {
+  "id": "m023",
+  "from": "LinkedIn <messages-noreply@linkedin.com>",
+  "subject": "You appeared in 12 searches this week",
+  "received_at": "2026-06-26T18:30:00Z",
+  "body": "See who is looking at your profile."
+ },
+ {
+  "id": "m024",
+  "from": "Octopus Energy <hello@octopus.energy>",
+  "subject": "Your new bill is ready",
+  "received_at": "2026-07-04T18:30:00Z",
+  "body": "Your electricity bill for October is £96.12, to be paid by Direct Debit on 1 December."
+ },
+ {
+  "id": "m025",
+  "from": "Barclays <alerts@barclays.co.uk>",
+  "subject": "Card payment alert",
+  "received_at": "2026-08-09T18:30:00Z",
+  "body": "A payment of £1,245.50 to ROYAL MINT LTD was made with your card ending 4821."
+ },
+ {
+  "id": "m026",
+  "from": "Sam Patel <sam@example.org>",
+  "subject": "Re: Lunch Thursday?",
+  "received_at": "2026-09-14T18:30:00Z",
+  "body": "Great, see you at 12:30."
+ }
+]
