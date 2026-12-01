@@ -74,6 +74,8 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           intents: request.tool !== 'find_objects' && (request.aiAgent === undefined || request.aiAgent.tools.some((t) => t === 'propose_action' || t === 'propose_cron')),
           // A harder question (36.10) may compile into a chain of steps (37.8): an advanced compile, the asker holding query.advanced.
           chains: request.advanced && request.tool === 'answer',
+          // D386: Ask converses; an AI agent's thread too, within its brief.
+          replies: request.conversation !== undefined, conversation: request.conversation ?? [],
           ...(request.rephraseOf === undefined ? {} : { rephraseOf: request.rephraseOf }),
           ...(request.aiAgent === undefined ? {} : { aiAgent: request.aiAgent }),
           ...(request.scope?.kind === 'object' ? { focus: { objectTypeId: request.scope.objectTypeId } } : {}),
@@ -97,6 +99,11 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
           const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
           return { outcome: 'intent', intent: out.intent, compileClass: out.compileClass, tokensCharged, rephraseUncharged };
+        }
+        case 'reply': {
+          const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
+          const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
+          return { outcome: 'reply', text: out.text, tokensCharged, rephraseUncharged };
         }
         case 'schedule': {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;

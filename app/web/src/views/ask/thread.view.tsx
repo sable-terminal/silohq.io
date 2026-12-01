@@ -179,18 +179,33 @@ function HowAnswered({ planId }: { planId: string }) {
   );
 }
 
+/**
+ * D386: Silo's AI answering in words what was not a question over the data (a greeting, what it can do, what an answer
+ * meant): its paragraphs as written, said plainly to come from the AI, never from the organisation's systems.
+ */
+function Reply({ text }: { text: string | null }) {
+  if (text === null) return <p className={styles.muted}>Silo replied; the reply is not kept on the thread.</p>;
+  return (
+    <div className={styles.replyText}>
+      {text.split(/\n{2,}/).map((para, i) => <p key={i}>{para.split('\n').map((line, j) => <span key={j}>{j > 0 ? <br /> : null}{line}</span>)}</p>)}
+      <p className={styles.meta}>Silo&apos;s AI, not read from your data.</p>
+    </div>
+  );
+}
+
 function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: Turn; onChoose: (optionId: string) => void; busy: boolean }) {
   const { lookup } = useVocabulary();
   return (
     <article className={styles.turn} aria-label={`Turn ${turn.sequence}`}>
       <div className={styles.asked}>
-        {asked.has(turn.id) ? <p className={styles.question}>{asked.get(turn.id)}</p>
-          : <p className={styles.questionSealed}><Icon name="lock" size={12} />{turn.questionRetained ? 'Question kept on the thread, not shown again' : 'Question not kept'}</p>}
+        {asked.has(turn.id) || turn.question !== null ? <p className={styles.question}>{asked.get(turn.id) ?? turn.question}</p>
+          : <p className={styles.questionSealed}><Icon name="lock" size={12} />{turn.questionRetained ? 'Question kept on the thread' : 'Question not kept'}</p>}
       </div>
       <div className={styles.reply}>
         <span className={styles.mark} aria-hidden="true"><Icon name="sparkle" size={14} /></span>
         <div className={styles.replyBody}>
       <Worked turnId={turn.id} advanced={turn.tokensCharged >= 3} />
+      {turn.outcome === 'reply' ? <Reply text={turn.reply} /> : null}
       {turn.outcome === 'answer' && turn.manifestId !== null ? <Answer threadId={threadId} turn={turn} /> : null}
       {turn.outcome === 'refusal' ? (
         <Banner tone="info" title={REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}>

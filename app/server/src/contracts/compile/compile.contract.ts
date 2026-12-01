@@ -18,6 +18,7 @@
 import { z } from 'zod';
 import { keptStep, stepOutcome } from './analysis.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
+import { recordValue } from '../../utils/recordValue.util.ts';
 import { pipelineDocument } from '../workspace/pipeline.contract.ts';
 import { DATA_TYPES } from '../ontology/manifest.contract.ts';
 import { queryResult, RUN_TIMEOUT_MS } from '../executor/result.contract.ts';
@@ -110,6 +111,11 @@ export const compileOutcome = z.discriminatedUnion('outcome', [
   /** Where the caller allows changes: a Cron asked for, its schedule written by compile, charged as a compile, never saved (36.4). */
   z.object({ outcome: z.literal('schedule'), schedule: compiledSchedule, charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
   /**
+   * Where the caller converses (Ask, D386): a message that is not a question over the data, answered in words by Silo's
+   * AI, charged as a compile. Never a fact read from the organisation's systems.
+   */
+  z.object({ outcome: z.literal('reply'), text: recordValue(z.string()), charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
+  /**
    * Where the caller allows chains (37.8): the question compiled into a chain of analysis steps,
    * kept as an analysis manifest with its values under the binding, charged once as an advanced
    * compile. With execute, each step run in order: the first refused names itself, nothing after it runs.
@@ -194,6 +200,13 @@ export const compileQuestion = defineContract({
     execute: z.boolean().default(true),
     /** The question may ask for a change (Ask, spec 42.9): compiled to an intent, never executed. */
     intents: z.boolean().default(false),
+    /**
+     * D386, a conversation (Ask): a message that is not a question over the data is answered in words, and the
+     * conversation so far (the person's messages and Silo's replies; an answer as that it was answered from the data)
+     * goes to the model with it. Record values: the person's own words and the AI's.
+     */
+    replies: z.boolean().default(false),
+    conversation: recordValue(z.array(z.strictObject({ by: z.enum(['person', 'silo']), text: z.string().max(4_000) })).max(20)).default([]),
     /**
      * The question may compile into a chain of analysis steps (Ask's harder question, 37.8): an
      * advanced compile (query.advanced), charged once when the chain plan exists.

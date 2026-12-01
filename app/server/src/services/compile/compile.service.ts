@@ -29,6 +29,7 @@ import { duration } from '../../contracts/simulation/graph.contract.ts';
 import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenario.contract.ts';
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
+import { findValuePatterns } from '../../utils/redaction.util.ts';
 import {
   ADVANCED_HOPS, explainPlan, PLAN_SCHEMA_VERSION, queryPlan, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
@@ -54,7 +55,7 @@ import { activeVersion, manifestOf } from '../planner/manifests.service.ts';
 import { pipelineDocument, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { localToday } from '../planner/period.service.ts';
 import {
-  CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
+  CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
   planInNames, translate, type ModelOutput,
 } from './modelPlan.service.ts';
 import { compileChain, runChainSteps } from './analysis.service.ts';
@@ -79,6 +80,29 @@ const MODEL_OUTPUT_WITH_INTENT = outputSpec('QueryPlanOrIntent', modelOutputWith
 /** Where a chain may be the answer too (Ask's harder question, 37.8). */
 const MODEL_OUTPUT_WITH_CHAIN = outputSpec('QueryPlanOrAnalysis', modelOutputWithChainSchema);
 const MODEL_OUTPUT_WITH_INTENT_AND_CHAIN = outputSpec('QueryPlanIntentOrAnalysis', modelOutputWithIntentAndChainSchema);
+/** D386: each of them with a reply in words besides, where the caller converses. */
+const withReply = (schema: { options: readonly z.ZodType[] }) => z.discriminatedUnion('outcome', [...schema.options, replyOutcome] as never);
+const REPLY_SCHEMAS = {
+  plain: withReply(modelOutputSchema), intent: withReply(modelOutputWithIntentSchema), chain: withReply(modelOutputWithChainSchema),
+  both: withReply(modelOutputWithIntentAndChainSchema),
+};
+const REPLY_OUTPUTS = {
+  plain: outputSpec('QueryPlanOrReply', REPLY_SCHEMAS.plain), intent: outputSpec('QueryPlanIntentOrReply', REPLY_SCHEMAS.intent),
+  chain: outputSpec('QueryPlanAnalysisOrReply', REPLY_SCHEMAS.chain), both: outputSpec('QueryPlanIntentAnalysisOrReply', REPLY_SCHEMAS.both),
+};
+/** D386: refusals of a model's plan for a name or shape it got wrong: it is told what and asked once more. */
+const CORRECTABLE: ReadonlySet<string> = new Set([
+  'compile.property_unknown', 'compile.unknown_property', 'compile.plan_invalid', 'compile.property_twice', 'compile.unknown_object_type',
+  'compile.object_type_unknown', 'compile.link_type_unknown', 'compile.route_unknown', 'compile.period_field', 'compile.no_time_field',
+  'compile.filter_value_missing', 'compile.interface_plan',
+]);
+
+/** D386: the conversation so far, as the model reads it: a line the gateway would refuse as a record value left out. */
+export function conversationText(conversation: readonly { by: 'person' | 'silo'; text: string }[]): string | undefined {
+  const lines = conversation.filter((c) => c.text.trim() !== '' && findValuePatterns(c.text).length === 0)
+    .map((c) => `${c.by === 'person' ? 'Person' : 'Silo'}: ${c.text.trim().slice(0, 1_500)}`);
+  return lines.length === 0 ? undefined : lines.join('\n').slice(-12_000);
+}
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 
 const callOf = (ctx: HandlerContext, purposeSessionIds?: readonly string[]): PlanCall => ({
@@ -231,8 +255,12 @@ export async function execute(deps: CompileDeps, ctx: HandlerContext, plan: Quer
 
 /** The model call, with one re-prompt after a schema failure and no data in it (spec 26.5). */
 async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string, access: ReaderAccess, priorPlans: string[], focusTypeId: string | undefined,
-  intents: boolean, aiAgent?: QuestionInput['aiAgent'], chains = false): Promise<ModelOutput | Refusal> {
-  const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}`;
+  intents: boolean, aiAgent?: QuestionInput['aiAgent'], chains = false,
+  talk: { replies: boolean; conversation: readonly { by: 'person' | 'silo'; text: string }[]; notes: string[] } = { replies: false, conversation: [], notes: [] },
+  correction?: string): Promise<ModelOutput | Refusal> {
+  // D386: a plan the vocabulary refused goes back once, saying what was refused (names and structure, never a value).
+  const corrected = correction === undefined ? '' : `\nYour previous answer to this question was refused: ${correction}. Answer again, corrected: use only the names the vocabulary gives, exactly as written; in sort, name a measure by its "as" under measure, never under property.`;
+  const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${corrected}`;
   const organisationId = ctx.request.organisationId!;
   const { organisation, columns } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
     organisation: await organisationRepo.findById(db, organisationId),
@@ -249,6 +277,8 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...brief,
     ...(focus === undefined ? [] : [{ title: 'Asked from', text: `The question is asked from ${focus.displayName} (${focus.apiName}); where it does not say what it is about, it is about that type.` }]),
     ...priorPlans.map((text, i) => ({ title: `Earlier plan ${i + 1} in this thread`, text })),
+    ...(talk.replies ? [conversationText(talk.conversation)].filter((t): t is string => t !== undefined).map((text) => ({ title: 'Conversation so far', text })) : []),
+    ...talk.notes.map((text) => ({ title: 'About this organisation\'s Silo', text })),
   ];
   const body = {
     role: 'compile' as const,
@@ -263,14 +293,16 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
       ...(organisation.financialYearStartMonth === null ? {} : { fiscalYearStartMonth: organisation.financialYearStartMonth }),
       weekStartsOn: WEEKDAYS[organisation.weekStartDay - 1]!,
     },
-    output: chains ? (intents ? MODEL_OUTPUT_WITH_INTENT_AND_CHAIN : MODEL_OUTPUT_WITH_CHAIN) : intents ? MODEL_OUTPUT_WITH_INTENT : MODEL_OUTPUT,
+    output: talk.replies ? REPLY_OUTPUTS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
+      : chains ? (intents ? MODEL_OUTPUT_WITH_INTENT_AND_CHAIN : MODEL_OUTPUT_WITH_CHAIN) : intents ? MODEL_OUTPUT_WITH_INTENT : MODEL_OUTPUT,
   };
   for (const attempt of [1, 2]) {
     try {
       const reply = await deps.services.call(callModel, {
         body: { ...body, instructions: attempt === 1 ? instructions : `${instructions}\nThe previous output did not match the required structure. Return only that structure.` },
       }, { ...opts(ctx), timeoutMs: 60_000 });
-      const schema = chains ? (intents ? modelOutputWithIntentAndChainSchema : modelOutputWithChainSchema) : intents ? modelOutputWithIntentSchema : modelOutputSchema;
+      const schema = talk.replies ? REPLY_SCHEMAS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
+        : chains ? (intents ? modelOutputWithIntentAndChainSchema : modelOutputWithChainSchema) : intents ? modelOutputWithIntentSchema : modelOutputSchema;
       return parseOutput(schema, reply.output) as ModelOutput;
     } catch (error) {
       if (!isAppError(error)) throw error;
@@ -308,6 +340,9 @@ export interface QuestionInput {
   intents?: boolean | undefined;
   /** The question may compile into a chain of analysis steps (37.8): an advanced compile. */
   chains?: boolean | undefined;
+  /** D386: a conversation: what is not a question over the data answered in words, with the conversation so far. */
+  replies?: boolean | undefined;
+  conversation?: readonly { by: 'person' | 'silo'; text: string }[] | undefined;
   /** Asked of an AI agent (D236): its brief, and the types it works with. */
   aiAgent?: { id: string; name: string; brief: string; objectTypeIds: string[]; tools: string[] } | undefined;
   chosen?: { about: 'object_type' | 'time_field' | 'route' | 'property'; elementId: string; rejectedIds: string[] } | undefined;
@@ -407,18 +442,19 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   }
   // Nothing in the model at all is not a matter of access (the UI walkthrough: a super admin was told to ask an
   // administrator, when Gmail's object types were approved but never applied).
-  if (manifest.objectTypes.length === 0) {
-    return refused({
-      code: 'compile.nothing_applied', reason: 'nothing has been added to the model yet',
-      remedy: 'turn a connection\'s records into object types, then approve and apply them (Ontology, Proposals)',
-    });
-  }
-  if (access.types.size === 0) {
-    return refused({
-      code: 'compile.nothing_visible', reason: 'no object type is available to you to ask about',
-      remedy: 'the object types come from connections you have not been given: ask an administrator for access to them',
-    });
-  }
+  // In a conversation (D386) these still reach the model, which may reply ("hi"), and says how to begin; a plan is refused.
+  const empty: Refusal | undefined = manifest.objectTypes.length === 0 ? {
+    code: 'compile.nothing_applied', reason: 'nothing has been added to the model yet',
+    remedy: 'turn a connection\'s records into object types, then approve and apply them (Ontology, Proposals)',
+  } : access.types.size === 0 ? {
+    code: 'compile.nothing_visible', reason: 'no object type is available to you to ask about',
+    remedy: 'the object types come from connections you have not been given: ask an administrator for access to them',
+  } : undefined;
+  if (empty !== undefined && input.replies !== true) return refused(empty);
+  const talk = {
+    replies: input.replies === true, conversation: input.conversation ?? [],
+    notes: empty === undefined ? [] : [`There is nothing to ask about yet: ${empty.reason}. To begin, ${empty.remedy}.`],
+  };
   await event('compile_requested', {
     ontology_version_id: versionId, question_length: input.question.length, prior_plans: input.priorPlanIds.length, ai_agent_id: input.aiAgent?.id ?? null,
   });
@@ -439,24 +475,6 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     question: input.question, access, limit: deps.narrowTypes, keepAlso: [...(input.focus ? [input.focus.objectTypeId] : []), ...priorTypes],
   });
 
-  // Model, then compile's two checks.
-  let output = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true);
-  if (isRefusal(output)) return refused(output);
-  let translated = translate(output, narrowing?.access ?? access, input.chosen);
-  let widened = false;
-  if (narrowing !== undefined && 'refusal' in translated && WIDEN_ON.has(translated.refusal.code)) {
-    widened = true;
-    output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true);
-    if (isRefusal(output)) return refused(output);
-    translated = translate(output, access, input.chosen);
-  }
-  const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };
-  if ('refusal' in translated) return refused(translated.refusal);
-  if ('clarification' in translated) {
-    await event('compile_clarification_returned', { about: translated.clarification.about, options: translated.clarification.options.length });
-    return { outcome: 'clarification', clarification: translated.clarification };
-  }
-
   // Charge, only once a plan (or a compiled intent) exists, keyed so a retry never charges twice.
   type Charged = CompileOutcome extends infer O ? O extends { charge: infer C } ? C : never : never;
   const chargeFor = async (correlationId: string, compileClass: 'standard' | 'advanced'): Promise<Charged | Refusal> => {
@@ -476,6 +494,48 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       throw error;
     }
   };
+
+  // D386: a reply in words, charged as a compile: no plan, nothing read from any system.
+  const replied = async (text: string): Promise<CompileOutcome> => {
+    const charged = await chargeFor(uuidv7(), 'standard');
+    if (isRefusal(charged)) return refused(charged);
+    await event('compile_reply_returned', { length: text.length });
+    return { outcome: 'reply', text, charge: charged, compileClass: 'standard' };
+  };
+
+  // Model, then compile's two checks.
+  let output = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk);
+  if (isRefusal(output)) return refused(output);
+  if (output.outcome === 'reply') return replied(output.text);
+  if (empty !== undefined) return refused(empty);
+  let translated = translate(output, narrowing?.access ?? access, input.chosen);
+  let widened = false;
+  if (narrowing !== undefined && 'refusal' in translated && WIDEN_ON.has(translated.refusal.code)) {
+    widened = true;
+    output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk);
+    if (isRefusal(output)) return refused(output);
+    if (output.outcome === 'reply') return replied(output.text);
+    translated = translate(output, access, input.chosen);
+  }
+  // D386: a plan refused for a name or a shape the model got wrong is sent back to it once, saying what was refused.
+  if ('refusal' in translated && CORRECTABLE.has(translated.refusal.code)) {
+    const used = widened || narrowing === undefined ? access : narrowing.access;
+    const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+      translated.refusal.reason.slice(0, 600));
+    if (!isRefusal(again)) {
+      if (again.outcome === 'reply') return replied(again.text);
+      const retried = translate(again, used, input.chosen);
+      await event('compile_corrected', { code: translated.refusal.code, corrected: !('refusal' in retried) });
+      output = again;
+      translated = retried;
+    }
+  }
+  const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };
+  if ('refusal' in translated) return refused(translated.refusal);
+  if ('clarification' in translated) {
+    await event('compile_clarification_returned', { about: translated.clarification.about, options: translated.clarification.options.length });
+    return { outcome: 'clarification', clarification: translated.clarification };
+  }
 
   // An AI agent proposes only what its tools allow (D236): refused here, before anything is charged.
   const agentMay = (tool: string) => input.aiAgent === undefined || input.aiAgent.tools.includes(tool);

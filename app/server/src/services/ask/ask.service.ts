@@ -244,6 +244,8 @@ function turnViewOf(turn: AskTurn, extra: {
   chains?: ReadonlyMap<string, string[]>;
   /** The reply's document context, with its passages (the turn keeps references only). */
   documents?: DocumentContext | null;
+  /** D386: the asker's message and Silo's reply, opened for them. */
+  said?: { question: string | null; reply: string | null } | undefined;
 } = {}): TurnView {
   const operations = turn.outcome === 'answer' && turn.manifestId !== null ? extra.chains?.get(turn.manifestId) : undefined;
   const proposed = turn.proposal as ({ kind?: string } & Record<string, unknown>) | null;
@@ -263,7 +265,32 @@ function turnViewOf(turn: AskTurn, extra: {
     clarificationOptions: turn.clarificationOptions === null ? null : turn.clarificationOptions as ClarificationOption[],
     resultRef: turn.resultRef, incompleteSources: extra.incompleteSources ?? [], tokensCharged: turn.tokensCharged,
     questionRetained: turn.question !== null, createdAt: turn.createdAt,
+    question: extra.said?.question ?? null, reply: extra.said?.reply ?? null,
   };
+}
+
+/** D386: each turn's question and reply, opened for its asker (the turns are theirs: ownThread checked). */
+async function said(deps: AskDeps, organisationId: string, turns: readonly AskTurn[]): Promise<Map<string, { question: string | null; reply: string | null }>> {
+  const opened = await deps.vault.open(organisationId, turns.flatMap((t) => [
+    { turnId: t.id, column: 'question' as const, sealed: t.question }, { turnId: t.id, column: 'reply' as const, sealed: t.reply },
+  ]));
+  return new Map(turns.map((t, i) => [t.id, { question: opened[i * 2] ?? null, reply: opened[i * 2 + 1] ?? null }]));
+}
+
+/** What a turn said, as the model reads the conversation: the person's words, and Silo's reply or what it did (never a value it read). */
+function conversationOf(turns: readonly AskTurn[], opened: ReadonlyMap<string, { question: string | null; reply: string | null }>): { by: 'person' | 'silo'; text: string }[] {
+  const lines: { by: 'person' | 'silo'; text: string }[] = [];
+  for (const t of turns) {
+    const o = opened.get(t.id);
+    if (o?.question) lines.push({ by: 'person', text: o.question.slice(0, 4_000) });
+    const did = t.outcome === 'reply' ? o?.reply ?? null
+      : t.outcome === 'answer' ? '(answered it from the organisation\'s data, as its earlier plan in this thread says)'
+        : t.outcome === 'clarification' ? '(asked which of several things they meant)'
+          : t.outcome === 'proposal' ? '(proposed a change for them to submit)'
+            : `(could not answer it from their data: ${t.refusalReason?.replaceAll('_', ' ') ?? 'refused'})`;
+    if (did) lines.push({ by: 'silo', text: did.slice(0, 4_000) });
+  }
+  return lines.slice(-20);
 }
 
 /** Scope crosses as references; a saved object set must be the person's or shared, like any other read of it. */
@@ -339,8 +366,11 @@ export async function getThread(deps: AskDeps, ctx: Context, threadId: string): 
     const thread = await ownThread(db, me, threadId, false);
     const turns = await askTurnRepo.listForThread(db, thread.id);
     const chains = await chainsOf(db, turns);
-    return { thread: threadViewOf(thread), turns: turns.map((t) => turnViewOf(t, { chains })) };
-  }, { readOnly: true });
+    return { thread, turns, chains };
+  }, { readOnly: true }).then(async ({ thread, turns, chains }) => {
+    const opened = await said(deps, me.organisationId, turns);
+    return { thread: threadViewOf(thread), turns: turns.map((t) => turnViewOf(t, { chains, said: opened.get(t.id) })) };
+  });
 }
 
 export async function renameThread(deps: AskDeps, ctx: Context, threadId: string, title: string): Promise<ThreadView> {
@@ -443,9 +473,11 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     const web = await effectiveWebPolicy(db, me.membershipId, (await organisationRepo.findById(db, me.organisationId))?.askWebEnabled === true);
     return {
       web, thread, chosen, rejected, rephraseOf, previousTurnId: turns.at(-1)?.id, cronSubject, aiAgent,
-      priorManifestIds: await askTurnRepo.recentManifests(db, thread.id, 5),
+      priorManifestIds: await askTurnRepo.recentManifests(db, thread.id, 5), recent: turns.slice(-10),
     };
   }, { readOnly: true });
+  // D386: the conversation so far, for the model: the person's words and Silo's replies.
+  const conversation = conversationOf(context.recent, await said(deps, me.organisationId, context.recent));
 
   const turnId = uuidv7();
   const caller = { request: me.request, correlationId: ctx.correlationId };
@@ -457,7 +489,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     // The subject tools never reach compile (explainOrOpen); these are the compiled ones.
     question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread), priorManifestIds: context.priorManifestIds,
     chosen: context.chosen, rejected: context.rejected, advanced: input.advanced, turnId, chargeKey, previousTurnId: context.previousTurnId,
-    rephraseOf: context.rephraseOf,
+    rephraseOf: context.rephraseOf, conversation,
     ...(context.aiAgent === undefined ? {} : {
       aiAgent: { id: context.aiAgent.id, name: context.aiAgent.name, brief: context.aiAgent.brief, objectTypeIds: context.aiAgent.objectTypeIds, tools: context.aiAgent.tools },
     }),
@@ -481,6 +513,9 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   const documents = answered || compiled.outcome === 'refusal' ? await documentContextFor(deps, input.question, caller) : null;
   await reached(deps, me, input.progressId, 'recording');
   const sealed = await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
+  // D386: a reply is kept sealed as the question is; a build that keeps no questions keeps no replies, and says the reply once.
+  const sealedReply = compiled.outcome === 'reply' && sealed !== null
+    ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: compiled.text, column: 'reply' }) : null;
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
     const sequence = thread.lastSequence + 1;
@@ -538,6 +573,11 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
         sequence, object_type_id: i.objectTypeId, operation: i.operation, candidates: i.candidates.length, generic_edit: i.genericEdit,
         manifest_id: i.targetsPlanId ?? 'none', tokens_charged: compiled.tokensCharged,
       });
+      if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
+    } else if (compiled.outcome === 'reply') {
+      // D386: answered in words by Silo's AI; nothing read from any system.
+      turn = await askTurnRepo.insert(db, { ...base, outcome: 'reply', reply: sealedReply, tool: answeredWith, tokensCharged: compiled.tokensCharged });
+      await recordEvent(db, me, ctx.correlationId, 'ask_replied', resource, { sequence, tokens_charged: compiled.tokensCharged, length: compiled.text.length });
       if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
     } else if (compiled.outcome === 'clarification') {
       turn = await askTurnRepo.insert(db, { ...base, outcome: 'clarification', clarificationOptions: compiled.options, tool: 'clarify' });
@@ -599,7 +639,10 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     const updated = (await askThreadRepo.update(db, thread.id, { lastSequence: sequence, lastActivityAt: now, ...named }))!;
     return {
       thread: threadViewOf(updated),
-      turn: turnViewOf(turn, { narrowing, incompleteSources: incomplete, draft, chains: await chainsOf(db, [turn]), ...(cited ? { documents } : {}) }),
+      turn: turnViewOf(turn, {
+        narrowing, incompleteSources: incomplete, draft, chains: await chainsOf(db, [turn]), ...(cited ? { documents } : {}),
+        said: { question: input.question, reply: compiled.outcome === 'reply' ? compiled.text : null },
+      }),
     };
   });
 }
@@ -722,8 +765,11 @@ export async function readTurn(deps: AskDeps, ctx: Context, threadId: string, se
     const thread = await ownThread(db, me, threadId, false);
     const turn = await askTurnRepo.findBySequence(db, thread.id, sequence);
     if (!turn) throw new AppError('not_found', 'no such turn', { code: 'ask.turn_not_found' });
-    return { thread: threadViewOf(thread), turn: turnViewOf(turn, { chains: await chainsOf(db, [turn]) }) };
-  }, { readOnly: true });
+    return { thread, turn, chains: await chainsOf(db, [turn]) };
+  }, { readOnly: true }).then(async ({ thread, turn, chains }) => {
+    const opened = await said(deps, me.organisationId, [turn]);
+    return { thread: threadViewOf(thread), turn: turnViewOf(turn, { chains, said: opened.get(turn.id) }) };
+  });
 }
 
 /** Re-runs an answered turn's plan against live data, unmetered (36.8, 36.10). The turn itself is never rewritten. */

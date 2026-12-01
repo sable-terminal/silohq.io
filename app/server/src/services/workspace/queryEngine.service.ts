@@ -46,6 +46,11 @@ export interface CompileRequest {
   rephraseOf?: string | undefined;
   /** The candidates a clarification offered and the person did not choose: left out of this compile's vocabulary. */
   rejected?: ClarificationOption[] | undefined;
+  /**
+   * D386, a conversation (Ask): what is not a question over the data is answered in words, with the conversation so far
+   * (the person's messages and Silo's replies, oldest first). Absent: a question over the data only.
+   */
+  conversation?: { by: 'person' | 'silo'; text: string }[] | undefined;
   /** The thread's AI agent (D236): its brief and the object types it works with, which compile narrows to. */
   aiAgent?: { id: string; name: string; brief: string; objectTypeIds: string[]; tools: ('answer' | 'find_objects' | 'propose_action' | 'propose_cron')[] } | undefined;
 }
@@ -66,6 +71,8 @@ export type CompileOutcome =
     subject?: string | undefined;
   }
   | { outcome: 'clarification'; options: ClarificationOption[] }
+  /** D386: a message that is not a question over the data, answered in words by Silo's AI; nothing read from any system. */
+  | { outcome: 'reply'; text: string; tokensCharged: number; rephraseUncharged: boolean }
   /** A change the question asks for (42.9): compiled and charged, never executed; Ask makes it a draft. */
   | { outcome: 'intent'; intent: CompiledIntent; compileClass: 'standard' | 'advanced'; tokensCharged: number; rephraseUncharged: boolean }
   /** A Cron asked for (36.4): the schedule compile wrote; Ask makes it a draft a person saves. */

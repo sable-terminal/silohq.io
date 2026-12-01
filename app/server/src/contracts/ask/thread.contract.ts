@@ -98,8 +98,13 @@ export type ClarificationOption = z.infer<typeof clarificationOption>;
 export const turnView = z.object({
   id: z.uuid(),
   sequence: z.number().int(),
-  outcome: z.enum(['answer', 'refusal', 'clarification', 'proposal']),
+  /** reply (D386): a message that was not a question over the data, answered in words by Silo's AI. */
+  outcome: z.enum(['answer', 'refusal', 'clarification', 'proposal', 'reply']),
   tool: z.enum(ASK_TOOLS),
+  /** D386: the asker's own message, opened for them alone; null where it is not kept. */
+  question: recordValue(z.string()).nullable(),
+  /** D386: what Silo's AI said back, for a reply: never read from the organisation's systems. */
+  reply: recordValue(z.string()).nullable(),
   manifestId: z.uuid().nullable(),
   /**
    * An answer compiled as a chain of analysis steps (a harder question, 37.8): its operations in

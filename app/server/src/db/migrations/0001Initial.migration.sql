@@ -10532,6 +10532,9 @@ create table workspace.ask_turns (
   sequence              integer not null check (sequence >= 1),
   question              bytea,
   question_purged_at    timestamptz,
+  -- D386: what Silo's AI said back, where the message was not a question over the data (a greeting, a question
+  -- about Silo or an earlier answer). A record value like the question: sealed, purged with it.
+  reply                 bytea,
   -- Outside context (36.7; D84): the web query sent (the question's wording only), when, and
   -- each result's title, URL and snippet, or that it was unavailable. Web content, never a
   -- record value; never written into a saved result, an export or an Action parameter.
@@ -10540,7 +10543,7 @@ create table workspace.ask_turns (
   -- references (file, media item, name, the pages the passages were on, how read). Never the
   -- passages: those travel once, in the reply, read under the asker's access at that moment.
   document_context      jsonb check (document_context is null or jsonb_typeof(document_context) = 'object'),
-  outcome               text not null check (outcome in ('answer', 'refusal', 'clarification', 'proposal')),
+  outcome               text not null check (outcome in ('answer', 'refusal', 'clarification', 'proposal', 'reply')),
   manifest_id           uuid,
   refusal_reason        text check (refusal_reason in ('no_plan', 'bound_exceeded', 'capability_missing',
                                                        'unsupported', 'daily_limit')),
@@ -10569,12 +10572,16 @@ create table workspace.ask_turns (
   check ((proposal is not null) = (outcome = 'proposal')),
   check ((subject is not null) = (tool in ('explain_finding', 'explain_lineage', 'open_clone', 'start_scenario'))),
   check (scenario_id is null or (tool = 'start_scenario' and outcome = 'answer')),
-  check (outcome in ('answer', 'proposal') or tokens_charged = 0)
+  check (outcome in ('answer', 'proposal', 'reply') or tokens_charged = 0),
+  check (reply is null or outcome = 'reply'),
+  check (outcome <> 'reply' or reply is not null or question_purged_at is not null)
 ) partition by range (created_at);
 comment on table workspace.ask_turns is
   'One Ask question and its outcome. Holds the encrypted question and references, never result rows.';
 comment on column workspace.ask_turns.question is
   'Record value: AES-256-GCM under the organisation data key. Never indexed or logged. Null once purged.';
+comment on column workspace.ask_turns.reply is
+  'Record value: AES-256-GCM under the organisation data key, as the question. Never indexed or logged. Null once purged.';
 comment on column workspace.ask_turns.clarification_options is 'Vocabulary references offered.';
 comment on column workspace.ask_turns.result_ref is 'Data plane key; expires with its TTL.';
 comment on column workspace.ask_turns.tool is 'The Ask tool used (spec 36.4).';
@@ -10585,15 +10592,15 @@ create index ask_turns_manifest on workspace.ask_turns (organisation_id, manifes
 select platform.enable_tenant_rls('workspace.ask_turns');
 
 -- Update is permitted only to purge the question: question to null and
--- question_purged_at set, nothing else changed.
+-- question_purged_at set, the reply (D386) to null with it, nothing else changed.
 create function workspace.ask_turns_purge_only() returns trigger
 language plpgsql
 set search_path = pg_catalog
 as $$
 begin
-  if old.question is null or new.question is not null or new.question_purged_at is null
-     or (to_jsonb(new) - array['question', 'question_purged_at'])
-        is distinct from (to_jsonb(old) - array['question', 'question_purged_at']) then
+  if old.question is null or new.question is not null or new.question_purged_at is null or new.reply is not null
+     or (to_jsonb(new) - array['question', 'question_purged_at', 'reply'])
+        is distinct from (to_jsonb(old) - array['question', 'question_purged_at', 'reply']) then
     raise exception 'workspace.ask_turns is updated only to purge the question'
       using errcode = 'insufficient_privilege';
   end if;

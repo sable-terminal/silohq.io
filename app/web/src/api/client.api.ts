@@ -240,9 +240,16 @@ const sleepFor: Sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', stop, { once: true });
 });
 
-/** Whether a failure may be tried again, for a call that may be retried at all. */
+/**
+ * Whether a failure may be tried again, for a call that may be retried at all. A cell shedding load says it may be; a
+ * limit the cell says not to retry (too many sign-ins), or one longer than this client waits, is said at once, never
+ * waited out behind a spinner.
+ */
 const transient = (error: ApiError): boolean =>
-  error.kind === 'offline' || error.kind === 'overloaded' || (error.kind === 'unavailable' && error.retryable) || (error.status === 502 || error.status === 504);
+  error.kind === 'offline'
+  || (error.kind === 'overloaded' && (error.category === 'capacity' || error.retryable)
+    && (error.retryAfterSeconds === undefined || error.retryAfterSeconds * 1000 <= MAX_WAIT_MS))
+  || (error.kind === 'unavailable' && error.retryable) || (error.status === 502 || error.status === 504);
 
 /** How long to wait before attempt n (1-based retry count): the cell's figure, else backoff with jitter. */
 export function waitBefore(retry: number, error: ApiError, random: () => number = Math.random): number {

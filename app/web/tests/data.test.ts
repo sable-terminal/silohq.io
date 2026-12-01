@@ -57,6 +57,14 @@ describe('the API client', () => {
     assert.deepEqual(signals.filter((x) => x.type !== 'authenticated'), [{ type: 'overloaded', retryAfterSeconds: 2 }]);
   });
 
+  test('a limit the cell says not to retry, or longer than the client waits, is said at once (too many sign-ins)', async () => {
+    const limited = { status: 429, body: { error: { category: 'rate_limited', code: 'auth.rate_limited.login_email', message: 'too many attempts', retryable: false, retryAfterSeconds: 600 } } };
+    const { sent, fetcher } = fakeFetch(limited, ok({}));
+    const api = createApi(fetcher, noWait);
+    await assert.rejects(api.call('signIn', { body: {} } as never), (e: unknown) => e instanceof ApiError && e.category === 'rate_limited' && e.retryAfterSeconds === 600);
+    assert.equal(sent.length, 1, 'not waited out');
+  });
+
   test('a read gives up after three attempts and says why', async () => {
     const { sent, fetcher } = fakeFetch(shed);
     const api = createApi(fetcher, noWait);

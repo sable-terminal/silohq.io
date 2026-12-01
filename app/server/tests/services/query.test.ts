@@ -840,10 +840,19 @@ describe('a question through the model (spec 26.2 to 26.5, 26.9, 26.10)', () => 
   });
 
   test('a name nobody offered is refused by name and not charged; a clarification is a finished reply, not charged', async () => {
-    modelReplies.push(invoicePlan('purchase_order'));
+    // The model told once what was refused (D386); named again, it is refused.
+    modelReplies.push(invoicePlan('purchase_order'), invoicePlan('purchase_order'));
+    const before = modelRequests.length;
     const unknown = await gateway.call(compileQuestion, { body: { question: 'Which purchase orders are open?' } }, keyed(root));
     assert.equal(unknown.outcome, 'refusal');
     if (unknown.outcome === 'refusal') assert.equal(unknown.refusal.code, 'compile.object_type_unknown');
+    assert.equal(modelRequests.length, before + 2, 'sent back once');
+    assert.match(JSON.stringify(modelRequests.at(-1)!.body), /Your previous answer to this question was refused/);
+    // Corrected the second time: answered.
+    // (A plan of its own: identical plans are one row, which later tests count the charges of.)
+    modelReplies.push(invoicePlan('purchase_order'), { outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], select: [{ node: 0, property: 'invoice_id' }, { node: 0, property: 'status' }] } });
+    const corrected = await gateway.call(compileQuestion, { body: { question: 'Which invoices are there?' } }, keyed(root));
+    assert.equal(corrected.outcome, 'answer', JSON.stringify(corrected).slice(0, 300));
     modelReplies.push({ outcome: 'clarification', about: 'object_type', options: ['supplier', 'invoice'] });
     const unclear = await gateway.call(compileQuestion, { body: { question: 'Show me the open ones' } }, keyed(root));
     assert.equal(unclear.outcome, 'clarification');
@@ -1232,10 +1241,12 @@ describe('as of a moment, and history over a period, in a question (69.6, 69.16)
     } });
     const out = await ask('How did invoice statuses change this quarter?');
     assert.deepEqual(out.outcome === 'refusal' && out.refusal.code, 'plan.as_of_unavailable', JSON.stringify(out).slice(0, 400));
-    modelReplies.push({ outcome: 'plan', plan: {
+    const historyAndCount = { outcome: 'plan', plan: {
       nodes: [invoices], aggregate: { measures: [{ fn: 'count', node: 0, as: 'n' }] },
       history: { expression: { kind: 'trailing', unit: 'month', count: 1 }, asWritten: 'the past month' },
-    } });
+    } };
+    // Sent back once (D386), and the same again: refused.
+    modelReplies.push(historyAndCount, historyAndCount);
     const both = await ask('How many invoices changed over the past month?');
     assert.deepEqual(both.outcome === 'refusal' && both.refusal.code, 'compile.plan_invalid');
   });
@@ -1406,7 +1417,9 @@ describe('a change asked for: an intent (spec 42.9)', () => {
     assert.equal(generic.outcome, 'intent', JSON.stringify(generic).slice(0, 400));
     assert.deepEqual([generic.intent.candidates, generic.intent.genericEdit, generic.intent.set], [[], true, { rating: 5 }]);
 
-    modelReplies.push({ outcome: 'intent', intent: { objectType: 'supplier', operation: 'update', set: [{ property: 'secret_score', value: 1 }], filters: [{ property: 'region', op: 'eq', value: 'north' }] } });
+    const secret = { outcome: 'intent', intent: { objectType: 'supplier', operation: 'update', set: [{ property: 'secret_score', value: 1 }], filters: [{ property: 'region', op: 'eq', value: 'north' }] } };
+    // Sent back once (D386), and the same again: refused.
+    modelReplies.push(secret, secret);
     const unknown = await askChange('Set the secret score');
     assert.equal(unknown.outcome === 'refusal' && unknown.refusal.code, 'compile.unknown_property');
 
@@ -1518,6 +1531,25 @@ describe('an answer that read values from text drafted as a kept table (D385)', 
     assert.deepEqual(draft.added.map((a) => a.column), ['reference', 'currency']);
     assert.equal(draft.notCarried.length, 1, 'the status filter: the table keeps every invoice');
     await assert.rejects(client.call(draftTurnTable, { params: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(viewer)), 'never another member\'s answer');
+  });
+});
+
+describe('Ask converses (D386)', () => {
+  test('"hi" answered in words by the model, charged as a compile, nothing read; the conversation goes to the model with the next question', async () => {
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push({ outcome: 'reply', text: 'Hello! You can ask me about your invoices and suppliers.' });
+    const hi = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'hi' } }, keyed(root));
+    assert.deepEqual([hi.turn.outcome, hi.turn.reply, hi.turn.resultRef], ['reply', 'Hello! You can ask me about your invoices and suppliers.', null],
+      JSON.stringify([hi.turn.refusalReason, hi.turn.narrowing]));
+    assert.ok(hi.turn.tokensCharged > 0, 'charged as a compile');
+    const first = modelRequests.at(-1)!.body;
+    assert.match(JSON.stringify(first), /Silo's AI assistant/, 'told it may reply');
+    modelReplies.push(invoicePlanReply());
+    const next = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Open invoices this year' } }, keyed(root));
+    assert.equal(next.turn.outcome, 'answer');
+    const sent = JSON.stringify(modelRequests.at(-1)!.body);
+    assert.ok(sent.includes('Conversation so far') && sent.includes('Person: hi') && sent.includes('Silo: Hello! You can ask me about your invoices'), 'what was said');
   });
 });
 

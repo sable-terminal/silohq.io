@@ -7040,6 +7040,14 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
     - query.test.ts: an answer drafted as a table, with a reference and a currency added, its filter said not carried, and another member refused.
     - pipelineEngine.test.ts: dedupe keeping empty keys.
     - studio browser test: the Keep as a table dialog.
+- D386 (2026-12-01, Ask converses):
+  - `workspace.ask_turns.outcome` adds `reply`. `reply` (bytea) is Silo's AI's words, sealed as the question is (AAD: the table, the turn's id, the column `reply`). Checks: a reply only on a reply turn, and one there unless the question is purged; tokens may be charged on a reply.
+  - The purge-only trigger lets the purge set `reply` to null with the question.
+  - Events `ask_replied` (sequence, tokens, length) and the query events `compile_reply_returned` and `compile_corrected` (the refusal code and whether the second answer held).
+  - Tested:
+    - ask.test.ts: a reply, the conversation sent with the next question, the thread read back with its question and reply, sealed, another member refused.
+    - query.test.ts: "hi" answered by the model through compile and Ask, charged; the conversation in the next model request.
+    - web data.test.ts: a long rate limit said at once.
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.
   - Changing it revokes every sign-in held for the connection first, so nobody keeps reading through an account given under the other rule.

@@ -346,3 +346,29 @@ are in docs/siloPalantirParity.doc.md.
     currencies are never summed. Each addition says why. Duplicates of the reference are removed, keeping rows with
     none. The answer's other filters are not carried, and each is said. The pipeline opens in Studio to check, preview
     and keep.
+
+## Ask converses (D386, 2026-12-01)
+
+Tommy: "it should be like talking to an ai it doesnt have to search your systems every time. treate ask like talking to
+claude", after "hi" was refused as not a question over the data.
+
+- **36.3, a fifth outcome: a reply.**
+  - Where a message is not a question over the organisation's records, Silo's AI answers it in words: a greeting,
+    thanks, what Silo can do, what an earlier answer meant or how it was worked out, help thinking something through,
+    general knowledge.
+  - A reply never states a fact about the records. Anything about the data is still a plan, read from the systems.
+  - A reply is charged as a compile and reads nothing.
+  - It is kept sealed as the question is (ask_turns.reply) and purged with it. It is shown as Silo's AI's, not read
+    from the data.
+  - With nothing in the model yet, a greeting is still answered, saying how to begin; a question about data is
+    refused as before.
+- **36.8, the conversation is the asker's to read again.**
+  - A thread shows its owner their own questions and Silo's replies, opened for them alone.
+  - The model is given the conversation so far: the person's messages, Silo's replies, and for an answer only that it
+    was answered from the data, with its earlier plan in names, never a value it read.
+  - A line that looks like a record value is left out.
+- **26.5, a refused plan is sent back once.** A plan the vocabulary refuses for a name or a shape the model got wrong is
+  sent back to the model once, saying what was refused (names and structure, never a value): for example, a sort that
+  named a measure as a property. A plan is still never repaired by compile itself.
+- **Web client: a limit the cell says not to retry, or one longer than the client waits, is said at once.** Too many
+  sign-ins showed a spinner for up to a minute before saying so.

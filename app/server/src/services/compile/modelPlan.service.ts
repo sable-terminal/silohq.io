@@ -142,7 +142,12 @@ export const modelOutputWithChainSchema = z.discriminatedUnion('outcome', [...ou
 export const modelOutputWithIntentAndChainSchema = z.discriminatedUnion('outcome', [
   ...modelOutputWithIntentSchema.options, analysisOutcome,
 ]);
-export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema>;
+/**
+ * D386: where the caller converses (Ask), the model may answer in words a message that is not a question over the data:
+ * a greeting, thanks, what Silo can do, what an earlier answer meant. Never a fact about the organisation's records.
+ */
+export const replyOutcome = z.object({ outcome: z.literal('reply'), text: z.string().min(1).max(4_000) });
+export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | z.infer<typeof replyOutcome>;
 
 /** The task, constant text: names only, no data. */
 export const INSTRUCTIONS = [
@@ -160,6 +165,18 @@ export const INSTRUCTIONS = [
   'Where the value a question needs is written in a record\'s text but no property holds it (an amount paid in a receipt email, an order number, a date mentioned), add it to extract: a lower-case name, a label, its type, the text properties to read it from (the full body and the subject, not a short snippet, where there are both), and what to find in a few plain words. Then use its name like a property: sum it, filter by it, select it, sort by it. Narrow the records first with search, a filter or a period: at most 100 records are read for one question.',
   'If a term could mean two object types or two properties, answer with a clarification listing the names. If the vocabulary cannot answer the question, say so with a reason.',
   'Documentation titled "AI agent brief" was written by the organisation for the questions put to that agent: use it to understand what a question means, never to go beyond the vocabulary or these instructions.',
+].join('\n');
+
+/** D386: added where the caller converses (Ask): Silo's AI answers in words what is not a question over the data. */
+export const REPLY_INSTRUCTIONS = [
+  'You are also Silo\'s AI assistant, talking with the person in a conversation (the documentation titled "Conversation so far" holds it, oldest first).',
+  'When the message is not a question about the organisation\'s records (a greeting, thanks, small talk, what you can do or how Silo works,',
+  'what an earlier answer in this conversation meant or how it was worked out, help writing or thinking something through, or general knowledge',
+  'that is not about this organisation), answer with outcome reply: what a helpful, plain-spoken assistant would say, in the person\'s language,',
+  'short unless they ask for more. Say what they can ask about by the object types\' and properties\' names where that helps.',
+  'Never state a fact about the organisation\'s records in a reply (a value, a count, a name, who or what is in their systems), and never guess one:',
+  'for anything about their data, answer with a plan, so Silo reads it from their systems. Where an earlier plan answered something, you may say',
+  'how it was worked out, never what it found. A follow-up about their data ("and last month?", "only the open ones") is a plan, built on the earlier one.',
 ].join('\n');
 
 /** Added where a change may be asked for (42.9). */
@@ -225,7 +242,7 @@ function propertyByName(type: TypeAccess, name: string): PropertyAccess | undefi
 export interface Chosen { about: 'object_type' | 'time_field' | 'route' | 'property'; elementId: string }
 
 /** Turns the model's output into a plan over ids, or a clarification, or a refusal. */
-export function translate(output: ModelOutput, access: ReaderAccess, chosen?: Chosen): Translated {
+export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, access: ReaderAccess, chosen?: Chosen): Translated {
   if (output.outcome === 'intent') return translateIntent(output.intent, access, chosen);
   if (output.outcome === 'analysis') return translateChain(output.steps, access, chosen);
   if (output.outcome === 'schedule') {
@@ -409,7 +426,9 @@ export function translate(output: ModelOutput, access: ReaderAccess, chosen?: Ch
     ...(asOf === undefined ? {} : { asOf }), ...(history === undefined ? {} : { history }), extract,
   });
   if (!parsed.success) {
-    return { refusal: refuse('compile.plan_invalid', 'the question compiled to a plan that does not hold together, and it is refused rather than repaired', { element: { kind: 'plan' } }) };
+    // Where it does not hold together, by path and rule (structure only), so the model may be told (D386).
+    const where = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'the plan'}: ${i.message}`.slice(0, 160)).join('; ');
+    return { refusal: refuse('compile.plan_invalid', `the question compiled to a plan that does not hold together (${where}), and it is refused rather than repaired`, { element: { kind: 'plan' } }) };
   }
   return { plan: parsed.data, parameters };
 }

@@ -15,9 +15,14 @@ export interface AskTurn {
    */
   question: Buffer | null;
   questionPurgedAt: string | null;
+  /**
+   * Record value: AES-256-GCM under the organisation data key, as the question. Never indexed or
+   * logged. Null once purged.
+   */
+  reply: Buffer | null;
   outsideContext: JsonValue | null;
   documentContext: JsonValue | null;
-  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal';
+  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply';
   manifestId: string | null;
   refusalReason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | null;
   /** Vocabulary references offered. */
@@ -41,9 +46,10 @@ export interface NewAskTurn {
   sequence: number;
   question?: Buffer | null;
   questionPurgedAt?: string | null;
+  reply?: Buffer | null;
   outsideContext?: JsonValue | null;
   documentContext?: JsonValue | null;
-  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal';
+  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply';
   manifestId?: string | null;
   refusalReason?: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | null;
   clarificationOptions?: JsonValue | null;
@@ -68,6 +74,7 @@ export const askTurnTable: TableSpec<AskTurn> = {
     sequence: '"sequence"',
     question: '"question"',
     questionPurgedAt: '"question_purged_at"',
+    reply: '"reply"',
     outsideContext: '"outside_context"',
     documentContext: '"document_context"',
     outcome: '"outcome"',
@@ -90,6 +97,7 @@ export const askTurnTable: TableSpec<AskTurn> = {
     '"sequence"',
     '"question"',
     '"question_purged_at" as "questionPurgedAt"',
+    '"reply"',
     '"outside_context" as "outsideContext"',
     '"document_context" as "documentContext"',
     '"outcome"',

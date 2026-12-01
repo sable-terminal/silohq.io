@@ -38,7 +38,7 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 | AI-backed properties | D381 values read per question; D383 to D385 kept as a table's properties, read once | Match *check* | — |
 | Actions with write-back, approvals, undo | Actions (34, 40, 42), approvals, undo | Match *check* | — |
 | Object sets, saved searches | Object sets, saved views | Match | — |
-| Search over objects, full text and semantic | Title search, source search (D380) | **Partial** | **D386**: semantic search over object text (embeddings already used for compile) |
+| Search over objects, full text and semantic | Title search, source search (D380) | **Partial** | **D387**: semantic search over object text (embeddings already used for compile) |
 
 ## Analysis and apps
 
@@ -56,10 +56,10 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 
 | Palantir | Silo | Standing | Closes it |
 |---|---|---|---|
-| AIP Assist / chat over the ontology | Ask | Match for structured data; **Partial** for text | D383 to D386 |
-| AIP Logic: AI functions without code | — | **Missing** | **D387**: an AI function (instructions, inputs, typed output) usable in pipelines, Actions and apps |
+| AIP Assist / chat over the ontology | Ask: questions over the data, and (D386) a conversation, replies in words where a message is not about the data, a plan the vocabulary refused sent back to the model once | Match *check* | — |
+| AIP Logic: AI functions without code | — | **Missing** | **D388**: an AI function (instructions, inputs, typed output) usable in pipelines, Actions and apps |
 | AIP Agent Studio: agents with tools over the ontology | AI agents (D236): brief, types, tools | **Partial** | Tools that run Actions and pipelines, with approval |
-| Evaluations of AI outputs | Compile canary, tuning (Bayesian work) | **Partial** | **D388**: evals for AI steps (expected values, drift, per-version scores) |
+| Evaluations of AI outputs | Compile canary, tuning (Bayesian work) | **Partial** | **D389**: evals for AI steps (expected values, drift, per-version scores) |
 | Document intelligence (PDF, scans) | Import Silo extraction (62.5), transcription | Match *check* | — |
 
 ## Security and operations
@@ -79,8 +79,9 @@ do the same without the person writing a pipeline: Ask (or the AI FDE) builds it
 3. **D385:** a pipeline's output becomes an object type, kept current, built by Ask or the AI FDE when a question needs it.
    Example: "how much have I spent at the Royal Mint" leads to a Purchases type from Gmail, deduplicated by order number,
    then answered as a sum.
-4. **D386:** semantic search over objects' text.
-5. **D387:** AI functions without code (AIP Logic).
-6. **D388:** evaluations of AI steps.
+4. **D386:** Ask converses (Tommy, 2026-12-01: "treat ask like talking to claude"): built.
+5. **D387:** semantic search over objects' text.
+6. **D388:** AI functions without code (AIP Logic).
+7. **D389:** evaluations of AI steps.
 
 Then go through each line marked *check* by hand, against the same task done in Foundry.

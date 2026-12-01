@@ -228,6 +228,37 @@ describe('turns (spec 36.2, 36.3, 36.10)', () => {
   });
 });
 
+describe('a conversation (D386)', () => {
+  test('a message that is not a question over the data is answered in words; the conversation goes with the next; the thread shows what was said, to its owner', async () => {
+    const thread = await newThread(alice);
+    cell.engine.next = (request) => (request.question === 'hi'
+      ? { outcome: 'reply', text: 'Hi! Ask me about your deals:\n\nhow many are open, by region.', tokensCharged: 1, rephraseUncharged: false } : 'plan');
+    try {
+      const hi = await ask(alice, thread.id, { question: 'hi' });
+      assert.deepEqual([hi.turn.outcome, hi.turn.question, hi.turn.reply, hi.turn.tokensCharged, hi.turn.manifestId],
+        ['reply', 'hi', 'Hi! Ask me about your deals:\n\nhow many are open, by region.', 1, null]);
+      assert.deepEqual(cell.engine.compiles.at(-1)!.request.conversation, [], 'nothing said before it');
+      const next = await ask(alice, thread.id, { question: 'How many open deals?' });
+      assert.equal(next.turn.outcome, 'answer');
+      assert.deepEqual(cell.engine.compiles.at(-1)!.request.conversation, [
+        { by: 'person', text: 'hi' }, { by: 'silo', text: 'Hi! Ask me about your deals:\n\nhow many are open, by region.' },
+      ]);
+      // Read again later: the person's own words and the reply, opened for them.
+      const read = await cell.call(getThread, { params: { threadId: thread.id } }, alice);
+      assert.deepEqual(read.turns.map((t) => [t.outcome, t.question, t.reply]), [
+        ['reply', 'hi', 'Hi! Ask me about your deals:\n\nhow many are open, by region.'], ['answer', 'How many open deals?', null],
+      ]);
+      // Kept sealed, never in the clear.
+      const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('select reply from workspace.ask_turns where id = $1', [hi.turn.id]));
+      assert.ok(!(rows[0].reply as Buffer).toString('latin1').includes('deals'), 'sealed');
+      assert.equal((await cell.events('ask_replied')).length > 0, true);
+      await assert.rejects(cell.call(getThread, { params: { threadId: thread.id } }, bob), 'never another member\'s');
+    } finally {
+      cell.engine.next = () => 'plan';
+    }
+  });
+});
+
 describe('proposing an Action (spec 36.4, 42.9)', () => {
   const intent = (over: Record<string, unknown> = {}) => ({
     objectTypeId: uuidv7(), operation: 'create' as const, set: { status: 'paid' }, clear: [], targetsPlanId: null,
