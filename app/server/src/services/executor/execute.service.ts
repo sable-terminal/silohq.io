@@ -237,8 +237,10 @@ const CODE_TIME_MS = 10_000;
 
 /** D381: objects whose text one question may have the AI read, at most; records sent in one call; calls at once. */
 const EXTRACT_MAX = 100;
-const EXTRACT_BATCH = 10;
-const EXTRACT_CONCURRENCY = 3;
+// D399: small batches side by side: a reply's length is most of a read's time, so four records a call, six calls at once
+// (within the gateway's eight in flight an organisation), read ten records in the time of four.
+const EXTRACT_BATCH = 4;
+const EXTRACT_CONCURRENCY = 6;
 /** Text the AI reads of one object, at most (characters). */
 const EXTRACT_TEXT = 18_000;
 

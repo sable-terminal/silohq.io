@@ -5,7 +5,7 @@
 // emails, their address the text; the full Import Silo stack takes the runs' output.
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import { createImportSilo, createSource } from '../../src/contracts/siloes/import.contract.ts';
 import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
 import {
@@ -23,7 +23,7 @@ import { createWorkspaceService } from '../../src/routes/workspace/index.route.t
 import { createSiloStore } from '../../src/services/connect-runtime/siloStore.service.ts';
 import { inTx } from '../db/harness.helper.ts';
 import { createMemoryStore } from './memoryStore.helper.ts';
-import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+import { forgetAiReads, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
 import { createFakeBigQuery } from './warehouse.helper.ts';
 import { freePort } from './writeback.helper.ts';
 
@@ -34,6 +34,13 @@ let siloId: string;
 let sourceId: string;
 const store = createMemoryStore();
 const sql = (text: string, values: unknown[] = []) => inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(text, values));
+
+// D399: each test reads text afresh, with its own replies: none left from one before.
+beforeEach(async () => {
+  if (r === undefined) return;
+  r.modelReplies.length = 0;
+  await forgetAiReads(r.cell.org);
+});
 
 before(async () => {
   bq = createFakeBigQuery();

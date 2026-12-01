@@ -115,6 +115,8 @@ describe('turns (spec 36.2, 36.3, 36.10)', () => {
     assert.equal(mine.stages.at(-1)!.stage, 'recording');
     assert.ok(mine.stages.every((x, i) => i === 0 || x.at >= mine.stages[i - 1]!.at), 'in the order reached');
     assert.ok(!JSON.stringify(mine).includes('open deals'), 'never the question');
+    // D399: the plan, once compiled, so the page shows it in words while it is read.
+    assert.equal(mine.planId, answered.turn.manifestId);
     assert.deepEqual((await cell.call(readAskProgress, { params: { progressId } }, bob)).stages, [], 'another person reads nothing of it');
     assert.deepEqual((await cell.call(readAskProgress, { params: { progressId: uuidv7() } }, alice)).stages, [], 'an id never asked with has none');
   });

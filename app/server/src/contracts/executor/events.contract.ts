@@ -5,7 +5,7 @@
 
 export const QUERY_EVENTS = [
   // Compile (spec 26.14). tokens_charged is metering's own record.
-  'compile_requested', 'compile_refused', 'compile_clarification_returned', 'compile_reply_returned', 'compile_corrected', 'compile_pipeline_run_returned', 'plan_validated', 'plan_bounds_refused',
+  'compile_requested', 'compile_refused', 'compile_clarification_returned', 'compile_reply_returned', 'compile_corrected', 'compile_escalated', 'compile_pipeline_run_returned', 'plan_validated', 'plan_bounds_refused',
   // The engine (spec 27.12). query_executed is listed with the platform events.
   'query_refused_bounds', 'query_refused_source_unavailable', 'pushdown_local_filter_applied', 'aggregate_partial_pushdown_used',
   // 27.12 (D207): a fresh answer's lineage, its columns and the systems, objects and engines they came from.

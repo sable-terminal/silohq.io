@@ -6,7 +6,7 @@
 // the workspace; a preview reads the first rows and says so; a system switched off fails the step whole.
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import { getConnection, setConnectionAiText } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { compilePlan } from '../../src/contracts/compile/compile.contract.ts';
 import { createPipeline, previewPipeline, type PipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
@@ -15,9 +15,16 @@ import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.t
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
-import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+import { forgetAiReads, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
 
 let r: RecognitionCell;
+
+// D399: each test reads text afresh, with its own replies: none left from one before.
+beforeEach(async () => {
+  if (r === undefined) return;
+  r.modelReplies.length = 0;
+  await forgetAiReads(r.cell.org);
+});
 
 before(async () => {
   r = await startRecognitionCell([{ definition: compileService, name: 'compile' }, { definition: createWorkspaceService(), name: 'workspace' }]);
@@ -101,10 +108,13 @@ describe('values read from text (D381)', () => {
     assert.ok(lineage?.sources.some((s) => s.fieldPath === 'email'), 'where it came from: the text it was read from');
   });
 
-  test('filtered on what was read', async () => {
+  test('filtered on what was read; a text read for the last answer is not sent again (D399)', async () => {
     readsFirstLetters();
+    await run({ p1: 'north' });
+    const sent = r.modelRequests.length;
     const result = await run({ p1: 'north', p2: 'c' }, plan([{ property: FIRST, op: 'eq', value: { param: 'p2' } }]));
     assert.deepEqual(result.page.objects.map((o) => o.values['email']), ['c@x.test']);
+    assert.equal(r.modelRequests.length, sent, 'the same texts, instructions and model: read already');
   });
 
   test('a pipeline\'s AI step (D383): each row\'s text read into a typed column, as the workspace, recorded', async () => {
@@ -124,14 +134,12 @@ describe('values read from text (D381)', () => {
   });
 
   test('a preview reads the first rows\' text only, and says so; the same text in two rows is read once', async () => {
-    readsColumns();
-    readsColumns();
-    readsColumns();
+    for (let i = 0; i < 6; i++) readsColumns();
     const sent = r.modelRequests.length;
-    // Every supplier twice: the same text twice is read once (ten texts, one call).
+    // Every supplier twice: the same text twice is read once (ten texts; five a call, D399).
     const twice = await preview(pipeline(true));
     assert.deepEqual([twice.total, twice.sampled], [24, []]);
-    assert.equal(r.modelRequests.length, sent + 1);
+    assert.equal(r.modelRequests.length, sent + 2);
     // Each row numbered into its text: twenty-four texts, twenty read.
     const numbered = pipeline(true);
     numbered.steps.splice(1, 0, { op: 'window', partition: [], order: [{ column: 'email', direction: 'asc' }], functions: [{ as: 'n', fn: 'row_number' }] });
@@ -139,7 +147,7 @@ describe('values read from text (D381)', () => {
     const out = await preview(numbered);
     assert.equal(out.failedStep, null, JSON.stringify(out.failedStep));
     assert.deepEqual(out.sampled, [{ step: 3, read: 20, of: 24 }]);
-    assert.equal(r.modelRequests.length, sent + 3, 'two calls of ten');
+    assert.equal(r.modelRequests.length, sent + 6, 'four calls of five');
     const letters = out.rows.filter((row) => row[out.columns.indexOf('first_letter')] !== null).length;
     assert.ok(letters >= 18 && letters <= 20, `${letters}: at most the twenty read, less any without an address`);
   });

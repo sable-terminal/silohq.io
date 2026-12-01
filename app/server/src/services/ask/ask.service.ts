@@ -71,24 +71,26 @@ export interface AskDeps {
 type AskStage = (typeof ASK_STAGES)[number];
 
 /** Notes a stage reached, for the asker's page; best effort: a failure here never fails the question. */
-async function reached(deps: AskDeps, me: Member, progressId: string | undefined, stage: AskStage): Promise<void> {
+async function reached(deps: AskDeps, me: Member, progressId: string | undefined, stage: AskStage, planId?: string): Promise<void> {
   if (deps.progress === undefined || progressId === undefined) return;
   try {
     const key = askProgressKeys.key(me.organisationId, { membershipId: me.membershipId, progressId });
     const held = await deps.progress.read(askProgressKeys, key);
     const stages = (held?.stages ?? []).filter((s) => s.stage !== stage);
-    await deps.progress.put(askProgressKeys, key, { stages: [...stages, { stage, at: new Date().toISOString() }] });
+    await deps.progress.put(askProgressKeys, key, {
+      stages: [...stages, { stage, at: new Date().toISOString() }], ...(planId !== undefined ? { planId } : held?.planId !== undefined ? { planId: held.planId } : {}),
+    });
   } catch {
     deps.logger.warn('a question\'s progress was not recorded', { event: 'ask.progress_unrecorded', organisationId: me.organisationId, reason: stage });
   }
 }
 
 /** How far the asker's question has got: the stages reached, in order. */
-export async function progressOf(deps: AskDeps, ctx: Context, progressId: string): Promise<{ stages: { stage: AskStage; at: string }[] }> {
+export async function progressOf(deps: AskDeps, ctx: Context, progressId: string): Promise<{ stages: { stage: AskStage; at: string }[]; planId?: string }> {
   const me = member(ctx);
   if (deps.progress === undefined) return { stages: [] };
   const held = await deps.progress.read(askProgressKeys, askProgressKeys.key(me.organisationId, { membershipId: me.membershipId, progressId }));
-  return { stages: held?.stages ?? [] };
+  return { stages: held?.stages ?? [], ...(held?.planId === undefined ? {} : { planId: held.planId }) };
 }
 
 export interface OutsideContext {
@@ -507,6 +509,8 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   const pipelines = !mayRun ? [] : await deps.services.call(listPipelines, { query: { archived: false, limit: 100 } }, caller)
     .then((r) => r.pipelines.map((p) => ({ id: p.id, name: p.name })), () => []);
   const compiled: CompileOutcome = await deps.engine.compile({
+    // D399: the plan only, so it is shown in words while it is read; run below as the asker's question.
+    execute: false,
     // The subject tools never reach compile (explainOrOpen); these are the compiled ones.
     question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread), priorManifestIds: context.priorManifestIds,
     chosen: context.chosen, rejected: context.rejected, advanced: input.advanced, turnId, chargeKey, previousTurnId: context.previousTurnId,
@@ -524,8 +528,8 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   let run: Awaited<ReturnType<QueryEngine['run']>> | undefined;
   // The values bound at compile are kept under the turn's id (a binding), so the plan replays with them.
   if (compiled.outcome === 'plan') {
-    await reached(deps, me, input.progressId, 'reading');
-    run = compiled.ran ?? await deps.engine.run({ manifestId: compiled.manifestId, bindingId: turnId }, caller);
+    await reached(deps, me, input.progressId, 'reading', compiled.manifestId);
+    run = compiled.ran ?? await deps.engine.run({ manifestId: compiled.manifestId, bindingId: turnId, trigger: 'authored' }, caller);
   }
 
   // Outside context runs only after an answer exists (36.7): never on a refusal or a clarification.

@@ -9,7 +9,7 @@
 // wrong now with the same version is drift; never read where a super admin switched the system's AI reading off.
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import { compilePlan, draftPlanTable } from '../../src/contracts/compile/compile.contract.ts';
 import { readObjectView } from '../../src/contracts/executor/objectView.contract.ts';
 import type { QueryResult } from '../../src/contracts/executor/result.contract.ts';
@@ -25,13 +25,20 @@ import {
 import { inTx } from '../db/harness.helper.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
-import { EVENTS, EXTRA_ROWS, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+import { EVENTS, EXTRA_ROWS, forgetAiReads, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
 
 let r: RecognitionCell;
 let manifest: OntologyManifest;
 
 /** More events than the AI reads for one answer (100). */
 const MORE_EVENTS = Array.from({ length: 30 }, (_, i) => ({ id: `x${i + 1}`, kind: 'tock' }));
+
+// D399: each test reads text afresh, with its own replies: none left from one before.
+beforeEach(async () => {
+  if (r === undefined) return;
+  r.modelReplies.length = 0;
+  await forgetAiReads(r.cell.org);
+});
 
 before(async () => {
   EXTRA_ROWS['/v1/events'] = [...EVENTS, ...MORE_EVENTS];
@@ -112,7 +119,7 @@ describe('AI functions (D390)', () => {
     assert.equal(manifest.functions.find((f) => f.apiName === 'email_initial')?.kind, 'ai');
   });
 
-  test('read for an answer like any property, from the text the asker sees; said with the answer; never served from the cache', async () => {
+  test('read for an answer like any property, from the text the asker sees; said with the answer; a text read once not sent again while results are kept', async () => {
     const plan = {
       nodes: [{ objectTypeId: typeOf('supplier').id, filters: [{ property: propOf('supplier', 'region'), op: 'eq' as const, value: { param: 'p1' } }] }],
       select: [{ node: 0, property: propOf('supplier', 'email') }, { node: 0, property: propOf('supplier', 'initial') }],
@@ -127,9 +134,10 @@ describe('AI functions (D390)', () => {
     const text = JSON.stringify(r.modelRequests.at(-1)!.body);
     assert.ok(text.includes('the first letter of the address') && text.includes('Email: a@x.test'), 'the instructions, and the text labelled by its property');
     assert.ok(!text.includes('north'), 'only the properties it reads');
-    readsFirstLetters('Email', 'initial');
-    await run(plan, { p1: 'north' });
-    assert.equal(r.modelRequests.length, sent + 2, 'read again: an answer reading text is never served from the cache');
+    // D399: the answer is worked out again (never served from the result cache), but each text was read: none is sent again.
+    const again = await run(plan, { p1: 'north' });
+    assert.equal(r.modelRequests.length, sent + 1, 'the same texts, with the same instructions and model, are not sent again');
+    assert.deepEqual(again.extracted, result.extracted);
   });
 
   test('the object\'s own page reads it for that object, labelled as read by Silo\'s AI', async () => {
@@ -146,12 +154,15 @@ describe('AI functions (D390)', () => {
   });
 
   test('more objects than the AI reads for one answer: the first ones read, the rest unknown and said so, never refused', async () => {
-    readsFirstLetters('Kind', 'kind_initial', 10);
+    readsFirstLetters('Kind', 'kind_initial', 25);
     const sent = r.modelRequests.length;
     const result = await run({ nodes: [{ objectTypeId: typeOf('event').id }], select: [{ node: 0, property: propOf('event', 'event_id') }, { node: 0, property: propOf('event', 'kind_initial') }], limit: 200 });
     assert.equal(result.population, EVENTS.length + MORE_EVENTS.length);
     assert.deepEqual(result.extracted, [{ apiName: 'kind_initial', displayName: 'Kind initial', read: 100, found: 100, unread: 10, reason: 'too_many' }]);
-    assert.equal(r.modelRequests.length, sent + 10, 'ten batches of ten');
+    // D399: batches of four, six at a time; a text already read (every event says tick or tock) is not sent again.
+    const calls = r.modelRequests.length - sent;
+    assert.ok(calls >= 1 && calls <= 25, String(calls));
+    r.modelReplies.length = 0;
     assert.equal(result.page.objects.filter((o) => o.values['kind_initial'] !== null).length, 100);
   });
 
@@ -171,7 +182,8 @@ describe('AI functions (D390)', () => {
     const fn = manifest.functions.find((f) => f.apiName === 'email_initial')!;
     assert.deepEqual(field, { as: 'initial_read', type: 'string', find: 'the first letter of the address', function: { apiName: 'email_initial', versionId: fn.version.id } },
       'the function\'s instructions and type, and its version, whatever the step said');
-    readsFirstLetters('email', 'initial_read');
+    // Eleven addresses, five a call (D399).
+    readsFirstLetters('email', 'initial_read', 3);
     const out = await r.gateway.call(previewPipeline, { params: { pipelineId: saved.id }, body: {} }, r.cell.as(r.root));
     assert.equal(out.failedStep, null, JSON.stringify(out.failedStep));
     const at = out.columns.indexOf('initial_read');

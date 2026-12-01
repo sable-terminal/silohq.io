@@ -136,3 +136,23 @@ load or answered with an error. Still to do by hand, on the hosted test cell: D3
 intelligence and the Object Index; Actions against a writable system; Quiver, Vertex, maps, ML and Automate as tasks, not
 pages; and searching an object's text in Explorer, which is a gap.
 
+## Beyond parity: the most important data app (D399–D406)
+
+Tommy, 2026-12-01: "turn this into the most important data app thats ever existed. work through each one sequentially.
+also add a network affect for connectors. in non secure enviroments only". In this order:
+
+1. **D399 Speed:** the fast model first and the strongest where it matters, what was read kept briefly, text read side by
+   side, the vocabulary cached, the plan shown while it runs. *Built.*
+2. **D400 Silo builds the table itself:** a connection whose text holds records (receipts) gets a kept, deduplicated type
+   of them made and kept current without anyone asking, so the second question is instant and covers everything.
+3. **D401 The evidence at once:** amounts with their currency; the records behind a figure under it, each opening its
+   source.
+4. **D402 One box that searches everything:** text and meaning from the search at the top of every page.
+5. **D403 Proven on real systems:** a real mailbox, write-back to a real sandbox, kept tables, the Object Index and documents
+   on the hosted test cell. Needs Tommy's accounts.
+6. **D404 Works without Claude:** a model on the customer's own hardware for questions and text, proven by the checks.
+7. **D405 The first five minutes:** a mailbox in one click, the plan's limits said before a form, first questions written
+   from the person's own data.
+8. **D406 The connector network effect:** in non-secure environments only, a connector one organisation builds joins the
+   catalogue for every organisation in them; never in a sovereign or secure cell.
+

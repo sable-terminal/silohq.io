@@ -171,6 +171,21 @@ export const resultMetaKeys = defineKeyspace({
   maxBytes: 2 * KB,
 });
 
+/**
+ * D399: the values Silo's AI read from one record's text, by the model, what was asked and the text (its hash), so a text
+ * is read once while results are kept: an Explorer page's several reads, a follow-up question and a preview reuse it, and
+ * a changed text is a new key. Values, kept as briefly as a result's pages.
+ */
+export const aiReadKeys = defineKeyspace({
+  pattern: 'res:{org}:airead:<hash>',
+  instance: 'data',
+  kind: 'value',
+  values: true,
+  schema: recordValue(z.record(z.string(), z.json())),
+  ttlSeconds: { max: LIMITS.redisData.resultPageTtl, default: LIMITS.redisData.resultPageTtl },
+  maxBytes: 16 * KB,
+});
+
 /** One page of result rows. Values. */
 export const resultPageKeys = defineKeyspace({
   pattern: 'res:{org}:<queryId>:p:<page>',
@@ -497,9 +512,10 @@ export const askProgressKeys = defineKeyspace({
   instance: 'data',
   kind: 'value',
   values: false,
-  schema: z.object({ stages: z.array(z.object({ stage: z.enum(ASK_STAGES), at: z.string().max(40) })).max(ASK_STAGES.length) }),
+  // D399: the plan, once compiled, so the page shows it in words while it is read.
+  schema: z.object({ stages: z.array(z.object({ stage: z.enum(ASK_STAGES), at: z.string().max(40) })).max(ASK_STAGES.length), planId: z.uuid().optional() }),
   ttlSeconds: { max: 10 * MINUTE, default: 10 * MINUTE },
-  maxBytes: 600,
+  maxBytes: 700,
 });
 
 /**

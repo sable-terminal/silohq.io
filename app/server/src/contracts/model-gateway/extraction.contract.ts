@@ -62,9 +62,14 @@ export const extractRecords = defineContract({
     })).min(1).max(5),
     records: z.array(z.strictObject({
       ref: z.uuid(),
-      /** The record's text, its properties labelled. Record values: never logged, hashed or kept. */
+      /**
+       * The record's text, its properties labelled. A record value: never logged; what was read from it is kept briefly by
+       * the hash of the text with the model and the values asked (D399), so the same text is not sent again while results are.
+       */
       text: recordValue(z.string().min(1).max(20_000)),
     })).min(1).max(10),
+    /** Read now, whatever was read before: a check of an AI function tests the model as it answers today (D391). */
+    fresh: z.boolean().default(false),
   }),
   response: z.object({
     model: z.string(),

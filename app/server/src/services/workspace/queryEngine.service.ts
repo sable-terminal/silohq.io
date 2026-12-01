@@ -27,6 +27,8 @@ export interface EngineCaller {
 export interface CompileRequest {
   /** As typed: a record value. Compile runs the literal pass before any prompt. */
   question: string;
+  /** D399: false compiles the plan only, for the caller to show it and run it (Ask, so the plan is shown while it runs). */
+  execute?: boolean | undefined;
   /** answer and propose_action may come back as a change (an intent, 42.9); find_objects never does. */
   tool: 'answer' | 'find_objects' | 'propose_action' | 'propose_cron';
   /** The thread's scope, as references. */
@@ -88,7 +90,11 @@ export type CompileOutcome =
   | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable'; narrowing: string | null };
 
 /** A stored plan with the binding of its values (the holder's id: a turn, a view), or a saved object set. */
-export type RunTarget = { manifestId: string; bindingId?: string | undefined } | { objectSetId: string };
+export type RunTarget = {
+  manifestId: string; bindingId?: string | undefined;
+  /** How the run is recorded: a person's question (authored) or a saved view's (the default). */
+  trigger?: 'authored' | 'saved_view_run' | undefined;
+} | { objectSetId: string };
 
 /** Start a scenario (36.4): the failure the question states, or a refusal in Ask's closed set. */
 export type FailureOutcome =

@@ -52,7 +52,7 @@ export const service = defineService({
     const slots = createSlots(deps.redis.data!, {
       cellId: deps.config.cell.id, perOrganisation: config.perOrganisationConcurrency, perCell: config.cellConcurrency,
     });
-    const gateway = createModelGateway({ databases: deps.databases, slots, providers, config, logger: deps.logger });
+    const gateway = createModelGateway({ databases: deps.databases, slots, reads: deps.redis.data, providers, config, logger: deps.logger });
     const handlers = callController(gateway);
     return {
       routes: [

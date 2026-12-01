@@ -348,3 +348,21 @@ export async function startRecognitionCell(services: {
 
   return made(root, editor, viewer, crm, erp, manifest);
 }
+
+/**
+ * D399: forgets what Silo's AI read from texts in this organisation (the gateway keeps it while results are kept), so a
+ * test counting what is sent to the model starts from nothing read.
+ */
+export async function forgetAiReads(organisationId: string): Promise<void> {
+  const { createClient } = await import('redis');
+  const client = createClient({ url: `${LOCAL.redisUrl}/1` });
+  await client.connect();
+  try {
+    for await (const keys of client.scanIterator({ MATCH: `res:{${organisationId}}:airead:*`, COUNT: 500 })) {
+      const batch = Array.isArray(keys) ? keys : [keys];
+      if (batch.length > 0) await client.del(batch);
+    }
+  } finally {
+    await client.quit();
+  }
+}

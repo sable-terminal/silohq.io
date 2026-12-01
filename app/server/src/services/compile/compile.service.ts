@@ -97,6 +97,14 @@ const CORRECTABLE: ReadonlySet<string> = new Set([
   'compile.filter_value_missing', 'compile.interface_plan',
 ]);
 
+/** D399: a plan that totals or counts values read from text: its own (extract) or a property an AI function reads. */
+export function overText(plan: QueryPlan, access: ReaderAccess): boolean {
+  if (plan.aggregate === undefined) return false;
+  if (plan.extract.length > 0) return true;
+  const root = plan.nodes[0]?.objectTypeId === undefined ? undefined : access.types.get(plan.nodes[0].objectTypeId);
+  return plan.aggregate.measures.some((m) => m.property !== undefined && root?.properties.get(m.property)?.extracted !== undefined);
+}
+
 /** D386: the conversation so far, as the model reads it: a line the gateway would refuse as a record value left out. */
 export function conversationText(conversation: readonly { by: 'person' | 'silo'; text: string }[]): string | undefined {
   const lines = conversation.filter((c) => c.text.trim() !== '' && findValuePatterns(c.text).length === 0)
@@ -257,7 +265,14 @@ export async function execute(deps: CompileDeps, ctx: HandlerContext, plan: Quer
 async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string, access: ReaderAccess, priorPlans: string[], focusTypeId: string | undefined,
   intents: boolean, aiAgent?: QuestionInput['aiAgent'], chains = false,
   talk: { replies: boolean; conversation: readonly { by: 'person' | 'silo'; text: string }[]; notes: string[]; pipelines?: readonly string[] | undefined } = { replies: false, conversation: [], notes: [] },
-  correction?: string): Promise<ModelOutput | Refusal> {
+  correction?: string,
+  /**
+   * D399: the route asked. compile, the cell's fast model, for every question first; compile_advanced, its strongest, for a
+   * question worked out in steps and for one the fast model could not plan. A cell with no strongest route uses compile.
+   */
+  role: 'compile' | 'compile_advanced' = 'compile',
+  /** An escalation: with no strongest route, nothing is asked again (the fast model's answer stands). */
+  escalation = false): Promise<ModelOutput | Refusal> {
   // D386: a plan the vocabulary refused goes back once, saying what was refused (names and structure, never a value).
   const corrected = correction === undefined ? '' : `\nYour previous answer to this question was refused: ${correction}. Answer again, corrected: use only the names the vocabulary gives, exactly as written; in sort, name a measure by its "as" under measure, never under property.`;
   const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${corrected}`;
@@ -283,7 +298,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...(intents && talk.pipelines !== undefined && talk.pipelines.length > 0 ? [{ title: 'Pipelines the person may run', text: talk.pipelines.join('\n') }] : []),
   ];
   const body = {
-    role: 'compile' as const,
+    role,
     vocabulary: {
       ...modelVocabulary(access, columns),
       ...(documentation.length === 0 ? {} : { documentation }),
@@ -308,6 +323,10 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
       return parseOutput(schema, reply.output) as ModelOutput;
     } catch (error) {
       if (!isAppError(error)) throw error;
+      if (error.code === 'model.role_unavailable' && role !== 'compile') {
+        if (escalation) return { code: 'compile.no_strongest_model', reason: 'this cell has no stronger model to ask' };
+        return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile');
+      }
       if (error.code === 'model.output_invalid' && attempt === 1) continue;
       if (error.code === 'model.output_invalid') return { code: 'compile.could_not_compile', reason: 'the question could not be compiled into a plan' };
       if (error.code === 'model.value_pattern' && brief.length > 0 && String(error.details['where'] ?? '').startsWith('vocabulary.documentation.0.')) {
@@ -518,8 +537,19 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return { outcome: 'reply', text, charge: charged, compileClass: 'standard' };
   };
 
-  // Model, then compile's two checks.
-  let output = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk);
+  // Model, then compile's two checks. D399: the fast model first (the strongest for a question worked out in steps); a plan
+  // it could not make, or got wrong, goes to the strongest once.
+  const firstRole = input.chains === true ? 'compile_advanced' as const : 'compile' as const;
+  let output = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+    undefined, firstRole);
+  if (isRefusal(output) && firstRole === 'compile' && output.code === 'compile.could_not_compile') {
+    const strongest = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+      undefined, 'compile_advanced', true);
+    if (!isRefusal(strongest) || strongest.code !== 'compile.no_strongest_model') {
+      output = strongest;
+      await event('compile_escalated', { reason: 'could_not_compile', planned: !isRefusal(output) });
+    }
+  }
   if (isRefusal(output)) return refused(output);
   if (output.outcome === 'reply') return replied(output.text);
   if (empty !== undefined) return refused(empty);
@@ -527,22 +557,52 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   let widened = false;
   if (narrowing !== undefined && 'refusal' in translated && WIDEN_ON.has(translated.refusal.code)) {
     widened = true;
-    output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk);
+    output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk, undefined, firstRole);
     if (isRefusal(output)) return refused(output);
     if (output.outcome === 'reply') return replied(output.text);
     translated = translate(output, access, input.chosen);
   }
-  // D386: a plan refused for a name or a shape the model got wrong is sent back to it once, saying what was refused.
+  // D399: a question the fast model said the vocabulary cannot answer is asked of the strongest once, as it was asked.
+  if ('refusal' in translated && firstRole === 'compile' && translated.refusal.code === 'compile.outside_vocabulary') {
+    const used = widened || narrowing === undefined ? access : narrowing.access;
+    const strongest = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+      undefined, 'compile_advanced', true);
+    if (!isRefusal(strongest)) {
+      if (strongest.outcome === 'reply') return replied(strongest.text);
+      const retried = translate(strongest, used, input.chosen);
+      await event('compile_escalated', { reason: 'outside_vocabulary', planned: !('refusal' in retried) });
+      output = strongest;
+      translated = retried;
+    }
+  }
+  // D386: a plan refused for a name or a shape the model got wrong is sent back once, saying what was refused (D399: to the
+  // strongest model).
   if ('refusal' in translated && CORRECTABLE.has(translated.refusal.code)) {
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-      translated.refusal.reason.slice(0, 600));
+      translated.refusal.reason.slice(0, 600), 'compile_advanced');
     if (!isRefusal(again)) {
       if (again.outcome === 'reply') return replied(again.text);
       const retried = translate(again, used, input.chosen);
       await event('compile_corrected', { code: translated.refusal.code, corrected: !('refusal' in retried) });
       output = again;
       translated = retried;
+    }
+  }
+  // D399: a total or count over values Silo's AI reads from text is planned by the strongest model: whether a record
+  // repeats one already counted (an order's confirmation and dispatch emails) or is not the thing asked about (a bank's
+  // alert) decides the answer, and the fast model plans it naively. The question reads text anyway; the rest stay fast.
+  if ('plan' in translated && firstRole === 'compile' && overText(translated.plan, widened || narrowing === undefined ? access : narrowing.access)) {
+    const used = widened || narrowing === undefined ? access : narrowing.access;
+    const strongest = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+      undefined, 'compile_advanced', true);
+    if (!isRefusal(strongest) && strongest.outcome !== 'reply') {
+      const planned = translate(strongest, used, input.chosen);
+      await event('compile_escalated', { reason: 'aggregate_over_text', planned: 'plan' in planned });
+      if ('plan' in planned) {
+        output = strongest;
+        translated = planned;
+      }
     }
   }
   const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };

@@ -120,6 +120,16 @@ describe('Claude routes (D387)', () => {
     assert.equal(sent.body.temperature, undefined);
   });
 
+  test('D399: what precedes the question is cached, so the next question is not read from the start', async () => {
+    reply = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
+    const provider = createModelProvider(claudeRoute(), { metadataHost: '127.0.0.1:1' });
+    await provider.generate({ ...request({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] }), user: 'Vocabulary: names\n\nCalendar:\n{}\n\nQuestion:\nHow many?' });
+    assert.deepEqual(received.at(-1)!.body.messages[0].content, [
+      { type: 'text', text: 'Vocabulary: names\n\nCalendar:\n{}', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'Question:\nHow many?' },
+    ]);
+  });
+
   test('a schema Claude does not take (a map of any keys) goes in the instructions, and the JSON is read from the text', async () => {
     reply = { status: 200, text: 'Here it is:\n```json\n{"headers":{"x":"1"}}\n```', stop: 'end_turn' };
     const provider = createModelProvider(claudeRoute(), { metadataHost: '127.0.0.1:1' });

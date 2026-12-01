@@ -141,7 +141,8 @@ interface IndexHeld { objectTypeId: string; held: string[]; refreshedAt: string 
  * a refresh that did not declines, so the type is read live.
  */
 async function indexHeldFor(deps: PlannerDeps, call: PlanCall, node: NodeProgram, filters: readonly NodeFilter[]): Promise<IndexHeld | undefined> {
-  if (filters.some((f) => INDEX_OPS[f.op] === undefined || f.period === true)) return undefined;
+  // A list of alternatives to a text test is read live (D399): the index tests one value.
+  if (filters.some((f) => INDEX_OPS[f.op] === undefined || f.period === true || (TEXT_OPS.has(f.op) && Array.isArray(f.value)))) return undefined;
   try {
     const coverage = await deps.services.call(objectIndexCoverage, { body: { objectTypeIds: [node.access.type.id] } }, callOptions(call));
     return coverage.types.find((t) => t.objectTypeId === node.access.type.id);
@@ -235,7 +236,7 @@ async function warehouseAnswer(deps: PlannerDeps, call: PlanCall, plan: QueryPla
   : Promise<WarehouseAnswer | Refusal> {
   const type = node.access.type;
   const element = { kind: 'object_type' as const, id: type.id, name: type.apiName };
-  const unsupported = filters.find((f) => INDEX_OPS[f.op] === undefined);
+  const unsupported = filters.find((f) => INDEX_OPS[f.op] === undefined || (TEXT_OPS.has(f.op) && Array.isArray(f.value)));
   if (unsupported !== undefined) {
     return refuse('plan.as_of_filter', `an as-of question cannot apply ${unsupported.op} on ${unsupported.property.property.apiName}`, { element: propertyElement(unsupported.property) });
   }
@@ -492,10 +493,21 @@ function typedValue(p: PropertyAccess, op: FilterOp, value: unknown, calendar: C
     }
     return out;
   }
-  if (Array.isArray(value)) return refuse('plan.filter_value_type', `${op} on ${p.property.apiName} takes one value`, { element: propertyElement(p) });
   if ((op === 'contains' || op === 'starts_with' || op === 'search') && type !== 'string') {
     return refuse('plan.filter_operator', `${op} applies to text, and ${p.property.apiName} is a ${type}`, { element: propertyElement(p) });
   }
+  // D399: text with any of several (messages from Ocado or Amazon): a list, each alternative tested as one value would be.
+  if (Array.isArray(value) && (op === 'search' || op === 'contains' || op === 'starts_with')) {
+    if (value.length === 0 || value.length > 20) return refuse('plan.filter_value_type', `${op} on ${p.property.apiName} takes one to twenty alternatives`, { element: propertyElement(p) });
+    const out: Scalar[] = [];
+    for (const v of value) {
+      const t = one(v);
+      if (typeof t === 'object') return t;
+      out.push(t);
+    }
+    return out;
+  }
+  if (Array.isArray(value)) return refuse('plan.filter_value_type', `${op} on ${p.property.apiName} takes one value`, { element: propertyElement(p) });
   if (['lt', 'lte', 'gt', 'gte'].includes(op) && !COMPARABLE.includes(type)) {
     return refuse('plan.filter_operator', `${p.property.apiName} has no order to compare`, { element: propertyElement(p) });
   }
@@ -845,7 +857,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
         if (m === undefined) {
           return refuse('plan.filter_unmapped', `${f.property.property.apiName} is not held by the system ${type.type.apiName} comes from`, { element: propertyElement(f.property) });
         }
-        if (m.valueMap !== null || m.sourceTimeZone !== null) local.push(f);
+        // A list of alternatives to a text test is Silo's to apply: a system's search takes one value.
+        if (m.valueMap !== null || m.sourceTimeZone !== null || (TEXT_OPS.has(f.op) && Array.isArray(f.value))) local.push(f);
         else candidates.push({ filter: f, step: { field: m.fieldPath, op: f.op, ...(f.value === undefined ? {} : { value: f.value }) } as StepFilter });
       }
       if (candidates.length > 0) {

@@ -344,9 +344,10 @@ function matches(row: Row, filter: StepFilter): boolean {
     case 'gt': return v !== null && v !== undefined && compare(v, filter.value) > 0;
     case 'gte': return v !== null && v !== undefined && compare(v, filter.value) >= 0;
     case 'in': return v !== null && v !== undefined && (filter.value as unknown[]).some((item) => compare(v, item) === 0);
-    case 'contains': return typeof v === 'string' && v.includes(String(filter.value));
-    case 'search': return hasWords(v, filter.value);
-    case 'starts_with': return typeof v === 'string' && v.startsWith(String(filter.value));
+    // D399: a list is any of its alternatives.
+    case 'contains': return typeof v === 'string' && (Array.isArray(filter.value) ? filter.value : [filter.value]).some((o) => v.includes(String(o)));
+    case 'search': return (Array.isArray(filter.value) ? filter.value : [filter.value]).some((o) => hasWords(v, o));
+    case 'starts_with': return typeof v === 'string' && (Array.isArray(filter.value) ? filter.value : [filter.value]).some((o) => v.startsWith(String(o)));
     // D310: where things are, with the same meaning a source computes it with.
     case 'within_distance': case 'within': case 'intersects': case 'in_bbox': {
       const operand = spatialOperand(filter.op, filter.value);

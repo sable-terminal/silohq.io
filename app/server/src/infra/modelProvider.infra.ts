@@ -416,7 +416,15 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
       } else if (doc?.mediaType === 'image/png' || doc?.mediaType === 'image/jpeg') {
         content.push({ type: 'image', source: { type: 'base64', media_type: doc.mediaType, data: doc.data.toString('base64') } });
       }
-      content.push({ type: 'text', text: request.user });
+      // D399: what precedes the question (the vocabulary, the calendar) is the same from one question to the next for a reader:
+      // cached by Claude (with the instructions before it), so a question is not read from the start each time.
+      const asked = request.user.lastIndexOf('\n\nQuestion:\n');
+      if (asked > 0) {
+        content.push({ type: 'text', text: request.user.slice(0, asked), cache_control: { type: 'ephemeral' } });
+        content.push({ type: 'text', text: request.user.slice(asked + 2) });
+      } else {
+        content.push({ type: 'text', text: request.user });
+      }
       if (doc?.mediaType === 'text/plain') content.push({ type: 'text', text: `The document:\n${doc.data.toString('utf8')}` });
       // The route's own time, told apart from the caller going away.
       const timer = new AbortController();

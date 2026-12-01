@@ -597,3 +597,35 @@ Palantir parity: search over objects whatever system they come from, answered fr
   afterwards, and was refused beyond them.
 - Where the type is not indexed, or the index is not fresh within the tolerance, it is read live as before. A type one
   system feeds still searches that system natively (D380).
+
+## Counting one thing once (D398, 2026-12-01)
+
+- **26, the query plan gains `distinct`**: up to five of the root's properties or values read from text (extract ids)
+  whose values together name one thing. Of the root's objects naming the same thing the first (by identifier, the same at
+  every reading) is kept; one naming nothing stays. Applied after filters and linked narrowing, before select, aggregate and
+  sort; never pushed to a source, the Warehouse or the Object Index. The answer says what was counted once and how many
+  records repeated one. So the Royal Mint question counts each order once, not its confirmation and its dispatch email.
+
+## Speed (D399, 2026-12-01)
+
+Tommy, 2026-12-01: "turn this into the most important data app that's ever existed". The first of seven (D399–D405, D406
+the connector network effect).
+
+- **7.3, model routes by difficulty.** Every question is compiled first on the cell's `compile` route (a fast model) and
+  goes to `compile_advanced` (the strongest) once when the fast model could not plan it, said the vocabulary cannot answer
+  it, made a plan refused for a wrong name or shape, or planned a total or count over values read from text (where whether
+  a record repeats another or is the thing asked about decides the answer). A question worked out in steps starts on the
+  strongest. A cell with no strongest route asks nothing again. Recorded as `compile_escalated`.
+- **Values read from text are kept while results are.** The model gateway keeps what it read from each record's text, by
+  the hash of the text with the model and the values asked, for as long as a result's pages (15 minutes, redis-data, the
+  result class): an Explorer page's several reads, a follow-up question and a preview reuse it; a changed text is a new
+  key; a system's switch-off still refuses before anything is used. A check of an AI function (D391) always reads afresh.
+- **Text is read in small batches side by side**: four records a call, six calls at once, for a question; five and four for
+  a pipeline.
+- **The instructions and vocabulary are cached by Claude**: what precedes the question is marked for its prompt cache.
+- **Ask shows its plan while it reads**: the plan is compiled, recorded in the question's progress, shown in words, then
+  run as the person's question (`authored`). A question's route waits as long as the work does (4.5 minutes), and the
+  browser waits for a request it already sent rather than saying it is still running.
+- **Search and contains take a list**: any of the alternatives (from Ocado or Amazon), applied by Silo after the read.
+- Measured on the demo mailbox: a question over properties 1.5–2.2 s (was 4–6 s); the Royal Mint total 12 s, its plan shown
+  at 9 s (was a minute and more).

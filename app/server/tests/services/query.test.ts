@@ -173,7 +173,7 @@ before(async () => {
   const modelUrl = `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`;
   const routesFile = path.join(dir, 'routes.json');
   writeFileSync(routesFile, JSON.stringify(['compile', 'compile_advanced', 'embedding'].map((role) => ({
-    role, provider: 'self_hosted', endpoint: modelUrl, model: role === 'embedding' ? 'embedding-test' : 'open-weights-test', region: 'uk-lon-1',
+    role, provider: 'self_hosted', endpoint: modelUrl, model: role === 'embedding' ? 'embedding-test' : role === 'compile_advanced' ? 'open-weights-strong' : 'open-weights-test', region: 'uk-lon-1',
     zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096, ...(role === 'embedding' ? { embedBatch: 50 } : {}),
   }))));
 
@@ -555,6 +555,12 @@ describe('pushdown and exact local filters (spec 26.6, 27.3)', () => {
       nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'search', value: { param: 'p1' } }] }],
     }), { p1: 'royal mint' }));
     assert.equal(none.page.objects.length, 0, 'every word, or none');
+    // D399: a list is any of its alternatives, applied after the read.
+    const either = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'search', value: { param: 'p1' } }] }],
+      select: [{ node: 0, property: prop('invoice', 'invoice_id') }], sort: [{ property: prop('invoice', 'invoice_id'), direction: 'asc' }],
+    }), { p1: ['royal mint', 'PAID'] }));
+    assert.deepEqual(values(either, 'invoice_id'), ['i2', 'i5', 'i6']);
   });
 
   test('a value of the wrong type, or a missing parameter, is refused before anything runs', async () => {
@@ -1554,6 +1560,37 @@ describe('an Ask answer continued as an analysis (spec 37.8)', () => {
     assert.equal(step.outcome === 'result' && step.results[0]!.total, 2, 'i1 and i3: open, and issued this year');
     await assert.rejects(client.call(createAnalysisFromTurn, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(viewer)),
       { code: 'workspace.turn_not_found' }, 'never another member\'s answer, nor their values');
+  });
+});
+
+describe('the fast model first, the strongest where it matters (D399)', () => {
+  test('a total over values read from text is planned by the strongest model; a question over properties stays with the fast one', async () => {
+    const client = cell.client('gateway');
+    const naive = { outcome: 'plan', plan: {
+      extract: [{ name: 'amount_paid', label: 'Amount paid', type: 'decimal', from: ['status'], find: 'the amount paid' }],
+      nodes: [{ objectType: 'invoice' }], aggregate: { measures: [{ fn: 'sum', node: 0, property: 'amount_paid', as: 'paid' }] },
+    } };
+    const once = { outcome: 'plan', plan: {
+      extract: [{ name: 'amount_paid', label: 'Amount paid', type: 'decimal', from: ['status'], find: 'the amount paid' },
+        { name: 'reference', label: 'Reference', type: 'string', from: ['status'], find: 'the invoice reference' }],
+      nodes: [{ objectType: 'invoice' }], once: ['reference'], aggregate: { measures: [{ fn: 'sum', node: 0, property: 'amount_paid', as: 'paid' }] },
+    } };
+    modelReplies.length = 0;
+    modelReplies.push(naive, once);
+    const before = modelRequests.length;
+    const out = await client.call(compileQuestion, { body: { question: 'How much has been paid on the invoices?', priorPlanIds: [], execute: false } }, keyed(root));
+    assert.equal(out.outcome, 'plan', JSON.stringify(out).slice(0, 300));
+    const asked = modelRequests.slice(before).map((r) => r.body.model);
+    assert.deepEqual(asked, ['open-weights-test', 'open-weights-strong'], 'the fast model, then the strongest');
+    const plan = out.outcome === 'plan' ? out.plan : undefined;
+    assert.equal(plan?.distinct.length, 1, 'the strongest model\'s plan: each reference counted once');
+
+    // Over the type's own properties, the fast model's plan stands.
+    modelReplies.push({ outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], aggregate: { measures: [{ fn: 'sum', node: 0, property: 'total', as: 'total' }] } } });
+    const fast = modelRequests.length;
+    const plain = await client.call(compileQuestion, { body: { question: 'What is the invoices\' total?', priorPlanIds: [], execute: false } }, keyed(root));
+    assert.equal(plain.outcome, 'plan');
+    assert.deepEqual(modelRequests.slice(fast).map((r) => r.body.model), ['open-weights-test']);
   });
 });
 

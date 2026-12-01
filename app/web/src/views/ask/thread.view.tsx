@@ -427,6 +427,9 @@ function Pending({ question, progressId, advanced }: { question: string; progres
   }, []);
   const stages = progress.data?.stages ?? [];
   const seconds = Math.max(0, Math.round((now - started) / 1000));
+  // D399: once the plan exists, it is shown in words while the systems (and any text) are read.
+  const planId = progress.data?.planId;
+  const plan = useQuery('readCompiledPlan', planId === undefined ? null : { params: { planId } }, { staleMs: 30 * 60_000 });
   return (
     <article className={styles.turn} aria-label="Asking">
       <div className={styles.asked}><p className={styles.question}>{question}</p></div>
@@ -447,6 +450,7 @@ function Pending({ question, progressId, advanced }: { question: string; progres
                 );
               })}
             </ol>
+            {plan.data !== undefined ? <div className={styles.workPlan}><p className={styles.muted}>How it is being answered</p><PlanWords plan={plan.data.plan} /></div> : null}
           </div>
         </div>
       </div>

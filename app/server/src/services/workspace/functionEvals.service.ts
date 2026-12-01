@@ -259,6 +259,8 @@ async function readCases(deps: WorkspaceDeps, ctx: Context, fn: Fn, type: Extrac
         body: {
           connectionIds: batch[0]!.connectionIds, fields: [{ name: fn.apiName, type, find: fn.version.expression }],
           records: batch.map((c) => ({ ref: c.id, text: c.opened })),
+          // A check tests the model as it answers now, never a value it read before.
+          fresh: true,
         },
       }, options(ctx));
       model ??= out.model;

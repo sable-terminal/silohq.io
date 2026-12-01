@@ -52,8 +52,9 @@ import { readRange, typesOf } from './workbooks.service.ts';
 
 /** D383: rows of each AI step a preview has Silo's AI read, at most (a run reads every row); rows sent in one call; calls at once. */
 const PREVIEW_EXTRACT_ROWS = 20;
-const EXTRACT_BATCH = 10;
-const EXTRACT_CONCURRENCY = 3;
+// D399: as a question's: small batches side by side, so a preview's twenty rows are read in the time of five.
+const EXTRACT_BATCH = 5;
+const EXTRACT_CONCURRENCY = 4;
 /** D384: texts an AI step has Silo's AI read in one run, at most (WorkspaceDeps.extractRowsPerRun); the rest in the next. */
 const EXTRACT_ROWS_PER_RUN = 2_000;
 /** A run still running this long after it started was stopped (Silo restarted while it ran). */

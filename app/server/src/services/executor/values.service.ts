@@ -112,9 +112,10 @@ export function satisfies(value: Json | null, op: FilterOp, operand: FilterValue
     case 'gt': return cmp(operand as Scalar) > 0;
     case 'gte': return cmp(operand as Scalar) >= 0;
     case 'in': return (operand as Scalar[]).some((o) => cmp(o) === 0);
-    case 'contains': return typeof value === 'string' && value.includes(String(operand));
-    case 'search': return hasWords(value, operand);
-    case 'starts_with': return typeof value === 'string' && value.startsWith(String(operand));
+    // D399: a list is any of its alternatives.
+    case 'contains': return typeof value === 'string' && alternatives(operand).some((o) => value.includes(String(o)));
+    case 'search': return alternatives(operand).some((o) => hasWords(value, o));
+    case 'starts_with': return typeof value === 'string' && alternatives(operand).some((o) => value.startsWith(String(o)));
     case 'within_distance': case 'within': case 'intersects': case 'in_bbox': {
       const checked = spatialOperand(op, operand);
       return typeof checked !== 'string' && spatialMatch(value, checked);
@@ -134,6 +135,8 @@ export function masked(value: Json | null): Json | null {
 }
 
 /** D380: a search's stand-in where a read is checked after the source answered it: every word, any case. */
+const alternatives = (operand: unknown): unknown[] => (Array.isArray(operand) ? operand : [operand]);
+
 export function hasWords(value: unknown, words: unknown): boolean {
   if (typeof value !== 'string') return false;
   const text = value.toLowerCase();

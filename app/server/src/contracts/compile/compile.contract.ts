@@ -266,7 +266,8 @@ export const compilePlan = defineContract({
   maxBodyBytes: 256 * 1024,
 });
 
-const RUN_TRIGGERS = ['structured', 'saved_view_run', 'dashboard_refresh', 'alert_poll', 'cron_run'] as const;
+// authored: a person's own question, run once its plan is compiled and shown (Ask, D399).
+const RUN_TRIGGERS = ['structured', 'saved_view_run', 'dashboard_refresh', 'alert_poll', 'cron_run', 'authored'] as const;
 
 /**
  * Runs a stored plan with the values bound when it was compiled (a binding), under the

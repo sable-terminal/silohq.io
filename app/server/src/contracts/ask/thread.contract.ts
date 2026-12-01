@@ -358,7 +358,11 @@ export const askQuestion = defineContract({
 export const readAskProgress = defineContract({
   service: 'ask', name: 'readAskProgress', method: 'GET', path: '/v1/ask/progress/:progressId', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: z.strictObject({ progressId: z.uuid() }),
-  response: z.object({ stages: z.array(z.object({ stage: z.enum(['context', 'planning', 'reading', 'documents', 'web', 'recording']), at: z.string() })) }),
+  response: z.object({
+    stages: z.array(z.object({ stage: z.enum(['context', 'planning', 'reading', 'documents', 'web', 'recording']), at: z.string() })),
+    /** D399: the plan, once compiled and while it is read: shown in words as the answer is worked out. */
+    planId: z.uuid().optional(),
+  }),
 });
 
 /**

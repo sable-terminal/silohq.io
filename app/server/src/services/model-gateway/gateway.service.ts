@@ -17,6 +17,9 @@
 import { embedTexts, embedRecords } from '../../contracts/model-gateway/embedding.contract.ts';
 import type { transcribeAudio, transcriptionRoute } from '../../contracts/model-gateway/transcription.contract.ts';
 import { createHash } from 'node:crypto';
+import { aiReadKeys } from '../../infra/keyspaces.infra.ts';
+import type { RedisStore } from '../../infra/redis.infra.ts';
+import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { z } from 'zod';
 import type { DocumentMediaType, ModelConfig, ModelRole } from '../../config/model.config.ts';
 import { outputSpec, ROLE_CALLERS, type callModel, type modelCallResult } from '../../contracts/model-gateway/call.contract.ts';
@@ -40,6 +43,8 @@ export type CallResult = z.input<typeof modelCallResult>;
 export interface ModelGatewayDeps {
   databases: Databases;
   slots: Slots;
+  /** D399: what was read from each text, kept briefly (aiReadKeys); absent, nothing is kept. */
+  reads?: RedisStore | undefined;
   /** One endpoint per role that has a route. */
   providers: ReadonlyMap<ModelRole, ModelProvider>;
   config: ModelConfig;
@@ -60,6 +65,8 @@ export interface ModelGateway {
 const LEASE_MARGIN_MS = 5_000;
 
 type Base = Omit<CallRecord, 'outcome' | 'refusalCategory' | 'reasonCode' | 'usage' | 'latencyMs'>;
+
+const sha256Hex = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
   const { config, logger } = deps;
@@ -421,6 +428,25 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
           code: 'model.ai_text_off',
         });
       }
+      // D399: a text read with this model for these values while results are kept is not sent again; only the rest go.
+      const keyOf = (text: string) => aiReadKeys.key(ctx.request.organisationId!, {
+        hash: sha256Hex(canonicalJson({ model: provider.route.model, fields: input.fields, text })),
+      });
+      const known = new Map<string, Record<string, z.core.util.JSONType>>();
+      if (deps.reads !== undefined && !input.fresh) {
+        for (const r of input.records) {
+          try {
+            const held = await deps.reads.read(aiReadKeys, keyOf(r.text));
+            if (held !== undefined && input.fields.every((f) => f.name in held)) known.set(r.ref, held as Record<string, z.core.util.JSONType>);
+          } catch {
+            // Kept reads are a convenience: unreachable, the text is read again.
+          }
+        }
+      }
+      const unread = input.records.filter((r) => !known.has(r.ref));
+      if (unread.length === 0) {
+        return { model: provider.route.model, records: input.records.map((r) => ({ ref: r.ref, values: known.get(r.ref)! })) };
+      }
       const nullable = (type: string) => (type === 'integer' ? z.int() : type === 'decimal' ? z.number() : type === 'boolean' ? z.boolean() : z.string().max(1_000)).nullable();
       const schema = z.object({
         records: z.array(z.object({ ref: z.string(), values: z.object(Object.fromEntries(input.fields.map((f) => [f.name, nullable(f.type)]))) })),
@@ -434,7 +460,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         'Values:',
         ...input.fields.map((f) => `- ${f.name} (${f.type}): ${f.find}`),
       ].join('\n');
-      const data = Buffer.from(input.records.map((r) => `Record ${r.ref}\n${r.text}`).join('\n\n---\n\n'), 'utf8');
+      const data = Buffer.from(unread.map((r) => `Record ${r.ref}\n${r.text}`).join('\n\n---\n\n'), 'utf8');
       const check = outputCheck(output.schema);
       const prompt = assemblePrompt({ role: 'document_extraction', instructions, output, document: { mediaType: 'text/plain', bytes: data.length } });
       const base: Base = {
@@ -452,11 +478,19 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
       if (refusal) return refused(base, refusal, ctx.logger);
       const result = await send(base, provider, prompt, tokens.tokens, ctx, check, { mediaType: 'text/plain', data });
       const parsed = schema.parse(result.output);
-      const refs = new Set(input.records.map((r) => r.ref));
-      return {
-        model: result.model,
-        records: parsed.records.filter((r) => refs.has(r.ref)).map((r) => ({ ref: r.ref, values: r.values as Record<string, z.core.util.JSONType> })),
-      };
+      const refs = new Set(unread.map((r) => r.ref));
+      const fresh = parsed.records.filter((r) => refs.has(r.ref)).map((r) => ({ ref: r.ref, values: r.values as Record<string, z.core.util.JSONType> }));
+      if (deps.reads !== undefined) {
+        for (const r of fresh) {
+          const text = unread.find((u) => u.ref === r.ref)!.text;
+          try {
+            await deps.reads.put(aiReadKeys, keyOf(text), r.values);
+          } catch {
+            // Not kept: read again next time.
+          }
+        }
+      }
+      return { model: result.model, records: [...input.records.filter((r) => known.has(r.ref)).map((r) => ({ ref: r.ref, values: known.get(r.ref)! })), ...fresh] };
     },
   };
 }

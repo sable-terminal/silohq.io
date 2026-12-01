@@ -68,7 +68,7 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
         body: {
           question: request.question,
           priorPlanIds: request.priorManifestIds.slice(0, 5),
-          execute: true,
+          execute: request.execute ?? true,
           bindingId: request.turnId,
           // A change may be asked for in Ask (42.9); finding objects is never one.
           // An AI agent that proposes neither a change nor a Cron is not offered them (D236).
@@ -158,7 +158,7 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
       }
       const out = await services.call(runCompiledPlan, {
         params: { planId: target.manifestId },
-        body: { trigger: 'saved_view_run', ...(target.bindingId === undefined ? {} : { bindingId: target.bindingId }) },
+        body: { trigger: target.trigger ?? 'saved_view_run', ...(target.bindingId === undefined ? {} : { bindingId: target.bindingId }) },
       }, options);
       if (out.outcome === 'refusal') {
         const reason = runRefusalOf(out.refusal);
