@@ -334,6 +334,10 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
   const { data: vocabulary } = useVocabulary();
   const acts = widget.kind === 'actionButton' || widget.kind === 'actionForm';
   const actionTypes = useQuery('listActionTypes', acts ? { query: { status: 'confirmed' } } : null);
+  // D395: the AI agents the author may put in an Ask panel: their own, and those shared with them.
+  const ownAgents = useQuery('listAiAgents', widget.kind === 'askPanel' ? { query: {} } : null);
+  const sharedAgents = useQuery('listAiAgents', widget.kind === 'askPanel' ? { query: { filter: 'shared' } } : null);
+  const agents = [...(ownAgents.data?.aiAgents ?? []), ...(sharedAgents.data?.aiAgents ?? [])];
   const w = widget as AppWidget & Record<string, unknown>;
   const patch = (fields: Record<string, unknown>) => onChange({ ...w, ...fields } as AppWidget);
   const variablesOf = (kind: Variable['kind']) => Object.entries(def.variables).filter(([, v]) => v.kind === kind).map(([n]) => n);
@@ -397,6 +401,12 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
               onChange={(e) => patch({ params: e.target.value === '' ? {} : { target: e.target.value } })} options={variablesOf('selection').map((n) => ({ value: n, label: n }))} />
             {widget.kind === 'actionButton' ? <TextField label="Label" value={widget.label} onChange={(e) => patch({ label: e.target.value })} maxLength={60} /> : null}
           </>
+        ) : null}
+        {widget.kind === 'askPanel' ? (
+          <SelectField label="Asks" value={widget.aiAgentId ?? ''} placeholder="Silo (no AI agent)"
+            hint="An AI agent answers with its brief, types and tools; each viewer must have it shared with them."
+            onChange={(e) => patch({ aiAgentId: e.target.value === '' ? undefined : e.target.value })}
+            options={agents.map((a) => ({ value: a.id, label: a.name }))} />
         ) : null}
         {widget.kind === 'map' ? <SelectField label="Where" value={widget.geoPropertyId} placeholder="Choose a property" onChange={(e) => patch({ geoPropertyId: e.target.value })} options={propertyOptions} /> : null}
       </div>

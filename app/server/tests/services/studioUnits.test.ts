@@ -80,6 +80,14 @@ describe('the validator (spec 35.1, 35.2)', () => {
     assert.deepEqual([...out.references.function.get(FN)!], ['risk']);
   });
 
+  test('D395: an Ask panel may name the AI agent it asks; an agent named by anything but an id is a finding', () => {
+    const raw = good();
+    (raw.pages[0]!.widgets as unknown[]).push({ id: 'ask', kind: 'askPanel', scope: ['pumps'], aiAgentId: u(77), grid: [1, 14, 12, 3] });
+    assert.deepEqual(codes(raw), []);
+    (raw.pages[0]!.widgets[6] as Record<string, unknown>)['aiAgentId'] = 'Pump coach';
+    assert.ok(codes(raw).some((c) => c.endsWith(':schema')));
+  });
+
   test('what the schema does not allow is a finding, not a repair: no code widget exists', () => {
     const raw = good();
     (raw.pages[0]!.widgets as unknown[]).push({ id: 'js', kind: 'script', source: 'alert(1)', grid: [1, 20, 1, 1] });

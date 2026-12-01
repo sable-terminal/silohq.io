@@ -80,7 +80,11 @@ export const widget = z.discriminatedUnion('kind', [
     ...base, kind: z.literal('actionButton'), actionTypeId: z.uuid(), params: z.record(z.string(), variableName).default({}),
     label: z.string().trim().min(1).max(60),
   }),
-  z.strictObject({ ...base, kind: z.literal('askPanel'), scope: z.array(variableName).max(10).default([]) }),
+  /**
+   * Ask in the app (35.5): the viewer's own thread scoped to it. aiAgentId (D395): asked of the AI agent its author chose
+   * (its brief, types and tools), for each viewer it is shared with; under the viewer's own access, as any thread.
+   */
+  z.strictObject({ ...base, kind: z.literal('askPanel'), scope: z.array(variableName).max(10).default([]), aiAgentId: z.uuid().optional() }),
   z.strictObject({ ...base, kind: z.literal('approvalInbox') }),
   z.strictObject({ ...base, kind: z.literal('scenarioControl'), variable: variableName }),
   z.strictObject({ ...base, kind: z.literal('map'), source: variableName, geoPropertyId: z.uuid() }),

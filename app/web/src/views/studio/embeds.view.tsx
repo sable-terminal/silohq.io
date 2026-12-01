@@ -248,14 +248,24 @@ export function AskPanel({ w }: { w: Of<'askPanel'> }) {
   const r = useRuntime();
   const threads = useQuery('listAskThreads', { query: {} });
   const begin = useMutation('createAskThread', { invalidates: ['listAskThreads'] });
+  // D395: the AI agent the app's author chose, where there is one: its name, and whether this viewer may ask it.
+  const agent = useQuery('getAiAgent', w.aiAgentId === undefined ? null : { params: { aiAgentId: w.aiAgentId } });
   if (threads.data === undefined) return threads.status === 'error' ? <ErrorMessage error={threads.error} onRetry={threads.refetch} /> : <Loading label="Reading your threads" block={false} />;
-  const mine = threads.data.threads.find((t) => t.archivedAt === null && t.scope?.kind === 'app' && t.scope.appId === r.appId);
+  const agentId = w.aiAgentId ?? null;
+  const mine = threads.data.threads.find((t) => t.archivedAt === null && t.scope?.kind === 'app' && t.scope.appId === r.appId && t.aiAgentId === agentId);
+  if (w.aiAgentId !== undefined && agent.status === 'error') {
+    return <EmptyNote>This app asks an AI agent that is not shared with you. Ask the app&apos;s owner to share it, or ask in Ask.</EmptyNote>;
+  }
+  const name = agent.data?.name;
   return (
-    <section aria-label="Ask about this app" className={styles.stackTight}>
-      <p className={styles.muted}>Ask about this app{w.scope.length > 0 ? `, over ${w.scope.join(', ')}` : ''}. Your thread is yours alone.</p>
+    <section aria-label={name === undefined ? 'Ask about this app' : `Ask ${name}`} className={styles.stackTight}>
+      <p className={styles.muted}>
+        {name === undefined ? 'Ask about this app' : `Ask ${name}, the app's AI agent`}{w.scope.length > 0 ? `, over ${w.scope.join(', ')}` : ''}. Your thread is yours alone, and it answers from what you may see.
+      </p>
       {mine === undefined ? (
         <EmptyState icon="ask" title="No thread yet" action={
-          <Button variant="primary" pending={begin.pending} blocked={begin.blocked} onClick={() => void begin.run({ body: { scope: { kind: 'app', appId: r.appId } } })}>Begin a thread</Button>
+          <Button variant="primary" pending={begin.pending} blocked={begin.blocked}
+            onClick={() => void begin.run({ body: { scope: { kind: 'app', appId: r.appId }, ...(w.aiAgentId === undefined ? {} : { aiAgentId: w.aiAgentId }) } })}>Begin a thread</Button>
         }>Questions you ask here are scoped to this app.</EmptyState>
       ) : <ThreadView threadId={mine.id} compact />}
       {begin.error !== undefined ? <ErrorMessage error={begin.error} /> : null}

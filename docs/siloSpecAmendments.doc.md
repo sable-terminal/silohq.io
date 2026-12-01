@@ -552,3 +552,13 @@ Palantir parity: AIP Logic functions used by Actions.
   - Where the text does not state it, there is no value. A system switched off, or the AI not answering, refuses the Action
     at plan, saying why.
   - The values are in the preview, so the approvers see what Silo's AI read before anything is written.
+
+## AI agents in apps (D395, 2026-12-01)
+
+Palantir parity: an AIP agent used from a Workshop app.
+
+- **Spec 35.5, an app's Ask panel may name an AI agent** (D236), chosen by the app's author from their own agents and
+  those shared with them.
+  - Each viewer's thread in the panel is made with that agent: its brief, types and tools, under the viewer's own access,
+    as any agent's thread is.
+  - A viewer the agent is not shared with is told so in the panel, and asks in Ask instead. Nothing is widened by the app.
