@@ -148,9 +148,13 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
   // A single field the source declares unique, other than the identifier, is a match key
   // candidate for resolution across systems (spec 19.4, 23): a natural key such as an email
   // address. The identifier is not: a source's own record number means nothing elsewhere.
-  const matchKeys = (o.uniqueKeys ?? []).filter((k) => k.length === 1 && k[0] !== identifier && propertyOf.has(k[0]!)).slice(0, 8)
-    .map((k) => ({ property: propertyOf.get(k[0]!)! }));
-  for (const k of matchKeys) evidence.push({ source: 'schema', detail: `${k.property} is declared unique: a match key candidate for resolution` });
+  // A derived type comes from one system, which has no match keys (nothing to resolve): the
+  // candidate is said in the evidence and becomes one when another system joins the type
+  // (overlap.service.ts). Proposed as a match key here, it made the whole connection's types
+  // refused (D407: a database declaring a unique lot number got no types at all).
+  const candidates = (o.uniqueKeys ?? []).filter((k) => k.length === 1 && k[0] !== identifier && propertyOf.has(k[0]!)).slice(0, 8);
+  for (const k of candidates) evidence.push({ source: 'schema', detail: `${propertyOf.get(k[0]!)!} is declared unique: a match key candidate for resolution` });
+  const matchKeys: { property: string }[] = [];
   // D401: a field naming a currency, for the amounts beside it.
   const currencyField = o.fields.find((f) => f.type === 'string' && /^(currency|currency_code|ccy)$/i.test(f.name));
   // The type's usual time: the date named for when one happened, else its only date; a period in a question means it.
@@ -414,6 +418,10 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
               code: 'ontology.decision_depends_on_rejected', details: { decisionId: d.id },
             });
           }
+          // The decision it was refused for, named: the automatic route leaves that one for a person (D407).
+          if (error instanceof AppError && error.category === 'validation') {
+            throw new AppError('validation', error.message, { code: error.code, details: { ...error.details, decisionId: d.id }, cause: error });
+          }
           throw error;
         }
         const before = findById(content, d.kind, entry.id);
@@ -554,7 +562,20 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
   if (!joinedAny) {
     for (const d of proposal.decisions) if (d.kind === 'link_type' && d.status === 'undecided' && d.confidence >= AUTO_CONFIDENT) inputs.push({ decisionId: d.id, action: 'accept' });
   }
-  const decided = await confirmDecisions(deps, ctx, proposal.id, inputs);
+  // A decision Silo cannot make as proposed (refused when resolved) is left for a person, with the rest applied: one
+  // table's problem never costs the system all its types (D407). Each retry drops the decision named.
+  let decided: Awaited<ReturnType<typeof confirmDecisions>> | undefined;
+  for (let attempt = 0; decided === undefined; attempt++) {
+    try {
+      decided = await confirmDecisions(deps, ctx, proposal.id, inputs);
+    } catch (error) {
+      const refused = error instanceof AppError && error.category === 'validation' ? error.details['decisionId'] : undefined;
+      const at = typeof refused === 'string' ? inputs.findIndex((i) => i.decisionId === refused) : -1;
+      if (at < 0 || attempt >= 50) throw error;
+      deps.logger.warn('a derived decision was refused and is left for a person', { event: 'ontology.derived_decision_refused', resourceType: 'ontology_proposal', resourceId: proposal.id });
+      inputs.splice(at, 1);
+    }
+  }
   if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposal: decided.proposal, reason: 'needs_manage' };
   const merged = await mergeProposal(deps, ctx, decided.proposal.id);
   return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };

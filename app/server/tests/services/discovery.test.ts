@@ -429,7 +429,8 @@ describe('findings in review (spec 19.4)', () => {
     assert.notEqual(f.ontologyProposalId, null);
     assert.ok((await events('finding_proposed_to_ontology')).some((e) => e.resource?.id === pending.id));
     // The declared key is a link at its usual confidence; the inferred reference a lower one,
-    // labelled inferred; the unique email a match key candidate (19.4).
+    // labelled inferred; the unique email a match key candidate (19.4), said in the evidence: a type from one system
+    // has no match keys, so the decision can be accepted as proposed (D407).
     const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(`select changes -> 'decisions' as decisions from ontology.ontology_proposals where id = $1`, [f.ontologyProposalId]));
     const decisions = rows[0].decisions as { kind: string; confidence: number; evidence: { source: string; detail: string }[];
       definition: { matchKeys?: { property: string }[]; routes?: { sourceObject: string; origin: string }[]; contributingObjects?: { sourceObject: string }[] } }[];
@@ -438,7 +439,8 @@ describe('findings in review (spec 19.4)', () => {
     const inferred = decisions.find((d) => d.kind === 'link_type' && d.definition.routes![0]!.origin === 'inferred')!;
     assert.match(inferred.evidence[0]!.detail, /Inferred: no key is declared/);
     const customers = decisions.find((d) => d.kind === 'object_type' && d.definition.contributingObjects![0]!.sourceObject === 'customers')!;
-    assert.deepEqual(customers.definition.matchKeys, [{ property: 'email' }]);
+    assert.deepEqual(customers.definition.matchKeys, []);
+    assert.ok(customers.evidence.some((e) => /email is declared unique: a match key candidate/.test(e.detail)));
     assert.deepEqual(await gateway.call(getFinding, { params: { findingId: pending.id } }, cell.as(admin)), f);
   });
 });
