@@ -416,11 +416,14 @@ describe('the Object Index (spec 69.1 to 69.11)', () => {
     assert.ok(!rc.embedRequests.flat().some((t) => t.includes('Acme Ltd')), 'a disputed title is not sent');
     const { rows: calls } = await sql(`select caller_service from platform.model_calls where request_type = 'record_embedding' order by occurred_at desc limit 1`);
     assert.deepEqual(calls[0], { caller_service: 'index-builder' });
-    // The nearest in meaning first, from the index, with its refresh time.
+    // D402: what is named so is found by its title; then the nearest in meaning, from the index, with its refresh time.
     const found = await search('golf', true);
     assert.equal(found.groups[0]!.route, 'index');
-    assert.equal(found.results[0]!.title, 'Golf');
-    assert.ok((found.results[0]!.similarity ?? 0) > 0 && found.results[0]!.refreshedAt !== null);
+    assert.deepEqual([found.results[0]!.title, found.results[0]!.found], ['Golf', 'title']);
+    assert.ok(found.results.filter((r) => r.found === 'meaning').every((r) => (r.similarity ?? 0) > 0), 'nothing in common is not a match');
+    assert.equal(new Set(found.results.map((r) => r.identifier)).size, found.results.length, 'each object once');
+    const west = await search('west', true);
+    assert.ok(west.results.length > 0 && west.results.every((r) => r.found === 'meaning' && (r.similarity ?? 0) > 0 && r.refreshedAt !== null), JSON.stringify(west.results));
     // A refresh with nothing changed sends nothing.
     const sent = rc.embedRequests.length;
     await gateway.call(rebuildIndexType, { params: { siloId: index.id, definitionId } }, rc.cell.as(rc.root)).catch(() => undefined);
@@ -431,7 +434,8 @@ describe('the Object Index (spec 69.1 to 69.11)', () => {
     await gateway.call(changeIndexProperties, { params: { siloId: index.id, definitionId }, body: { properties: ['name', 'region'], meaning: false } }, rc.cell.as(rc.root));
     await latestRefresh(again.id);
     assert.equal((await sql('select count(*)::int as n from siloes.index_embeddings where definition_id = $1', [definitionId])).rows[0].n, 0);
-    assert.equal((await search('golf', true)).results[0]!.similarity, null);
+    const off = await search('golf', true);
+    assert.ok(off.results.length > 0 && off.results.every((r) => r.similarity === null && r.found === 'title'));
   });
 
   test('a change stream\'s value updates an existing entry and clears its hash for the next refresh; an object not indexed waits for it (69.4)', async () => {

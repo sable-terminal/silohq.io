@@ -12,7 +12,8 @@ export const AREAS: readonly Area[] = [
         purpose: 'Questions in plain language, answered with where every figure came from.',
         does: ['Ask, clarify and follow up', 'Answers as prose, a view or data', 'Rename, archive and rescope threads'],
         keywords: ['question', 'chat', 'natural language', 'ai'],
-        routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'readAskProgress', 'rerunAskTurn', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
+        routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'readAskProgress', 'rerunAskTurn', 'draftAskTable', 'listAskBehind',
+          'keepAskCheck', 'listAskChecks', 'removeAskCheck', 'runAskChecks', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
           'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage'],
       },
       {
@@ -186,7 +187,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Transform data on a schedule.',
         does: ['Build, preview and run', 'Schedule, pause and resume'],
         keywords: ['transform', 'etl', 'schedule', 'pipeline builder'],
-        routes: ['listPipelines', 'getPipeline', 'createPipeline', 'savePipeline', 'archivePipeline', 'previewPipeline', 'stagePipelinePlan', 'runPipeline', 'listPipelineRuns', 'getPipelineRun',
+        routes: ['makePipelineTable', 'listPipelines', 'getPipeline', 'createPipeline', 'savePipeline', 'archivePipeline', 'previewPipeline', 'stagePipelinePlan', 'runPipeline', 'listPipelineRuns', 'getPipelineRun',
           'setPipelineSchedule', 'removePipelineSchedule', 'resumePipelineSchedule'],
       },
       {
@@ -327,7 +328,8 @@ export const AREAS: readonly Area[] = [
         does: ['Add from the catalogue; sign in with OAuth', 'Credentials, settings, tests and health', 'Change streams: pause and resume; capture and polling fallback',
           'Heal proposals and rechecks', 'Earn and enable writes', 'Who may use a connection', 'Rename a connection'],
         keywords: ['integrations', 'sources', 'systems', 'credentials', 'oauth', 'change stream', 'cdc'],
-        routes: ['listConnections', 'getConnection', 'createConnection', 'renameConnection', 'changeConnectionStatus', 'setConnectionParameters', 'setConnectionSecrets',
+        routes: ['deriveAndApplyOntology', 'findTextTables', 'listTextFindings', 'keepTextFinding', 'declineTextFinding', 'rebuildConnection', 'setConnectionAiText',
+          'listConnections', 'getConnection', 'createConnection', 'renameConnection', 'changeConnectionStatus', 'setConnectionParameters', 'setConnectionSecrets',
           'setConnectionPolicyAuthority', 'setConnectionDraftReview', 'setConnectionSignIn', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'getOAuthReadiness', 'startConformanceRun', 'listConformanceRuns',
           'getConformanceRun', 'listHealProposals', 'getHealProposal', 'decideHealProposal', 'listRechecks', 'getRecheck', 'requestRecheck', 'readStream', 'enableStream',
           'disableStream', 'pauseStream', 'resumeStream', 'setChangeCapture', 'dropChangeCapture', 'setPollingFallback', 'rotateWebhookSecret', 'startChangeStreamClass',
@@ -400,7 +402,8 @@ export const AREAS: readonly Area[] = [
         purpose: 'Object types, link types, interfaces, shared properties and functions.',
         does: ['See the whole model', 'Change any part of it through a proposal', 'Deprecate and retire elements', 'See how properties map to each system'],
         keywords: ['schema', 'object types', 'link types', 'interfaces', 'properties', 'functions', 'mappings'],
-        routes: ['readOntology', 'putOntologyObjectType', 'putOntologyLinkType', 'putOntologyInterface', 'putOntologySharedProperty', 'putOntologyFunction',
+        routes: ['listFunctionEvals', 'createFunctionEval', 'getFunctionEval', 'addFunctionEvalCase', 'removeFunctionEvalCase', 'runFunctionEval', 'getFunctionEvalRun', 'archiveFunctionEval',
+          'readOntology', 'putOntologyObjectType', 'putOntologyLinkType', 'putOntologyInterface', 'putOntologySharedProperty', 'putOntologyFunction',
           'deprecateOntologyElement', 'retireOntologyElement', 'listOntologyPropertyMappings'],
       },
       {
@@ -529,7 +532,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'Files and watched locations read into objects.',
         does: ['Upload files', 'Draft and publish definitions', 'Confirm extractions; acknowledge the document carve-out'],
         keywords: ['csv', 'excel', 'pdf', 'extraction', 'sftp'],
-        routes: ['createImportSilo', 'createSiloSource', 'listSiloSources', 'beginSiloUpload', 'completeSiloUpload', 'uploadSiloFile', 'listSiloFiles', 'draftSiloDefinition', 'publishSiloDefinition',
+        routes: ['readSiloFileWith', 'createImportSilo', 'createSiloSource', 'listSiloSources', 'beginSiloUpload', 'completeSiloUpload', 'uploadSiloFile', 'listSiloFiles', 'draftSiloDefinition', 'publishSiloDefinition',
           'listSiloDefinitions', 'listPrebuiltDefinitions', 'listSiloExtractions', 'getSiloExtraction', 'confirmSiloExtraction', 'acknowledgeCarveout'],
       },
       {

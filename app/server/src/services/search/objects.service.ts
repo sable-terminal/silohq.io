@@ -16,6 +16,11 @@
 // index (index-builder answers in the person's own request, through both gates) instead of
 // its sources; a type the index cannot answer for this person is searched federated as
 // before. Every group names its route, and every index result its refresh time.
+//
+// D402, one box: asked to, the records whose text mentions the words too: each type's main text property (its body,
+// description or notes, else its subject), searched by its system's own word search (the search filter, Gmail's q, a
+// database's lower(column) like), or a contains it declares; a system that cannot search its text is not read whole for
+// it, and is named. By meaning too, where asked: an index's types by their titles and by their meaning, both.
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { searchObjectIndex } from '../../contracts/index-builder/index.contract.ts';
@@ -42,6 +47,8 @@ export interface ObjectQuery {
   surface: 'cmdk' | 'explorer';
   /** D389: by meaning, where the index holds a type for it. */
   meaning?: boolean | undefined;
+  /** D402: the records whose text mentions it too. */
+  inText?: boolean | undefined;
 }
 
 interface SourceTask {
@@ -50,6 +57,19 @@ interface SourceTask {
   sourceObject: string;
   identifierField: string;
   titleField: string;
+  /** D402: a search of the type's text (this field), not its titles. */
+  textField?: string;
+}
+
+/** D402: what a person means by a record mentioning something: its body, description or notes; else its subject. */
+const TEXT_NAMES = /(body|text|content|message|description|notes?|snippet|summary|comments?|details?)/i;
+const SUBJECT_NAMES = /(subject|headline)/i;
+export function textPropertyOf(t: ObjectTypeView): ObjectTypeView['properties'][number] | undefined {
+  const rank = (name: string) => (TEXT_NAMES.test(name) ? 0 : SUBJECT_NAMES.test(name) ? 1 : 9);
+  return t.properties
+    .filter((p) => p.dataType === 'string' && p.status !== 'retired' && p.computedFunctionVersionId == null && p.identityId !== t.titlePropertyIdentityId
+      && p.mappings.length > 0 && rank(p.apiName) < 9)
+    .sort((a, b) => rank(a.apiName) - rank(b.apiName))[0];
 }
 
 interface SourceOutcome {
@@ -65,12 +85,13 @@ export interface ObjectSearchResult {
   ontologyVersionId: string;
   results: {
     objectTypeId: string; identifier: string; title: string | null; sources: { connectionId: string; sourceObject: string }[]; refreshedAt: string | null;
+    similarity: number | null; found: 'title' | 'text' | 'meaning';
   }[];
   groups: {
     objectTypeId: string; count: number; exact: boolean; mergedByIdentity: boolean; route: 'federated' | 'index'; refreshedAt: string | null;
   }[];
-  searched: { objectTypeId: string; connectionId: string; sourceObject: string; matches: number }[];
-  notSearched: { objectTypeId: string; connectionId: string | null; sourceObject: string | null; reason: Reason }[];
+  searched: { objectTypeId: string; connectionId: string; sourceObject: string; matches: number; in: 'title' | 'text' }[];
+  notSearched: { objectTypeId: string; connectionId: string | null; sourceObject: string | null; reason: Reason; in: 'title' | 'text' }[];
 }
 
 async function inBatches<T, R>(items: readonly T[], size: number, work: (item: T) => Promise<R>): Promise<R[]> {
@@ -88,12 +109,13 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
   const titleOf = (t: ObjectTypeView) => t.properties.find((p) => p.identityId === t.titlePropertyIdentityId);
   // Properties are named to policy by identity, as everywhere (design D35, D36).
   const titleRow = (t: ObjectTypeView): string | undefined => t.titlePropertyIdentityId ?? undefined;
-  const mappings = candidates.flatMap((t) => (titleOf(t)?.mappings ?? []).map((m) => ({ type: t, mapping: m })));
+  const texts = new Map(q.inText === true ? candidates.flatMap((t) => { const p = textPropertyOf(t); return p === undefined ? [] : [[t.id, p] as const]; }) : []);
+  const mappings = candidates.flatMap((t) => [...(titleOf(t)?.mappings ?? []), ...(texts.get(t.id)?.mappings ?? [])].map((m) => ({ type: t, mapping: m })));
 
   const access = await deps.services.call(resolveAccess, {
     body: {
       objectTypes: candidates.map((t) => t.id),
-      properties: candidates.map(titleRow).filter((id): id is string => id !== undefined),
+      properties: [...candidates.map(titleRow), ...[...texts.values()].map((p) => p.identityId)].filter((id): id is string => id !== undefined),
       connections: [...new Set(mappings.map((m) => m.mapping.connectionId))].slice(0, 500),
       fields: mappings.map((m) => ({ connectionId: m.mapping.connectionId, path: m.mapping.fieldPath })).slice(0, 2000),
     },
@@ -117,16 +139,16 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
     const title = titleOf(t);
     const row = titleRow(t);
     if (title === undefined || row === undefined || titleEffect.get(row) !== 'allow') {
-      notSearched.push({ objectTypeId: t.id, connectionId: null, sourceObject: null, reason: 'withheld' });
+      notSearched.push({ objectTypeId: t.id, connectionId: null, sourceObject: null, reason: 'withheld', in: 'title' });
       continue;
     }
     for (const m of title.mappings) {
       const source = { objectTypeId: t.id, connectionId: m.connectionId, sourceObject: m.sourceObject };
       const contributing = t.contributingObjects.find((c) => c.connectionId === m.connectionId && c.sourceObject === m.sourceObject);
-      if ((reach.get(m.connectionId) ?? 'none') === 'none') notSearched.push({ ...source, reason: 'no_access' });
-      else if (fieldEffect.get(`${m.connectionId}:${m.fieldPath}`) !== 'allow') notSearched.push({ ...source, reason: 'withheld' });
+      if ((reach.get(m.connectionId) ?? 'none') === 'none') notSearched.push({ ...source, reason: 'no_access', in: 'title' });
+      else if (fieldEffect.get(`${m.connectionId}:${m.fieldPath}`) !== 'allow') notSearched.push({ ...source, reason: 'withheld', in: 'title' });
       else if (contributing === undefined || !FIELD.test(m.fieldPath) || !FIELD.test(contributing.identifierFieldPath)) {
-        notSearched.push({ ...source, reason: 'not_mappable' });
+        notSearched.push({ ...source, reason: 'not_mappable', in: 'title' });
       } else {
         tasks.push({ type: t, connectionId: m.connectionId, sourceObject: m.sourceObject, identifierField: contributing.identifierFieldPath,
           titleField: m.fieldPath });
@@ -134,11 +156,65 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
     }
   }
 
+  // D402: each searched type's text, at each system mapping it, as the person may read it there.
+  for (const t of searchedTypes) {
+    const p = texts.get(t.id);
+    if (p === undefined) continue;
+    if (titleEffect.get(p.identityId) !== 'allow') {
+      notSearched.push({ objectTypeId: t.id, connectionId: null, sourceObject: null, reason: 'withheld', in: 'text' });
+      continue;
+    }
+    for (const m of p.mappings) {
+      const source = { objectTypeId: t.id, connectionId: m.connectionId, sourceObject: m.sourceObject };
+      const contributing = t.contributingObjects.find((c) => c.connectionId === m.connectionId && c.sourceObject === m.sourceObject);
+      const title = titleOf(t)?.mappings.find((x) => x.connectionId === m.connectionId && x.sourceObject === m.sourceObject);
+      if ((reach.get(m.connectionId) ?? 'none') === 'none') notSearched.push({ ...source, reason: 'no_access', in: 'text' });
+      else if (fieldEffect.get(`${m.connectionId}:${m.fieldPath}`) !== 'allow') notSearched.push({ ...source, reason: 'withheld', in: 'text' });
+      else if (contributing === undefined || !FIELD.test(m.fieldPath) || !FIELD.test(contributing.identifierFieldPath)) {
+        notSearched.push({ ...source, reason: 'not_mappable', in: 'text' });
+      } else {
+        // Named by its title where the title is readable at the same system; else by its identifier.
+        const titled = title !== undefined && FIELD.test(title.fieldPath) && titleEffect.get(titleRow(t) ?? '') === 'allow' && fieldEffect.get(`${title.connectionId}:${title.fieldPath}`) === 'allow';
+        tasks.push({ type: t, connectionId: m.connectionId, sourceObject: m.sourceObject, identifierField: contributing.identifierFieldPath,
+          titleField: titled ? title.fieldPath : contributing.identifierFieldPath, textField: m.fieldPath });
+      }
+    }
+  }
+
   const outcomes = await inBatches(tasks, PARALLEL, async (task): Promise<SourceOutcome> => {
     try {
-      // The first operator the source declares natively on the title's field.
+      // D402: the system's own word search on the text, or a contains it declares; never its text read whole for it.
+      if (task.textField !== undefined) {
+        let filter: StepFilter | undefined;
+        for (const op of ['search', 'contains'] as const) {
+          const candidate: StepFilter = { field: task.textField, op, value: q.text };
+          const step = { object: task.sourceObject, fields: [task.identifierField, task.titleField], filters: [candidate], sort: [], limit: q.perSourceLimit + 1 };
+          const explained = await deps.services.call(explainPushdown, { body: { connectionId: task.connectionId, step } }, options);
+          if (explained.split.residual.filters.length === 0) {
+            filter = candidate;
+            break;
+          }
+        }
+        if (filter === undefined) return { task, reason: 'no_search_capability' };
+        const read = await deps.services.call(readObject, {
+          body: {
+            connectionId: task.connectionId, reason: 'query',
+            step: { object: task.sourceObject, fields: [...new Set([task.identifierField, task.titleField])], filters: [filter], sort: [], limit: q.perSourceLimit + 1 },
+          },
+        }, options);
+        if (read.rows.length > q.perSourceLimit) return { task, reason: 'over_bound' };
+        return {
+          task,
+          rows: read.rows.map((r) => {
+            const title = r[task.titleField];
+            return { identifier: String(r[task.identifierField] ?? ''), title: typeof title === 'string' ? title : title == null ? null : String(title) };
+          }).filter((r) => r.identifier.length > 0),
+        };
+      }
+      // The first operator the source declares natively on the title's field: its own word search first (every word, in
+      // any case: "royal mint" finds "The Royal Mint"), then a contains or starts-with.
       let filter: StepFilter | undefined;
-      for (const op of ['contains', 'starts_with'] as const) {
+      for (const op of ['search', 'contains', 'starts_with'] as const) {
         const candidate: StepFilter = { field: task.titleField, op, value: q.text };
         const step = { object: task.sourceObject, fields: [task.identifierField, task.titleField], filters: [candidate], sort: [],
           limit: q.perSourceLimit + 1 };
@@ -194,22 +270,25 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
 
   const results: ObjectSearchResult['results'] = indexed.results.map((r) => ({
     objectTypeId: r.objectTypeId, identifier: r.objectId, title: r.title, sources: [], refreshedAt: r.refreshedAt, similarity: r.similarity,
+    found: r.similarity === null ? 'title' as const : 'meaning' as const,
   }));
   const searched: ObjectSearchResult['searched'] = [];
   const merged = new Map<string, ObjectSearchResult['results'][number]>();
-  for (const o of outcomes) {
+  // Titles first, so a record found by its title and its text is found by its title.
+  for (const o of [...outcomes].sort((a, b) => Number(a.task.textField !== undefined) - Number(b.task.textField !== undefined))) {
     const source = { connectionId: o.task.connectionId, sourceObject: o.task.sourceObject };
+    const where = o.task.textField === undefined ? 'title' as const : 'text' as const;
     if (o.rows === undefined) {
-      notSearched.push({ objectTypeId: o.task.type.id, ...source, reason: o.reason! });
+      notSearched.push({ objectTypeId: o.task.type.id, ...source, reason: o.reason!, in: where });
       continue;
     }
-    searched.push({ objectTypeId: o.task.type.id, ...source, matches: o.rows.length, ...(o.scanned === true ? { scanned: true } : {}) });
+    searched.push({ objectTypeId: o.task.type.id, ...source, matches: o.rows.length, ...(o.scanned === true ? { scanned: true } : {}), in: where });
     const single = o.task.type.resolutionClass === 'single_source';
     for (const r of o.rows) {
       const key = single ? `${o.task.type.id}\u0000${r.identifier}` : `${o.task.type.id}\u0000${o.task.connectionId}\u0000${o.task.sourceObject}\u0000${r.identifier}`;
       const known = merged.get(key);
       if (known === undefined) {
-        const result = { objectTypeId: o.task.type.id, identifier: r.identifier, title: r.title, sources: [source], refreshedAt: null, similarity: null };
+        const result = { objectTypeId: o.task.type.id, identifier: r.identifier, title: r.title, sources: [source], refreshedAt: null, similarity: null, found: where };
         merged.set(key, result);
         results.push(result);
       } else if (!known.sources.some((s) => s.connectionId === source.connectionId && s.sourceObject === source.sourceObject)) {
@@ -222,7 +301,9 @@ export async function searchObjects(deps: SearchDeps, ctx: Context, q: ObjectQue
     return {
       objectTypeId: t.id,
       count: results.filter((r) => r.objectTypeId === t.id).length,
-      exact: fromIndex !== undefined ? fromIndex.exact : !notSearched.some((n) => n.objectTypeId === t.id),
+      // A text search the system cannot make is said apart; one cut short makes the count a lower bound.
+      exact: (fromIndex !== undefined ? fromIndex.exact : !notSearched.some((n) => n.objectTypeId === t.id && n.in === 'title'))
+        && !notSearched.some((n) => n.objectTypeId === t.id && n.in === 'text' && (n.reason === 'over_bound' || n.reason === 'source_unreachable')),
       // An index entry is one Silo object: merged across its sources already.
       mergedByIdentity: fromIndex !== undefined || t.resolutionClass === 'single_source',
       route: fromIndex !== undefined ? 'index' as const : 'federated' as const,
@@ -251,8 +332,17 @@ async function fromIndex(deps: SearchDeps, ctx: Context, q: ObjectQuery, typeIds
   const ids = [...new Set(held.map((d) => d.objectTypeId))];
   if (ids.length === 0) return none;
   try {
-    return await deps.services.call(searchObjectIndex, { body: { text: q.text, objectTypeIds: ids, limit: q.perSourceLimit, meaning: q.meaning === true } },
+    const ask = (meaning: boolean) => deps.services.call(searchObjectIndex, { body: { text: q.text, objectTypeIds: ids, limit: q.perSourceLimit, meaning } },
       { request: ctx.request, correlationId: ctx.correlationId });
+    if (q.meaning !== true) return await ask(false);
+    // D402: by meaning, and by title too: a type indexed for its meaning still finds what is named so.
+    const [titles, meant] = await Promise.all([ask(false), ask(true)]);
+    const seen = new Set(titles.results.map((r) => r.objectId));
+    return {
+      searched: titles.searched.map((t) => ({ ...t, exact: t.exact && (meant.searched.find((m) => m.objectTypeId === t.objectTypeId)?.exact ?? true) })),
+      // Only what is near at all: nothing in common is not a match.
+      results: [...titles.results, ...meant.results.filter((r) => !seen.has(r.objectId) && (r.similarity === null || r.similarity > 0))],
+    };
   } catch (error) {
     deps.logger.failure('the Object Index did not answer a search; its types are searched at their sources', error, { event: 'search.index_failed' });
     return none;

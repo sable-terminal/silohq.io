@@ -682,3 +682,24 @@ the connector network effect).
   opening its object's page; the asker's own answers only.
 - **Not yet**: a row of a table Silo kept from text opens that row, not the email it was read from; a link from a kept
   table back to the records it was read from (across systems) is not built.
+
+## One box that searches everything (D402, 2026-12-02)
+
+- **Titles in any case** (amends 24.5, 33.5): a type's titles are searched by its system's own word search where the
+  system declares one on the title's field (every word, in any case: "royal mint" finds "The Royal Mint"), else by a
+  contains or starts-with it declares, else (as before) by reading a bounded number of titles.
+- **The words in a record's text** (amends 24.5, 34.1): asked to (`inText`), each type's main text property (its body,
+  description, notes, content or summary; else its subject) is searched too, by the system's own word search or a
+  contains it declares, as the person may read it there (the property's markings, the field's policy, the connection's
+  grant). A system that cannot search its text is never read whole for it: it is named (`in: 'text'`,
+  `no_search_capability`) and its count stays exact. Each result says how it was found (`found`: title, text or
+  meaning); a record found both ways is found by its title, once. No model is asked; never charged.
+- **By meaning, and by title** (amends D389): a search by meaning asks an Object Index for its types by their titles and
+  by their meaning, both; what has nothing in common with the words (similarity 0) is not a match.
+- **The one box**: the search at the top of every page shows titles as they are typed and, once typing settles, records
+  whose text mentions the words, what is near in meaning (where an index holds it) and the person's own files that hold
+  them, each in its own group saying how it was found; a type with more matches than fit offers all of them in Search.
+  Explorer's Search searches titles and text at once, with a column saying how each was matched, and says apart which
+  systems cannot search their text.
+- **Along the way**: every route the client calls has its page in the navigation (function evaluations, keeping text as
+  a table, checks of Ask, the records behind a figure, a connection's AI text setting and rebuild, Import Silo files).

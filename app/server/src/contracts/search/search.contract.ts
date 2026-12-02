@@ -85,6 +85,12 @@ export const searchObjects = defineContract({
      * refreshed); every other type by its title, as before.
      */
     meaning: z.boolean().default(false),
+    /**
+     * D402, one box: the records whose text mentions it too (an email's body, an order's notes): each type's main text
+     * property searched by its system's own word search, where the system has one; a system that cannot search its text
+     * is not read whole for it, and is named.
+     */
+    inText: z.boolean().default(false),
   }),
   response: z.object({
     /**
@@ -106,6 +112,8 @@ export const searchObjects = defineContract({
       refreshedAt: z.string().nullable(),
       /** D389: found by meaning: how near, 0 to 1. Null where found by its title. */
       similarity: z.number().nullable().default(null),
+      /** D402: how it was found: its title, its text mentioning the words, or its meaning. */
+      found: z.enum(['title', 'text', 'meaning']).default('title'),
     })),
     /** Per type: how many results, and whether that is exact (every source answered within bounds). */
     groups: z.array(z.object({
@@ -122,12 +130,15 @@ export const searchObjects = defineContract({
       objectTypeId: z.uuid(), connectionId: z.uuid(), sourceObject: z.string(), matches: z.int().min(0),
       /** It cannot filter by title, so its titles were read (a bounded number) and matched in Silo. */
       scanned: z.literal(true).optional(),
+      /** D402: what of it was searched: its titles, or its text. */
+      in: z.enum(['title', 'text']).default('title'),
     })),
     notSearched: z.array(z.object({
       objectTypeId: z.uuid(),
       connectionId: z.uuid().nullable(),
       sourceObject: z.string().nullable(),
       reason: z.enum(NOT_SEARCHED_REASONS),
+      in: z.enum(['title', 'text']).default('title'),
     })),
   }),
   maxBodyBytes: 4096,

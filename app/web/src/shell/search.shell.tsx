@@ -22,6 +22,7 @@ import { useTheme } from '../hooks/theme.hook.ts';
 import { CREATE } from '../navigation/create.navigation.ts';
 import { PLACES, trailOf } from '../navigation/places.navigation.ts';
 import { appHref, hitHref, scenarioHref, threadHref, typeHref, viewHref } from '../navigation/links.navigation.ts';
+import { hrefWith } from '../utils/href.util.ts';
 import { useWorkspace } from './context.shell.tsx';
 import styles from './search.shell.module.css';
 
@@ -145,6 +146,11 @@ function Palette({ initial }: { initial: string }) {
   const canSearch = searchBlocked === undefined && query.length >= 2;
 
   const objects = useQuery('searchObjects', canSearch ? { body: { text: query, surface: 'cmdk', perSourceLimit: 5 } } : null, { keepPrevious: true });
+  // D402, one box: once typing settles, what records' text mentions, what is near in meaning, and the person's files.
+  const settled = useDebounced(typed, 450);
+  const deep = searchBlocked === undefined && settled.length >= 3;
+  const inText = useQuery('searchObjects', deep ? { body: { text: settled, surface: 'cmdk', perSourceLimit: 5, inText: true, meaning: true } } : null, { keepPrevious: true });
+  const files = useQuery('searchFileText', blockedOf('searchFileText') === undefined && settled.length >= 3 ? { query: { q: settled, match: 'all', limit: 5 } } : null, { keepPrevious: true });
   const types = useQuery('searchVocabulary', canSearch ? { body: { text: query, kinds: ['object_type'], limit: 5, surface: 'cmdk' } } : null, { keepPrevious: true });
   const views = useQuery('listWorkspaceViews', blockedOf('listWorkspaceViews') === undefined && typed !== '' ? {} : null, { staleMs: 60_000 });
   const apps = useQuery('listApps', blockedOf('listApps') === undefined && typed !== '' ? {} : null, { staleMs: 60_000 });
@@ -159,13 +165,46 @@ function Palette({ initial }: { initial: string }) {
       for (const r of readStored<Recent[]>(RECENT_KEY, [])) list.push({ key: `r:${r.href}`, group: 'Recent', label: r.label, icon: 'clock', href: r.href });
     }
     if (typed.length >= 2) {
+      const typeName = (id: string) => vocabulary?.objectTypes.find((t) => t.id === id)?.displayName ?? 'An object';
+      const shown = new Set<string>();
       for (const r of objects.data?.results ?? []) {
+        shown.add(`${r.objectTypeId}:${r.identifier}`);
         list.push({
           key: `o:${r.objectTypeId}:${r.identifier}`, group: 'Objects', icon: 'object',
-          label: r.title ?? `${vocabulary?.objectTypes.find((t) => t.id === r.objectTypeId)?.displayName ?? 'An object'} ${r.identifier}`,
-          detail: r.refreshedAt === null ? undefined : 'From the Object Index',
+          label: r.title ?? `${typeName(r.objectTypeId)} ${r.identifier}`,
+          detail: r.refreshedAt === null ? typeName(r.objectTypeId) : `${typeName(r.objectTypeId)}, from the Object Index`,
           href: hitHref(r),
         });
+      }
+      // More matches in a type than the box shows: never cut short, so the whole list is one step away.
+      const over = new Set([...(objects.data?.notSearched ?? []), ...(settled === typed ? inText.data?.notSearched ?? [] : [])]
+        .filter((n) => n.reason === 'over_bound').map((n) => n.objectTypeId));
+      for (const typeId of over) {
+        const type = vocabulary?.objectTypes.find((t) => t.id === typeId);
+        list.push({
+          key: `over:${typeId}`, group: 'Objects', icon: 'search', label: `More ${type?.pluralName.toLowerCase() ?? 'objects'} match than fit here`,
+          detail: 'See them all in Search', href: hrefWith('/explorer/search/', { q: typed, types: typeId }),
+        });
+      }
+      // D402: the rest found once typing settled, each saying how: its text mentions the words, or it is near in meaning.
+      if (settled === typed) {
+        for (const r of inText.data?.results ?? []) {
+          if (shown.has(`${r.objectTypeId}:${r.identifier}`)) continue;
+          shown.add(`${r.objectTypeId}:${r.identifier}`);
+          list.push({
+            key: `o:${r.objectTypeId}:${r.identifier}`, group: r.found === 'text' ? 'Mentioned in' : r.found === 'meaning' ? 'Near in meaning' : 'Objects', icon: 'object',
+            label: r.title ?? `${typeName(r.objectTypeId)} ${r.identifier}`,
+            detail: r.found === 'text' ? `${typeName(r.objectTypeId)}: its text mentions it` : r.found === 'meaning' ? `${typeName(r.objectTypeId)}, near in meaning` : typeName(r.objectTypeId),
+            href: hitHref(r),
+          });
+        }
+        for (const f of files.data?.results ?? []) {
+          list.push({
+            key: `f:${f.fileId}:${f.mediaItemId ?? ''}`, group: 'In your files', icon: 'document', label: f.name,
+            detail: f.method === 'transcription' ? 'Said in the recording' : 'In the file\'s text',
+            href: f.mediaSetId !== null ? hrefWith('/files/media/', { mediaSet: f.mediaSetId }) : hrefWith('/files/all/', { file: f.fileId }),
+          });
+        }
       }
       const typeIds = new Set<string>();
       for (const t of vocabulary?.objectTypes ?? []) {
@@ -229,7 +268,7 @@ function Palette({ initial }: { initial: string }) {
         run: () => workspace.askAboutPage(typed), disabled: blockedOf('createAskThread')?.message });
     }
     return list;
-  }, [typed, words, objects.data, types.data, vocabulary, views.data, apps.data, scenarios.data, threads.data, workspace, blockedOf, setTheme]);
+  }, [typed, settled, words, objects.data, inText.data, files.data, types.data, vocabulary, views.data, apps.data, scenarios.data, threads.data, workspace, blockedOf, setTheme]);
 
   useEffect(() => setActive(0), [typed]);
   const activeEntry = entries[Math.min(active, entries.length - 1)];
@@ -275,14 +314,14 @@ function Palette({ initial }: { initial: string }) {
 
   const notAnswered = objects.data?.notSearched.filter((n) => n.reason === 'source_unreachable' || n.reason === 'over_bound') ?? [];
   const groups = [...new Set(entries.map((e) => e.group))];
-  const searching = canSearch && (objects.fetching || types.fetching);
+  const searching = (canSearch && (objects.fetching || types.fetching)) || (deep && (inText.fetching || files.fetching));
 
   return (
     <div className={styles.palette}>
       <div className={styles.field}>
         <Icon name="search" size={18} className={styles.fieldIcon} />
         <input autoFocus className={styles.input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown}
-          placeholder="Search objects, apps, pages, settings and commands" role="combobox" aria-expanded="true" aria-controls={listId}
+          placeholder="Search records and what they say, files, apps, pages and commands" role="combobox" aria-expanded="true" aria-controls={listId}
           aria-activedescendant={activeEntry === undefined ? undefined : `${listId}-${activeEntry.key}`} aria-autocomplete="list" aria-label="Search" />
         {searching ? <Spinner size={16} /> : null}
         <kbd className={styles.esc}>Esc</kbd>

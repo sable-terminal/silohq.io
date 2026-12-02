@@ -36,8 +36,8 @@ let hr: string;
 const requests: string[] = [];
 
 const COMPANIES = [
-  { id: 'c1', name: 'Acme Holdings', reg_no: '01' }, { id: 'c2', name: 'Acme Logistics', reg_no: '02' },
-  { id: 'c3', name: 'Globex', reg_no: '03' }, { id: 'c4', name: 'Initech', reg_no: '04' },
+  { id: 'c1', name: 'Acme Holdings', reg_no: '01', notes: 'The Acme parent company' }, { id: 'c2', name: 'Acme Logistics', reg_no: '02', notes: 'Carries for Acme' },
+  { id: 'c3', name: 'Globex', reg_no: '03', notes: 'Supplies the blanks the Royal Mint strikes' }, { id: 'c4', name: 'Initech', reg_no: '04', notes: 'Printer paper' },
 ];
 const CONTACTS = [{ id: 'p1', email: 'ada@acme.example', company_id: 'c1' }];
 
@@ -52,7 +52,12 @@ before(async () => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     requests.push(url.pathname + url.search);
     const q = url.searchParams.get('q')?.toLowerCase();
-    const results = url.pathname === '/v1/companies' ? COMPANIES.filter((c) => q === undefined || c.name.toLowerCase().includes(q))
+    // The system's own word search over its notes (D402): every word, in any case.
+    const words = url.searchParams.get('text')?.toLowerCase().split(/\s+/).filter(Boolean);
+    const named = url.searchParams.get('named')?.toLowerCase().split(/\s+/).filter(Boolean);
+    const results = url.pathname === '/v1/companies' ? COMPANIES.filter((c) => (q === undefined || c.name.toLowerCase().includes(q))
+      && (words === undefined || words.every((w) => c.notes.toLowerCase().includes(w)))
+      && (named === undefined || named.every((w) => c.name.toLowerCase().includes(w))))
       : url.pathname === '/v1/contacts' ? CONTACTS : [];
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ results }));
@@ -81,8 +86,10 @@ before(async () => {
         baseUrl,
         objects: [
           { name: 'companies', identifier: ['id'], source: source('/v1/companies'),
-            fields: [{ name: 'id', type: 'string', nullable: false }, { name: 'name', type: 'string' }, { name: 'reg_no', type: 'string' }],
-            pushdown: { filters: [{ field: 'name', ops: ['contains'], patch: { cel: '{"query": {"q": string(value)}}' } }] } },
+            fields: [{ name: 'id', type: 'string', nullable: false }, { name: 'name', type: 'string' }, { name: 'reg_no', type: 'string' }, { name: 'notes', type: 'string' }],
+            pushdown: { filters: [{ field: 'name', ops: ['contains'], patch: { cel: '{"query": {"q": string(value)}}' } },
+              { field: 'name', ops: ['search'], patch: { cel: '{"query": {"named": string(value)}}' } },
+              { field: 'notes', ops: ['search'], patch: { cel: '{"query": {"text": string(value)}}' } }] } },
           { name: 'contacts', identifier: ['id'], source: source('/v1/contacts'),
             fields: [{ name: 'id', type: 'string', nullable: false }, { name: 'email', type: 'string' }, { name: 'company_id', type: 'string' }] },
         ],
@@ -108,6 +115,7 @@ before(async () => {
       { apiName: 'company_id', displayName: 'Company id', dataType: 'string', mappings: mapped('companies', 'id') },
       { apiName: 'name', displayName: 'Name', dataType: 'string', mappings: mapped('companies', 'name') },
       { apiName: 'registration_number', displayName: 'Registration number', dataType: 'string', mappings: mapped('companies', 'reg_no') },
+      { apiName: 'notes', displayName: 'Notes', dataType: 'string', mappings: mapped('companies', 'notes') },
     ],
     primaryKey: 'company_id', title: 'name',
   } }, keyed(editor));
@@ -194,9 +202,11 @@ describe('federated object search (spec 24.5, 33.5)', () => {
 
     const own = await objects(root, 'acme');
     assert.deepEqual(own.results.map((r) => [r.identifier, r.title]).sort(), [['c1', 'Acme Holdings'], ['c2', 'Acme Logistics']]);
-    assert.ok(requests.some((r) => r.startsWith('/v1/companies') && r.includes('q=acme')), 'the filter ran at the source');
+    assert.ok(requests.some((r) => r.startsWith('/v1/companies') && r.includes('named=acme')), 'the system\'s own word search on the title, at the source');
+    // Every word, in any case (D402): "ACME" finds Acme.
+    assert.equal((await objects(root, 'ACME', { objectTypeIds: [types['company']!] })).results.length, 2);
     assert.ok(!requests.some((r) => r.startsWith('/v1/contacts')), 'a source that cannot search is not read');
-    assert.deepEqual(own.searched, [{ objectTypeId: types['company'], connectionId: crm, sourceObject: 'companies', matches: 2 }]);
+    assert.deepEqual(own.searched, [{ objectTypeId: types['company'], connectionId: crm, sourceObject: 'companies', matches: 2, in: 'title' }]);
     // root's markings do not reach the contact type either: it does not exist for them.
     assert.deepEqual(own.groups, [{ objectTypeId: types['company'], count: 2, exact: true, mergedByIdentity: true, route: 'federated', refreshedAt: null }]);
   });
@@ -213,8 +223,21 @@ describe('federated object search (spec 24.5, 33.5)', () => {
   test('more matches than the bound is refused for that source, never truncated', async () => {
     const found = await objects(root, 'acme', { objectTypeIds: [types['company']!], perSourceLimit: 1 });
     assert.deepEqual(found.results, []);
-    assert.deepEqual(found.notSearched, [{ objectTypeId: types['company'], connectionId: crm, sourceObject: 'companies', reason: 'over_bound' }]);
+    assert.deepEqual(found.notSearched, [{ objectTypeId: types['company'], connectionId: crm, sourceObject: 'companies', reason: 'over_bound', in: 'title' }]);
     assert.equal(found.groups[0]!.exact, false);
+  });
+
+  test('D402, one box: the records whose text mentions the words, by the system\'s own search; a record named so is found by its name, once', async () => {
+    requests.length = 0;
+    const found = await objects(root, 'royal mint', { objectTypeIds: [types['company']!], inText: true });
+    assert.deepEqual(found.results.map((r) => [r.identifier, r.title, r.found]), [['c3', 'Globex', 'text']]);
+    assert.ok(requests.some((r) => r.startsWith('/v1/companies') && r.includes('text=royal')), 'searched by the system, never read whole');
+    assert.deepEqual(found.searched.map((x) => [x.in, x.matches]), [['title', 0], ['text', 1]]);
+    assert.equal(found.groups[0]!.exact, true);
+    const both = await objects(root, 'acme', { objectTypeIds: [types['company']!], inText: true });
+    assert.deepEqual(both.results.map((r) => [r.identifier, r.found]).sort(), [['c1', 'title'], ['c2', 'title']]);
+    // Not asked: titles only, as before.
+    assert.deepEqual((await objects(root, 'royal mint', { objectTypeIds: [types['company']!] })).results, []);
   });
 
   test('a title the person may not see is never matched for them', async () => {
@@ -225,7 +248,7 @@ describe('federated object search (spec 24.5, 33.5)', () => {
     await gateway.call(applyMarking, { body: { markingId: falcon, resource: { type: 'property', id: titleRow.rows[0].id as string } } }, cell.as(root));
     requests.length = 0;
     const found = await objects(root, 'acme', { objectTypeIds: [types['company']!] });
-    assert.deepEqual(found.notSearched, [{ objectTypeId: types['company'], connectionId: null, sourceObject: null, reason: 'withheld' }]);
+    assert.deepEqual(found.notSearched, [{ objectTypeId: types['company'], connectionId: null, sourceObject: null, reason: 'withheld', in: 'title' }]);
     assert.equal(requests.length, 0);
     const vocab = await vocabulary(root, 'name', { kinds: ['property'] });
     assert.ok(!vocab.hits.some((h) => h.apiName === 'name'), 'nor found by its name');

@@ -51,9 +51,9 @@ export function Header({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       <div className={styles.start}>
         <IconButton className={styles.menuButton} label="Open the menu" icon="sidebarExpand" onClick={onOpenSidebar} />
         <button type="button" className={styles.search} onClick={() => workspace.openPanel('search')} aria-keyshortcuts="/ Control+K Meta+K"
-          aria-label="Search objects, apps, pages and commands">
+          aria-label="Search records, files, pages and commands">
           <Icon name="search" size={16} />
-          <span className={styles.searchText}>Search objects, apps, pages and commands</span>
+          <span className={styles.searchText}>Search records, files, pages and commands</span>
           <kbd className={styles.kbd}>/</kbd>
           <kbd className={styles.kbdWide}>{isMac() ? '⌘K' : 'Ctrl K'}</kbd>
         </button>

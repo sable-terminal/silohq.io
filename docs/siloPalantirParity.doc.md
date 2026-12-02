@@ -148,7 +148,10 @@ also add a network affect for connectors. in non secure enviroments only". In th
 3. **D401 The evidence at once:** amounts with their currency; the records behind a figure under it, each opening its
    source. *Built:* totals in their currency and never across currencies; the records behind a figure listed under it in
    Ask, each opening its page. A row of a table kept from text opens that row, not yet the email it was read from.
-4. **D402 One box that searches everything:** text and meaning from the search at the top of every page.
+4. **D402 One box that searches everything:** text and meaning from the search at the top of every page. *Built:* titles
+   in any case, the words in each record's text where its system can search them, meaning where an index holds it, and
+   the person's files, in one box; Explorer searches titles and text at once. This closes the "searching an object's
+   text in Explorer" gap, for systems that can search their text.
 5. **D403 Proven on real systems:** a real mailbox, write-back to a real sandbox, kept tables, the Object Index and documents
    on the hosted test cell. Needs Tommy's accounts.
 6. **D404 Works without Claude:** a model on the customer's own hardware for questions and text, proven by the checks.

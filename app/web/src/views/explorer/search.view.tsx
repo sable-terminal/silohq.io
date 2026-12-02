@@ -48,6 +48,15 @@ const WHY: Record<Reply['notSearched'][number]['reason'], string> = {
   not_mappable: 'Its title is not a field it can filter on', over_bound: `More than ${PER_SOURCE} matches: narrow the search`, source_unreachable: 'It did not answer',
 };
 
+/** D402: why a system's text was not searched. */
+const WHY_TEXT: Record<Reply['notSearched'][number]['reason'], string> = {
+  ...WHY, withheld: 'Its text is withheld from you', no_search_capability: 'It cannot search the words in its text', not_mappable: 'Its text is not a field it can search',
+};
+type Missed = Reply['notSearched'][number];
+/** A gap in the count: a title not searched, or a text search cut short; a system that cannot search its text is said apart. */
+const isGap = (m: Missed) => m.in === 'title' || m.reason === 'over_bound' || m.reason === 'source_unreachable';
+const MATCHED: Record<Hit['found'], string> = { title: 'Title', text: 'Its text', meaning: 'Meaning' };
+
 const HOW: Record<Reply['method'], string> = { federated: 'Searched live in each source', index: 'Read from the Object Index', mixed: 'Live in the sources, and from the Object Index' };
 
 const keyOf = (hit: Hit): string => `${hit.objectTypeId}:${hit.identifier}`;
@@ -90,7 +99,7 @@ function useRecent(): [string[], (text: string) => void, (text: string) => void]
 // ----------------------------------------------------------------------------- before a search
 
 const HOW_IT_WORKS: readonly { icon: IconName; title: string; copy: string }[] = [
-  { icon: 'search', title: 'By title, in every system', copy: `Each source is searched where it is, up to ${PER_SOURCE} matches a source, or the Object Index where one is kept.` },
+  { icon: 'search', title: 'By title and text, in every system', copy: `Each source is searched where it is, by title and by the words in its text where it can search them, up to ${PER_SOURCE} matches a source, or the Object Index where one is kept.` },
   { icon: 'filter', title: 'Narrow by type', copy: 'Tick types on the left to see only theirs. Each says how many it matched, and whether that is exact.' },
   { icon: 'panelRight', title: 'Preview without leaving', copy: 'Choose a match to see its values and the system each came from. Open goes to its page.' },
   { icon: 'keyboard', title: 'From anywhere', copy: 'Press / or ⌘K on any page to search pages, settings and objects at once.' },
@@ -139,7 +148,7 @@ function Types({ vocabulary, reply, only, onToggle, onAll, names }: {
     const nb = groups.get(b.id)?.count ?? 0;
     return nb - na || a.pluralName.localeCompare(b.pluralName);
   });
-  const missed = new Set((reply?.notSearched ?? []).map((m) => m.objectTypeId));
+  const missed = new Set((reply?.notSearched ?? []).filter(isGap).map((m) => m.objectTypeId));
   const searchedTypes = new Set((reply?.searched ?? []).map((m) => m.objectTypeId));
   const answeredTypes = new Set((reply?.groups ?? []).filter((g) => g.route === 'index').map((g) => g.objectTypeId));
   return (
@@ -207,13 +216,14 @@ function NotSearched({ reply }: { reply: Reply }) {
   const { lookup } = useVocabulary();
   return (
     <table className={styles.missed} aria-label="Not searched">
-      <thead><tr><th scope="col">Type</th><th scope="col">System</th><th scope="col">Why</th></tr></thead>
+      <thead><tr><th scope="col">Type</th><th scope="col">System</th><th scope="col">Searched for</th><th scope="col">Why not</th></tr></thead>
       <tbody>
         {reply.notSearched.map((m) => (
-          <tr key={`${m.objectTypeId}:${m.connectionId ?? ''}:${m.sourceObject ?? ''}:${m.reason}`}>
+          <tr key={`${m.objectTypeId}:${m.connectionId ?? ''}:${m.sourceObject ?? ''}:${m.reason}:${m.in}`}>
             <td>{lookup?.typeName(m.objectTypeId, true) ?? 'A type'}</td>
             <td className={styles.mono}>{m.sourceObject ?? 'Every system'}</td>
-            <td>{WHY[m.reason]}</td>
+            <td>{m.in === 'title' ? 'Titles' : 'Words in its text'}</td>
+            <td>{m.in === 'title' ? WHY[m.reason] : WHY_TEXT[m.reason]}</td>
           </tr>
         ))}
       </tbody>
@@ -225,22 +235,29 @@ function Coverage({ reply }: { reply: Reply }) {
   const [open, setOpen] = useState(false);
   const sources = new Set(reply.searched.map((s) => `${s.connectionId}:${s.sourceObject}`)).size;
   const indexed = reply.groups.filter((g) => g.route === 'index').length;
-  const missed = reply.notSearched.length;
+  const missed = reply.notSearched.filter(isGap).length;
+  const noText = new Set(reply.notSearched.filter((m) => !isGap(m)).map((m) => `${m.connectionId ?? m.objectTypeId}:${m.sourceObject ?? ''}`)).size;
   const scanned = new Set(reply.searched.filter((s) => s.scanned === true).map((s) => `${s.connectionId}:${s.sourceObject}`)).size;
   const read = [sources > 0 || indexed === 0 ? `${plural(sources, 'source')} searched live${scanned > 0 ? ` (${scanned} by reading their titles, as ${scanned === 1 ? 'it cannot' : 'they cannot'} search by title)` : ''}` : undefined, indexed > 0 ? `${plural(indexed, 'type')} from the Object Index` : undefined]
     .filter(Boolean).join(' · ');
+  const textNote = noText > 0 ? ` · ${plural(noText, 'source')} cannot search ${noText === 1 ? 'its' : 'their'} text, so ${noText === 1 ? 'it was' : 'they were'} searched by title` : '';
   return (
     <div className={styles.coverage} data-missed={missed > 0 ? '' : undefined}>
       {missed === 0 ? (
-        <p className={styles.coverageLine}><Icon name="check" size={14} /><span>{read}; nothing was left out</span></p>
+        noText === 0 ? <p className={styles.coverageLine}><Icon name="check" size={14} /><span>{read}; nothing was left out</span></p>
+          : (
+            <button type="button" className={styles.coverageLine} aria-expanded={open} onClick={() => setOpen(!open)}>
+              <Icon name="check" size={14} /><span>{read}{textNote}</span><Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} />
+            </button>
+          )
       ) : (
         <button type="button" className={styles.coverageLine} aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name="warning" size={14} />
-          <span>{read} · {plural(missed, 'source')} not searched: a count marked ≥ is a lower bound</span>
+          <span>{read} · {plural(missed, 'source')} not searched: a count marked ≥ is a lower bound{textNote}</span>
           <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} />
         </button>
       )}
-      {open && missed > 0 ? <NotSearched reply={reply} /> : null}
+      {open && (missed > 0 || noText > 0) ? <NotSearched reply={reply} /> : null}
     </div>
   );
 }
@@ -265,7 +282,7 @@ function Results({ hits, vocabulary, selected, onSelect }: { hits: Hit[]; vocabu
     <div className={styles.tableScroll} tabIndex={0} onKeyDown={onKeyDown} aria-label="Matches: arrow keys move, Enter opens">
       <table className={styles.table} aria-label="Matches">
         <thead>
-          <tr><th scope="col">Title</th><th scope="col">Type</th><th scope="col">Found in</th><th scope="col">Read</th></tr>
+          <tr><th scope="col">Title</th><th scope="col">Type</th><th scope="col">Matched</th><th scope="col">Found in</th><th scope="col">Read</th></tr>
         </thead>
         <tbody ref={body}>
           {hits.map((hit) => {
@@ -280,6 +297,7 @@ function Results({ hits, vocabulary, selected, onSelect }: { hits: Hit[]; vocabu
                   </button>
                 </th>
                 <td><span className={styles.type}><Icon name="object" size={13} />{type?.displayName ?? 'Object'}</span></td>
+                <td className={styles.muted}>{MATCHED[hit.found]}</td>
                 <td className={styles.mono}>{hit.sources.length === 0 ? 'Object Index' : hit.sources.map((s) => s.sourceObject).join(', ')}</td>
                 <td className={styles.muted}>{hit.refreshedAt === null ? 'Live' : <>Index, <Time value={hit.refreshedAt} /></>}</td>
               </tr>
@@ -306,7 +324,8 @@ export function Search() {
   const asking = text.length >= 1 && blocked === undefined && v !== undefined && v.objectTypes.length > 0;
   // D389: by meaning, for types an Object Index holds for it.
   const meaning = params.get('by') === 'meaning';
-  const objects = useQuery('searchObjects', asking ? { body: { text, surface: 'explorer', meaning } } : null, { keepPrevious: true });
+  // D402, one box: titles and the words in each record's text, at once.
+  const objects = useQuery('searchObjects', asking ? { body: { text, surface: 'explorer', meaning, inText: true } } : null, { keepPrevious: true });
   const names = useQuery('searchVocabulary', asking ? { body: { text, limit: 10, surface: 'explorer' } } : null, { keepPrevious: true });
   const reply = asking ? objects.data : undefined;
   const latest = useRef('');
@@ -328,9 +347,9 @@ export function Search() {
     else next.add(typeId);
     set({ types: next.size === 0 ? undefined : [...next].join(','), o: undefined });
   };
-  const inexact = reply !== undefined && (reply.notSearched.length > 0 || reply.groups.some((g) => !g.exact));
+  const inexact = reply !== undefined && (reply.notSearched.some(isGap) || reply.groups.some((g) => !g.exact));
 
-  const description = 'Find any object by its title, in every system at once. No AI is used, and it costs nothing.';
+  const description = 'Find any object by its title or the words in its text, in every system at once. No AI is used unless you search by meaning, and it costs nothing.';
   if (v !== undefined && v.objectTypes.length === 0) {
     return (
       <Page title="Search" description={description} crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]} width="full" fill>
@@ -364,7 +383,7 @@ export function Search() {
         <span className={styles.noneIcon} aria-hidden="true"><Icon name="search" size={22} /></span>
         <p className={styles.noneTitle}>Nothing matches “{text}”{only.size > 0 ? ' in the types ticked' : ''}</p>
         <p className={styles.muted}>
-          {reply.notSearched.length > 0 ? `In the systems that could be searched. ${plural(reply.notSearched.length, 'source')} could not be: see why above. ` : ''}
+          {reply.notSearched.some(isGap) ? `In the systems that could be searched. ${plural(reply.notSearched.filter(isGap).length, 'source')} could not be: see why above. ` : ''}
           Try fewer letters, or browse a type in Object types.
         </p>
         <div className={styles.noneActions}>
@@ -380,7 +399,7 @@ export function Search() {
       <div className={styles.workspace}>
         <div className={styles.bar}>
           <div className={styles.query}>
-            <SearchInput label="Search objects" placeholder={meaning ? 'Describe what you are looking for' : 'Search every object by its title'} value={q} onChange={setQuery} delayMs={300} size="lg" autoFocus={q === ''} />
+            <SearchInput label="Search objects" placeholder={meaning ? 'Describe what you are looking for' : 'Search every object by its title or its text'} value={q} onChange={setQuery} delayMs={300} size="lg" autoFocus={q === ''} />
           </div>
           <Checkbox label="By meaning" checked={meaning} onChange={(e) => set({ by: e.target.checked ? 'meaning' : undefined, o: undefined }, { push: false })}
             hint="Where an Object Index holds a type for it: what means the same, not only the same words." />
