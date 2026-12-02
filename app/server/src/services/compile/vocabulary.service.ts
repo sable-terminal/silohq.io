@@ -43,6 +43,12 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
           const names = aliasesOf(p.property, columns);
           return names.length === 0 ? {} : { aliases: names };
         })(),
+        // D409: an enum's declared values, the meanings its code maps give.
+        ...(() => {
+          if (p.property.dataType !== 'enum') return {};
+          const values = [...new Set(p.property.mappings.flatMap((m) => Object.values(m.valueMap ?? {})))].filter((v) => v.length > 0 && v.length <= 200).slice(0, 50);
+          return values.length === 0 ? {} : { values };
+        })(),
       })),
       timeFields: t.type.timeFields.filter((f) => t.properties.has(f.propertyIdentityId))
         .map((f) => t.properties.get(f.propertyIdentityId)!.property.apiName),

@@ -49,6 +49,11 @@ const property = z.strictObject({
   description: description.optional(),
   /** Field aliases and field maps in the organisation's words (spec 62.1). */
   aliases: list(name, 20).optional(),
+  /**
+   * D409: an enum's declared values: what a person said its codes mean while setting the system up (open, rejected), in
+   * the organisation's words; never a record value, so "failed" can be asked as "rejected".
+   */
+  values: list(name, 50).optional(),
 });
 
 /** Spec 62.1: everything a prompt may contain about the reader's world, nothing more. */

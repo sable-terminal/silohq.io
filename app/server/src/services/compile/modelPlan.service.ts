@@ -167,6 +167,8 @@ export const INSTRUCTIONS = [
   'nodes[0] is the object type the question is about. Each further node is reached by a hop along a named link type from an earlier node; give the route only when the link lists several.',
   'Where the question is about everything with a shared shape ("everything with a status"), nodes[0] may name an interface instead: then use only its properties, with no hops and no period.',
   'Filters compare a property of a node with a literal from the question. Use is_null and is_not_null without a value, and in with a list.',
+  // D409: a coded column's meanings, as a person declared them while setting the system up.
+  'A property listing values (an enum) holds only those: compare it with the one or ones that mean what the asker said ("failed" is "rejected", "still open" is "open"), written exactly as listed.',
   'For words in free text (what an email, a note or a message is about, mentions or is from), use search with the words as written: the system\'s own search finds them, in more of the record\'s text than one property. Use search too for a name in a property (a shop, a company, a sender: any case, every word); use contains only for an exact piece of a code or reference, as written. For any of several (from Ocado or Amazon), give search a list: a record with any of them is kept.',
   'A period names a declared time field (or none, for the type\'s default) and the asker\'s words. Use calendar with an offset (0 this, -1 last) for whole periods,',
   'trailing with a count for periods ending now ("the past 30 days"), leading with a count for periods starting now ("the next 30 days", "due within six weeks"), to_date for "so far this ...", and between with dates written YYYY-MM-DD. Never compute dates yourself.',
