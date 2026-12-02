@@ -528,9 +528,10 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         'say it is possible, never that it is so.',
         'observations: the three to six things that stand out, one line each.',
         'followUps: three questions the person could ask Silo next about the same data, written as they would ask them.',
-        'Use only what the answer states. Quote figures exactly as given (amounts with their currency); never invent a figure, a record or a name,',
-        'and never compute a figure the answer does not give unless it is a plain count or share of the rows shown. Where the answer says it shows',
-        'only part of the rows, say so. Never mention columns, rows, JSON or Silo\'s internals: speak of the things themselves.',
+        'Use only what the answer states. Silo gives facts it computed from the records first: take every count, total, average, share, earliest and',
+        'latest from those facts, word for word in number, and never count, add up or work out a figure yourself. Quote figures exactly as given',
+        '(amounts with their currency); never invent a figure, a record or a name. Keep sentences plain: one point each. Where the answer says it',
+        'shows only part of the records, say so. Never mention columns, rows, JSON or Silo\'s internals: speak of the things themselves.',
       ].join('\n');
       const data = Buffer.from(`${input.question === undefined ? '' : `The question: ${input.question}\n\n`}${input.answer}`, 'utf8');
       const check = outputCheck(output.schema);

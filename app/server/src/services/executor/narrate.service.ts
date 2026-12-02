@@ -54,6 +54,65 @@ function textOf(result: QueryResult): { text: string; rows: number; whole: boole
   return { text: lines.join('\n'), rows: objects.length, whole: whole && objects.length === result.total };
 }
 
+/**
+ * Facts Silo computes from every record shown, so the AI never counts or adds up itself (a model counting six customers
+ * as seven): per column, how many records hold each value (where few), or the total, lowest, highest and average of a
+ * number, or the earliest and latest of a date; per measure, its total over the groups, the largest and the smallest.
+ */
+function factsOf(result: QueryResult): string[] {
+  const columns = result.columns.filter((c) => c.effect === 'allow');
+  const label = (c: QueryResult['columns'][number], value: unknown) => {
+    const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+    const title = c.references?.titles[text];
+    return title !== undefined && title !== text ? `${text} (${title})` : text;
+  };
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const facts: string[] = [];
+  if (result.kind === 'objects') {
+    const rows = result.page.objects.slice(0, MAX_ROWS);
+    facts.push(`Records: ${rows.length}.`);
+    const seen = new Set<string>();
+    for (const c of columns) {
+      if (seen.has(c.apiName)) continue;
+      seen.add(c.apiName);
+      const values = rows.filter((o) => !o.masked.includes(c.apiName) && !o.redacted.includes(c.apiName)).map((o) => o.values[c.apiName]).filter((v) => v !== null && v !== undefined && v !== '');
+      if (values.length === 0) continue;
+      if (values.every((v) => typeof v === 'number')) {
+        const ns = values as number[];
+        const sum = ns.reduce((a, b) => a + b, 0);
+        facts.push(`${c.displayName}: total ${round(sum)}, lowest ${Math.min(...ns)}, highest ${Math.max(...ns)}, average ${round(sum / ns.length)} over ${ns.length} records.`);
+      } else if (c.dataType === 'date' || c.dataType === 'timestamp') {
+        const ds = values.map(String).sort();
+        facts.push(`${c.displayName}: earliest ${ds[0]}, latest ${ds[ds.length - 1]}.`);
+      } else {
+        const counts = new Map<string, number>();
+        for (const v of values) counts.set(label(c, v), (counts.get(label(c, v)) ?? 0) + 1);
+        if (counts.size <= 15 && counts.size < rows.length) {
+          facts.push(`${c.displayName}: ${counts.size} different, ${[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([v, n]) => `${v} ${n}`).join(', ')}.`);
+        } else if (counts.size === rows.length) {
+          facts.push(`${c.displayName}: a different one for each record.`);
+        } else {
+          facts.push(`${c.displayName}: ${counts.size} different.`);
+        }
+      }
+    }
+    return facts;
+  }
+  const groups = result.page.groups.slice(0, MAX_ROWS);
+  facts.push(`Groups: ${groups.length}, over ${result.population} records.`);
+  for (const m of result.measures) {
+    const named = groups.map((g) => ({ g, v: g.measures[m.as] })).filter((x): x is { g: typeof x.g; v: number } => typeof x.v === 'number');
+    if (named.length === 0) continue;
+    const keyText = (g: (typeof groups)[number]) => columns.filter((c) => c.apiName in g.key).map((c) => label(c, g.key[c.apiName])).join(', ') || 'all';
+    const sorted = [...named].sort((a, b) => b.v - a.v);
+    const total = named.reduce((a, b) => a + b.v, 0);
+    const name = m.name ?? words(m.as);
+    const additive = m.fn === 'count' || m.fn === 'sum';
+    facts.push(`${name}: ${additive ? `total over the groups ${round(total)}, ` : ''}largest ${keyText(sorted[0]!.g)} ${round(sorted[0]!.v)}${additive && total > 0 ? ` (${Math.round((sorted[0]!.v / total) * 100)}% of the total)` : ''}, smallest ${keyText(sorted[sorted.length - 1]!.g)} ${round(sorted[sorted.length - 1]!.v)}.`);
+  }
+  return facts;
+}
+
 export async function narrateResult(deps: ExecutorDeps, call: PlanCall, queryId: string, question: string | undefined) {
   const result = await readResult(deps, call, queryId);
   const connectionIds = [...new Set(result.lineage.flatMap((l) => l.sources.map((s) => s.connectionId)))].slice(0, 20);
@@ -66,7 +125,7 @@ export async function narrateResult(deps: ExecutorDeps, call: PlanCall, queryId:
     ...(result.orderedBy ?? []).map((o) => `It is ordered by ${words(o.apiName)}, ${o.direction === 'desc' ? 'highest' : 'lowest'} first.`),
     ...(result.reduced ? ['Some values are hidden from the person who asked, and are left out.'] : []),
   ];
-  const answer = [...context, body.text].join('\n').slice(0, MAX_CHARS);
+  const answer = [...context, 'Facts Silo computed from these records:', ...factsOf(result), '', 'The records:', body.text].join('\n').slice(0, MAX_CHARS);
   const out = await deps.services.call(narrate, {
     body: { connectionIds, answer, ...(question === undefined ? {} : { question }) },
   }, { ...callOptions(call), timeoutMs: 170_000 });
