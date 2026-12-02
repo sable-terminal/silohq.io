@@ -434,7 +434,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'What Recognition looks for.',
         does: ['Configure detectors', 'Run them now'],
         keywords: ['recognition', 'rules', 'anomaly detection'],
-        routes: ['listRecognitionDetectors', 'listRecognitionConfigurations', 'configureRecognitionDetector', 'runRecognitionDetectors'],
+        routes: ['listRecognitionDetectors', 'listRecognitionConfigurations', 'configureRecognitionDetector', 'runRecognitionDetectors', 'runRecognitionScan'],
       },
       {
         id: 'clauses', label: 'Clause libraries', href: '/ontology/clauses/', icon: 'document',

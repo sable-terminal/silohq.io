@@ -26,6 +26,7 @@ import { harrowgate } from './company.benchmark.ts';
 import { QUESTIONS, type Expectation, type Question } from './questions.benchmark.ts';
 import { fieldName, systemName, type Ref, type Rendering, type RenderingName, type SystemKey } from './renderings.benchmark.ts';
 import { COMPANY, manifestOf, PORT, renderings, serveSystems, SYSTEMS, tokenOf } from './systems.benchmark.ts';
+import { singleSourceObjectId } from '../../../server/src/utils/siloObjectId.util.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const OUT = path.join(here, '..', 'tryData.local', 'benchmark');
@@ -45,12 +46,14 @@ interface Response { status: number; body: Json }
 
 class Silo {
   cookie = '';
+  organisationId = '';
   async signIn(organisationSlug: string, email: string, password: string): Promise<void> {
     const r = await fetch(`${origin}/api/v1/sessions`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-silo-csrf': '1', origin }, body: JSON.stringify({ organisationSlug, email, password }),
     });
     if (r.status !== 201) throw new Error(`sign-in to ${organisationSlug} refused: ${r.status} ${await r.text()}`);
     this.cookie = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    this.organisationId = (await r.json() as { organisationId: string }).organisationId;
   }
   async call(method: string, route: string, body?: unknown, timeoutMs = 120_000): Promise<Response> {
     const r = await fetch(`${origin}/api${route}`, {
@@ -138,6 +141,57 @@ async function answerQuestions(silo: Silo, connected: Connected[]): Promise<Answ
     }
   }
   return out;
+}
+
+interface Scanned { configured: number; found: { problem: string; by: string | undefined }[]; missed: string[]; others: string[] }
+
+/** The company's four planted problems, each found where the scan raises it about one of these (supplier or part). */
+const PLANTED: { problem: string; detectors: string[]; about: { kind: 'supplier' | 'part'; id: string }[] }[] = [
+  { problem: 'Bolt lot TB-2610-17 reaching customers', detectors: [], about: [] },
+  { problem: 'Hoshida delivering later and later', detectors: ['late_against_plan', 'overdue_open'], about: [{ kind: 'supplier', id: 'SUP-02' }, { kind: 'part', id: 'C-1101' }] },
+  { problem: 'The aluminium housing price creeping up', detectors: ['price_creep'], about: [{ kind: 'part', id: 'C-1201' }, { kind: 'supplier', id: 'SUP-03' }] },
+  { problem: 'Calder failing goods-in', detectors: ['failure_rate'], about: [{ kind: 'supplier', id: 'SUP-05' }, { kind: 'part', id: 'C-1302' }] },
+];
+
+/**
+ * The scan (D414), run as a person would from its page, then scored: which planted problems it found unprompted (a
+ * finding of the right pattern about the right supplier or part), and what else it raised (single sources aside: a list,
+ * not an alarm).
+ */
+async function scan(silo: Silo, rendering: Rendering, connections: Map<SystemKey, string>): Promise<Scanned> {
+  const run = await silo.call('POST', '/v1/recognition/scan', {}, 300_000);
+  if (run.status >= 300) return { configured: 0, found: [], missed: PLANTED.map((p) => p.problem), others: [`the scan failed: ${run.status} ${JSON.stringify(run.body).slice(0, 200)}`] };
+  const m = await silo.must('ontology', 'GET', '/v1/ontology');
+  // Each supplier's and part's Silo object id, as the scan names them.
+  const idOf = new Map<string, string>();
+  const table = (kind: 'supplier' | 'part') => rendering.tables.find((t) => t.system === 'erp' && (kind === 'supplier' ? /vendor|suppliers/i : /^(matl|components)$/i).test(t.table))!;
+  for (const kind of ['supplier', 'part'] as const) {
+    const t = table(kind);
+    const type = m.objectTypes.find((x: Json) => x.contributingObjects.some((c: Json) => c.connectionId === connections.get('erp') && c.sourceObject === fieldName(t.table)));
+    if (type === undefined) continue;
+    for (const row of t.rows) {
+      const code = String(row[t.key]);
+      idOf.set(singleSourceObjectId(silo.organisationId, type.id, connections.get('erp')!, fieldName(t.table), code), `${kind}:${code}`);
+    }
+  }
+  const codeOf = (kind: 'supplier' | 'part', id: string) => rendering.shows({ kind, id } as Ref).at(-1)!;
+  const findings: { detector: string; about: string | undefined }[] = [];
+  for (const detector of ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open']) {
+    const out = await silo.call('GET', `/v1/recognition/findings?detector=${detector}&limit=100`);
+    for (const f of (out.body?.findings ?? []) as Json[]) findings.push({ detector, about: idOf.get(f.computation?.scan?.about?.objectId ?? '') });
+  }
+  const found: Scanned['found'] = [];
+  const missed: string[] = [];
+  const used = new Set<number>();
+  for (const p of PLANTED) {
+    const wanted = new Set(p.about.map((a) => `${a.kind}:${codeOf(a.kind, a.id)}`));
+    const i = findings.findIndex((f) => p.detectors.includes(f.detector) && f.about !== undefined && wanted.has(f.about));
+    if (i < 0) { missed.push(p.problem); continue; }
+    found.push({ problem: p.problem, by: findings[i]!.detector });
+    findings.forEach((f, j) => { if (p.detectors.includes(f.detector) && f.about !== undefined && wanted.has(f.about)) used.add(j); });
+  }
+  const others = findings.filter((_, j) => !used.has(j)).map((f) => `${f.detector} about ${f.about ?? 'something else'}`);
+  return { configured: run.body.configured, found, missed, others };
 }
 
 // ------------------------------------------------------------------------------------------------- understanding
@@ -346,6 +400,8 @@ function markdown(run: Json): string {
     '',
     `Joins not found: ${u.joins.missing.join('; ') || 'none'}.`,
     '',
+    run.scanned === undefined ? '' : `**The scan (unprompted): ${run.scanned.found.length} of ${PLANTED.length} planted problems found.** ${run.scanned.found.map((f: Json) => `${f.problem} (${f.by})`).join('; ')}. Missed: ${run.scanned.missed.join('; ') || 'none'}. Other findings: ${run.scanned.others.length}${run.scanned.others.length ? ` (${run.scanned.others.slice(0, 8).join('; ')})` : ''}.`,
+    '',
     '| | Question | Kind | Verdict | Seconds | Why |',
     '|---|---|---|---|---|---|',
     ...asked.map((a) => `| ${a.id} | ${a.ask} | ${a.kind}${a.across ? ', across' : ''} | ${a.verdict}${a.attempts ? ` (${a.rightTimes}/${a.attempts})` : ''} | ${a.seconds} | ${a.why.join('; ').replace(/\|/g, '/')} |`),
@@ -406,6 +462,11 @@ async function main(): Promise<void> {
 
     // --repeat N: each question asked N times; right only when right every time (D413: the same answer every time).
     const repeat = Math.max(1, Number(arg('repeat') ?? 1));
+    // D414: the scan, unprompted, scored against the planted problems.
+    const scanned = process.argv.includes('--no-scan') ? undefined : await scan(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
+    if (scanned !== undefined) {
+      console.log(`  the scan: ${scanned.found.length} of ${PLANTED.length} planted problems found (${scanned.found.map((f) => `${f.problem}, by ${f.by}`).join('; ') || 'none'}); missed: ${scanned.missed.join('; ') || 'none'}; ${scanned.others.length} other findings`);
+    }
     const asked: Asked[] = [];
     for (const q of QUESTIONS.filter((x) => only === undefined || only.includes(x.id))) {
       const attempts: Asked[] = [];
@@ -417,7 +478,7 @@ async function main(): Promise<void> {
       console.log(`  ${a.id} ${a.verdict.padEnd(14)} ${repeat > 1 ? `${rightTimes}/${repeat} ` : ''}${String(a.seconds).padStart(5)}s  ${a.ask}${a.why.length ? `\n        ${a.why.join('; ')}` : ''}`);
     }
     const at = new Date().toISOString();
-    const run = { rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, questions, understanding: u, asked };
+    const run = { rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, questions, scanned, understanding: u, asked };
     mkdirSync(OUT, { recursive: true });
     const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-${renderingName}`);
     writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));
