@@ -81,7 +81,7 @@ export const AREAS: readonly Area[] = [
         does: ['Rank findings', 'Investigate a finding: what it references and why it was raised', 'See why a screening match was raised: both names part by part',
           'Dismiss it for yourself or the organisation', 'Designate outcomes; see findings that occur together'],
         keywords: ['recognition', 'anomalies', 'insights', 'alerts', 'outcomes', 'sanctions', 'screening', 'kyc', 'watch list'],
-        routes: ['listRecognitionFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'explainClauseFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
+        routes: ['listRecognitionFindings', 'listScanFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'explainClauseFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
           'designateRecognitionOutcome', 'listRecognitionOutcomes', 'revokeRecognitionOutcome', 'computeRecognitionAssociations', 'listRecognitionAssociations', 'readRecognitionRun'],
       },
       {

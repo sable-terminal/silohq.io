@@ -456,6 +456,7 @@ export const ROUTES = {
   listRoleAssignments: { method: 'GET', path: '/api/v1/admin/role-assignments', keyed: false, session: 'complete', access: { permission: 'admin.delegate' }, writes: false },
   listRoles: { method: 'GET', path: '/api/v1/admin/roles', keyed: false, session: 'complete', access: { permission: 'admin.delegate' }, writes: false },
   listScanAuthorisations: { method: 'GET', path: '/api/v1/discovery/authorisations', keyed: false, session: 'complete', access: { permission: 'discovery.authorise' }, writes: false },
+  listScanFindings: { method: 'GET', path: '/api/v1/recognition/scan/findings', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   listScanRuns: { method: 'GET', path: '/api/v1/discovery/authorisations/:authorisationId/runs', keyed: false, session: 'complete', access: { permission: 'discovery.authorise' }, writes: false },
   listScimGroups: { method: 'GET', path: '/api/v1/scim-groups', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
   listScimTokens: { method: 'GET', path: '/api/v1/scim-tokens', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
@@ -1313,6 +1314,7 @@ export interface Routes {
   listRoleAssignments: typeof m3.listRoleAssignments;
   listRoles: typeof m3.listRoles;
   listScanAuthorisations: typeof m11.listScanAuthorisations;
+  listScanFindings: typeof m22.listScanFindings;
   listScanRuns: typeof m11.listScanRuns;
   listScimGroups: typeof m31.listProvisionedGroups;
   listScimTokens: typeof m31.listProvisioningTokens;

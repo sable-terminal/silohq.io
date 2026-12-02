@@ -7,7 +7,7 @@ import type {
   configureDetector, getRun, listConfigurations, listDetectors, runDetectors, runScan,
 } from '../../contracts/recognition/detector.contract.ts';
 import type {
-  dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, rankFindings,
+  dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, listScanFindings, rankFindings,
 } from '../../contracts/recognition/finding.contract.ts';
 import type {
   copyLens, createLens, listLenses, listLensShares, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens, updateLens,
@@ -33,6 +33,7 @@ export function recognitionController(deps: RecognitionDeps): {
   getRun: RouteHandlers<typeof getRun>;
   listFindings: RouteHandlers<typeof listFindings>;
   listFindingsRaisedSince: RouteHandlers<typeof listFindingsRaisedSince>;
+  listScanFindings: RouteHandlers<typeof listScanFindings>;
   getFinding: RouteHandlers<typeof getFinding>;
   explainScreeningFinding: RouteHandlers<typeof explainScreeningFinding>;
   listObjectFindings: RouteHandlers<typeof listObjectFindings>;
@@ -67,6 +68,7 @@ export function recognitionController(deps: RecognitionDeps): {
     runScan: { handle: (_input, ctx) => runTheScan(deps, ctx) },
     getRun: { handle: (input, ctx) => configuration.getRun(deps, ctx, input.params.runId) },
     listFindingsRaisedSince: { handle: ({ body }, ctx) => findings.listFindingsRaisedSince(deps, ctx, body) },
+    listScanFindings: { handle: ({ query }, ctx) => findings.listScanFindings(deps, ctx, query.limit) },
     listFindings: {
       handle: (input, ctx) => findings.listFindings(deps, ctx, {
         objectTypeId: input.query.objectTypeId, detector: input.query.detector, detectorId: input.query.detectorId,

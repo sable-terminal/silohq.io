@@ -51,6 +51,13 @@ export const readRecognitionRun = definePublicRoute({
   params: d.getRun.params, response: d.getRun.response, forwards: d.getRun, call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** D414: what the scan found, most at stake first, as the reader may see it. */
+export const listScanFindings = definePublicRoute({
+  name: 'listScanFindings', method: 'GET', path: '/recognition/scan/findings', session: 'complete', permission: view,
+  query: f.listScanFindings.query, response: f.listScanFindings.response, forwards: f.listScanFindings,
+  call: (input) => ({ query: input.query }), reply: (output) => output,
+});
+
 export const listRecognitionFindings = definePublicRoute({
   name: 'listRecognitionFindings', method: 'GET', path: '/recognition/findings', session: 'complete', permission: view,
   query: f.listFindings.query, response: f.listFindings.response, forwards: f.listFindings,
@@ -219,7 +226,7 @@ export const explainClauseFinding = definePublicRoute({
 
 export const RECOGNITION_ROUTES = [
   listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, runRecognitionScan, readRecognitionRun,
-  listRecognitionFindings, readRecognitionFinding, explainScreeningFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
+  listRecognitionFindings, listScanFindings, readRecognitionFinding, explainScreeningFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
   createRecognitionLens, listRecognitionLenses, updateRecognitionLens, recordRecognitionLensDisposition,
   shareRecognitionLens, listRecognitionLensShares, revokeRecognitionLensShare, openRecognitionLens, listSharedRecognitionLenses, copyRecognitionLens,
   designateRecognitionOutcome, revokeRecognitionOutcome, listRecognitionOutcomes, computeRecognitionAssociations, listRecognitionAssociations,

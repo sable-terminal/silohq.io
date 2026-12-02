@@ -20,6 +20,7 @@ import { Icon } from '../../components/icon.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { usePermit, useQuery } from '../../data/query.data.ts';
 import { approvalHref, connectionHref, cronHref, findingHref } from '../../navigation/links.navigation.ts';
+import { scanSentence, scanStake } from './scan.view.ts';
 import { describe } from '../../shell/notifications.shell.tsx';
 import { formatTime } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
@@ -104,7 +105,20 @@ function useInbox(b: Briefing): { entries: Entry[]; unread: string[]; reading: b
   const notifications = useQuery('listNotifications', { query: { unread: 'true', limit: 20 } }, { refreshMs: 120_000, staleMs: 60_000 });
   const tickets = useQuery('listSupportTickets', { query: { state: 'open', limit: 20 } }, { refreshMs: 120_000, staleMs: 60_000 });
   const connections = useQuery('listConnections', canConnections === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
+  // D414: what the scan found, whatever the person follows: Silo comes to them.
+  const canScan = usePermit('listScanFindings').allowed;
+  const scanned = useQuery('listScanFindings', canScan === true ? { query: { limit: 10 } } : null, { refreshMs: 300_000, staleMs: 120_000 });
   const { entries, unread } = fromBriefing(b);
+  if (scanned.data !== undefined) {
+    for (const f of scanned.data.findings) {
+      if (entries.some((e) => e.key === `f${f.findingId}`)) continue;
+      const stake = scanStake(f);
+      entries.push({
+        key: `f${f.findingId}`, kind: 'finding', at: f.raisedAt, href: findingHref(f.findingId), action: 'Open', urgent: false,
+        text: scanSentence(f), meta: `${f.detectorName}${stake === undefined ? '' : ` · ${stake}`} · found by Silo's scan`,
+      });
+    }
+  } else if (scanned.status === 'error') unread.push('the scan');
 
   if (notifications.data !== undefined) {
     for (const n of notifications.data.notifications) {

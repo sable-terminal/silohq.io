@@ -12,7 +12,7 @@ import { TextField } from '../../components/field.component.tsx';
 import { Panel } from '../../components/page.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
 import styles from './connect.view.module.css';
 
 type Question = Output<'listConnectionSetupQuestions'>['questions'][number];
@@ -92,6 +92,35 @@ function Names({ question, onAnswer, onSkip, pending }: {
   );
 }
 
+/** D414: with nothing left to ask, the next step: Silo looks for what is going wrong across the systems it understands. */
+function LookForProblems({ name, answered }: { name: string; answered: number }) {
+  const say = useToast();
+  const scan = useMutation('runRecognitionScan', { invalidates: ['listScanFindings', 'listRecognitionFindings'] });
+  const can = usePermit('runRecognitionScan').allowed;
+  return (
+    <Panel>
+      <div className={styles.next}>
+        <div>
+          <h2 className={styles.subheading}>{answered > 0 ? `Silo has no more questions about ${name}` : `Silo understands ${name}`}</h2>
+          <p className={styles.muted}>
+            {answered > 0 ? 'Thank you: your answers are in the model, and can be undone from Model history. ' : ''}
+            Next, Silo can look across every system it understands for what is going wrong: suppliers getting later, prices creeping up, failures, orders overdue.
+          </p>
+        </div>
+        {can === false ? null : (
+          <Button variant="primary" pending={scan.pending} blocked={scan.blocked} onClick={async () => {
+            const out = await scan.run({});
+            if (!out.ok) return;
+            const found = out.data.runs.reduce((a, r) => a + r.findingsCount, 0);
+            say(found === 0 ? 'Silo looked across your systems and found nothing going wrong' : `Silo found ${found} thing${found === 1 ? '' : 's'} to look at: they are on Home`);
+          }}>Look for problems</Button>
+        )}
+      </div>
+      {scan.error !== undefined ? <ErrorMessage error={scan.error} /> : null}
+    </Panel>
+  );
+}
+
 /** Silo's questions about a live system, once its types are made: one at a time, until none are left. */
 export function SetupQuestions({ connectionId, name }: { connectionId: string; name: string }) {
   const say = useToast();
@@ -102,9 +131,7 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
   if (read.status === 'error') return <Panel><ErrorMessage error={read.error} onRetry={read.refetch} /></Panel>;
   if (read.data === undefined) return <Panel><Loading label={`Silo is reading ${name} to see what it should ask you`} block={false} /></Panel>;
   const open = read.data.questions.filter((q) => !skipped.includes(q.id));
-  if (open.length === 0) {
-    return answered > 0 ? <Panel><p className={styles.muted}>Silo has no more questions about {name}. Thank you: your answers are in the model, and can be undone from Model history.</p></Panel> : null;
-  }
+  if (open.length === 0) return <LookForProblems name={name} answered={answered} />;
   const question = open[0]!;
   const total = answered + open.length;
   const send = async (body: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } } | { codes: { code: string; meaning: string }[] }) => {

@@ -13,7 +13,10 @@
 import { accessToLens } from './lensAccess.service.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { credibleInterval } from '../../utils/bayes.util.ts';
-import type { DISPOSITIONS, FindingView } from '../../contracts/recognition/finding.contract.ts';
+import type { DISPOSITIONS, FindingView, scanFindingView } from '../../contracts/recognition/finding.contract.ts';
+import { runObjectSet } from '../../contracts/executor/result.contract.ts';
+import type { z } from 'zod';
+import { SCAN_DETECTORS } from './scan.service.ts';
 import type { OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Finding } from '../../models/recognition/finding.model.ts';
@@ -245,3 +248,60 @@ async function tune(db: Queryable, who: Parameters<typeof recordEvent>[1], corre
   }
   return moved;
 }
+
+/**
+ * D414: what the scan found, most at stake first: every scan detector's current findings the reader may see (single
+ * sources aside: a list, not an alarm), none the organisation dismissed. What each is about is named by its title as
+ * the reader may see it, read as a set of those objects (a query, never an opening).
+ */
+export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limit: number): Promise<{ findings: z.infer<typeof scanFindingView>[]; withheld: number }> {
+  const manifest = await readManifest(deps, ctx);
+  const names = await inTransaction(deps.databases.pool('control'), actor(ctx).request, async (db) => new Map((await detectorRepo.listActive(db)).map((d) => [d.key, d.name])), { readOnly: true });
+  const found: FindingView[] = [];
+  let withheld = 0;
+  for (const detector of SCAN_DETECTORS.filter((d) => d !== 'single_source')) {
+    const out = await listFindings(deps, ctx, { detector, includeSuperseded: false, limit: 100 });
+    found.push(...out.findings.filter((f) => f.orgDisposition !== 'dismissed'));
+    withheld += out.withheld;
+  }
+  const atStake = (f: FindingView) => f.computation.scan?.figures['atStake'] ?? f.score;
+  const ranked = found.sort((a, b) => atStake(b) - atStake(a)).slice(0, limit);
+  // The objects they are about, by type, read once each as an explicit set, as the reader may see them.
+  const titles = new Map<string, string>();
+  const byType = new Map<string, Set<string>>();
+  for (const f of ranked) {
+    const about = f.computation.scan?.about;
+    if (about !== undefined) byType.set(about.objectTypeId, (byType.get(about.objectTypeId) ?? new Set()).add(about.objectId));
+  }
+  for (const [objectTypeId, ids] of byType) {
+    try {
+      const out = await deps.services.call(runObjectSet, { body: { definition: { kind: 'explicit', objectTypeId, ids: [...ids] }, trigger: 'structured' } },
+        { request: ctx.request, correlationId: ctx.correlationId });
+      if (out.outcome !== 'answer') continue;
+      const type = manifest.objectTypes.find((t) => t.id === objectTypeId);
+      const title = type?.properties.find((p) => p.identityId === type.titlePropertyIdentityId)?.apiName;
+      for (const o of out.result.page.objects) {
+        const value = title === undefined || o.masked.includes(title) || o.redacted.includes(title) ? undefined : o.values[title];
+        if ((typeof value === 'string' && value !== '') || typeof value === 'number') titles.set(o.id, String(value));
+      }
+    } catch {
+      // Not named, where the reader may not see them or the system does not answer.
+    }
+  }
+  return {
+    findings: ranked.map((f) => {
+      const type = manifest.objectTypes.find((t) => t.id === f.objectTypeId);
+      const about = f.computation.scan?.about;
+      const aboutType = about === undefined ? undefined : manifest.objectTypes.find((t) => t.id === about.objectTypeId);
+      const groupedBy = f.computation.scan === undefined ? null : type?.properties.find((p) => p.apiName === f.computation.scan!.groupBy)?.displayName ?? null;
+      return {
+        findingId: f.id, detector: f.detector, detectorName: names.get(f.detector) ?? f.detector, objectTypeId: f.objectTypeId, objectTypePlural: type?.pluralName ?? 'records',
+        records: f.objectIds.length,
+        about: about === undefined || aboutType === undefined ? null : { ...about, typeName: aboutType.displayName, title: titles.get(about.objectId) ?? null },
+        groupedBy: about === undefined ? groupedBy : null, value: f.computation.value, figures: f.computation.scan?.figures ?? {}, raisedAt: f.raisedAt,
+      };
+    }),
+    withheld,
+  };
+}
+

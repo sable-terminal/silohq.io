@@ -149,6 +149,31 @@ export const listFindingsRaisedSince = defineContract({
   maxBodyBytes: 4096,
 });
 
+/** D414: what the scan found, as the reader may see it: each finding with its pattern, what it is about by name, and its figures. */
+export const scanFindingView = z.object({
+  findingId: z.uuid(),
+  detector: z.string(),
+  detectorName: z.string(),
+  objectTypeId: z.uuid(),
+  objectTypePlural: z.string(),
+  /** The records it rests on, how many. */
+  records: z.int(),
+  /** What it is about (a supplier, a part), named as the reader may see its title; null where it is not another type's object or the reader may not see it. */
+  about: z.object({ objectTypeId: z.uuid(), objectId: z.uuid(), typeName: z.string(), title: z.string().nullable() }).nullable(),
+  /** The property that grouped the records, as the reader reads its name, where the finding is not about another object. */
+  groupedBy: z.string().nullable(),
+  value: z.number(),
+  figures: z.record(z.string(), z.number().nullable()),
+  raisedAt: z.string(),
+});
+
+export const listScanFindings = defineContract({
+  service: 'recognition', name: 'listScanFindings', method: 'GET', path: '/v1/recognition/scan/findings', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(20) }),
+  response: z.object({ findings: z.array(scanFindingView), withheld: z.int() }),
+});
+
 export const listFindings = defineContract({
   service: 'recognition', name: 'listFindings', method: 'GET', path: '/v1/recognition/findings', callers: CALLERS,
   context: 'organisation', idempotency: 'none',
