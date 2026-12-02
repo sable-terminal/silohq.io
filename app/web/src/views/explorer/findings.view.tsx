@@ -191,7 +191,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
           return (
             <div className={styles.stack} data-grow-host="">
               <p className={styles.statement}>{scan !== undefined ? scanSentence(scan) : statementOf(f)}</p>
-              {scan !== undefined && scanStake(scan) !== undefined ? <p className={styles.muted}>{scanStake(scan)}. Found by Silo&rsquo;s scan from what it understood of your systems.</p> : null}
+              {scan !== undefined ? <p className={styles.muted}>{scanStake(scan) === undefined ? '' : `${scanStake(scan)!.replace(/^./, (c) => c.toUpperCase())}. `}Found by Silo&rsquo;s scan from what it understood of your systems.</p> : null}
               {!f.current ? <Banner tone="info">A later run no longer raised it{f.supersededAt !== null ? <>, <Time value={f.supersededAt} /></> : null}.</Banner> : null}
               <Panel>
                 <Properties items={[

@@ -40,6 +40,8 @@ const SEVERITY = /\b(sev|severity|priority|criticality|grade|impact)\b/;
 const SEVERE = /^(critical|crit|severe|urgent|high|very high|blocker|p1|sev ?1)$/i;
 /** A key naming a batch: a lot, a batch, a heat, a goods receipt or delivery. */
 const BATCH = /\b(lot|batch|heat|charge|grn|receipt|delivery|consignment)\b/;
+/** A sourcing list: which parties are approved for which items. */
+const SOURCING = /\b(approved|approval|sources?|src|sourcing|source list|supplier parts?|vendor materials?|info records?)\b/;
 const ITEM = /\b(part|material|matl|item|product|sku|component|article)\b/;
 
 const money = (p: Property) => typeof p.typeParams?.['currencyProperty'] === 'string' || typeof p.typeParams?.['currency'] === 'string';
@@ -111,7 +113,9 @@ export function rolesOf(manifest: OntologyManifest, t: ObjectTypeView, textValue
   }
   const item = items[0];
   const party = keys.find((k) => named(k, PARTY) && k !== item);
-  if (item !== undefined && party !== undefined) {
+  // Single source is read from a sourcing list (approved suppliers, a source list), where one party per item means only
+  // one is approved; on orders or deliveries it would say the same thing again for every kind of record.
+  if (item !== undefined && party !== undefined && SOURCING.test(`${t.apiName.replace(/_/g, ' ')} ${t.displayName} ${t.pluralName}`.toLowerCase())) {
     out.single_source = { by: [party.property.identityId], item: item.property.identityId, ...(about.length === 0 ? {} : { about }), ...(value === undefined ? {} : { value: value.identityId }) };
   }
   return out;
@@ -140,6 +144,10 @@ export async function setUpScan(deps: RecognitionDeps, ctx: Context): Promise<{ 
       const kept = existing.find((c) => c.detector === detector);
       await configureDetector(deps, ctx, t.id, detector, { properties: [], timeField: null, enabled: kept?.enabled ?? true, scan, ...(kept === undefined ? {} : { version: kept.version }) });
       configured.push({ objectTypeId: t.id, detector });
+    }
+    // A scan detector whose roles are no longer found on the type is switched off, its settings kept.
+    for (const c of existing.filter((x) => SCAN_DETECTORS.includes(x.detector as ScanDetector) && x.enabled && !(x.detector in roles))) {
+      await configureDetector(deps, ctx, t.id, c.detector, { properties: [], timeField: null, enabled: false, version: c.version });
     }
   }
   return { configured };
