@@ -24,7 +24,7 @@ import { useBlocked, useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
-import { plural } from '../../utils/format.util.ts';
+import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { CHANGE_CLASS, KIND, OPERATION, type Branch } from './words.view.ts';
 import styles from './ontology.view.module.css';
@@ -136,7 +136,7 @@ function BranchDetail({ branchId, onClose }: { branchId: string; onClose: () => 
                 { id: 'el', header: 'Element', primary: true, cell: (c) => <span className={styles.stackTight}><Link href={hrefWith('/ontology/model/', { branch: b.id, element: c.id }) as never}>{c.apiName}</Link><span className={styles.muted}>{KIND[c.kind].one}</span></span> },
                 { id: 'op', header: 'Change', width: 'sm', cell: (c) => OPERATION[c.operation] },
                 { id: 'class', header: 'Class', width: 'sm', cell: (c) => <Badge tone={CHANGE_CLASS[c.changeClass].tone}>{CHANGE_CLASS[c.changeClass].label}</Badge> },
-                { id: 'why', header: 'Why', cell: (c) => <span className={styles.muted}>{c.notes.join('; ')}</span> },
+                { id: 'why', header: 'Why', cell: (c) => <span className={styles.muted}>{c.notes.map(humanise).join('; ')}</span> },
               ]} />
             )}
           </QueryView>

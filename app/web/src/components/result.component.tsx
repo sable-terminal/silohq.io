@@ -66,7 +66,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
   return (
     <div className={styles.scroll}>
       <table className={styles.table} aria-label={label}>
-        <thead><tr>{columns.map((c) => <th key={c} scope="col">{property(c)?.displayName ?? humanise(c)}</th>)}</tr></thead>
+        <thead><tr>{columns.map((c, i) => <th key={c} scope="col" className={i > 0 && ['integer', 'decimal', 'money'].includes(property(c)?.dataType ?? '') ? styles.number : undefined}>{property(c)?.displayName ?? humanise(c)}</th>)}</tr></thead>
         <tbody ref={body}>
           {page.objects.map((o) => (
             <tr key={o.id} aria-selected={selected !== undefined ? o.id === selected : undefined} className={o.id === selected ? styles.selected : undefined}>
@@ -79,7 +79,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
                   : <Shown column={{ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references, currency: resultColumns?.find((x) => x.apiName === c)?.currency }} value={o.values[c]} row={o.values} />;
                 return i === 0
                   ? <th key={c} scope="row"><Link href={objectHref({ objectTypeId: o.objectTypeId, objectId: o.id }) as never}>{text}</Link></th>
-                  : <td key={c}>{text}</td>;
+                  : <td key={c} className={['integer', 'decimal', 'money'].includes(property(c)?.dataType ?? '') ? styles.number : undefined}>{text}</td>;
               })}
             </tr>
           ))}

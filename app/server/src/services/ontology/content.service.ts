@@ -159,7 +159,11 @@ function classifyObjectType(before: ObjectTypeEntry, after: ObjectTypeEntry): Cl
       notes.add('property_added', 'additive');
       continue;
     }
-    if (was.dataType !== p.dataType || !same(was.typeParams, p.typeParams)) notes.add('property_type_changed', 'breaking');
+    // D401: an amount's currency changes what a total says and whether amounts are added, never whether a plan compiles.
+    const { currency: c1, currencyProperty: cp1, ...wasParams } = (was.typeParams ?? {}) as Record<string, unknown>;
+    const { currency: c2, currencyProperty: cp2, ...nowParams } = (p.typeParams ?? {}) as Record<string, unknown>;
+    if (was.dataType !== p.dataType || !same(wasParams, nowParams)) notes.add('property_type_changed', 'breaking');
+    else if (c1 !== c2 || cp1 !== cp2) notes.add('property_currency_changed', 'compatible');
     if (was.apiName !== p.apiName) notes.add('property_renamed', 'breaking');
     if (was.displayName !== p.displayName || was.description !== p.description) notes.add('property_display_changed', 'compatible');
     if (was.nullable !== p.nullable) notes.add('property_nullability_changed', p.nullable ? 'compatible' : 'breaking');

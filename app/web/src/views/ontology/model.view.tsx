@@ -219,6 +219,9 @@ function DeprecateDialog({ element, elements, open, onClose }: { element: Elemen
 
 // ----------------------------------------------------------------------------- editing on a branch
 
+/** D401: the currencies offered for an amount of money; any other a type already names is kept. */
+const CURRENCIES = ['GBP', 'EUR', 'USD', 'CHF', 'JPY', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK', 'DKK', 'PLN', 'INR', 'CNY', 'HKD', 'SGD', 'ZAR', 'AED'];
+
 interface PropertyRow { key: string; previous: string | undefined; apiName: string; displayName: string; description: string; dataType: DataType; nullable: boolean; values: string; scale: string; typeParams: Record<string, unknown>; computed: string | undefined; shared: string | undefined; mappings: { connectionId: string; sourceObject: string; fieldPath: string }[] }
 
 let rowSeq = 0;
@@ -339,6 +342,24 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
                   </div>
                   {r.dataType === 'enum' ? <TextField label="Values" value={r.values} onChange={(e) => change(r.key, { values: e.target.value })} hint="Separated by commas, in order." /> : null}
                   {r.dataType === 'decimal' ? <TextField label="Decimal places" type="number" min={0} max={18} value={r.scale} onChange={(e) => change(r.key, { scale: e.target.value })} /> : null}
+                  {r.dataType === 'decimal' || r.dataType === 'integer' ? (() => {
+                    // D401: an amount of money, in one currency or the one each object names.
+                    const { currency, currencyProperty, ...rest } = r.typeParams;
+                    const value = typeof currency === 'string' ? `code:${currency}` : typeof currencyProperty === 'string' ? `from:${currencyProperty}` : '';
+                    const texts = rows.filter((x) => x.key !== r.key && (x.dataType === 'string' || x.dataType === 'enum') && x.apiName.trim() !== '');
+                    const codes = typeof currency === 'string' && !CURRENCIES.includes(currency) ? [currency, ...CURRENCIES] : CURRENCIES;
+                    return (
+                      <SelectField label="Money" value={value} onChange={(e) => {
+                        const v = e.target.value;
+                        change(r.key, { typeParams: v.startsWith('code:') ? { ...rest, currency: v.slice(5) } : v.startsWith('from:') ? { ...rest, currencyProperty: v.slice(5) } : rest });
+                      }} options={[
+                        { value: '', label: 'Not money' },
+                        ...texts.map((x) => ({ value: `from:${x.apiName}`, label: `In each one's own currency, from ${x.displayName || x.apiName}` })),
+                        ...(typeof currencyProperty === 'string' && !texts.some((x) => x.apiName === currencyProperty) ? [{ value: `from:${currencyProperty}`, label: `In each one's own currency, from ${currencyProperty}` }] : []),
+                        ...codes.map((c) => ({ value: `code:${c}`, label: `In ${c}` })),
+                      ]} hint="Totals are written in their currency, and amounts in different currencies are never added together." />
+                    );
+                  })() : null}
                   {r.dataType === 'map' ? (
                     // D317: its keys are text; its values one type.
                     <SelectField label="Its values" value={typeof r.typeParams['values'] === 'string' ? r.typeParams['values'] : 'string'}

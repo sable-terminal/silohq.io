@@ -661,7 +661,10 @@ the connector network effect).
   naming a currency wrongly is refused as it is saved (`ontology.currency_params`, `ontology.currency_property`).
   Derivation sets it itself: a number named for money (amount, total, price, cost, paid, fee, balance, tax and the like)
   beside a field named `currency`, `currency_code` or `ccy` is money in it, so a table Silo keeps from text (D400) is
-  money in each purchase's currency without anyone saying so.
+  money in each purchase's currency without anyone saying so. A person says it of any number in the type editor
+  ("Money": not money, in one currency, or in each one's own currency from a text property); a type made before this
+  is changed the same way. Saying an amount is money, or in which currency, is a compatible change
+  (`property_currency_changed`): no plan stops compiling. The review page says each change in words.
 - **Never pounds added to euros**: a total, average, lowest or highest over amounts names its currency with the answer
   (`group.currencies[measure] = { code }`); over amounts in several it is not added (its value empty) and lists them
   (`{ code: null, mixed: ['EUR', 'GBP'] }`), and the answer says "not added: the amounts are in EUR and GBP. Ask for one

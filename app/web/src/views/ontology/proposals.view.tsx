@@ -26,7 +26,7 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
-import { plural } from '../../utils/format.util.ts';
+import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { CARDINALITY, CHANGE_CLASS, CONFIDENT, EFFECT, EVIDENCE, KIND, NEEDS, OPERATION, ORIGIN, PROPOSAL_STATUS, type Proposal } from './words.view.ts';
 import { CopyButton } from '../../components/copy.component.tsx';
@@ -218,7 +218,7 @@ function Review({ proposalId }: { proposalId: string }) {
             { id: 'el', header: 'Element', primary: true, cell: (c) => <span className={styles.stackTight}><Link href={hrefWith('/ontology/model/', { branch: p.branchId, element: c.id }) as never}>{c.apiName}</Link><span className={styles.muted}>{KIND[c.kind].one}</span></span> },
             { id: 'op', header: 'Change', width: 'sm', cell: (c) => OPERATION[c.operation] },
             { id: 'class', header: 'Class', width: 'sm', cell: (c) => <Badge tone={CHANGE_CLASS[c.changeClass].tone}>{CHANGE_CLASS[c.changeClass].label}</Badge> },
-            { id: 'why', header: 'Why', cell: (c) => <span className={styles.muted}>{c.notes.join('; ')}</span> },
+            { id: 'why', header: 'Why', cell: (c) => <span className={styles.muted}>{c.notes.map(humanise).join('; ')}</span> },
           ]} />
         )}
       </Section>

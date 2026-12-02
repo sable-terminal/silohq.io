@@ -38,6 +38,11 @@ describe('change classes (spec 25.5)', () => {
       'a default time field where none was set');
     assert.equal(classify('object_type', type({ defaultTimeFieldPropertyIdentityId: id(11) }), type({ defaultTimeFieldPropertyIdentityId: id(12) })).changeClass,
       'breaking', 'changing the default time field');
+    // D401: saying an amount is money, or in which currency, is compatible; with another change to its type, still breaking.
+    const [first] = type().properties;
+    const money = classify('object_type', type(), type({ properties: [first!, { ...name!, typeParams: { currencyProperty: 'supplier_id' } }] }));
+    assert.deepEqual([money.changeClass, money.notes], ['compatible', ['property_currency_changed']]);
+    assert.equal(classify('object_type', type(), type({ properties: [first!, { ...name!, typeParams: { currency: 'GBP', scale: 2 } }] })).changeClass, 'breaking');
   });
 
   test('links: a route added is additive, removed breaking; a first default route compatible', () => {
