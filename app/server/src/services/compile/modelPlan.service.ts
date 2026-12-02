@@ -165,6 +165,8 @@ export const INSTRUCTIONS = [
   // D413: the model wrote "before 1 December" as ending 30 November, and the 30th was lost.
   'A between\'s to is the first day not included: "before 1 December 2026" is to 2026-12-01; "in November 2026" is from 2026-11-01 to 2026-12-01; "up to and including 30 November" is to 2026-12-01; "after 5 March" is from 2026-03-06.',
   'Use select for the properties to show, aggregate for counts, sums, averages, minimums and maximums with optional grouping by root properties, sort by a property or a measure name, and limit for "top N".',
+  // D413: "which customers received builds that used lot X" listed the 80 builds, not the 7 customers.
+  'Where the question asks which or how many of something the vocabulary holds only as a property of the root (customers named on builds, a supplier code on inspections), answer with an aggregate grouped by that property with a count, so each appears once: the things asked about, not every record naming them.',
   'For how things stood at a past moment ("as of 1 March", "at the end of last year"), set asOf with the date written YYYY-MM-DD (or a date and time with its offset) and the asker\'s words.',
   'For how properties changed over a period ("how did ratings change this quarter"), set history with a period expression and the asker\'s words, and select the properties whose changes to list.',
   'asOf and history each read one object type, without aggregate, hops or a node period, and never together.',
