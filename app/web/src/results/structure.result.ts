@@ -138,7 +138,8 @@ export function shapeOf(result: Result): Shape {
     hierarchy: whole && s.hasEdges && s.edgesDirected && !s.hasCycle && s.singleParent,
     network: whole && s.hasEdges,
     series: whole && rows >= 2 && s.hasTimeField && (groups ? s.measureCount >= 1 && keyColumns.length === 1 : number !== undefined),
-    distribution: whole && (s.deviationComputed || (!groups && number !== undefined && rows >= 20)),
+    // A list's spread is drawn only of the number it was asked for (sorted by): "what BOMs do I have" is not a question about quantities.
+    distribution: whole && (s.deviationComputed || (!groups && sortedBy !== undefined && rows >= 20)),
     ranking: whole && rows >= 2 && (groups ? s.measureCount >= 1 && !(s.hasTimeField && keyColumns.length === 1) : sortedBy !== undefined),
     composition: s.sumsToWhole,
     figure: groups && rows === 1 && s.measureCount === 1 && keyColumns.length === 0,
