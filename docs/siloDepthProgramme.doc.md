@@ -89,12 +89,12 @@ amount (Q06, legacy); and the scan's reach pattern.
 | D408 | Links across systems | Silo proposes joins between systems from the values themselves (a field whose values are another system's identifiers or unique keys), with the evidence, for a person to accept; today it never proposes one. |
 | D409 | What fields mean | Dates held as text, Y/N flags, decision and status codes and their labels, money and its currency, quantities, plan-versus-actual pairs (promised and received), code tables joined to their descriptions. |
 | D410 | Titles people read | A title for every type, composed from its links where no column reads well ("GB-40 · Helical gear 32T"). |
-| D411 | The twin's map | Every system, table and field: understood, guessed (with evidence) or unknown; what Silo needs a person to confirm, asked in plain words, the next step marked. |
+| D411 | The twin's map | Every system, table and field: understood, guessed (with evidence) or unknown; what Silo needs a person to confirm, asked in plain words, the next step marked. Built 2 December for each system (what each column means and how Silo knows; questions waiting); an organisation-wide view to come. |
 | D412 | Ask at real volume | A trace starts from what it was asked about, so a hop carries only the keys it needs; bounds that hold at a factory's volume. |
 | D413 | Wording | Plurals, stems and synonyms from the company's own vocabulary; the same answer to the same question however it is worded. |
 | D414 | The scan | Silo finds what is going wrong without being asked, from general patterns over the meanings D409 gives: plan against actual, figures drifting, concentration on one source, leakage between ordered, received, invoiced and paid, bottlenecks and rework (process mining), outliers against their peers. Each finding ranked in money, with its evidence, in words for an apprentice and figures for an analyst. |
 | D415 | Measures with a condition, and shares | A count or total of only the records meeting a condition, and one measure as a percentage of another, per group: "what share of each supplier's inspections failed". Built 2 December. |
-| D416 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. |
+| D416 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. First part built 2 December: watch it (a daily Cron that runs the scan's detector and tells the person while it is still found) and a question of its own to ask. Still to build: the app that tracks it and the Actions that fix it, from the AI FDE. |
 | D417 | Breadth | The benchmark's second industry, and the gaps it shows. |
 | D418 | Real systems | The same measures on real systems (D403's accounts). |
 

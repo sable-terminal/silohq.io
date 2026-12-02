@@ -803,3 +803,35 @@ measure are in docs/siloDepthProgramme.doc.md.
   follows every build. A filter on the root keeps the root leading.
 - **A period's end (D413, first part)**: the model is told a between's end is the first day not included; it had
   written "before 1 December" as ending 30 November.
+
+## Silo asks, finds and watches (D409 to D416, 2026-12-02)
+
+- **Setup questions (D409)**: Tommy: "ask during the setup like how you ask mid way through writing code". With a
+  system's types made, its page asks the person setting it up, one question at a time, what Silo cannot tell alone:
+  what the codes in a coded column mean (a status O or C, with how many records hold each) and plain names for a
+  table's records and its abbreviated columns. Silo's AI fills in a suggestion: column names always; a column's short
+  code list (twelve values or fewer, each short) only where the connection lets Silo's AI read its records, a disclosed
+  carve-out, request type `field_naming`. Nothing changes until the person confirms; each answer is their own change to
+  the model (a code map making the column an enum of the meanings given, or names), proposed, confirmed and merged,
+  with a manager's approval where it breaks what exists and theirs to give, undoable. Amends 62.1: an enum's declared
+  values (what a person said its codes mean) are vocabulary the planner is given, so "failed" is asked as "rejected".
+- **What Silo understands (D411)**: a connected system's page lists every type Silo made of it and, for each column,
+  what Silo takes it to mean and how it knows (the system says, found from the values, a person said, or read from its
+  name and type), with how many setup questions still wait.
+- **The scan (D414)**: six detectors of a new family, configured by Silo on every type from what it understood and run
+  on request ("Look for problems") or by a Cron watching one: late against plan, price creep, failure rate, overdue,
+  single source (from sourcing lists only) and the reach of a problem (an open, critical record traced through the lot
+  it names to everything that used the lot, what that belongs to and what hangs off it, and the customers named). Each
+  finding names what it is about by Silo object id and carries figures, and the currency of an amount at stake where
+  every record names the same one (a unit, like days); never a record value. Home's inbox says what the scan found as
+  sentences, whatever the person follows, the subject named by its title as the reader may see it.
+- **Measures with a condition, and shares (D415)**: amends 26.2. A measure may count or total only the objects meeting
+  a condition on its own node; an aggregate may give one measure as a percentage of another per group, sorted like any
+  measure. Computed by Silo, never pushed down.
+- **From a finding to watching it (D416, first part)**: a scan finding's page offers to watch it (a daily Cron that
+  tells the person while it is still found; a Cron watching a scan detector runs it first, as the Cron) and to ask a
+  question of its own about it.
+- **Ask**: amends 26.2: what a question asks for each of is the plan's subject; "which customers" groups by the
+  property naming them; a search word finds its singular too ("bolts" finds "bolt"); a between's end is the first day
+  not included. The Claude routes take no temperature (the API refuses it on these models), so a question can still be
+  planned two ways on two askings.
