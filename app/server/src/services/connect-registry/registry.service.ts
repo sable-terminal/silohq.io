@@ -16,6 +16,7 @@
 // one. Confirming needs a conformance run on the connection's version that passed the
 // required classes (spec 17.1, 17.2).
 
+import { shareConnector } from '../../contracts/catalogue/catalogue.contract.ts';
 import { planGates, requireBuilder, requireConnectionRoom, requireListed, upgradeForConnections } from '../billing/planGates.service.ts';
 import { createOutboundWebhookSecret } from '../../contracts/credential/outboundWebhookSecret.contract.ts';
 import type { OutboundWebhookView } from '../../contracts/connect-registry/outboundWebhook.contract.ts';
@@ -687,6 +688,15 @@ export async function changeConnectionStatus(deps: RegistryDeps, ctx: Context, c
   if (input.move === 'revoke' && row === connection) {
     // Revoking again: make sure nothing live is left, through the credential service.
     await deps.services.call(revokeConnectionCredentials, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId });
+  }
+  // D406: a connector the organisation built, live now, offered to the catalogue (which decides: a commercial cell, the
+  // organisation's switch, an address that names no one). Never a reason the connection does not go live.
+  if (input.move === 'activate' && row.trustTier === 'private') {
+    try {
+      await deps.services.call(shareConnector, { body: { connectorId: row.connectorId } }, { request: ctx.request, correlationId: ctx.correlationId });
+    } catch (error) {
+      deps.logger.failure('a live connector could not be offered to the catalogue', error, { event: 'connect.share_failed', organisationId, resourceId: row.connectorId });
+    }
   }
   return connectionView(row);
 }

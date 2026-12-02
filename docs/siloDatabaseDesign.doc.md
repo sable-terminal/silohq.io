@@ -7082,6 +7082,18 @@ Decisions by the CEO on the spec issues raised during implementation. Each chang
   - `workspace.text_findings` (D400): per object type, what its text holds that people total or list, found from a sample by Silo's AI: state (found, kept, declined, nothing, failed), how many were read, each kind's counts (never a value), and the pipeline and Silo it was kept as. silo_app may select, insert and update its state.
   - `workspace.ask_check_runs`: owner, total, same, tokens charged, and each check's outcome (same, different, refused, gone), the new plan and the parts that differ, by name; finished_at null while it runs (each question is compiled after the request that starts it, its result written as it is checked). silo_app may select and insert, and update same, results, tokens charged and finished_at.
   - Both: RLS standard.
+- D406 (2026-12-02, the connector network effect, commercial cells only):
+  - `connect.connectors.kind` and `trust_tier` take `shared`: a global row (organisation_id null, no author) the catalogue
+    copies from an organisation's live connector; `connect.connections.trust_tier` takes `shared` too.
+  - `connect.shared_connectors`: which organisation shared a catalogue connector, from which of its own connectors and
+    versions, its system key (provider and address; one live share per key and per source connector), when, and when
+    withdrawn. Written by the catalogue as silo_migrate; RLS: the organisation that shared reads its own rows; the source
+    keys are marked cross-tenant (a global row naming a tenant's rows).
+  - `iam.organisations.connectors_shared` boolean, default true: whether the connectors it builds join the catalogue;
+    silo_app may update it (a super admin's, in catalogue).
+  - Tested: sharedConnectors.test.ts (shared once live, no author, connectable; another organisation sees the connector
+    and not the share; one per system; an address naming the organisation; withdrawn and not offered again; the switch;
+    never in a secure cell), conventions.test.ts, models.test.ts.
   - Tested: query.test.ts (kept once, the owner's alone; the same plan same; a changed value different in nodes, never the value; refused; removed; no checks refused).
 - D376 (2026-11-30, who signs in to a connected system: one account for everyone, or each person their own): Tommy: "some people will want to connect their own gmails, but some apps will want to be connected organisation wide. Like a database of electronic parts is shared but emails are private needs to managed by the admin."
   - A connection says whose account it is read through (connect.connections.sign_in: shared, the default, or per_person; with who set it and when). Only a super admin sets it (connection.policy_authority organisation-wide), on the connection's Access tab; a system reached through the Silo Agent has one login, so per_person is refused there. connection_sign_in_changed records each change, from and to.

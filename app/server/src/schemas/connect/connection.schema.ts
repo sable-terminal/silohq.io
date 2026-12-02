@@ -13,7 +13,7 @@ const columns = {
   manifestId: column.uuid(),
   name: column.text({ nonBlank: true }),
   provider: column.text({ nonBlank: true }),
-  trustTier: z.enum(['private', 'certified']),
+  trustTier: z.enum(['private', 'certified', 'shared']),
   owningScopeId: column.uuid(),
   owningMembershipId: column.uuid(),
   policyAuthority: z.enum(['owner_set', 'delegated', 'locked']),

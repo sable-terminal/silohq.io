@@ -11,12 +11,12 @@ export interface Connector {
   id: string;
   /** Null for a global catalogue row (a Silo prebuilt connector), written only by silo_migrate. */
   organisationId: string | null;
-  kind: 'prebuilt' | 'private';
+  kind: 'prebuilt' | 'private' | 'shared';
   slug: string;
   name: string;
   provider: string;
   description: string | null;
-  trustTier: 'private' | 'certified';
+  trustTier: 'private' | 'certified' | 'shared';
   sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo';
   status: 'draft' | 'active' | 'deprecated' | 'withdrawn';
   /** The organisation that wrote a private connector (its own). Null for Silo prebuilt rows. */
@@ -34,12 +34,12 @@ export interface Connector {
 export interface NewConnector {
   id: string;
   organisationId?: string | null;
-  kind: 'prebuilt' | 'private';
+  kind: 'prebuilt' | 'private' | 'shared';
   slug: string;
   name: string;
   provider: string;
   description?: string | null;
-  trustTier: 'private' | 'certified';
+  trustTier: 'private' | 'certified' | 'shared';
   sourceRoute: 'catalogue' | 'ai' | 'visual' | 'silo';
   status?: 'draft' | 'active' | 'deprecated' | 'withdrawn';
   authorOrganisationId?: string | null;

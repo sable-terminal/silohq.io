@@ -531,6 +531,8 @@ create table iam.organisations (
   mfa_required               boolean not null default false,
   storage_enabled            boolean not null default false,
   discovery_enabled          boolean not null default false,
+  -- D406: in a commercial cell, the connectors it builds join the cell's catalogue once live; a super admin turns it off.
+  connectors_shared          boolean not null default true,
   logo_object_key            text,
   logo_content_type          text,
   logo_uploaded_by           uuid,
@@ -631,7 +633,7 @@ grant insert (id, name, slug, status, plan, sso_required, mfa_required, storage_
   on iam.organisations to silo_app;
 -- The synthetic organisation is made by auth alone, at the Fleet agent's asking (spec 11.2).
 grant insert (is_synthetic) on iam.organisations to silo_auth;
-grant update (name, status, plan, sso_required, mfa_required, storage_enabled, discovery_enabled,
+grant update (name, status, plan, sso_required, mfa_required, storage_enabled, discovery_enabled, connectors_shared,
               logo_object_key, logo_content_type, logo_uploaded_by, logo_uploaded_at,
               view_sharing_policy, org_wide_sharing_permitted, calendar_time_zone,
               financial_year_start_month, financial_year_start_day, week_start_day,
@@ -4852,12 +4854,13 @@ $$;
 create table connect.connectors (
   id                              uuid primary key,
   organisation_id                 uuid references iam.organisations (id),
-  kind                            text not null check (kind in ('prebuilt', 'private')),
+  -- shared (D406): an organisation's connector copied to a commercial cell's catalogue, naming no author.
+  kind                            text not null check (kind in ('prebuilt', 'private', 'shared')),
   slug                            text not null check (slug ~ '^[a-z0-9][a-z0-9-]*$'),
   name                            text not null check (length(btrim(name)) > 0),
   provider                        text not null check (length(btrim(provider)) > 0),
   description                     text,
-  trust_tier                      text not null check (trust_tier in ('private', 'certified')),
+  trust_tier                      text not null check (trust_tier in ('private', 'certified', 'shared')),
   -- silo: generated for an Import Silo's definition, so the Silo answers as a source (66.5).
   source_route                    text not null check (source_route in ('catalogue', 'ai', 'visual', 'silo')),
   status                          text not null default 'draft'
@@ -4876,6 +4879,7 @@ create table connect.connectors (
   check (kind <> 'private'
          or (organisation_id is not null and trust_tier = 'private' and author_organisation_id = organisation_id)),
   check (kind <> 'prebuilt' or (organisation_id is null and trust_tier = 'certified' and author_organisation_id is null)),
+  check (kind <> 'shared' or (organisation_id is null and trust_tier = 'shared' and author_organisation_id is null)),
   check ((derived_from_connector_id is null) = (derivation is null)),
   check (derived_from_connector_id is distinct from id),
   check (case when organisation_id is null
@@ -5041,6 +5045,50 @@ create policy tenant_delete on connect.connector_manifests for delete
 
 grant select, insert, update on connect.connector_manifests to silo_app;
 grant select on connect.connector_manifests to silo_report;
+
+-- ===========================================================================
+-- connect.shared_connectors: connectors organisations built, shared with the catalogue (D406)
+-- ===========================================================================
+
+-- In a commercial cell only, never a sovereign, dedicated or self-managed one: a connector an organisation built, once a
+-- connection of it is live, copied by the catalogue as a global connector (kind shared) every organisation in the cell
+-- may connect. Only the manifest is copied, never a credential or a record. Who shared it is kept here, readable by that
+-- organisation alone; the catalogue row names no author. One live share per system (system_key: provider and address).
+create table connect.shared_connectors (
+  connector_id            uuid primary key constraint shared_connectors_connector_fkey references connect.connectors (id),
+  system_key              text not null check (length(system_key) between 1 and 300),
+  source_organisation_id  uuid not null references iam.organisations (id),
+  source_connector_id     uuid not null,
+  source_manifest_id      uuid not null,
+  shared_at               timestamptz not null default now(),
+  withdrawn_at            timestamptz,
+  constraint shared_connectors_source_fkey
+    foreign key (source_organisation_id, source_connector_id) references connect.connectors (organisation_id, id),
+  constraint shared_connectors_source_manifest_fkey
+    foreign key (source_organisation_id, source_manifest_id) references connect.connector_manifests (organisation_id, id)
+);
+comment on table connect.shared_connectors is
+  'Which organisation shared a catalogue connector, from which of its own (D406); commercial cells only.';
+comment on constraint shared_connectors_connector_fkey on connect.shared_connectors is
+  'lint:cross-tenant catalogue reference rule (connect): a global shared connector, written by silo_migrate only';
+comment on constraint shared_connectors_source_fkey on connect.shared_connectors is
+  'lint:cross-tenant a global row naming the organisation that shared and its own connector, by both (written by silo_migrate only)';
+comment on constraint shared_connectors_source_manifest_fkey on connect.shared_connectors is
+  'lint:cross-tenant a global row naming the organisation that shared and the version it shared, by both (written by silo_migrate only)';
+
+create unique index shared_connectors_system on connect.shared_connectors (system_key) where withdrawn_at is null;
+create unique index shared_connectors_source on connect.shared_connectors (source_connector_id) where withdrawn_at is null;
+create index shared_connectors_organisation on connect.shared_connectors (source_organisation_id, shared_at desc);
+create index shared_connectors_source_connector on connect.shared_connectors (source_organisation_id, source_connector_id);
+create index shared_connectors_source_manifest on connect.shared_connectors (source_organisation_id, source_manifest_id);
+
+-- Written by the catalogue as silo_migrate; read by the organisation that shared.
+alter table connect.shared_connectors enable row level security;
+alter table connect.shared_connectors force row level security;
+create policy source_read on connect.shared_connectors for select
+  using (source_organisation_id = (select current_setting('app.org_id')::uuid));
+
+grant select on connect.shared_connectors to silo_app;
 
 -- ===========================================================================
 -- connect.agent_pools: high availability pools of Silo Agents (ch 10.2, 10.3)
@@ -5300,7 +5348,7 @@ create table connect.connections (
   manifest_id                    uuid not null,
   name                           text not null check (length(btrim(name)) > 0),
   provider                       text not null check (length(btrim(provider)) > 0),
-  trust_tier                     text not null check (trust_tier in ('private', 'certified')),
+  trust_tier                     text not null check (trust_tier in ('private', 'certified', 'shared')),
   owning_scope_id                uuid not null,
   owning_membership_id           uuid not null,
   policy_authority               text not null default 'owner_set'
@@ -5373,7 +5421,7 @@ comment on column connect.connections.credential_custody is
   'none, and each use is recorded held_by_agent. A connection reached from the cell is always cell.';
 comment on column connect.connections.provider is 'Copied from connect.connectors.provider at creation; read-only.';
 comment on column connect.connections.trust_tier is
-  'Snapshot of connect.connectors.trust_tier, which never changes (private, or certified for a Silo prebuilt connector).';
+  'Snapshot of connect.connectors.trust_tier, which never changes (private; certified for a Silo prebuilt connector; shared for one another organisation built, D406).';
 comment on column connect.connections.writes_enabled is
   'True only after the write-verify-undo conformance class passes (17.1).';
 comment on column connect.connections.max_physical_writes_per_minute is

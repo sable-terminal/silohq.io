@@ -723,3 +723,35 @@ the connector network effect).
   click needs a mailbox connector in the catalogue with Silo's own app, verified by Google for Gmail's restricted scope;
   or a mailbox protocol that reads any mailbox with an app password (IMAP), which Silo does not have (the email protocol
   sends only).
+
+## The connector network effect (D406, 2026-12-02)
+
+Tommy, 2026-12-01: "once someone adds a connector, that connector then exists in catalogue (ONLY FOR NON SECURE
+ENVIROMENTS)". Amends 16.2 and 16.5 (the marketplace stays dropped: nothing is reviewed, promoted or paid for) and
+the decision of 2026-11-14 that a self-serve plan connects certified connectors only.
+
+- **What joins**: in a **commercial cell only** (never a sovereign, dedicated or self-managed one, whatever is asked), a
+  connector an organisation built (with Silo's AI or by hand), once a connection of it goes live, is copied by the
+  catalogue as a global connector of kind and tier `shared` that every organisation in the cell may connect. Only its
+  manifest is copied, under the system's own name: never a credential, a record, a parameter's value, or who built it
+  (the catalogue row names no author; `connect.shared_connectors` records the organisation, readable by it alone).
+- **What never joins**: a connector that is not a product's public API (only REST, GraphQL, SOAP and OData, over https:
+  a database's, file share's or plant's describes the organisation's own estate); one reached through an agent; one
+  whose address is a private network (localhost, an IP address, .local, .internal, .corp and the like); one whose
+  address names the organisation (its slug or a word of its name; a tenant's part written as a parameter is the
+  product's); one held in Silo.
+- **One per system**: the first live connector for a system (its provider and address) is listed; another
+  organisation's for the same system is not listed again. A newer version of the same connector updates it.
+- **Who decides**: the organisation's switch, on by default in a commercial cell, is a super admin's (Settings, Sharing
+  policy, "Share connectors your organisation builds"); off, nothing it builds joins, and what joined stays until
+  withdrawn. A super admin stops sharing one connector from its page ("In the catalogue", Stop sharing): no new
+  connection is made from it, those made keep working, and it is not offered again on its own. Recorded as
+  `connector_shared`, `connector_share_withdrawn` and `connector_sharing_changed`.
+- **What a person sees**: the catalogue lists a shared connector as "Shared by another organisation", saying it was
+  built and used by another organisation, not checked by Silo, and the addresses a connection of it sends its sign-in
+  to; connecting one says the same first. A connection of it keeps its own sign-in (its organisation's own OAuth app,
+  as for any connector Silo has not registered an app for). A self-serve plan may connect a shared connector: it is in
+  the catalogue, not built by the organisation.
+- **Its page says why**: a connector built here and live says whether it is in the catalogue, since when, or why it
+  stays the organisation's own (its address names the organisation; it reaches a private address; sharing is off;
+  another connector for the system is listed already).

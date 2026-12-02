@@ -55,6 +55,11 @@ export const connectorRepo = {
     return rows[0] as Connector | undefined;
   },
 
+  /** D406: a shared catalogue connector withdrawn by the organisation that shared it (as silo_migrate). */
+  async withdrawShared(db: Queryable, id: string): Promise<void> {
+    await db.query(`update connect.connectors set status = 'withdrawn', updated_at = now() where id = $1 and kind = 'shared'`, [id]);
+  },
+
   async findGlobalBySlug(db: Queryable, slug: string): Promise<Connector | undefined> {
     const { rows } = await db.query(
       `select ${connectorTable.select} from connect.connectors where organisation_id is null and slug = $1`, [slug]);

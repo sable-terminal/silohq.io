@@ -16,10 +16,10 @@ export interface Connection {
   /** Copied from connect.connectors.provider at creation; read-only. */
   provider: string;
   /**
-   * Snapshot of connect.connectors.trust_tier, which never changes (private, or certified for a
-   * Silo prebuilt connector).
+   * Snapshot of connect.connectors.trust_tier, which never changes (private; certified for a Silo
+   * prebuilt connector; shared for one another organisation built, D406).
    */
-  trustTier: 'private' | 'certified';
+  trustTier: 'private' | 'certified' | 'shared';
   owningScopeId: string;
   owningMembershipId: string;
   policyAuthority: 'owner_set' | 'delegated' | 'locked';
@@ -74,7 +74,7 @@ export interface NewConnection {
   manifestId: string;
   name: string;
   provider: string;
-  trustTier: 'private' | 'certified';
+  trustTier: 'private' | 'certified' | 'shared';
   owningScopeId: string;
   owningMembershipId: string;
   policyAuthority?: 'owner_set' | 'delegated' | 'locked';

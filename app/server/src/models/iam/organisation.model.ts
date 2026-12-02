@@ -25,6 +25,7 @@ export interface Organisation {
   mfaRequired: boolean;
   storageEnabled: boolean;
   discoveryEnabled: boolean;
+  connectorsShared: boolean;
   logoObjectKey: string | null;
   logoContentType: string | null;
   logoUploadedBy: string | null;
@@ -108,6 +109,7 @@ export type OrganisationChanges = Partial<Pick<Organisation,
   | 'mfaRequired'
   | 'storageEnabled'
   | 'discoveryEnabled'
+  | 'connectorsShared'
   | 'logoObjectKey'
   | 'logoContentType'
   | 'logoUploadedBy'
@@ -150,6 +152,7 @@ export const organisationTable: TableSpec<Organisation> = {
     mfaRequired: '"mfa_required"',
     storageEnabled: '"storage_enabled"',
     discoveryEnabled: '"discovery_enabled"',
+    connectorsShared: '"connectors_shared"',
     logoObjectKey: '"logo_object_key"',
     logoContentType: '"logo_content_type"',
     logoUploadedBy: '"logo_uploaded_by"',
@@ -193,6 +196,7 @@ export const organisationTable: TableSpec<Organisation> = {
     '"mfa_required" as "mfaRequired"',
     '"storage_enabled" as "storageEnabled"',
     '"discovery_enabled" as "discoveryEnabled"',
+    '"connectors_shared" as "connectorsShared"',
     '"logo_object_key" as "logoObjectKey"',
     '"logo_content_type" as "logoContentType"',
     '"logo_uploaded_by" as "logoUploadedBy"',

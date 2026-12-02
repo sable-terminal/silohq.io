@@ -19,6 +19,7 @@ import { EmptyNote, ErrorMessage, Loading } from '../../components/states.compon
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { objectHref } from '../../navigation/links.navigation.ts';
 import type { Manifest } from './words.view.ts';
@@ -111,7 +112,7 @@ function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId
   const say = useToast();
   const ev = useQuery('getFunctionEval', { params: { evalId } });
   const run = useMutation('runFunctionEval', { invalidates: INVALIDATES });
-  const remove = useMutation('removeFunctionEvalCase', { invalidates: INVALIDATES });
+  const remove = useAction('removeFunctionEvalCase', { invalidates: INVALIDATES, failures: 'toast' });
   const archive = useMutation('archiveFunctionEval', { invalidates: INVALIDATES });
   const [adding, setAdding] = useState(false);
   const [shown, setShown] = useState<string | undefined>(undefined);

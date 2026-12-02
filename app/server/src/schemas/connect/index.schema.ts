@@ -26,6 +26,7 @@ export * from './oauthClient.schema.ts';
 export * from './oauthPendingFlow.schema.ts';
 export * from './privateLink.schema.ts';
 export * from './probeRun.schema.ts';
+export * from './sharedConnector.schema.ts';
 export * from './streamPollingFallback.schema.ts';
 export * from './webhookEndpoint.schema.ts';
 export * from './writablePoint.schema.ts';

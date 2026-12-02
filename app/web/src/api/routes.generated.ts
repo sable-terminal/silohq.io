@@ -560,6 +560,8 @@ export const ROUTES = {
   readBilling: { method: 'GET', path: '/api/v1/billing', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readBriefing: { method: 'GET', path: '/api/v1/workspace/briefing', keyed: false, session: 'complete', access: 'own', writes: false },
   readCompiledPlan: { method: 'GET', path: '/api/v1/plans/:planId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  readConnectorShare: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/share', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
+  readConnectorSharing: { method: 'GET', path: '/api/v1/connect/sharing', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   readContracts: { method: 'GET', path: '/api/v1/billing/contracts', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readContractUsage: { method: 'GET', path: '/api/v1/billing/contracts/:contractId/usage', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readCron: { method: 'GET', path: '/api/v1/crons/:cronId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -789,6 +791,7 @@ export const ROUTES = {
   setConnectionSecrets: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/secrets', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionSignIn: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/sign-in', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionWrites: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/writes', keyed: false, session: 'complete', access: { permission: 'connector.enable_writes' }, writes: true },
+  setConnectorSharing: { method: 'PUT', path: '/api/v1/connect/sharing', keyed: false, session: 'complete', access: { permission: 'connection.policy_authority' }, writes: true },
   setDiscoveryEnabled: { method: 'PUT', path: '/api/v1/discovery/settings', keyed: false, session: 'complete', access: { permission: 'discovery.manage' }, writes: true },
   setEngagementLimits: { method: 'PATCH', path: '/api/v1/fde/engagements/:engagementId/limits', keyed: false, session: 'complete', access: 'service', writes: true },
   setGenericEdit: { method: 'PUT', path: '/api/v1/actions/settings/generic-edit', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
@@ -884,6 +887,7 @@ export const ROUTES = {
   verifyMfa: { method: 'POST', path: '/api/v1/session/mfa', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   verifySecurityKeyAssertion: { method: 'POST', path: '/api/v1/session/mfa/webauthn/verify', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   withdrawAppPublication: { method: 'POST', path: '/api/v1/studio/apps/:appId/publications/:publicationId/withdraw', keyed: false, session: 'complete', access: 'own', writes: true },
+  withdrawConnectorShare: { method: 'POST', path: '/api/v1/connect/connectors/:connectorId/share/withdrawal', keyed: false, session: 'complete', access: { permission: 'connection.policy_authority' }, writes: true },
   withdrawFdeSystem: { method: 'DELETE', path: '/api/v1/fde/engagements/:engagementId/systems/:systemId', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   withdrawOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/withdraw', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   withdrawTenantMigration: { method: 'POST', path: '/api/v1/tenant-migrations/:migrationId/withdraw', keyed: false, session: 'complete', access: { permission: 'org.migration.request' }, writes: true },
@@ -1409,6 +1413,8 @@ export interface Routes {
   readBilling: typeof m6.readBilling;
   readBriefing: typeof m37.readBriefing;
   readCompiledPlan: typeof m21.readCompiledPlan;
+  readConnectorShare: typeof m9.readConnectorShare;
+  readConnectorSharing: typeof m9.readConnectorSharing;
   readContracts: typeof m6.readContracts;
   readContractUsage: typeof m6.readContractUsage;
   readCron: typeof m24.readCron;
@@ -1638,6 +1644,7 @@ export interface Routes {
   setConnectionSecrets: typeof m10.setConnectionSecretsRoute;
   setConnectionSignIn: typeof m10.setConnectionSignInRoute;
   setConnectionWrites: typeof m2.setConnectionWrites;
+  setConnectorSharing: typeof m9.setConnectorSharingRoute;
   setDiscoveryEnabled: typeof m11.setDiscoveryEnabled;
   setEngagementLimits: typeof m12.setEngagementLimits;
   setGenericEdit: typeof m2.setGenericEdit;
@@ -1733,6 +1740,7 @@ export interface Routes {
   verifyMfa: typeof m27.verifyMfa;
   verifySecurityKeyAssertion: typeof m31.verifySecurityKeyAssertion;
   withdrawAppPublication: typeof m33.withdrawAppPublication;
+  withdrawConnectorShare: typeof m9.withdrawConnectorShareRoute;
   withdrawFdeSystem: typeof m12.withdrawFdeSystem;
   withdrawOntologyProposal: typeof m19.withdrawOntologyProposal;
   withdrawTenantMigration: typeof m35.withdrawTenantMigration;

@@ -20,6 +20,9 @@ export const CONNECT_EVENTS = [
   'connection_draft_review_changed',
   // D381: whether Silo's AI reads a system's text.
   'connection_ai_text_changed',
+  // D406: a connector the organisation built shared with a commercial cell's catalogue, or withdrawn from it; and the
+  // organisation's switch, from and to.
+  'connector_shared', 'connector_share_withdrawn', 'connector_sharing_changed',
   // D376: who signs in to a connection, from and to (every sign-in it had is revoked with it).
   'connection_sign_in_changed',
   'connection_halted', 'connection_resumed', 'connection_revoked', 'connection_parameters_changed',

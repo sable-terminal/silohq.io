@@ -159,5 +159,7 @@ also add a network affect for connectors. in non secure enviroments only". In th
    from the person's own data. *Built:* first questions from the person's data, and the plan's limits before a form. A
    mailbox in one click waits on a decision (a catalogue mailbox with Silo's verified Google app, or an IMAP protocol).
 8. **D406 The connector network effect:** in non-secure environments only, a connector one organisation builds joins the
-   catalogue for every organisation in them; never in a sovereign or secure cell.
+   catalogue for every organisation in them; never in a sovereign or secure cell. *Built:* commercial cells only; public
+   web APIs only, never one naming the organisation or a private address; one per system; no author named; a super
+   admin's switch and per-connector withdrawal.
 

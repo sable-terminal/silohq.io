@@ -20,6 +20,7 @@ import { Page, Panel, Properties, Section } from '../../components/page.componen
 import { EmptyState, ErrorMessage, ErrorState, Loading } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 import { useToast } from '../../components/toast.component.tsx';
 import { isApiError } from '../../api/client.api.ts';
 import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
@@ -278,7 +279,7 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       <Section title="About">
         <Properties items={[
           ['System', connection.provider],
-          ['Connector', setup === undefined ? '—' : `${connection.trustTier === 'certified' ? 'Certified by Silo' : 'Your organisation\'s'}, version ${setup.version}, ${setup.protocol.toUpperCase()}`],
+          ['Connector', setup === undefined ? '—' : `${connection.trustTier === 'certified' ? 'Certified by Silo' : connection.trustTier === 'shared' ? 'Shared by another organisation' : 'Your organisation\'s'}, version ${setup.version}, ${setup.protocol.toUpperCase()}`],
           ['Status', <Badge key="s" tone={STATUS[connection.status].tone}>{STATUS[connection.status].label}</Badge>],
           ['Last healthy', connection.lastHealthyAt === null ? 'Not yet' : <Time key="h" value={connection.lastHealthyAt} />],
           ['Writes', connection.writesEnabled ? 'Enabled: governed Actions may change records here' : 'Read only'],
@@ -292,6 +293,7 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       </Section>
       {setup !== undefined && setup.objects.length > 0 && !settingUp(connection) ? <WhatItReads connection={connection} setup={setup} /> : null}
       {connection.status === 'active' || connection.status === 'verified' ? <TextFindings connection={connection} /> : null}
+      {connection.trustTier === 'private' && connection.status === 'active' ? <ConnectorShare connection={connection} /> : null}
     </div>
   );
 }
@@ -315,13 +317,47 @@ function WhatItReads({ connection, setup }: { connection: Connection; setup: Set
  * D400: what its text holds that people total or list (receipts, invoices, bookings), found by Silo's AI from a sample,
  * and kept as a table: every record read, each reference once, kept current daily, to ask about at once.
  */
+/** D406: why a connector built here is not in the catalogue, in words. */
+const NOT_SHARED: Record<string, string> = {
+  sharing_off: 'Sharing is off for your organisation (Settings, Sharing policy).',
+  names_the_organisation: 'Its address names your organisation, so it stays your own.',
+  private_address: 'It reaches a private address, so it stays your own.',
+  through_an_agent: 'It reaches your own network through an agent, so it stays your own.',
+  not_a_public_api: 'It describes your own database or files, not a product\'s public API, so it stays your own.',
+  already_listed: 'Another connector for the same system is already in the catalogue.',
+  withdrawn_here: 'Your organisation stopped sharing it.',
+  not_built_here: 'It was not built here.',
+};
+
+/**
+ * D406: a connector built here, live, in a commercial cell: whether other organisations can connect the same system with
+ * it, since when, and a way to stop offering it (a super admin's); or why it stays the organisation's own.
+ */
+function ConnectorShare({ connection }: { connection: Connection }) {
+  const read = useQuery('readConnectorShare', { params: { connectorId: connection.connectorId } }, { staleMs: 60_000 });
+  const stop = useAction('withdrawConnectorShare', { said: 'It is no longer offered to other organisations; connections already made from it keep working', invalidates: ['readConnectorShare', 'browseConnectorCatalogue'] });
+  const share = read.data;
+  if (share === undefined || !share.available || (!share.shared && share.reason === null)) return null;
+  return (
+    <Section title="In the catalogue">
+      {share.shared ? (
+        <div className={styles.row}>
+          <span className={styles.muted}>Other organisations in Silo can connect {connection.provider} with this connector{share.sharedAt === null ? '' : <>, shared <Time value={share.sharedAt} /></>}. Only how to talk to it is shared: never your sign-in, your records or your name.</span>
+          <Button size="sm" variant="ghost" pending={stop.pending} blocked={stop.blocked} onClick={() => void stop.run({ params: { connectorId: connection.connectorId } })}>Stop sharing</Button>
+        </div>
+      ) : <span className={styles.muted}>Not shared. {NOT_SHARED[share.reason!] ?? ''}</span>}
+      {stop.error !== undefined ? <ErrorMessage error={stop.error} /> : null}
+    </Section>
+  );
+}
+
 function TextFindings({ connection }: { connection: Connection }) {
   const say = useToast();
   const findings = useQuery('listTextFindings', { params: { connectionId: connection.id } });
   const ontology = useQuery('readOntology', { query: {} }, { staleMs: 60_000 });
   const find = useMutation('findTextTables', { invalidates: ['listTextFindings', 'readOntology', 'readVocabulary'] });
   const keep = useMutation('keepTextFinding', { invalidates: ['listTextFindings', 'readOntology', 'readVocabulary'] });
-  const decline = useMutation('declineTextFinding', { invalidates: ['listTextFindings'] });
+  const decline = useAction('declineTextFinding', { invalidates: ['listTextFindings'], said: 'Not kept: Silo will not keep it as a table unless you ask' });
   const typeName = (id: string) => ontology.data?.objectTypes.find((t) => t.id === id)?.pluralName ?? 'records';
   const list = findings.data?.findings ?? [];
   return (

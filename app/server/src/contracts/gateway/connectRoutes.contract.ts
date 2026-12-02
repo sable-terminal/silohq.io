@@ -8,7 +8,7 @@
 // (parameters, secrets, status moves, conformance runs, OAuth) are in
 // connectionRoutes.contract.ts, where the service decides.
 
-import { browseCatalogue } from '../catalogue/catalogue.contract.ts';
+import { browseCatalogue, getConnectorShare, getConnectorSharing, setConnectorSharing, withdrawConnectorShare } from '../catalogue/catalogue.contract.ts';
 import { createConnection as create, getPlanRoom as room } from '../connect-registry/connection.contract.ts';
 import { createConnector as build, createManifestVersion as version } from '../connect-registry/connector.contract.ts';
 import { discoverOAuthProvider as discover, listOAuthClients as listClients, registerOAuthClient as register, revokeOAuthClient as revokeClient } from '../oauth/oauth.contract.ts';
@@ -98,7 +98,34 @@ export const readPlanRoom = definePublicRoute({
   call: () => ({}), reply: (output) => output,
 });
 
+/** D406: whether one of the organisation's connectors is shared with the catalogue, for its page. */
+export const readConnectorShare = definePublicRoute({
+  name: 'readConnectorShare', method: 'GET', path: '/connect/connectors/:connectorId/share', session: 'complete', permission: { permission: 'connection.create' },
+  params: getConnectorShare.params, response: getConnectorShare.response, forwards: getConnectorShare,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+/** D406: stops offering one of the organisation's connectors (a super admin's; catalogue decides it again). */
+export const withdrawConnectorShareRoute = definePublicRoute({
+  name: 'withdrawConnectorShare', method: 'POST', path: '/connect/connectors/:connectorId/share/withdrawal', session: 'complete', permission: { permission: 'connection.policy_authority' },
+  params: withdrawConnectorShare.params, response: withdrawConnectorShare.response, forwards: withdrawConnectorShare,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+/** D406: the organisation's switch for sharing the connectors it builds. */
+export const readConnectorSharing = definePublicRoute({
+  name: 'readConnectorSharing', method: 'GET', path: '/connect/sharing', session: 'complete', permission: { permission: 'connection.create' },
+  response: getConnectorSharing.response, forwards: getConnectorSharing,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const setConnectorSharingRoute = definePublicRoute({
+  name: 'setConnectorSharing', method: 'PUT', path: '/connect/sharing', session: 'complete', permission: { permission: 'connection.policy_authority' },
+  body: setConnectorSharing.body, response: setConnectorSharing.response, forwards: setConnectorSharing,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 export const CONNECT_ROUTES = [
-  readPlanRoom,
+  readPlanRoom, readConnectorShare, withdrawConnectorShareRoute, readConnectorSharing, setConnectorSharingRoute,
   browseConnectorCatalogue, createConnector, createManifestVersion, createConnection, registerOAuthClient, revokeOAuthClient, listOAuthClients, discoverOAuthProvider,
 ] as const;

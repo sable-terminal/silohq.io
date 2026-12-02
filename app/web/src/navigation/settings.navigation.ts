@@ -124,8 +124,8 @@ export const SETTINGS: readonly SettingsGroup[] = [
     items: [
       {
         id: 'sharing', label: 'Sharing policy', href: '/settings/sharing/', icon: 'share', purpose: 'What may be shared, and with whom.',
-        does: ['Organisation and scope sharing policies'], keywords: ['external sharing'],
-        routes: ['readSharingPolicy', 'setOrganisationSharingPolicy', 'setScopeSharingPolicy'],
+        does: ['Organisation and scope sharing policies', 'Share the connectors your organisation builds'], keywords: ['external sharing', 'connector catalogue'],
+        routes: ['readSharingPolicy', 'setOrganisationSharingPolicy', 'setScopeSharingPolicy', 'readConnectorSharing', 'setConnectorSharing'],
       },
       {
         id: 'web', label: 'Ask and the web', href: '/settings/ask-web/', icon: 'globe', purpose: 'Whether Ask may read the public web.',

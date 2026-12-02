@@ -14,6 +14,7 @@ import { Dialog } from '../../components/dialog.component.tsx';
 import { EmptyNote, ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
+import { useAction } from '../../hooks/action.hook.ts';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
@@ -72,7 +73,7 @@ export function ChecksDialog({ onClose }: { onClose: () => void }) {
   const say = useToast();
   const list = useQuery('listAskChecks', {});
   const run = useMutation('runAskChecks', { invalidates: INVALIDATES });
-  const remove = useMutation('removeAskCheck', { invalidates: INVALIDATES });
+  const remove = useAction('removeAskCheck', { invalidates: INVALIDATES, said: 'Removed from your checks', failures: 'toast' });
   const checks = list.data?.checks ?? [];
   const latest = list.data?.runs[0];
   const running = latest?.state === 'running';

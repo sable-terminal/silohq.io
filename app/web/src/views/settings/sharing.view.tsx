@@ -37,6 +37,26 @@ const NARROWER: Level[] = ['open', 'scope_only', 'explicit_only', 'disabled'];
 const indent = (depth: number) => ' '.repeat(depth * 2);
 
 /** /settings/sharing/: the organisation's ceiling on sharing, and where scopes narrow it. */
+/**
+ * D406: whether the connectors the organisation builds join the cell's catalogue once live (commercial cells only; a
+ * super admin's). Only how to talk to a system is shared, never a sign-in or a record, and no one is named as its author.
+ */
+function ConnectorSharing() {
+  const read = useQuery('readConnectorSharing', {});
+  const set = useAction('setConnectorSharing', { said: (out) => (out.enabled ? 'Connectors you build will join the catalogue once live' : 'Connectors you build stay your own'), invalidates: ['readConnectorSharing'] });
+  if (read.data === undefined || !read.data.available) return null;
+  return (
+    <Section title="Connectors your organisation builds">
+      <div className={styles.form}>
+        <Switch label="Share connectors your organisation builds with the catalogue" checked={read.data.enabled} disabled={set.pending} blocked={set.blocked}
+          hint="Once a connector your organisation built is live, other organisations in Silo can connect the same system with it. Only how to talk to the system is shared: never a sign-in, a record or who built it. Connectors that reach your own network, or whose address names your organisation, are never shared."
+          onChange={(enabled) => void set.run({ body: { enabled } })} />
+        {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
+      </div>
+    </Section>
+  );
+}
+
 export function SharingPolicy() {
   const say = useToast();
   const people = useDirectory();
@@ -62,6 +82,7 @@ export function SharingPolicy() {
                   onChange={(e) => void setOrg.run({ body: { viewSharingPolicy: p.organisation.viewSharingPolicy, orgWideSharingPermitted: e.target.checked } })} />
               </div>
             </Section>
+            <ConnectorSharing />
             <Panel>
               <span className={styles.muted}>For you, where you work now: {LEVELS[p.effective.viewSharingPolicy].toLowerCase()}{p.effective.orgWideSharingPermitted ? ', and with everyone at once' : ''}.</span>
             </Panel>
