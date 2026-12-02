@@ -23,8 +23,6 @@
 // object holds names its proposal (templates.service.ts, spec 22.7), says so, and is recorded
 // on the type when it is confirmed.
 
-import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { inferLinks, type InferredLink } from './linkInference.service.ts';
 import type { LinkTypeDefinition, ObjectTypeDefinition } from '../../contracts/ontology/element.contract.ts';
 import type { VersionView } from '../../contracts/ontology/manifest.contract.ts';
 import type { DecisionView, ProposalView } from '../../contracts/ontology/proposal.contract.ts';
@@ -37,6 +35,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { classify, diff, findById, highest, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
 import { acting, allowed, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
+import { findLinksAcross, type AcrossFinding } from './linksAcross.service.ts';
 import { findOverlaps, joined, type OverlapFinding } from './overlap.service.ts';
 import { profileObjects, profileView, type ProfileView } from './profiles.service.ts';
 import { nameFor, type TemplateMatch } from './templates.service.ts';
@@ -244,24 +243,51 @@ function referenceDecisions(source: SourceSchema, typeOf: Map<string, DecisionVi
   return links;
 }
 
-/** Inferred link decisions (D75): low-confidence decisions a person accepts or rejects, with their evidence. */
-function inferredDecisions(inferred: readonly InferredLink[], source: SourceSchema, typeOf: Map<string, DecisionView & { kind: 'object_type' }>,
-  taken: Set<string>): (DecisionView & { kind: 'link_type' })[] {
-  return inferred.flatMap((l) => {
-    const holder = typeOf.get(l.holder);
-    const target = typeOf.get(l.target);
-    if (!holder || !target) return [];
+
+/** At most this many other systems are read for links across systems in one derivation. */
+const MAX_SYSTEMS_ACROSS = 30;
+
+/**
+ * Links found from the values (D408): one link type per finding, between the type holding the key and the type it
+ * refers to, each either this connection's (a decision here) or one that exists; its route reads the key in the
+ * holder's system and, across systems, the referenced field in the other's; marked inferred. Not where a link already
+ * reads the same key.
+ */
+function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchema, typeOf: Map<string, DecisionView & { kind: 'object_type' }>,
+  content: Content, taken: Set<string>): (DecisionView & { kind: 'link_type' })[] {
+  const existing = (connectionId: string, object: string) => content.objectTypes.find((t) => t.status === 'active'
+    && t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === object));
+  const named = (connectionId: string, object: string): { apiName: string; displayName: string; pluralName: string } | undefined => {
+    if (connectionId === source.connectionId) {
+      const d = typeOf.get(object);
+      return d === undefined ? undefined : { apiName: d.apiName, displayName: d.definition.displayName, pluralName: d.definition.pluralName };
+    }
+    const t = existing(connectionId, object);
+    return t === undefined ? undefined : { apiName: t.apiName, displayName: t.displayName, pluralName: t.pluralName };
+  };
+  const already = (f: AcrossFinding) => content.linkTypes.some((l) => l.status === 'active' && l.routes.some((r) =>
+    r.connectionId === f.holder.connectionId && r.sourceObject === f.holder.object && r.foreignKeyField === f.holder.field));
+  return findings.flatMap((f) => {
+    const holder = named(f.holder.connectionId, f.holder.object);
+    const target = named(f.target.connectionId, f.target.object);
+    if (holder === undefined || target === undefined || already(f)) return [];
+    const across = f.holder.connectionId !== f.target.connectionId;
     const definition: LinkTypeProposal = {
-      forwardName: `has ${holder.definition.pluralName.toLowerCase()}`.slice(0, 100),
-      reverseName: `belongs to ${target.definition.displayName.toLowerCase()}`.slice(0, 100),
-      from: target.apiName, to: holder.apiName, cardinality: 'one_to_many',
-      routes: [{ connectionId: source.connectionId, sourceObject: l.holder, foreignKeyField: l.field, referencedField: l.targetField, origin: 'inferred' }],
+      forwardName: `has ${holder.pluralName.toLowerCase()}`.slice(0, 100),
+      reverseName: `belongs to ${target.displayName.toLowerCase()}`.slice(0, 100),
+      from: target.apiName, to: holder.apiName, cardinality: f.oneToOne ? 'one_to_one' : 'one_to_many',
+      routes: [{
+        connectionId: f.holder.connectionId, sourceObject: f.holder.object, foreignKeyField: f.holder.field, referencedField: f.target.field,
+        ...(across ? { referencedConnectionId: f.target.connectionId, referencedObject: f.target.object } : {}), origin: 'inferred',
+      }],
       defaultRoute: 0,
     };
+    const key = f.target.kind === 'identifier' ? 'identifiers' : f.target.kind === 'unique' ? `${f.target.field} values (declared unique)` : `${f.target.field} values (each different when profiled)`;
     return [{
-      id: uuidv7(), kind: 'link_type' as const, apiName: freeName(snake(`${target.apiName}_${holder.apiName}`), taken), confidence: l.probability,
-      evidence: [{ source: 'overlap' as const, detail: `${l.contained} of ${l.distinct} distinct ${l.holder}.${l.field} values are ${l.target} identifiers. `
-        + 'Inferred, because your organisation turned link inference on: no key is declared.' }],
+      id: uuidv7(), kind: 'link_type' as const, apiName: freeName(snake(`${target.apiName}_${holder.apiName}`), taken), confidence: f.confidence,
+      evidence: [{ source: 'overlap' as const, detail: `${f.contained} of ${f.distinct} distinct ${f.holder.object}.${f.holder.field} values${across ? ` in ${f.holder.system}` : ''} are `
+        + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.affinity ? ', and the field is named for it' : ''}. `
+        + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.') }],
       status: 'undecided' as const, definition,
     }];
   });
@@ -295,14 +321,40 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
   const main = await mainBranch(deps, actor);
   // discover objects -> profile fields -> ... (spec 22.2): best effort, outside the transaction.
   if (options.profile !== false) await profileObjects(deps, ctx, connectionId);
-  // Inferred links (D75), where the organisation turned it on: bounded reads, outside the transaction.
-  const inferring = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await organisationRepo.findById(db, actor.organisationId))?.inferenceLinks === true,
-    { readOnly: true });
-  const inferred = !inferring ? [] : await inferLinks(deps, ctx,
-    await inTransaction(deps.databases.pool('control'), ctx.request, (db) => createSourceSchemas(db).of(connectionId), { readOnly: true }));
   // Value overlap with the types other systems already feed (spec 22.4): bounded reads, outside the transaction.
   const overlaps = options.overlap === false ? [] : await findOverlaps(deps, ctx, ...await inTransaction(deps.databases.pool('control'), ctx.request,
     async (db) => [await createSourceSchemas(db).of(connectionId), await readContent(db, actor.organisationId, main.headVersionId!)] as const, { readOnly: true }));
+  // Links found from the values (D408), with value overlap: the other systems feeding types, their latest profiles and this one's.
+  const across = options.overlap === false ? [] : await (async () => {
+    const read = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+      const content = await readContent(db, actor.organisationId, main.headVersionId!);
+      const schemas = createSourceSchemas(db);
+      const fed = new Map<string, Set<string>>();
+      for (const t of content.objectTypes.filter((x) => x.status === 'active')) {
+        for (const c of t.contributingObjects) if (c.connectionId !== connectionId) fed.set(c.connectionId, (fed.get(c.connectionId) ?? new Set()).add(c.sourceObject));
+      }
+      const others: SourceSchema[] = [];
+      for (const [id, objects] of [...fed].slice(0, MAX_SYSTEMS_ACROSS)) {
+        try {
+          const schema = await schemas.of(id);
+          others.push({ ...schema, objects: schema.objects.filter((o) => objects.has(o.name)) });
+        } catch {
+          // A connection whose manifest cannot be read gives nothing.
+        }
+      }
+      const profiles = new Map<string, Map<string, Map<string, ProfileView>>>();
+      for (const id of [connectionId, ...others.map((o) => o.connectionId)]) {
+        const byObject = new Map<string, Map<string, ProfileView>>();
+        for (const p of (await fieldProfileRepo.latestForConnection(db, id)).map(profileView)) {
+          if (!byObject.has(p.sourceObject)) byObject.set(p.sourceObject, new Map());
+          byObject.get(p.sourceObject)!.set(p.fieldPath, p);
+        }
+        profiles.set(id, byObject);
+      }
+      return { source: await schemas.of(connectionId), others, profiles };
+    }, { readOnly: true });
+    return findLinksAcross(deps, ctx, read.source, read.others, read.profiles, options.only);
+  })();
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const source = await createSourceSchemas(db).of(connectionId);
     const profiles = new Map<string, Map<string, ProfileView>>();
@@ -324,10 +376,17 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       const named = nameFor(templates, o.fields.map((f) => f.name));
       typeOf.set(o.name, proposeObjectType(source, o, freeName(snake(named?.template.name ?? o.name), taken), profiles.get(o.name) ?? new Map(), named, aliases));
     }
-    const joins = overlapDecisions(options.only === undefined ? overlaps : overlaps.filter((f) => options.only!.includes(f.object)), source, mainContent);
+    // A field whose values repeat cannot tell its records apart, so it never joins them to another system's type: it
+    // refers to that type's records instead (a link across systems, D408). Unprofiled, the overlap decides as before.
+    const repeats = (f: OverlapFinding) => {
+      const p = profiles.get(f.object)?.get(f.field);
+      return p !== undefined && p.distinctCount !== null && p.distinctCount < p.rowCount - p.nullCount;
+    };
+    const identifying = overlaps.filter((f) => !repeats(f) && (options.only === undefined || options.only.includes(f.object)));
+    const joins = overlapDecisions(identifying, source, mainContent);
     const decisions: DecisionView[] = [
       ...typeOf.values(), ...joins, ...proposeLinks(source, typeOf, taken), ...referenceDecisions(source, typeOf, taken),
-      ...inferredDecisions(inferred, source, typeOf, taken),
+      ...acrossDecisions(across, source, typeOf, mainContent, taken),
     ];
 
     const branchId = uuidv7();

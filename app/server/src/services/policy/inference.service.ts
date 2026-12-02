@@ -10,8 +10,8 @@ import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { auditActorOf, contextOf, demand, recordPolicyEvent, requireActor, type AdminDeps } from './deps.service.ts';
 
-export const inferenceOf = (o: Pick<Organisation, 'inferenceSimulation' | 'inferenceResolution' | 'inferenceLinks' | 'inferenceFindings'>): InferenceSettings =>
-  ({ simulation: o.inferenceSimulation, resolution: o.inferenceResolution, links: o.inferenceLinks, findings: o.inferenceFindings });
+export const inferenceOf = (o: Pick<Organisation, 'inferenceSimulation' | 'inferenceResolution' | 'inferenceFindings'>): InferenceSettings =>
+  ({ simulation: o.inferenceSimulation, resolution: o.inferenceResolution, findings: o.inferenceFindings });
 
 export async function getInferenceSettings(deps: AdminDeps, ctx: HandlerContext): Promise<InferenceSettings> {
   const subject = await requireActor(deps, ctx);
@@ -31,7 +31,6 @@ export async function setInferenceSettings(deps: AdminDeps, ctx: HandlerContext,
     const after = (await organisationRepo.update(db, organisationId, {
       ...(input.simulation === undefined ? {} : { inferenceSimulation: input.simulation }),
       ...(input.resolution === undefined ? {} : { inferenceResolution: input.resolution }),
-      ...(input.links === undefined ? {} : { inferenceLinks: input.links }),
       ...(input.findings === undefined ? {} : { inferenceFindings: input.findings }),
     }))!;
     const was = inferenceOf(before);

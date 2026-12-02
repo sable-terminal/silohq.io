@@ -1,8 +1,7 @@
-// Inferred links in derivation (decision 2026-11-11; D75): a system declares customers and
-// orders but no key between them, though every order's customer_ref is a customer id. With the
-// organisation's link inference off, derivation proposes no link; with it on, it proposes one,
-// low in confidence's terms only as the evidence warrants, with the overlap as its evidence
-// and its route marked inferred. Nothing exists until a person accepts it.
+// Links found from the values inside one system (D408; D75 before it): a system declares customers
+// and orders but no key between them, though every order's customer_ref is a customer id. Derivation
+// proposes the link with no switch to turn on (Tommy, 2026-12-02: always on), with the counts as its
+// evidence and its route marked inferred; the notes, which are no customer ids, are no link.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -11,7 +10,6 @@ import { after, before, describe, test } from 'node:test';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { startDerivation } from '../../src/contracts/ontology/proposal.contract.ts';
-import { setInferenceSettings } from '../../src/contracts/policy/inference.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
@@ -73,27 +71,18 @@ after(async () => {
   await new Promise<void>((resolve) => api?.close(() => resolve()));
 });
 
-describe('inferred links in derivation (D75)', () => {
-  test('off: no key declared, no link proposed', async () => {
+describe('links found from the values inside one system (D408)', () => {
+  test('no key declared: the overlap proposes the link, its route marked inferred, its evidence the counts', async () => {
     const proposal = await gateway.call(startDerivation, { body: { connectionId: crm, profile: false } }, keyed(editor));
-    assert.equal(proposal.decisions.filter((d) => d.kind === 'link_type').length, 0);
-  });
-
-  test('on: the overlap proposes a link, its route marked inferred, its evidence the counts', async () => {
-    await gateway.call(setInferenceSettings, { body: { links: true } }, cell.as(root));
-    try {
-      const proposal = await gateway.call(startDerivation, { body: { connectionId: crm, profile: false } }, keyed(editor));
-      const links = proposal.decisions.filter((d) => d.kind === 'link_type');
-      assert.equal(links.length, 1, 'customer_ref only: the notes are no customer ids');
-      const link = links[0]!;
-      assert.equal(link.status, 'undecided', 'nothing exists until a person accepts it');
-      assert.ok(link.confidence >= 0.9);
-      const definition = link.definition as { routes: { sourceObject: string; foreignKeyField: string; referencedField: string; origin: string }[] };
-      assert.deepEqual(definition.routes.map((r) => [r.sourceObject, r.foreignKeyField, r.referencedField, r.origin]), [['orders', 'customer_ref', 'id', 'inferred']]);
-      assert.equal(link.evidence[0]!.source, 'overlap');
-      assert.match(link.evidence[0]!.detail, /30 of 30 distinct orders\.customer_ref values are customers identifiers/);
-    } finally {
-      await gateway.call(setInferenceSettings, { body: { links: false } }, cell.as(root));
-    }
+    const links = proposal.decisions.filter((d) => d.kind === 'link_type');
+    assert.equal(links.length, 1, 'customer_ref only: the notes are no customer ids');
+    const link = links[0]!;
+    assert.equal(link.status, 'undecided', 'proposed: the automatic route applies the confident ones');
+    assert.ok(link.confidence >= 0.85);
+    const definition = link.definition as { routes: { sourceObject: string; foreignKeyField: string; referencedField: string; origin: string; referencedConnectionId?: string }[] };
+    assert.deepEqual(definition.routes.map((r) => [r.sourceObject, r.foreignKeyField, r.referencedField, r.origin, r.referencedConnectionId]), [['orders', 'customer_ref', 'id', 'inferred', undefined]]);
+    assert.equal(link.evidence[0]!.source, 'overlap');
+    assert.match(link.evidence[0]!.detail, /30 of 30 distinct orders\.customer_ref values are customers identifiers/);
+    assert.match(link.evidence[0]!.detail, /the system declares no key between them/);
   });
 });

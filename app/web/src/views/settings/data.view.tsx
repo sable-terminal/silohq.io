@@ -66,7 +66,6 @@ type Inference = Output<'getInferenceSettings'>;
 const INFERENCE: { key: keyof Inference; label: string; hint: string }[] = [
   { key: 'simulation', label: 'Simulation priors', hint: 'Simulations draw their inputs from what your history makes likely, rather than fixed ranges.' },
   { key: 'resolution', label: 'Probabilistic resolution', hint: 'Records that probably describe the same thing are matched with a stated probability.' },
-  { key: 'links', label: 'Link inference', hint: 'Links your systems do not state are proposed, each with how likely it is.' },
   { key: 'findings', label: 'Finding probabilities', hint: 'Each finding says how likely it is to be real.' },
 ];
 
@@ -76,7 +75,7 @@ export function InferenceSettings() {
   const read = useQuery('getInferenceSettings', {});
   const set = useMutation('setInferenceSettings', { invalidates: ['getInferenceSettings'] });
   return (
-    <Page title="Inference" description="Statistics Silo uses only where you choose. Some it always uses to keep itself honest (ranges around figures, trying a change on a sample first); these four go further, and are your choice." crumbs={crumbs} width="narrow">
+    <Page title="Inference" description="Statistics Silo uses only where you choose. Some it always uses to keep itself honest (ranges around figures, trying a change on a sample first); these three go further, and are your choice. Links between your records that your systems do not state, Silo always looks for, and marks each it found as inferred." crumbs={crumbs} width="narrow">
       <QueryView query={read} what="Inference settings">
         {(s) => (
           <Panel>

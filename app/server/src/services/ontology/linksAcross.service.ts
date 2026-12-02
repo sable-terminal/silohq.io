@@ -1,0 +1,190 @@
+// Links found from the values (D408): where a field holds the keys of other records (an inspection's supplier code, a
+// traced part's lot number), in another system or in its own without a declared key, derivation proposes the link.
+// No manifest declares a key into another system, and older databases declare none at all, so until now a person
+// declared every one (the Harrowgate demo's nine); value overlap (spec 22.4) only joined the same thing held twice, and
+// inference inside one system was opt-in (D75). Tommy, 2026-12-02: always on, the confident ones applied automatically
+// (marked inferred, with their evidence, undoable), the rest left for a person.
+//
+// Both directions are read when a connection is derived: its fields against the keys of its own other objects and of
+// the objects other systems already feed into types, and those systems' fields against its keys. A key is a record's
+// identifier, a field the source declares unique, or a field whose values were all different when it was profiled
+// (said so in the evidence).
+//
+// The evidence is containment: of a field's distinct values (a bounded read), how many are keys of the other object.
+//   - Ten or more distinct values: it counts where the chance that at least 90% of them are keys is at least 0.9 (a
+//     uniform prior), as for inferred links in one system (D75).
+//   - Too few for that (a handful of suppliers, four products, seven failure codes): every one must be a key, and the
+//     field named for it, or each value distinctive (three characters or more with a letter in it), so a few short
+//     codes cannot coincide by chance; distinctive but unnamed, a person confirms it.
+//   - Whole numbers fall in any run of record numbers, so a column of them counts only where its name says what it
+//     refers to (affinity: the same field name, the same name less _code/_no/_id, or the other object's name in it).
+// Affinity also raises confidence; without it a small set is left for a person. Values live only in this process's
+// memory for the derivation, as for overlap and inferred links; only counts reach the proposal.
+
+import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
+import { probabilityAbove } from '../../utils/bayes.util.ts';
+import type { Context, OntologyDeps } from './deps.service.ts';
+import type { ProfileView } from './profiles.service.ts';
+import { PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
+
+export const READ_ROWS = 5_000;
+export const MAX_VALUES = 5_000;
+/** Other systems' objects read for one derivation, at most. */
+export const MAX_OBJECTS = 120;
+export const MIN_CONTAINMENT = 0.9;
+export const CREDIBILITY = 0.9;
+export const MIN_DISTINCT = 10;
+/** A small set of distinctive codes, all keys of the other object: a person confirms it without affinity. */
+export const SMALL_SET_CONFIDENCE = 0.75;
+export const AFFINITY_CONFIDENCE = 0.9;
+
+export type KeyKind = 'identifier' | 'unique' | 'distinct';
+export interface Place { connectionId: string; object: string; field: string }
+export interface AcrossFinding {
+  holder: Place & { system: string };
+  target: Place & { system: string; kind: KeyKind };
+  contained: number;
+  distinct: number;
+  confidence: number;
+  affinity: boolean;
+  /** Every value the holder read was different: one record each side. */
+  oneToOne: boolean;
+}
+
+const KEYABLE = new Set(['string', 'integer']);
+const snake = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+const stem = (s: string): string => snake(s).replace(/_(code|cd|no|nr|num|number|id|ref|key)$/, '');
+const singular = (s: string): string => snake(s).replace(/ies$/, 'y').replace(/(?<!s)s$/, '');
+
+/** Whether a field's name says it refers to the other object's key (pure). */
+export function affinity(field: string, targetObject: string, targetField: string): boolean {
+  const f = snake(field);
+  const t = snake(targetField);
+  const object = singular(targetObject);
+  return f === t || (stem(f) !== '' && stem(f) === stem(t)) || (object.length >= 3 && (stem(f) === object || f.split('_').includes(object)));
+}
+
+/** The judgement on one holder field against one key (pure): its counts and confidence, or undefined where it is no link. */
+export function judgeAcross(values: readonly string[], keys: ReadonlySet<string>, named: boolean): { contained: number; distinct: number; confidence: number } | undefined {
+  const distinct = values.length;
+  if (distinct === 0 || keys.size === 0) return undefined;
+  const contained = values.filter((v) => keys.has(v)).length;
+  if (values.every((v) => /^-?\d+$/.test(v)) && !named) return undefined;
+  const round = (n: number) => Math.round(Math.min(0.99, n) * 10_000) / 10_000;
+  // Credible from the values alone: enough of them, nearly all keys.
+  const probability = distinct >= MIN_DISTINCT ? probabilityAbove(MIN_CONTAINMENT, contained, distinct) : 0;
+  if (probability >= CREDIBILITY) return { contained, distinct, confidence: round(named ? Math.max(probability, AFFINITY_CONFIDENCE) : probability * 0.95) };
+  // Too few to be credible alone: every one a key, and either named for it or distinctive codes (left for a person).
+  if (contained !== distinct) return undefined;
+  if (named) return { contained, distinct, confidence: AFFINITY_CONFIDENCE };
+  const distinctive = distinct >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v));
+  return distinctive ? { contained, distinct, confidence: SMALL_SET_CONFIDENCE } : undefined;
+}
+
+/** The keys of an object: its identifier, fields it declares unique, and fields profiled with every value different. */
+export function keysOf(o: SourceObject, profiles: ReadonlyMap<string, ProfileView> | undefined): { field: string; kind: KeyKind }[] {
+  const keyable = (name: string) => KEYABLE.has(o.fields.find((f) => f.name === name)?.type ?? '');
+  const out: { field: string; kind: KeyKind }[] = [];
+  if (o.identifier.length === 1 && keyable(o.identifier[0]!)) out.push({ field: o.identifier[0]!, kind: 'identifier' });
+  for (const k of o.uniqueKeys ?? []) if (k.length === 1 && keyable(k[0]!) && !out.some((x) => x.field === k[0])) out.push({ field: k[0]!, kind: 'unique' });
+  for (const [field, p] of profiles ?? []) {
+    if (out.some((x) => x.field === field) || !keyable(field)) continue;
+    // Every value present and different, in an object profiled whole, of more than one record.
+    if (p.distinctCount !== null && p.rowCount >= 2 && p.nullCount === 0 && p.emptyCount === 0 && p.distinctCount === p.rowCount) out.push({ field, kind: 'distinct' });
+  }
+  return out;
+}
+
+const text = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
+const RANK: Record<KeyKind, number> = { identifier: 0, unique: 1, distinct: 2 };
+
+/**
+ * The links found from the values for one connection being derived: its fields against the keys of its own objects and
+ * the others', and theirs against its keys. `others` are the systems already feeding types; `profiles` each connection's latest field profiles.
+ * Best effort: an object that cannot be read gives nothing.
+ */
+export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: SourceSchema, others: readonly SourceSchema[],
+  profiles: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, ProfileView>>>, only?: readonly string[]): Promise<AcrossFinding[]> {
+  const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
+  const values = new Map<string, Map<string, string[]> | undefined>();
+  let reads = 0;
+  /** The distinct values of an object's fields, read once (bounded: MAX_OBJECTS reads in all). */
+  const read = async (s: SourceSchema, o: SourceObject, fields: string[]): Promise<Map<string, string[]> | undefined> => {
+    const key = `${s.connectionId}/${o.name}`;
+    const known = values.get(key);
+    if (values.has(key) && (known === undefined || fields.every((f) => known.has(f)))) return known;
+    if (reads >= MAX_OBJECTS) return undefined;
+    reads += 1;
+    try {
+      const out = await deps.services.call(readObject, { body: { connectionId: s.connectionId, reason: 'query', step: { object: o.name, fields: [...new Set([...(known?.keys() ?? []), ...fields])], limit: READ_ROWS } } }, options);
+      const by = new Map<string, string[]>();
+      for (const f of new Set([...(known?.keys() ?? []), ...fields])) {
+        by.set(f, [...new Set(out.rows.map((r) => text(r[f])).filter((v): v is string => v !== null))].slice(0, MAX_VALUES));
+      }
+      values.set(key, by);
+      return by;
+    } catch {
+      deps.logger.warn('an object could not be read for links across systems', { event: 'ontology.links_across_unread', resourceType: 'connection', resourceId: s.connectionId });
+      values.set(key, undefined);
+      return undefined;
+    }
+  };
+  const typeOf = (o: SourceObject, field: string) => PROPOSED_TYPE[o.fields.find((f) => f.name === field)?.type ?? 'string'];
+  /** One side's holders against the other side's keys. */
+  const scan = async (holders: SourceSchema, holderObjects: readonly SourceObject[], targets: readonly SourceSchema[]) => {
+    const found: AcrossFinding[] = [];
+    const targetKeys: { s: SourceSchema; o: SourceObject; field: string; kind: KeyKind }[] = [];
+    for (const s of targets) for (const o of s.objects) for (const k of keysOf(o, profiles.get(s.connectionId)?.get(o.name))) targetKeys.push({ s, o, ...k });
+    if (targetKeys.length === 0) return found;
+    for (const h of holderObjects) {
+      const declared = new Set(h.relationships.map((r) => r.field));
+      const candidates = h.fields.filter((f) => KEYABLE.has(f.type) && !h.identifier.includes(f.name) && !declared.has(f.name)).map((f) => f.name);
+      if (candidates.length === 0) continue;
+      const held = await read(holders, h, candidates);
+      if (held === undefined) continue;
+      for (const field of candidates) {
+        const vs = held.get(field) ?? [];
+        const matches: AcrossFinding[] = [];
+        for (const t of targetKeys) {
+          if (t.s.connectionId === holders.connectionId && t.o.name === h.name) continue;
+          if (typeOf(h, field) !== typeOf(t.o, t.field)) continue;
+          const keys = (await read(t.s, t.o, [t.field]))?.get(t.field);
+          if (keys === undefined) continue;
+          const named = affinity(field, t.o.name, t.field);
+          const judged = judgeAcross(vs, new Set(keys), named);
+          if (judged === undefined) continue;
+          const holderProfile = profiles.get(holders.connectionId)?.get(h.name)?.get(field);
+          matches.push({
+            holder: { connectionId: holders.connectionId, object: h.name, field, system: holders.connectionName },
+            target: { connectionId: t.s.connectionId, object: t.o.name, field: t.field, system: t.s.connectionName, kind: t.kind },
+            ...judged, affinity: named,
+            oneToOne: holderProfile !== undefined && holderProfile.distinctCount !== null && holderProfile.distinctCount === holderProfile.rowCount - holderProfile.nullCount,
+          });
+        }
+        // A key's home before a copy of it: an identifier or declared key, where there is one, over fields merely seen unique.
+        const best = Math.min(...matches.map((m) => RANK[m.target.kind]));
+        found.push(...matches.filter((m) => RANK[m.target.kind] === best || m.target.kind !== 'distinct'));
+      }
+    }
+    return found;
+  };
+  const mine = source.objects.filter((o) => only === undefined || only.includes(o.name));
+  const outward = await scan(source, mine, [source, ...others]);
+  const inward: AcrossFinding[] = [];
+  const own = { ...source, objects: mine };
+  for (const other of others) inward.push(...await scan(other, other.objects, [own]));
+  // The system's own objects already typed, against the new ones' keys.
+  const rest = source.objects.filter((o) => !mine.includes(o));
+  if (rest.length > 0) inward.push(...await scan(source, rest, [own]));
+  // Two fields each holding the other's keys (both unique, the same lot numbers) are one link, not two.
+  const out: AcrossFinding[] = [];
+  const seen = new Set<string>();
+  const at = (p: Place) => `${p.connectionId}/${p.object}/${p.field}`;
+  for (const f of [...outward, ...inward].sort((a, b) => b.confidence - a.confidence)) {
+    const pair = [at(f.holder), at(f.target)].sort().join('|');
+    if (seen.has(pair)) continue;
+    seen.add(pair);
+    out.push(f);
+  }
+  return out;
+}

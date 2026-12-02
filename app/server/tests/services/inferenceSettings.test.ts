@@ -24,10 +24,10 @@ after(async () => {
 describe('inference switches (D71)', () => {
   test('off until a holder of org.inference.manage turns one on; each change audited', async () => {
     const gateway = cell.client('gateway');
-    assert.deepEqual(await gateway.call(getInferenceSettings, {}, cell.as(member)), { simulation: false, resolution: false, links: false, findings: false });
+    assert.deepEqual(await gateway.call(getInferenceSettings, {}, cell.as(member)), { simulation: false, resolution: false, findings: false });
     await assert.rejects(gateway.call(setInferenceSettings, { body: { simulation: true } }, cell.as(member)), { category: 'forbidden' });
     assert.deepEqual(await gateway.call(setInferenceSettings, { body: { simulation: true, findings: true } }, cell.as(root)),
-      { simulation: true, resolution: false, links: false, findings: true });
+      { simulation: true, resolution: false, findings: true });
     const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
       `select payload->'detail' as d from platform.outbox where organisation_id = $1 and payload->>'event' = 'inference_settings_changed'`, [cell.org]));
     assert.deepEqual(rows.map((r) => r.d.changed), ['simulation,findings']);
