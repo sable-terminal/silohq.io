@@ -178,10 +178,10 @@ export function tileArchetype(shape: Shape, chosen: Archetype, tile: { w: number
 }
 
 /**
- * The default representation (31.2): View for relational, ranked or temporal results; a list or table its Table (the
- * answer leads in words above it, whichever is shown); one figure in words.
+ * The default representation: Table for every answer (Tommy, 2026-12-02: "always open on table first"; the answer leads in
+ * words above it, whichever is shown); one figure in words. A chart a Studio author placed still opens as their picture.
  */
-export const defaultRepresentation = (chosen: Archetype): 'prose' | 'view' | 'data' => (chosen === 'figure' ? 'prose' : chosen === 'table' ? 'data' : 'view');
+export const defaultRepresentation = (chosen: Archetype): 'prose' | 'view' | 'data' => (chosen === 'figure' ? 'prose' : 'data');
 
 export const ARCHETYPE_LABEL: Readonly<Record<Archetype, string>> = {
   comparison: 'Comparison', chain: 'Chain', hierarchy: 'Hierarchy', network: 'Network', series: 'Series', distribution: 'Distribution',

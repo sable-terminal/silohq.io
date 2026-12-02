@@ -49,7 +49,11 @@ function textOf(result: QueryResult): { text: string; rows: number; whole: boole
   lines.push(`The answer has ${result.total} record${result.total === 1 ? '' : 's'}${whole && objects.length === result.total ? '' : `; the first ${objects.length} are here`}.`);
   for (const o of objects) {
     const withheld = new Set([...o.masked, ...o.redacted]);
-    lines.push(columns.filter((c) => !withheld.has(c.apiName)).map((c) => `${c.displayName}: ${shown(c, o.values[c.apiName], o.values)}`).join('; '));
+    const own = columns.filter((c) => c.node === 0 && !withheld.has(c.apiName)).map((c) => `${c.displayName}: ${shown(c, o.values[c.apiName], o.values)}`).join('; ');
+    // A list asked across a link: each linked record's fields, as the asker reads them.
+    const linked = Object.values(o.links ?? {}).flat().map((l) => columns.filter((c) => c.node > 0 && c.apiName in l.values && !l.masked.includes(c.apiName) && !l.redacted.includes(c.apiName))
+      .map((c) => `${c.displayName}: ${shown(c, l.values[c.apiName], l.values)}`).join(', ')).filter((t) => t !== '');
+    lines.push(linked.length === 0 ? own : `${own}; linked records: ${linked.map((t) => `[${t}]`).join(' ')}`);
   }
   return { text: lines.join('\n'), rows: objects.length, whole: whole && objects.length === result.total };
 }

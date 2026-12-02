@@ -62,7 +62,7 @@ function Archetypal({ archetype, ...props }: ChartProps & { archetype: Archetype
     case 'composition': return <CompositionView {...props} />;
     case 'comparison': return <ComparisonView {...props} />;
     case 'chain': case 'hierarchy': case 'network': return <GraphView {...props} archetype={archetype} />;
-    case 'table': return <ResultTable page={{ queryId: props.result.queryId, ...props.result.page }} columns={props.result.columns} selected={props.selected} label="Result" />;
+    case 'table': return <ResultTable page={flattenLinked({ queryId: props.result.queryId, ...props.result.page }, props.result.columns)} columns={props.result.columns} selected={props.selected} label="Result" />;
   }
 }
 
@@ -163,6 +163,26 @@ export interface ResultViewProps {
   question?: string | undefined;
 }
 
+/**
+ * A list asked across a link ("what parts does Altmark supply": the supplier, and its parts' fields) drawn as one row a
+ * linked record, the record's own fields repeated (2026-12-02: the table showed the supplier alone); unchanged otherwise.
+ */
+function flattenLinked<P extends { objects: Result['page']['objects'] }>(page: P, columns: Result['columns']): P {
+  const linkedNodes = [...new Set(columns.filter((c) => c.node > 0).map((c) => c.node))];
+  if (linkedNodes.length === 0 || page.objects.length === 0) return page;
+  const objects = page.objects.flatMap((o) => {
+    const key = Object.keys(o.links ?? {}).find((k) => k === String(linkedNodes[0]! - 1)) ?? Object.keys(o.links ?? {})[0];
+    const linked = key === undefined ? [] : o.links![key]!;
+    if (linked.length === 0) return [o];
+    return linked.map((l) => {
+      const values: Record<string, unknown> = { ...o.values };
+      for (const [k, v] of Object.entries(l.values)) values[k in o.values ? `${k} (linked)` : k] = v;
+      return { ...o, id: `${o.id}:${l.id}`, values: values as typeof o.values };
+    });
+  });
+  return { ...page, objects };
+}
+
 export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question }: ResultViewProps) {
   const { api } = useData();
   const names = useResultNames();
@@ -180,7 +200,10 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
   const [representation, setRepresentation] = useState<Representation | undefined>();
   const current: Representation = representation ?? (preference.data?.preferredRepresentation as Representation | null | undefined) ?? first ?? defaultRepresentation(chosen);
   const page = useQuery('readResultPage', index > 0 ? { params: { queryId: result.queryId, page: index } } : null, { keepPrevious: true });
-  const dataPage = index === 0 ? { queryId: result.queryId, ...result.page } : page.data;
+  const dataPage = (() => {
+    const shown = index === 0 ? { queryId: result.queryId, ...result.page } : page.data;
+    return shown === undefined ? undefined : flattenLinked(shown, result.columns);
+  })();
 
   // The render record (31.4, 31.9): what was chosen and offered, once per result, with the author's
   // archetype as the override where it stands; a person's own override when made.
