@@ -57,9 +57,23 @@ Still to add: a second industry (field services or distribution); a SAP-shaped r
 question three ways must give the same answer); scale runs (a million traced parts); systems reached through the agent
 as databases, and connectors written by the builder from the systems' own documentation.
 
-### Baseline (2 December 2026)
+### Results (2 December 2026, on a test Silo)
 
-Filled in from the first runs below.
+Answers are out of 27, from one run each. Ask plans each question afresh, so a run can move one or two questions
+either way (D413 measures that with `--repeat`).
+
+| After | Clean | Legacy | What changed |
+|---|---|---|---|
+| Nothing (baseline) | 8 | not run | The ERP got no types at all: its unique lot number was proposed as a match key. |
+| D407 fix | 19 | 7 | Every table a type. Joins across systems 0 of 10 in both; legacy understood no dates, money or flags. |
+| D408 | 21 | 12 | Every join found: clean 21 of 21, legacy 22 of 22. |
+| D409, D410 | 20 | 16 | Legacy dates, money and flags understood; titles 9 of 9 and 8 of 10. |
+| D412, D413 | 24 | 15 | The bolt-lot trace no longer refused; "before 1 December" keeps the 30th. Legacy understanding complete. |
+| Setup questions (D409) | 23 | 22 | Silo asked 7 and 21 questions while setting up (codes and abbreviations); each confirmed as suggested. |
+
+What is left: a share of a group (Q27, needs conditional measures and ratios); answers that move between runs
+(Q20, Q21); a few legacy traces through the bill of materials (Q10, Q18) and a period on a filtered branch (Q26,
+fixed since by trying each filtered branch).
 
 ## The order
 

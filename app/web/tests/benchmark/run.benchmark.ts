@@ -18,7 +18,7 @@
 // without --org the first with nothing connected is used. --asked-only asks again in an organisation already connected.
 // Results go to tests/tryData.local/benchmark/ as JSON and Markdown.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,7 @@ import { COMPANY, manifestOf, PORT, renderings, serveSystems, SYSTEMS, tokenOf }
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const OUT = path.join(here, '..', 'tryData.local', 'benchmark');
 export const ACCOUNTS = path.join(OUT, 'accounts.json');
+const USED = path.join(OUT, 'used.json');
 
 const arg = (name: string): string | undefined => {
   const i = process.argv.indexOf(`--${name}`);
@@ -372,15 +373,15 @@ async function main(): Promise<void> {
   }
   try {
     const silo = new Silo();
-    let account = accounts.find((a) => a.organisation.slug === arg('org'));
-    if (account === undefined) {
-      for (const a of accounts) {
-        await silo.signIn(a.organisation.slug, a.person.email, a.person.password);
-        const cs = (await silo.must('connections', 'GET', '/v1/connect/connections')) as Json;
-        if ((Array.isArray(cs) ? cs : cs.items ?? cs.connections ?? []).length === 0) { account = a; break; }
-      }
+    // The organisations used are remembered (used.json, and every report's), so finding a fresh one signs in to nothing:
+    // signing in to each in turn met Silo's limit on sign-ins from one address.
+    const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
+    for (const f of readdirSync(OUT).filter((x) => x.endsWith('.json') && x !== 'accounts.json' && x !== 'used.json')) {
+      try { used.add(JSON.parse(readFileSync(path.join(OUT, f), 'utf8')).organisation); } catch { /* not a report */ }
     }
-    if (account === undefined) throw new Error('every benchmark organisation is used: add more to accounts.json and restart the Silo');
+    const account = accounts.find((a) => a.organisation.slug === arg('org')) ?? accounts.find((a) => !used.has(a.organisation.slug));
+    if (account === undefined) throw new Error('every benchmark organisation is used: add more (accounts.benchmark.ts) and restart the Silo');
+    if (!process.argv.includes('--asked-only')) writeFileSync(USED, JSON.stringify([...used, account.organisation.slug]));
     await silo.signIn(account.organisation.slug, account.person.email, account.person.password);
     console.log(`Benchmark ${renderingName} in ${account.organisation.slug} on ${origin}`);
 
