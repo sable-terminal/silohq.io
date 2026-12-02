@@ -70,10 +70,16 @@ either way (D413 measures that with `--repeat`).
 | D409, D410 | 20 | 16 | Legacy dates, money and flags understood; titles 9 of 9 and 8 of 10. |
 | D412, D413 | 24 | 15 | The bolt-lot trace no longer refused; "before 1 December" keeps the 30th. Legacy understanding complete. |
 | Setup questions (D409) | 23 | 22 | Silo asked 7 and 21 questions while setting up (codes and abbreviations); each confirmed as suggested. |
+| D415, the enum's meanings, every filtered branch | **26** | **25** | Shares asked ("what share failed"); "failed" read as "rejected"; a trace with two filtered branches leads from the narrow one. |
 
-What is left: a share of a group (Q27, needs conditional measures and ratios); answers that move between runs
-(Q20, Q21); a few legacy traces through the bill of materials (Q10, Q18) and a period on a filtered branch (Q26,
-fixed since by trying each filtered branch).
+**The scan (D414), unprompted, in both renderings: 3 of the 4 planted problems found, nothing else raised.** Hoshida's
+lateness (late against plan), the housing's price creep, and Calder's failures at goods-in, each about the right
+supplier or part with its figures. Not yet: the bad bolt lot reaching customers, which needs a pattern that follows a
+problem record through its links (reach).
+
+What is left: one or two answers that move between runs (a question asked twice can be planned two ways: D413
+measures it with `--repeat`); the bill of materials traced from a part's name (Q18); "spend" asked back as which
+amount (Q06, legacy); and the scan's reach pattern.
 
 ## The order
 
