@@ -139,7 +139,13 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
       const suggested = named(sourceObject)?.names.find((n) => n.field === m.fieldPath)?.name;
       return suggested === undefined || plain(suggested) === plain(p.displayName) ? [] : [{ property: p.apiName, field: m.fieldPath, current: p.displayName, suggested }];
     });
-    if (items.length > 0) questions.push({ kind: 'names', id: `names.${type.id}`, objectTypeId: type.id, typeName: type.pluralName, items });
+    // What one of its records is called, where Silo's AI offers a plainer name than the table's.
+    const offered = named(sourceObject)?.record;
+    const record = offered === undefined || plain(offered.plural) === plain(type.pluralName) ? undefined
+      : { current: { singular: type.displayName, plural: type.pluralName }, suggested: offered };
+    if (items.length > 0 || record !== undefined) {
+      questions.push({ kind: 'names', id: `names.${type.id}`, objectTypeId: type.id, typeName: type.pluralName, table: sourceObject, ...(record === undefined ? {} : { record }), items });
+    }
     for (const c of coded.filter((x) => x.type.id === type.id && x.sourceObject === sourceObject)) {
       const meanings = named(sourceObject)?.codes.find((x) => x.field === c.field)?.meanings ?? [];
       questions.push({
@@ -153,7 +159,7 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
 }
 
 export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, connectionId: string, questionId: string,
-  answer: { names?: { property: string; name: string }[] | undefined; codes?: { code: string; meaning: string }[] | undefined })
+  answer: { names?: { property: string; name: string }[] | undefined; record?: { singular: string; plural: string } | undefined; codes?: { code: string; meaning: string }[] | undefined })
   : Promise<{ outcome: 'applied' | 'awaiting_review'; proposalId: string }> {
   await demand(deps, ctx, 'ontology.confirm');
   const [kind, typeId, propertyId] = questionId.split('.');
@@ -165,11 +171,15 @@ export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, conn
   }
   const definition = definitionOf(type, content);
   if (kind === 'names') {
-    if (answer.names === undefined) throw new AppError('validation', 'a names question is answered with names', { code: 'ontology.setup_answer_kind' });
-    const given = new Map(answer.names.map((n) => [n.property, n.name.slice(0, 200)]));
+    if (answer.names === undefined && answer.record === undefined) throw new AppError('validation', 'a names question is answered with names', { code: 'ontology.setup_answer_kind' });
+    const given = new Map((answer.names ?? []).map((n) => [n.property, n.name.slice(0, 200)]));
     definition.properties = definition.properties.map((p) => (given.has(p.apiName) ? { ...p, displayName: given.get(p.apiName)! } : p));
+    if (answer.record !== undefined) {
+      definition.displayName = answer.record.singular.slice(0, 200);
+      definition.pluralName = answer.record.plural.slice(0, 200);
+    }
     return applyTypeChange(deps, ctx, connectionId, type.apiName, definition,
-      `${[...given.keys()].join(', ')}: named by a person while setting the system up, from Silo's AI's suggestions`);
+      `${[...(answer.record === undefined ? [] : [`${type.apiName} as ${answer.record.plural}`]), ...given.keys()].join(', ')}: named by a person while setting the system up, from Silo's AI's suggestions`);
   }
   const property = type.properties.find((p) => p.identityId === propertyId);
   if (property === undefined || answer.codes === undefined || answer.codes.length === 0) {

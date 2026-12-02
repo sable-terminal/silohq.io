@@ -129,7 +129,7 @@ async function answerQuestions(silo: Silo, connected: Connected[]): Promise<Answ
     for (const q of list.body.questions as Json[]) {
       out.asked += 1;
       const body = q.kind === 'names'
-        ? { names: q.items.map((i: Json) => ({ property: i.property, name: i.suggested })) }
+        ? { ...(q.items.length === 0 ? {} : { names: q.items.map((i: Json) => ({ property: i.property, name: i.suggested })) }), ...(q.record === undefined ? {} : { record: q.record.suggested }) }
         : q.codes.every((x: Json) => x.suggested !== null) ? { codes: q.codes.map((x: Json) => ({ code: x.code, meaning: x.suggested })) } : undefined;
       if (body === undefined) { out.unanswered.push(`${q.typeName}.${q.field}: no suggestion for every code`); continue; }
       const r = await silo.call('POST', `/v1/ontology/connections/${c.connectionId}/questions/${encodeURIComponent(q.id)}/answers`, body);

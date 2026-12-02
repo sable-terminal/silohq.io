@@ -87,9 +87,10 @@ fixed since by trying each filtered branch).
 | D412 | Ask at real volume | A trace starts from what it was asked about, so a hop carries only the keys it needs; bounds that hold at a factory's volume. |
 | D413 | Wording | Plurals, stems and synonyms from the company's own vocabulary; the same answer to the same question however it is worded. |
 | D414 | The scan | Silo finds what is going wrong without being asked, from general patterns over the meanings D409 gives: plan against actual, figures drifting, concentration on one source, leakage between ordered, received, invoiced and paid, bottlenecks and rework (process mining), outliers against their peers. Each finding ranked in money, with its evidence, in words for an apprentice and figures for an analyst. |
-| D415 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. |
-| D416 | Breadth | The benchmark's second industry, and the gaps it shows. |
-| D417 | Real systems | The same measures on real systems (D403's accounts). |
+| D415 | Measures with a condition, and shares | A count or total of only the records meeting a condition, and one measure as a percentage of another, per group: "what share of each supplier's inspections failed". Built 2 December. |
+| D416 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. |
+| D417 | Breadth | The benchmark's second industry, and the gaps it shows. |
+| D418 | Real systems | The same measures on real systems (D403's accounts). |
 
 ## The scan (D414), in more detail
 
@@ -108,7 +109,7 @@ built from general patterns over what Silo understood (D408 to D410), never from
 | Reach | a bad lot, batch or record traced through links | everything it reached: builds, customers, returns |
 
 Every figure is Silo's; the AI writes each finding in words an apprentice follows, and the analyst opens the plan, the
-records and the reconciled totals behind it. A finding becomes the fix (D415).
+records and the reconciled totals behind it. A finding becomes the fix (D416).
 
 **Measured**: the benchmark company has four planted problems (a bad bolt lot reaching customers, a bearing supplier
 getting later, a housing price creeping up, a supplier failing goods-in). The scan passes when it finds all four
@@ -116,9 +117,8 @@ unprompted, near the top, in both renderings, with nothing invented.
 
 ## Gaps found on the way
 
-- **Conditional measures and ratios**: a plan cannot count only some of a group's records, or divide one figure by
-  another, so "what share of each supplier's inspections failed" (Q27) cannot be asked. A building block, needed by
-  the scan's outcomes pattern too.
+- **Conditional measures and ratios**: a plan could not count only some of a group's records, or divide one figure by
+  another, so "what share of each supplier's inspections failed" (Q27) could not be asked. Built as D415.
 - **The same answer every time**: Ask plans each question afresh, so a question right in one run can be wrong in the
   next (Q08, Q21 moved between runs). D413 measures it by asking each question more than once.
 - **Codes only a person can name** (a usage decision A, C or R): Silo should ask, in plain words, and keep the answer

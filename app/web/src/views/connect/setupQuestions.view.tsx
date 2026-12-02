@@ -52,14 +52,30 @@ function Codes({ question, onAnswer, onSkip, pending }: {
 
 function Names({ question, onAnswer, onSkip, pending }: {
   question: Extract<Question, { kind: 'names' }>; pending: boolean;
-  onAnswer: (names: { property: string; name: string }[]) => void; onSkip: () => void;
+  onAnswer: (answer: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } }) => void; onSkip: () => void;
 }) {
   const [names, setNames] = useState<Record<string, string>>(Object.fromEntries(question.items.map((i) => [i.property, i.suggested])));
-  const blank = question.items.some((i) => (names[i.property] ?? '').trim() === '');
+  const [record, setRecord] = useState(question.record?.suggested ?? { singular: '', plural: '' });
+  const blank = question.items.some((i) => (names[i.property] ?? '').trim() === '') || (question.record !== undefined && (record.singular.trim() === '' || record.plural.trim() === ''));
   return (
-    <form className={styles.form} onSubmit={(e) => { e.preventDefault(); if (!blank) onAnswer(question.items.map((i) => ({ property: i.property, name: names[i.property]!.trim() }))); }}>
-      <p>Some of <strong>{question.typeName}</strong>&rsquo;s columns are named as the system abbreviates them. Are these names right?</p>
+    <form className={styles.form} onSubmit={(e) => {
+      e.preventDefault();
+      if (blank) return;
+      onAnswer({
+        ...(question.items.length === 0 ? {} : { names: question.items.map((i) => ({ property: i.property, name: names[i.property]!.trim() })) }),
+        ...(question.record === undefined ? {} : { record: { singular: record.singular.trim(), plural: record.plural.trim() } }),
+      });
+    }}>
+      <p>The system names this table <span className={styles.mono}>{question.table}</span>{question.items.length > 0 ? ' and abbreviates some of its columns' : ''}. Are these names right?</p>
       <div className={styles.stack}>
+        {question.record !== undefined ? (
+          <div className={styles.row}>
+            <span className={styles.muted} style={{ minWidth: 120 }}>One of them is</span>
+            <TextField label="What one record is called" hideLabel value={record.singular} maxLength={200} onChange={(e) => setRecord({ ...record, singular: e.target.value })} />
+            <span className={styles.muted}>and many are</span>
+            <TextField label="What many records are called" hideLabel value={record.plural} maxLength={200} onChange={(e) => setRecord({ ...record, plural: e.target.value })} />
+          </div>
+        ) : null}
         {question.items.map((i) => (
           <div key={i.property} className={styles.row}>
             <span className={styles.mono} style={{ minWidth: 120 }}>{i.field}</span>
@@ -91,12 +107,12 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
   }
   const question = open[0]!;
   const total = answered + open.length;
-  const send = async (body: { names: { property: string; name: string }[] } | { codes: { code: string; meaning: string }[] }) => {
+  const send = async (body: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } } | { codes: { code: string; meaning: string }[] }) => {
     const out = await answer.run({ params: { connectionId, questionId: question.id }, body });
     if (!out.ok) return;
     setAnswered(answered + 1);
     say(out.data.outcome === 'applied'
-      ? question.kind === 'codes' ? `${question.propertyName} reads as what its codes mean now` : `${question.typeName}' columns have their names now`
+      ? question.kind === 'codes' ? `${question.propertyName} reads as what its codes mean now` : `${question.record?.suggested.plural ?? question.typeName} have their names now`
       : 'Sent for review: a second person checks changes to this system, as its super admin asked');
   };
   return (
@@ -112,7 +128,7 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
         </div>
         {question.kind === 'codes'
           ? <Codes key={question.id} question={question} pending={answer.pending} onAnswer={(codes) => void send({ codes })} onSkip={() => setSkipped([...skipped, question.id])} />
-          : <Names key={question.id} question={question} pending={answer.pending} onAnswer={(names) => void send({ names })} onSkip={() => setSkipped([...skipped, question.id])} />}
+          : <Names key={question.id} question={question} pending={answer.pending} onAnswer={(names) => void send(names)} onSkip={() => setSkipped([...skipped, question.id])} />}
         {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
       </div>
     </Panel>

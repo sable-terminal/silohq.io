@@ -128,6 +128,8 @@ export const narrateResult = defineContract({
 export const fieldNaming = z.object({
   objects: z.array(z.object({
     object: z.string().max(200),
+    /** What one of the table's records is, where its own name is abbreviated or unclear (GR_ITEM: "Goods receipt", "Goods receipts"). */
+    record: z.object({ singular: z.string().min(1).max(100), plural: z.string().min(1).max(100) }).optional(),
     /** Plain names for the columns whose own names are abbreviated or unclear (GR_VAL: "Goods receipt value"). */
     names: z.array(z.object({ field: z.string().max(200), name: z.string().min(1).max(100) })).max(300).default([]),
     /** What each code a column holds means ("O": "open"), where it can tell; a code it cannot tell is left out. */

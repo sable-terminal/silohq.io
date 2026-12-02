@@ -15,8 +15,12 @@ export const setupQuestion = z.discriminatedUnion('kind', [
     id: z.string(),
     objectTypeId: z.uuid(),
     typeName: z.string(),
+    /** The table, as the system names it. */
+    table: z.string(),
+    /** What one of its records is called now, and Silo's AI's plainer name, where it offers one. */
+    record: z.object({ current: z.object({ singular: z.string(), plural: z.string() }), suggested: z.object({ singular: z.string(), plural: z.string() }) }).optional(),
     /** Each column with Silo's AI's plain name for it. */
-    items: z.array(z.object({ property: apiName, field: z.string(), current: z.string(), suggested: z.string() })).min(1),
+    items: z.array(z.object({ property: apiName, field: z.string(), current: z.string(), suggested: z.string() })),
   }),
   z.object({
     kind: z.literal('codes'),
@@ -53,9 +57,11 @@ export const answerSetupQuestion = defineContract({
   body: z.strictObject({
     /** For a names question: each column's name as the person gives it. */
     names: z.array(z.strictObject({ property: apiName, name: z.string().trim().min(1).max(200) })).max(300).optional(),
+    /** For a names question: what one of its records is called, as the person gives it. */
+    record: z.strictObject({ singular: z.string().trim().min(1).max(200), plural: z.string().trim().min(1).max(200) }).optional(),
     /** For a codes question: what each code means, as the person gives it; every code the question named. */
     codes: z.array(z.strictObject({ code: z.string().min(1).max(40), meaning: z.string().trim().min(1).max(200) })).max(12).optional(),
-  }).refine((b) => (b.names === undefined) !== (b.codes === undefined), 'an answer gives names or codes'),
+  }).refine((b) => (b.names === undefined && b.record === undefined) !== (b.codes === undefined), 'an answer gives names or codes'),
   response: z.object({ outcome: z.enum(['applied', 'awaiting_review']), proposalId: z.uuid() }),
   maxBodyBytes: 64 * 1024,
 });

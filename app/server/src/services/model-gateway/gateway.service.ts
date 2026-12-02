@@ -591,6 +591,8 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         'These are the tables and columns of one of an organisation\'s systems, as its database names them, and the codes some columns hold.',
         'Older systems abbreviate (GR_VAL, RCV_DT, VEND_NO, MATL_DESC) and code (a status O or C, a severity CRIT or MAJ). Say what they mean, for a',
         'business reader, in British English.',
+        'record: where the table\'s name is abbreviated or unclear (GR_ITEM, MATL, SRC_LIST), what one of its records is, singular and plural, in',
+        'plain words ("Goods receipt" and "Goods receipts", "Material", "Approved source"); leave it out where the table is named plainly.',
         'names: for each column whose name is abbreviated or unclear, its name in plain words, as short as is clear ("Goods receipt value",',
         '"Received on", "Vendor number", "Material description"). Leave out columns already named plainly (lot_number, customer).',
         'codes: for each column listed with codes, what each code means, in a word or two, lower case unless a proper name ("open", "closed",',
