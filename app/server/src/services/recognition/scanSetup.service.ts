@@ -70,7 +70,8 @@ const named = (k: { property: Property; target: ObjectTypeView }, re: RegExp) =>
 /** The roles of each scan detector on one type, where found (the text values sampled where needed). */
 export function rolesOf(manifest: OntologyManifest, t: ObjectTypeView, textValues: ReadonlyMap<string, readonly string[]>): Partial<Record<ScanDetector, ScanSettings>> {
   const props = live(t);
-  const keys = keysOf(manifest, t).slice(0, 3);
+  // The keys naming a party or an item first (a supplier, a part): what a finding is best about; at most three.
+  const keys = keysOf(manifest, t).sort((a, b) => Number(named(b, PARTY) || named(b, ITEM)) - Number(named(a, PARTY) || named(a, ITEM))).slice(0, 3);
   if (keys.length === 0) return {};
   const by = keys.map((k) => k.property.identityId);
   const about = keys.flatMap((k) => (k.about === undefined ? [] : [k.about]));

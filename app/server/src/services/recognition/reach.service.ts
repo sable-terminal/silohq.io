@@ -3,7 +3,8 @@
 // one industry: the problem is any record with a status meaning open and a severity meaning critical; the lot is the
 // key it holds of a batch-like record; what it reached is found through the links Silo understood (D408):
 //
-//   1. the records holding the same lot (the traced parts that used it);
+//   1. the records holding the same lot (the traced parts that used it), where a lot recurs among them: a type holding
+//      each lot once (its goods-in inspection, a report on it) describes the lot rather than using it, and is not followed;
 //   2. what those belong to, where it is activity with a date (the builds; never master data such as the part itself,
 //      which would reach everything);
 //   3. activity with a date hanging off those (the field returns of those builds).
@@ -84,7 +85,11 @@ export function reach(steps: readonly Step[], plan: ReachPlan, lots: ReadonlySet
   const seen = new Set<string>([plan.lot.type.id]);
   for (const h of plan.holders) {
     if (seen.has(h.from.id)) continue;
-    const first = (populations.get(h.from.id) ?? []).filter((o) => lots.has(keyOf(o.values[h.fromField]) ?? ''));
+    const all = populations.get(h.from.id) ?? [];
+    // A type holding each lot once (its inspection, a report on it) describes the lot, not a use of it: not followed.
+    const held = all.map((o) => keyOf(o.values[h.fromField])).filter((k): k is string => k !== undefined);
+    if (held.length > 0 && new Set(held).size === held.length) continue;
+    const first = all.filter((o) => lots.has(keyOf(o.values[h.fromField]) ?? ''));
     if (first.length === 0) continue;
     seen.add(h.from.id);
     reached.push({ type: h.from, ids: first.map((o) => o.id) });

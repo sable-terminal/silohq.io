@@ -265,7 +265,16 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
     withheld += out.withheld;
   }
   const atStake = (f: FindingView) => f.computation.scan?.figures['atStake'] ?? f.score;
-  const ranked = found.sort((a, b) => atStake(b) - atStake(a)).slice(0, limit);
+  // One finding per thing: the same pattern about the same object (a price rise seen on deliveries and on orders), or on
+  // the same records (two late orders, by supplier and by part), is said once, the most at stake kept.
+  const seen = new Set<string>();
+  const ranked = found.sort((a, b) => atStake(b) - atStake(a)).filter((f) => {
+    const about = f.computation.scan?.about?.objectId;
+    const keys = [`${f.detector}:${[...f.objectIds].sort().join(',')}`, ...(about === undefined ? [] : [`${f.detector}@${about}`])];
+    if (keys.some((k) => seen.has(k))) return false;
+    for (const k of keys) seen.add(k);
+    return true;
+  }).slice(0, limit);
   // The objects they are about, by type, read once each as an explicit set, as the reader may see them.
   const titles = new Map<string, string>();
   const byType = new Map<string, Set<string>>();
@@ -281,13 +290,17 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
       const out = await deps.services.call(runObjectSet, {
         body: { definition: { kind: 'explicit', objectTypeId, ids: [...ids] }, select: [title.identityId], trigger: 'structured' },
       }, { request: ctx.request, correlationId: ctx.correlationId });
-      if (out.outcome !== 'answer') continue;
+      if (out.outcome !== 'answer') {
+        deps.logger.warn('the scan\'s subjects could not be named', { event: 'recognition.scan_titles_refused', errorCode: out.refusal.code, objectTypeId });
+        continue;
+      }
       for (const o of out.result.page.objects) {
         const value = o.masked.includes(title.apiName) || o.redacted.includes(title.apiName) ? undefined : o.values[title.apiName];
         if ((typeof value === 'string' && value !== '') || typeof value === 'number') titles.set(o.id, String(value));
       }
-    } catch {
+    } catch (error) {
       // Not named, where the reader may not see them or the system does not answer.
+      deps.logger.warn('the scan\'s subjects could not be named', { event: 'recognition.scan_titles_unread', errorCode: (error as { code?: string }).code ?? 'unknown', objectTypeId });
     }
   }
   return {
