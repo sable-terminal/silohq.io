@@ -1,0 +1,104 @@
+// Setup questions (D409; Tommy, 2026-12-02: "ask during the setup like how you ask mid way through writing code"). An
+// older ERP's purchase orders hold a status coded O or C, a unit of measure EA or KIT, and a currency; with its types
+// made, Silo asks what the status and unit codes mean (never the currency, the key or the title), with how many records
+// hold each. Silo's AI is not reachable here, so the questions come without suggestions and say so. Answered, the status
+// reads open and closed through a code map, the change is the person's (a merged proposal), and it is not asked again.
+
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
+import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
+import { answerSetupQuestion, listSetupQuestions } from '../../src/contracts/ontology/setup.contract.ts';
+import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
+import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
+import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
+import { codesOf } from '../../src/services/ontology/setup.service.ts';
+import { uuidv7 } from '../db/harness.helper.ts';
+import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
+
+const ORDERS = Array.from({ length: 30 }, (_, i) => ({ PO_NO: `45000${4101 + i}`, STAT: i < 4 ? 'O' : 'C', UOM: i % 5 === 0 ? 'KIT' : 'EA', NET_VAL: 100 + i, CURR: 'GBP' }));
+
+let api: Server;
+let cell: ConnectCell;
+let gateway: ServiceClient;
+let root: Signed;
+let connectionId = '';
+const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
+
+before(async () => {
+  api = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
+    if (req.url?.startsWith('/PO_ITEM')) { res.end(JSON.stringify(ORDERS)); return; }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
+  cell = await createConnectCell();
+  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+  await cell.start(ontologyService, 'ontology', 'test_app');
+  gateway = cell.client('gateway');
+  root = await cell.signIn('root@acme.example');
+  const f = (name: string, type = 'string') => ({ name: name.toLowerCase(), path: name, type, nullable: false });
+  const connector = await gateway.call(createConnector, { body: { slug: 'erp', name: 'erp', provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
+  await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+    schemaVersion: '1', identity: { name: 'Legacy ERP', provider: 'Example', version: '1.0.0' },
+    transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}` }, protocol: { kind: 'rest' }, params: [],
+    auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+    objects: [{
+      name: 'po_item', identifier: ['po_no'], source: { kind: 'rest', request: { method: 'GET', path: '/PO_ITEM', query: {} }, records: { jsonata: '$' } },
+      fields: [f('PO_NO'), f('STAT'), f('UOM'), f('NET_VAL', 'number'), f('CURR')],
+    }],
+  }) } }, keyed(root));
+  let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Legacy ERP', owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+  await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+  for (const move of ['probe', 'confirm', 'activate'] as const) {
+    if (move === 'confirm') await cell.passConformance(connection.id);
+    connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+  }
+  connectionId = connection.id;
+  assert.equal((await gateway.call(deriveAndApply, { body: { connectionId } }, keyed(root))).outcome, 'applied');
+});
+
+after(async () => {
+  await cell?.close();
+  await new Promise<void>((resolve) => api?.close(() => resolve()));
+});
+
+describe('codes (pure)', () => {
+  test('a few short upper-case codes; digits only where the name says code; never prose or many values', () => {
+    assert.deepEqual([...codesOf('STAT', ['O', 'C', 'C', 'O', 'C'])!], [['O', 2], ['C', 3]]);
+    assert.deepEqual([...codesOf('SEV', ['CRIT', 'MAJ', 'MAJ'])!], [['CRIT', 1], ['MAJ', 2]]);
+    assert.equal(codesOf('QTY', ['1', '2', '3']), undefined, 'numbers, not named as codes');
+    assert.ok(codesOf('STATUS', ['1', '2', '3']) !== undefined);
+    assert.equal(codesOf('CUSTOMER', ['Northbridge Rail', 'Harland Marine']), undefined, 'names, not codes');
+    assert.equal(codesOf('LOT', Array.from({ length: 20 }, (_, i) => `L${i}`)), undefined, 'more than twelve');
+  });
+});
+
+describe('asked while setting up (D409)', () => {
+  test('the status and unit are asked, with their counts; answered, the status reads open and closed, and is not asked again', async () => {
+    const first = await gateway.call(listSetupQuestions, { params: { connectionId } }, cell.as(root));
+    assert.equal(first.suggestions, 'unavailable', 'no AI here: asked without suggestions');
+    const codes = first.questions.filter((q) => q.kind === 'codes');
+    assert.deepEqual(codes.map((q) => q.kind === 'codes' ? q.field : '').sort(), ['stat', 'uom'], 'never the currency, the key or the title');
+    const status = codes.find((q) => q.kind === 'codes' && q.field === 'stat')!;
+    assert.ok(status.kind === 'codes');
+    assert.deepEqual(status.codes.map((c) => [c.code, c.records, c.suggested]), [['C', 26, null], ['O', 4, null]]);
+
+    const out = await gateway.call(answerSetupQuestion, {
+      params: { connectionId, questionId: status.id }, body: { codes: [{ code: 'O', meaning: 'open' }, { code: 'C', meaning: 'closed' }] },
+    }, keyed(root));
+    assert.equal(out.outcome, 'applied');
+    const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    const type = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connectionId))!;
+    assert.deepEqual(type.properties.find((p) => p.apiName === 'stat')!.mappings[0]!.valueMap, { O: 'open', C: 'closed' });
+
+    const again = await gateway.call(listSetupQuestions, { params: { connectionId } }, cell.as(root));
+    assert.deepEqual(again.questions.filter((q) => q.kind === 'codes').map((q) => q.kind === 'codes' ? q.field : ''), ['uom'], 'answered: not asked again');
+  });
+});

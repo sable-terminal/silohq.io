@@ -316,7 +316,8 @@ function legacy(c: Company): Rendering {
         case 'part': return [partName.get(ref.id)!, matl(ref.id)];
         case 'product': return [ref.id, c.products.find((p) => p.code === ref.id)!.name];
         case 'po': return [poNo.get(ref.id)!];
-        case 'result': return [DECISION[ref.id], ref.id];
+        // The code, or what a person said it means when Silo asked (accepted, rejected).
+        case 'result': return [DECISION[ref.id], ref.id, ...({ pass: ['accepted', 'accept'], conditional: ['accepted with conditions', 'conditional acceptance'], fail: ['rejected', 'reject'] }[ref.id])];
         case 'failure': return [ref.id, failCode.get(ref.id) ?? ref.id];
         default: return [ref.id];
       }

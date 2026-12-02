@@ -62,6 +62,7 @@ export const ROUTES = {
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
   anchorAssetModelNodes: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/node-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   anchorSpatialPlanEntities: { method: 'POST', path: '/api/v1/canvas/spatial-plans/:planId/entity-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
+  answerConnectionSetupQuestion: { method: 'POST', path: '/api/v1/ontology/connections/:connectionId/questions/:questionId/answers', keyed: true, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   answerUseCaseQuestion: { method: 'POST', path: '/api/v1/fde/use-case-questions/:questionId/answer', keyed: false, session: 'complete', access: 'service', writes: true },
   appendSeriesPoints: { method: 'POST', path: '/api/v1/series-siloes/:siloId/points', keyed: true, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   applyMarking: { method: 'POST', path: '/api/v1/governance/resource-markings', keyed: false, session: 'complete', access: { permission: 'marking.manage' }, writes: true },
@@ -359,6 +360,7 @@ export const ROUTES = {
   listConformanceRuns: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/conformance-runs', keyed: false, session: 'complete', access: 'service', writes: false },
   listConnectionGrants: { method: 'GET', path: '/api/v1/governance/connection-grants', keyed: false, session: 'complete', access: 'service', writes: false },
   listConnections: { method: 'GET', path: '/api/v1/connect/connections', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
+  listConnectionSetupQuestions: { method: 'GET', path: '/api/v1/ontology/connections/:connectionId/questions', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: false, timeoutMs: 150000 },
   listConnectors: { method: 'GET', path: '/api/v1/connect/connectors', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   listConnectorVersions: { method: 'GET', path: '/api/v1/connect/connectors/:connectorId/versions', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   listCredentialUnwraps: { method: 'GET', path: '/api/v1/audit/credential-unwraps', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
@@ -916,6 +918,7 @@ export interface Routes {
   allocateSeatPool: typeof m26.allocateSeatPool;
   anchorAssetModelNodes: typeof m8.anchorAssetModelNodes;
   anchorSpatialPlanEntities: typeof m8.anchorSpatialPlanEntities;
+  answerConnectionSetupQuestion: typeof m19.answerConnectionSetupQuestion;
   answerUseCaseQuestion: typeof m12.answerUseCaseQuestion;
   appendSeriesPoints: typeof m29.appendSeriesPoints;
   applyMarking: typeof m3.applyMarking;
@@ -1213,6 +1216,7 @@ export interface Routes {
   listConformanceRuns: typeof m10.listConformanceRunsRoute;
   listConnectionGrants: typeof m14.listConnectionGrants;
   listConnections: typeof m10.listConnectionsRoute;
+  listConnectionSetupQuestions: typeof m19.listConnectionSetupQuestions;
   listConnectors: typeof m10.listConnectorsRoute;
   listConnectorVersions: typeof m7.listConnectorVersions;
   listCredentialUnwraps: typeof m5.listCredentialUnwraps;

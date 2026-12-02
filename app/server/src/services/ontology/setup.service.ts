@@ -1,0 +1,186 @@
+// Setup questions (D409; Tommy, 2026-12-02: "ask during the setup like how you ask mid way through writing code"): what
+// Silo cannot tell about a connected system on its own, asked of the person setting it up, with its AI's suggestion.
+//
+// Found from the system's types and a bounded sample of its values (in memory only, as for meanings and links):
+//   - a coded column: text the type does not already read through a code map, holding at most twelve distinct short
+//     codes (upper case letters and digits: O and C, CRIT and MAJ, A, C and R), and not a key, the title or a currency;
+//   - a type's columns still named as the system abbreviates them, where Silo's AI offers a plainer name.
+// Silo's AI is asked once per system (cached for an hour per ontology version): the column names always, the code lists
+// only where the connection lets it read the system's records (model-gateway nameFields). Without it, codes are still
+// asked, with nothing filled in. An answer is applied as the person's own change (derivation.service applyTypeChange):
+// a code map on the column's mapping (the property an enum of the meanings given), or the columns' names; answered, a
+// question is not asked again.
+
+import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
+import { nameFields, type fieldNaming } from '../../contracts/model-gateway/extraction.contract.ts';
+import type { SetupQuestion } from '../../contracts/ontology/setup.contract.ts';
+import { inTransaction } from '../../infra/postgres.infra.ts';
+import { connectionRepo } from '../../repos/connect/index.repo.ts';
+import { AppError } from '../../utils/errors.util.ts';
+import type { z } from 'zod';
+import type { Content, ObjectTypeEntry } from './content.service.ts';
+import { acting, demand, mainBranch, type Context, type OntologyDeps } from './deps.service.ts';
+import { applyTypeChange } from './derivation.service.ts';
+import { definitionOf } from './overlap.service.ts';
+import { createSourceSchemas } from './sourceSchema.service.ts';
+import { readContent } from './store.service.ts';
+
+export const SAMPLE_ROWS = 2_000;
+export const MAX_CODES = 12;
+const CODE = /^[A-Z0-9][A-Z0-9_\-/]{0,5}$/;
+/** Names that say a column holds codes, for one whose codes are all digits (a status 1, 2, 3). */
+const CODE_NAME = /(^|_)(stat|status|code|cd|type|typ|sev|severity|cat|class|kind|grp|group|uom|unit|cntry|country|reason|ud)(_|$)/i;
+const SUGGESTIONS_TTL_MS = 60 * 60 * 1000;
+
+type Naming = z.infer<typeof fieldNaming>;
+const suggestions = new Map<string, { at: number; naming: Naming | undefined }>();
+
+const words = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim();
+/** A column's name as derivation shows it when nobody named it. */
+export const defaultName = (field: string): string => words(field).replace(/\b\w/g, (c) => c.toUpperCase());
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Whether a column's values are codes (pure): a few, short, upper case or digits. */
+export function codesOf(field: string, values: readonly string[]): Map<string, number> | undefined {
+  const counts = new Map<string, number>();
+  for (const v of values) {
+    const t = v.trim();
+    if (t === '') continue;
+    counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  if (counts.size === 0 || counts.size > MAX_CODES) return undefined;
+  const keys = [...counts.keys()];
+  if (!keys.every((k) => CODE.test(k))) return undefined;
+  if (keys.every((k) => /^\d+$/.test(k)) && !CODE_NAME.test(field)) return undefined;
+  if (counts.size === 1 && !CODE_NAME.test(field)) return undefined;
+  return counts;
+}
+
+interface Coded { type: ObjectTypeEntry; sourceObject: string; property: ObjectTypeEntry['properties'][number]; field: string; counts: Map<string, number> }
+
+async function read(deps: OntologyDeps, ctx: Context, connectionId: string) {
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const actor = acting(ctx);
+    const main = await mainBranch(deps, actor);
+    const content = await readContent(db, actor.organisationId, main.headVersionId!);
+    const source = await createSourceSchemas(db).of(connectionId);
+    const connection = await connectionRepo.findById(db, connectionId);
+    return { content, source, versionId: main.headVersionId!, aiReadsText: connection?.aiReadsText === true };
+  }, { readOnly: true });
+}
+
+/** The system's types, each with its object here. */
+const typesOf = (content: Content, connectionId: string) => content.objectTypes.filter((t) => t.status === 'active')
+  .flatMap((t) => t.contributingObjects.filter((c) => c.connectionId === connectionId).map((c) => ({ type: t, sourceObject: c.sourceObject })));
+
+const mappingOf = (p: ObjectTypeEntry['properties'][number], connectionId: string, sourceObject: string) =>
+  p.mappings.find((m) => m.connectionId === connectionId && m.sourceObject === sourceObject);
+
+export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, connectionId: string)
+  : Promise<{ questions: SetupQuestion[]; suggestions: 'suggested' | 'unavailable' | 'codes_off' }> {
+  await demand(deps, ctx, 'ontology.propose');
+  const { content, source, versionId, aiReadsText } = await read(deps, ctx, connectionId);
+  const typed = typesOf(content, connectionId);
+  // Keys and the fields links read are never codes to name.
+  const keyFields = new Set(content.linkTypes.filter((l) => l.status === 'active').flatMap((l) => l.routes.flatMap((r) => [
+    `${r.connectionId}/${r.sourceObject}/${r.foreignKeyField}`, `${r.referencedConnectionId ?? r.connectionId}/${r.referencedObject ?? ''}/${r.referencedField}`])));
+  const coded: Coded[] = [];
+  for (const { type, sourceObject } of typed) {
+    const currencies = new Set(type.properties.map((p) => p.typeParams?.['currencyProperty']).filter((x): x is string => typeof x === 'string'));
+    const candidates = type.properties.filter((p) => p.status !== 'retired' && p.computedFunctionVersionId === null && p.dataType === 'string'
+      && p.identityId !== type.titlePropertyIdentityId && p.identityId !== type.primaryKeyPropertyIdentityId && !currencies.has(p.apiName))
+      .flatMap((p) => {
+        const m = mappingOf(p, connectionId, sourceObject);
+        return m === undefined || m.valueMap !== null || keyFields.has(`${connectionId}/${sourceObject}/${m.fieldPath}`) ? [] : [{ p, field: m.fieldPath }];
+      });
+    if (candidates.length === 0) continue;
+    try {
+      const out = await deps.services.call(readObject, {
+        body: { connectionId, reason: 'query', step: { object: sourceObject, fields: candidates.map((c) => c.field), limit: SAMPLE_ROWS } },
+      }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 });
+      for (const c of candidates) {
+        const counts = codesOf(c.field, out.rows.map((r) => r[c.field]).filter((v) => v !== null && v !== undefined).map(String));
+        if (counts !== undefined) coded.push({ type, sourceObject, property: c.p, field: c.field, counts });
+      }
+    } catch {
+      deps.logger.warn('an object could not be read for setup questions', { event: 'ontology.setup_unread', resourceType: 'connection', resourceId: connectionId });
+    }
+  }
+
+  // Silo's AI, once per system and ontology version: names always, codes only where it may read the records.
+  const key = `${acting(ctx).organisationId}/${connectionId}/${versionId}/${aiReadsText}`;
+  let cached = suggestions.get(key);
+  if (cached === undefined || Date.now() - cached.at > SUGGESTIONS_TTL_MS) {
+    let naming: Naming | undefined;
+    try {
+      const objects = typed.map(({ type, sourceObject }) => ({
+        name: sourceObject,
+        fields: type.properties.filter((p) => p.status !== 'retired').flatMap((p) => {
+          const m = mappingOf(p, connectionId, sourceObject);
+          return m === undefined ? [] : [{ name: m.fieldPath, type: p.dataType }];
+        }).slice(0, 300),
+        codes: aiReadsText ? coded.filter((c) => c.type.id === type.id && c.sourceObject === sourceObject).map((c) => ({ field: c.field, values: [...c.counts.keys()] })) : [],
+      })).filter((o) => o.fields.length > 0).slice(0, 60);
+      if (objects.length > 0) naming = (await deps.services.call(nameFields, { body: { connectionId, system: source.connectionName, objects } },
+        { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 120_000 })).naming;
+    } catch {
+      deps.logger.warn('Silo\'s AI could not suggest names for a system', { event: 'ontology.setup_unnamed', resourceType: 'connection', resourceId: connectionId });
+    }
+    cached = { at: Date.now(), naming };
+    suggestions.set(key, cached);
+  }
+  const named = (object: string) => cached!.naming?.objects.find((o) => o.object === object);
+
+  const questions: SetupQuestion[] = [];
+  for (const { type, sourceObject } of typed) {
+    const items = type.properties.filter((p) => p.status !== 'retired').flatMap((p) => {
+      const m = mappingOf(p, connectionId, sourceObject);
+      if (m === undefined || p.displayName !== defaultName(m.fieldPath)) return [];
+      const suggested = named(sourceObject)?.names.find((n) => n.field === m.fieldPath)?.name;
+      return suggested === undefined || plain(suggested) === plain(p.displayName) ? [] : [{ property: p.apiName, field: m.fieldPath, current: p.displayName, suggested }];
+    });
+    if (items.length > 0) questions.push({ kind: 'names', id: `names.${type.id}`, objectTypeId: type.id, typeName: type.pluralName, items });
+    for (const c of coded.filter((x) => x.type.id === type.id && x.sourceObject === sourceObject)) {
+      const meanings = named(sourceObject)?.codes.find((x) => x.field === c.field)?.meanings ?? [];
+      questions.push({
+        kind: 'codes', id: `codes.${type.id}.${c.property.identityId}`, objectTypeId: type.id, typeName: type.pluralName, property: c.property.apiName,
+        propertyName: c.property.displayName, field: c.field,
+        codes: [...c.counts].sort((a, b) => b[1] - a[1]).map(([code, records]) => ({ code, records, suggested: meanings.find((x) => x.code === code)?.meaning ?? null })),
+      });
+    }
+  }
+  return { questions, suggestions: cached.naming === undefined ? 'unavailable' : !aiReadsText && coded.length > 0 ? 'codes_off' : 'suggested' };
+}
+
+export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, connectionId: string, questionId: string,
+  answer: { names?: { property: string; name: string }[] | undefined; codes?: { code: string; meaning: string }[] | undefined })
+  : Promise<{ outcome: 'applied' | 'awaiting_review'; proposalId: string }> {
+  await demand(deps, ctx, 'ontology.confirm');
+  const [kind, typeId, propertyId] = questionId.split('.');
+  const { content } = await read(deps, ctx, connectionId);
+  const type = content.objectTypes.find((t) => t.id === typeId && t.status === 'active');
+  const sourceObject = type?.contributingObjects.find((c) => c.connectionId === connectionId)?.sourceObject;
+  if (type === undefined || sourceObject === undefined || (kind !== 'names' && kind !== 'codes')) {
+    throw new AppError('not_found', 'no such question about this system', { code: 'ontology.setup_question_unknown' });
+  }
+  const definition = definitionOf(type, content);
+  if (kind === 'names') {
+    if (answer.names === undefined) throw new AppError('validation', 'a names question is answered with names', { code: 'ontology.setup_answer_kind' });
+    const given = new Map(answer.names.map((n) => [n.property, n.name.slice(0, 200)]));
+    definition.properties = definition.properties.map((p) => (given.has(p.apiName) ? { ...p, displayName: given.get(p.apiName)! } : p));
+    return applyTypeChange(deps, ctx, connectionId, type.apiName, definition,
+      `${[...given.keys()].join(', ')}: named by a person while setting the system up, from Silo's AI's suggestions`);
+  }
+  const property = type.properties.find((p) => p.identityId === propertyId);
+  if (property === undefined || answer.codes === undefined || answer.codes.length === 0) {
+    throw new AppError('validation', 'a codes question is answered with what each code means', { code: 'ontology.setup_answer_kind' });
+  }
+  const valueMap = Object.fromEntries(answer.codes.map((c) => [c.code, c.meaning.slice(0, 200)]));
+  // A column read through a code map is an enum: its values are the meanings given.
+  definition.properties = definition.properties.map((p) => (p.apiName !== property.apiName ? p : {
+    ...p, dataType: 'enum' as const,
+    mappings: p.mappings.map((m) => (m.connectionId === connectionId && m.sourceObject === sourceObject ? { ...m, valueMap } : m)),
+  }));
+  return applyTypeChange(deps, ctx, connectionId, type.apiName, definition,
+    `${property.apiName}: what its codes mean (${Object.entries(valueMap).map(([c, m]) => `${c} ${m}`).join(', ')}), given by a person while setting the system up`);
+}

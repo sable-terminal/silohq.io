@@ -9,7 +9,10 @@
 //   3. Asks every question (questions.benchmark.ts) as a person asks in Ask, and marks each answer against the right
 //      one computed from the company: right, wrong, refused or not understood.
 //
-//   node tests/benchmark/run.benchmark.ts --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only] [--repeat 3]
+//   node tests/benchmark/run.benchmark.ts --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only] [--repeat 3] [--cold]
+//
+// After connecting, Silo's setup questions (D409) are answered as a person who trusts its suggestions would, each a step;
+// --cold answers none.
 //
 // Organisations come from tests/tryData.local/benchmark/accounts.json, the list the Silo seeds (SILO_TRY_ACCOUNTS_FILE);
 // without --org the first with nothing connected is used. --asked-only asks again in an organisation already connected.
@@ -108,6 +111,32 @@ async function connect(silo: Silo, rendering: Rendering): Promise<{ connected: C
     console.log(`  ${name}: tests ${connected.at(-1)!.tests}; types ${outcome}${leftForReview ? ' (some left for review)' : ''}`);
   }
   return { connected, steps };
+}
+
+interface Answered { asked: number; answered: number; suggestions: string[]; unanswered: string[] }
+
+/**
+ * What Silo asks while each system is set up (D409), answered as a person who trusts its suggestions would: each question
+ * whose suggestion is complete is confirmed as suggested (one step each); one without a full suggestion is left.
+ */
+async function answerQuestions(silo: Silo, connected: Connected[]): Promise<Answered> {
+  const out: Answered = { asked: 0, answered: 0, suggestions: [], unanswered: [] };
+  for (const c of connected) {
+    const list = await silo.call('GET', `/v1/ontology/connections/${c.connectionId}/questions`, undefined, 300_000);
+    if (list.status >= 300) { out.unanswered.push(`${c.system}: could not list (${list.status})`); continue; }
+    out.suggestions.push(`${c.system}: ${list.body.suggestions}`);
+    for (const q of list.body.questions as Json[]) {
+      out.asked += 1;
+      const body = q.kind === 'names'
+        ? { names: q.items.map((i: Json) => ({ property: i.property, name: i.suggested })) }
+        : q.codes.every((x: Json) => x.suggested !== null) ? { codes: q.codes.map((x: Json) => ({ code: x.code, meaning: x.suggested })) } : undefined;
+      if (body === undefined) { out.unanswered.push(`${q.typeName}.${q.field}: no suggestion for every code`); continue; }
+      const r = await silo.call('POST', `/v1/ontology/connections/${c.connectionId}/questions/${encodeURIComponent(q.id)}/answers`, body);
+      if (r.status >= 300) out.unanswered.push(`${q.id}: ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+      else out.answered += 1;
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------------- understanding
@@ -300,7 +329,7 @@ function markdown(run: Json): string {
   const lines = [
     `# Benchmark: ${run.rendering}, ${run.at}`,
     '',
-    `Silo at ${run.origin}, organisation ${run.organisation}. Steps a person took: ${run.steps} (connecting each system)${run.leftForReview ? `, and ${run.leftForReview} left for a person to review` : ''}.`,
+    `Silo at ${run.origin}, organisation ${run.organisation}. Steps a person took: ${run.steps} (connecting each system${run.questions ? `, and confirming ${run.questions.answered} of the ${run.questions.asked} questions Silo asked` : ''})${run.leftForReview ? `, and ${run.leftForReview} left for a person to review` : ''}.`,
     '',
     `**Questions right: ${right} of ${asked.length} (${pct(right, asked.length)}).** Inside one system: ${asked.filter((a) => !a.across && a.verdict === 'right').length} of ${asked.filter((a) => !a.across).length}; across systems: ${asked.filter((a) => a.across && a.verdict === 'right').length} of ${asked.filter((a) => a.across).length}.`,
     '',
@@ -365,6 +394,12 @@ async function main(): Promise<void> {
     } else {
       ({ connected, steps } = await connect(silo, rendering));
     }
+    // D409: Silo's questions while setting up, answered as a person would; --cold answers none.
+    const questions = process.argv.includes('--cold') || process.argv.includes('--asked-only') ? undefined : await answerQuestions(silo, connected);
+    if (questions !== undefined) {
+      steps += questions.answered;
+      console.log(`  Silo asked ${questions.asked} questions; ${questions.answered} confirmed as suggested (${questions.suggestions.join(', ')})${questions.unanswered.length ? `; left: ${questions.unanswered.join('; ')}` : ''}`);
+    }
     const u = await understanding(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
     console.log(`  understood: types ${u.types.made}/${u.types.of}, joins inside ${u.joins.inside.found}/${u.joins.inside.of}, across ${u.joins.across.found}/${u.joins.across.of}, titles ${u.titles.readable}/${u.titles.of}, dates ${u.dates.found}/${u.dates.of}, money ${u.money.found}/${u.money.of}, flags ${u.flags.found}/${u.flags.of}`);
 
@@ -381,7 +416,7 @@ async function main(): Promise<void> {
       console.log(`  ${a.id} ${a.verdict.padEnd(14)} ${repeat > 1 ? `${rightTimes}/${repeat} ` : ''}${String(a.seconds).padStart(5)}s  ${a.ask}${a.why.length ? `\n        ${a.why.join('; ')}` : ''}`);
     }
     const at = new Date().toISOString();
-    const run = { rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, understanding: u, asked };
+    const run = { rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, questions, understanding: u, asked };
     mkdirSync(OUT, { recursive: true });
     const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-${renderingName}`);
     writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));

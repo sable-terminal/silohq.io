@@ -1,0 +1,120 @@
+'use client';
+
+// What Silo asks while a system is set up (D409; Tommy, 2026-12-02: "ask during the setup like how you ask mid way
+// through writing code"): one question at a time, Silo's AI's suggestion filled in, confirmed or corrected on the spot,
+// then the next. Two kinds: plain names for a type's abbreviated columns, and what the codes in a coded column mean.
+// Nothing changes until the person confirms; each answer is their own change to the model, undoable from Model history.
+
+import { useState } from 'react';
+import type { Output } from '../../api/client.api.ts';
+import { Button } from '../../components/button.component.tsx';
+import { TextField } from '../../components/field.component.tsx';
+import { Panel } from '../../components/page.component.tsx';
+import { ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
+import { useMutation, useQuery } from '../../data/query.data.ts';
+import styles from './connect.view.module.css';
+
+type Question = Output<'listConnectionSetupQuestions'>['questions'][number];
+
+const records = (n: number) => `${n.toLocaleString('en-GB')} record${n === 1 ? '' : 's'}`;
+
+function Codes({ question, onAnswer, onSkip, pending }: {
+  question: Extract<Question, { kind: 'codes' }>; pending: boolean;
+  onAnswer: (codes: { code: string; meaning: string }[]) => void; onSkip: () => void;
+}) {
+  const [meanings, setMeanings] = useState<Record<string, string>>(Object.fromEntries(question.codes.map((c) => [c.code, c.suggested ?? ''])));
+  const blank = question.codes.some((c) => (meanings[c.code] ?? '').trim() === '');
+  return (
+    <form className={styles.form} onSubmit={(e) => { e.preventDefault(); if (!blank) onAnswer(question.codes.map((c) => ({ code: c.code, meaning: meanings[c.code]!.trim() }))); }}>
+      <p>
+        In <strong>{question.typeName}</strong>, <strong>{question.propertyName}</strong> (<span className={styles.mono}>{question.field}</span>) holds
+        {' '}{question.codes.length === 1 ? 'a code' : `${question.codes.length} codes`}. What does each mean?
+      </p>
+      <div className={styles.stack}>
+        {question.codes.map((c) => (
+          <div key={c.code} className={styles.row}>
+            <span className={styles.mono} style={{ minWidth: 72 }}>{c.code}</span>
+            <TextField label={`What ${c.code} means`} hideLabel value={meanings[c.code] ?? ''} maxLength={200}
+              onChange={(e) => setMeanings({ ...meanings, [c.code]: e.target.value })} placeholder="What it means" />
+            <span className={styles.muted}>{records(c.records)}</span>
+          </div>
+        ))}
+      </div>
+      <div className={styles.row}>
+        <Button type="submit" variant="primary" pending={pending} disabled={blank}>Confirm</Button>
+        <Button variant="secondary" onClick={onSkip}>Skip for now</Button>
+        {blank ? <span className={styles.muted}>Give every code a meaning to confirm.</span> : null}
+      </div>
+    </form>
+  );
+}
+
+function Names({ question, onAnswer, onSkip, pending }: {
+  question: Extract<Question, { kind: 'names' }>; pending: boolean;
+  onAnswer: (names: { property: string; name: string }[]) => void; onSkip: () => void;
+}) {
+  const [names, setNames] = useState<Record<string, string>>(Object.fromEntries(question.items.map((i) => [i.property, i.suggested])));
+  const blank = question.items.some((i) => (names[i.property] ?? '').trim() === '');
+  return (
+    <form className={styles.form} onSubmit={(e) => { e.preventDefault(); if (!blank) onAnswer(question.items.map((i) => ({ property: i.property, name: names[i.property]!.trim() }))); }}>
+      <p>Some of <strong>{question.typeName}</strong>&rsquo;s columns are named as the system abbreviates them. Are these names right?</p>
+      <div className={styles.stack}>
+        {question.items.map((i) => (
+          <div key={i.property} className={styles.row}>
+            <span className={styles.mono} style={{ minWidth: 120 }}>{i.field}</span>
+            <TextField label={`Name for ${i.field}`} hideLabel value={names[i.property] ?? ''} maxLength={200}
+              onChange={(e) => setNames({ ...names, [i.property]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+      <div className={styles.row}>
+        <Button type="submit" variant="primary" pending={pending} disabled={blank}>Confirm names</Button>
+        <Button variant="secondary" onClick={onSkip}>Skip for now</Button>
+      </div>
+    </form>
+  );
+}
+
+/** Silo's questions about a live system, once its types are made: one at a time, until none are left. */
+export function SetupQuestions({ connectionId, name }: { connectionId: string; name: string }) {
+  const say = useToast();
+  const read = useQuery('listConnectionSetupQuestions', { params: { connectionId } }, { staleMs: 10 * 60_000 });
+  const answer = useMutation('answerConnectionSetupQuestion', { invalidates: ['listConnectionSetupQuestions', 'readOntology', 'readVocabulary'] });
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [answered, setAnswered] = useState(0);
+  if (read.status === 'error') return <Panel><ErrorMessage error={read.error} onRetry={read.refetch} /></Panel>;
+  if (read.data === undefined) return <Panel><Loading label={`Silo is reading ${name} to see what it should ask you`} block={false} /></Panel>;
+  const open = read.data.questions.filter((q) => !skipped.includes(q.id));
+  if (open.length === 0) {
+    return answered > 0 ? <Panel><p className={styles.muted}>Silo has no more questions about {name}. Thank you: your answers are in the model, and can be undone from Model history.</p></Panel> : null;
+  }
+  const question = open[0]!;
+  const total = answered + open.length;
+  const send = async (body: { names: { property: string; name: string }[] } | { codes: { code: string; meaning: string }[] }) => {
+    const out = await answer.run({ params: { connectionId, questionId: question.id }, body });
+    if (!out.ok) return;
+    setAnswered(answered + 1);
+    say(out.data.outcome === 'applied'
+      ? question.kind === 'codes' ? `${question.propertyName} reads as what its codes mean now` : `${question.typeName}' columns have their names now`
+      : 'Sent for review: a second person checks changes to this system, as its super admin asked');
+  };
+  return (
+    <Panel>
+      <div className={styles.stack}>
+        <div>
+          <h2 className={styles.subheading}>Silo has a question about {name}</h2>
+          <p className={styles.muted}>
+            Question {answered + 1} of {total}. {read.data.suggestions === 'suggested' ? 'Silo’s AI has suggested an answer from the names and codes: check it, correct it, and confirm.'
+              : read.data.suggestions === 'codes_off' ? 'Silo’s AI may not read this system’s records, so the codes have no suggestions: say what each means.'
+                : 'Silo’s AI could not be reached, so there are no suggestions this time.'} Nothing changes until you confirm.
+          </p>
+        </div>
+        {question.kind === 'codes'
+          ? <Codes key={question.id} question={question} pending={answer.pending} onAnswer={(codes) => void send({ codes })} onSkip={() => setSkipped([...skipped, question.id])} />
+          : <Names key={question.id} question={question} pending={answer.pending} onAnswer={(names) => void send({ names })} onSkip={() => setSkipped([...skipped, question.id])} />}
+        {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
+      </div>
+    </Panel>
+  );
+}

@@ -35,6 +35,7 @@ import { Tests } from './tests.view.tsx';
 import { NEXT, STATUS, type Connection, type Move } from './words.view.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import { settingUp, SetupSteps } from './setupSteps.view.tsx';
+import { SetupQuestions } from './setupQuestions.view.tsx';
 import { SettingsForm } from './settings.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
@@ -219,6 +220,7 @@ function Live({ connection, setup }: { connection: Connection; setup: Setup | un
   // D379: its objects made types in one click, or a draft waits for someone and says so.
   const make = useMutation('deriveAndApplyOntology', { invalidates: ['readOntology', 'readVocabulary', 'listOntologyProposals', 'getBuild'] });
   return (
+    <>
     <Panel>
       <div className={styles.next}>
         <div>
@@ -245,6 +247,9 @@ function Live({ connection, setup }: { connection: Connection; setup: Setup | un
         ? <p className={styles.muted}>Waiting for review: <Link href={hrefWith('/ontology/proposals/', { proposal: make.data.proposal.id })}>open the draft</Link>.</p> : null}
       {make.error !== undefined ? <ErrorMessage error={make.error} /> : null}
     </Panel>
+    {/* D409: with its types made, what Silo cannot tell about it on its own, asked one question at a time. */}
+    {done ? <SetupQuestions connectionId={connection.id} name={connection.name} /> : null}
+    </>
   );
 }
 

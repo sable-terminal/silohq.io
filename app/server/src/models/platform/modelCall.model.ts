@@ -33,7 +33,8 @@ export interface ModelCall {
     | 'transcription'
     | 'record_extraction'
     | 'record_embedding'
-    | 'result_narrative';
+    | 'result_narrative'
+    | 'field_naming';
   model: string;
   modelRoute: string;
   inputTokens: number;
@@ -87,7 +88,8 @@ export interface NewModelCall {
     | 'transcription'
     | 'record_extraction'
     | 'record_embedding'
-    | 'result_narrative';
+    | 'result_narrative'
+    | 'field_naming';
   model: string;
   modelRoute: string;
   inputTokens: number;

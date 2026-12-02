@@ -1,0 +1,61 @@
+// Setup questions (D409; Tommy, 2026-12-02: "ask during the setup like how you ask mid way through writing code"): what
+// Silo cannot tell about a connected system on its own, asked of the person setting it up, one question at a time, with
+// its AI's suggestion filled in. Two kinds: plain names for a type's abbreviated columns (GR_VAL), and what the codes in a
+// coded column mean (a status O or C). Nothing is applied until a person answers; an answer is an ontology change made
+// as them (proposed, confirmed, merged, undoable), so a second reviewer, where a system asks for one, still applies.
+
+import { z } from 'zod';
+import { defineContract } from '../endpoint.contract.ts';
+
+const apiName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
+
+export const setupQuestion = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('names'),
+    id: z.string(),
+    objectTypeId: z.uuid(),
+    typeName: z.string(),
+    /** Each column with Silo's AI's plain name for it. */
+    items: z.array(z.object({ property: apiName, field: z.string(), current: z.string(), suggested: z.string() })).min(1),
+  }),
+  z.object({
+    kind: z.literal('codes'),
+    id: z.string(),
+    objectTypeId: z.uuid(),
+    typeName: z.string(),
+    property: apiName,
+    propertyName: z.string(),
+    field: z.string(),
+    /** Each code the column holds, how many records hold it (in what Silo read), and what Silo's AI suggests it means. */
+    codes: z.array(z.object({ code: z.string(), records: z.int(), suggested: z.string().nullable() })).min(1).max(12),
+  }),
+]);
+export type SetupQuestion = z.infer<typeof setupQuestion>;
+
+export const listSetupQuestions = defineContract({
+  service: 'ontology', name: 'listSetupQuestions', method: 'GET', path: '/v1/ontology/connections/:connectionId/questions',
+  callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 150_000,
+  params: z.strictObject({ connectionId: z.uuid() }),
+  response: z.object({
+    questions: z.array(setupQuestion),
+    /** Whether the suggestions are Silo's AI's (suggested), it could not be reached (unavailable), or may not read the codes (codes_off). */
+    suggestions: z.enum(['suggested', 'unavailable', 'codes_off']),
+  }),
+});
+
+export const answerSetupQuestion = defineContract({
+  service: 'ontology', name: 'answerSetupQuestion', method: 'POST', path: '/v1/ontology/connections/:connectionId/questions/:questionId/answers',
+  callers: ['gateway'],
+  context: 'organisation', idempotency: 'keyed',
+  params: z.strictObject({ connectionId: z.uuid(), questionId: z.string().min(1).max(200) }),
+  body: z.strictObject({
+    /** For a names question: each column's name as the person gives it. */
+    names: z.array(z.strictObject({ property: apiName, name: z.string().trim().min(1).max(200) })).max(300).optional(),
+    /** For a codes question: what each code means, as the person gives it; every code the question named. */
+    codes: z.array(z.strictObject({ code: z.string().min(1).max(40), meaning: z.string().trim().min(1).max(200) })).max(12).optional(),
+  }).refine((b) => (b.names === undefined) !== (b.codes === undefined), 'an answer gives names or codes'),
+  response: z.object({ outcome: z.enum(['applied', 'awaiting_review']), proposalId: z.uuid() }),
+  maxBodyBytes: 64 * 1024,
+});

@@ -123,3 +123,44 @@ export const narrateResult = defineContract({
   response: z.object({ model: z.string(), narrative: resultNarrative }),
   maxBodyBytes: 512 * 1024,
 });
+
+/** D409: what a system's abbreviated columns and codes mean, as Silo's AI reads them: suggestions a person confirms. */
+export const fieldNaming = z.object({
+  objects: z.array(z.object({
+    object: z.string().max(200),
+    /** Plain names for the columns whose own names are abbreviated or unclear (GR_VAL: "Goods receipt value"). */
+    names: z.array(z.object({ field: z.string().max(200), name: z.string().min(1).max(100) })).max(300).default([]),
+    /** What each code a column holds means ("O": "open"), where it can tell; a code it cannot tell is left out. */
+    codes: z.array(z.object({
+      field: z.string().max(200),
+      meanings: z.array(z.object({ code: z.string().max(40), meaning: z.string().min(1).max(100) })).max(12),
+    })).max(100).default([]),
+  })).max(100),
+});
+
+/**
+ * Setup questions (D409; Tommy, 2026-12-02: "ask during the setup like how you ask mid way through writing code"):
+ * Silo's AI suggests plain names for a system's abbreviated columns, and what the codes in its coded columns mean, for a
+ * person to confirm or correct while the system is set up; nothing is applied until they answer. Column names are
+ * vocabulary; the short code lists are record values, a disclosed carve-out (field_naming), sent only for a connection
+ * whose super admin has not switched Silo's AI reading its records off, checked here again; never the text in the ledger.
+ */
+export const nameFields = defineContract({
+  service: 'model-gateway', name: 'nameFields', method: 'POST', path: '/v1/field-names',
+  callers: ['ontology'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 120_000,
+  body: z.strictObject({
+    connectionId: z.uuid(),
+    /** The system as it is named. */
+    system: z.string().min(1).max(200),
+    objects: z.array(z.strictObject({
+      name: z.string().min(1).max(200),
+      fields: z.array(z.strictObject({ name: z.string().min(1).max(200), type: z.string().max(40) })).min(1).max(300),
+      /** The codes a coded column holds (at most twelve, each short). Record values: empty where Silo's AI may not read the system's records. */
+      codes: recordValue(z.array(z.strictObject({ field: z.string().min(1).max(200), values: z.array(z.string().min(1).max(40)).min(1).max(12) })).max(60)),
+    })).min(1).max(60),
+  }),
+  response: z.object({ model: z.string(), naming: fieldNaming }),
+  maxBodyBytes: 256 * 1024,
+});

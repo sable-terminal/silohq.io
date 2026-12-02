@@ -12,6 +12,7 @@ import * as os from '../ontology/objectSet.contract.ts';
 import * as lc from '../ontology/lifecycle.contract.ts';
 import * as pf from '../ontology/profile.contract.ts';
 import * as pr from '../ontology/proposal.contract.ts';
+import * as su from '../ontology/setup.contract.ts';
 import { runObjectSet } from '../executor/result.contract.ts';
 import { z } from 'zod';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -171,6 +172,22 @@ export const deriveAndApplyOntology = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** D409: what Silo asks the person setting a system up: plain names for its columns, what its codes mean. */
+export const listConnectionSetupQuestions = definePublicRoute({
+  name: 'listConnectionSetupQuestions', method: 'GET', path: '/ontology/connections/:connectionId/questions', session: 'complete',
+  permission: { permission: 'ontology.propose' },
+  params: su.listSetupQuestions.params, response: su.listSetupQuestions.response, forwards: su.listSetupQuestions,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+/** D409: an answer to a setup question, applied as the person's own change (ontology.confirm). */
+export const answerConnectionSetupQuestion = definePublicRoute({
+  name: 'answerConnectionSetupQuestion', method: 'POST', path: '/ontology/connections/:connectionId/questions/:questionId/answers', session: 'complete',
+  permission: { permission: 'ontology.confirm' },
+  params: su.answerSetupQuestion.params, body: su.answerSetupQuestion.body, response: su.answerSetupQuestion.response, forwards: su.answerSetupQuestion,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 /** Deprecates an element on main (spec 25.7): ontology.manage. */
 export const deprecateOntologyElement = definePublicRoute({
   name: 'deprecateOntologyElement', method: 'POST', path: '/ontology/elements/:kind/:elementId/deprecation', session: 'complete',
@@ -288,6 +305,7 @@ export const ONTOLOGY_ROUTES = [
   putOntologySharedProperty, putOntologyInterface, putOntologyFunction, submitOntologyProposal, listOntologyProposals,
   readOntologyProposal, approveOntologyProposal, rejectOntologyProposal, withdrawOntologyProposal, mergeOntologyProposal,
   startOntologyDerivation, deriveAndApplyOntology, confirmOntologyDecisions, profileOntologyConnection, listOntologyFieldProfiles,
+  listConnectionSetupQuestions, answerConnectionSetupQuestion,
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
 ] as const;

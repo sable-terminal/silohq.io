@@ -42,7 +42,7 @@ import { profileObjects, profileView, type ProfileView } from './profiles.servic
 import { nameFor, type TemplateMatch } from './templates.service.ts';
 import { createSourceSchemas, PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
 import { commit, readContent, versionToView, type Write } from './store.service.ts';
-import { computeImpact, demandSecondReviewer, mergeProposal, openProposal, proposalView, recordApproval, sourceOf } from './versioning.service.ts';
+import { approveProposal, computeImpact, demandSecondReviewer, mergeProposal, openProposal, proposalView, recordApproval, sourceOf } from './versioning.service.ts';
 
 type ObjectTypeProposal = Omit<ObjectTypeDefinition, 'expectedHeadVersionId'>;
 type LinkTypeProposal = Omit<LinkTypeDefinition, 'expectedHeadVersionId'>;
@@ -682,3 +682,45 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
   const merged = await mergeProposal(deps, ctx, decided.proposal.id);
   return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };
 }
+
+/**
+ * A change to one type a person made while setting up its system (D409: their answer to a setup question), applied as a
+ * derivation is: a proposal with the one decision, confirmed by them and merged, so it is audited, undoable, and waits
+ * for a second person where the system asks for one (D375).
+ */
+export async function applyTypeChange(deps: OntologyDeps, ctx: Context, connectionId: string, apiName: string, definition: ObjectTypeProposal, detail: string)
+  : Promise<{ outcome: 'applied' | 'awaiting_review'; proposalId: string }> {
+  await demand(deps, ctx, 'ontology.propose');
+  const actor = acting(ctx);
+  const main = await mainBranch(deps, actor);
+  const decisionId = uuidv7();
+  const proposal = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const source = await createSourceSchemas(db).of(connectionId);
+    const branchId = uuidv7();
+    await ontologyBranchRepo.insert(db, {
+      id: branchId, organisationId: actor.organisationId, name: `setup ${source.connectionName} ${branchId.slice(-8)}`.slice(0, 100),
+      kind: 'derivation', baseVersionId: main.headVersionId, headVersionId: main.headVersionId, ownerMembershipId: actor.membershipId ?? null, status: 'open',
+    });
+    return openProposal(db, actor, ctx.correlationId, (await ontologyBranchRepo.findById(db, branchId))!, {
+      title: `Answered while setting up ${source.connectionName}`.slice(0, 200), description: null, origin: 'derivation', sourceConnectionId: connectionId,
+      decisions: [{ id: decisionId, kind: 'object_type', apiName, confidence: 1, evidence: [{ source: 'naming', detail }], status: 'undecided', definition }],
+    });
+  });
+  try {
+    const decided = await confirmDecisions(deps, ctx, proposal.id, [{ decisionId, action: 'accept' }]);
+    let status = decided.proposal.status;
+    // A change that breaks what exists (a column read as text becoming an enum) also needs a manager's approval: the
+    // person's, where they hold it.
+    if (status !== 'approved' && decided.proposal.requires.manage && await allowed(deps, ctx, 'ontology.manage')) {
+      status = (await approveProposal(deps, ctx, decided.proposal.id, 'ontology.manage')).status;
+    }
+    if (status !== 'approved') return { outcome: 'awaiting_review', proposalId: decided.proposal.id };
+    const merged = await mergeProposal(deps, ctx, decided.proposal.id);
+    return { outcome: 'applied', proposalId: merged.proposal.id };
+  } catch (error) {
+    // A system whose super admin asked for a second person: the answer waits for them, proposed.
+    if (error instanceof AppError && error.code === 'ontology.author_cannot_approve') return { outcome: 'awaiting_review', proposalId: proposal.id };
+    throw error;
+  }
+}
+

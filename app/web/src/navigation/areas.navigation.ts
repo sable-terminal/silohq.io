@@ -328,7 +328,7 @@ export const AREAS: readonly Area[] = [
         does: ['Add from the catalogue; sign in with OAuth', 'Credentials, settings, tests and health', 'Change streams: pause and resume; capture and polling fallback',
           'Heal proposals and rechecks', 'Earn and enable writes', 'Who may use a connection', 'Rename a connection'],
         keywords: ['integrations', 'sources', 'systems', 'credentials', 'oauth', 'change stream', 'cdc'],
-        routes: ['readPlanRoom', 'readConnectorShare', 'withdrawConnectorShare', 'deriveAndApplyOntology', 'findTextTables', 'listTextFindings', 'keepTextFinding', 'declineTextFinding', 'rebuildConnection', 'setConnectionAiText',
+        routes: ['readPlanRoom', 'readConnectorShare', 'withdrawConnectorShare', 'deriveAndApplyOntology', 'listConnectionSetupQuestions', 'answerConnectionSetupQuestion', 'findTextTables', 'listTextFindings', 'keepTextFinding', 'declineTextFinding', 'rebuildConnection', 'setConnectionAiText',
           'listConnections', 'getConnection', 'createConnection', 'renameConnection', 'changeConnectionStatus', 'setConnectionParameters', 'setConnectionSecrets',
           'setConnectionPolicyAuthority', 'setConnectionDraftReview', 'setConnectionSignIn', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'getOAuthReadiness', 'startConformanceRun', 'listConformanceRuns',
           'getConformanceRun', 'listHealProposals', 'getHealProposal', 'decideHealProposal', 'listRechecks', 'getRecheck', 'requestRecheck', 'readStream', 'enableStream',

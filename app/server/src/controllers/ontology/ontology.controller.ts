@@ -9,6 +9,8 @@ import type { listPropertyMappings } from '../../contracts/ontology/mapping.cont
 import type { listFieldAliases, removeFieldAlias, setFieldAlias } from '../../contracts/ontology/fieldAlias.contract.ts';
 import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
+import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
+import { answerSetupQuestion, listSetupQuestions } from '../../services/ontology/setup.service.ts';
 import type { deprecateElement, openRollback, retireElement } from '../../contracts/ontology/lifecycle.contract.ts';
 import type { listFieldProfiles, profileConnection as profileContract } from '../../contracts/ontology/profile.contract.ts';
 import type {
@@ -149,6 +151,14 @@ export function ontologyController(deps: OntologyDeps) {
     deriveAndApply: {
       handle: ({ body }, ctx) => deriveApplied(deps, ctx, body.connectionId, body.choices),
     } satisfies RouteHandlers<typeof deriveAndApply>,
+    listSetupQuestions: {
+      handle: ({ params }, ctx) => listSetupQuestions(deps, ctx, params.connectionId),
+    } satisfies RouteHandlers<typeof listContract>,
+    answerSetupQuestion: {
+      handle: ({ params, body }, ctx) => answerSetupQuestion(deps, ctx, params.connectionId, params.questionId, body),
+      resultRef: (out) => `${out.outcome}.${out.proposalId}`,
+      replay: async (ref) => ({ outcome: ref!.split('.')[0] as 'applied' | 'awaiting_review', proposalId: ref!.split('.')[1]! }),
+    } satisfies RouteHandlers<typeof answerContract>,
     deprecateElement: {
       handle: ({ params, body }, ctx) => deprecate(deps, ctx, params.kind, params.elementId, body),
     } satisfies RouteHandlers<typeof deprecateElement>,

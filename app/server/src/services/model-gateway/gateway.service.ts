@@ -24,7 +24,7 @@ import { z } from 'zod';
 import type { DocumentMediaType, ModelConfig, ModelRole } from '../../config/model.config.ts';
 import { outputSpec, ROLE_CALLERS, type callModel, type modelCallResult } from '../../contracts/model-gateway/call.contract.ts';
 import type { extractDocument, extractRecords, narrateResult } from '../../contracts/model-gateway/extraction.contract.ts';
-import { resultNarrative } from '../../contracts/model-gateway/extraction.contract.ts';
+import { resultNarrative, fieldNaming, nameFields } from '../../contracts/model-gateway/extraction.contract.ts';
 import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import type { ParsedInput } from '../../contracts/endpoint.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -57,6 +57,7 @@ export interface ModelGateway {
   extract(input: ParsedInput<typeof extractDocument>['body'], ctx: HandlerContext): Promise<CallResult>;
   extractRecords(input: ParsedInput<typeof extractRecords>['body'], ctx: HandlerContext): Promise<z.input<typeof extractRecords.response>>;
   narrateResult(input: ParsedInput<typeof narrateResult>['body'], ctx: HandlerContext): Promise<z.input<typeof narrateResult.response>>;
+  nameFields(input: ParsedInput<typeof nameFields>['body'], ctx: HandlerContext): Promise<z.input<typeof nameFields.response>>;
   embedRecords(input: ParsedInput<typeof embedRecords>['body'], ctx: HandlerContext): Promise<z.input<typeof embedRecords.response>>;
   embed(input: ParsedInput<typeof embedTexts>['body'], ctx: HandlerContext): Promise<z.input<typeof embedTexts.response>>;
   transcriptionRoute(): z.input<typeof transcriptionRoute.response>;
@@ -568,6 +569,53 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
       if (refusal) return refused(base, refusal, ctx.logger);
       const result = await send(base, provider, prompt, tokens.tokens, ctx, check, { mediaType: 'text/plain', data });
       return { model: result.model, narrative: resultNarrative.parse(result.output) };
+    },
+
+    async nameFields(input, ctx) {
+      const caller = ledgerCaller(ctx.caller);
+      const role: ModelRole = 'document_extraction';
+      const provider = providerFor(role);
+      if (!provider.route.documentMediaTypes.includes('text/plain')) {
+        throw new AppError('validation', 'this cell\'s extraction route does not read text', { code: 'model.media_type_unsupported', details: { mediaType: 'text/plain' } });
+      }
+      // Codes are the system's records: only where its super admin has not switched Silo's AI reading them off.
+      if (input.objects.some((o) => o.codes.length > 0)) {
+        const on = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await connectionRepo.findById(db, input.connectionId))?.aiReadsText === true,
+          { readOnly: true });
+        if (!on) {
+          throw new AppError('forbidden', 'refused: Silo\'s AI is not to read this system\'s records (its super admin switched it off); nothing was sent', { code: 'model.ai_text_off' });
+        }
+      }
+      const output = outputSpec('FieldNaming', fieldNaming);
+      const instructions = [
+        'These are the tables and columns of one of an organisation\'s systems, as its database names them, and the codes some columns hold.',
+        'Older systems abbreviate (GR_VAL, RCV_DT, VEND_NO, MATL_DESC) and code (a status O or C, a severity CRIT or MAJ). Say what they mean, for a',
+        'business reader, in British English.',
+        'names: for each column whose name is abbreviated or unclear, its name in plain words, as short as is clear ("Goods receipt value",',
+        '"Received on", "Vendor number", "Material description"). Leave out columns already named plainly (lot_number, customer).',
+        'codes: for each column listed with codes, what each code means, in a word or two, lower case unless a proper name ("open", "closed",',
+        '"critical", "accepted with conditions", "Germany"). Judge from the table\'s and the column\'s names: a purchase order status holding O and C',
+        'is open and closed; a goods-in inspection\'s usage decision A, C and R is accepted, accepted with conditions and rejected.',
+        'Where you cannot tell what a name or a code means, leave it out: a person is asked to confirm each suggestion, so a gap is better than a guess.',
+      ].join('\n');
+      const text = [`The system: ${input.system}`, ...input.objects.map((o) => [
+        '', `Table ${o.name}: ${o.fields.map((f) => `${f.name} (${f.type})`).join(', ')}`,
+        ...o.codes.map((c) => `  ${c.field} holds the codes: ${c.values.join(', ')}`),
+      ].join('\n'))].join('\n');
+      const data = Buffer.from(text, 'utf8');
+      const check = outputCheck(output.schema);
+      const prompt = assemblePrompt({ role, instructions, output, document: { mediaType: 'text/plain', bytes: data.length } });
+      const base: Base = {
+        callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role,
+        requestType: 'field_naming', route: provider.route, model: provider.route.model, promptHash: prompt.hash,
+      };
+      const tokens = tokensBound(provider, undefined);
+      const refusal = (prompt.bytes > config.maxRequestBytes
+        ? { category: 'length_bound' as const, error: refuse.bound('model_request_bytes', config.maxRequestBytes, { bytes: prompt.bytes }) }
+        : undefined) ?? tokens.refusal;
+      if (refusal) return refused(base, refusal, ctx.logger);
+      const result = await send(base, provider, prompt, tokens.tokens, ctx, check, { mediaType: 'text/plain', data });
+      return { model: result.model, naming: fieldNaming.parse(result.output) };
     },
   };
 }

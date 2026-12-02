@@ -15,7 +15,7 @@ const columns = {
   engagementId: column.uuid().nullable(),
   taskId: column.uuid().nullable(),
   callerService: z.enum(['compile', 'resolution', 'recognition', 'fde-orchestrator', 'siloes-import', 'connect-registry', 'ask', 'connector-builder', 'ontology', 'executor', 'workspace', 'index-builder', 'actions']),
-  requestType: z.enum(['vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction', 'record_embedding', 'result_narrative']),
+  requestType: z.enum(['vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction', 'record_embedding', 'result_narrative', 'field_naming']),
   model: column.text(),
   modelRoute: column.text(),
   inputTokens: column.int4({ gte: 0 }),
