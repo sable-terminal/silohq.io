@@ -57,6 +57,23 @@ export function formatNumber(value: number | null | undefined, digits?: number):
   return digits === undefined ? number.format(value) : new Intl.NumberFormat(LOCALE, { maximumFractionDigits: digits }).format(value);
 }
 
+const monies = new Map<string, Intl.NumberFormat>();
+
+/**
+ * D401: an amount in its currency, "£3,787.45", to the currency's own minor units; the plain figure where no currency is
+ * known, and the figure with its code where the browser does not know the code.
+ */
+export function formatAmount(value: number | null | undefined, code: string | null | undefined, digits = 2): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  if (code === null || code === undefined) return formatNumber(value, digits);
+  let format = monies.get(code);
+  if (format === undefined) {
+    try { format = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: code }); } catch { return `${formatNumber(value, digits)} ${code}`; }
+    monies.set(code, format);
+  }
+  return format.format(value);
+}
+
 /** 1.4 MB: binary multiples, written as people read them. */
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || Number.isNaN(bytes)) return '—';

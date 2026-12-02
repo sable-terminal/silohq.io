@@ -41,6 +41,7 @@ import { explainPushdown } from '../../contracts/pushdown-compiler/pushdown.cont
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
+import { moneyOf } from '../../utils/money.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import {
   isRefusal, readerAccess, type ContributingObjectView, type LinkAccess, type LinkRouteView, type PropertyAccess, type ReaderAccess, type TypeAccess,
@@ -672,10 +673,17 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     }
   }
 
+  // D401: an amount of money is read with the property holding its currency, shown and measured with it.
+  const currencyOf = (node: number, p: PropertyAccess) => {
+    const from = moneyOf(p.property.typeParams as Record<string, unknown>)?.property;
+    return from === undefined ? undefined : [...nodeTypes[node]!.properties.values()].find((q) => q.property.apiName === from);
+  };
   for (const s of plan.select) {
     const p = propertyOf(s.node, s.property, 'shown');
     if (isRefusal(p)) return p;
     reads[s.node]!.add(p.property.identityId);
+    const currency = currencyOf(s.node, p);
+    if (currency !== undefined) reads[s.node]!.add(currency.property.identityId);
   }
   // D381: every value asked to be read is read, used anywhere or not.
   for (const x of plan.extract) reads[0]!.add(x.id);
@@ -711,6 +719,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       if (m.property === undefined) continue;
       const p = propertyOf(m.node, m.property, 'computed');
       if (isRefusal(p)) return p;
+      const currency = currencyOf(m.node, p);
+      if (currency !== undefined) reads[m.node]!.add(currency.property.identityId);
       if ((m.fn === 'sum' || m.fn === 'avg') && !NUMERIC.includes(p.property.dataType)) {
         return refuse('plan.measure_type', `${m.fn} needs a number, and ${p.property.apiName} is a ${p.property.dataType}`, { element: propertyElement(p) });
       }
@@ -974,8 +984,10 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   // A facet the index serves is counted over its entries in the engine.
   // A time bucket is the engine's to compute, in the organisation's calendar: never pushed down, never the Warehouse's.
   const bucketed = plan.aggregate?.groupBy.some((g) => g.bucket !== undefined) === true;
-  // Counting once is the engine's, over the objects it read: never a source's or the Warehouse's sum.
-  const once = plan.distinct.length > 0;
+  // Counting once is the engine's, over the objects it read: never a source's or the Warehouse's sum. So is a measure over
+  // money whose currency each object holds (D401): amounts in different currencies are never added together.
+  const once = plan.distinct.length > 0 || (plan.aggregate?.measures ?? []).some((m) => m.property !== undefined
+    && moneyOf(nodes[m.node]?.access.properties.get(m.property)?.property.typeParams as Record<string, unknown> | undefined)?.property !== undefined);
   const aggregatePushdown = nodes[0]!.index !== undefined || bucketed || once ? undefined : await aggregatePushdownOf(deps, call, plan, nodes, hops);
   // 69.6: a large single-type aggregate no source computes per group may be the Warehouse's.
   const across = plan.aggregate !== undefined && hops.length === 1 && !hops[0]!.hidden ? acrossOf(plan, nodes, hops, nodeFilters) : undefined;

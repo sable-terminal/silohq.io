@@ -44,7 +44,7 @@ import { CHECK_RUN_STALE_MS, MAX_ASK_CHECKS } from '../../contracts/ask/check.co
 import type { AiAgent } from '../../models/workspace/aiAgent.model.ts';
 import { aiAgentHeld } from '../workspace/aiAgents.service.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { comparePlans, compileQuestion, draftPlanTable } from '../../contracts/compile/compile.contract.ts';
+import { comparePlans, compileQuestion, draftPlanTable, runPlanBehind } from '../../contracts/compile/compile.contract.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -824,6 +824,22 @@ export async function draftTable(deps: AskDeps, ctx: Context, threadId: string, 
   // A table's name: letters, digits, spaces, _ and -, from a letter.
   const name = (thread.title ?? '').replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[^A-Za-z]+/, '').slice(0, 63).trim();
   return { ...draft, name: name === '' ? 'Kept table' : name };
+}
+
+/** D401: see listTurnBehind. The asker's own answered turn, run with its values under their access now. */
+export async function behind(deps: AskDeps, ctx: Context, threadId: string, sequence: number, key: Record<string, string | number | boolean | null>) {
+  const me = member(ctx);
+  const turn = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, false);
+    return askTurnRepo.findBySequence(db, thread.id, sequence);
+  }, { readOnly: true });
+  if (!turn) throw new AppError('not_found', 'no such turn', { code: 'ask.turn_not_found' });
+  if (turn.outcome !== 'answer' || turn.manifestId === null) throw new AppError('conflict', 'only an answer has records behind it', { code: 'ask.turn_not_answer' });
+  const out = await deps.services.call(runPlanBehind, { params: { planId: turn.manifestId }, body: { bindingId: turn.id, key } },
+    { request: me.request, correlationId: ctx.correlationId });
+  return out.outcome === 'answer'
+    ? { resultRef: out.result.queryId, refusal: null }
+    : { resultRef: null, refusal: { code: out.refusal.code, reason: out.refusal.reason } };
 }
 
 export async function rerun(deps: AskDeps, ctx: Context, threadId: string, sequence: number) {

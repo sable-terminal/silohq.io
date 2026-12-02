@@ -21,9 +21,10 @@ import { Time } from '../../components/time.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { findingHref, objectHref, scenarioHref } from '../../navigation/links.navigation.ts';
+import { ResultTable } from '../../components/result.component.tsx';
 import { ResultByRef } from '../../results/result.result.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
-import { plural } from '../../utils/format.util.ts';
+import { formatNumber, plural } from '../../utils/format.util.ts';
 import { OPERATION_LABEL } from '../explorer/chain.view.ts';
 import { StartAnalysis } from '../explorer/start.view.tsx';
 import { PlanWords } from './plan.view.tsx';
@@ -111,13 +112,40 @@ function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
   if (resultRef === null) return again;
   return (
     <div className={styles.answer}>
-      <ResultByRef key={resultRef} queryId={resultRef} label={`Answer to turn ${turn.sequence}`} expired={() => again} />
+      <ResultByRef key={resultRef} queryId={resultRef} label={`Answer to turn ${turn.sequence}`} expired={() => again}
+        behind={turn.manifestId !== null && turn.chain === null ? (key) => <Behind threadId={threadId} sequence={turn.sequence} groupKey={key} /> : undefined} />
       {turn.manifestId !== null && turn.chain !== null ? <AnsweredInSteps turn={turn} manifestId={turn.manifestId} chain={turn.chain} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <AnalyseFurther threadId={threadId} turn={turn} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <KeepAsTable threadId={threadId} turn={turn} planId={turn.manifestId} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <KeepAsCheck threadId={threadId} sequence={turn.sequence} /> : null}
     </div>
+  );
+}
+
+/**
+ * D401, the evidence at once: the records a figure measured, right under it, each by its title opening its own page, with
+ * the amounts it added; read as the asker, with the answer's own values, never charged.
+ */
+function Behind({ threadId, sequence, groupKey }: { threadId: string; sequence: number; groupKey: Record<string, unknown> }) {
+  const read = useQuery('listAskBehind', { params: { threadId, sequence }, body: { key: groupKey as Record<string, string | number | boolean | null> } }, { staleMs: 10 * 60_000 });
+  const ref = read.data?.resultRef ?? null;
+  const result = useQuery('readResult', ref === null ? null : { params: { queryId: ref } }, { staleMs: 10 * 60_000 });
+  if (read.status === 'error') return <ErrorMessage error={read.error} onRetry={read.refetch} />;
+  if (read.data?.refusal != null) return <p className={styles.muted}>The records behind it are not listed here: {read.data.refusal.reason}.</p>;
+  if (result.status === 'error') return <ErrorMessage error={result.error} onRetry={result.refetch} />;
+  if (result.data === undefined) return <Loading label="Finding the records behind it" block={false} />;
+  const r = result.data;
+  const shown = r.page.objects.length;
+  return (
+    <section className={styles.behind} aria-label="The records behind it">
+      <p className={styles.behindHead}>
+        {r.total === 0 ? 'No records are behind it now: they have changed since it was answered.'
+          : r.total === 1 ? 'The record behind it' : `The ${formatNumber(r.total)} records behind it`}
+        {r.total > shown ? `; the first ${formatNumber(shown)}, the largest first` : ''}
+      </p>
+      {r.total > 0 ? <ResultTable page={{ queryId: r.queryId, ...r.page }} columns={r.columns} label="The records behind it" /> : null}
+    </section>
   );
 }
 

@@ -652,3 +652,30 @@ the connector network effect).
   beside it (`hedgeAfterMs`), the first answer taken.
 - **npm run try keeps a stand-in warehouse** (`tests/tryWarehouse.helper.ts`): Import Siloes load into it and are read
   through it, kept on disk, so kept tables, Import files and pipeline outputs work on one machine.
+
+## The evidence at once (D401, 2026-12-02)
+
+- **Money in its currency** (amends 21.6, 27.7, 31.2): an integer or decimal property is an amount of money where its
+  `typeParams` say in which currency: `currency` (an ISO 4217 code, one for every value) or `currencyProperty` (the API
+  name of a text property of the same type holding each object's, read as written: `GBP`, `gbp`, `£`, `€`, `US$`). A type
+  naming a currency wrongly is refused as it is saved (`ontology.currency_params`, `ontology.currency_property`).
+  Derivation sets it itself: a number named for money (amount, total, price, cost, paid, fee, balance, tax and the like)
+  beside a field named `currency`, `currency_code` or `ccy` is money in it, so a table Silo keeps from text (D400) is
+  money in each purchase's currency without anyone saying so.
+- **Never pounds added to euros**: a total, average, lowest or highest over amounts names its currency with the answer
+  (`group.currencies[measure] = { code }`); over amounts in several it is not added (its value empty) and lists them
+  (`{ code: null, mixed: ['EUR', 'GBP'] }`), and the answer says "not added: the amounts are in EUR and GBP. Ask for one
+  currency, or by currency." Such a measure is always computed by Silo, never pushed to a system or a warehouse, which
+  cannot know. A listed amount says where its currency is (`column.currency`: `{ code }` or `{ from }`), and the
+  currency property is read with it though not asked for. The client writes every figure, sentence, chart label and
+  table cell in its currency, to the currency's own minor units ("£3,787.45", "€12.50"); a composition over several
+  currencies is drawn as a ranking, never as parts of one whole.
+- **The records behind a figure** (amends 31.5, 36.10): `runPlanBehind` (compile) runs a stored figure's plan with the
+  values bound when it was asked, under the asker's access now, as the list of what it measured: the same conditions,
+  links, values read from text and each thing counted once, narrowed to one group by its key; by title, with the
+  group's and the measures' properties, the largest amount first, at most 100 listed and the count of all said. No
+  model is asked; never charged. A figure grouped by period or by a linked record is not listed this way, and says so.
+  Ask lists them right under an answer's figure, and under a group when one is selected (`listTurnBehind`), each row
+  opening its object's page; the asker's own answers only.
+- **Not yet**: a row of a table Silo kept from text opens that row, not the email it was read from; a link from a kept
+  table back to the records it was read from (across systems) is not built.

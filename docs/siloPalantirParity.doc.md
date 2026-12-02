@@ -146,7 +146,8 @@ also add a network affect for connectors. in non secure enviroments only". In th
 2. **D400 Silo builds the table itself:** a connection whose text holds records (receipts) gets a kept, deduplicated type
    of them made and kept current without anyone asking, so the second question is instant and covers everything. *Built.*
 3. **D401 The evidence at once:** amounts with their currency; the records behind a figure under it, each opening its
-   source.
+   source. *Built:* totals in their currency and never across currencies; the records behind a figure listed under it in
+   Ask, each opening its page. A row of a table kept from text opens that row, not yet the email it was read from.
 4. **D402 One box that searches everything:** text and meaning from the search at the top of every page.
 5. **D403 Proven on real systems:** a real mailbox, write-back to a real sandbox, kept tables, the Object Index and documents
    on the hosted test cell. Needs Tommy's accounts.

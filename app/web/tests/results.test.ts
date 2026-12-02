@@ -249,3 +249,23 @@ test('D388: a value that points at another object is said by that object\'s name
   assert.equal(columnValue({ dataType: 'decimal' }, 1234.5), '1,234.5');
   assert.equal(columnValue(undefined, null), '—');
 });
+
+test('D401: a figure in its currency; amounts in several are never added, and the sentence says which; a list shows each amount in its own', async () => {
+  const { columnValue } = await import('../src/utils/value.util.ts');
+  const total = result({
+    measures: [{ as: 'spent', fn: 'sum', node: 0, property: P(2) }], total: 1,
+    page: { index: 0, count: 1, objects: [], groups: [{ key: {}, measures: { spent: 3787.45 }, objects: 4, excluded: {}, currencies: { spent: { code: 'GBP', mixed: [] } } }] },
+  });
+  assert.equal(proseOf(total, shapeOf(total), names)[0], 'The total amount is £3,787.45.');
+  const mixed = result({
+    measures: [{ as: 'spent', fn: 'sum', node: 0, property: P(2) }], total: 1,
+    page: { index: 0, count: 1, objects: [], groups: [{ key: {}, measures: { spent: null }, objects: 3, excluded: {}, currencies: { spent: { code: null, mixed: ['EUR', 'GBP'] } } }] },
+  });
+  assert.equal(proseOf(mixed, shapeOf(mixed), names)[0], 'The total amount is not added: the amounts are in EUR and GBP. Ask for one currency, or by currency.');
+  // A row's amount in the currency its row holds, written as receipts write it.
+  const amount = { dataType: 'decimal', currency: { from: 'currency' } };
+  assert.equal(columnValue(amount, 12.5, { currency: '€' }), '€12.50');
+  assert.equal(columnValue(amount, 12.5, { currency: 'gbp' }), '£12.50');
+  assert.equal(columnValue(amount, 12.5, { currency: null }), '12.5', 'no currency held: the plain number, never a guess');
+  assert.equal(columnValue({ dataType: 'decimal', currency: { code: 'USD' } }, 1200, {}), 'US$1,200.00');
+});

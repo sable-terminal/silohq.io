@@ -25,6 +25,7 @@ import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts'
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { OntologyBranch } from '../../models/ontology/ontologyBranch.model.ts';
 import { functionVersionRepo, ontologyBranchRepo, ontologyProposalRepo, ontologyVersionRepo } from '../../repos/ontology/index.repo.ts';
+import { moneyIssue, moneyOf } from '../../utils/money.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
@@ -174,6 +175,16 @@ export async function resolveObjectType(def: Omit<ObjectTypeDefinition, 'expecte
       dataType: p.dataType, typeParams, nullable: p.nullable, isMatchKey: def.matchKeys.some((k) => k.property === p.apiName),
       sharedPropertyId, computedFunctionVersionId: p.computedFunctionVersionId ?? null, status: 'active', mappings,
     });
+  }
+  // D401: an amount of money names its currency: a code, or a text property of this type holding each object's.
+  for (const p of properties) {
+    if (p.dataType !== 'integer' && p.dataType !== 'decimal') continue;
+    const issue = moneyIssue(p.typeParams as Record<string, unknown>);
+    if (issue !== undefined) throw refuse('ontology.currency_params', `${p.apiName}: ${issue}`, { property: p.apiName });
+    const from = moneyOf(p.typeParams as Record<string, unknown>)?.property;
+    if (from !== undefined && !properties.some((q) => q.apiName === from && (q.dataType === 'string' || q.dataType === 'enum'))) {
+      throw refuse('ontology.currency_property', `${p.apiName}'s currency is read from ${from}, which is not a text property of the type`, { property: p.apiName });
+    }
   }
   const prop = (apiName: string, role: string): PropertyEntry => {
     const found = properties.find((p) => p.apiName === apiName);

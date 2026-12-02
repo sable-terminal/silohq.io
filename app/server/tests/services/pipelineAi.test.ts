@@ -292,7 +292,10 @@ describe('Silo builds the table itself (D400)', () => {
     assert.deepEqual(pipeline.document.steps[3], { op: 'dedupe', by: ['reference'], keepEmpty: true });
     assert.equal(pipeline.schedule?.schedule, '0 6 * * *');
     const manifest = await gateway.call(getManifest, { query: {} }, r.cell.as(r.root));
-    assert.ok(manifest.objectTypes.some((t) => t.contributingObjects.some((c) => c.sourceObject === 'purchases')), 'made an object type');
+    const purchases = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.sourceObject === 'purchases'));
+    assert.ok(purchases !== undefined, 'made an object type');
+    // D401: its amount is money in the currency each purchase names, so a total says £ and never adds pounds to euros.
+    assert.deepEqual(purchases.properties.find((p) => p.apiName === 'amount')?.typeParams, { currencyProperty: 'currency' });
     // Looked at again: it stands, nothing read again.
     const sent = r.modelRequests.length;
     const again = await gateway.call(findTextTables, { params: { connectionId: r.erp } }, r.keyed(r.root));

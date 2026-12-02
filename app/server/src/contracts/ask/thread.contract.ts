@@ -19,7 +19,7 @@
 
 import { z } from 'zod';
 import { ANALYSIS_OPERATIONS } from '../compile/analysis.contract.ts';
-import { draftPlanTable } from '../compile/compile.contract.ts';
+import { draftPlanTable, runPlanBehind } from '../compile/compile.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { graphView } from '../lineage/lineage.contract.ts';
@@ -375,6 +375,22 @@ export const draftTurnTable = defineContract({
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ threadId: z.uuid(), sequence: z.coerce.number().int().min(1) }),
   response: draftPlanTable.response.extend({ name: z.string() }),
+});
+
+/**
+ * D401, the evidence at once: the records behind a figure of an answered turn (compile's runPlanBehind), the group's by
+ * its key: the result to read, or why they cannot be listed.
+ */
+export const listTurnBehind = defineContract({
+  service: 'ask', name: 'listTurnBehind', method: 'POST', path: '/v1/ask/threads/:threadId/turns/:sequence/behind', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ threadId: z.uuid(), sequence: z.coerce.number().int().min(1) }),
+  body: runPlanBehind.body.pick({ key: true }),
+  response: z.object({
+    resultRef: z.uuid().nullable(),
+    refusal: z.object({ code: z.string(), reason: z.string() }).nullable(),
+  }),
+  timeoutMs: 270_000,
 });
 
 export const rerunTurn = defineContract({

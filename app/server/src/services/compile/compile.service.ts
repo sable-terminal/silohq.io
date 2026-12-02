@@ -20,8 +20,9 @@ import { fieldAliasRepo } from '../../repos/ontology/index.repo.ts';
 import { narrowFor, WIDEN_ON } from './narrowing.service.ts';
 import { z } from 'zod';
 import type {
-  CompileOutcome, comparePlans, compileFailure, compilePlan, DeprecationNotice, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan,
+  CompileOutcome, comparePlans, compileFailure, compilePlan, DeprecationNotice, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan, runPlanBehind,
 } from '../../contracts/compile/compile.contract.ts';
+import { BEHIND_LIMIT } from '../../contracts/compile/compile.contract.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { runPlan, type queryResult } from '../../contracts/executor/result.contract.ts';
 import { charge, CHARGE_REFUSALS } from '../../contracts/metering/charge.contract.ts';
@@ -866,6 +867,57 @@ export async function runCompiled(deps: CompileDeps, ctx: HandlerContext, planId
   if (isRefusal(parameters)) return { outcome: 'refusal', refusal: parameters };
   const ran = await execute(deps, ctx, stored.plan, parameters, planId, input.trigger, input.purposeSessionIds);
   return 'refusal' in ran ? { outcome: 'refusal', refusal: ran.refusal } : { outcome: 'answer', result: ran.result };
+}
+
+/** See runPlanBehind (D401). */
+export async function runBehind(deps: CompileDeps, ctx: HandlerContext, planId: string, input: z.output<typeof runPlanBehind.body>)
+  : Promise<z.output<typeof runPlanBehind.response>> {
+  const refuse = (code: string, reason: string) => ({ outcome: 'refusal' as const, refusal: { code, reason } });
+  const stored = await compiledPlan(deps, ctx, planId);
+  const plan = stored.plan;
+  if (plan.aggregate === undefined) return refuse('compile.behind_not_figure', 'this answer lists its records already');
+  const root = plan.nodes[0]!;
+  if (root.objectTypeId === undefined) return refuse('compile.behind_interface', 'the records behind a figure over several types are opened from each type');
+  const parameters = await boundParameters(deps, ctx, planId, input.bindingId);
+  if (isRefusal(parameters)) return { outcome: 'refusal', refusal: parameters };
+  const manifest = await manifestOf(plannerDeps(deps), callOf(ctx), plan.ontologyVersionId);
+  const type = manifest.objectTypes.find((t) => t.id === root.objectTypeId);
+  if (type === undefined) return refuse('compile.behind_type_unknown', 'the type the answer read is not in the ontology now');
+  const nameOf = (id: string) => type.properties.find((p) => p.identityId === id)?.apiName ?? plan.extract.find((x) => x.id === id)?.apiName;
+  // The group, by its key: each key property equal to the group's value (or empty, for the group of none).
+  const params: PlanParameters = { ...parameters };
+  let next = Math.max(0, ...Object.keys(parameters).map((k) => Number(k.slice(1)))) + 1;
+  const filters = [...root.filters];
+  for (const g of plan.aggregate.groupBy) {
+    const api = nameOf(g.property);
+    if (g.node !== 0 || g.bucket !== undefined || api === undefined) {
+      return refuse('compile.behind_group_unsupported', 'the records behind a group by period or by a linked record are opened from the table');
+    }
+    if (!(api in input.key)) return refuse('compile.behind_key_missing', `the group's ${api} was not given`);
+    const value = input.key[api];
+    if (value === null || value === undefined) filters.push({ property: g.property, op: 'is_null' });
+    else {
+      const param = `p${next++}`;
+      params[param] = value;
+      filters.push({ property: g.property, op: 'eq', value: { param } });
+    }
+  }
+  if (filters.length > 20) return refuse('compile.behind_too_narrow', 'this figure has too many conditions to list its records');
+  // By title, with the group's and the measures' properties; the largest amount first.
+  const measured = plan.aggregate.measures.filter((m) => m.node === 0 && m.property !== undefined).map((m) => m.property!);
+  const select = [...new Set([type.titlePropertyIdentityId, ...plan.aggregate.groupBy.map((g) => g.property), ...measured])]
+    .filter((id): id is string => typeof id === 'string' && nameOf(id) !== undefined).map((property) => ({ node: 0, property }));
+  const amount = plan.aggregate.measures.find((m) => m.node === 0 && m.property !== undefined && m.fn !== 'count_distinct');
+  const { aggregate: _a, ...rest } = plan;
+  const behind: QueryPlan = {
+    ...rest, nodes: [{ ...root, filters }, ...plan.nodes.slice(1)], select,
+    sort: amount === undefined ? [] : [{ property: amount.property!, direction: 'desc' }], limit: BEHIND_LIMIT,
+  };
+  const explanation = await bound(deps, ctx, behind, params, input.purposeSessionIds);
+  if (isRefusal(explanation)) return { outcome: 'refusal', refusal: explanation };
+  const behindId = await keepPlan(deps, ctx, behind, classOf(behind));
+  const ran = await execute(deps, ctx, behind, params, behindId, 'structured', input.purposeSessionIds);
+  return 'refusal' in ran ? { outcome: 'refusal', refusal: ran.refusal } : { outcome: 'answer', planId: behindId, result: ran.result };
 }
 
 /** A binding copied to a new holder, as a saved view made from an Ask turn keeps the turn's values. */

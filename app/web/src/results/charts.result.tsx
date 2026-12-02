@@ -11,6 +11,7 @@ import { layout } from '../canvas/layouts.canvas.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
 import { formatNumber, plural } from '../utils/format.util.ts';
 import { columnValue, formatValue, heldText, type DataType } from '../utils/value.util.ts';
+import { addable, measureAmount, measureMixed, measureText } from './money.result.ts';
 import { measureName, type Names } from './prose.result.ts';
 import type { Archetype, Result, Shape } from './structure.result.ts';
 import styles from './result.result.module.css';
@@ -48,10 +49,20 @@ const keyText = (result: Result, key: Record<string, unknown>) => Object.entries
   return v === null || v === undefined ? 'None' : columnValue(column, v);
 }).join(' · ');
 
-/** Groups with their first measure: the rows of a ranking, a series and a composition. */
+/** Groups with their first measure: the rows of a ranking, a series and a composition, each written in its currency (D401). */
 function measured(result: Result) {
   const m = result.measures[0];
-  return result.page.groups.map((g) => ({ key: keyOfGroup(g.key), label: keyText(result, g.key), raw: g.key, value: m === undefined ? null : g.measures[m.as] ?? null }));
+  return result.page.groups.map((g) => ({
+    key: keyOfGroup(g.key), label: keyText(result, g.key), raw: g.key, value: m === undefined ? null : g.measures[m.as] ?? null,
+    text: m === undefined ? '—' : measureText(g, m.as),
+  }));
+}
+
+/** D401: how a chart writes a figure that is not one row's (an axis, a total): in the one currency its groups share, else plain. */
+function amountOf(result: Result): (value: number | null | undefined) => string {
+  const m = result.measures[0];
+  if (result.kind === 'groups' && m !== undefined) return (v) => measureAmount(result.page.groups, m.as, v);
+  return (v) => formatNumber(v, 2);
 }
 
 function Frame({ caption, children, note }: { caption: string; children: ReactNode; note?: ReactNode }) {
@@ -65,10 +76,10 @@ function Frame({ caption, children, note }: { caption: string; children: ReactNo
 
 export function FigureView({ result, names }: ChartProps) {
   const m = result.measures[0]!;
-  const value = result.page.groups[0]?.measures[m.as] ?? null;
+  const group = result.page.groups[0];
   return (
     <figure className={styles.single}>
-      <p className={styles.singleValue}>{formatNumber(value, 2)}</p>
+      <p className={styles.singleValue}>{measureMixed(group, m.as).length > 1 ? 'Not added' : measureText(group, m.as)}</p>
       <figcaption className={styles.caption}>{measureName(m, names, result.subjectTypeId)}{m.fn === 'count' ? '' : `, over ${plural(result.page.groups[0]?.objects ?? 0, 'object')}`}</figcaption>
     </figure>
   );
@@ -91,10 +102,11 @@ export function RankingView({ result, names, selected, onSelect, compact }: Char
           : o.disputed.includes(title.apiName) ? (heldText(title.dataType as DataType, o.held?.[title.apiName]) ?? 'Systems disagree')
           : formatValue(title.dataType as DataType, o.values[title.apiName]),
         value: o.values[n.apiName] as number,
+        text: columnValue(n, o.values[n.apiName], o.values),
       }))
       .sort((a, b) => b.value - a.value);
   }, [result]);
-  const all = result.kind === 'groups' ? rows.map((r) => ({ key: r.key, label: r.label, value: r.value! })) : objectRows;
+  const all = result.kind === 'groups' ? rows.map((r) => ({ key: r.key, label: r.label, value: r.value!, text: r.text })) : objectRows;
   const shown = all.slice(0, compact ? 6 : 25);
   const max = Math.max(...shown.map((r) => Math.abs(r.value)), 1);
   const rowH = 24;
@@ -106,10 +118,10 @@ export function RankingView({ result, names, selected, onSelect, compact }: Char
           const width = Math.max(1, ((W - 260) * Math.abs(r.value)) / max);
           const on = selected === r.key;
           return (
-            <g key={r.key} transform={`translate(0 ${i * rowH + 4})`} className={styles.element} {...selectable(r.key, `${r.label}: ${formatNumber(r.value, 2)}`, onSelect, on)}>
+            <g key={r.key} transform={`translate(0 ${i * rowH + 4})`} className={styles.element} {...selectable(r.key, `${r.label}: ${r.text}`, onSelect, on)}>
               <text x={170} y={15} textAnchor="end" className={styles.label}>{r.label.length > 26 ? `${r.label.slice(0, 25)}…` : r.label}</text>
               <rect x={178} y={3} height={16} width={width} className={on ? styles.markOn : styles.mark} />
-              <text x={184 + width} y={15} className={styles.number}>{formatNumber(r.value, 2)}</text>
+              <text x={184 + width} y={15} className={styles.number}>{r.text}</text>
             </g>
           );
         })}
@@ -122,12 +134,14 @@ export function SeriesView({ result, shape, names, selected, onSelect, compact }
   const time = shape.time!;
   const points = useMemo(() => {
     if (result.kind === 'groups') {
-      return measured(result).map((r) => ({ key: r.key, label: r.label, t: Date.parse(String(r.raw[time.apiName] ?? '')), value: r.value }));
+      return measured(result).map((r) => ({ key: r.key, label: r.label, t: Date.parse(String(r.raw[time.apiName] ?? '')), value: r.value, text: r.text }));
     }
     const n = shape.number!;
+    const column = result.columns.find((c) => c.apiName === n.apiName);
     return result.page.objects.filter((o) => !o.disputed.includes(n.apiName)).map((o) => ({
       key: o.id, label: formatValue(time.dataType as DataType, o.values[time.apiName]), t: Date.parse(String(o.values[time.apiName] ?? '')),
       value: typeof o.values[n.apiName] === 'number' ? o.values[n.apiName] as number : null,
+      text: columnValue(column ?? n, o.values[n.apiName], o.values),
     }));
   }, [result, shape, time]);
   const valid = points.filter((p): p is typeof p & { value: number } => !Number.isNaN(p.t) && p.value !== null).sort((a, b) => a.t - b.t);
@@ -147,8 +161,8 @@ export function SeriesView({ result, shape, names, selected, onSelect, compact }
       <svg viewBox={`0 0 ${W} ${H}`} className={styles.svg} role="group" aria-label={caption}>
         <line x1={pad.l} y1={H - pad.b} x2={W - pad.r} y2={H - pad.b} className={styles.axis} />
         <line x1={pad.l} y1={pad.t} x2={pad.l} y2={H - pad.b} className={styles.axis} />
-        <text x={pad.l - 6} y={pad.t + 10} textAnchor="end" className={styles.label}>{formatNumber(hi, 2)}</text>
-        <text x={pad.l - 6} y={H - pad.b} textAnchor="end" className={styles.label}>{formatNumber(lo, 2)}</text>
+        <text x={pad.l - 6} y={pad.t + 10} textAnchor="end" className={styles.label}>{amountOf(result)(hi)}</text>
+        <text x={pad.l - 6} y={H - pad.b} textAnchor="end" className={styles.label}>{amountOf(result)(lo)}</text>
         {valid.length > 0 ? <text x={pad.l} y={H - 8} className={styles.label}>{valid[0]!.label}</text> : null}
         {valid.length > 1 ? <text x={W - pad.r} y={H - 8} textAnchor="end" className={styles.label}>{valid.at(-1)!.label}</text> : null}
         <polyline points={valid.map((p) => `${x(p.t)},${y(p.value)}`).join(' ')} className={styles.line} />
@@ -156,7 +170,7 @@ export function SeriesView({ result, shape, names, selected, onSelect, compact }
           const on = selected === p.key;
           return (
             <circle key={p.key} cx={x(p.t)} cy={y(p.value)} r={on ? 6 : 4} className={[styles.element, on ? styles.markOn : styles.mark].join(' ')}
-              {...selectable(p.key, `${p.label}: ${formatNumber(p.value, 2)}`, onSelect, on)} />
+              {...selectable(p.key, `${p.label}: ${p.text}`, onSelect, on)} />
           );
         })}
       </svg>
@@ -221,10 +235,15 @@ export function DistributionView({ result, shape, selected, onSelect, compact }:
   );
 }
 
-export function CompositionView({ result, names, selected, onSelect }: ChartProps) {
+export function CompositionView(props: ChartProps) {
+  const { result, names, selected, onSelect } = props;
+  // D401: amounts in different currencies are not parts of one whole; they are ranked instead.
+  const m = result.measures[0];
+  if (m !== undefined && !addable(result.page.groups, m.as)) return <RankingView {...props} />;
+  const amount = amountOf(result);
   const parts = measured(result).filter((p) => p.value !== null && p.value > 0).sort((a, b) => b.value! - a.value!);
   const total = parts.reduce((s, p) => s + p.value!, 0);
-  const caption = `${measureName(result.measures[0]!, names, result.subjectTypeId)}: the parts of ${formatNumber(total, 2)}`;
+  const caption = `${measureName(result.measures[0]!, names, result.subjectTypeId)}: the parts of ${amount(total)}`;
   let at = 0;
   return (
     <Frame caption={caption}>
@@ -236,12 +255,12 @@ export function CompositionView({ result, names, selected, onSelect }: ChartProp
           const on = selected === p.key;
           return (
             <rect key={p.key} x={x} y={4} width={Math.max(1, w - 2)} height={28} className={[styles.element, on ? styles.markOn : i % 2 === 0 ? styles.mark : styles.markAlt].join(' ')}
-              {...selectable(p.key, `${p.label}: ${formatNumber(p.value!, 2)}, ${formatNumber((100 * p.value!) / total, 1)}%`, onSelect, on)} />
+              {...selectable(p.key, `${p.label}: ${p.text}, ${formatNumber((100 * p.value!) / total, 1)}%`, onSelect, on)} />
           );
         })}
       </svg>
       <ol className={styles.parts}>
-        {parts.map((p) => <li key={p.key} className={selected === p.key ? styles.partOn : undefined}><span>{p.label}</span> <span className={styles.numeric}>{formatNumber(p.value!, 2)} ({formatNumber((100 * p.value!) / total, 1)}%)</span></li>)}
+        {parts.map((p) => <li key={p.key} className={selected === p.key ? styles.partOn : undefined}><span>{p.label}</span> <span className={styles.numeric}>{p.text} ({formatNumber((100 * p.value!) / total, 1)}%)</span></li>)}
       </ol>
     </Frame>
   );

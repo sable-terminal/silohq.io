@@ -172,6 +172,19 @@ describe('authoring on a branch (spec 21.5 to 21.11)', () => {
     }), { code: 'ontology.match_keys_required' });
     await assert.rejects(gateway.call(putObjectType, { params: { branchId, apiName: 'other' }, body: companyType() }, keyed(viewer)),
       { code: 'ontology.not_permitted' });
+    // D401: an amount's currency is a three-letter code, or a text property of the type holding each one's.
+    const contacts = (typeParams: object) => ({
+      displayName: 'Contact', pluralName: 'Contacts',
+      contributingObjects: [{ connectionId: crm, sourceObject: 'contacts', identifierFieldPath: 'id' }],
+      properties: [
+        { apiName: 'contact_id', displayName: 'Id', dataType: 'string', mappings: [{ connectionId: crm, sourceObject: 'contacts', fieldPath: 'id' }] },
+        { apiName: 'email', displayName: 'Email', dataType: 'string', mappings: [{ connectionId: crm, sourceObject: 'contacts', fieldPath: 'email' }] },
+        { apiName: 'score', displayName: 'Score', dataType: 'integer', typeParams, mappings: [{ connectionId: crm, sourceObject: 'contacts', fieldPath: 'score' }] },
+      ],
+      primaryKey: 'contact_id', title: 'email',
+    });
+    await assert.rejects(put(contacts({ currency: 'pounds' })), { code: 'ontology.currency_params' });
+    await assert.rejects(put(contacts({ currencyProperty: 'contact_id_missing' })), { code: 'ontology.currency_property' });
   });
 
   test('a property keeps its identity across versions, renamed or not; a second system makes the type resolvable', async () => {

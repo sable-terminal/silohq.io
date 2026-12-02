@@ -4,6 +4,7 @@
 
 import { formatDate, formatDateTime, formatNumber, humanise, plural } from '../utils/format.util.ts';
 import { columnValue, formatValue, heldText, type DataType } from '../utils/value.util.ts';
+import { addable, measureAmount, measureMixed, measureText, type Group } from './money.result.ts';
 import type { Measure, Result, Shape } from './structure.result.ts';
 
 export interface Names {
@@ -44,13 +45,18 @@ const NAMED_ROWS = 5;
  * One figure as a sentence: "There are 14 labels.", "The total amount is 1,234.50.". The noun is
  * the answer's type, singular for one.
  */
-export function figureSentence(result: Result, m: Measure, value: number | null, names: Names): string {
+export function figureSentence(result: Result, m: Measure, value: number | null, names: Names, group?: Group): string {
+  // D401: amounts in several currencies are never added together.
+  const mixed = measureMixed(group, m.as);
+  if (mixed.length > 1) {
+    return `The ${measureName(m, names, result.subjectTypeId).toLowerCase()} is not added: the amounts are in ${list(mixed)}. Ask for one currency, or by currency.`;
+  }
   if (value === null) return `${measureName(m, names, result.subjectTypeId)}: no value, as nothing was counted.`;
   if (m.fn === 'count') {
     const noun = (result.subjectTypeId === undefined ? undefined : names.type(result.subjectTypeId, value !== 1))?.toLowerCase() ?? (value === 1 ? 'object' : 'objects');
     return `There ${value === 1 ? 'is' : 'are'} ${formatNumber(value)} ${noun}.`;
   }
-  return `The ${measureName(m, names, result.subjectTypeId).toLowerCase()} is ${formatNumber(value, 2)}.`;
+  return `The ${measureName(m, names, result.subjectTypeId).toLowerCase()} is ${group === undefined ? formatNumber(value, 2) : measureText(group, m.as)}.`;
 }
 
 /** The answer's sentences, the figures first and what shaped them after. */
@@ -89,8 +95,8 @@ export function proseOf(result: Result, shape: Shape, names: Names): string[] {
     const groups = result.page.groups;
     const named = (x: Measure) => measureName(x, names, result.subjectTypeId);
     if (m !== undefined && groups.length === 1 && Object.keys(groups[0]!.key).length === 0) {
-      out.push(`${figureSentence(result, m, groups[0]!.measures[m.as] ?? null, names)}${result.measures.length > 1
-        ? ` Also: ${list(result.measures.slice(1).map((x) => `${named(x).toLowerCase()} ${formatNumber(groups[0]!.measures[x.as] ?? null, 2)}`))}.` : ''}`);
+      out.push(`${figureSentence(result, m, groups[0]!.measures[m.as] ?? null, names, groups[0])}${result.measures.length > 1
+        ? ` Also: ${list(result.measures.slice(1).map((x) => `${named(x).toLowerCase()} ${measureText(groups[0], x.as)}`))}.` : ''}`);
     } else if (m !== undefined && groups.length > 0) {
       const by = result.columns.filter((c) => c.apiName in groups[0]!.key).map((c) => c.displayName.toLowerCase());
       const label = `${named(m)} by ${list(by)}`;
@@ -99,14 +105,14 @@ export function proseOf(result: Result, shape: Shape, names: Names): string[] {
         const first = valued[0]!;
         const last = valued.at(-1)!;
         const top = valued.reduce((a, b) => (b.measures[m.as]! > a.measures[m.as]! ? b : a));
-        out.push(`${label}: ${formatNumber(first.measures[m.as]!, 2)} in ${keyText(result, first.key)}, to ${formatNumber(last.measures[m.as]!, 2)} in ${keyText(result, last.key)}; highest ${formatNumber(top.measures[m.as]!, 2)} in ${keyText(result, top.key)}.`);
+        out.push(`${label}: ${measureText(first, m.as)} in ${keyText(result, first.key)}, to ${measureText(last, m.as)} in ${keyText(result, last.key)}; highest ${measureText(top, m.as)} in ${keyText(result, top.key)}.`);
       } else if (valued.length > 0) {
         const ranked = [...valued].sort((a, b) => b.measures[m.as]! - a.measures[m.as]!);
-        const lead = ranked.slice(0, 3).map((g) => `${keyText(result, g.key)} (${formatNumber(g.measures[m.as]!, 2)})`);
+        const lead = ranked.slice(0, 3).map((g) => `${keyText(result, g.key)} (${measureText(g, m.as)})`);
         out.push(`${label}: highest ${list(lead)}${shape.whole ? `; ${plural(result.total, 'group')} in all` : `; the first ${formatNumber(groups.length)} of ${formatNumber(result.total)} groups are read here`}.`);
-        if (shape.structure.sumsToWhole) {
+        if (shape.structure.sumsToWhole && addable(valued, m.as)) {
           const total = valued.reduce((sum, g) => sum + g.measures[m.as]!, 0);
-          if (total > 0) out.push(`${keyText(result, ranked[0]!.key)} is ${formatNumber((100 * ranked[0]!.measures[m.as]!) / total, 1)}% of the ${formatNumber(total, 2)} in all.`);
+          if (total > 0) out.push(`${keyText(result, ranked[0]!.key)} is ${formatNumber((100 * ranked[0]!.measures[m.as]!) / total, 1)}% of the ${measureAmount(valued, m.as, total)} in all.`);
         }
       }
     }

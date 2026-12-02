@@ -344,6 +344,7 @@ export const ROUTES = {
   listApps: { method: 'GET', path: '/api/v1/studio/apps', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppShares: { method: 'GET', path: '/api/v1/studio/apps/:appId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppTemplates: { method: 'GET', path: '/api/v1/studio/templates', keyed: false, session: 'complete', access: { permission: 'app.create' }, writes: false },
+  listAskBehind: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/behind', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   listAskChecks: { method: 'GET', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: 'own', writes: false },
   listAskThreads: { method: 'GET', path: '/api/v1/ask/threads', keyed: false, session: 'complete', access: 'own', writes: false },
   listAuditEvents: { method: 'GET', path: '/api/v1/audit/events', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
@@ -1190,6 +1191,7 @@ export interface Routes {
   listApps: typeof m33.listApps;
   listAppShares: typeof m33.listAppShares;
   listAppTemplates: typeof m33.listAppTemplates;
+  listAskBehind: typeof m4.listAskBehind;
   listAskChecks: typeof m4.listAskChecks;
   listAskThreads: typeof m4.listAskThreads;
   listAuditEvents: typeof m5.listAuditEvents;

@@ -292,6 +292,33 @@ export const runCompiledPlan = defineContract({
   ]),
 });
 
+/** D401: at most this many of the records behind a figure are listed (the count of them all is said). */
+export const BEHIND_LIMIT = 100;
+
+/**
+ * D401, the evidence at once: the records behind a figure of a stored plan, run with the values bound when it was
+ * compiled, under the caller's access now: the same records the figure measured (its filters, links, values read from
+ * text and each thing counted once), narrowed to one group by its key, listed by title with the group's and the measures'
+ * properties, the largest amount first. Never metered: no model is asked.
+ */
+export const runPlanBehind = defineContract({
+  service: 'compile', name: 'runPlanBehind', method: 'POST', path: '/v1/plans/:planId/behind',
+  callers: CALLERS,
+  timeoutMs: RUN_TIMEOUT_MS + 60_000,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ planId: z.uuid() }),
+  body: z.strictObject({
+    bindingId: z.uuid().optional(),
+    /** The group's key, as the result names it (by API name); none for a figure over everything. */
+    key: z.record(z.string(), z.union([z.string().max(4_096), z.number().finite(), z.boolean(), z.null()])).default({}),
+    purposeSessionIds: purposeSessionIds.optional(),
+  }),
+  response: z.discriminatedUnion('outcome', [
+    z.object({ outcome: z.literal('answer'), planId: z.uuid(), result: queryResult }),
+    z.object({ outcome: z.literal('refusal'), refusal }),
+  ]),
+});
+
 /** A binding copied to a new holder: a saved view made from an Ask turn keeps the turn's values. */
 export const copyPlanBinding = defineContract({
   service: 'compile', name: 'copyPlanBinding', method: 'POST', path: '/v1/plan-bindings/:bindingId/copies',

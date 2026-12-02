@@ -25,6 +25,7 @@ import { columnValue, formatValue, type DataType } from '../utils/value.util.ts'
 import {
   CompositionView, ComparisonView, DistributionView, FigureView, GraphView, keyOfGroup, RankingView, SeriesView, type ChartProps,
 } from './charts.result.tsx';
+import { measureMixed, measureText } from './money.result.ts';
 import { contextOf, measureName, proseOf, readFrom, type Names } from './prose.result.ts';
 import {
   ARCHETYPE_LABEL, chosenOf, defaultRepresentation, shapeOf, tileArchetype, type Archetype, type Result, type Shape,
@@ -83,8 +84,9 @@ function Flags({ result }: { result: Result }) {
 }
 
 /** The three moves on a selection (31.5): where it came from, the records behind it, and acting on it. */
-function Selected({ result, shape, names, selection, onClear, actions }: {
+function Selected({ result, shape, names, selection, onClear, actions, behind }: {
   result: Result; shape: Shape; names: Names; selection: string; onClear: () => void; actions?: SelectionActions | undefined;
+  behind?: ResultViewProps['behind'];
 }) {
   const { lookup } = useVocabulary();
   const object = result.page.objects.find((o) => o.id === selection);
@@ -110,7 +112,7 @@ function Selected({ result, shape, names, selection, onClear, actions }: {
         <strong>{label}</strong>
         <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>
       </div>
-      {group !== undefined ? <span className={styles.muted}>{plural(group.objects, 'object')}{result.measures.map((m) => `; ${m.as.replaceAll('_', ' ')} ${formatNumber(group.measures[m.as] ?? null, 2)}`).join('')}</span> : null}
+      {group !== undefined ? <span className={styles.muted}>{plural(group.objects, 'object')}{result.measures.map((m) => `; ${measureName(m, names, result.subjectTypeId).toLowerCase()} ${measureText(group, m.as)}`).join('')}</span> : null}
       {sources.length > 0 ? (
         <details>
           <summary>Where it came from</summary>
@@ -123,9 +125,10 @@ function Selected({ result, shape, names, selection, onClear, actions }: {
       ) : null}
       <div className={styles.moves}>
         {object !== undefined ? <Link href={objectHref({ objectTypeId: object.objectTypeId, objectId: object.id }) as never}>Open the object, its records and its Actions</Link> : null}
-        {group !== undefined && rootType !== undefined && shape.whole ? <Link href={hrefWith('/explorer/types/', { type: rootType, f: filters.length > 0 ? JSON.stringify(filters) : undefined }) as never}>Open the objects behind it</Link> : null}
+        {group !== undefined && behind === undefined && rootType !== undefined && shape.whole ? <Link href={hrefWith('/explorer/types/', { type: rootType, f: filters.length > 0 ? JSON.stringify(filters) : undefined }) as never}>Open the objects behind it</Link> : null}
         {actions?.(group !== undefined ? { group: group.key } : { object: object!.id })}
       </div>
+      {group !== undefined ? behind?.(group.key) : null}
     </section>
   );
 }
@@ -153,9 +156,11 @@ export interface ResultViewProps {
   representation?: Representation | undefined;
   /** A page's own reaction to a selection (a Studio chart's elementSelected): a group's key, an object's id, or none. */
   onSelect?: ((selection: { group?: Record<string, unknown>; object?: string } | undefined) => void) | undefined;
+  /** D401: the records behind a figure, a group's by its key (none for one figure over everything), where the page can list them. */
+  behind?: ((key: Record<string, unknown>) => React.ReactNode) | undefined;
 }
 
-export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect }: ResultViewProps) {
+export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind }: ResultViewProps) {
   const { api } = useData();
   const names = useResultNames();
   const group = `r${useId().replace(/[^a-zA-Z0-9]/g, '')}-`;
@@ -240,13 +245,15 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
       <div className={styles.result}>
         <div className={styles.headline}>
           <span className={styles.headlineLabel}>{measureName(lone, names, result.subjectTypeId)}</span>
-          <span className={styles.headlineValue}>{formatNumber(group.measures[lone.as] ?? null, 2)}</span>
+          <span className={styles.headlineValue}>{measureMixed(group, lone.as).length > 1 ? 'Not added' : measureText(group, lone.as)}</span>
         </div>
         <Flags result={result} />
         <div className={styles.prose}>
           {sentences.slice(0, sentences.length - context.length).map((s, i) => <p key={i}>{s}</p>)}
-          {context.length > 0 ? <ul className={styles.context}>{context.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
         </div>
+        {/* D401: the records behind the figure, right under it, each opening its own page. */}
+        {lone.fn !== 'count' || result.page.groups[0]!.objects <= 25 ? behind?.({}) : null}
+        {context.length > 0 ? <ul className={styles.context}>{context.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
       </div>
     );
   }
@@ -294,7 +301,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
           </>
         )}
       </TabPanel>
-      {selection !== undefined ? <Selected result={result} shape={shape} names={names} selection={selection} onClear={() => select(undefined)} actions={selectionActions} /> : null}
+      {selection !== undefined ? <Selected result={result} shape={shape} names={names} selection={selection} onClear={() => select(undefined)} actions={selectionActions} behind={behind} /> : null}
       {current !== 'prose' && context.length > 0 ? (
         <details className={styles.context}>
           <summary>What shaped this answer</summary>

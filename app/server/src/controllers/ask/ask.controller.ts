@@ -1,7 +1,7 @@
 // Ask's endpoints: contracts to the service, nothing more.
 
 import type {
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
 import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
@@ -48,6 +48,9 @@ export function askController(deps: AskDeps) {
       resultRef: (out) => out.id,
       replay: async (ref, ctx) => (await asking.listChecks(deps, ctx)).runs.find((r) => r.id === ref)!,
     } satisfies RouteHandlers<typeof runAskChecks>,
+    listTurnBehind: {
+      handle: (input, ctx) => asking.behind(deps, ctx, input.params.threadId, input.params.sequence, input.body.key),
+    } satisfies RouteHandlers<typeof listTurnBehind>,
     draftTurnTable: {
       handle: (input, ctx) => asking.draftTable(deps, ctx, input.params.threadId, input.params.sequence),
     } satisfies RouteHandlers<typeof draftTurnTable>,

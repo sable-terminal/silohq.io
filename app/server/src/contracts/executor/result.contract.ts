@@ -94,6 +94,11 @@ export const resultGroup = z.object({
   objects: z.int(),
   /** Per measure, values left out because they were disputed or empty (spec 27.7). */
   excluded: z.record(z.string(), z.int()),
+  /**
+   * D401: per measure over money, its currency (ISO code) where every amount it adds is in one; a measure over amounts
+   * in several is not added (its value null) and lists them here instead, never a total of pounds and euros.
+   */
+  currencies: z.record(z.string(), z.object({ code: z.string().nullable(), mixed: z.array(z.string()) })).optional(),
 });
 export type ResultGroup = z.infer<typeof resultGroup>;
 
@@ -167,6 +172,8 @@ export const resultColumn = z.object({
     /** Each named one's object, by value: to open it. */
     objects: recordValue(z.record(z.string(), z.uuid())).optional(),
   }).optional(),
+  /** D401: money: its currency, one for every value (code) or each row's from another column (from, its API name). */
+  currency: z.object({ code: z.string().optional(), from: z.string().optional() }).optional(),
 });
 
 export const queryResult = z.object({

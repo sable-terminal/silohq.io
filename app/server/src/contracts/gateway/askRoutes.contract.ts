@@ -67,6 +67,13 @@ export const rerunAskTurn = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** D401: the records behind a figure of an answer, the group's by its key. */
+export const listAskBehind = definePublicRoute({
+  name: 'listAskBehind', reads: true, method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/behind', session: 'complete', ownRecords: true,
+  params: th.listTurnBehind.params, body: th.listTurnBehind.body, response: th.listTurnBehind.response, forwards: th.listTurnBehind,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 /** D385: an answer that read values from text, drafted as the pipeline that would keep them as a table. */
 export const draftAskTable = definePublicRoute({
   name: 'draftAskTable', method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/table-drafts', session: 'complete', ownRecords: true,
@@ -119,6 +126,6 @@ export const runAskChecks = definePublicRoute({
 });
 
 export const ASK_ROUTES = [
-  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, draftAskTable, readAskWebPolicy, setAskWebPolicy,
+  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
 ];

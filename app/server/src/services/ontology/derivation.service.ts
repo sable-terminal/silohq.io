@@ -73,6 +73,8 @@ const TITLE_NAMES = /^(name|title|label|display_?name|full_?name|subject|descrip
 /** Which of the names for a title says most what one is: a name or a subject before a sender's name, a description last. */
 const titleRank = (name: string): number => (/^(name|title|display_?name|full_?name)$/i.test(name) ? 0 : /^(label|subject)$/i.test(name) ? 1
   : /_name$/i.test(name) ? 2 : 3);
+/** D401: a number named for money (an amount, a total, a price), money in the currency beside it. */
+const MONEY_NAMES = /(^|_)(amount|total|price|cost|paid|value|fee|balance|subtotal|tax|charge|spend|spent|revenue)(_|$)/i;
 /** A date that says when one happened, for the type's usual time: received, created, sent and the like. */
 const WHEN_NAMES = /^(received|sent|created|occurred|issued|ordered|posted|published|recorded|logged|happened|date|timestamp|time)(_?(at|on|date|time))?$/i;
 
@@ -149,6 +151,8 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
   const matchKeys = (o.uniqueKeys ?? []).filter((k) => k.length === 1 && k[0] !== identifier && propertyOf.has(k[0]!)).slice(0, 8)
     .map((k) => ({ property: propertyOf.get(k[0]!)! }));
   for (const k of matchKeys) evidence.push({ source: 'schema', detail: `${k.property} is declared unique: a match key candidate for resolution` });
+  // D401: a field naming a currency, for the amounts beside it.
+  const currencyField = o.fields.find((f) => f.type === 'string' && /^(currency|currency_code|ccy)$/i.test(f.name));
   // The type's usual time: the date named for when one happened, else its only date; a period in a question means it.
   const dated = o.fields.filter((f) => f.type === 'date' || f.type === 'date-time');
   const usual = dated.find((f) => WHEN_NAMES.test(f.name)) ?? (dated.length === 1 ? dated[0] : undefined);
@@ -161,7 +165,10 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
     description: undefined,
     contributingObjects: [{ connectionId: source.connectionId, sourceObject: o.name, identifierFieldPath: identifier }],
     properties: o.fields.map((f) => ({
-      apiName: propertyOf.get(f.name)!, displayName: aliases?.get(f.name) ?? title(f.name), description: undefined, dataType: PROPOSED_TYPE[f.type], typeParams: {},
+      apiName: propertyOf.get(f.name)!, displayName: aliases?.get(f.name) ?? title(f.name), description: undefined, dataType: PROPOSED_TYPE[f.type],
+      // D401: an amount beside a currency is money in it.
+      typeParams: currencyField !== undefined && MONEY_NAMES.test(f.name) && (PROPOSED_TYPE[f.type] === 'decimal' || PROPOSED_TYPE[f.type] === 'integer')
+        ? { currencyProperty: propertyOf.get(currencyField.name)! } : {},
       nullable: f.nullable, mappings: [{ connectionId: source.connectionId, sourceObject: o.name, fieldPath: f.name }],
     })),
     primaryKey: propertyOf.get(identifier)!,

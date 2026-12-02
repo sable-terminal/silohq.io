@@ -31,6 +31,7 @@ import type { PlanParameters, QueryPlan, Refusal } from '../../contracts/planner
 import { MAX_RESOLVE_ROWS, resolveRecords } from '../../contracts/resolution/resolve.contract.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
+import { currencyCode, moneyOf } from '../../utils/money.util.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { readableText } from '../../utils/readableText.util.ts';
@@ -1008,9 +1009,16 @@ export class Run {
     const chosen = this.program.plan.select.filter((s) => s.node === node).map((s) => access.properties.get(s.property)!);
     const title = access.properties.get(access.type.titlePropertyIdentityId);
     if (chosen.length > 0) {
+      // D401: an amount of money is shown with the property holding its currency.
+      const currencies = chosen.flatMap((p) => {
+        const from = moneyOf(p.property.typeParams as Record<string, unknown>)?.property;
+        const q = from === undefined ? undefined : [...access.properties.values()].find((x) => x.property.apiName === from);
+        return q === undefined || chosen.some((c) => c.property.identityId === q.property.identityId) ? [] : [q];
+      });
+      const shown = [...chosen, ...new Map(currencies.map((q) => [q.property.identityId, q])).values()];
       // A list of the root's objects always says which objects they are: its title first, where the reader may see it and it
       // was not chosen (the UI walkthrough: a saved set of north suppliers read as "north, north, north, north", no names).
-      return node === 0 && title !== undefined && !chosen.some((p) => p.property.identityId === title.property.identityId) ? [title, ...chosen] : chosen;
+      return node === 0 && title !== undefined && !shown.some((p) => p.property.identityId === title.property.identityId) ? [title, ...shown] : shown;
     }
     return title === undefined ? [] : [title];
   }
@@ -1175,6 +1183,7 @@ export class Run {
     return [...buckets.values()].map(({ key, roots }) => {
       const measures: Record<string, number | null> = {};
       const excluded: Record<string, number> = {};
+      const currencies: Record<string, { code: string | null; mixed: string[] }> = {};
       for (const m of aggregate.measures) {
         const objects = this.reachable(roots, m.node);
         if (m.property === undefined) {
@@ -1182,15 +1191,34 @@ export class Run {
           excluded[m.as] = 0;
           continue;
         }
-        const p = this.program.nodes[m.node]!.access.properties.get(m.property)!;
+        const access = this.program.nodes[m.node]!.access;
+        const p = access.properties.get(m.property)!;
+        // D401: money: the currency of every amount it measures, one code or several (never added together).
+        const money = moneyOf(p.property.typeParams as Record<string, unknown>);
+        const currencyProperty = money?.property === undefined ? undefined : [...access.properties.values()].find((q) => q.property.apiName === money.property);
+        const seen = new Set<string>();
         const decided: Json[] = [];
         let left = 0;
         for (const o of objects) {
           const d = o.values.get(p.property.identityId);
           if (d === undefined || undecided(d.state) || d.value === null) left += 1;
-          else decided.push(d.value);
+          else {
+            decided.push(d.value);
+            if (currencyProperty !== undefined) {
+              const code = currencyCode(o.values.get(currencyProperty.property.identityId)?.value);
+              if (code !== null) seen.add(code);
+            }
+          }
         }
         excluded[m.as] = left;
+        if (money !== undefined && m.fn !== 'count' && m.fn !== 'count_distinct') {
+          const codes = money.code !== undefined ? [money.code] : [...seen].sort();
+          currencies[m.as] = { code: codes.length === 1 ? codes[0]! : null, mixed: codes.length > 1 ? codes : [] };
+          if (codes.length > 1) {
+            measures[m.as] = null;
+            continue;
+          }
+        }
         const numbers = decided.filter((v): v is number => typeof v === 'number');
         switch (m.fn) {
           case 'count': measures[m.as] = decided.length; break;
@@ -1208,7 +1236,7 @@ export class Run {
           }
         }
       }
-      return { key, measures, objects: roots.length, excluded };
+      return { key, measures, objects: roots.length, excluded, ...(Object.keys(currencies).length === 0 ? {} : { currencies }) };
     });
   }
 
@@ -1267,7 +1295,11 @@ export class Run {
       for (const n of nodes) {
         if (n.hidden) continue;
         for (const p of this.shownProperties(n.node)) {
-          columns.push({ node: n.node, property: p.property.identityId, apiName: p.property.apiName, displayName: p.property.displayName, dataType: p.property.dataType, effect: p.effect });
+          const money = moneyOf(p.property.typeParams as Record<string, unknown>);
+          columns.push({
+            node: n.node, property: p.property.identityId, apiName: p.property.apiName, displayName: p.property.displayName, dataType: p.property.dataType, effect: p.effect,
+            ...(money === undefined ? {} : { currency: money.code !== undefined ? { code: money.code } : { from: money.property! } }),
+          });
           lineage.push(this.lineageOf(n.node, p));
         }
       }

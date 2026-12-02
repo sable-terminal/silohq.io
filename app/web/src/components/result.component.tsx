@@ -10,7 +10,8 @@ import { useEffect, useRef } from 'react';
 import type { Output } from '../api/client.api.ts';
 import { useVocabulary } from '../hooks/vocabulary.hook.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
-import { columnValue, formatValue, heldText, type DataType } from '../utils/value.util.ts';
+import { columnValue, heldText, type DataType } from '../utils/value.util.ts';
+import { measureText } from '../results/money.result.ts';
 import { humanise } from '../utils/format.util.ts';
 import { EmptyState } from './states.component.tsx';
 import styles from './result.component.module.css';
@@ -19,8 +20,8 @@ export type ResultPage = Output<'readResultPage'>;
 type ResultColumn = Output<'readResult'>['columns'][number];
 
 /** D388: a value as shown, opening the object it names where it names one. */
-function Shown({ column, value }: { column: { dataType?: string | undefined; references?: ResultColumn['references'] | undefined } | undefined; value: unknown }) {
-  const text = columnValue(column, value);
+function Shown({ column, value, row }: { column: { dataType?: string | undefined; references?: ResultColumn['references'] | undefined; currency?: ResultColumn['currency'] } | undefined; value: unknown; row?: Record<string, unknown> }) {
+  const text = columnValue(column, value, row);
   const id = (typeof value === 'string' || typeof value === 'number') ? column?.references?.objects?.[String(value)] : undefined;
   return id !== undefined && column?.references !== undefined
     ? <Link href={objectHref({ objectTypeId: column.references.objectTypeId, objectId: id }) as never}>{text}</Link> : <>{text}</>;
@@ -49,7 +50,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
             {page.groups.map((g, i) => (
               <tr key={i} aria-selected={selected !== undefined ? JSON.stringify(g.key) === selected : undefined} className={selected !== undefined && JSON.stringify(g.key) === selected ? styles.selected : undefined}>
                 {keys.map((k) => <td key={k}><Shown column={resultColumns?.find((c) => c.apiName === k)} value={g.key[k]} /></td>)}
-                {measures.map((m) => <td key={m} className={styles.number}>{formatValue('decimal', g.measures[m])}</td>)}
+                {measures.map((m) => <td key={m} className={styles.number}>{measureText(g, m, 6)}</td>)}
               </tr>
             ))}
           </tbody>
@@ -75,7 +76,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
                   ? <span className={styles.disputed} title="The systems disagree: each value is shown, none is chosen">{held ?? 'Systems disagree'}</span>
                   : o.masked.includes(c) || o.redacted.includes(c) ? <span className={styles.muted}>Not visible to you</span>
                   : i === 0 ? columnValue({ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references }, o.values[c])
-                  : <Shown column={{ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references }} value={o.values[c]} />;
+                  : <Shown column={{ dataType: property(c)?.dataType, references: resultColumns?.find((x) => x.apiName === c)?.references, currency: resultColumns?.find((x) => x.apiName === c)?.currency }} value={o.values[c]} row={o.values} />;
                 return i === 0
                   ? <th key={c} scope="row"><Link href={objectHref({ objectTypeId: o.objectTypeId, objectId: o.id }) as never}>{text}</Link></th>
                   : <td key={c}>{text}</td>;

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
-import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, runCompiledPlan } from '../../src/contracts/compile/compile.contract.ts';
+import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, runCompiledPlan, runPlanBehind } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -30,7 +30,7 @@ import { service as compileService } from '../../src/routes/compile/index.route.
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../src/contracts/compile/calendar.contract.ts';
 import { service as simulationService } from '../../src/routes/simulation/index.route.ts';
 import { createAskService } from '../../src/routes/ask/index.route.ts';
-import { askQuestion, createThread, draftTurnTable, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
+import { askQuestion, createThread, draftTurnTable, listTurnBehind, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
 import { createAnalysisFromTurn, readAnalysis, runAnalysis as runWorkspaceAnalysis } from '../../src/contracts/workspace/analysis.contract.ts';
 import { createAiAgent } from '../../src/contracts/workspace/aiAgent.contract.ts';
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../src/contracts/ask/check.contract.ts';
@@ -86,12 +86,12 @@ const SUPPLIERS = [
   { id: 's5', name: 'Echo', region: 'south', reg_no: null },
 ];
 const INVOICES = [
-  { id: 'i1', supplier_id: 's1', total: 120, status: 'open', issued_on: '2026-01-15' },
-  { id: 'i2', supplier_id: 's1', total: 80, status: 'paid', issued_on: '2026-02-10' },
-  { id: 'i3', supplier_id: 's2', total: 300, status: 'open', issued_on: '2026-03-05' },
-  { id: 'i4', supplier_id: 's3', total: 50, status: 'open', issued_on: '2025-12-20' },
-  { id: 'i5', supplier_id: 's4', total: 200, status: 'paid', issued_on: '2026-01-30' },
-  { id: 'i6', supplier_id: 's3', total: 75, status: 'paid', issued_on: '2026-02-14' },
+  { id: 'i1', supplier_id: 's1', total: 120, status: 'open', issued_on: '2026-01-15', currency: 'GBP' },
+  { id: 'i2', supplier_id: 's1', total: 80, status: 'paid', issued_on: '2026-02-10', currency: '£' },
+  { id: 'i3', supplier_id: 's2', total: 300, status: 'open', issued_on: '2026-03-05', currency: 'EUR' },
+  { id: 'i4', supplier_id: 's3', total: 50, status: 'open', issued_on: '2025-12-20', currency: 'GBP' },
+  { id: 'i5', supplier_id: 's4', total: 200, status: 'paid', issued_on: '2026-01-30', currency: 'gbp' },
+  { id: 'i6', supplier_id: 's3', total: 75, status: 'paid', issued_on: '2026-02-14', currency: 'GBP' },
 ];
 const NOTES = Array.from({ length: 40 }, (_, i) => ({ id: `n${String(i + 1).padStart(2, '0')}`, body: `note ${i + 1}` }));
 const EVENTS = Array.from({ length: 80 }, (_, i) => ({ id: `e${i + 1}`, kind: 'tick' }));
@@ -247,7 +247,7 @@ before(async () => {
         pushdown: { filters: [{ field: 'region', ops: ['eq'], patch: { cel: '{"query": {"region": string(value)}}' } }] } },
       { name: 'invoices', identifier: ['id'], source: source('/v1/invoices'),
         fields: [{ name: 'id', type: 'string', nullable: false }, { name: 'supplier_id', type: 'string' }, { name: 'total', type: 'number' },
-          { name: 'status', type: 'string' }, { name: 'issued_on', type: 'date' }],
+          { name: 'status', type: 'string' }, { name: 'issued_on', type: 'date' }, { name: 'currency', type: 'string' }],
         relationships: [{ field: 'supplier_id', targetObject: 'suppliers', targetField: 'id', kind: 'foreign_key' }],
         pushdown: { filters: [
           { field: 'status', ops: ['eq'], patch: { cel: '{"query": {"status": string(value)}}' } },
@@ -343,6 +343,18 @@ before(async () => {
       { apiName: 'total_with_vat', displayName: 'Total with VAT', dataType: 'decimal', computedFunctionVersionId: vat.element.version.id },
     ],
     primaryKey: 'invoice_id', title: 'invoice_id', timeFields: [{ property: 'issued_on', meaning: 'issued', isDefault: true }],
+  });
+  // D401: the same records as charges, each amount in the currency its record names.
+  await put('charge', {
+    displayName: 'Charge', pluralName: 'Charges',
+    contributingObjects: [{ connectionId: crm, sourceObject: 'invoices', identifierFieldPath: 'id' }],
+    properties: [
+      { apiName: 'charge_id', displayName: 'Charge', dataType: 'string', mappings: [m(crm, 'invoices', 'id')] },
+      { apiName: 'amount', displayName: 'Amount', dataType: 'decimal', typeParams: { currencyProperty: 'currency' }, mappings: [m(crm, 'invoices', 'total')] },
+      { apiName: 'currency', displayName: 'Currency', dataType: 'string', mappings: [m(crm, 'invoices', 'currency')] },
+      { apiName: 'state', displayName: 'State', dataType: 'string', mappings: [m(crm, 'invoices', 'status')] },
+    ],
+    primaryKey: 'charge_id', title: 'charge_id',
   });
   await put('region', {
     displayName: 'Region', pluralName: 'Regions', implements: [{ interface: 'labelled', propertyBindings: { label: 'region_name' } }],
@@ -739,6 +751,51 @@ describe('joins (spec 26.11, 27.5)', () => {
     }));
     assert.equal(refused.outcome, 'refusal');
     assert.equal((refused as { refusal: { code: string } }).refusal.code, 'plan.bucket_type');
+  });
+});
+
+describe('D401: amounts in their currency, and the records behind a figure', () => {
+  test('a total names its currency; amounts in several are not added, and say which; a list shows each amount with its currency', async () => {
+    const byState = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('charge').id }],
+      aggregate: { groupBy: [{ node: 0, property: prop('charge', 'state') }], measures: [{ fn: 'sum', node: 0, property: prop('charge', 'amount'), as: 'spent' }, { fn: 'count', node: 0, as: 'n' }] },
+      sort: [{ property: prop('charge', 'state'), direction: 'asc' }],
+    })));
+    // Open: 120 GBP, 300 EUR and 50 GBP, never added; paid: 80 in £, 200 in gbp and 75 GBP, all pounds.
+    assert.deepEqual(byState.page.groups.map((g) => [g.key['state'], g.measures['spent'], g.currencies?.['spent']]), [
+      ['open', null, { code: null, mixed: ['EUR', 'GBP'] }],
+      ['paid', 355, { code: 'GBP', mixed: [] }],
+    ]);
+    assert.deepEqual(byState.page.groups.map((g) => g.measures['n']), [3, 3]);
+    assert.equal(byState.page.groups[0]!.currencies?.['n'], undefined);
+    const listed = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('charge').id }],
+      select: [{ node: 0, property: prop('charge', 'charge_id') }, { node: 0, property: prop('charge', 'amount') }],
+      sort: [{ property: prop('charge', 'charge_id'), direction: 'asc' }],
+    })));
+    // The amount says where its currency is, and the currency is read with it though not asked for.
+    assert.deepEqual(listed.columns.find((c) => c.apiName === 'amount')?.currency, { from: 'currency' });
+    assert.deepEqual(values(listed, 'currency'), ['GBP', '£', 'EUR', 'GBP', 'gbp', 'GBP']);
+  });
+
+  test('the records behind a figure: its own conditions and the group\'s key, by title with the amounts, the largest first; a list has none behind it', async () => {
+    const figure = await run(root, plan({
+      nodes: [{ objectTypeId: type('charge').id, filters: [{ property: prop('charge', 'amount'), op: 'is_not_null' }] }],
+      aggregate: { groupBy: [{ node: 0, property: prop('charge', 'state') }], measures: [{ fn: 'sum', node: 0, property: prop('charge', 'amount'), as: 'spent' }] },
+    }));
+    const planId = (figure as { planId: string }).planId;
+    const paid = answer(await gateway.call(runPlanBehind, { params: { planId }, body: { key: { state: 'paid' } } }, cell.as(root)));
+    assert.equal(paid.kind, 'objects');
+    assert.equal(paid.total, 3);
+    assert.deepEqual(values(paid, 'charge_id'), ['i5', 'i2', 'i6']);
+    assert.deepEqual(values(paid, 'amount'), [200, 80, 75]);
+    assert.deepEqual(values(paid, 'currency'), ['gbp', '£', 'GBP']);
+    const missing = await gateway.call(runPlanBehind, { params: { planId }, body: { key: {} } }, cell.as(root));
+    assert.equal(missing.outcome, 'refusal');
+    assert.equal((missing as { refusal: { code: string } }).refusal.code, 'compile.behind_key_missing');
+    const list = await run(root, plan({ nodes: [{ objectTypeId: type('charge').id }], select: [{ node: 0, property: prop('charge', 'charge_id') }] }));
+    const none = await gateway.call(runPlanBehind, { params: { planId: (list as { planId: string }).planId }, body: {} }, cell.as(root));
+    assert.equal((none as { refusal: { code: string } }).refusal.code, 'compile.behind_not_figure');
   });
 });
 
@@ -1626,6 +1683,26 @@ describe('an answer that read values from text drafted as a kept table (D385)', 
     assert.deepEqual(draft.added.map((a) => a.column), ['reference', 'currency']);
     assert.equal(draft.notCarried.length, 1, 'the status filter: the table keeps every invoice');
     await assert.rejects(client.call(draftTurnTable, { params: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(viewer)), 'never another member\'s answer');
+  });
+});
+
+describe('the evidence at once (D401)', () => {
+  test('an answer\'s figure in its currency, the records behind it listed with the answer\'s own values, for its asker alone', async () => {
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push({
+      outcome: 'plan',
+      plan: { nodes: [{ objectType: 'charge', filters: [{ property: 'state', op: 'eq', value: 'paid' }] }], aggregate: { measures: [{ fn: 'sum', node: 0, property: 'amount', as: 'spent' }] } },
+    });
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'How much have the paid charges come to?' } }, keyed(root));
+    assert.equal(asked.turn.outcome, 'answer', JSON.stringify([asked.turn.refusalReason, asked.turn.narrowing]));
+    const figure = await client.call(readResult, { params: { queryId: asked.turn.resultRef! } }, cell.as(root));
+    assert.deepEqual([figure.page.groups[0]!.measures['spent'], figure.page.groups[0]!.currencies?.['spent']], [355, { code: 'GBP', mixed: [] }]);
+    const behind = await client.call(listTurnBehind, { params: { threadId: thread.id, sequence: asked.turn.sequence }, body: {} }, cell.as(root));
+    assert.equal(behind.refusal, null, JSON.stringify(behind.refusal));
+    const records = await client.call(readResult, { params: { queryId: behind.resultRef! } }, cell.as(root));
+    assert.deepEqual(records.page.objects.map((o) => [o.values['charge_id'], o.values['amount']]), [['i5', 200], ['i2', 80], ['i6', 75]], 'the three paid, the largest first');
+    await assert.rejects(client.call(listTurnBehind, { params: { threadId: thread.id, sequence: asked.turn.sequence }, body: {} }, cell.as(viewer)), 'never another member\'s answer');
   });
 });
 
