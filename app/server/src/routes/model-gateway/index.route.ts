@@ -9,7 +9,7 @@ import { embedRecords, embedTexts } from '../../contracts/model-gateway/embeddin
 import type { ModelRole } from '../../config/model.config.ts';
 import { AUDIT_EVENT_CATALOGUE } from '../../contracts/audit/auditEvent.contract.ts';
 import { callModel } from '../../contracts/model-gateway/call.contract.ts';
-import { extractDocument, extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
+import { extractDocument, extractRecords, narrateResult } from '../../contracts/model-gateway/extraction.contract.ts';
 import { transcribeAudio, transcriptionRoute } from '../../contracts/model-gateway/transcription.contract.ts';
 import { callController } from '../../controllers/model-gateway/call.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -56,7 +56,7 @@ export const service = defineService({
     const handlers = callController(gateway);
     return {
       routes: [
-        route(callModel, handlers.callModel), route(extractDocument, handlers.extractDocument), route(extractRecords, handlers.extractRecords), route(embedTexts, handlers.embedTexts), route(embedRecords, handlers.embedRecords),
+        route(callModel, handlers.callModel), route(extractDocument, handlers.extractDocument), route(extractRecords, handlers.extractRecords), route(narrateResult, handlers.narrateResult), route(embedTexts, handlers.embedTexts), route(embedRecords, handlers.embedRecords),
         route(transcriptionRoute, handlers.transcriptionRoute), route(transcribeAudio, handlers.transcribeAudio),
       ],
     };

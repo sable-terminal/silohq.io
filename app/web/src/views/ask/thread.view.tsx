@@ -23,6 +23,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { findingHref, objectHref, scenarioHref } from '../../navigation/links.navigation.ts';
 import { ResultTable } from '../../components/result.component.tsx';
 import { ResultByRef } from '../../results/result.result.tsx';
+import { AskNext } from '../../results/narrative.result.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { OPERATION_LABEL } from '../explorer/chain.view.ts';
@@ -112,7 +113,7 @@ function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
   if (resultRef === null) return again;
   return (
     <div className={styles.answer}>
-      <ResultByRef key={resultRef} queryId={resultRef} label={`Answer to turn ${turn.sequence}`} expired={() => again}
+      <ResultByRef key={resultRef} queryId={resultRef} label={`Answer to turn ${turn.sequence}`} expired={() => again} question={asked.get(turn.id) ?? turn.question ?? undefined}
         behind={turn.manifestId !== null && turn.chain === null ? (key) => <Behind threadId={threadId} sequence={turn.sequence} groupKey={key} /> : undefined} />
       {turn.manifestId !== null && turn.chain !== null ? <AnsweredInSteps turn={turn} manifestId={turn.manifestId} chain={turn.chain} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
@@ -555,6 +556,7 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
             </aside>
           ) : null}
           {t.turns.length === 0 && pending === undefined ? <p className={styles.firstHint}>Ask your first question below.</p> : null}
+          <AskNext.Provider value={t.thread.archivedAt === null && !ask.pending ? (question) => void send({ question, ...(tool === undefined ? {} : { tool }) }) : undefined}>
           <ol className={styles.turns}>
             {t.turns.map((turn) => (
               <li key={turn.id}>
@@ -564,6 +566,7 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
             ))}
             {pending !== undefined ? <li><Pending question={pending.question} progressId={pending.progressId} advanced={pending.advanced} /></li> : null}
           </ol>
+          </AskNext.Provider>
           <div className={styles.dock}>
             {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
               <Composer key={unasked ?? ''} initial={unasked} onAsk={send} pending={ask.pending} blocked={ask.blocked} error={ask.error} tool={tool} preview={!compact} />

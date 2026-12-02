@@ -29,7 +29,7 @@ export const modelUsageMessage = {
     callId: z.uuid(),
     callerService: z.enum(SERVICES),
     role: z.enum(MODEL_ROLES),
-    requestType: z.enum(['vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction', 'record_embedding']),
+    requestType: z.enum(['vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction', 'record_embedding', 'result_narrative']),
     route: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,62}$/),
     model: z.string().min(1).max(200),
     outcome: z.enum(['ok', 'error']),

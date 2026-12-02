@@ -3139,8 +3139,9 @@ create table platform.model_calls (
                                                            'actions')),
   -- record_extraction (D381): the text of records read for a question, sent so the AI can read a value from it.
   -- record_embedding (D389): an Object Index entry's text embedded, to search by meaning.
+  -- result_narrative (2026-12-02): an answer's first page, put into words for the person who asked.
   request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction',
-                                                         'record_embedding')),
+                                                         'record_embedding', 'result_narrative')),
   model            text not null,
   model_route      text not null,
   input_tokens     integer not null check (input_tokens >= 0),

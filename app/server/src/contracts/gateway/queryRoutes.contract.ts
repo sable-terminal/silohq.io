@@ -52,6 +52,13 @@ export const readResult = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** A result put into words by Silo's AI for its own actor (2026-12-02), under the result_narrative carve-out. */
+export const narrateResult = definePublicRoute({
+  name: 'narrateResult', reads: true, method: 'POST', path: '/results/:queryId/narratives', session: 'complete', ownRecords: true,
+  params: ex.narrateResultFor.params, body: ex.narrateResultFor.body, response: ex.narrateResultFor.response, forwards: ex.narrateResultFor,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 /** A result's pages are its own actor's: the executor checks, so no permission covers them. */
 export const readResultPage = definePublicRoute({
   name: 'readResultPage', method: 'GET', path: '/results/:queryId/pages/:page', session: 'complete', ownRecords: true,
@@ -91,5 +98,5 @@ export const setOrganisationCalendarRoute = definePublicRoute({
   call: (i) => ({ body: i.body }), reply: (o) => o,
 });
 
-export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute];

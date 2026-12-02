@@ -23,7 +23,8 @@ import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { z } from 'zod';
 import type { DocumentMediaType, ModelConfig, ModelRole } from '../../config/model.config.ts';
 import { outputSpec, ROLE_CALLERS, type callModel, type modelCallResult } from '../../contracts/model-gateway/call.contract.ts';
-import type { extractDocument, extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
+import type { extractDocument, extractRecords, narrateResult } from '../../contracts/model-gateway/extraction.contract.ts';
+import { resultNarrative } from '../../contracts/model-gateway/extraction.contract.ts';
 import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import type { ParsedInput } from '../../contracts/endpoint.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -55,6 +56,7 @@ export interface ModelGateway {
   call(input: ParsedInput<typeof callModel>['body'], ctx: HandlerContext): Promise<CallResult>;
   extract(input: ParsedInput<typeof extractDocument>['body'], ctx: HandlerContext): Promise<CallResult>;
   extractRecords(input: ParsedInput<typeof extractRecords>['body'], ctx: HandlerContext): Promise<z.input<typeof extractRecords.response>>;
+  narrateResult(input: ParsedInput<typeof narrateResult>['body'], ctx: HandlerContext): Promise<z.input<typeof narrateResult.response>>;
   embedRecords(input: ParsedInput<typeof embedRecords>['body'], ctx: HandlerContext): Promise<z.input<typeof embedRecords.response>>;
   embed(input: ParsedInput<typeof embedTexts>['body'], ctx: HandlerContext): Promise<z.input<typeof embedTexts.response>>;
   transcriptionRoute(): z.input<typeof transcriptionRoute.response>;
@@ -491,6 +493,63 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         }
       }
       return { model: result.model, records: [...input.records.filter((r) => known.has(r.ref)).map((r) => ({ ref: r.ref, values: known.get(r.ref)! })), ...fresh] };
+    },
+
+    /**
+     * An answer put into words for its asker (2026-12-02): its first page as one plain-text document through the extraction
+     * route, under its bounds, the output checked and the call recorded as result_narrative; only from connections whose
+     * super admin has not switched Silo's AI reading their records off, checked here whatever the caller says.
+     */
+    async narrateResult(input, ctx) {
+      const caller = ledgerCaller(ctx.caller);
+      const provider = providerFor('document_extraction');
+      if (!provider.route.documentMediaTypes.includes('text/plain')) {
+        throw new AppError('validation', 'this cell\'s extraction route does not read text', { code: 'model.media_type_unsupported', details: { mediaType: 'text/plain' } });
+      }
+      const off = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+        for (const id of input.connectionIds) {
+          const c = await connectionRepo.findById(db, id);
+          if (c === undefined || !c.aiReadsText) return id;
+        }
+        return undefined;
+      }, { readOnly: true });
+      if (off !== undefined) {
+        throw new AppError('forbidden', 'refused: Silo\'s AI is not to read this system\'s records (its super admin switched it off); nothing was sent', {
+          code: 'model.ai_text_off',
+        });
+      }
+      const output = outputSpec('ResultNarrative', resultNarrative);
+      const instructions = [
+        'This is an answer Silo worked out from the organisation\'s own systems for a question one of its people asked: what it is about, its columns and its rows.',
+        'Put it into words for that person, so they can discuss it with colleagues: a business reader, not a technical one. British English.',
+        'headline: the answer in one sentence, naming the leading figures.',
+        'paragraphs: two to four short paragraphs on what the answer shows: how the figures compare (largest and smallest, shares of the total, gaps),',
+        'how they change over time where there are dates, what is unusual, and what it may mean for the business. Where you offer a possible reason,',
+        'say it is possible, never that it is so.',
+        'observations: the three to six things that stand out, one line each.',
+        'followUps: three questions the person could ask Silo next about the same data, written as they would ask them.',
+        'Use only what the answer states. Quote figures exactly as given (amounts with their currency); never invent a figure, a record or a name,',
+        'and never compute a figure the answer does not give unless it is a plain count or share of the rows shown. Where the answer says it shows',
+        'only part of the rows, say so. Never mention columns, rows, JSON or Silo\'s internals: speak of the things themselves.',
+      ].join('\n');
+      const data = Buffer.from(`${input.question === undefined ? '' : `The question: ${input.question}\n\n`}${input.answer}`, 'utf8');
+      const check = outputCheck(output.schema);
+      const prompt = assemblePrompt({ role: 'document_extraction', instructions, output, document: { mediaType: 'text/plain', bytes: data.length } });
+      const base: Base = {
+        callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role: 'document_extraction',
+        requestType: 'result_narrative', route: provider.route, model: provider.route.model, promptHash: prompt.hash,
+      };
+      const tokens = tokensBound(provider, undefined);
+      const refusal = (prompt.bytes > config.maxRequestBytes
+        ? { category: 'length_bound' as const, error: refuse.bound('model_request_bytes', config.maxRequestBytes, { bytes: prompt.bytes }) }
+        : undefined)
+        ?? (data.length > config.maxDocumentBytes
+          ? { category: 'length_bound' as const, error: refuse.bound('model_document_bytes', config.maxDocumentBytes, { bytes: data.length }) }
+          : undefined)
+        ?? tokens.refusal;
+      if (refusal) return refused(base, refusal, ctx.logger);
+      const result = await send(base, provider, prompt, tokens.tokens, ctx, check, { mediaType: 'text/plain', data });
+      return { model: result.model, narrative: resultNarrative.parse(result.output) };
     },
   };
 }

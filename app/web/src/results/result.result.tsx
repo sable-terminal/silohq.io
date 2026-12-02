@@ -23,8 +23,9 @@ import { hrefWith } from '../utils/href.util.ts';
 import { formatDateTime, formatNumber, plural } from '../utils/format.util.ts';
 import { columnValue, formatValue, type DataType } from '../utils/value.util.ts';
 import {
-  CompositionView, ComparisonView, DistributionView, FigureView, GraphView, keyOfGroup, RankingView, SeriesView, type ChartProps,
+  CompositionView, ComparisonView, countedOf, DistributionView, FigureView, GraphView, keyOfGroup, RankingView, SeriesView, type ChartProps,
 } from './charts.result.tsx';
+import { Narrative } from './narrative.result.tsx';
 import { measureMixed, measureText } from './money.result.ts';
 import { contextOf, measureName, proseOf, readFrom, type Names } from './prose.result.ts';
 import {
@@ -158,9 +159,11 @@ export interface ResultViewProps {
   onSelect?: ((selection: { group?: Record<string, unknown>; object?: string } | undefined) => void) | undefined;
   /** D401: the records behind a figure, a group's by its key (none for one figure over everything), where the page can list them. */
   behind?: ((key: Record<string, unknown>) => React.ReactNode) | undefined;
+  /** The question as the person asked it, for Silo's AI putting the answer into words. */
+  question?: string | undefined;
 }
 
-export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind }: ResultViewProps) {
+export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question }: ResultViewProps) {
   const { api } = useData();
   const names = useResultNames();
   const group = `r${useId().replace(/[^a-zA-Z0-9]/g, '')}-`;
@@ -220,6 +223,8 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
     onSelect(group !== undefined ? { group: group.key } : { object: next });
   };
   const props: ChartProps = { result, shape, names, selected: selection, onSelect: (k) => select(k === selection ? undefined : k), compact: tile !== undefined };
+  // A list with nothing to draw is drawn counted by the column that tells its records apart (2026-12-02).
+  const counted = useMemo(() => countedOf(result), [result]);
   if (atTile !== undefined) {
     return (
       <div className={styles.result}>
@@ -278,6 +283,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
         {current === 'prose' ? (
           <div className={styles.prose}>
             {sentences.slice(0, sentences.length - context.length).map((s, i) => <p key={i} className={i === 0 ? styles.lead : undefined}>{s}</p>)}
+            <Narrative queryId={result.queryId} question={question} />
             {context.length > 0 ? <ul className={styles.context}>{context.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
           </div>
         ) : current === 'view' ? (
@@ -286,7 +292,12 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
             {archetype !== undefined && authored === undefined && override === undefined ? (
               <p className={styles.muted}>Drawn as {articled(ARCHETYPE_LABEL[chosen])}: this answer&rsquo;s shape does not fit {articled(ARCHETYPE_LABEL[archetype])}, the author&rsquo;s choice.</p>
             ) : null}
-            <Archetypal archetype={shown} {...props} />
+            {shown === 'table' && counted !== undefined ? (
+              <>
+                <p className={styles.muted}>The {plural(result.total, 'record')} counted by {counted.column.displayName.toLowerCase()}; each one is in Table.</p>
+                <RankingView {...props} result={counted.result} shape={shapeOf(counted.result)} selected={undefined} onSelect={() => undefined} />
+              </>
+            ) : <Archetypal archetype={shown} {...props} />}
           </>
         ) : (
           <>

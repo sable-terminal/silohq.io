@@ -32,7 +32,8 @@ export interface ModelCall {
     | 'embedding'
     | 'transcription'
     | 'record_extraction'
-    | 'record_embedding';
+    | 'record_embedding'
+    | 'result_narrative';
   model: string;
   modelRoute: string;
   inputTokens: number;
@@ -85,7 +86,8 @@ export interface NewModelCall {
     | 'embedding'
     | 'transcription'
     | 'record_extraction'
-    | 'record_embedding';
+    | 'record_embedding'
+    | 'result_narrative';
   model: string;
   modelRoute: string;
   inputTokens: number;

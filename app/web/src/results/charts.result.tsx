@@ -339,3 +339,39 @@ export function GraphView({ result, shape, selected, onSelect, archetype }: Char
     </Frame>
   );
 }
+
+/**
+ * A list with neither a number nor a time to draw (Tommy, 2026-12-02: "Visual isn't visual"): its records counted by the
+ * column that groups them best (two to twelve short values, some shared, well under one a record), as a grouped answer a ranking draws.
+ * Undefined where no column does.
+ */
+export function countedOf(result: Result): { column: Result['columns'][number]; result: Result } | undefined {
+  const rows = result.page.objects;
+  if (result.kind !== 'objects' || rows.length < 2 || result.page.count > 1) return undefined;
+  let best: { column: Result['columns'][number]; counts: Map<string, { value: unknown; n: number }> } | undefined;
+  for (const column of result.columns) {
+    if (column.effect !== 'allow' || (column.dataType !== 'string' && column.dataType !== 'boolean')) continue;
+    const counts = new Map<string, { value: unknown; n: number }>();
+    for (const o of rows) {
+      const value = o.values[column.apiName];
+      if (o.disputed.includes(column.apiName) || value === null || value === undefined || value === '') continue;
+      const key = JSON.stringify(value);
+      counts.set(key, { value, n: (counts.get(key)?.n ?? 0) + 1 });
+    }
+    // It groups them: some value is shared, and there are well under one value a record (a registration number never counts).
+    const groups = counts.size >= 2 && counts.size <= 12 && counts.size <= Math.max(2, Math.ceil(rows.length * 0.6)) && [...counts.values()].some((c) => c.n >= 2);
+    if (!groups || [...counts.values()].some((c) => String(c.value).length > 60)) continue;
+    if (best === undefined || counts.size > best.counts.size) best = { column, counts };
+  }
+  if (best === undefined) return undefined;
+  const column = best.column;
+  const groups = [...best.counts.values()].sort((a, b) => b.n - a.n)
+    .map((c) => ({ key: { [column.apiName]: c.value as never }, measures: { count: c.n }, objects: c.n, excluded: {} }));
+  return {
+    column,
+    result: {
+      ...result, kind: 'groups', columns: [column], measures: [{ as: 'count', fn: 'count', node: 0, name: null }], orderedBy: [{ apiName: 'count', direction: 'desc' }],
+      total: groups.length, page: { index: 0, count: 1, objects: [], groups },
+    } as Result,
+  };
+}

@@ -4,7 +4,8 @@
 import type { resolveActionTargets } from '../../contracts/executor/actionTargets.contract.ts';
 import type { readObjectView } from '../../contracts/executor/objectView.contract.ts';
 import type { readSeries, summariseSeries } from '../../contracts/executor/series.contract.ts';
-import type { readResult, readResultPage, runObjectSet, runPlan } from '../../contracts/executor/result.contract.ts';
+import type { narrateResultFor, readResult, readResultPage, runObjectSet, runPlan } from '../../contracts/executor/result.contract.ts';
+import { narrateResult } from '../../services/executor/narrate.service.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import { resolveActionTargets as targetsOf } from '../../services/executor/actionTargets.service.ts';
 import { readPage, readResult as readWhole, runPlan as run, type ExecutorDeps } from '../../services/executor/execute.service.ts';
@@ -16,6 +17,7 @@ export function runController(deps: ExecutorDeps): {
   runPlan: RouteHandlers<typeof runPlan>;
   readResultPage: RouteHandlers<typeof readResultPage>;
   readResult: RouteHandlers<typeof readResult>;
+  narrateResultFor: RouteHandlers<typeof narrateResultFor>;
   runObjectSet: RouteHandlers<typeof runObjectSet>;
   readObjectView: RouteHandlers<typeof readObjectView>;
   readSeries: RouteHandlers<typeof readSeries>;
@@ -52,6 +54,9 @@ export function runController(deps: ExecutorDeps): {
     },
     readResult: {
       handle: ({ params }, ctx) => readWhole(deps, { request: ctx.request, correlationId: ctx.correlationId }, params.queryId),
+    },
+    narrateResultFor: {
+      handle: ({ params, body }, ctx) => narrateResult(deps, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, params.queryId, body.question),
     },
     readResultPage: {
       handle: ({ params }, ctx) => readPage(deps, { request: ctx.request, correlationId: ctx.correlationId }, params.queryId, params.page),

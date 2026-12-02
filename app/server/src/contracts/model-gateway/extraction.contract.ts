@@ -77,3 +77,37 @@ export const extractRecords = defineContract({
   }),
   maxBodyBytes: 512 * 1024,
 });
+
+/** An answer in words (2026-12-02): what it shows, what stands out, and what to ask next. */
+export const resultNarrative = z.object({
+  /** One sentence: the answer. */
+  headline: z.string().min(1).max(500),
+  /** What the answer shows, in depth: comparisons, shares, changes over time, outliers, each figure as the answer gives it. */
+  paragraphs: z.array(z.string().min(1).max(2_000)).min(1).max(6),
+  /** What stands out, one line each. */
+  observations: z.array(z.string().min(1).max(500)).max(8),
+  /** Questions to ask next, in the asker's words, about the same data. */
+  followUps: z.array(z.string().min(1).max(300)).max(5),
+});
+
+/**
+ * An answer put into words (Tommy, 2026-12-02: "allow the AI to put it into words so that I can discuss it further"): the
+ * third disclosed carve-out from "no record values in a prompt". Only from the executor, only an answer as its own asker
+ * reads it, only from connections whose super admin has not switched Silo's AI reading their records off (on by default,
+ * the switch D381 checks), checked here again; recorded as request type result_narrative, never the text.
+ */
+export const narrateResult = defineContract({
+  service: 'model-gateway', name: 'narrateResult', method: 'POST', path: '/v1/result-narratives',
+  callers: ['executor'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 180_000,
+  body: z.strictObject({
+    connectionIds: z.array(z.uuid()).min(1).max(20),
+    /** The question as the person asked it, where the caller has it. */
+    question: z.string().min(1).max(2_000).optional(),
+    /** The answer as text: what it is about, its columns and its rows. A record value: never logged. */
+    answer: recordValue(z.string().min(1).max(200_000)),
+  }),
+  response: z.object({ model: z.string(), narrative: resultNarrative }),
+  maxBodyBytes: 512 * 1024,
+});

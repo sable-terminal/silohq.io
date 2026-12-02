@@ -14,7 +14,7 @@ export const AREAS: readonly Area[] = [
         keywords: ['question', 'chat', 'natural language', 'ai'],
         routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'readAskProgress', 'rerunAskTurn', 'draftAskTable', 'listAskBehind', 'readQuestionSuggestions',
           'keepAskCheck', 'listAskChecks', 'removeAskCheck', 'runAskChecks', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
-          'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage'],
+          'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage', 'narrateResult'],
       },
       {
         id: 'views', label: 'Saved views', href: '/ask/views/', icon: 'star',

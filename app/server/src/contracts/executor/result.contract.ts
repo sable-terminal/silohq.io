@@ -361,3 +361,24 @@ export const readResultPage = defineContract({
     groups: z.array(resultGroup),
   }),
 });
+
+/**
+ * A result put into words for its own actor (2026-12-02): its first page sent to Silo's AI under the result_narrative
+ * carve-out (model-gateway narrateResult), from connections whose records Silo's AI may read.
+ */
+export const narrateResultFor = defineContract({
+  service: 'executor', name: 'narrateResultFor', method: 'POST', path: '/v1/results/:queryId/narratives',
+  callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  timeoutMs: 180_000,
+  params: z.strictObject({ queryId: z.uuid() }),
+  body: z.strictObject({ question: z.string().trim().min(1).max(2_000).optional() }),
+  response: z.object({
+    model: z.string(),
+    narrative: z.object({ headline: z.string(), paragraphs: z.array(z.string()), observations: z.array(z.string()), followUps: z.array(z.string()) }),
+    /** The rows it was written from, and whether that is all of them. */
+    rowsRead: z.int(),
+    whole: z.boolean(),
+  }),
+  maxBodyBytes: 4 * 1024,
+});
