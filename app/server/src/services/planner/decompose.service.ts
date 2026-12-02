@@ -432,8 +432,8 @@ export interface Program {
   calendar: Calendar;
   bounds: PlanExplanation['bounds'];
   defaults: { timeFields: { node: number; property: string }[]; routes: { hop: number; routeId: string }[] };
-  /** D412: the hops from the root to its deepest filtered node: the other way the executor may read them (see leads). */
-  leadPath?: number[] | undefined;
+  /** D412: the hops from the root to each filtered node, the deepest first: the ways the executor may read them (see leads). */
+  leadPaths?: number[][] | undefined;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -927,7 +927,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   // hop carries only the keys that reach the filter. Only along single-system types and direct routes, and never for a
   // node only required to be reached (it would be read whole). With no filter on the root it leads; with one, the root
   // leads and this path is the executor's other way, taken where the root's way carries more keys than a hop may.
-  let leadPath: number[] | undefined;
+  let leadPaths: number[][] | undefined;
   if (hops.length > 0 && plan.history === undefined && plan.asOf === undefined) {
     const parent = new Map(hops.filter((h) => !h.hidden).map((h) => [h.to, h]));
     const pathTo = (node: number): HopProgram[] | undefined => {
@@ -940,13 +940,15 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       }
       return path;
     };
-    const lead = nodes.filter((n) => n.node !== 0 && n.hidden !== true && nodeFilters[n.node]!.length > 0)
+    // Every filtered node's path, the deepest first: the first leads; the others are the executor's further ways, tried
+    // in turn where a way carries more keys than a hop may (two filtered branches: the bolt, or the builds in October).
+    const paths = nodes.filter((n) => n.node !== 0 && n.hidden !== true && nodeFilters[n.node]!.length > 0)
       .map((n) => pathTo(n.node))
       .filter((path): path is HopProgram[] => path !== undefined && path.every((h) => h.junction === undefined && nodes[h.from]!.mode === 'single_source' && nodes[h.to]!.mode === 'single_source'))
-      .sort((a, b) => b.length - a.length)[0];
-    if (lead !== undefined) {
-      leadPath = lead.map((h) => h.index);
-      if (nodeFilters[0]!.length === 0) for (const h of lead) h.leads = 'to';
+      .sort((a, b) => b.length - a.length);
+    if (paths.length > 0) {
+      leadPaths = paths.map((path) => path.map((h) => h.index));
+      if (nodeFilters[0]!.length === 0) for (const h of paths[0]!) h.leads = 'to';
     }
   }
 
@@ -1024,7 +1026,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     ? await warehouseAggregateOf(deps, call, plan, nodes[0]!, nodeFilters[0]!, options.freshnessToleranceSeconds, across) : undefined;
   return {
     plan, parameters, manifest, access, nodes, hops, periods, asOf, history, calendar, defaults, aggregatePushdown, warehouseAggregate,
-    ...(leadPath === undefined ? {} : { leadPath }),
+    ...(leadPaths === undefined ? {} : { leadPaths }),
     bounds: {
       rowsPerSource: deps.bounds.maxRowsPerSourceStep,
       keysPerHop: Math.min(deps.bounds.fanOutPerHop, 10_000),

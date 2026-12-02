@@ -923,19 +923,29 @@ export class Run {
     if (this.program.warehouseAggregate !== undefined && this.mayPushAggregate && await this.readWarehouseAggregate()) return;
     if (this.program.aggregatePushdown !== undefined && this.mayPushAggregate && await this.readAggregate()) return;
     const { hops } = this.program;
-    // The planner's way first; where it carries more keys than a hop may, the other way (D412): the root leading where
-    // the filtered node led, or the filtered node where the root led. The same answer either way, read afresh.
+    // The planner's way first; where it carries more keys than a hop may, the other ways in turn (D412): the root
+    // leading, then each filtered node leading, the deepest first. The same answer every way, each read afresh; where
+    // none fits, the planner's way's refusal stands.
     const planned = new Set(hops.filter((h) => h.leads === 'to').map((h) => h.index));
-    const other = planned.size > 0 ? new Set<number>() : new Set(this.program.leadPath ?? []);
-    try {
-      await this.traverse(planned);
-    } catch (error) {
-      if (!(error instanceof Refused) || error.refusal.code !== 'query.bound_keys_per_hop' || (planned.size === 0 && other.size === 0)) throw error;
-      this.population.length = 0;
-      this.links.clear();
-      this.excludedByDispute = 0;
-      await this.traverse(other);
+    const ways: ReadonlySet<number>[] = [planned];
+    for (const way of [new Set<number>(), ...(this.program.leadPaths ?? []).map((p) => new Set(p))]) {
+      if (!ways.some((w) => w.size === way.size && [...w].every((i) => way.has(i)))) ways.push(way);
     }
+    let first: unknown;
+    for (const way of ways) {
+      try {
+        await this.traverse(way);
+        first = undefined;
+        break;
+      } catch (error) {
+        if (!(error instanceof Refused) || error.refusal.code !== 'query.bound_keys_per_hop') throw error;
+        first ??= error;
+        this.population.length = 0;
+        this.links.clear();
+        this.excludedByDispute = 0;
+      }
+    }
+    if (first !== undefined) throw first;
     await this.afterTraversal();
   }
 

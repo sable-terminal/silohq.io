@@ -134,4 +134,28 @@ describe('the filtered side leads a chain (D412)', () => {
     const serials = out.result!.page.objects.map((o) => o.values['serial_number']);
     assert.deepEqual(serials, [...new Set(PARTS.filter((p) => p.lot_number === 'L-7').map((p) => p.serial_number))].sort());
   });
+
+  test('two filtered branches: where the first carries too many keys, the next leads (D412)', async () => {
+    const builds = linkBetween('builds', 'build_parts');
+    const lots = linkBetween('build_parts', 'lots');
+    const plan = {
+      schemaVersion: '1', ontologyVersionId: manifest.version.id,
+      nodes: [
+        { objectTypeId: type('build_parts').id },
+        { objectTypeId: type('lots').id, filters: [{ property: prop('lots', 'status'), op: 'eq', value: { param: 'p1' } }] },
+        { objectTypeId: type('builds').id, filters: [{ property: prop('builds', 'customer'), op: 'eq', value: { param: 'p2' } }] },
+      ],
+      hops: [
+        { from: 0, to: 1, linkTypeId: lots.id, routeId: lots.routes[0]!.id },
+        { from: 0, to: 2, linkTypeId: builds.id, routeId: builds.routes[0]!.id },
+      ],
+      select: [{ node: 0, property: prop('build_parts', 'trace_id') }],
+      sort: [{ property: prop('build_parts', 'trace_id'), direction: 'asc' }],
+    } as QueryPlanInput;
+    const out = await run(plan, { p1: 'released', p2: 'Customer 3' });
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 500));
+    const customer3 = new Set(BUILDS.filter((b) => b.customer === 'Customer 3').map((b) => b.serial_number));
+    const expected = PARTS.filter((p) => p.lot_number !== 'L-7' && customer3.has(p.serial_number)).map((p) => p.trace_id).sort();
+    assert.deepEqual(out.result!.page.objects.map((o) => o.values['trace_id']), expected);
+  });
 });
