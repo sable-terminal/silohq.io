@@ -119,7 +119,7 @@ export async function configureDetector(deps: RecognitionDeps, ctx: Context, obj
   }
   if (input.scan !== undefined) {
     const s = input.scan;
-    input = { ...input, properties: [s.planned, s.actual, s.measure, s.value, s.quantity, s.item, ...s.by].filter((x): x is string => x !== undefined), timeField: null };
+    input = { ...input, properties: [s.planned, s.actual, s.measure, s.value, s.quantity, s.item, s.currency, s.severity, ...s.by].filter((x): x is string => x !== undefined), timeField: null };
   }
   if ((detectorKey === 'name_screening') !== (input.screening !== undefined)) {
     throw new AppError('validation', detectorKey === 'name_screening' ? 'name screening names its list and fields' : 'only name screening takes screening settings', {

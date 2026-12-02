@@ -32,6 +32,8 @@ import { runScreening } from './screening.service.ts';
 import { runClauses } from './clauses.service.ts';
 import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, type HistoryDetector } from './history.service.ts';
 import { isScan, runScan, type ScanDetector, type ScanRoles } from './scan.service.ts';
+import { reach, reachFinding, reachPlan, readsFor, stepsOf } from './reach.service.ts';
+import type { PopulationObject } from './detectors.service.ts';
 import { identifierText, singleSourceObjectId } from '../../utils/siloObjectId.util.ts';
 import { scanSettings } from '../../contracts/recognition/detector.contract.ts';
 
@@ -97,7 +99,7 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
     }
     // D414: a scan detector's own arithmetic over the population, by the roles its settings name.
     if (plan.state === undefined && isScan(plan.detector.key) && population !== undefined && population.kind === 'read') {
-      runs.push(await recordScanRun(deps, who, ctx.correlationId, plan, type, configOf(plan.detector)!, population, startedAt));
+      runs.push(await recordScanRun(deps, ctx, who, plan, type, configOf(plan.detector)!, population, startedAt));
       continue;
     }
     if (plan.state !== undefined || population === undefined || population.kind !== 'read') {
@@ -194,19 +196,23 @@ async function recordFindingsRun(deps: RecognitionDeps, who: Actor, correlationI
 }
 
 /** D414: a scan detector's run: its roles by API name, its arithmetic (scan.service.ts), its findings kept as any detector's. */
-async function recordScanRun(deps: RecognitionDeps, who: Actor, correlationId: string, plan: Plan, type: ObjectTypeView, config: DetectorConfiguration,
+async function recordScanRun(deps: RecognitionDeps, ctx: Context, who: Actor, plan: Plan, type: ObjectTypeView, config: DetectorConfiguration,
   population: Extract<PopulationRead, { kind: 'read' }>, startedAt: string): Promise<RunView> {
   const settings = scanSettings.parse(config.settings);
   const name = (id: string | undefined) => (id === undefined ? undefined : type.properties.find((p) => p.identityId === id)?.apiName);
   const roles: ScanRoles = {
     planned: name(settings.planned), actual: name(settings.actual), by: settings.by.map(name).filter((n): n is string => n !== undefined),
     measure: name(settings.measure), values: settings.values, value: name(settings.value), quantity: name(settings.quantity), item: name(settings.item),
+    currency: name(settings.currency), severity: name(settings.severity), severe: settings.severe,
   };
-  const findings = runScan(plan.detector.key as ScanDetector, population.objects, roles, new Date().toISOString().slice(0, 10));
+  const findings = plan.detector.key === 'problem_reach'
+    ? await reachFindings(deps, ctx, type, population.objects, roles, plan.examined.map((p) => p.apiName))
+    : runScan(plan.detector.key as ScanDetector, population.objects, roles, new Date().toISOString().slice(0, 10));
   // What each finding is about, where its key is another type's identifier: that object, by its Silo id (an identifier).
   const byId = new Map(population.objects.map((o) => [o.id, o]));
   for (const f of findings) {
-    const scan = f.extra?.['scan'] as { groupBy: string; example: string } | undefined;
+    const scan = f.extra?.['scan'] as { groupBy: string; example: string; about?: unknown } | undefined;
+    if (scan?.about !== undefined) continue;
     const example = byId.get(scan?.example ?? '');
     const about = settings.about?.find((a) => name(a.by) === scan?.groupBy);
     const identifier = about === undefined || example === undefined ? undefined : identifierText(example.values[scan!.groupBy]);
@@ -214,10 +220,44 @@ async function recordScanRun(deps: RecognitionDeps, who: Actor, correlationId: s
       f.extra = { scan: { ...scan, about: { objectTypeId: about.objectTypeId, objectId: singleSourceObjectId(who.organisationId, about.objectTypeId, about.connectionId, about.sourceObject, identifier) } } };
     }
   }
-  return persistFindingsRun(deps, who, correlationId, plan, type, startedAt, {
+  return persistFindingsRun(deps, who, ctx.correlationId, plan, type, startedAt, {
     population: population.objects.length, raise: () => findings, coverage: (properties) => coverageOf(population, properties),
     perProperty: false, derive: () => 1, inputs: [],
   });
+}
+
+/**
+ * D414, problem_reach: each open, critical problem record traced through the lot it names (reach.service.ts), the
+ * populations its steps need read through the executor as the runner; a finding about each problem that reached anything.
+ */
+async function reachFindings(deps: RecognitionDeps, ctx: Context, type: ObjectTypeView, objects: readonly PopulationObject[], roles: ScanRoles,
+  properties: string[]): Promise<RawFinding[]> {
+  const key = roles.by[0];
+  if (key === undefined || roles.measure === undefined) return [];
+  const open = new Set(roles.values ?? []);
+  const severe = new Set(roles.severe ?? []);
+  const problems = objects.filter((o) => open.has(String(o.values[roles.measure!])) && (roles.severity === undefined || severe.has(String(o.values[roles.severity]))));
+  if (problems.length === 0) return [];
+  const manifest = await readManifest(deps, ctx);
+  const steps = stepsOf(manifest);
+  const reachable = reachPlan(steps, type, key);
+  if (reachable === undefined) return [];
+  const populations = new Map<string, PopulationObject[]>();
+  for (const [typeId, ids] of readsFor(steps, reachable)) {
+    const read = await readPopulation(deps, ctx, manifest, typeId, [...ids]);
+    if (read.kind === 'read') populations.set(typeId, read.objects);
+  }
+  const out: RawFinding[] = [];
+  for (const problem of problems) {
+    const lot = JSON.stringify(problem.values[key]);
+    if (problem.values[key] === null || problem.values[key] === undefined) continue;
+    const found = reachFinding([problem], key, properties, reach(steps, reachable, new Set([lot]), populations));
+    if (found === undefined) continue;
+    const scan = (found.extra as { scan: Record<string, unknown> }).scan;
+    scan['about'] = { objectTypeId: type.id, objectId: problem.id };
+    out.push(found);
+  }
+  return out.sort((a, b) => b.score - a.score);
 }
 
 /** Transitions a history detector reads in one run; more is refused as bounded, never judged in part. */

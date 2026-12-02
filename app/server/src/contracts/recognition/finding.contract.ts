@@ -82,6 +82,8 @@ export const computationView = z.object({
     party: z.string().optional(),
     about: z.object({ objectTypeId: z.uuid(), objectId: z.uuid() }).optional(),
     figures: z.record(z.string(), z.number().nullable()),
+    /** The currency of the amount at stake, where the records it rests on name one (ISO 4217). */
+    currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   }).optional(),
 });
 
@@ -164,6 +166,11 @@ export const scanFindingView = z.object({
   groupedBy: z.string().nullable(),
   value: z.number(),
   figures: z.record(z.string(), z.number().nullable()),
+  /** The currency of the amount at stake, where there is one. */
+  currency: z.string().nullable(),
+  /** problem_reach: what the problem's lot reached, by type (as the reader names them), and the parties on it (customers). */
+  reached: z.array(z.object({ name: z.string(), count: z.int() })),
+  parties: z.array(z.object({ name: z.string(), count: z.int() })),
   raisedAt: z.string(),
 });
 

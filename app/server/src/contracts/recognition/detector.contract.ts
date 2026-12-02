@@ -87,6 +87,11 @@ export const scanSettings = z.strictObject({
   value: z.uuid().optional(),
   quantity: z.uuid().optional(),
   item: z.uuid().optional(),
+  /** The property naming the currency of the amounts at stake. */
+  currency: z.uuid().optional(),
+  /** problem_reach: the severity, and its values meaning critical. */
+  severity: z.uuid().optional(),
+  severe: z.array(z.string().min(1).max(200)).max(20).optional(),
   /** What each key names, where it is another type's identifier: a finding then names that object (a supplier) by its id. */
   about: z.array(z.strictObject({ by: z.uuid(), objectTypeId: z.uuid(), connectionId: z.uuid(), sourceObject: z.string().min(1).max(512) })).max(4).optional(),
 });

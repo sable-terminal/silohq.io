@@ -8,6 +8,8 @@
 //   a price                    money named for a price or rate per unit;
 //   an outcome                 an enum or a short text whose values include a failure (failed, rejected, defective);
 //   a status                   one whose values include open (open, pending, outstanding, awaiting);
+//   a severity                 one whose values include critical (critical, severe, urgent, high), for a problem's reach;
+//   a batch                    a key naming a lot, batch, heat, goods receipt or delivery;
 //   the keys                   the fields a record holds of another type's records (a supplier, a part): what a
 //                              finding is about; for single_source, one named for an item and one for a party;
 //   what is at stake           money named for a value or total, else any money.
@@ -34,6 +36,10 @@ const OUTCOME = /\b(result|outcome|decision|ud|verdict|status|stat|state|disposi
 const FAILURE = /\b(fail|failed|failure|reject|rejected|defect|defective|non.?conform\w*|scrap|nok)\b/i;
 const OPEN = /^(open|opened|pending|outstanding|in progress|awaiting|wip|not received|unfilled)$/i;
 const PARTY = /\b(supplier|vendor|vend|carrier|customer|cust|seller|manufacturer|contractor)\b/;
+const SEVERITY = /\b(sev|severity|priority|criticality|grade|impact)\b/;
+const SEVERE = /^(critical|crit|severe|urgent|high|very high|blocker|p1|sev ?1)$/i;
+/** A key naming a batch: a lot, a batch, a heat, a goods receipt or delivery. */
+const BATCH = /\b(lot|batch|heat|charge|grn|receipt|delivery|consignment)\b/;
 const ITEM = /\b(part|material|matl|item|product|sku|component|article)\b/;
 
 const money = (p: Property) => typeof p.typeParams?.['currencyProperty'] === 'string' || typeof p.typeParams?.['currency'] === 'string';
@@ -79,17 +85,29 @@ export function rolesOf(manifest: OntologyManifest, t: ObjectTypeView, textValue
     ? [...new Set(p.mappings.flatMap((m) => Object.values(m.valueMap ?? {})))] : [...(textValues.get(p.identityId) ?? [])]);
   const outcome = props.find((p) => (p.dataType === 'enum' || p.dataType === 'string') && OUTCOME.test(words(p)) && valuesOf(p).some((v) => FAILURE.test(v)));
   const status = props.find((p) => (p.dataType === 'enum' || p.dataType === 'string') && OUTCOME.test(words(p)) && valuesOf(p).some((v) => OPEN.test(v.trim())));
-  const base = { by, ...(about.length === 0 ? {} : { about }), ...(value === undefined ? {} : { value: value.identityId }) };
+  // The currency the amounts at stake are in, where they name one beside them (D401).
+  const currencyName = value?.typeParams?.['currencyProperty'];
+  const currency = typeof currencyName === 'string' ? props.find((p) => p.apiName === currencyName) : undefined;
+  const base = { by, ...(about.length === 0 ? {} : { about }), ...(value === undefined ? {} : { value: value.identityId }), ...(currency === undefined ? {} : { currency: currency.identityId }) };
   const out: Partial<Record<ScanDetector, ScanSettings>> = {};
   if (planned !== undefined && actual !== undefined) out.late_against_plan = { ...base, planned: planned.identityId, actual: actual.identityId };
   const when = actual ?? dates.find((p) => p.identityId === t.timeFields.find((f) => f.isDefault)?.propertyIdentityId);
   const items = keys.filter((k) => named(k, ITEM));
   if (price !== undefined && when !== undefined) {
     out.price_creep = { by: (items.length > 0 ? items : keys).map((k) => k.property.identityId), ...(about.length === 0 ? {} : { about }), measure: price.identityId, actual: when.identityId,
-      ...(quantity === undefined ? {} : { quantity: quantity.identityId }) };
+      ...(quantity === undefined ? {} : { quantity: quantity.identityId }), ...(currency === undefined ? {} : { currency: currency.identityId }) };
   }
   if (outcome !== undefined) out.failure_rate = { ...base, measure: outcome.identityId, values: valuesOf(outcome).filter((v) => FAILURE.test(v)) };
   if (status !== undefined && planned !== undefined) out.overdue_open = { ...base, measure: status.identityId, planned: planned.identityId, values: valuesOf(status).filter((v) => OPEN.test(v.trim())) };
+  // problem_reach: open records of a critical severity naming a batch: what that batch reached.
+  const severity = props.find((p) => (p.dataType === 'enum' || p.dataType === 'string') && SEVERITY.test(words(p)) && valuesOf(p).some((v) => SEVERE.test(v.trim())));
+  const batch = keys.find((k) => named(k, BATCH));
+  if (status !== undefined && severity !== undefined && batch !== undefined) {
+    out.problem_reach = {
+      by: [batch.property.identityId], measure: status.identityId, values: valuesOf(status).filter((v) => OPEN.test(v.trim())),
+      severity: severity.identityId, severe: valuesOf(severity).filter((v) => SEVERE.test(v.trim())),
+    };
+  }
   const item = items[0];
   const party = keys.find((k) => named(k, PARTY) && k !== item);
   if (item !== undefined && party !== undefined) {
@@ -104,7 +122,7 @@ export async function setUpScan(deps: RecognitionDeps, ctx: Context): Promise<{ 
   const configured: { objectTypeId: string; detector: ScanDetector }[] = [];
   for (const t of manifest.objectTypes.filter((x) => x.status === 'active')) {
     // An outcome or status held as text: its few values, read once.
-    const texts = live(t).filter((p) => p.dataType === 'string' && OUTCOME.test(words(p)));
+    const texts = live(t).filter((p) => p.dataType === 'string' && (OUTCOME.test(words(p)) || SEVERITY.test(words(p))));
     const textValues = new Map<string, string[]>();
     if (texts.length > 0) {
       const read = await readPopulation(deps, ctx, manifest, t.id, texts.map((p) => p.identityId));

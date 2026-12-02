@@ -1,6 +1,6 @@
 // What the scan found (D414), in words: each finding as one sentence from its figures, about what it names (a supplier,
 // a part) as the reader may see it. Figures are Silo's (computed by the scan's detectors), never a model's; an amount
-// at stake is said as the records' own amount, without a currency the finding does not carry.
+// at stake is said in its currency where every record it rests on names the same one.
 
 import type { Output } from '../../api/client.api.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -30,8 +30,24 @@ export function scanSentence(f: ScanFinding): string {
       return `${who}: ${n(x['failed'])} of ${n(x['records'])} ${records} failed (${n(f.value, 1)}%, against ${n(x['everyone'], 1)}% for everyone).`;
     case 'overdue_open':
       return `${who}: ${plural(x['overdue'] ?? f.records, records.replace(/s$/, ''), records)} past their planned date, the oldest by ${n(x['mostDaysOverdue'])} days.`;
+    case 'problem_reach': {
+      const reached = f.reached.map((r) => `${n(r.count)} ${r.count === 1 ? r.name.replace(/s$/, '') : r.name}`.toLowerCase());
+      const parties = f.parties.map((p) => `${n(p.count)} ${p.count === 1 ? p.name.toLowerCase() : `${p.name.toLowerCase().replace(/s$/, '')}s`}`);
+      const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+      return `${who}, open and critical: its lot reached ${list(reached)}${parties.length > 0 ? `, for ${list(parties)}` : ''}.`;
+    }
     default:
       return `${f.detectorName}: ${who}.`;
+  }
+}
+
+/** An amount in its currency where the finding names one (GBP 12,120.00 as £12,120.00), else the figure alone. */
+function amount(v: number, currency: string | null): string {
+  if (currency === null) return formatNumber(v, 2);
+  try {
+    return new Intl.NumberFormat('en-GB', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v);
+  } catch {
+    return `${currency} ${formatNumber(v, 2)}`;
   }
 }
 
@@ -39,5 +55,5 @@ export function scanSentence(f: ScanFinding): string {
 export function scanStake(f: ScanFinding): string | undefined {
   const v = f.figures['atStake'];
   if (v === null || v === undefined || v <= 0) return undefined;
-  return f.detector === 'price_creep' ? `cost ${formatNumber(v, 2)} more` : `${formatNumber(v, 2)} at stake`;
+  return f.detector === 'price_creep' ? `cost ${amount(v, f.currency)} more` : `${amount(v, f.currency)} at stake`;
 }

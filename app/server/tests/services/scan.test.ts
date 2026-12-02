@@ -13,7 +13,7 @@ import { createConnector, createManifestVersion } from '../../src/contracts/conn
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
 import { runScan } from '../../src/contracts/recognition/detector.contract.ts';
-import { listFindings } from '../../src/contracts/recognition/finding.contract.ts';
+import { listFindings, listScanFindings } from '../../src/contracts/recognition/finding.contract.ts';
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
 import { singleSourceObjectId } from '../../src/utils/siloObjectId.util.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
@@ -29,13 +29,30 @@ const GOODS = Array.from({ length: 300 }, (_, i) => {
   const late = party === 'SUP-02' ? (i > 220 ? 8 + Math.floor((i - 220) / 6) : 0) : i % 7 === 0 ? 1 : 0;
   // SUP-03: a price creeping from 40 to over 52.
   const price = party === 'SUP-03' ? 40 + Math.floor(i / 25) : 10 + (i % 3) / 10;
-  return { id: `G-${1000 + i}`, party_code: party, promised_on: promised, received_on: day(Math.floor(i * 330 / 300) + late), unit_price: price, quantity: 100, line_value: price * 100, currency: 'GBP' };
+  return { id: `G-${1000 + i}`, party_code: party, lot_number: `LOT-${1000 + i}`, promised_on: promised, received_on: day(Math.floor(i * 330 / 300) + late), unit_price: price, quantity: 100, line_value: price * 100, currency: 'GBP' };
 });
+// Builds from the goods' lots; lot LOT-1150 went into every tenth build, for four customers; two of those came back.
+const BUILDS = Array.from({ length: 60 }, (_, i) => ({ serial: `S-${i}`, built_on: day(200 + i), customer: `Customer ${Math.floor(i / 10) % 4}` }));
+const BUILD_PARTS = BUILDS.flatMap((b, i) => [
+  { trace: `T-${i}-a`, serial: b.serial, lot_number: `LOT-${1000 + ((i * 3) % 140)}` },
+  ...(i % 10 === 0 ? [{ trace: `T-${i}-b`, serial: b.serial, lot_number: 'LOT-1150' }] : []),
+]);
+const RETURNS = [{ rma: 'RMA-1', serial: 'S-0', returned_on: day(300) }, { rma: 'RMA-2', serial: 'S-20', returned_on: day(310) }, { rma: 'RMA-3', serial: 'S-7', returned_on: day(311) }];
+// Problems: one open and critical (on LOT-1150), one critical but closed, one open but only major.
+const NCRS = [
+  { number: 'NCR-1', lot_number: 'LOT-1150', status: 'open', severity: 'critical', raised_on: day(305) },
+  { number: 'NCR-2', lot_number: 'LOT-1010', status: 'closed', severity: 'critical', raised_on: day(100) },
+  { number: 'NCR-3', lot_number: 'LOT-1020', status: 'open', severity: 'major', raised_on: day(120) },
+];
 // SUP-05 fails one check in three; the rest now and then, spread across them.
 const CHECKS = GOODS.map((g, i) => ({ id: `CHK-${i}`, party_code: g.party_code, result: g.party_code === 'SUP-05' ? (Math.floor(i / 6) % 3 === 0 ? 'fail' : 'pass') : i % 41 === 0 ? 'fail' : 'pass' }));
 EXTRA_ROWS['/v1/parties'] = PARTIES;
 EXTRA_ROWS['/v1/goods'] = GOODS;
 EXTRA_ROWS['/v1/checks'] = CHECKS;
+EXTRA_ROWS['/v1/builds'] = BUILDS;
+EXTRA_ROWS['/v1/build_parts'] = BUILD_PARTS;
+EXTRA_ROWS['/v1/returns'] = RETURNS;
+EXTRA_ROWS['/v1/ncrs'] = NCRS;
 
 let r: RecognitionCell;
 let connectionId = '';
@@ -63,9 +80,16 @@ before(async () => {
     auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
     objects: [
       { name: 'parties', identifier: ['id'], source: rest('/v1/parties'), fields: [f('id'), f('name')] },
-      { name: 'goods', identifier: ['id'], source: rest('/v1/goods'),
-        fields: [f('id'), f('party_code'), f('promised_on', 'date'), f('received_on', 'date'), f('unit_price', 'number'), f('quantity', 'integer'), f('line_value', 'number'), f('currency')],
+      { name: 'goods', identifier: ['id'], uniqueKeys: [['lot_number']], source: rest('/v1/goods'),
+        fields: [f('id'), f('party_code'), f('lot_number'), f('promised_on', 'date'), f('received_on', 'date'), f('unit_price', 'number'), f('quantity', 'integer'), f('line_value', 'number'), f('currency')],
         relationships: [{ field: 'party_code', targetObject: 'parties', targetField: 'id', kind: 'foreign_key' }] },
+      { name: 'builds', identifier: ['serial'], source: rest('/v1/builds'), fields: [f('serial'), f('built_on', 'date'), f('customer')] },
+      { name: 'build_parts', identifier: ['trace'], source: rest('/v1/build_parts'), fields: [f('trace'), f('serial'), f('lot_number')],
+        relationships: [{ field: 'serial', targetObject: 'builds', targetField: 'serial', kind: 'foreign_key' }, { field: 'lot_number', targetObject: 'goods', targetField: 'lot_number', kind: 'foreign_key' }] },
+      { name: 'returns', identifier: ['rma'], source: rest('/v1/returns'), fields: [f('rma'), f('serial'), f('returned_on', 'date')],
+        relationships: [{ field: 'serial', targetObject: 'builds', targetField: 'serial', kind: 'foreign_key' }] },
+      { name: 'ncrs', identifier: ['number'], source: rest('/v1/ncrs'), fields: [f('number'), f('lot_number'), f('status'), f('severity'), f('raised_on', 'date')],
+        relationships: [{ field: 'lot_number', targetObject: 'goods', targetField: 'lot_number', kind: 'foreign_key' }] },
       { name: 'checks', identifier: ['id'], source: rest('/v1/checks'), fields: [f('id'), f('party_code'), f('result')],
         relationships: [{ field: 'party_code', targetObject: 'parties', targetField: 'id', kind: 'foreign_key' }] },
     ],
@@ -106,5 +130,19 @@ describe('the scan (D414)', () => {
     assert.equal(failing[0]?.computation.scan?.about?.objectId, supplier('SUP-05'));
     assert.deepEqual(new Set([...late, ...price, ...failing].map((x) => x.computation.scan?.about?.objectId)), new Set([supplier('SUP-02'), supplier('SUP-03'), supplier('SUP-05')]),
       'nothing raised about the suppliers doing nothing wrong');
+  });
+
+  test('an open, critical problem traced through its lot: what it reached, by type and customer; the closed and the minor ones not raised', async () => {
+    const reached = (await r.gateway.call(listFindings, { query: { detector: 'problem_reach' } }, r.cell.as(r.root))).findings;
+    const manifest = await r.gateway.call(getManifest, { query: {} }, r.cell.as(r.root));
+    const ncrs = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === 'ncrs'))!;
+    assert.equal(reached.length, 1, JSON.stringify(reached.map((x) => x.computation)).slice(0, 400));
+    assert.equal(reached[0]!.computation.scan?.about?.objectId, singleSourceObjectId(r.cell.org, ncrs.id, connectionId, 'ncrs', 'NCR-1'));
+    const shown = (await r.gateway.call(listScanFindings, { query: { limit: 20 } }, r.cell.as(r.root))).findings.find((x) => x.detector === 'problem_reach')!;
+    // Named by its type's title as the reader sees it: its number where profiling chose it (this cell cannot profile, so its first text).
+    const title = ncrs.properties.find((p) => p.identityId === ncrs.titlePropertyIdentityId)!.apiName;
+    assert.equal(shown.about?.title, title === 'number' ? 'NCR-1' : (NCRS[0] as Record<string, string>)[title]);
+    assert.deepEqual(Object.fromEntries(shown.reached.map((x) => [x.name, x.count])), { 'Build Parts': 6, Builds: 6, Returns: 2 });
+    assert.deepEqual(shown.parties, [{ name: 'Customer', count: 4 }]);
   });
 });

@@ -274,14 +274,16 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
     if (about !== undefined) byType.set(about.objectTypeId, (byType.get(about.objectTypeId) ?? new Set()).add(about.objectId));
   }
   for (const [objectTypeId, ids] of byType) {
+    const type = manifest.objectTypes.find((t) => t.id === objectTypeId);
+    const title = type?.properties.find((p) => p.identityId === type.titlePropertyIdentityId);
+    if (title === undefined) continue;
     try {
-      const out = await deps.services.call(runObjectSet, { body: { definition: { kind: 'explicit', objectTypeId, ids: [...ids] }, trigger: 'structured' } },
-        { request: ctx.request, correlationId: ctx.correlationId });
+      const out = await deps.services.call(runObjectSet, {
+        body: { definition: { kind: 'explicit', objectTypeId, ids: [...ids] }, select: [title.identityId], trigger: 'structured' },
+      }, { request: ctx.request, correlationId: ctx.correlationId });
       if (out.outcome !== 'answer') continue;
-      const type = manifest.objectTypes.find((t) => t.id === objectTypeId);
-      const title = type?.properties.find((p) => p.identityId === type.titlePropertyIdentityId)?.apiName;
       for (const o of out.result.page.objects) {
-        const value = title === undefined || o.masked.includes(title) || o.redacted.includes(title) ? undefined : o.values[title];
+        const value = o.masked.includes(title.apiName) || o.redacted.includes(title.apiName) ? undefined : o.values[title.apiName];
         if ((typeof value === 'string' && value !== '') || typeof value === 'number') titles.set(o.id, String(value));
       }
     } catch {
@@ -298,7 +300,19 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
         findingId: f.id, detector: f.detector, detectorName: names.get(f.detector) ?? f.detector, objectTypeId: f.objectTypeId, objectTypePlural: type?.pluralName ?? 'records',
         records: f.objectIds.length,
         about: about === undefined || aboutType === undefined ? null : { ...about, typeName: aboutType.displayName, title: titles.get(about.objectId) ?? null },
-        groupedBy: about === undefined ? groupedBy : null, value: f.computation.value, figures: f.computation.scan?.figures ?? {}, raisedAt: f.raisedAt,
+        groupedBy: about === undefined ? groupedBy : null, value: f.computation.value, figures: f.computation.scan?.figures ?? {},
+        currency: f.computation.scan?.currency ?? null,
+        // problem_reach: its counts by type and by party property, named as the reader names them.
+        reached: Object.entries(f.computation.scan?.figures ?? {}).flatMap(([k, v]) => {
+          const reachedType = k.startsWith('reached_') ? manifest.objectTypes.find((t) => t.id === k.slice(8)) : undefined;
+          return reachedType === undefined || v === null ? [] : [{ name: reachedType.pluralName, count: v }];
+        }),
+        parties: Object.entries(f.computation.scan?.figures ?? {}).flatMap(([k, v]) => {
+          if (!k.startsWith('distinct_') || v === null) return [];
+          const p = manifest.objectTypes.flatMap((t) => t.properties).find((x) => x.identityId === k.slice(9));
+          return p === undefined ? [] : [{ name: p.displayName, count: v }];
+        }),
+        raisedAt: f.raisedAt,
       };
     }),
     withheld,

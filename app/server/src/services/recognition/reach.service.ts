@@ -1,0 +1,150 @@
+// The scan's reach (D414): an open problem (a non-conformance still open and critical) traced through the batch or lot
+// it names to everything that lot reached, so a bad lot is found before the next customer finds it. General, never for
+// one industry: the problem is any record with a status meaning open and a severity meaning critical; the lot is the
+// key it holds of a batch-like record; what it reached is found through the links Silo understood (D408):
+//
+//   1. the records holding the same lot (the traced parts that used it);
+//   2. what those belong to, where it is activity with a date (the builds; never master data such as the part itself,
+//      which would reach everything);
+//   3. activity with a date hanging off those (the field returns of those builds).
+// And, on what it reached, how many different parties it touched (customers named on the builds).
+//
+// Values are read through the executor and held for the run only; a finding names the problem record by its Silo id and
+// carries counts by type and property identity, never a record value.
+
+import type { ObjectTypeView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import type { PopulationObject, RawFinding } from './detectors.service.ts';
+
+type LinkType = OntologyManifest['linkTypes'][number];
+type Route = LinkType['routes'][number];
+
+/** One hop as Silo may follow it: from a type's field to another type's field, by the link's route. */
+export interface Step { from: ObjectTypeView; fromField: string; to: ObjectTypeView; toField: string }
+
+const PARTY = /\b(customer|cust|client|buyer|consignee|account)\b/;
+const fieldOf = (t: ObjectTypeView, connectionId: string, sourceObject: string, fieldPath: string) =>
+  t.properties.find((p) => p.status === 'active' && p.mappings.some((m) => m.connectionId === connectionId && m.sourceObject === sourceObject && m.fieldPath === fieldPath))?.apiName;
+
+/** Every hop a route allows, both ways, between types fed by its connection(s). */
+export function stepsOf(manifest: OntologyManifest): Step[] {
+  const types = manifest.objectTypes.filter((t) => t.status === 'active');
+  const out: Step[] = [];
+  for (const l of manifest.linkTypes.filter((x) => x.status === 'active')) {
+    const ends = [types.find((t) => t.id === l.fromTypeId), types.find((t) => t.id === l.toTypeId)];
+    if (ends[0] === undefined || ends[1] === undefined) continue;
+    for (const r of l.routes as Route[]) {
+      if (r.junctionObject !== null) continue;
+      const holder = ends.find((t) => t!.contributingObjects.some((c) => c.connectionId === r.connectionId && c.sourceObject === r.sourceObject))!;
+      if (holder === undefined) continue;
+      const other = ends.find((t) => t !== holder) ?? holder;
+      const refConnection = r.referencedConnectionId ?? r.connectionId;
+      const refObject = r.referencedObject ?? other.contributingObjects.find((c) => c.connectionId === refConnection)?.sourceObject;
+      if (refObject === undefined) continue;
+      const holderField = fieldOf(holder, r.connectionId, r.sourceObject, r.foreignKeyField);
+      const otherField = fieldOf(other, refConnection, refObject, r.referencedField);
+      if (holderField === undefined || otherField === undefined) continue;
+      out.push({ from: holder, fromField: holderField, to: other, toField: otherField }, { from: other, fromField: otherField, to: holder, toField: holderField });
+    }
+  }
+  return out;
+}
+
+/** Activity has a date; master data (a part, a supplier) does not. */
+export const isActivity = (t: ObjectTypeView) => t.properties.some((p) => p.status === 'active' && (p.dataType === 'date' || p.dataType === 'timestamp'));
+export const partiesOf = (t: ObjectTypeView) => t.properties.filter((p) => p.status === 'active' && (p.dataType === 'string' || p.dataType === 'enum')
+  && PARTY.test(`${p.apiName.replace(/_/g, ' ')} ${p.displayName}`.toLowerCase()));
+
+export interface ReachPlan {
+  /** The lot's home and the field the problem's key names there. */
+  lot: { type: ObjectTypeView; field: string };
+  /** 1: the records holding the same lot. */
+  holders: Step[];
+}
+
+/** Where a problem's key leads: the lot's home, and every other type holding the same lot (pure). */
+export function reachPlan(steps: readonly Step[], problem: ObjectTypeView, key: string): ReachPlan | undefined {
+  const out = steps.find((s) => s.from.id === problem.id && s.fromField === key);
+  if (out === undefined) return undefined;
+  const lot = { type: out.to, field: out.toField };
+  // The other holders of the same lot: types stepping into the lot's home on the same field, the problem's own kind aside.
+  const holders = steps.filter((s) => s.to.id === lot.type.id && s.toField === lot.field && s.from.id !== problem.id && s.from.id !== lot.type.id);
+  return { lot, holders };
+}
+
+const keyOf = (v: unknown): string | undefined => (v === null || v === undefined || v === '' ? undefined : JSON.stringify(v));
+
+/**
+ * What the problems' lots reached (pure), given each type's population as read: the records holding a lot; what they
+ * belong to (activity); activity hanging off those; and the parties named on the second level.
+ */
+export function reach(steps: readonly Step[], plan: ReachPlan, lots: ReadonlySet<string>, populations: ReadonlyMap<string, readonly PopulationObject[]>)
+  : { reached: { type: ObjectTypeView; ids: string[] }[]; parties: { property: string; type: ObjectTypeView; count: number }[] } {
+  const reached: { type: ObjectTypeView; ids: string[] }[] = [];
+  const parties: { property: string; type: ObjectTypeView; count: number }[] = [];
+  const seen = new Set<string>([plan.lot.type.id]);
+  for (const h of plan.holders) {
+    if (seen.has(h.from.id)) continue;
+    const first = (populations.get(h.from.id) ?? []).filter((o) => lots.has(keyOf(o.values[h.fromField]) ?? ''));
+    if (first.length === 0) continue;
+    seen.add(h.from.id);
+    reached.push({ type: h.from, ids: first.map((o) => o.id) });
+    // 2: what they belong to, where it is activity.
+    for (const up of steps.filter((s) => s.from.id === h.from.id && !seen.has(s.to.id) && isActivity(s.to))) {
+      const keys = new Set(first.map((o) => keyOf(o.values[up.fromField])).filter((k): k is string => k !== undefined));
+      const second = (populations.get(up.to.id) ?? []).filter((o) => keys.has(keyOf(o.values[up.toField]) ?? ''));
+      if (second.length === 0) continue;
+      seen.add(up.to.id);
+      reached.push({ type: up.to, ids: second.map((o) => o.id) });
+      for (const p of partiesOf(up.to)) {
+        const count = new Set(second.map((o) => keyOf(o.values[p.apiName])).filter((k) => k !== undefined)).size;
+        if (count > 0) parties.push({ property: p.identityId, type: up.to, count });
+      }
+      // 3: activity hanging off those.
+      for (const down of steps.filter((s) => s.to.id === up.to.id && !seen.has(s.from.id) && isActivity(s.from))) {
+        const parents = new Set(second.map((o) => keyOf(o.values[down.toField])).filter((k): k is string => k !== undefined));
+        const third = (populations.get(down.from.id) ?? []).filter((o) => parents.has(keyOf(o.values[down.fromField]) ?? ''));
+        if (third.length === 0) continue;
+        seen.add(down.from.id);
+        reached.push({ type: down.from, ids: third.map((o) => o.id) });
+      }
+    }
+  }
+  return { reached, parties };
+}
+
+/** The properties each type's population is read with, for a reach: the keys its steps use, and its parties. */
+export function readsFor(steps: readonly Step[], plan: ReachPlan): Map<string, Set<string>> {
+  const reads = new Map<string, Set<string>>();
+  const add = (t: ObjectTypeView, apiName: string) => {
+    const id = t.properties.find((p) => p.apiName === apiName)?.identityId;
+    if (id !== undefined) reads.set(t.id, (reads.get(t.id) ?? new Set()).add(id));
+  };
+  for (const h of plan.holders) {
+    add(h.from, h.fromField);
+    for (const up of steps.filter((s) => s.from.id === h.from.id && isActivity(s.to))) {
+      add(h.from, up.fromField);
+      add(up.to, up.toField);
+      for (const p of partiesOf(up.to)) add(up.to, p.apiName);
+      for (const down of steps.filter((s) => s.to.id === up.to.id && isActivity(s.from))) {
+        add(up.to, down.toField);
+        add(down.from, down.fromField);
+      }
+    }
+  }
+  return reads;
+}
+
+/** The finding for the problems, where their lots reached anything. */
+export function reachFinding(problems: readonly PopulationObject[], lotField: string, properties: string[],
+  result: ReturnType<typeof reach>): RawFinding | undefined {
+  if (result.reached.length === 0) return undefined;
+  const second = result.reached[1] ?? result.reached[0]!;
+  const figures: Record<string, number> = {};
+  for (const r of result.reached) figures[`reached_${r.type.id}`] = r.ids.length;
+  for (const p of result.parties) figures[`distinct_${p.property}`] = p.count;
+  return {
+    objectIds: problems.map((o) => o.id), properties, statistic: 'records_reached', value: second.ids.length, threshold: 1, thresholdProperty: null,
+    sampleSize: problems.length, score: result.reached.reduce((a, r) => a + r.ids.length, 0),
+    extra: { scan: { pattern: 'problem_reach', groupBy: lotField, example: problems[0]!.id, figures } },
+  };
+}

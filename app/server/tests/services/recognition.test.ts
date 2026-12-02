@@ -51,7 +51,7 @@ describe('the registry and configuration (spec 38.2, 38.11)', () => {
     const { detectors } = await r.gateway.call(listDetectors, {}, r.cell.as(r.viewer));
     assert.deepEqual(detectors.map((d) => d.key).sort(),
       ['clause_comparison', 'disagreement', 'drift', 'duplicate_value', 'failure_rate', 'late_against_plan', 'missing_value', 'name_screening', 'outlier', 'overdue_open',
-        'price_creep', 'recurrence', 'single_source', 'timeliness', 'timing_deviation', 'uniqueness',
+        'price_creep', 'problem_reach', 'recurrence', 'single_source', 'timeliness', 'timing_deviation', 'uniqueness',
         'unmatched_record']);
     const timing = detectors.find((d) => d.key === 'timing_deviation')!;
     assert.equal(timing.executionMode, 'history');
@@ -82,9 +82,9 @@ describe('a run (spec 38.2 to 38.4)', () => {
     const out = await run(r.type('supplier').id);
     runs = out.runs;
     assert.deepEqual(out.disabled, []);
-    assert.equal(runs.length, 17);
+    assert.equal(runs.length, 18);
     // D414: the scan's detectors run only where Silo set them up (scanSetup.service.ts).
-    for (const key of ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source']) {
+    for (const key of ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source', 'problem_reach']) {
       assert.deepEqual([byDetector(runs, key).state, byDetector(runs, key).stateDetail], ['not_configured', { missing: 'scan' }], key);
     }
     // Name screening (D307) needs its list and fields first (tests/services/screeningRuns.test.ts).

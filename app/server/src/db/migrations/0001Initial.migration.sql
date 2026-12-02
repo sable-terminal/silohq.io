@@ -12015,7 +12015,8 @@ insert into recognition.detectors (id, key, name, description, execution_mode, r
   ('00000000-0000-4000-8000-0000000000de', 'price_creep', 'Price creep', 'An item whose price per unit has risen from what it was, and what the rise cost.', 'federated', true, false, null, '1.0.0'),
   ('00000000-0000-4000-8000-0000000000df', 'failure_rate', 'Failure rate', 'A party or item failing at least twice as often as everyone.', 'federated', true, false, null, '1.0.0'),
   ('00000000-0000-4000-8000-0000000000e0', 'overdue_open', 'Overdue', 'Records still open past their planned date, and what they hold.', 'federated', true, false, null, '1.0.0'),
-  ('00000000-0000-4000-8000-0000000000e1', 'single_source', 'Single source', 'An item only one party has ever supplied, and what depends on it.', 'federated', true, false, null, '1.0.0');
+  ('00000000-0000-4000-8000-0000000000e1', 'single_source', 'Single source', 'An item only one party has ever supplied, and what depends on it.', 'federated', true, false, null, '1.0.0'),
+  ('00000000-0000-4000-8000-0000000000e2', 'problem_reach', 'Reach of a problem', 'An open, critical problem traced through the lot it names to everything the lot reached.', 'federated', true, false, null, '1.0.0');
 
 -- What a detector examines on an object type (spec 38.2), by property identity.
 create table recognition.detector_configurations (

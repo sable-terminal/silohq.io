@@ -11,7 +11,9 @@
 //                      failed against everyone's;
 //   overdue_open       records still open (a status meaning open) past their planned date: for each party, how many
 //                      and what they hold;
-//   single_source      the items only one party has ever supplied: what depends on that one source.
+//   single_source      the items only one party has ever supplied: what depends on that one source;
+//   problem_reach      an open, critical problem (a non-conformance) traced through the lot it names to everything the
+//                      lot reached (reach.service.ts; it reads other types, so runs.service runs it).
 //
 // A finding names the records it rests on by Silo object id and carries figures (days late, a rise in per cent, an
 // amount at stake), never a record value; the group it is about is named by the property that groups it and one of its
@@ -19,7 +21,7 @@
 
 import type { PopulationObject, RawFinding } from './detectors.service.ts';
 
-export const SCAN_DETECTORS = ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source'] as const;
+export const SCAN_DETECTORS = ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source', 'problem_reach'] as const;
 export type ScanDetector = (typeof SCAN_DETECTORS)[number];
 export const isScan = (key: string): key is ScanDetector => (SCAN_DETECTORS as readonly string[]).includes(key);
 
@@ -41,6 +43,11 @@ export interface ScanRoles {
   quantity?: string | undefined;
   /** single_source: the item; the party is by[0]. */
   item?: string | undefined;
+  /** The property naming the currency of the amounts at stake (D401), where they are money in one beside them. */
+  currency?: string | undefined;
+  /** problem_reach: the severity, and its values meaning critical. */
+  severity?: string | undefined;
+  severe?: string[] | undefined;
 }
 
 const DAY = 86_400_000;
@@ -189,6 +196,16 @@ export function runScan(detector: ScanDetector, objects: readonly PopulationObje
         });
       }
       break;
+    }
+  }
+  // The currency of what is at stake, where every record a finding rests on names the same one: a unit, like days.
+  if (roles.currency !== undefined) {
+    const byId = new Map(objects.map((o) => [o.id, o]));
+    for (const f of out) {
+      const codes = new Set(f.objectIds.map((id) => byId.get(id)?.values[roles.currency!]).filter((v): v is string => typeof v === 'string' && /^[A-Za-z]{3}$/.test(v.trim()))
+        .map((v) => v.trim().toUpperCase()));
+      const scan = (f.extra as { scan?: Record<string, unknown> } | undefined)?.scan;
+      if (codes.size === 1 && scan !== undefined) scan['currency'] = [...codes][0];
     }
   }
   return out.sort((a, b) => b.score - a.score);
