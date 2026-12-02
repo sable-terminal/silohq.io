@@ -768,3 +768,38 @@ the decision of 2026-11-14 that a self-serve plan connects certified connectors 
 - **Its page says why**: a connector built here and live says whether it is in the catalogue, since when, or why it
   stays the organisation's own (its address names the organisation; it reaches a private address; a client ID or
   secret is written into it; sharing is off; another connector for the system is listed already).
+
+## The depth programme begins (D407 to D413, 2026-12-02)
+
+Tommy, 2026-12-02: "Silo is to be something you can plug in, highlight those inefficiencies, and fix them from a
+single place … I don't want an AI wrapper, I want Palantir but cheaper, faster and better." The programme and its
+measure are in docs/siloDepthProgramme.doc.md.
+
+- **The benchmark (D407)**: `app/web/tests/benchmark/`: one fictional manufacturer in a clean and a legacy rendering,
+  connected cold in a fresh organisation, scored on what Silo understood and on 27 questions marked against answers
+  computed from the company. It found that a declared unique key cost a system all its types: derivation proposed it
+  as a match key on a type read from one system, which may have none. Now the key is the evidence for a match key
+  candidate, and a decision refused when resolved is left for a person while the rest is applied.
+- **Links found from the values (D408)**: amends 21.8 and the decision of 2026-11-11 (D75) for links only. Tommy chose
+  "On; apply confident ones": Silo always looks, inside one system and across systems, for a field holding another
+  object's keys (its identifier, a declared unique field, or one profiled all different). Many values: credibly keys
+  (90% with 0.9 confidence). Few: every one a key, and the field named for it, or the values distinctive codes (then
+  left for a person). Whole numbers count only where the name says what they refer to. Confident ones are applied by
+  the automatic route, each marked inferred with its counts, and undoable; the rest wait for a person. The link
+  inference switch is gone (`iam.organisations.inference_links` is read by nothing and goes when the schema next
+  changes); simulation priors, probabilistic resolution and finding probabilities stay opt-in. A field whose values
+  repeat never joins its records to another system's type (spec 22.4): it refers to that type's records instead.
+- **What fields mean (D409)**: amends 22.3. Derivation reads a bounded sample of text fields (values in memory only):
+  dates written YYYYMMDD (ISO 8601's basic form, all zeros a date not set) become dates carrying `typeParams.written`,
+  read by the engine and compared by Silo, never pushed to the source in its own form; Y/N becomes yes/no through a
+  code map; a column of currency codes (or named CURR, CCY) makes the amounts beside it money, PRC, VAL and AMT read as
+  price, value and amount. The usual time is named for when a record happened, abbreviations too (RCV_DT, BUILD_DT).
+  Codes only a person can name (a usage decision A, C or R) are not guessed.
+- **Titles people read (D410, first part)**: a name, written out or abbreviated (VEND_NM, MATL_DESC), titles a record
+  only where it names that record (CUST_NM on a build is its customer's); never a description over 80 characters; with
+  no name, the record's own number (3 to 24 characters) before another field that happens to be unique.
+- **The filtered side leads a chain (D412)**: amends 26.11. With no filter on the root, the deepest filtered node on
+  its path is read first and each hop back reads the side before it by identity, so a question about one lot never
+  follows every build. A filter on the root keeps the root leading.
+- **A period's end (D413, first part)**: the model is told a between's end is the first day not included; it had
+  written "before 1 December" as ending 30 November.

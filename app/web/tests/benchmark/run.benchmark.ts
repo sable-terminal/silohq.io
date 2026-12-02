@@ -9,7 +9,7 @@
 //   3. Asks every question (questions.benchmark.ts) as a person asks in Ask, and marks each answer against the right
 //      one computed from the company: right, wrong, refused or not understood.
 //
-//   node tests/benchmark/run.benchmark.ts --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only]
+//   node tests/benchmark/run.benchmark.ts --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only] [--repeat 3]
 //
 // Organisations come from tests/tryData.local/benchmark/accounts.json, the list the Silo seeds (SILO_TRY_ACCOUNTS_FILE);
 // without --org the first with nothing connected is used. --asked-only asks again in an organisation already connected.
@@ -249,7 +249,11 @@ function judge(expectation: Expectation, bag: Bag, shows: (r: Ref) => string[]):
 }
 
 type Verdict = 'right' | 'wrong' | 'refused' | 'not understood' | 'error';
-interface Asked { id: string; ask: string; kind: string; across: boolean; verdict: Verdict; why: string[]; seconds: number; outcome: string; rows?: number; queryId?: string }
+interface Asked {
+  id: string; ask: string; kind: string; across: boolean; verdict: Verdict; why: string[]; seconds: number; outcome: string; rows?: number; queryId?: string;
+  /** With --repeat: how many of the attempts were right. */
+  rightTimes?: number; attempts?: number;
+}
 
 async function ask(silo: Silo, q: Question, rendering: Rendering, company: ReturnType<typeof harrowgate>): Promise<Asked> {
   const started = Date.now();
@@ -314,7 +318,7 @@ function markdown(run: Json): string {
     '',
     '| | Question | Kind | Verdict | Seconds | Why |',
     '|---|---|---|---|---|---|',
-    ...asked.map((a) => `| ${a.id} | ${a.ask} | ${a.kind}${a.across ? ', across' : ''} | ${a.verdict} | ${a.seconds} | ${a.why.join('; ').replace(/\|/g, '/')} |`),
+    ...asked.map((a) => `| ${a.id} | ${a.ask} | ${a.kind}${a.across ? ', across' : ''} | ${a.verdict}${a.attempts ? ` (${a.rightTimes}/${a.attempts})` : ''} | ${a.seconds} | ${a.why.join('; ').replace(/\|/g, '/')} |`),
   ];
   return `${lines.join('\n')}\n`;
 }
@@ -364,11 +368,17 @@ async function main(): Promise<void> {
     const u = await understanding(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
     console.log(`  understood: types ${u.types.made}/${u.types.of}, joins inside ${u.joins.inside.found}/${u.joins.inside.of}, across ${u.joins.across.found}/${u.joins.across.of}, titles ${u.titles.readable}/${u.titles.of}, dates ${u.dates.found}/${u.dates.of}, money ${u.money.found}/${u.money.of}, flags ${u.flags.found}/${u.flags.of}`);
 
+    // --repeat N: each question asked N times; right only when right every time (D413: the same answer every time).
+    const repeat = Math.max(1, Number(arg('repeat') ?? 1));
     const asked: Asked[] = [];
     for (const q of QUESTIONS.filter((x) => only === undefined || only.includes(x.id))) {
-      const a = await ask(silo, q, rendering, company);
+      const attempts: Asked[] = [];
+      for (let i = 0; i < repeat; i++) attempts.push(await ask(silo, q, rendering, company));
+      const wrong = attempts.find((x) => x.verdict !== 'right');
+      const rightTimes = attempts.filter((x) => x.verdict === 'right').length;
+      const a: Asked = { ...(wrong ?? attempts[0]!), ...(repeat > 1 ? { rightTimes, attempts: repeat } : {}) };
       asked.push(a);
-      console.log(`  ${a.id} ${a.verdict.padEnd(14)} ${String(a.seconds).padStart(5)}s  ${a.ask}${a.why.length ? `\n        ${a.why.join('; ')}` : ''}`);
+      console.log(`  ${a.id} ${a.verdict.padEnd(14)} ${repeat > 1 ? `${rightTimes}/${repeat} ` : ''}${String(a.seconds).padStart(5)}s  ${a.ask}${a.why.length ? `\n        ${a.why.join('; ')}` : ''}`);
     }
     const at = new Date().toISOString();
     const run = { rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, understanding: u, asked };

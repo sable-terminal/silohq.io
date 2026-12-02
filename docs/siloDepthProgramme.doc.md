@@ -76,3 +76,38 @@ Filled in from the first runs below.
 | D415 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. |
 | D416 | Breadth | The benchmark's second industry, and the gaps it shows. |
 | D417 | Real systems | The same measures on real systems (D403's accounts). |
+
+## The scan (D414), in more detail
+
+The point of plugging Silo in: it comes to you with what is going wrong, ranked in money, before anyone asks. It is
+built from general patterns over what Silo understood (D408 to D410), never from a feature per industry:
+
+| Pattern | Reads | A finding |
+|---|---|---|
+| Plan against actual | a planned date and an actual one on the same records (promised and received, due and done) | a supplier, carrier or line whose lateness is rising, or above its peers; the value of what was late |
+| Drift | an amount per unit over time, by item and by party | a price creeping up; what it cost over the first price |
+| Outcomes | a pass or fail, accept or reject, by party and item | a supplier failing more than its peers; what the failures held |
+| Concentration | the sources of each item (approved lists, or who delivered) | items with one source, weighted by spend and lead time |
+| Leakage | ordered, received, invoiced and paid, across linked types | quantities or amounts that do not reconcile |
+| Overdue | open records past their planned date | what is overdue and its value |
+| Flow | status and time fields (process mining, D234) | where work waits, and where it loops back |
+| Reach | a bad lot, batch or record traced through links | everything it reached: builds, customers, returns |
+
+Every figure is Silo's; the AI writes each finding in words an apprentice follows, and the analyst opens the plan, the
+records and the reconciled totals behind it. A finding becomes the fix (D415).
+
+**Measured**: the benchmark company has four planted problems (a bad bolt lot reaching customers, a bearing supplier
+getting later, a housing price creeping up, a supplier failing goods-in). The scan passes when it finds all four
+unprompted, near the top, in both renderings, with nothing invented.
+
+## Gaps found on the way
+
+- **Conditional measures and ratios**: a plan cannot count only some of a group's records, or divide one figure by
+  another, so "what share of each supplier's inspections failed" (Q27) cannot be asked. A building block, needed by
+  the scan's outcomes pattern too.
+- **The same answer every time**: Ask plans each question afresh, so a question right in one run can be wrong in the
+  next (Q08, Q21 moved between runs). D413 measures it by asking each question more than once.
+- **Codes only a person can name** (a usage decision A, C or R): Silo should ask, in plain words, and keep the answer
+  as the field's code map.
+- **Composed titles**: a line on a bill of materials reads as its product and part ("GB-40 · Helical gear 32T").
+

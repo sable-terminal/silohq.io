@@ -432,6 +432,8 @@ export interface Program {
   calendar: Calendar;
   bounds: PlanExplanation['bounds'];
   defaults: { timeFields: { node: number; property: string }[]; routes: { hop: number; routeId: string }[] };
+  /** D412: the hops from the root to its deepest filtered node: the other way the executor may read them (see leads). */
+  leadPath?: number[] | undefined;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -919,18 +921,14 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     });
   }
 
-  // The filtered side leads a single hop between two single-system types (spec 26.11).
-  if (hops.length === 1) {
-    const [hop] = hops;
-    const from = nodes[hop!.from]!;
-    const to = nodes[hop!.to]!;
-    // A node only required to be reached, with no filter of its own, does not lead: it would be read whole.
-    if (hop!.junction === undefined && nodeFilters[hop!.to]!.length > 0 && nodeFilters[hop!.from]!.length === 0 && from.mode === 'single_source' && to.mode === 'single_source') hop!.leads = 'to';
-  } else if (hops.length > 1 && nodeFilters[0]!.length === 0 && plan.history === undefined && plan.asOf === undefined) {
-    // D412: and a chain. With no filter on the root, the deepest filtered node leads: it is read first, and each hop on
-    // its path back to the root reads the side before it by the keys the side after names; the rest follow from there.
-    // A node filtered only narrows its parents (no link is ever read for its absence), so the answer is the same and
-    // every hop carries only the keys that reach the filter. Only along single-system types and direct routes.
+  // The filtered side leads (spec 26.11; D412 along a chain): the deepest filtered node is read first, and each hop on
+  // its path back to the root reads the side before it by the keys the side after names; the rest follow from there. A
+  // filtered node only narrows its parents (no link is ever read for its absence), so the answer is the same and every
+  // hop carries only the keys that reach the filter. Only along single-system types and direct routes, and never for a
+  // node only required to be reached (it would be read whole). With no filter on the root it leads; with one, the root
+  // leads and this path is the executor's other way, taken where the root's way carries more keys than a hop may.
+  let leadPath: number[] | undefined;
+  if (hops.length > 0 && plan.history === undefined && plan.asOf === undefined) {
     const parent = new Map(hops.filter((h) => !h.hidden).map((h) => [h.to, h]));
     const pathTo = (node: number): HopProgram[] | undefined => {
       const path: HopProgram[] = [];
@@ -946,7 +944,10 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       .map((n) => pathTo(n.node))
       .filter((path): path is HopProgram[] => path !== undefined && path.every((h) => h.junction === undefined && nodes[h.from]!.mode === 'single_source' && nodes[h.to]!.mode === 'single_source'))
       .sort((a, b) => b.length - a.length)[0];
-    for (const h of lead ?? []) h.leads = 'to';
+    if (lead !== undefined) {
+      leadPath = lead.map((h) => h.index);
+      if (nodeFilters[0]!.length === 0) for (const h of lead) h.leads = 'to';
+    }
   }
 
   // 69.16: a history question is the Warehouse's: the objects as they stood at the period's
@@ -1023,6 +1024,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     ? await warehouseAggregateOf(deps, call, plan, nodes[0]!, nodeFilters[0]!, options.freshnessToleranceSeconds, across) : undefined;
   return {
     plan, parameters, manifest, access, nodes, hops, periods, asOf, history, calendar, defaults, aggregatePushdown, warehouseAggregate,
+    ...(leadPath === undefined ? {} : { leadPath }),
     bounds: {
       rowsPerSource: deps.bounds.maxRowsPerSourceStep,
       keysPerHop: Math.min(deps.bounds.fanOutPerHop, 10_000),

@@ -922,10 +922,31 @@ export class Run {
   async execute(): Promise<void> {
     if (this.program.warehouseAggregate !== undefined && this.mayPushAggregate && await this.readWarehouseAggregate()) return;
     if (this.program.aggregatePushdown !== undefined && this.mayPushAggregate && await this.readAggregate()) return;
+    const { hops } = this.program;
+    // The planner's way first; where it carries more keys than a hop may, the other way (D412): the root leading where
+    // the filtered node led, or the filtered node where the root led. The same answer either way, read afresh.
+    const planned = new Set(hops.filter((h) => h.leads === 'to').map((h) => h.index));
+    const other = planned.size > 0 ? new Set<number>() : new Set(this.program.leadPath ?? []);
+    try {
+      await this.traverse(planned);
+    } catch (error) {
+      if (!(error instanceof Refused) || error.refusal.code !== 'query.bound_keys_per_hop' || (planned.size === 0 && other.size === 0)) throw error;
+      this.population.length = 0;
+      this.links.clear();
+      this.excludedByDispute = 0;
+      await this.traverse(other);
+    }
+    await this.afterTraversal();
+  }
+
+  /**
+   * The nodes read and paired: the leading hops, from the deepest filtered node back to the root, each reading the
+   * side before it by identity on the keys the side after names (spec 26.11; D412 along a chain); then every other hop
+   * forward from what is read. With none leading, the root first.
+   */
+  async traverse(leadingIndexes: ReadonlySet<number>): Promise<void> {
     const { nodes, hops } = this.program;
-    // The filtered side leads (spec 26.11; D412 along a chain): the deepest filtered node first, then each hop on its
-    // path back to the root reading the side before it by identity on the keys the side after names.
-    const leading = hops.filter((h) => h.leads === 'to').sort((a, b) => b.index - a.index);
+    const leading = hops.filter((h) => leadingIndexes.has(h.index)).sort((a, b) => b.index - a.index);
     if (leading.length > 0) {
       this.population[leading[0]!.to] = await this.readNode(nodes[leading[0]!.to]!);
       for (const hop of leading) {
@@ -941,7 +962,7 @@ export class Run {
     }
     // The other hops, forward from what is read.
     for (const hop of hops) {
-      if (hop.leads === 'to') continue;
+      if (leadingIndexes.has(hop.index)) continue;
       const from = this.population[hop.from]!;
       const keys = this.boundKeys(from.flatMap((o) => this.keysOf(o, hop.fromSource, hop.fromField)), hop.index);
       const target = nodes[hop.to]!;
@@ -960,6 +981,11 @@ export class Run {
       this.population[hop.to] = to;
       this.pair(hop.index, from, to);
     }
+  }
+
+  /** After the nodes are read and paired: computed values, values from text, narrowing and counting once. */
+  async afterTraversal(): Promise<void> {
+    const { nodes, hops } = this.program;
     // Properties computed over links, now their linked objects are read (21.11), and the filters on them.
     for (const n of nodes) {
       if (!n.hidden && this.population[n.node] !== undefined) this.population[n.node] = this.computeLinked(n, this.population[n.node]!);

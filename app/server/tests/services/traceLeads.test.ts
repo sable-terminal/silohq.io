@@ -2,7 +2,8 @@
 // which builds used a quarantined lot, with nothing to narrow the builds themselves, used to follow every build to its
 // parts (more keys than a hop may carry, so refused: the benchmark's bolt lot, 3,453 builds). Now the lot is read first,
 // then the parts by lot, then the builds by serial: the same answer, every hop carrying only the keys that reach it.
-// A filter on the builds themselves keeps the old order (the root leads).
+// A filter on the builds themselves keeps the old order (the root leads); where that way carries more keys than a hop
+// may (a filter that keeps every build), the lot leads instead, with the same answer.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -87,13 +88,13 @@ after(async () => {
   await new Promise<void>((resolve) => api?.close(() => resolve()));
 });
 
-function chain(buildFilter?: string): QueryPlanInput {
+function chain(buildFilter?: 'eq' | 'ne'): QueryPlanInput {
   const parts = linkBetween('builds', 'build_parts');
   const lots = linkBetween('build_parts', 'lots');
   return {
     schemaVersion: '1', ontologyVersionId: manifest.version.id,
     nodes: [
-      { objectTypeId: type('builds').id, ...(buildFilter === undefined ? {} : { filters: [{ property: prop('builds', 'customer'), op: 'eq', value: { param: 'p2' } }] }) },
+      { objectTypeId: type('builds').id, ...(buildFilter === undefined ? {} : { filters: [{ property: prop('builds', 'customer'), op: buildFilter, value: { param: 'p2' } }] }) },
       { objectTypeId: type('build_parts').id },
       { objectTypeId: type('lots').id, filters: [{ property: prop('lots', 'status'), op: 'eq', value: { param: 'p1' } }] },
     ],
@@ -120,10 +121,17 @@ describe('the filtered side leads a chain (D412)', () => {
   });
 
   test('a filter on the builds themselves: the root leads, as before, and the answer agrees', async () => {
-    const out = await run(chain('customer'), { p1: 'quarantined', p2: 'Customer 3' });
+    const out = await run(chain('eq'), { p1: 'quarantined', p2: 'Customer 3' });
     assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 500));
     const serials = out.result!.page.objects.map((o) => o.values['serial_number']);
     const reached = new Set(PARTS.filter((p) => p.lot_number === 'L-7').map((p) => p.serial_number));
     assert.deepEqual(serials, BUILDS.filter((b) => b.customer === 'Customer 3' && reached.has(b.serial_number)).map((b) => b.serial_number).sort());
+  });
+
+  test('a filter on the builds that keeps them all: the root\'s way carries too many keys, so the lot leads instead', async () => {
+    const out = await run(chain('ne'), { p1: 'quarantined', p2: 'Nobody' });
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 500));
+    const serials = out.result!.page.objects.map((o) => o.values['serial_number']);
+    assert.deepEqual(serials, [...new Set(PARTS.filter((p) => p.lot_number === 'L-7').map((p) => p.serial_number))].sort());
   });
 });
