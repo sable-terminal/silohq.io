@@ -27,6 +27,7 @@ import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.compo
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, usePermits, useQuery } from '../../data/query.data.ts';
+import { scanQuestion, scanSentence, scanStake, scanSubject } from '../home/scan.view.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
@@ -177,6 +178,11 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
   const run = useQuery('readRecognitionRun', finding.data === undefined ? null : { params: { runId: finding.data.runId } });
   const mine = useMutation('recordRecognitionLensDisposition', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listRecognitionLenses'] });
   const org = useMutation('dispositionRecognitionFinding', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding'] });
+  // D414/D416: a scan finding said in words, watched by a Cron, and asked about with a question of its own.
+  const scanned = useQuery('listScanFindings', { query: { limit: 100 } }, { staleMs: 120_000 });
+  const scan = scanned.data?.findings.find((x) => x.findingId === findingId);
+  const detectors = useQuery('listRecognitionDetectors', scan === undefined ? null : {}, { staleMs: 600_000 });
+  const watch = useMutation('createCron', { invalidates: ['listCrons'] });
   return (
     <Dialog open onClose={onClose} drawer title={finding.data === undefined ? 'Finding' : titleOf(finding.data, lookup)} description="A computed fact about your data: never a judgement.">
       <QueryView query={finding} what="The finding">
@@ -184,7 +190,8 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
           const type = lookup?.types.get(f.objectTypeId);
           return (
             <div className={styles.stack} data-grow-host="">
-              <p className={styles.statement}>{statementOf(f)}</p>
+              <p className={styles.statement}>{scan !== undefined ? scanSentence(scan) : statementOf(f)}</p>
+              {scan !== undefined && scanStake(scan) !== undefined ? <p className={styles.muted}>{scanStake(scan)}. Found by Silo&rsquo;s scan from what it understood of your systems.</p> : null}
               {!f.current ? <Banner tone="info">A later run no longer raised it{f.supersededAt !== null ? <>, <Time value={f.supersededAt} /></> : null}.</Banner> : null}
               <Panel>
                 <Properties items={[
@@ -244,10 +251,22 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               ) : null}
               <Section title="From here">
                 <div className={styles.row}>
-                  <Button icon="ask" onClick={() => workspace.askAboutPage('Explain this finding')}>Ask about it</Button>
+                  <Button icon="ask" onClick={() => workspace.askAboutPage(scan === undefined ? 'Explain this finding' : scanQuestion(scan))}>Ask about it</Button>
+                  {scan !== undefined ? (
+                    <Button blocked={watch.blocked ?? (detectors.data === undefined ? 'Reading the detectors' : undefined)} pending={watch.pending} onClick={async () => {
+                      const detectorId = detectors.data?.detectors.find((d) => d.key === f.detector)?.id;
+                      if (detectorId === undefined) return;
+                      const out = await watch.run({ body: {
+                        name: `Watch: ${scanSubject(scan)}, ${scan.detectorName.toLowerCase()}`.slice(0, 200), trigger: { schedule: '0 7 * * *' },
+                        condition: { kind: 'finding', operator: 'raised', detectorId, objectTypeId: f.objectTypeId }, actions: [{ kind: 'notify', recipients: [] }],
+                      } });
+                      if (out.ok) say('Watched: each morning Silo looks again, and tells you on Home while it is still found');
+                    }}>Watch it</Button>
+                  ) : null}
                   <Link href={hrefWith('/scenarios/list/', { new: 1, finding: f.id }) as never}>Open a scenario on its objects</Link>
                   <Link href={objectHref({ objectTypeId: f.objectTypeId, objectId: f.objectIds[0] ?? '' }) as never}>Propose an Action from its first object</Link>
-                </div>
+ </div>
+                {watch.error !== undefined ? <ErrorMessage error={watch.error} /> : null}
               </Section>
             </div>
           );

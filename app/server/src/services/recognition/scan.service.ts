@@ -21,7 +21,9 @@
 
 import type { PopulationObject, RawFinding } from './detectors.service.ts';
 
-export const SCAN_DETECTORS = ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source', 'problem_reach'] as const;
+import { SCAN_DETECTORS } from '../../contracts/recognition/detector.contract.ts';
+
+export { SCAN_DETECTORS };
 export type ScanDetector = (typeof SCAN_DETECTORS)[number];
 export const isScan = (key: string): key is ScanDetector => (SCAN_DETECTORS as readonly string[]).includes(key);
 

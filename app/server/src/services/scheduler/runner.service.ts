@@ -51,6 +51,7 @@ import {
 } from './conditions.service.ts';
 import { predictMlModelForCron } from '../../contracts/workspace/mlModel.contract.ts';
 import { listFindings } from '../../contracts/recognition/finding.contract.ts';
+import { listDetectors, runDetectors, SCAN_DETECTORS } from '../../contracts/recognition/detector.contract.ts';
 import { cronViewOf } from './crons.service.ts';
 import { cronActor, recordEvent, schedulerActor, type SchedulerDeps } from './deps.service.ts';
 
@@ -223,8 +224,17 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
   // Finding conditions (40.3): the findings, read as the Cron with no Lens, so one silenced in the owner's Lens still counts.
   const findingsCheckedAt = new Date(deps.now()).toISOString();
   const findings = new Map<string, FindingFact[] | undefined>();
+  // D414: a Cron watching what the scan finds keeps it fresh: the scan's detector runs first on its type, as the Cron, so a
+  // problem still there is raised again and one gone is not (other detectors run as their owners set them up).
+  const scanKeys = findingNodes(conditions).length === 0 ? new Map<string, string>()
+    : await deps.services.call(listDetectors, {}, options).then((d) => new Map(d.detectors.filter((x) => SCAN_DETECTORS.includes(x.key as never)).map((x) => [x.id, x.key])))
+      .catch(() => new Map<string, string>());
   for (const node of findingNodes(conditions)) {
     const target = node.target as { detectorId: string; objectTypeId: string };
+    const scanKey = scanKeys.get(target.detectorId);
+    if (scanKey !== undefined) {
+      await deps.services.call(runDetectors, { body: { objectTypeId: target.objectTypeId, detectors: [scanKey] } }, options).catch(() => undefined);
+    }
     try {
       const out = await deps.services.call(listFindings, {
         query: { objectTypeId: target.objectTypeId, detectorId: target.detectorId, includeSuperseded: 'true', limit: 500 },

@@ -13,6 +13,9 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
+/** D414: the scan's detectors, configured by Silo from what it understood (recognition's scanSetup.service.ts). */
+export const SCAN_DETECTORS = ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source', 'problem_reach'] as const;
+
 export const RUN_STATES = ['ran', 'not_configured', 'accumulating_baseline', 'history_unavailable', 'source_unreachable', 'bounded'] as const;
 export type RunState = (typeof RUN_STATES)[number];
 

@@ -57,3 +57,18 @@ export function scanStake(f: ScanFinding): string | undefined {
   if (v === null || v === undefined || v <= 0) return undefined;
   return f.detector === 'price_creep' ? `cost ${amount(v, f.currency)} more` : `${amount(v, f.currency)} at stake`;
 }
+
+/** A question to ask Silo about a finding, in the asker's words: its evidence, to look at and discuss. */
+export function scanQuestion(f: ScanFinding): string {
+  const who = scanSubject(f);
+  const records = f.objectTypePlural.toLowerCase();
+  switch (f.detector) {
+    case 'late_against_plan': return `Show ${who}'s ${records} received in the last six months, with when each was promised and received.`;
+    case 'price_creep': return `What unit price did we pay on each of ${who}'s ${records}, oldest first?`;
+    case 'failure_rate': return `Show the ${records} for ${who} that failed, newest first.`;
+    case 'overdue_open': return `Which ${records} for ${who} are still open past their planned date?`;
+    case 'problem_reach': return `What used the lot named in ${who}, and which customers had them?`;
+    default: return `Explain this finding about ${who}.`;
+  }
+}
+
