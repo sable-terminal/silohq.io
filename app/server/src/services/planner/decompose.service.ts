@@ -434,6 +434,8 @@ export interface Program {
   defaults: { timeFields: { node: number; property: string }[]; routes: { hop: number; routeId: string }[] };
   /** D412: the hops from the root to each filtered node, the deepest first: the ways the executor may read them (see leads). */
   leadPaths?: number[][] | undefined;
+  /** D415: each measure's condition, by its place in the aggregate (absent where it has none). */
+  measureWhere?: (NodeFilter[] | undefined)[] | undefined;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -631,6 +633,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
 
   const reads = plan.nodes.map(() => new Set<string>());
   const nodeFilters: NodeFilter[][] = plan.nodes.map(() => []);
+  /** D415: each measure's condition, by its place in the aggregate. */
+  const measureWhere: NodeFilter[][] = [];
   const periods: PeriodResolution[] = [];
   const defaults: Program['defaults'] = { timeFields: [], routes: [] };
 
@@ -721,7 +725,25 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       }
       reads[0]!.add(p.property.identityId);
     }
-    for (const m of plan.aggregate.measures) {
+    for (const [index, m] of plan.aggregate.measures.entries()) {
+      // D415: a measure's condition is a filter on its own node, typed and checked as a node's filters are.
+      for (const f of m.where ?? []) {
+        const p = propertyOf(m.node, f.property, 'computed');
+        if (isRefusal(p)) return p;
+        if (!FILTERABLE.includes(p.property.dataType)) {
+          return refuse('plan.filter_type_unsupported', `${p.property.apiName} is a ${p.property.dataType}, which is not filtered yet`, { element: propertyElement(p) });
+        }
+        if (p.property.mappings.some((x) => x.valueMap !== null) && !['eq', 'ne', 'in', 'is_null', 'is_not_null'].includes(f.op)) {
+          return refuse('plan.filter_operator', `${p.property.apiName} is a coded field; it is compared for equality only`, { element: propertyElement(p) });
+        }
+        if (f.value !== undefined && !(f.value.param in parameters)) {
+          return refuse('plan.parameter_missing', `the plan's value ${f.value.param} was not supplied`, { element: { kind: 'parameter', name: f.value.param } });
+        }
+        const value = typedValue(p, f.op, f.value === undefined ? undefined : parameters[f.value.param], calendar);
+        if (isRefusal(value)) return value;
+        (measureWhere[index] ??= []).push({ property: p, op: f.op, value });
+        reads[m.node]!.add(p.property.identityId);
+      }
       if (m.property === undefined) continue;
       const p = propertyOf(m.node, m.property, 'computed');
       if (isRefusal(p)) return p;
@@ -1017,7 +1039,9 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   // Counting once is the engine's, over the objects it read: never a source's or the Warehouse's sum. So is a measure over
   // money whose currency each object holds (D401): amounts in different currencies are never added together.
   const once = plan.distinct.length > 0 || (plan.aggregate?.measures ?? []).some((m) => m.property !== undefined
-    && moneyOf(nodes[m.node]?.access.properties.get(m.property)?.property.typeParams as Record<string, unknown> | undefined)?.property !== undefined);
+    && moneyOf(nodes[m.node]?.access.properties.get(m.property)?.property.typeParams as Record<string, unknown> | undefined)?.property !== undefined)
+    // D415: a measure with a condition, and a share, are the engine's to compute over the objects it read.
+    || (plan.aggregate?.measures ?? []).some((m) => m.where !== undefined) || (plan.aggregate?.shares ?? []).length > 0;
   const aggregatePushdown = nodes[0]!.index !== undefined || bucketed || once ? undefined : await aggregatePushdownOf(deps, call, plan, nodes, hops);
   // 69.6: a large single-type aggregate no source computes per group may be the Warehouse's.
   const across = plan.aggregate !== undefined && hops.length === 1 && !hops[0]!.hidden ? acrossOf(plan, nodes, hops, nodeFilters) : undefined;
@@ -1027,6 +1051,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   return {
     plan, parameters, manifest, access, nodes, hops, periods, asOf, history, calendar, defaults, aggregatePushdown, warehouseAggregate,
     ...(leadPaths === undefined ? {} : { leadPaths }),
+    ...(measureWhere.length === 0 ? {} : { measureWhere }),
     bounds: {
       rowsPerSource: deps.bounds.maxRowsPerSourceStep,
       keysPerHop: Math.min(deps.bounds.fanOutPerHop, 10_000),

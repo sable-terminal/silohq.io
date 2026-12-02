@@ -1225,8 +1225,13 @@ export class Run {
       const measures: Record<string, number | null> = {};
       const excluded: Record<string, number> = {};
       const currencies: Record<string, { code: string | null; mixed: string[] }> = {};
-      for (const m of aggregate.measures) {
-        const objects = this.reachable(roots, m.node);
+      for (const [index, m] of aggregate.measures.entries()) {
+        // D415: a measure with a condition measures only the objects meeting it (decided values; undecided ones are not).
+        const where = this.program.measureWhere?.[index];
+        const objects = where === undefined ? this.reachable(roots, m.node) : this.reachable(roots, m.node).filter((o) => where.every((f) => {
+          const decided = o.values.get(f.property.property.identityId) ?? { value: null, state: 'empty' as const };
+          return !undecided(decided.state) && satisfies(decided.value, f.op, f.value, f.property.property.dataType);
+        }));
         if (m.property === undefined) {
           measures[m.as] = objects.length;
           excluded[m.as] = 0;
@@ -1276,6 +1281,13 @@ export class Run {
             break;
           }
         }
+      }
+      // D415: each share, one measure as a percentage of another, to two places; none where the whole is nothing.
+      for (const share of aggregate.shares ?? []) {
+        const of = measures[share.of];
+        const per = measures[share.per];
+        measures[share.as] = of === null || of === undefined || per === null || per === undefined || per === 0 ? null : Math.round((of / per) * 10_000) / 100;
+        excluded[share.as] = 0;
       }
       return { key, measures, objects: roots.length, excluded, ...(Object.keys(currencies).length === 0 ? {} : { currencies }) };
     });
@@ -1370,10 +1382,14 @@ export class Run {
           const apiName = o.measure ?? (o.property === undefined ? undefined : this.program.nodes[0]!.access.properties.get(o.property)?.property.apiName);
           return apiName === undefined ? [] : [{ apiName, direction: o.direction }];
         }),
-        measures: (plan.aggregate?.measures ?? []).map((m) => ({
-          as: m.as, fn: m.fn, node: m.node, ...(m.property === undefined ? {} : { property: m.property }),
-          name: m.property === undefined ? null : this.program.nodes[m.node]?.access.properties.get(m.property)?.property.displayName ?? null,
-        })),
+        measures: [
+          ...(plan.aggregate?.measures ?? []).map((m) => ({
+            as: m.as, fn: m.fn, node: m.node, ...(m.property === undefined ? {} : { property: m.property }),
+            name: m.property === undefined ? null : this.program.nodes[m.node]?.access.properties.get(m.property)?.property.displayName ?? null,
+          })),
+          // D415: a share is named by the plan (its asker's words), in per cent.
+          ...(plan.aggregate?.shares ?? []).map((sh) => ({ as: sh.as, fn: 'share' as const, node: 0, name: `${sh.name ?? sh.as.replace(/_/g, ' ')} (%)` })),
+        ],
         ...(plan.distinct.length === 0 ? {} : {
           distinct: { properties: plan.distinct.map((id) => this.program.nodes[0]!.access.properties.get(id)?.property.displayName ?? 'a value'), repeated: this.repeated },
         }),

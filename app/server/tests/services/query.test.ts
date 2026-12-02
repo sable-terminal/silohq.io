@@ -732,6 +732,26 @@ describe('joins (spec 26.11, 27.5)', () => {
     assert.deepEqual(out.page.groups.map((g) => [g.key['status'], g.measures['n'], Math.round(g.measures['mean']!)]), [['open', 3, 157], ['paid', 3, 118]]);
   });
 
+  test('D415: a measure with a condition, and a share of one measure in another, per group, sorted by the share', async () => {
+    const out = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id }],
+      aggregate: {
+        groupBy: [{ node: 0, property: prop('invoice', 'supplier_ref') }],
+        measures: [
+          { fn: 'count', node: 0, as: 'open_n', where: [{ property: prop('invoice', 'status'), op: 'eq', value: { param: 'p1' } }] },
+          { fn: 'count', node: 0, as: 'all_n' },
+        ],
+        shares: [{ as: 'open_share', of: 'open_n', per: 'all_n', name: 'Share of invoices open' }],
+      },
+      sort: [{ measure: 'open_share', direction: 'desc' }],
+    }), { p1: 'open' }));
+    const rows = out.page.groups.map((g) => [g.key['supplier_ref'], g.measures['open_n'], g.measures['all_n'], g.measures['open_share']]);
+    assert.deepEqual(rows[0], ['s2', 1, 1, 100], 'every one of s2\'s invoices is open');
+    assert.deepEqual(rows.slice(1).sort(), [['s1', 1, 2, 50], ['s3', 1, 2, 50], ['s4', 0, 1, 0]]);
+    assert.deepEqual(out.measures.find((m) => m.as === 'open_share'), { as: 'open_share', fn: 'share', node: 0, name: 'Share of invoices open (%)' });
+    assert.equal(out.aggregateForm, 'merged', 'the engine\'s to compute, never pushed down');
+  });
+
   test('a time series (37.8): totals by the month and the quarter of issue, in the organisation\'s calendar; a bucket on anything but a date or time is refused', async () => {
     const by = (bucket: 'month' | 'quarter') => plan({
       nodes: [{ objectTypeId: type('invoice').id }],

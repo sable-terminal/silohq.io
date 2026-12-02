@@ -18,7 +18,7 @@ export interface Names {
   title?: ((objectTypeId: string) => string | undefined) | undefined;
 }
 
-const FN: Readonly<Record<Measure['fn'], string>> = { count: 'Number of', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', count_distinct: 'Distinct' };
+const FN: Readonly<Record<Measure['fn'], string>> = { count: 'Number of', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', count_distinct: 'Distinct', share: 'Share' };
 
 /**
  * A measure's name: "Total amount", "Average days late", "Number of labels". A count names what it
@@ -26,6 +26,8 @@ const FN: Readonly<Record<Measure['fn'], string>> = { count: 'Number of', sum: '
  */
 export function measureName(m: Measure, names: Names, subjectTypeId?: string): string {
   if (m.fn === 'count') return `Number of ${(subjectTypeId === undefined ? undefined : names.type(subjectTypeId, true))?.toLowerCase() ?? 'objects'}`;
+  // D415: a share is named by its plan, in per cent.
+  if (m.fn === 'share') return m.name ?? `${humanise(m.as)} (%)`;
   // The result names its own measures (a value read from text included); the vocabulary is for older answers.
   const property = m.name ?? (m.property !== undefined ? names.property(m.property) : undefined) ?? humanise(m.as);
   return m.fn === 'count_distinct' ? `Distinct ${property.toLowerCase()}` : `${FN[m.fn]} ${property.toLowerCase()}`;

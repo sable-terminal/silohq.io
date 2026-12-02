@@ -167,8 +167,21 @@ export const planMeasure = z.strictObject({
   /** Absent only for count, which counts objects. */
   property: z.uuid().optional(),
   as: alias,
+  /** D415: only the node's objects meeting these (inspections that failed): filters on the measured node's own properties. */
+  where: z.array(planFilter).min(1).max(3).optional(),
 }).refine((m) => m.fn === 'count' || m.property !== undefined, 'every measure but count names a property');
 export type PlanMeasure = z.infer<typeof planMeasure>;
+
+/** D415: one measure's value as a percentage of another's, in each group (the share of a supplier's inspections that failed). */
+export const planShare = z.strictObject({
+  as: alias,
+  /** The part and the whole: two of the aggregate's measures, by alias. */
+  of: alias,
+  per: alias,
+  /** What it is, in the asker's words ("Share of inspections failed"). */
+  name: z.string().min(1).max(100).optional(),
+});
+export type PlanShare = z.infer<typeof planShare>;
 
 export const planSort = z.strictObject({
   /** A root property (node 0) or, with an aggregate, a group key. */
@@ -206,7 +219,11 @@ export const queryPlan = z.strictObject({
   aggregate: z.strictObject({
     groupBy: z.array(planGroup).max(5).default([]),
     measures: z.array(planMeasure).min(1).max(20),
-  }).optional(),
+    /** D415: shares of one measure in another, per group. */
+    shares: z.array(planShare).max(10).default([]),
+  }).refine((a) => a.shares.every((s) => a.measures.some((m) => m.as === s.of) && a.measures.some((m) => m.as === s.per)), 'a share is of one of the measures, per another')
+    .refine((a) => new Set([...a.measures.map((m) => m.as), ...a.shares.map((s) => s.as)]).size === a.measures.length + a.shares.length, 'every measure and share has its own name')
+    .optional(),
   sort: z.array(planSort).max(5).default([]),
   limit: z.int().min(1).max(100_000).optional(),
   asOf: planAsOf.optional(),
@@ -272,6 +289,8 @@ export const queryPlan = z.strictObject({
       if (names.has(m.as)) issue(['aggregate', 'measures', i, 'as'], 'measure names are unique');
       names.add(m.as);
     });
+    // D415: a share sorts as a measure does.
+    plan.aggregate.shares.forEach((sh) => names.add(sh.as));
     plan.sort.forEach((s, i) => {
       if (s.measure !== undefined && !names.has(s.measure)) issue(['sort', i, 'measure'], 'no such measure');
       if (s.property !== undefined && !plan.aggregate!.groupBy.some((g) => g.property === s.property)) {

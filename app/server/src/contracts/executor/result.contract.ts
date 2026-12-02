@@ -195,7 +195,8 @@ export const queryResult = z.object({
   orderedBy: z.array(z.object({ apiName: z.string(), direction: z.enum(['asc', 'desc']) })).optional(),
   columns: z.array(resultColumn),
   /** Each measure, with its property's name as the reader sees it (a value read from text included); null for a count. */
-  measures: z.array(z.object({ as: z.string(), fn: z.enum(MEASURE_FUNCTIONS), node: z.int(), property: z.uuid().optional(), name: z.string().nullable().optional() })),
+  // D415: a share is one measure as a percentage of another, per group.
+  measures: z.array(z.object({ as: z.string(), fn: z.enum([...MEASURE_FUNCTIONS, 'share']), node: z.int(), property: z.uuid().optional(), name: z.string().nullable().optional() })),
   /** One thing recorded more than once counted once: what named it, and how many records repeated one already counted. */
   distinct: z.object({ properties: z.array(z.string()), repeated: z.int().min(0) }).optional(),
   /** Root objects after filtering and merge, before any limit. */

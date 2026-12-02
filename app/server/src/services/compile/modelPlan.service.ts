@@ -65,7 +65,15 @@ export const modelPlanSchema = z.object({
   select: z.array(nodeRef).max(100).optional(),
   aggregate: z.object({
     groupBy: z.array(nodeRef).max(5).optional(),
-    measures: z.array(z.object({ fn: z.enum(MEASURE_FUNCTIONS), node: z.int().min(0).max(7), property: z.string().max(200).optional(), as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/) })).min(1).max(20),
+    measures: z.array(z.object({
+      fn: z.enum(MEASURE_FUNCTIONS), node: z.int().min(0).max(7), property: z.string().max(200).optional(), as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
+      /** D415: only the node's objects meeting these. */
+      where: z.array(modelFilter).min(1).max(3).optional(),
+    })).min(1).max(20),
+    /** D415: one measure as a percentage of another, per group. */
+    shares: z.array(z.object({
+      as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), of: z.string().max(63), per: z.string().max(63), name: z.string().min(1).max(100).optional(),
+    })).max(10).optional(),
   }).optional(),
   sort: z.array(z.object({ property: z.string().max(200).optional(), measure: z.string().max(63).optional(), direction: z.enum(['asc', 'desc']) })).max(5).optional(),
   limit: z.int().min(1).max(100_000).optional(),
@@ -165,6 +173,8 @@ export const INSTRUCTIONS = [
   // D413: the model wrote "before 1 December" as ending 30 November, and the 30th was lost.
   'A between\'s to is the first day not included: "before 1 December 2026" is to 2026-12-01; "in November 2026" is from 2026-11-01 to 2026-12-01; "up to and including 30 November" is to 2026-12-01; "after 5 March" is from 2026-03-06.',
   'Use select for the properties to show, aggregate for counts, sums, averages, minimums and maximums with optional grouping by root properties, sort by a property or a measure name, and limit for "top N".',
+  // D415: "what share of each supplier's inspections failed" could not be asked.
+  'For a share, rate or proportion ("what share of each supplier\'s inspections failed", "the late rate by carrier"), count the part with a measure whose where holds its condition, count the whole without one, and add a share of the part per the whole, named in the asker\'s words: it is given in per cent. Sort by the share for "which has the highest".',
   // D413: "which customers received builds that used lot X" listed the 80 builds, not the 7 customers.
   'Where the question asks which or how many of something the vocabulary holds only as a property of the root (customers named on builds, a supplier code on inspections), answer with an aggregate grouped by that property with a count, so each appears once: the things asked about, not every record naming them.',
   'For how things stood at a past moment ("as of 1 March", "at the end of last year"), set asOf with the date written YYYY-MM-DD (or a date and time with its offset) and the asker\'s words.',
@@ -412,9 +422,19 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, ac
         if (isRefusal(p)) return { refusal: p };
         property = p.property.identityId;
       }
-      measures.push({ fn: ms.fn, node: ms.node, as: ms.as, ...(property === undefined ? {} : { property }) });
+      // D415: a measure's condition, on its own node, each value a parameter.
+      let where: PlanFilter[] | undefined;
+      if (ms.where !== undefined) {
+        const t = nodes[ms.node];
+        if (t === undefined) return { refusal: refuse('compile.plan_invalid', 'the plan measures a node it does not have', { element: { kind: 'plan' } }) };
+        const conditions = conditionsOn(t, { filters: ms.where }, chosen, param);
+        if (!('filters' in conditions)) return conditions;
+        where = conditions.filters;
+      }
+      measures.push({ fn: ms.fn, node: ms.node, as: ms.as, ...(property === undefined ? {} : { property }), ...(where === undefined ? {} : { where }) });
     }
-    aggregate = { groupBy, measures };
+    const shares = (m.aggregate.shares ?? []).map((sh) => ({ as: sh.as, of: sh.of, per: sh.per, ...(sh.name === undefined ? {} : { name: sh.name }) }));
+    aggregate = { groupBy, measures, shares };
   }
   const sort = [];
   for (const s of m.sort ?? []) {

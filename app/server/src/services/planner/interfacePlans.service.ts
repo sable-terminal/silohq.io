@@ -84,7 +84,11 @@ export async function expandInterfacePlan(deps: PlannerDeps, call: PlanCall, pla
       ...(plan.aggregate === undefined ? {} : {
         aggregate: {
           groupBy: plan.aggregate.groupBy.map((g) => ({ node: 0, property: bound(g.property)!, ...(g.bucket !== undefined ? { bucket: g.bucket } : {}) })),
-          measures: plan.aggregate.measures.map((m) => ({ ...m, ...(m.property === undefined ? {} : { property: bound(m.property)! }) })),
+          measures: plan.aggregate.measures.map((m) => ({
+            ...m, ...(m.property === undefined ? {} : { property: bound(m.property)! }),
+            ...(m.where === undefined ? {} : { where: m.where.map((f) => ({ ...f, property: bound(f.property)! })) }),
+          })),
+          shares: plan.aggregate.shares,
         },
       }),
       sort: plan.sort.map((s) => (s.property === undefined ? s : { ...s, property: bound(s.property)! })),
