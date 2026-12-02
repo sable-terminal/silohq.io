@@ -21,7 +21,9 @@
 //   falls on a disputed value excludes the object and is counted.
 // - A hop pairs objects on the route's key: the foreign key in the route's source object
 //   and the referenced field on the other end, in the route's connection. The filtered side
-//   leads a single hop (26.11); a bounded key set then reads the other side by identity.
+//   leads a single hop (26.11); a bounded key set then reads the other side by identity. D412:
+//   it leads a chain too: an unfiltered root is read back from the deepest filtered node on its
+//   path, so a question about one lot never follows every build to find it.
 
 import { chooseSource } from './sourceChoice.service.ts';
 import { objectIndexCoverage } from '../../contracts/index-builder/index.contract.ts';
@@ -924,6 +926,27 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     const to = nodes[hop!.to]!;
     // A node only required to be reached, with no filter of its own, does not lead: it would be read whole.
     if (hop!.junction === undefined && nodeFilters[hop!.to]!.length > 0 && nodeFilters[hop!.from]!.length === 0 && from.mode === 'single_source' && to.mode === 'single_source') hop!.leads = 'to';
+  } else if (hops.length > 1 && nodeFilters[0]!.length === 0 && plan.history === undefined && plan.asOf === undefined) {
+    // D412: and a chain. With no filter on the root, the deepest filtered node leads: it is read first, and each hop on
+    // its path back to the root reads the side before it by the keys the side after names; the rest follow from there.
+    // A node filtered only narrows its parents (no link is ever read for its absence), so the answer is the same and
+    // every hop carries only the keys that reach the filter. Only along single-system types and direct routes.
+    const parent = new Map(hops.filter((h) => !h.hidden).map((h) => [h.to, h]));
+    const pathTo = (node: number): HopProgram[] | undefined => {
+      const path: HopProgram[] = [];
+      for (let at = node; at !== 0;) {
+        const h = parent.get(at);
+        if (h === undefined) return undefined;
+        path.unshift(h);
+        at = h.from;
+      }
+      return path;
+    };
+    const lead = nodes.filter((n) => n.node !== 0 && n.hidden !== true && nodeFilters[n.node]!.length > 0)
+      .map((n) => pathTo(n.node))
+      .filter((path): path is HopProgram[] => path !== undefined && path.every((h) => h.junction === undefined && nodes[h.from]!.mode === 'single_source' && nodes[h.to]!.mode === 'single_source'))
+      .sort((a, b) => b.length - a.length)[0];
+    for (const h of lead ?? []) h.leads = 'to';
   }
 
   // 69.16: a history question is the Warehouse's: the objects as they stood at the period's

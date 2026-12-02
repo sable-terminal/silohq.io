@@ -923,37 +923,42 @@ export class Run {
     if (this.program.warehouseAggregate !== undefined && this.mayPushAggregate && await this.readWarehouseAggregate()) return;
     if (this.program.aggregatePushdown !== undefined && this.mayPushAggregate && await this.readAggregate()) return;
     const { nodes, hops } = this.program;
-    const single = hops.length === 1 && hops[0]!.leads === 'to' ? hops[0]! : undefined;
-    if (single !== undefined) {
-      // The filtered side leads (spec 26.11): read it, then the root by identity on its keys.
-      const to = await this.readNode(nodes[single.to]!);
-      const keys = this.boundKeys(to.flatMap((o) => this.keysOf(o, single.toSource, single.toField)), 0);
-      const from = keys.length === 0 ? [] : await this.readNode(nodes[single.from]!, { source: single.fromSource, field: single.fromField, keys });
-      this.population[single.from] = from;
-      this.population[single.to] = to;
-      this.pair(0, from, to);
+    // The filtered side leads (spec 26.11; D412 along a chain): the deepest filtered node first, then each hop on its
+    // path back to the root reading the side before it by identity on the keys the side after names.
+    const leading = hops.filter((h) => h.leads === 'to').sort((a, b) => b.index - a.index);
+    if (leading.length > 0) {
+      this.population[leading[0]!.to] = await this.readNode(nodes[leading[0]!.to]!);
+      for (const hop of leading) {
+        const to = this.population[hop.to]!;
+        const keys = this.boundKeys(to.flatMap((o) => this.keysOf(o, hop.toSource, hop.toField)), hop.index);
+        const from = keys.length === 0 ? [] : await this.readNode(nodes[hop.from]!, { source: hop.fromSource, field: hop.fromField, keys });
+        this.population[hop.from] = from;
+        this.pair(hop.index, from, to);
+      }
     } else {
       this.population[0] = await this.readNode(nodes[0]!);
       if (this.program.history !== undefined) await this.readHistory(this.population[0]);
-      for (const hop of hops) {
-        const from = this.population[hop.from]!;
-        const keys = this.boundKeys(from.flatMap((o) => this.keysOf(o, hop.fromSource, hop.fromField)), hop.index);
-        const target = nodes[hop.to]!;
-        if (hop.junction !== undefined) {
-          // Through the junction (21.8): its pairs for the from side's keys, then the to side by the keys they name.
-          const pairs = keys.length === 0 ? [] : await this.readJunction(hop, keys);
-          const toKeys = this.boundKeys(pairs.map(([, t]) => t), hop.index);
-          const to = toKeys.length === 0 && target.mode === 'single_source' ? []
-            : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
-          this.population[hop.to] = to;
-          this.pairThrough(hop.index, from, to, pairs);
-          continue;
-        }
-        const to = keys.length === 0 && target.mode === 'single_source' ? []
-          : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys });
+    }
+    // The other hops, forward from what is read.
+    for (const hop of hops) {
+      if (hop.leads === 'to') continue;
+      const from = this.population[hop.from]!;
+      const keys = this.boundKeys(from.flatMap((o) => this.keysOf(o, hop.fromSource, hop.fromField)), hop.index);
+      const target = nodes[hop.to]!;
+      if (hop.junction !== undefined) {
+        // Through the junction (21.8): its pairs for the from side's keys, then the to side by the keys they name.
+        const pairs = keys.length === 0 ? [] : await this.readJunction(hop, keys);
+        const toKeys = this.boundKeys(pairs.map(([, t]) => t), hop.index);
+        const to = toKeys.length === 0 && target.mode === 'single_source' ? []
+          : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
         this.population[hop.to] = to;
-        this.pair(hop.index, from, to);
+        this.pairThrough(hop.index, from, to, pairs);
+        continue;
       }
+      const to = keys.length === 0 && target.mode === 'single_source' ? []
+        : await this.readNode(target, { source: hop.toSource, field: hop.toField, keys });
+      this.population[hop.to] = to;
+      this.pair(hop.index, from, to);
     }
     // Properties computed over links, now their linked objects are read (21.11), and the filters on them.
     for (const n of nodes) {
