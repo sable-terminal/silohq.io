@@ -46,6 +46,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { protocolIssues } from '../connect-runtime/protocols/checks.protocol.ts';
 import { checkManifestExpressions } from '../expression-evaluator/evaluator.service.ts';
 import { recordConnectEvent } from './connectEvents.service.ts';
+import { INLINE_CLIENT_MESSAGE, inlineClientCredentials } from './inlineClients.service.ts';
 import { checkParameters, missingParameters, parameterIssues, usedParameters } from './parameters.service.ts';
 
 export interface RegistryDeps {
@@ -188,6 +189,12 @@ export function validateManifest(document: unknown): { manifest: Manifest; expre
   }));
   const patterns = parameterIssues(parsed.data);
   if (patterns.length > 0) throw new ContractViolation('a parameter pattern is refused', 'manifest.pattern_unsafe', patterns);
+  // A client ID or secret is the organisation's, kept under OAuth apps or a connection's sign-in fields, never here.
+  const inline = inlineClientCredentials(parsed.data, 'save');
+  if (inline.length > 0) {
+    throw new ContractViolation(INLINE_CLIENT_MESSAGE, 'manifest.client_inline',
+      inline.map((path) => ({ path: `document.${path}`, code: 'manifest.client_inline', message: INLINE_CLIENT_MESSAGE })));
+  }
   return { manifest: parsed.data, expressionIssues };
 }
 

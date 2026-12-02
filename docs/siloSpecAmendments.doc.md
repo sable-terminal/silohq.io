@@ -740,6 +740,19 @@ the decision of 2026-11-14 that a self-serve plan connects certified connectors 
   whose address is a private network (localhost, an IP address, .local, .internal, .corp and the like); one whose
   address names the organisation (its slug or a word of its name; a tenant's part written as a parameter is the
   product's); one held in Silo.
+- **No client ID is ever shared** (Tommy, 2026-12-02: "client IDs should not be shared"; "not be in the manifest and
+  stored somewhere else"): an app's client ID and secret live only where the organisation keeps them, its OAuth apps
+  (`connect.oauth_clients`, its own rows) or a connection's sign-in fields (role `client_id` and `client_secret`, sealed
+  with the connection's credentials); a manifest only names those fields. Every save of a manifest, in any cell,
+  refuses a client ID or secret written in (`manifest.client_inline`): a `client_id` or `client_secret` in the base or
+  a sign-in endpoint's address, a Client-Id or Client-Secret header with a value, any client secret with a value; the
+  AI builder is told the same. Sharing is stricter, since a refusal only keeps the connector private: it also refuses
+  any client or consumer ID, key or secret with a value anywhere, one written in an address or an expression, and any
+  of the organisation's own registered client IDs (live or revoked) found anywhere in the document
+  (`carries_a_client_id`). Signing in to a shared connector resolves the client as the organisation connecting: its own
+  app for the connector, then its own for the sign-in server, then Silo's where Silo registered one, then dynamic
+  registration; never the organisation that
+  shared it, whose apps stay its own rows under row-level security.
 - **One per system**: the first live connector for a system (its provider and address) is listed; another
   organisation's for the same system is not listed again. A newer version of the same connector updates it.
 - **Who decides**: the organisation's switch, on by default in a commercial cell, is a super admin's (Settings, Sharing
@@ -753,5 +766,5 @@ the decision of 2026-11-14 that a self-serve plan connects certified connectors 
   as for any connector Silo has not registered an app for). A self-serve plan may connect a shared connector: it is in
   the catalogue, not built by the organisation.
 - **Its page says why**: a connector built here and live says whether it is in the catalogue, since when, or why it
-  stays the organisation's own (its address names the organisation; it reaches a private address; sharing is off;
-  another connector for the system is listed already).
+  stays the organisation's own (its address names the organisation; it reaches a private address; a client ID or
+  secret is written into it; sharing is off; another connector for the system is listed already).

@@ -46,7 +46,7 @@ export const browseCatalogue = defineContract({
 /** Why a connector was not shared: said to the organisation that built it. */
 export const NOT_SHARED_REASONS = [
   'not_commercial', 'sharing_off', 'not_built_here', 'not_a_public_api', 'through_an_agent', 'private_address', 'names_the_organisation',
-  'already_listed', 'withdrawn_here',
+  'already_listed', 'withdrawn_here', 'carries_a_client_id',
 ] as const;
 
 const shareView = z.object({

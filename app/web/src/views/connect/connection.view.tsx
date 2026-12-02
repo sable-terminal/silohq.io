@@ -327,6 +327,7 @@ const NOT_SHARED: Record<string, string> = {
   already_listed: 'Another connector for the same system is already in the catalogue.',
   withdrawn_here: 'Your organisation stopped sharing it.',
   not_built_here: 'It was not built here.',
+  carries_a_client_id: 'A client ID or secret is written into it, so it stays your own. Keep client IDs under OAuth apps or in the connection\'s sign-in, then save a new version.',
 };
 
 /**

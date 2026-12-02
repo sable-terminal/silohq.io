@@ -24,13 +24,14 @@ import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases, type Queryable } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { Connector } from '../../models/connect/connector.model.ts';
-import { connectorManifestRepo, connectorRepo } from '../../repos/connect/index.repo.ts';
+import { connectorManifestRepo, connectorRepo, oauthClientRepo } from '../../repos/connect/index.repo.ts';
 import { maintenanceRepo, outboxRepo } from '../../repos/platform/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { validateManifest } from '../connect-registry/registry.service.ts';
+import { inlineClientCredentials } from '../connect-registry/inlineClients.service.ts';
 import { protocolIssues } from '../connect-runtime/protocols/checks.protocol.ts';
 import { keyIdOf, trustedKey, verifyDocument } from '../fleet-control/signing.service.ts';
 import type { ConceptTemplateSet } from '../../contracts/fleet-control/conceptTemplates.contract.ts';
@@ -88,6 +89,16 @@ export function notShareable(manifest: Manifest, organisation: { slug: string; n
 /** D406: one system once: its provider and where it is reached. */
 export const systemKeyOf = (provider: string, manifest: Manifest): string =>
   `${provider.trim().toLowerCase()}|${(manifest.transport.baseUrl ?? '').toLowerCase().replace(/\/+$/, '')}`.slice(0, 300);
+
+/**
+ * Whether the document carries a client ID or secret, the organisation's own registered ones (live or revoked) searched
+ * for by value: none is ever shared (Tommy, 2026-12-02). They are kept under OAuth apps and the connections' sign-in
+ * fields, never in what joins the catalogue.
+ */
+async function carriesClientId(db: Queryable, document: unknown): Promise<boolean> {
+  const clientIds = (await oauthClientRepo.listForOrganisation(db, true, 5_000)).map((c) => c.clientId);
+  return inlineClientCredentials(document, 'share', clientIds).length > 0;
+}
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -209,11 +220,17 @@ export function createCatalogue(deps: CatalogueDeps) {
       const organisationId = ctx.request.organisationId!;
       const no = (reason: NotShared, sharedConnectorId: string | null = null) => ({ outcome: 'not_shared' as const, reason, sharedConnectorId });
       if (deps.cellKind !== 'commercial') return no('not_commercial');
-      const read = await inTransaction(control, ctx.request, async (db) => ({
-        connector: await connectorRepo.findById(db, connectorId),
-        current: await connectorManifestRepo.current(db, connectorId),
-        organisation: await organisationRepo.findById(db, organisationId),
-      }), { readOnly: true });
+      const read = await inTransaction(control, ctx.request, async (db) => {
+        const current = await connectorManifestRepo.current(db, connectorId);
+        const parsed = current === undefined ? undefined : manifestSchema.safeParse(current.document);
+        return {
+          connector: await connectorRepo.findById(db, connectorId),
+          current,
+          organisation: await organisationRepo.findById(db, organisationId),
+          // The document as it would join the catalogue, searched under the organisation's own row-level security.
+          clientInside: parsed?.success === true && await carriesClientId(db, documentOf(parsed.data)),
+        };
+      }, { readOnly: true });
       const { connector, current, organisation } = read;
       if (connector === undefined || current === undefined || organisation === undefined || connector.organisationId !== organisationId || connector.kind !== 'private'
         || (connector.sourceRoute !== 'ai' && connector.sourceRoute !== 'visual')) return no('not_built_here');
@@ -223,6 +240,7 @@ export function createCatalogue(deps: CatalogueDeps) {
       const manifest = parsed.data;
       const why = notShareable(manifest, organisation);
       if (why !== undefined) return no(why);
+      if (read.clientInside) return no('carries_a_client_id');
       const key = systemKeyOf(connector.provider, manifest);
       const document = documentOf(manifest);
       const hash = hashOf(document);
@@ -282,7 +300,9 @@ export function createCatalogue(deps: CatalogueDeps) {
         const current = await connectorManifestRepo.current(db, connectorId);
         const parsed = current === undefined ? undefined : manifestSchema.safeParse(current.document);
         const reason: NotShared | null = !available ? 'not_commercial' : organisation?.connectorsShared === false ? 'sharing_off'
-          : parsed?.success === true && organisation !== undefined ? notShareable(parsed.data, organisation) ?? null : null;
+          : parsed?.success === true && organisation !== undefined
+            ? notShareable(parsed.data, organisation) ?? (await carriesClientId(db, documentOf(parsed.data)) ? 'carries_a_client_id' : null)
+            : null;
         return { available, shared: false, sharedConnectorId: null, sharedAt: null, reason };
       }, { readOnly: true });
     },
