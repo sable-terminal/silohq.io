@@ -146,8 +146,18 @@ export function masked(value: Json | null): Json | null {
 /** D380: a search's stand-in where a read is checked after the source answered it: every word, any case. */
 const alternatives = (operand: unknown): unknown[] => (Array.isArray(operand) ? operand : [operand]);
 
+/** One of a word, as English writes the many (bolts, boxes, batteries): what a search for the many also finds (D413). */
+export function singularOf(word: string): string {
+  if (word.length <= 3) return word;
+  if (/[^aeiou]ies$/.test(word)) return `${word.slice(0, -3)}y`;
+  if (/(ches|shes|sses|xes|zes)$/.test(word)) return word.slice(0, -2);
+  if (/[^su]s$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+
 export function hasWords(value: unknown, words: unknown): boolean {
   if (typeof value !== 'string') return false;
   const text = value.toLowerCase();
-  return String(words).toLowerCase().split(/\s+/).filter((w) => w !== '').every((w) => text.includes(w));
+  // D413: "bolts" finds "M6 titanium bolt": each word as written, or one of it.
+  return String(words).toLowerCase().split(/\s+/).filter((w) => w !== '').every((w) => text.includes(w) || text.includes(singularOf(w)));
 }

@@ -259,5 +259,11 @@ test('D380: a search answered by the source is checked after a read as every wor
   const { hasWords } = await import('../../src/services/executor/values.service.ts');
   assert.equal(hasWords('Your Royal Mint order #123 has shipped', 'royal mint'), true);
   assert.equal(hasWords('Your Royal order', 'royal mint'), false, 'every word');
+  // D413: the many finds the one.
+  assert.equal(hasWords('M6 titanium bolt', 'bolts'), true);
+  assert.equal(hasWords('Lithium battery pack', 'batteries'), true);
+  assert.equal(hasWords('Cardboard box', 'boxes'), true);
+  assert.equal(hasWords('Glass', 'glass'), true, 'a word ending in s is not cut');
+  assert.equal(hasWords('M6 titanium bolt', 'nuts'), false);
   assert.equal(hasWords(null, 'royal'), false);
 });
