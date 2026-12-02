@@ -36,6 +36,7 @@ import { NEXT, STATUS, type Connection, type Move } from './words.view.ts';
 import { BeforeYouConnect } from './beforeConnect.view.tsx';
 import { settingUp, SetupSteps } from './setupSteps.view.tsx';
 import { SetupQuestions } from './setupQuestions.view.tsx';
+import { Understanding } from './understanding.view.tsx';
 import { SettingsForm } from './settings.view.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
@@ -249,6 +250,8 @@ function Live({ connection, setup }: { connection: Connection; setup: Setup | un
     </Panel>
     {/* D409: with its types made, what Silo cannot tell about it on its own, asked one question at a time. */}
     {done ? <SetupQuestions connectionId={connection.id} name={connection.name} /> : null}
+    {/* D411: what Silo understands of it, column by column, and how it knows. */}
+    {done ? <Understanding connectionId={connection.id} name={connection.name} /> : null}
     </>
   );
 }
