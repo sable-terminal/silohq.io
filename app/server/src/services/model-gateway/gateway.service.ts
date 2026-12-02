@@ -165,11 +165,12 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         log.failure('a refused model output could not be recorded', ledgerError, { event: 'model.ledger_failed', resourceId: base.callId });
       }
       log.warn('model output refused', {
-        event: 'model.call', outcome: 'output_invalid', reason: reply.finish, resourceType: 'model_call', resourceId: base.callId,
-        dependency: base.route.name, durationMs: latencyMs,
+        // The first issue's place in the schema and kind (field names, never a value), and how many.
+        event: 'model.call', outcome: 'output_invalid', reason: `${reply.finish}; ${output.first ?? 'unknown'}`.slice(0, 200), count: output.issues,
+        resourceType: 'model_call', resourceId: base.callId, dependency: base.route.name, durationMs: latencyMs,
       });
       throw new AppError('upstream', 'the model\'s output does not match the output schema; it is refused, not repaired', {
-        code: 'model.output_invalid', details: { finish: reply.finish, issues: output.issues },
+        code: 'model.output_invalid', details: { finish: reply.finish, issues: output.issues, first: (output.first ?? 'unknown').slice(0, 200) },
       });
     }
 
@@ -646,7 +647,7 @@ async function carveOutRefusal(databases: Databases, organisationId: string, sil
   };
 }
 
-type Parsed = { ok: true; value: z.core.util.JSONType } | { ok: false; issues: number };
+type Parsed = { ok: true; value: z.core.util.JSONType } | { ok: false; issues: number; first?: string };
 
 // The output as the endpoint returned it, checked and never repaired.
 function parseOutput(reply: ModelReply, check: z.ZodType): Parsed {
@@ -654,9 +655,13 @@ function parseOutput(reply: ModelReply, check: z.ZodType): Parsed {
   try {
     json = JSON.parse(reply.text);
   } catch {
-    return { ok: false, issues: 1 };
+    return { ok: false, issues: 1, first: reply.finish === 'length' ? 'json: cut off at the length bound' : 'json: not parseable' };
   }
   const checked = check.safeParse(json);
-  if (!checked.success) return { ok: false, issues: checked.error.issues.length };
+  // The first issue's place in the schema and its kind: field names and positions, never a value.
+  if (!checked.success) {
+    const issue = checked.error.issues[0];
+    return { ok: false, issues: checked.error.issues.length, first: issue === undefined ? 'unknown' : `${issue.path.join('.') || '(root)'}: ${issue.code}` };
+  }
   return { ok: true, value: json as z.core.util.JSONType };
 }

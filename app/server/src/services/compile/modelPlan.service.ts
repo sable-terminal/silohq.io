@@ -67,8 +67,8 @@ export const modelPlanSchema = z.object({
     groupBy: z.array(nodeRef).max(5).optional(),
     measures: z.array(z.object({
       fn: z.enum(MEASURE_FUNCTIONS), node: z.int().min(0).max(7), property: z.string().max(200).optional(), as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
-      /** D415: only the node's objects meeting these. */
-      where: z.array(modelFilter).min(1).max(3).optional(),
+      /** D415: only the node's objects meeting these (none: every one). */
+      where: z.array(modelFilter).max(3).optional(),
     })).min(1).max(20),
     /** D415: one measure as a percentage of another, per group. */
     shares: z.array(z.object({
@@ -428,7 +428,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, ac
       }
       // D415: a measure's condition, on its own node, each value a parameter.
       let where: PlanFilter[] | undefined;
-      if (ms.where !== undefined) {
+      if (ms.where !== undefined && ms.where.length > 0) {
         const t = nodes[ms.node];
         if (t === undefined) return { refusal: refuse('compile.plan_invalid', 'the plan measures a node it does not have', { element: { kind: 'plan' } }) };
         const conditions = conditionsOn(t, { filters: ms.where }, chosen, param);
