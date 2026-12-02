@@ -1,0 +1,392 @@
+// The benchmark (D407): does Silo understand a company it is plugged into, and answer its questions right, with nobody
+// setting it up? Against a running Silo (`npm run try`, default http://localhost:4100), in an organisation of its own:
+//
+//   1. Connects the company's three systems as a person does (address and token, then Silo's own steps: probe, tests,
+//      confirm, activate) and lets Silo make its types automatically. Nothing else: no links, titles or meanings set
+//      by hand. Each connection counts as one step a person took; anything Silo leaves for review is counted too.
+//   2. Scores what Silo understood: tables made types, the joins a person would draw (inside and across systems),
+//      titles a person reads, dates, money and yes/no fields.
+//   3. Asks every question (questions.benchmark.ts) as a person asks in Ask, and marks each answer against the right
+//      one computed from the company: right, wrong, refused or not understood.
+//
+//   node tests/benchmark/run.benchmark.ts --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only]
+//
+// Organisations come from tests/tryData.local/benchmark/accounts.json, the list the Silo seeds (SILO_TRY_ACCOUNTS_FILE);
+// without --org the first with nothing connected is used. --asked-only asks again in an organisation already connected.
+// Results go to tests/tryData.local/benchmark/ as JSON and Markdown.
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import type { Server } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { harrowgate } from './company.benchmark.ts';
+import { QUESTIONS, type Expectation, type Question } from './questions.benchmark.ts';
+import { fieldName, systemName, type Ref, type Rendering, type RenderingName, type SystemKey } from './renderings.benchmark.ts';
+import { COMPANY, manifestOf, PORT, renderings, serveSystems, SYSTEMS, tokenOf } from './systems.benchmark.ts';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const OUT = path.join(here, '..', 'tryData.local', 'benchmark');
+export const ACCOUNTS = path.join(OUT, 'accounts.json');
+
+const arg = (name: string): string | undefined => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const origin = arg('origin') ?? 'http://localhost:4100';
+
+// ------------------------------------------------------------------------------------------------------------ the API
+
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+interface Response { status: number; body: Json }
+
+class Silo {
+  cookie = '';
+  async signIn(organisationSlug: string, email: string, password: string): Promise<void> {
+    const r = await fetch(`${origin}/api/v1/sessions`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-silo-csrf': '1', origin }, body: JSON.stringify({ organisationSlug, email, password }),
+    });
+    if (r.status !== 201) throw new Error(`sign-in to ${organisationSlug} refused: ${r.status} ${await r.text()}`);
+    this.cookie = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  }
+  async call(method: string, route: string, body?: unknown, timeoutMs = 120_000): Promise<Response> {
+    const r = await fetch(`${origin}/api${route}`, {
+      method,
+      headers: {
+        'content-type': 'application/json', 'x-silo-csrf': '1', origin, cookie: this.cookie,
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
+      },
+      body: body === undefined ? null : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  }
+  async must(label: string, method: string, route: string, body?: unknown): Promise<Json> {
+    const r = await this.call(method, route, body);
+    if (r.status >= 300) throw new Error(`${label}: ${r.status} ${JSON.stringify(r.body).slice(0, 1200)}`);
+    return r.body;
+  }
+}
+
+// ------------------------------------------------------------------------------------------------------ connecting
+
+interface Connected { system: SystemKey; connectionId: string; tests: string; derivation: string; leftForReview: number }
+
+async function connect(silo: Silo, rendering: Rendering): Promise<{ connected: Connected[]; steps: number }> {
+  const scopes = await silo.must('scopes', 'GET', '/v1/session/permitted-scopes?permission=connection.create');
+  const list: Json[] = Array.isArray(scopes) ? scopes : scopes.scopes ?? scopes.items ?? [];
+  let scope = list.find((s: Json) => s.parentId === null || s.parentScopeId === null) ?? list[0];
+  if (scope === undefined) {
+    // A new organisation has no team yet: the connect form names its first as it is sent (owningScope.view.tsx).
+    const types = await silo.must('scope types', 'GET', '/v1/admin/scope-types');
+    const typeId = types.scopeTypes?.[0]?.id ?? (await silo.must('scope type', 'POST', '/v1/admin/scope-types', { name: 'Team' })).id;
+    scope = await silo.must('scope', 'POST', '/v1/admin/scopes', { name: 'Operations', scopeTypeId: typeId });
+  }
+  const connected: Connected[] = [];
+  let steps = 0;
+  for (const system of SYSTEMS) {
+    const name = systemName(COMPANY, system);
+    const connector = await silo.must('connector', 'POST', '/v1/connect/connectors', { slug: `${COMPANY}-${system}`.toLowerCase(), name, provider: name, sourceRoute: 'visual' });
+    await silo.must('version', 'POST', `/v1/connect/connectors/${connector.id}/versions`, { document: manifestOf(rendering, system) });
+    let c = await silo.must('connection', 'POST', '/v1/connect/connections', { connectorId: connector.id, name, owningScopeId: scope.id ?? scope.scopeId });
+    await silo.must('secrets', 'POST', `/v1/connect/connections/${c.id}/secrets`, { values: { token: tokenOf(system) } });
+    steps += 1; // a person gives the address and token; Silo does the rest
+    c = await silo.must('probe', 'POST', `/v1/connect/connections/${c.id}/status`, { move: 'probe', version: c.version });
+    const run = await silo.must('tests', 'POST', '/v1/connect/conformance-runs', { connectionId: c.id, classes: ['read', 'pagination', 'filter_pushdown', 'error'], trigger: 'manual' });
+    let done: Json;
+    for (let i = 0; i < 120; i++) {
+      done = (await silo.call('GET', `/v1/connect/conformance-runs/${run.id}`)).body;
+      if (done?.completedAt) break;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    const failed = (done?.tests ?? []).filter((t: Json) => t.outcome === 'failed').map((t: Json) => t.name ?? t.testId ?? t.class);
+    c = await silo.must('confirm', 'POST', `/v1/connect/connections/${c.id}/status`, { move: 'confirm', version: c.version });
+    c = await silo.must('activate', 'POST', `/v1/connect/connections/${c.id}/status`, { move: 'activate', version: c.version });
+    const derived = await silo.call('POST', '/v1/ontology/automatic-derivations', { connectionId: c.id }, 600_000);
+    const outcome = derived.status >= 300 ? `failed ${derived.status} ${JSON.stringify(derived.body).slice(0, 300)}` : derived.body.outcome;
+    const leftForReview = derived.body?.followUpProposalId ? 1 : derived.body?.outcome === 'awaiting_review' ? 1 : 0;
+    connected.push({ system, connectionId: c.id, tests: failed.length === 0 ? 'passed' : `failed: ${failed.join(', ')}`, derivation: outcome, leftForReview });
+    console.log(`  ${name}: tests ${connected.at(-1)!.tests}; types ${outcome}${leftForReview ? ' (some left for review)' : ''}`);
+  }
+  return { connected, steps };
+}
+
+// ------------------------------------------------------------------------------------------------- understanding
+
+interface UnderstandingScore {
+  types: { made: number; of: number; missing: string[] };
+  joins: { inside: { found: number; of: number }; across: { found: number; of: number }; missing: string[] };
+  titles: { readable: number; of: number; composedNeeded: number; wrong: string[] };
+  dates: { found: number; of: number; missing: string[] };
+  money: { found: number; of: number; missing: string[] };
+  flags: { found: number; of: number; missing: string[] };
+}
+
+async function understanding(silo: Silo, rendering: Rendering, connections: Map<SystemKey, string>): Promise<UnderstandingScore> {
+  const m = await silo.must('ontology', 'GET', '/v1/ontology');
+  const types: Json[] = m.objectTypes.filter((t: Json) => t.status === 'active');
+  const systemOf = new Map([...connections].map(([s, id]) => [id, s]));
+  const typeOf = (system: SystemKey, table: string): Json | undefined =>
+    types.find((t) => t.contributingObjects.some((o: Json) => o.connectionId === connections.get(system) && o.sourceObject === table));
+  const propertyOf = (system: SystemKey, table: string, field: string): Json | undefined =>
+    typeOf(system, table)?.properties.find((p: Json) => p.status === 'active' && p.mappings.some((x: Json) => x.connectionId === connections.get(system) && x.sourceObject === table && fieldName(x.fieldPath) === field));
+  const tables = rendering.tables.map((t) => ({ system: t.system, table: fieldName(t.table) }));
+  const missingTypes = tables.filter((t) => typeOf(t.system, t.table) === undefined).map((t) => `${t.system}.${t.table}`);
+
+  // Each route as the pair of places it joins: the holder's field and the referenced object's field.
+  const pairs = new Set<string>();
+  for (const l of m.linkTypes.filter((x: Json) => x.status === 'active')) {
+    const ends = [types.find((t) => t.id === l.fromTypeId), types.find((t) => t.id === l.toTypeId)];
+    for (const r of l.routes) {
+      const holderType = ends.find((t) => t?.contributingObjects.some((o: Json) => o.connectionId === r.connectionId && o.sourceObject === r.sourceObject));
+      const other = ends.find((t) => t !== holderType) ?? holderType;
+      const refConnection = r.referencedConnectionId ?? r.connectionId;
+      const refObject = r.referencedObject ?? other?.contributingObjects.find((o: Json) => o.connectionId === refConnection)?.sourceObject;
+      const a = `${systemOf.get(r.connectionId)}.${r.sourceObject}.${fieldName(r.foreignKeyField)}`;
+      const b = `${systemOf.get(refConnection)}.${refObject}.${fieldName(r.referencedField)}`;
+      pairs.add(`${a}|${b}`);
+      pairs.add(`${b}|${a}`);
+    }
+  }
+  const joins = rendering.understanding.joins.map((j) => ({ ...j, found: pairs.has(`${j.from.join('.')}|${j.to.join('.')}`) }));
+
+  const titles = Object.entries(rendering.understanding.titles).map(([table, readable]) => {
+    const system = rendering.tables.find((t) => fieldName(t.table) === table)!.system;
+    const type = typeOf(system, table);
+    const title = type?.properties.find((p: Json) => p.identityId === type.titlePropertyIdentityId);
+    const field = title?.mappings.find((x: Json) => x.sourceObject === table)?.fieldPath;
+    return { table, readable, field: field === undefined ? undefined : fieldName(field) };
+  });
+  const check = (list: [string, string][], ok: (p: Json) => boolean) => {
+    const missing = list.filter(([table, field]) => {
+      const system = rendering.tables.find((t) => fieldName(t.table) === table)!.system;
+      const p = propertyOf(system, table, field);
+      return p === undefined || !ok(p);
+    }).map(([t, f]) => `${t}.${f}`);
+    return { found: list.length - missing.length, of: list.length, missing };
+  };
+  return {
+    types: { made: tables.length - missingTypes.length, of: tables.length, missing: missingTypes },
+    joins: {
+      inside: { found: joins.filter((j) => !j.across && j.found).length, of: joins.filter((j) => !j.across).length },
+      across: { found: joins.filter((j) => j.across && j.found).length, of: joins.filter((j) => j.across).length },
+      missing: joins.filter((j) => !j.found).map((j) => `${j.from.join('.')} → ${j.to.join('.')}`),
+    },
+    titles: {
+      readable: titles.filter((t) => t.readable.length > 0 && t.field !== undefined && t.readable.includes(t.field)).length,
+      of: titles.filter((t) => t.readable.length > 0).length,
+      composedNeeded: titles.filter((t) => t.readable.length === 0).length,
+      wrong: titles.filter((t) => t.readable.length > 0 && (t.field === undefined || !t.readable.includes(t.field))).map((t) => `${t.table}: ${t.field ?? 'none'}`),
+    },
+    dates: check(rendering.understanding.dates, (p) => p.dataType === 'date' || p.dataType === 'timestamp'),
+    money: check(rendering.understanding.money, (p) => p.typeParams?.currency !== undefined || p.typeParams?.currencyProperty !== undefined),
+    flags: check(rendering.understanding.flags, (p) => p.dataType === 'boolean'),
+  };
+}
+
+// ------------------------------------------------------------------------------------------------------- answering
+
+interface Bag { strings: string[]; numbers: number[]; first: { strings: string[]; numbers: number[] } | undefined; total: number }
+
+/** Everything an answer shows: its rows' values, the titles its keys point at, linked records, group keys and figures. */
+function bagOf(result: Json, pages: Json[]): Bag {
+  const strings: string[] = [];
+  const numbers: number[] = [];
+  const add = (v: unknown, into: { strings: string[]; numbers: number[] }) => {
+    if (v === null || v === undefined) return;
+    if (typeof v === 'number') { into.numbers.push(v); return; }
+    const s = String(v).trim();
+    into.strings.push(s.toLowerCase());
+    if (/^-?\d+(\.\d+)?$/.test(s)) into.numbers.push(Number(s));
+  };
+  const columns: Json[] = result.columns ?? [];
+  const valuesOf = (values: Record<string, unknown>, into: { strings: string[]; numbers: number[] }) => {
+    for (const [k, v] of Object.entries(values ?? {})) {
+      add(v, into);
+      const title = columns.find((c) => c.apiName === k)?.references?.titles?.[String(v)];
+      if (title !== undefined) add(title, into);
+    }
+  };
+  const rows: { strings: string[]; numbers: number[]; measure: number }[] = [];
+  for (const page of pages) {
+    for (const o of page.objects ?? []) {
+      const row = { strings: [] as string[], numbers: [] as number[], measure: 0 };
+      valuesOf(o.values, row);
+      for (const linked of Object.values(o.links ?? {}) as Json[][]) for (const l of linked) valuesOf(l.values, row);
+      rows.push(row);
+    }
+    for (const g of page.groups ?? []) {
+      const row = { strings: [] as string[], numbers: [] as number[], measure: 0 };
+      valuesOf(g.key, row);
+      const measures = Object.values(g.measures ?? {}).filter((v): v is number => typeof v === 'number');
+      for (const v of measures) add(v, row);
+      row.measure = measures[0] ?? 0;
+      rows.push(row);
+    }
+  }
+  for (const r of rows) { strings.push(...r.strings); numbers.push(...r.numbers); }
+  const grouped = (pages[0]?.groups ?? []).length > 0;
+  const first = grouped && !(result.orderedBy ?? []).length ? [...rows].sort((a, b) => b.measure - a.measure)[0] : rows[0];
+  return { strings, numbers, first, total: result.total ?? rows.length };
+}
+
+const matches = (alternatives: string[], strings: string[]): boolean => alternatives.some((a) => {
+  const s = a.toLowerCase();
+  // A name is found inside a longer title; a code only on its own (C-1001 is not inside AX-200-20001).
+  return strings.some((x) => x === s || (s.includes(' ') && x.includes(s)));
+});
+const near = (n: number, numbers: number[]): boolean => numbers.some((x) => Math.abs(x - n) <= Math.max(0.011, Math.abs(n) * 0.005));
+
+function judge(expectation: Expectation, bag: Bag, shows: (r: Ref) => string[]): string[] {
+  const wrong: string[] = [];
+  for (const item of expectation.items ?? []) if (!matches(shows(item), bag.strings)) wrong.push(`missing ${shows(item)[0]}`);
+  for (const item of expectation.excludes ?? []) if (matches(shows(item), bag.strings)) wrong.push(`should not show ${shows(item)[0]}`);
+  if (expectation.count !== undefined && bag.total !== expectation.count && !(bag.total === 1 && near(expectation.count, bag.numbers))) {
+    wrong.push(`${bag.total} rows, not ${expectation.count}`);
+  }
+  if (expectation.top !== undefined && (bag.first === undefined || !matches(shows(expectation.top), bag.first.strings))) wrong.push(`top is not ${shows(expectation.top)[0]}`);
+  for (const n of expectation.numbers ?? []) if (!near(n, bag.numbers)) wrong.push(`no ${n}`);
+  return wrong;
+}
+
+type Verdict = 'right' | 'wrong' | 'refused' | 'not understood' | 'error';
+interface Asked { id: string; ask: string; kind: string; across: boolean; verdict: Verdict; why: string[]; seconds: number; outcome: string; rows?: number; queryId?: string }
+
+async function ask(silo: Silo, q: Question, rendering: Rendering, company: ReturnType<typeof harrowgate>): Promise<Asked> {
+  const started = Date.now();
+  const base = { id: q.id, ask: q.ask, kind: q.kind, across: q.across };
+  let r: Response;
+  try {
+    r = await silo.call('POST', '/v1/questions', { question: q.ask, execute: true }, 300_000);
+  } catch (e) {
+    return { ...base, verdict: 'error', why: [String(e)], seconds: (Date.now() - started) / 1000, outcome: 'error' };
+  }
+  const seconds = Math.round((Date.now() - started) / 100) / 10;
+  if (r.status >= 300) {
+    const code = r.body?.error?.code ?? String(r.status);
+    return { ...base, verdict: /compile|understand|vocabulary/.test(code) ? 'not understood' : 'error', why: [`${code}: ${r.body?.error?.message ?? ''}`.slice(0, 300)], seconds, outcome: code };
+  }
+  const out = r.body;
+  if (out.outcome === 'refusal') {
+    const refusal = out.refusal ?? {};
+    const code = refusal.code ?? 'refusal';
+    return { ...base, verdict: /^query\./.test(code) ? 'refused' : 'not understood', why: [`${code}: ${refusal.reason ?? refusal.message ?? ''}`.slice(0, 300)], seconds, outcome: code };
+  }
+  if (out.outcome !== 'answer') return { ...base, verdict: 'not understood', why: [`outcome ${out.outcome}`], seconds, outcome: out.outcome };
+  const result = out.result;
+  const pages = [result.page];
+  for (let i = 1; i < Math.min(result.page.count, 20); i++) {
+    const p = await silo.call('GET', `/v1/results/${result.queryId}/pages/${i}`);
+    if (p.status < 300) pages.push(p.body);
+  }
+  const bag = bagOf(result, pages);
+  const expected = q.expect(company);
+  const verdicts = (Array.isArray(expected) ? expected : [expected]).map((e) => judge(e, bag, rendering.shows));
+  const best = verdicts.sort((a, b) => a.length - b.length)[0]!;
+  return { ...base, verdict: best.length === 0 ? 'right' : 'wrong', why: best.slice(0, 6), seconds, outcome: 'answer', rows: bag.total, queryId: result.queryId };
+}
+
+// ----------------------------------------------------------------------------------------------------------- report
+
+const pct = (a: number, b: number): string => (b === 0 ? '–' : `${Math.round((a / b) * 100)}%`);
+
+function markdown(run: Json): string {
+  const u: UnderstandingScore = run.understanding;
+  const asked: Asked[] = run.asked;
+  const right = asked.filter((a) => a.verdict === 'right').length;
+  const lines = [
+    `# Benchmark: ${run.rendering}, ${run.at}`,
+    '',
+    `Silo at ${run.origin}, organisation ${run.organisation}. Steps a person took: ${run.steps} (connecting each system)${run.leftForReview ? `, and ${run.leftForReview} left for a person to review` : ''}.`,
+    '',
+    `**Questions right: ${right} of ${asked.length} (${pct(right, asked.length)}).** Inside one system: ${asked.filter((a) => !a.across && a.verdict === 'right').length} of ${asked.filter((a) => !a.across).length}; across systems: ${asked.filter((a) => a.across && a.verdict === 'right').length} of ${asked.filter((a) => a.across).length}.`,
+    '',
+    '| Understood | Score | Not understood |',
+    '|---|---|---|',
+    `| Tables made types | ${u.types.made}/${u.types.of} | ${u.types.missing.join(', ')} |`,
+    `| Joins inside a system | ${u.joins.inside.found}/${u.joins.inside.of} | |`,
+    `| Joins across systems | ${u.joins.across.found}/${u.joins.across.of} | |`,
+    `| Readable titles | ${u.titles.readable}/${u.titles.of} (+${u.titles.composedNeeded} needing a composed title) | ${u.titles.wrong.join(', ')} |`,
+    `| Dates | ${u.dates.found}/${u.dates.of} | ${u.dates.missing.join(', ')} |`,
+    `| Money | ${u.money.found}/${u.money.of} | ${u.money.missing.join(', ')} |`,
+    `| Yes/no fields | ${u.flags.found}/${u.flags.of} | ${u.flags.missing.join(', ')} |`,
+    '',
+    `Joins not found: ${u.joins.missing.join('; ') || 'none'}.`,
+    '',
+    '| | Question | Kind | Verdict | Seconds | Why |',
+    '|---|---|---|---|---|---|',
+    ...asked.map((a) => `| ${a.id} | ${a.ask} | ${a.kind}${a.across ? ', across' : ''} | ${a.verdict} | ${a.seconds} | ${a.why.join('; ').replace(/\|/g, '/')} |`),
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+// -------------------------------------------------------------------------------------------------------------- run
+
+interface Account { organisation: { slug: string }; person: { email: string; password: string } }
+
+async function main(): Promise<void> {
+  const renderingName = (arg('rendering') ?? 'clean') as RenderingName;
+  const rendering = renderings()[renderingName];
+  if (rendering === undefined) throw new Error('--rendering is clean or legacy');
+  const company = harrowgate();
+  const only = arg('only')?.split(',');
+  const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
+
+  let server: Server | undefined;
+  try {
+    server = await serveSystems();
+  } catch {
+    console.log(`The systems are already served on ${PORT}.`);
+  }
+  try {
+    const silo = new Silo();
+    let account = accounts.find((a) => a.organisation.slug === arg('org'));
+    if (account === undefined) {
+      for (const a of accounts) {
+        await silo.signIn(a.organisation.slug, a.person.email, a.person.password);
+        const cs = (await silo.must('connections', 'GET', '/v1/connect/connections')) as Json;
+        if ((Array.isArray(cs) ? cs : cs.items ?? cs.connections ?? []).length === 0) { account = a; break; }
+      }
+    }
+    if (account === undefined) throw new Error('every benchmark organisation is used: add more to accounts.json and restart the Silo');
+    await silo.signIn(account.organisation.slug, account.person.email, account.person.password);
+    console.log(`Benchmark ${renderingName} in ${account.organisation.slug} on ${origin}`);
+
+    let connected: Connected[];
+    let steps = 0;
+    if (process.argv.includes('--asked-only')) {
+      const cs = (await silo.must('connections', 'GET', '/v1/connect/connections')) as Json;
+      const list: Json[] = Array.isArray(cs) ? cs : cs.items ?? cs.connections ?? [];
+      connected = SYSTEMS.map((system) => ({ system, connectionId: list.find((x) => x.name === systemName(COMPANY, system))!.id, tests: 'earlier', derivation: 'earlier', leftForReview: 0 }));
+      steps = SYSTEMS.length;
+    } else {
+      ({ connected, steps } = await connect(silo, rendering));
+    }
+    const u = await understanding(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
+    console.log(`  understood: types ${u.types.made}/${u.types.of}, joins inside ${u.joins.inside.found}/${u.joins.inside.of}, across ${u.joins.across.found}/${u.joins.across.of}, titles ${u.titles.readable}/${u.titles.of}, dates ${u.dates.found}/${u.dates.of}, money ${u.money.found}/${u.money.of}, flags ${u.flags.found}/${u.flags.of}`);
+
+    const asked: Asked[] = [];
+    for (const q of QUESTIONS.filter((x) => only === undefined || only.includes(x.id))) {
+      const a = await ask(silo, q, rendering, company);
+      asked.push(a);
+      console.log(`  ${a.id} ${a.verdict.padEnd(14)} ${String(a.seconds).padStart(5)}s  ${a.ask}${a.why.length ? `\n        ${a.why.join('; ')}` : ''}`);
+    }
+    const at = new Date().toISOString();
+    const run = { rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, understanding: u, asked };
+    mkdirSync(OUT, { recursive: true });
+    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-${renderingName}`);
+    writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));
+    writeFileSync(`${stem}.md`, markdown(run));
+    const right = asked.filter((a) => a.verdict === 'right').length;
+    console.log(`\n${right} of ${asked.length} right. Report: ${stem}.md`);
+  } finally {
+    server?.close();
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (!existsSync(ACCOUNTS)) {
+    console.error(`No ${ACCOUNTS}: make it (accounts.benchmark.ts) and start the Silo with SILO_TRY_ACCOUNTS_FILE naming it.`);
+    process.exit(1);
+  }
+  await main();
+}

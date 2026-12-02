@@ -1,0 +1,78 @@
+# Silo depth programme
+
+Tommy, 2 December 2026, after the Harrowgate demo:
+
+> You own a company, it's huge. You've got eroding margins, inefficiency everywhere hidden in hundreds of systems.
+> Silo is to be something you can plug in, highlight those inefficiencies, and fix them from a single place. It should
+> let you find anything by asking in human language, build any app to track and act on any metric or metrics,
+> automatic ontologies and understanding, and create a digital twin — not a likeness, a twin of every single piece of
+> information you have access to — and present and fix it from a single place, in language and robustness that both an
+> apprentice and a genuine analyst can understand. It must be wide but it must also be deep.
+>
+> I want to keep the Ask, I want automations, I want every change to be reversible, and everything we have I like. But
+> it needs to go further and deeper. I don't want an AI wrapper, I want Palantir but cheaper, faster and better.
+
+## Why this programme
+
+The demo answered well only because the setup was done by hand: the connectors written from the data files, nine
+links across systems and seven titles declared, and the data changed around two weaknesses (a trace that followed every
+build and hit the 1,000-key bound; search that matched "bolt" but not "Bolts"). That is the work Silo itself is meant to do.
+This programme makes Silo do it, and measures that it does.
+
+## Principles
+
+- **Not an AI wrapper.** The engine understands and computes: types, links, meanings, figures, findings. The AI explains,
+  proposes and asks. No figure is the model's arithmetic; no understanding is a guess nobody can see the evidence for.
+- **Keep everything.** Ask, Actions, Crons, Studio, pipelines, the AI FDE, undo. Every change Silo makes or proposes stays
+  previewed, approved, receipted and reversible.
+- **General, never per scenario or industry.** A gap is a missing building block, fixed for every company at once.
+- **Says what it does not understand.** The twin covers everything Silo can reach, with how sure it is of each part; where
+  it is unsure it asks a person, and never presents a guess as fact.
+- **Measured.** The benchmark (D407) runs after every item; each item says what it moved.
+
+## The benchmark (D407)
+
+`app/web/tests/benchmark/`: one fictional company (Harrowgate Precision: ERP, quality system, MES; about 3,500 builds and
+33,000 traced parts) in two renderings of the same business:
+
+- **clean**: a modern database: readable names, typed dates, primary, unique and foreign keys inside each system declared.
+- **legacy**: an older one: abbreviated upper-case names, dates as YYYYMMDD text, Y/N flags, decision and status codes,
+  failure modes in a code table, vendor names in capitals; primary keys only, nothing else declared.
+
+Each run takes a fresh organisation, connects the three systems as a person does (address and token; Silo's own probe,
+tests, confirm, activate, automatic types) and does nothing else. It then scores:
+
+1. **Understanding**: tables made types; the joins a person would draw, inside and across systems; titles a person can
+   read; dates, money and yes/no fields recognised.
+2. **Answers**: 27 questions in a person's words (look-ups, totals, trends, traces across systems, awkward wording, and two
+   that need computed values), each marked against the right answer computed from the company: right, wrong, refused or
+   not understood, with the time taken.
+3. **Steps a person took**, and anything Silo left for a person to review.
+
+Run: `node tests/benchmark/accounts.benchmark.ts` once, start the Silo with `SILO_TRY_ACCOUNTS_FILE` naming
+`tests/tryData.local/benchmark/accounts.json`, then `node tests/benchmark/run.benchmark.ts --rendering clean|legacy`.
+Reports land in `tests/tryData.local/benchmark/`.
+
+Still to add: a second industry (field services or distribution); a SAP-shaped rendering; paraphrase sets (the same
+question three ways must give the same answer); scale runs (a million traced parts); systems reached through the agent
+as databases, and connectors written by the builder from the systems' own documentation.
+
+### Baseline (2 December 2026)
+
+Filled in from the first runs below.
+
+## The order
+
+| Item | What | Why |
+|---|---|---|
+| D407 | The benchmark | The measure of "plug in and it works". |
+| D408 | Links across systems | Silo proposes joins between systems from the values themselves (a field whose values are another system's identifiers or unique keys), with the evidence, for a person to accept; today it never proposes one. |
+| D409 | What fields mean | Dates held as text, Y/N flags, decision and status codes and their labels, money and its currency, quantities, plan-versus-actual pairs (promised and received), code tables joined to their descriptions. |
+| D410 | Titles people read | A title for every type, composed from its links where no column reads well ("GB-40 · Helical gear 32T"). |
+| D411 | The twin's map | Every system, table and field: understood, guessed (with evidence) or unknown; what Silo needs a person to confirm, asked in plain words, the next step marked. |
+| D412 | Ask at real volume | A trace starts from what it was asked about, so a hop carries only the keys it needs; bounds that hold at a factory's volume. |
+| D413 | Wording | Plurals, stems and synonyms from the company's own vocabulary; the same answer to the same question however it is worded. |
+| D414 | The scan | Silo finds what is going wrong without being asked, from general patterns over the meanings D409 gives: plan against actual, figures drifting, concentration on one source, leakage between ordered, received, invoiced and paid, bottlenecks and rework (process mining), outliers against their peers. Each finding ranked in money, with its evidence, in words for an apprentice and figures for an analyst. |
+| D415 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. |
+| D416 | Breadth | The benchmark's second industry, and the gaps it shows. |
+| D417 | Real systems | The same measures on real systems (D403's accounts). |
