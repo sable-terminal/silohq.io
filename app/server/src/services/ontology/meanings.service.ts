@@ -5,7 +5,8 @@
 // When a connection is derived, a bounded sample of each object's text fields is read (values in this process's memory
 // for the derivation only, as for value overlap and links found from the values) and judged:
 //   - a date: nearly every value a calendar date written YYYYMMDD (ISO 8601's basic form), or empty, or all zeros (a
-//     date not yet set, as SAP writes one); the property is a date, read from that form (values.service.ts);
+//     date not yet set, as SAP writes one); with too few values to tell, every one, in a field named as a date; the
+//     property is a date, read from that form (values.service.ts);
 //   - a flag: every value Y or N (any case), or with a name that says it is one (_flg, _flag, is_, has_) and only one
 //     of them seen; the property is yes/no, through a code map;
 //   - a currency: every value a currency code (ISO 4217's, the common ones); the amounts beside it are money in it.
@@ -43,6 +44,7 @@ const unset = (v: string) => v === '' || /^0+$/.test(v);
 const CURRENCIES = new Set(['GBP', 'EUR', 'USD', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF', 'RON', 'BGN', 'CNY', 'HKD',
   'SGD', 'INR', 'KRW', 'ZAR', 'BRL', 'MXN', 'AED', 'SAR', 'ILS', 'TRY', 'TWD', 'THB', 'MYR', 'IDR', 'PHP', 'ISK']);
 const FLAG_NAME = /(^|_)(flg|flag|ind|yn)$|^(is|has|can)_/i;
+const DATE_NAME = /(^|_)(dt|date|dte)$/i;
 
 /** What a text field's values mean, or undefined where they are text (pure). */
 export function meaningOf(field: string, values: readonly string[]): Meaning | undefined {
@@ -52,9 +54,10 @@ export function meaningOf(field: string, values: readonly string[]): Meaning | u
     return { kind: 'flag', valueMap: Object.fromEntries([...set].map((v) => [v, /^y$/i.test(v) ? 'true' : 'false'])), present: present.length };
   }
   const set8 = present.filter((v) => !unset(v.trim()));
-  if (set8.length >= MIN_PRESENT) {
+  // Enough values to tell, or a field named as a date (RAISED_DT) whose few values all are (a table of three reports).
+  if (set8.length >= MIN_PRESENT || (set8.length >= 1 && DATE_NAME.test(field))) {
     const dates = set8.filter((v) => basicDate(v.trim())).length;
-    if (dates / set8.length >= DATE_SHARE) return { kind: 'date', written: 'yyyymmdd', dates, present: set8.length };
+    if (dates / set8.length >= (set8.length >= MIN_PRESENT ? DATE_SHARE : 1)) return { kind: 'date', written: 'yyyymmdd', dates, present: set8.length };
   }
   if (present.length >= MIN_PRESENT && [...set].every((v) => CURRENCIES.has(v))) return { kind: 'currency', codes: set.size, present: present.length };
   return undefined;

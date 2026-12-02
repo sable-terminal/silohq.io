@@ -1,6 +1,7 @@
 // What fields mean, from their values (D409), and titles people read (D410): the pure rules, the engine reading a date
 // written YYYYMMDD, and an older database's goods receipts derived. GR_ITEM keeps its dates as YYYYMMDD text, a Y/N
-// flag, amounts beside a column called CURR, a long description, and no name; derivation makes the dates dates (each
+// flag, amounts beside a column called CURR, a long description, its vendor's name and no name of its own; derivation
+// makes the dates dates (each
 // saying how it is written), the flag yes/no through a code map, the amounts money in CURR, the usual time the
 // received date, and the record's own number its title, never the long description.
 
@@ -41,6 +42,8 @@ describe('the rules (pure)', () => {
     assert.deepEqual(meaningOf('pref_flg', ['N', 'N', 'N']), { kind: 'flag', valueMap: { N: 'false' }, present: 3 });
     assert.deepEqual(meaningOf('CURR', ['GBP', 'GBP', 'EUR', 'GBP', 'USD']), { kind: 'currency', codes: 3, present: 5 });
     assert.equal(meaningOf('UD_CODE', ['A', 'C', 'R', 'A', 'A']), undefined, 'a code only a person can name');
+    assert.deepEqual(meaningOf('RAISED_DT', ['20261105', '20260412', '20260620']), { kind: 'date', written: 'yyyymmdd', dates: 3, present: 3 }, 'three reports, named as a date');
+    assert.equal(meaningOf('REF', ['20261105', '20260412', '20260620']), undefined, 'three values not named as a date decide nothing');
   });
 
   test('the engine reads a date written YYYYMMDD as the date, and an impossible one as empty', () => {
@@ -53,7 +56,7 @@ describe('the rules (pure)', () => {
 
 const RECEIPTS = Array.from({ length: 40 }, (_, i) => ({
   GR_NO: `50000${9001 + i}`, BATCH: `TB-26${String(i).padStart(2, '0')}-17`, DLV_DT: `2026${String((i % 12) + 1).padStart(2, '0')}10`,
-  RCV_DT: `2026${String((i % 12) + 1).padStart(2, '0')}1${i % 10}`, NET_PRC: 1.85 + i / 100, GR_VAL: 7400 + i, CURR: 'GBP', QC_FLG: i % 4 === 0 ? 'Y' : 'N',
+  RCV_DT: `2026${String((i % 12) + 1).padStart(2, '0')}1${i % 10}`, VEND_NM: `SUPPLIER ${i % 6}`, NET_PRC: 1.85 + i / 100, GR_VAL: 7400 + i, CURR: 'GBP', QC_FLG: i % 4 === 0 ? 'Y' : 'N',
   DESCR: `Goods received against the purchase order and booked to stock in the main warehouse after counting, line ${i}; nothing outstanding.`,
 }));
 
@@ -94,7 +97,7 @@ describe('an older database derived', () => {
       auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
       objects: [{
         name: 'gr_item', identifier: ['gr_no'], source: { kind: 'rest', request: { method: 'GET', path: '/GR_ITEM', query: {} }, records: { jsonata: '$' } },
-        fields: [f('GR_NO'), f('BATCH'), f('DLV_DT'), f('RCV_DT'), f('NET_PRC', 'number'), f('GR_VAL', 'number'), f('CURR'), f('QC_FLG'), f('DESCR')],
+        fields: [f('GR_NO'), f('BATCH'), f('DLV_DT'), f('RCV_DT'), f('VEND_NM'), f('NET_PRC', 'number'), f('GR_VAL', 'number'), f('CURR'), f('QC_FLG'), f('DESCR')],
       }],
     }) } }, keyed(root));
     let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'legacy', owningScopeId: cell.scopes['engineering']! } }, keyed(root));
@@ -115,7 +118,7 @@ describe('an older database derived', () => {
     assert.deepEqual(p('qc_flg').mappings[0]!.valueMap, { Y: 'true', N: 'false' });
     assert.deepEqual(p('net_prc').typeParams, { currencyProperty: 'curr' });
     assert.deepEqual(p('gr_val').typeParams, { currencyProperty: 'curr' });
-    assert.equal(type.properties.find((x) => x.identityId === type.titlePropertyIdentityId)!.apiName, 'gr_no', 'its own number, not the long description');
+    assert.equal(type.properties.find((x) => x.identityId === type.titlePropertyIdentityId)!.apiName, 'gr_no', 'its own number: not the long description, nor the vendor\'s name');
     const usual = type.timeFields.find((t) => t.isDefault);
     assert.equal(type.properties.find((x) => x.identityId === usual?.propertyIdentityId)?.apiName, 'rcv_dt', 'when it was received, not when it was due');
   });

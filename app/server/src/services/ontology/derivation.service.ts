@@ -110,12 +110,20 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
   const identifier = o.identifier[0]!;
   // A name says what one is; a long description is an account of it, never its title (D410).
   const short = (f: SourceObject['fields'][number]) => (profiles.get(f.name)?.maxLength ?? 0) <= TITLE_MAX_LENGTH;
-  const titled = o.fields.filter((f) => f.type === 'string' && TITLE_NAMES.test(f.name) && short(f)).sort((a, b) => titleRank(a.name) - titleRank(b.name))[0];
+  // A prefixed name is this record's only where the prefix names the record (VEND_NM in a vendor table); CUST_NM on a
+  // build is its customer's name, not the build's (D410).
+  const own = (name: string) => {
+    const prefix = /^(.+?)_(name|nm|desc|description)$/i.exec(name)?.[1]?.toLowerCase().replace(/_/g, '');
+    if (prefix === undefined || /^(display|full)$/.test(prefix)) return true;
+    const object = singular(o.name).toLowerCase().replace(/_/g, '');
+    return object.startsWith(prefix) || prefix.startsWith(object);
+  };
+  const titled = o.fields.filter((f) => f.type === 'string' && TITLE_NAMES.test(f.name) && short(f) && own(f.name)).sort((a, b) => titleRank(a.name) - titleRank(b.name))[0];
   // With no name, a record's own number is what people call it (a serial, an RMA, an order number: 3 to 24 characters,
   // never an opaque id), before another field that happens to be unique (D410: builds were titled by work order).
-  const own = profiles.get(identifier);
+  const number = profiles.get(identifier);
   const numbered = titled === undefined && o.identifier.length === 1 && o.fields.find((f) => f.name === identifier)?.type === 'string'
-    && own !== undefined && (own.minLength ?? 0) >= 3 && (own.maxLength ?? 99) <= 24 ? o.fields.find((f) => f.name === identifier) : undefined;
+    && number !== undefined && (number.minLength ?? 0) >= 3 && (number.maxLength ?? 99) <= 24 ? o.fields.find((f) => f.name === identifier) : undefined;
   const ranked = titled === undefined && numbered === undefined ? rankedTitle(o, profiles) : undefined;
   const titleField = titled ?? numbered ?? ranked ?? o.fields.find((f) => f.type === 'string' && !o.identifier.includes(f.name));
   const evidence: DecisionView['evidence'] = [
@@ -144,7 +152,7 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
   if (titleField && titled !== undefined) {
     evidence.push({ source: 'naming', detail: `title ${titleField.name}, by its name` });
   } else if (numbered !== undefined) {
-    evidence.push({ source: 'profile', detail: `title ${numbered.name}: the record's own number, ${own!.minLength} to ${own!.maxLength} characters, and no field names it` });
+    evidence.push({ source: 'profile', detail: `title ${numbered.name}: the record's own number, ${number!.minLength} to ${number!.maxLength} characters, and no field names it` });
   } else if (ranked !== undefined) {
     confidence = Math.min(confidence, 0.75);
     evidence.push({ source: 'profile', detail: `title ${ranked.name}: the most distinct, least empty text field` });
