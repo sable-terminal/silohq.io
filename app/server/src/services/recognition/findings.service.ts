@@ -265,14 +265,14 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
     withheld += out.withheld;
   }
   const atStake = (f: FindingView) => f.computation.scan?.figures['atStake'] ?? f.score;
-  // One finding per thing: the same pattern about the same object (a price rise seen on deliveries and on orders), or on
-  // the same records (two late orders, by supplier and by part), is said once, the most at stake kept.
+  // One finding per thing: the same pattern about the same object (a price rise seen on deliveries and on orders) is said
+  // once, the most at stake kept. The same records by supplier and by part are both said: who to talk to, and what.
   const seen = new Set<string>();
   const ranked = found.sort((a, b) => atStake(b) - atStake(a)).filter((f) => {
     const about = f.computation.scan?.about?.objectId;
-    const keys = [`${f.detector}:${[...f.objectIds].sort().join(',')}`, ...(about === undefined ? [] : [`${f.detector}@${about}`])];
-    if (keys.some((k) => seen.has(k))) return false;
-    for (const k of keys) seen.add(k);
+    if (about === undefined) return true;
+    if (seen.has(`${f.detector}@${about}`)) return false;
+    seen.add(`${f.detector}@${about}`);
     return true;
   }).slice(0, limit);
   // The objects they are about, by type, read once each as an explicit set, as the reader may see them.
