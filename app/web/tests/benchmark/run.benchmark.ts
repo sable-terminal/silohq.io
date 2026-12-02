@@ -273,7 +273,7 @@ async function understanding(silo: Silo, rendering: Rendering, connections: Map<
 
 // ------------------------------------------------------------------------------------------------------- answering
 
-interface Bag { strings: string[]; numbers: number[]; first: { strings: string[]; numbers: number[] } | undefined; total: number }
+interface Bag { strings: string[]; numbers: number[]; first: { strings: string[]; numbers: number[] } | undefined; total: number; shown: number }
 
 /** Everything an answer shows: its rows' values, the titles its keys point at, linked records, group keys and figures. */
 function bagOf(result: Json, pages: Json[]): Bag {
@@ -314,7 +314,9 @@ function bagOf(result: Json, pages: Json[]): Bag {
   for (const r of rows) { strings.push(...r.strings); numbers.push(...r.numbers); }
   const grouped = (pages[0]?.groups ?? []).length > 0;
   const first = grouped && !(result.orderedBy ?? []).length ? [...rows].sort((a, b) => b.measure - a.measure)[0] : rows[0];
-  return { strings, numbers, first, total: result.total ?? rows.length };
+  // The rows the Table shows: a list asked across a link shows each linked record as a row of its own (flattenLinked).
+  const shown = pages.flatMap((p) => (p.objects ?? []) as Json[]).reduce((n, o) => n + Math.max(1, ...Object.values(o.links ?? {}).map((l) => (l as Json[]).length)), 0);
+  return { strings, numbers, first, total: result.total ?? rows.length, shown };
 }
 
 const matches = (alternatives: string[], strings: string[]): boolean => alternatives.some((a) => {
@@ -328,7 +330,7 @@ function judge(expectation: Expectation, bag: Bag, shows: (r: Ref) => string[]):
   const wrong: string[] = [];
   for (const item of expectation.items ?? []) if (!matches(shows(item), bag.strings)) wrong.push(`missing ${shows(item)[0]}`);
   for (const item of expectation.excludes ?? []) if (matches(shows(item), bag.strings)) wrong.push(`should not show ${shows(item)[0]}`);
-  if (expectation.count !== undefined && bag.total !== expectation.count && !(bag.total === 1 && near(expectation.count, bag.numbers))) {
+  if (expectation.count !== undefined && bag.total !== expectation.count && bag.shown !== expectation.count && !(bag.total === 1 && near(expectation.count, bag.numbers))) {
     wrong.push(`${bag.total} rows, not ${expectation.count}`);
   }
   if (expectation.top !== undefined && (bag.first === undefined || !matches(shows(expectation.top), bag.first.strings))) wrong.push(`top is not ${shows(expectation.top)[0]}`);

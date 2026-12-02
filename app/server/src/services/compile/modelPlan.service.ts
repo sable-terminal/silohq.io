@@ -165,6 +165,8 @@ export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | 
 export const INSTRUCTIONS = [
   'Translate the question into a query plan over the vocabulary. Use only the names the vocabulary gives, exactly as written.',
   'nodes[0] is the object type the question is about. Each further node is reached by a hop along a named link type from an earlier node; give the route only when the link lists several.',
+  // D413: "each delivery of the aluminium housing" was planned as the housing with its deliveries beneath it.
+  'Where the question asks for each or every one of something ("each delivery of the housing", "every order from Acme"), that is nodes[0]; what narrows it (the housing, Acme) is a further node, reached by a hop, carrying the filter.',
   'Where the question is about everything with a shared shape ("everything with a status"), nodes[0] may name an interface instead: then use only its properties, with no hops and no period.',
   'Filters compare a property of a node with a literal from the question. Use is_null and is_not_null without a value, and in with a list.',
   // D409: a coded column's meanings, as a person declared them while setting the system up.
