@@ -88,6 +88,12 @@ export const resultNarrative = z.object({
   observations: z.array(z.string().min(1).max(500)).max(8),
   /** Questions to ask next, in the asker's words, about the same data. */
   followUps: z.array(z.string().min(1).max(300)).max(5),
+  /** reason: each fact the reasoning rests on, naming the answer it came from. */
+  evidence: z.array(z.string().min(1).max(500)).max(10).default([]),
+  /** reason: what to do next, most urgent first. */
+  actions: z.array(z.string().min(1).max(500)).max(6).default([]),
+  /** reason: what the answers cannot tell, and what would settle it. */
+  caveats: z.array(z.string().min(1).max(500)).max(5).default([]),
 });
 
 /**
@@ -107,6 +113,12 @@ export const narrateResult = defineContract({
     question: z.string().min(1).max(2_000).optional(),
     /** The answer as text: what it is about, its columns and its rows. A record value: never logged. */
     answer: recordValue(z.string().min(1).max(200_000)),
+    /**
+     * describe: the one answer in words, on the fast route. reason: the answer and the related answers Silo asked for it,
+     * reasoned through together on the strongest route: what connects them, the likely cause and its evidence, who is
+     * exposed, and what to do.
+     */
+    mode: z.enum(['describe', 'reason']).default('describe'),
   }),
   response: z.object({ model: z.string(), narrative: resultNarrative }),
   maxBodyBytes: 512 * 1024,

@@ -28,6 +28,89 @@ const refusedWords = (error: unknown): string | undefined => {
   return undefined;
 };
 
+type Asked = { question: string; state: 'asking' | 'answered' | 'not answered'; queryId?: string };
+
+/**
+ * "Can the AI reason with my results?" (Tommy, 2026-12-02): Silo asks the questions its AI suggested, as the person, then
+ * its AI reasons through the answer and theirs together on the strongest route: the conclusion, what it rests on, what to
+ * do, and what the answers cannot tell. Each question asked is listed with how it went.
+ */
+function ReasonItThrough({ queryId, question, followUps }: { queryId: string; question?: string | undefined; followUps: readonly string[] }) {
+  const { api } = useData();
+  const [asked, setAsked] = useState<Asked[]>([]);
+  const [stage, setStage] = useState<'idle' | 'asking' | 'reasoning' | 'done'>('idle');
+  const [data, setData] = useState<Written | undefined>();
+  const [error, setError] = useState<unknown>();
+  const start = async () => {
+    setError(undefined);
+    setData(undefined);
+    const questions = followUps.slice(0, 3);
+    let state: Asked[] = questions.map((q) => ({ question: q, state: 'asking' }));
+    setAsked(state);
+    setStage('asking');
+    await Promise.all(questions.map(async (q, i) => {
+      let next: Asked;
+      try {
+        const out = await api.call('compileQuestion', { body: { question: q, execute: true } }) as { outcome: string; result?: { queryId: string } };
+        next = out.outcome === 'answer' && out.result !== undefined ? { question: q, state: 'answered', queryId: out.result.queryId } : { question: q, state: 'not answered' };
+      } catch {
+        next = { question: q, state: 'not answered' };
+      }
+      state = state.map((a, j) => (j === i ? next : a));
+      setAsked(state);
+    }));
+    setStage('reasoning');
+    try {
+      const related = state.filter((a) => a.queryId !== undefined).map((a) => ({ queryId: a.queryId!, question: a.question }));
+      setData(await api.call('narrateResult', { params: { queryId }, body: { ...(question === undefined ? {} : { question: question.slice(0, 2_000) }), mode: 'reason', related } }));
+      setStage('done');
+    } catch (e) {
+      setError(e);
+      setStage('idle');
+    }
+  };
+  const answered = asked.filter((a) => a.state === 'answered').length;
+  return (
+    <div className={styles.reasoning}>
+      {stage === 'idle' ? (
+        <div className={styles.narrativeAsk}>
+          <Button variant="primary" icon="sparkle" onClick={() => void start()}>Reason it through</Button>
+          <span className={styles.muted}>Silo asks {followUps.length > 1 ? 'the questions above' : 'the question above'}, then its AI reasons across every answer.</span>
+        </div>
+      ) : null}
+      {error !== undefined ? <ErrorMessage error={error} onRetry={() => void start()} /> : null}
+      {asked.length > 0 ? (
+        <ul className={styles.reasonAsked} aria-label="What Silo asked">
+          {asked.map((a, i) => (
+            <li key={i}>
+              <span className={styles.muted}>{a.state === 'asking' ? 'Asking' : a.state === 'answered' ? 'Answered' : 'Not answered'}:</span> {a.question}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {stage === 'asking' ? <Loading label="Silo is asking your systems" block={false} /> : null}
+      {stage === 'reasoning' ? <Loading label={`Silo's AI is reasoning across ${plural(answered + 1, 'answer')}`} block={false} /> : null}
+      {data !== undefined ? (
+        <section className={styles.reasoned} aria-label="Reasoned through by Silo's AI">
+          <h3 className={styles.narrativeTitle}>Reasoned through, across {plural(answered + 1, 'answer')}</h3>
+          <p className={styles.reasonHeadline}>{data.narrative.headline}</p>
+          {data.narrative.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+          {data.narrative.evidence.length > 0 ? (
+            <><h4 className={styles.narrativeHead}>What it rests on</h4><ul className={styles.narrativeList}>{data.narrative.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul></>
+          ) : null}
+          {data.narrative.actions.length > 0 ? (
+            <><h4 className={styles.narrativeHead}>What to do</h4><ol className={styles.narrativeList}>{data.narrative.actions.map((e, i) => <li key={i}>{e}</li>)}</ol></>
+          ) : null}
+          {data.narrative.caveats.length > 0 ? (
+            <><h4 className={styles.narrativeHead}>What the answers cannot tell</h4><ul className={styles.narrativeList}>{data.narrative.caveats.map((e, i) => <li key={i}>{e}</li>)}</ul></>
+          ) : null}
+          <p className={styles.muted}>Reasoned by Silo&rsquo;s AI from the answers above and the {plural(answered, 'question')} it asked; every figure is one Silo computed. Check the ones you act on.</p>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 export function Narrative({ queryId, question }: { queryId: string; question?: string | undefined }) {
   const { api } = useData();
   const ask = useContext(AskNext);
@@ -79,6 +162,7 @@ export function Narrative({ queryId, question }: { queryId: string; question?: s
           </div>
         </>
       ) : null}
+      {narrative.followUps.length > 0 ? <ReasonItThrough queryId={queryId} question={question} followUps={narrative.followUps} /> : null}
       <p className={styles.muted}>
         Written by Silo&rsquo;s AI from {whole ? 'the' : 'the first'} {plural(rowsRead, 'record')} of this answer{whole ? '' : ' (the rest are in Table)'}. Check its figures against Table before you rely on them.
       </p>

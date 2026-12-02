@@ -56,7 +56,7 @@ export function runController(deps: ExecutorDeps): {
       handle: ({ params }, ctx) => readWhole(deps, { request: ctx.request, correlationId: ctx.correlationId }, params.queryId),
     },
     narrateResultFor: {
-      handle: ({ params, body }, ctx) => narrateResult(deps, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, params.queryId, body.question),
+      handle: ({ params, body }, ctx) => narrateResult(deps, { request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal }, params.queryId, { question: body.question, mode: body.mode, related: body.related }),
     },
     readResultPage: {
       handle: ({ params }, ctx) => readPage(deps, { request: ctx.request, correlationId: ctx.correlationId }, params.queryId, params.page),

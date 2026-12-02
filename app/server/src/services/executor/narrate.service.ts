@@ -113,21 +113,36 @@ function factsOf(result: QueryResult): string[] {
   return facts;
 }
 
-export async function narrateResult(deps: ExecutorDeps, call: PlanCall, queryId: string, question: string | undefined) {
-  const result = await readResult(deps, call, queryId);
-  const connectionIds = [...new Set(result.lineage.flatMap((l) => l.sources.map((s) => s.connectionId)))].slice(0, 20);
-  if (connectionIds.length === 0) {
-    throw new AppError('validation', 'this answer was read from no system, so there is nothing for Silo\'s AI to put into words', { code: 'query.narrative_nothing' });
-  }
+/** One answer written out for Silo's AI: what bounded it, Silo's facts, then its records. */
+function written(result: QueryResult): { text: string; rows: number; whole: boolean } {
   const body = textOf(result);
   const context = [
     ...result.periods.map((p) => `It covers ${p.asWritten}: from ${p.from} up to ${p.to}.`),
     ...(result.orderedBy ?? []).map((o) => `It is ordered by ${words(o.apiName)}, ${o.direction === 'desc' ? 'highest' : 'lowest'} first.`),
     ...(result.reduced ? ['Some values are hidden from the person who asked, and are left out.'] : []),
   ];
-  const answer = [...context, 'Facts Silo computed from these records:', ...factsOf(result), '', 'The records:', body.text].join('\n').slice(0, MAX_CHARS);
+  return { text: [...context, 'Facts Silo computed from these records:', ...factsOf(result), '', 'The records:', body.text].join('\n'), rows: body.rows, whole: body.whole };
+}
+
+export async function narrateResult(deps: ExecutorDeps, call: PlanCall, queryId: string, input: {
+  question?: string | undefined; mode?: 'describe' | 'reason' | undefined; related?: readonly { queryId: string; question: string }[] | undefined;
+}) {
+  const result = await readResult(deps, call, queryId);
+  const mode = input.mode ?? 'describe';
+  // Related answers are read as their asker reads them: one that is not theirs, or has expired, is refused here.
+  const related = mode === 'reason' ? await Promise.all((input.related ?? []).map(async (r) => ({ question: r.question, result: await readResult(deps, call, r.queryId) }))) : [];
+  const all = [result, ...related.map((r) => r.result)];
+  const connectionIds = [...new Set(all.flatMap((r) => r.lineage.flatMap((l) => l.sources.map((s) => s.connectionId))))].slice(0, 20);
+  if (connectionIds.length === 0) {
+    throw new AppError('validation', 'this answer was read from no system, so there is nothing for Silo\'s AI to put into words', { code: 'query.narrative_nothing' });
+  }
+  const main = written(result);
+  const answer = mode === 'describe' ? main.text : [
+    `Answer 1, to the question asked: ${input.question ?? 'the question as asked'}`, main.text,
+    ...related.flatMap((r, i) => ['', `Answer ${i + 2}, to a related question Silo asked: ${r.question}`, written(r.result).text]),
+  ].join('\n');
   const out = await deps.services.call(narrate, {
-    body: { connectionIds, answer, ...(question === undefined ? {} : { question }) },
+    body: { connectionIds, answer: answer.slice(0, MAX_CHARS), mode, ...(input.question === undefined ? {} : { question: input.question }) },
   }, { ...callOptions(call), timeoutMs: 170_000 });
-  return { model: out.model, narrative: out.narrative, rowsRead: body.rows, whole: body.whole };
+  return { model: out.model, narrative: out.narrative, rowsRead: main.rows, whole: main.whole };
 }

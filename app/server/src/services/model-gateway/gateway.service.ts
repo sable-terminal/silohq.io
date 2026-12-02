@@ -502,7 +502,10 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
      */
     async narrateResult(input, ctx) {
       const caller = ledgerCaller(ctx.caller);
-      const provider = providerFor('document_extraction');
+      // Reasoning across answers on the strongest route where the cell has one; describing on the extraction route.
+      const reasoning = input.mode === 'reason';
+      const role: ModelRole = reasoning && deps.providers.has('compile_advanced') ? 'compile_advanced' : 'document_extraction';
+      const provider = providerFor(role);
       if (!provider.route.documentMediaTypes.includes('text/plain')) {
         throw new AppError('validation', 'this cell\'s extraction route does not read text', { code: 'model.media_type_unsupported', details: { mediaType: 'text/plain' } });
       }
@@ -519,7 +522,21 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         });
       }
       const output = outputSpec('ResultNarrative', resultNarrative);
-      const instructions = [
+      const instructions = reasoning ? [
+        'These are answers Silo worked out from the organisation\'s own systems: the one a person asked for, then the related ones Silo asked to',
+        'look into it, each with its question, the facts Silo computed from its records, and the records. Reason them through together for that',
+        'person, as a sharp analyst briefing a leadership team who must decide what to do today. British English, plain words.',
+        'headline: the conclusion in one sentence: what is going on and why it matters.',
+        'paragraphs: three to five short paragraphs of reasoning. Connect the answers: what in one explains or confirms another; how many and who are',
+        'exposed, and what it costs or risks where the answers give amounts; the likely cause, saying how strong the evidence is and that it is',
+        'likely, never certain; what would happen if nothing is done. Lead with what matters most.',
+        'evidence: four to eight facts the reasoning rests on, each naming the question whose answer it came from.',
+        'actions: three to five things to do next, most urgent first, each concrete (who or what, and why).',
+        'caveats: one to three things the answers cannot tell, and what would settle each.',
+        'observations: up to four further things worth knowing. followUps: three questions to ask Silo next.',
+        'Take every count, total, average, share, earliest and latest from the facts Silo computed, word for word in number; never count, add up or',
+        'work out a figure yourself, and never invent a figure, a record or a name. Never mention columns, rows, JSON or Silo\'s internals.',
+      ].join('\n') : [
         'This is an answer Silo worked out from the organisation\'s own systems for a question one of its people asked: what it is about, its columns and its rows.',
         'Put it into words for that person, so they can discuss it with colleagues: a business reader, not a technical one. British English.',
         'headline: the answer in one sentence, naming the leading figures.',
@@ -535,9 +552,9 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
       ].join('\n');
       const data = Buffer.from(`${input.question === undefined ? '' : `The question: ${input.question}\n\n`}${input.answer}`, 'utf8');
       const check = outputCheck(output.schema);
-      const prompt = assemblePrompt({ role: 'document_extraction', instructions, output, document: { mediaType: 'text/plain', bytes: data.length } });
+      const prompt = assemblePrompt({ role, instructions, output, document: { mediaType: 'text/plain', bytes: data.length } });
       const base: Base = {
-        callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role: 'document_extraction',
+        callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role,
         requestType: 'result_narrative', route: provider.route, model: provider.route.model, promptHash: prompt.hash,
       };
       const tokens = tokensBound(provider, undefined);

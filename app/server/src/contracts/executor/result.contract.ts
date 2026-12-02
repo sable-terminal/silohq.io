@@ -372,13 +372,21 @@ export const narrateResultFor = defineContract({
   context: 'organisation', idempotency: 'none',
   timeoutMs: 180_000,
   params: z.strictObject({ queryId: z.uuid() }),
-  body: z.strictObject({ question: z.string().trim().min(1).max(2_000).optional() }),
+  body: z.strictObject({
+    question: z.string().trim().min(1).max(2_000).optional(),
+    /** reason: the answer reasoned through with the related answers Silo asked for it, each the asker's own. */
+    mode: z.enum(['describe', 'reason']).default('describe'),
+    related: z.array(z.strictObject({ queryId: z.uuid(), question: z.string().trim().min(1).max(2_000) })).max(5).default([]),
+  }),
   response: z.object({
     model: z.string(),
-    narrative: z.object({ headline: z.string(), paragraphs: z.array(z.string()), observations: z.array(z.string()), followUps: z.array(z.string()) }),
+    narrative: z.object({
+      headline: z.string(), paragraphs: z.array(z.string()), observations: z.array(z.string()), followUps: z.array(z.string()),
+      evidence: z.array(z.string()), actions: z.array(z.string()), caveats: z.array(z.string()),
+    }),
     /** The rows it was written from, and whether that is all of them. */
     rowsRead: z.int(),
     whole: z.boolean(),
   }),
-  maxBodyBytes: 4 * 1024,
+  maxBodyBytes: 16 * 1024,
 });
