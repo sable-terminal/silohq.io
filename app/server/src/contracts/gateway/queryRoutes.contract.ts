@@ -32,6 +32,13 @@ export const readCompiledPlan = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** D405: questions to start from, written from the person's own data. */
+export const readQuestionSuggestions = definePublicRoute({
+  name: 'readQuestionSuggestions', method: 'GET', path: '/question-suggestions', session: 'complete', permission: { permission: 'query.compile' },
+  response: cp.suggestQuestions.response, forwards: cp.suggestQuestions,
+  call: () => ({}), reply: (output) => output,
+});
+
 export const readVocabulary = definePublicRoute({
   name: 'readVocabulary', method: 'GET', path: '/vocabulary', session: 'complete', permission: view,
   query: cp.getVocabulary.query, response: cp.getVocabulary.response, forwards: cp.getVocabulary,
@@ -84,5 +91,5 @@ export const setOrganisationCalendarRoute = definePublicRoute({
   call: (i) => ({ body: i.body }), reply: (o) => o,
 });
 
-export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readResult, readResultPage, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute];

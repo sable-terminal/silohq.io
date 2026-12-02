@@ -28,6 +28,28 @@ export type ConnectionView = z.infer<typeof connectionView>;
 
 const connectionId = z.strictObject({ connectionId: z.uuid() });
 
+/**
+ * D405, the plan's limits before a form: what the organisation's plan allows for connecting, read by whoever may connect a
+ * system, so a page says it before a form is filled rather than refusing at the end. The same gates createConnection and
+ * the builders apply (D76, D301); ungated where the organisation has no entitlement.
+ */
+export const getPlanRoom = defineContract({
+  service: 'connect-registry', name: 'getPlanRoom', method: 'GET', path: '/v1/plan-room', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({
+    gated: z.boolean(),
+    plan: z.enum(['business', 'pilot', 'enterprise']).nullable(),
+    /** Systems connected that count toward the limit, and the limit (null: none). */
+    connections: z.object({ used: z.int(), limit: z.int().nullable() }),
+    /** Only certified prebuilt connectors may be connected. */
+    prebuiltOnly: z.boolean(),
+    /** Whether the plan includes building connectors: with Silo's AI, and with the no-code builder. */
+    builders: z.object({ ai: z.boolean(), visual: z.boolean() }),
+    /** What would hold more systems: more on the subscription, or Enterprise; null where there is room or no limit. */
+    upgrade: z.enum(['systems', 'enterprise']).nullable(),
+  }),
+});
+
 export const createConnection = defineContract({
   service: 'connect-registry', name: 'createConnection', method: 'POST', path: '/v1/connections', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed',

@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { browseCatalogue } from '../../src/contracts/catalogue/catalogue.contract.ts';
-import { createConnection, getConnection } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnection, getConnection, getPlanRoom } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { service as catalogueService } from '../../src/routes/catalogue/index.route.ts';
@@ -83,6 +83,10 @@ describe('plan gates (D76)', () => {
   test('no entitlement: the catalogue lists the organisation\'s own connector', async () => {
     const { connectors } = await gateway.call(browseCatalogue, { query: { tier: 'private' } }, cell.as(root));
     assert.deepEqual(connectors.map((c) => c.id), [connectorId]);
+    // D405: nothing is gated, and the page says nothing.
+    assert.deepEqual(await gateway.call(getPlanRoom, {}, cell.as(root)), {
+      gated: false, plan: null, connections: { used: 1, limit: null }, prebuiltOnly: false, builders: { ai: true, visual: true }, upgrade: null,
+    });
   });
 
   test('self-serve: neither builder, with Enterprise named for the upgrade', async () => {
@@ -105,6 +109,10 @@ describe('plan gates (D76)', () => {
     const refused = await refusal(gateway.call(createConnection, { body: { connectorId, name: 'CRM 2', owningScopeId: cell.scopes['engineering']! } }, keyed()));
     assert.equal(refused.code, 'plan.connections_limit');
     assert.deepEqual([refused.details['limit'], refused.details['used'], refused.details['upgrade']], [1, 1, 'systems'], 'more systems on the subscription');
+    // D405: the same said before a form is filled: every system in use, what would give more room, no builders, prebuilt only.
+    assert.deepEqual(await gateway.call(getPlanRoom, {}, cell.as(root)), {
+      gated: true, plan: 'business', connections: { used: 1, limit: 1 }, prebuiltOnly: true, builders: { ai: false, visual: false }, upgrade: 'systems',
+    });
     const kept = await gateway.call(getConnection, { params: { connectionId: existing } }, cell.as(root));
     assert.notEqual(kept.status, 'revoked');
   });

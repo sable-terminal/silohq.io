@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Input } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
+import { PlanRoomNotice, usePlanRoom } from './planRoom.view.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
@@ -103,6 +104,8 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
   const [url, setUrl] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const slugValue = slug ?? slugOf(name);
+  // D405: what the plan would refuse is said at the top, before anything is filled in.
+  const planRefused = usePlanRoom(route).refused;
   const documentation = (): Documentation => {
     switch (kind) {
       case 'openapi': case 'wsdl': case 'graphql': case 'odata': return { kind, text };
@@ -158,6 +161,7 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
     <Dialog open={open} onClose={onClose} title={codeOnly ? 'New connector, in code' : byHand === undefined ? 'Connect a system from its documentation' : 'New connector'} size="lg" busy={pending}
       description={route === 'ai' ? 'Silo reads the system\'s API documentation and writes its connector. Then this connection\'s page walks you through signing in, a test read and going live.' : undefined}>
       <form onSubmit={submit} className={styles.form}>
+        <PlanRoomNotice need={route} />
         {byHand !== undefined && !codeOnly ? (
           <RadioGroup name="route" label="How" value={route} onChange={setRoute} options={[
             { value: 'ai', label: 'From its documentation', hint: 'Silo reads the system\'s documentation and writes the connector; its connection\'s page takes you through the rest.' },
@@ -213,7 +217,7 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false }: 
         <FormActions>
           <Button onClick={onClose} disabled={pending}>Cancel</Button>
           <Button type="submit" variant="primary" pending={pending} blocked={route === 'ai' ? (followed ? start.blocked : draft.blocked) : create.blocked}
-            disabled={name.trim() === '' || (route === 'visual' && provider.trim() === '') || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
+            disabled={planRefused || name.trim() === '' || (route === 'visual' && provider.trim() === '') || (route === 'ai' && (!owning.ready || (needsText && text.trim() === '') || (kind === 'url' && url.trim() === '')))}>
             {route === 'ai' ? `Connect ${name.trim() || 'it'}` : 'Create and open the editor'}
           </Button>
         </FormActions>

@@ -703,3 +703,23 @@ the connector network effect).
   systems cannot search their text.
 - **Along the way**: every route the client calls has its page in the navigation (function evaluations, keeping text as
   a table, checks of Ask, the records behind a figure, a connection's AI text setting and rebuild, Import Silo files).
+
+## The first five minutes (D405, 2026-12-02)
+
+- **First questions from the person's own data** (amends 36.2): `suggestQuestions` (compile) writes up to four questions
+  to start from. For a type holding amounts of money (an amount the system holds, never one Silo's AI computes) and a
+  property naming who was paid (or a title that names, not an identifier), the five names most spent with are read now,
+  as the person, within six seconds: "How much has been spent at The Royal Mint?", "How much was spent at John Lewis and
+  Ocado?"; a name the systems disagree on is left out, and a name pointing at another object is said by its title. Then
+  "Where has the most been spent?" and "How much was spent each month?" from the names alone, and for other types the
+  counts as before. A type holding no money is never read for this; no model is asked; never charged. Ask's first page
+  shows them, and the types' names only until they arrive.
+- **The plan's limits before a form** (amends D76, 71.2): `getPlanRoom` (connect-registry) says to whoever may connect a
+  system what the plan allows: systems used of the limit, prebuilt connectors only, whether building connectors is
+  included, and what would give more room. New connection and the connector dialog say it at the top before anything is
+  filled in ("Every system on your plan is in use… Add systems to your plan"; "Building connectors is included in
+  Enterprise"), and their buttons do not send a form the plan would refuse. The gates themselves are unchanged.
+- **Not yet: a mailbox in one click.** A Silo-registered OAuth app serves catalogue connectors only (2026-11-30), so one
+  click needs a mailbox connector in the catalogue with Silo's own app, verified by Google for Gmail's restricted scope;
+  or a mailbox protocol that reads any mailbox with an app password (IMAP), which Silo does not have (the email protocol
+  sends only).

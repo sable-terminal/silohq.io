@@ -20,9 +20,10 @@ import { fieldAliasRepo } from '../../repos/ontology/index.repo.ts';
 import { narrowFor, WIDEN_ON } from './narrowing.service.ts';
 import { z } from 'zod';
 import type {
-  CompileOutcome, comparePlans, compileFailure, compilePlan, DeprecationNotice, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan, runPlanBehind,
+  CompileOutcome, comparePlans, compileFailure, compilePlan, DeprecationNotice, draftPlanTable, getCompiledPlan, getVocabulary, runCompiledPlan, runPlanBehind, suggestQuestions,
 } from '../../contracts/compile/compile.contract.ts';
 import { BEHIND_LIMIT } from '../../contracts/compile/compile.contract.ts';
+import { moneyOf } from '../../utils/money.util.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { runPlan, type queryResult } from '../../contracts/executor/result.contract.ts';
 import { charge, CHARGE_REFUSALS } from '../../contracts/metering/charge.contract.ts';
@@ -867,6 +868,80 @@ export async function runCompiled(deps: CompileDeps, ctx: HandlerContext, planId
   if (isRefusal(parameters)) return { outcome: 'refusal', refusal: parameters };
   const ran = await execute(deps, ctx, stored.plan, parameters, planId, input.trigger, input.purposeSessionIds);
   return 'refusal' in ran ? { outcome: 'refusal', refusal: ran.refusal } : { outcome: 'answer', result: ran.result };
+}
+
+/** D405: what a type holding money is, by its name: what people spend. */
+const SPENT_ON = /(purchase|order|payment|transaction|expense|receipt|invoice|bill|booking|subscription|spend|charge)/i;
+/** D405: a property naming who was paid or bought from: what a total is asked "at". */
+const WHO_PAID = /(paid_to|payee|merchant|vendor|supplier|seller|shop|store|retailer|company|customer|account|counterparty|category)/i;
+/** D405: a number named for money, where the type says no currency. */
+const MONEY_NAMED = /(^|_)(amount|total|price|cost|paid|value|fee|spend|spent|revenue)(_|$)/i;
+/** D405: how long the values behind a suggestion are waited for. */
+const SUGGEST_WAIT_MS = 6_000;
+
+/** See suggestQuestions (D405). */
+export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerContext): Promise<z.output<typeof suggestQuestions.response>> {
+  const call = callOf(ctx);
+  const versionId = (await activeVersion(plannerDeps(deps), call)).id;
+  const access = await readerAccess(plannerDeps(deps), call, await manifestOf(plannerDeps(deps), call, versionId));
+  if (isRefusal(access)) return { questions: [] };
+  const vocabulary = vocabularyView(access);
+  type Question = z.output<typeof suggestQuestions.response>['questions'][number];
+  const fromData: Question[] = [];
+  const fromNames: Question[] = [];
+  const money = vocabulary.objectTypes.flatMap((t) => {
+    const full = access.manifest.objectTypes.find((x) => x.id === t.id);
+    const view = (id: string) => full?.properties.find((q) => q.identityId === id);
+    // Held by the system, never computed (an AI function's amount is read by the AI for every record: never for a suggestion).
+    const amount = t.properties.find((p) => p.effect === 'allow' && (p.dataType === 'decimal' || p.dataType === 'integer') && view(p.identityId)?.computedFunctionVersionId == null
+      && (moneyOf(view(p.identityId)?.typeParams as Record<string, unknown> | undefined) !== undefined || MONEY_NAMED.test(p.apiName)));
+    if (amount === undefined) return [];
+    const texts = t.properties.filter((p) => p.effect === 'allow' && p.dataType === 'string' && !/(currency|ccy)/i.test(p.apiName) && view(p.identityId)?.computedFunctionVersionId == null);
+    // Who was paid, by name; else the title, where it names (an identifier names nothing to ask about).
+    const who = texts.find((p) => WHO_PAID.test(p.apiName)) ?? texts.find((p) => p.identityId === t.titleProperty && p.identityId !== t.primaryKey);
+    return [{ t, amount, who }];
+  }).slice(0, 2);
+  await Promise.all(money.map(async ({ t, amount, who }) => {
+    const spent = SPENT_ON.test(`${t.apiName} ${t.pluralName}`);
+    const total = amount.displayName.toLowerCase();
+    if (who !== undefined) {
+      const plan = queryPlan.parse({
+        schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: versionId,
+        nodes: [{ objectTypeId: t.id, filters: [{ property: who.identityId, op: 'is_not_null' }] }],
+        aggregate: { groupBy: [{ node: 0, property: who.identityId }], measures: [{ fn: 'sum', node: 0, property: amount.identityId, as: 'total' }] },
+        sort: [{ measure: 'total', direction: 'desc' }], limit: 5,
+      });
+      // Read as the person, briefly: a slow or refused read leaves the questions from names.
+      const ran = await Promise.race([
+        deps.services.call(runPlan, { body: { plan, parameters: {}, trigger: 'structured', useCache: true } }, opts(ctx)).catch(() => undefined),
+        new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SUGGEST_WAIT_MS).unref(); }),
+      ]);
+      // A value naming another object (an invoice's supplier) by that object's title, as answers say it (D388).
+      const titles = ran?.outcome === 'answer' ? ran.result.columns.find((c) => c.apiName === who.apiName)?.references?.titles ?? {} : {};
+      const names = ran?.outcome === 'answer'
+        ? ran.result.page.groups.map((g) => g.key[who.apiName]).filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+          .map((v) => (titles[v] ?? v).trim()).filter((v) => v.length <= 60 && !v.includes(' / '))
+        : [];
+      if (names[0] !== undefined) fromData.push({ text: spent ? `How much has been spent at ${names[0]}?` : `What is the total ${total} for ${names[0]}?`, objectTypeId: t.id, basis: 'from_data' });
+      if (names[1] !== undefined && names[2] !== undefined) {
+        fromData.push({ text: spent ? `How much was spent at ${names[1]} and ${names[2]}?` : `What is the total ${total} for ${names[1]} and ${names[2]}?`, objectTypeId: t.id, basis: 'from_data' });
+      }
+      fromNames.push({ text: spent ? `Where has the most been spent?` : `Which ${who.displayName.toLowerCase()} has the highest total ${total}?`, objectTypeId: t.id, basis: 'from_names' });
+    }
+    if (t.defaultTimeField !== null) {
+      fromNames.push({ text: spent ? 'How much was spent each month?' : `What was the total ${total} each month?`, objectTypeId: t.id, basis: 'from_names' });
+    }
+  }));
+  // The rest by their names, as before: a count, and a count by a property.
+  for (const t of [...vocabulary.objectTypes].sort((a, b) => a.pluralName.localeCompare(b.pluralName))) {
+    if (fromNames.length >= 6 || money.some((m) => m.t.id === t.id)) continue;
+    const by = t.properties.find((p) => p.effect === 'allow' && (p.dataType === 'enum' || p.dataType === 'string') && p.identityId !== t.titleProperty);
+    fromNames.push({ text: by !== undefined && fromNames.length % 2 === 1 ? `How many ${t.pluralName.toLowerCase()} are there by ${by.displayName.toLowerCase()}?` : `How many ${t.pluralName.toLowerCase()} are there?`, objectTypeId: t.id, basis: 'from_names' });
+  }
+  // Each question once (two types naming the same shop ask the same thing).
+  const seen = new Set<string>();
+  const unique = [...fromData.slice(0, 3), ...fromNames].filter((q) => !seen.has(q.text.toLowerCase()) && seen.add(q.text.toLowerCase()) !== undefined);
+  return { questions: unique.slice(0, 4) };
 }
 
 /** See runPlanBehind (D401). */

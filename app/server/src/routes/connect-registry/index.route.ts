@@ -8,7 +8,7 @@ import {
   declareWritablePoint, listWritablePoints, raiseWritablePointRisk, retireWritablePoint, setWritablePointTestSafe,
 } from '../../contracts/connect-registry/writablePoint.contract.ts';
 import {
-  cellConnectionCount, changeConnectionStatus, createConnection, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
+  cellConnectionCount, changeConnectionStatus, createConnection, getPlanRoom, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
   setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn, setConnectionAiText,
 } from '../../contracts/connect-registry/connection.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -57,7 +57,7 @@ export const service = defineService({
         route(createConnector, c.createConnector), route(listConnectors, c.listConnectors), route(getConnector, c.getConnector),
         route(createManifestVersion, c.createManifestVersion), route(listManifestVersions, c.listManifestVersions),
         route(getManifestVersion, c.getManifestVersion), route(getOwnManifestDocument, c.getOwnManifestDocument), route(getConnectorSetup, c.getConnectorSetup),
-        route(createConnection, c.createConnection), route(listConnections, c.listConnections), route(getConnection, c.getConnection),
+        route(createConnection, c.createConnection), route(getPlanRoom, c.getPlanRoom), route(listConnections, c.listConnections), route(getConnection, c.getConnection),
         route(registerOutboundWebhook, c.registerOutboundWebhook), route(listOutboundWebhooks, c.listOutboundWebhooks),
         route(createIndustrialEndpoint, c.createIndustrialEndpoint), route(listIndustrialEndpoints, c.listIndustrialEndpoints),
         route(verifyIndustrialEndpoint, c.verifyIndustrialEndpoint),

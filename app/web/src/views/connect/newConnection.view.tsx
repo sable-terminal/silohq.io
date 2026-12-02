@@ -24,6 +24,7 @@ import { useParams } from '../../hooks/params.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { PlanRoomNotice, usePlanRoom } from './planRoom.view.tsx';
 import { NewConnectorDialog } from './newConnector.view.tsx';
 import { useOwningScope } from './owningScope.view.tsx';
 import styles from './connect.view.module.css';
@@ -74,6 +75,8 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
   const viaAgent = setup.data?.viaAgent === true;
   const pools = useQuery('listAgentPools', viaAgent ? {} : null);
   const create = useMutation('createConnection', { invalidates: ['listConnections'] });
+  // D405: said at the top of the page; the form is not sent to be refused.
+  const planRefused = usePlanRoom('connection').refused;
   const owning = useOwningScope({ error: fieldError(create.error, 'owningScopeId') });
   const [name, setName] = useState<string | undefined>(undefined);
   const [poolId, setPoolId] = useState('');
@@ -140,7 +143,7 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
       <FormActions>
         <LinkButton href="/connect/connections/?new=1">Back to the catalogue</LinkButton>
         <Button type="submit" variant="primary" pending={create.pending || owning.pending} blocked={create.blocked}
-          disabled={nameValue.trim() === '' || !owning.ready || missing.length > 0 || (viaAgent && poolId === '')}>Create the connection</Button>
+          disabled={nameValue.trim() === '' || !owning.ready || missing.length > 0 || (viaAgent && poolId === '') || planRefused}>Create the connection</Button>
       </FormActions>
     </form>
   );
@@ -155,6 +158,7 @@ export function NewConnection() {
     <Page title={connectorId === undefined ? 'New connection' : `Connect ${entry.data?.name ?? 'a system'}`} width={connectorId === undefined ? 'wide' : 'narrow'}
       description={connectorId === undefined ? 'Pick the system to connect. Silo reads it where it is, as the person asking, without copying it.' : undefined}
       crumbs={[{ label: 'Connect' }, { label: 'Connections', href: '/connect/connections/' }]}>
+      <PlanRoomNotice need="connection" />
       {connectorId === undefined ? <Catalogue onChoose={(id) => set({ connector: id }, { push: true })} /> : <CreateForm connectorId={connectorId} defaultName={entry.data?.name} />}
       {params.get('write') !== null ? <NewConnectorDialog open onClose={() => set({ write: undefined })} /> : null}
     </Page>

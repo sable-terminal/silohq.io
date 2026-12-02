@@ -73,7 +73,9 @@ export function Threads() {
     return true;
   };
   const { data: vocabulary } = useVocabulary();
-  const suggestions = suggestionsOf(vocabulary?.objectTypes ?? []);
+  // D405: questions written from the person's own data (where the most was spent, by name); by the types' names until then.
+  const suggested = useQuery('readQuestionSuggestions', threadId === undefined && blockedOf('readQuestionSuggestions') === undefined ? {} : null, { staleMs: 10 * 60_000 });
+  const suggestions = suggested.data !== undefined && suggested.data.questions.length > 0 ? suggested.data.questions.map((q) => q.text) : suggestionsOf(vocabulary?.objectTypes ?? []);
   const groups = groupByAge(threads.data?.threads ?? []);
 
   // ?new=1&q=: start a thread with the question once.

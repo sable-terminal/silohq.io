@@ -16,7 +16,7 @@
 // one. Confirming needs a conformance run on the connection's version that passed the
 // required classes (spec 17.1, 17.2).
 
-import { planGates, requireBuilder, requireConnectionRoom, requireListed } from '../billing/planGates.service.ts';
+import { planGates, requireBuilder, requireConnectionRoom, requireListed, upgradeForConnections } from '../billing/planGates.service.ts';
 import { createOutboundWebhookSecret } from '../../contracts/credential/outboundWebhookSecret.contract.ts';
 import type { OutboundWebhookView } from '../../contracts/connect-registry/outboundWebhook.contract.ts';
 import type { WebhookEndpoint } from '../../models/connect/webhookEndpoint.model.ts';
@@ -320,6 +320,22 @@ export async function loadConnection(deps: RegistryDeps, ctx: Context, connectio
 async function requireOwnerOr(deps: RegistryDeps, ctx: Context, connection: Connection, permission: string): Promise<void> {
   if (connection.owningMembershipId === ctx.request.membershipId) return;
   await demand(deps, ctx, permission, connection.owningScopeId, connection.id);
+}
+
+/** See getPlanRoom (D405): the gates createConnection and the builders apply, for whoever may connect a system. */
+export async function planRoom(deps: RegistryDeps, ctx: Context) {
+  const { organisationId } = await builderOf(deps, ctx);
+  await demand(deps, ctx, 'connection.create');
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const gates = await planGates(db, organisationId);
+    const used = await connectionRepo.countTowardLimit(db);
+    const limit = gates.connectionsLimit;
+    return {
+      gated: gates.gated, plan: gates.plan, connections: { used, limit }, prebuiltOnly: gates.prebuiltOnly,
+      builders: { ai: !gates.gated || gates.capabilities.has('ai_connector_builder'), visual: !gates.gated || gates.capabilities.has('nocode_connector_builder') },
+      upgrade: limit !== null && used >= limit ? upgradeForConnections(gates.plan, limit) : null,
+    };
+  }, { readOnly: true });
 }
 
 export async function createConnection(deps: RegistryDeps, ctx: Context, input: {

@@ -9,7 +9,7 @@
 // connectionRoutes.contract.ts, where the service decides.
 
 import { browseCatalogue } from '../catalogue/catalogue.contract.ts';
-import { createConnection as create } from '../connect-registry/connection.contract.ts';
+import { createConnection as create, getPlanRoom as room } from '../connect-registry/connection.contract.ts';
 import { createConnector as build, createManifestVersion as version } from '../connect-registry/connector.contract.ts';
 import { discoverOAuthProvider as discover, listOAuthClients as listClients, registerOAuthClient as register, revokeOAuthClient as revokeClient } from '../oauth/oauth.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -91,6 +91,14 @@ export const discoverOAuthProvider = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** D405: what the plan allows for connecting, said before a form: whoever may connect a system reads it. */
+export const readPlanRoom = definePublicRoute({
+  name: 'readPlanRoom', method: 'GET', path: '/connect/plan-room', session: 'complete', permission: { permission: 'connection.create' },
+  response: room.response, forwards: room,
+  call: () => ({}), reply: (output) => output,
+});
+
 export const CONNECT_ROUTES = [
+  readPlanRoom,
   browseConnectorCatalogue, createConnector, createManifestVersion, createConnection, registerOAuthClient, revokeOAuthClient, listOAuthClients, discoverOAuthProvider,
 ] as const;

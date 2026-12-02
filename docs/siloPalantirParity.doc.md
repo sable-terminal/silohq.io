@@ -156,7 +156,8 @@ also add a network affect for connectors. in non secure enviroments only". In th
    on the hosted test cell. Needs Tommy's accounts.
 6. **D404 Works without Claude:** a model on the customer's own hardware for questions and text, proven by the checks.
 7. **D405 The first five minutes:** a mailbox in one click, the plan's limits said before a form, first questions written
-   from the person's own data.
+   from the person's own data. *Built:* first questions from the person's data, and the plan's limits before a form. A
+   mailbox in one click waits on a decision (a catalogue mailbox with Silo's verified Google app, or an IMAP protocol).
 8. **D406 The connector network effect:** in non-secure environments only, a connector one organisation builds joins the
    catalogue for every organisation in them; never in a sovereign or secure cell.
 

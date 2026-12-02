@@ -591,8 +591,10 @@ export const ROUTES = {
   readOrganisationLogo: { method: 'GET', path: '/api/v1/organisation/logo', keyed: false, session: 'complete', access: 'service', writes: false },
   readOwnAllowance: { method: 'GET', path: '/api/v1/allowance', keyed: false, session: 'complete', access: 'own', writes: false },
   readOwnProfile: { method: 'GET', path: '/api/v1/session/person', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  readPlanRoom: { method: 'GET', path: '/api/v1/connect/plan-room', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   readPreferences: { method: 'GET', path: '/api/v1/workspace/preferences', keyed: false, session: 'complete', access: 'own', writes: false },
   readProcessAnalysis: { method: 'GET', path: '/api/v1/processes/:processId/analysis', keyed: false, session: 'complete', access: 'own', writes: false },
+  readQuestionSuggestions: { method: 'GET', path: '/api/v1/question-suggestions', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: false, timeoutMs: 30000 },
   readRail: { method: 'GET', path: '/api/v1/workspace/rail', keyed: false, session: 'complete', access: 'own', writes: false },
   readRecognitionFinding: { method: 'GET', path: '/api/v1/recognition/findings/:findingId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readRecognitionRun: { method: 'GET', path: '/api/v1/recognition/runs/:runId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -1438,8 +1440,10 @@ export interface Routes {
   readOrganisationLogo: typeof m13.readOrganisationLogo;
   readOwnAllowance: typeof m6.readOwnAllowance;
   readOwnProfile: typeof m0.readOwnProfile;
+  readPlanRoom: typeof m9.readPlanRoom;
   readPreferences: typeof m37.readPreferences;
   readProcessAnalysis: typeof m37.readProcessAnalysis;
+  readQuestionSuggestions: typeof m21.readQuestionSuggestions;
   readRail: typeof m37.readRail;
   readRecognitionFinding: typeof m22.readRecognitionFinding;
   readRecognitionRun: typeof m22.readRecognitionRun;

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
-import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, runCompiledPlan, runPlanBehind } from '../../src/contracts/compile/compile.contract.ts';
+import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -796,6 +796,24 @@ describe('D401: amounts in their currency, and the records behind a figure', () 
     const list = await run(root, plan({ nodes: [{ objectTypeId: type('charge').id }], select: [{ node: 0, property: prop('charge', 'charge_id') }] }));
     const none = await gateway.call(runPlanBehind, { params: { planId: (list as { planId: string }).planId }, body: {} }, cell.as(root));
     assert.equal((none as { refusal: { code: string } }).refusal.code, 'compile.behind_not_figure');
+  });
+});
+
+describe('the first five minutes (D405)', () => {
+  test('questions to start from, written from the person\'s own data: where the most was spent, by name; the rest from names; never a model', async () => {
+    const before = modelRequests.length;
+    const out = await gateway.call(suggestQuestions, {}, cell.as(root));
+    assert.equal(modelRequests.length, before, 'no model asked');
+    assert.ok(out.questions.length > 0 && out.questions.length <= 4, JSON.stringify(out));
+    // Invoices by supplier, named as the supplier is: the most (300), then two more; a name the systems disagree on is left out.
+    assert.deepEqual(out.questions.map((q) => [q.text, q.basis]), [
+      ['How much has been spent at Acme Ltd?', 'from_data'],
+      ['How much was spent at Delta and Cobalt?', 'from_data'],
+      ['Where has the most been spent?', 'from_names'],
+      ['How much was spent each month?', 'from_names'],
+    ]);
+    // A charge is titled by its identifier: nothing to ask "at", so it is never read for this.
+    assert.ok(!out.questions.some((q) => q.objectTypeId === type('charge').id && q.basis === 'from_data'));
   });
 });
 

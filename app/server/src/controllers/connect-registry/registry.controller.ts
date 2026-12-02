@@ -8,7 +8,7 @@ import type {
 import * as points from '../../services/connect-registry/writablePoints.service.ts';
 import * as industrial from '../../services/connect-registry/industrial.service.ts';
 import type {
-  changeConnectionStatus, createConnection, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
+  changeConnectionStatus, createConnection, getPlanRoom, getConnection, listConnections, renameConnection, setConnectionParameters, setConnectionSecrets,
   setConnectionPolicyAuthority, setConnectionDraftReview, setConnectionSignIn, setConnectionAiText,
 } from '../../contracts/connect-registry/connection.contract.ts';
 import type {
@@ -84,6 +84,7 @@ export function registryController(deps: RegistryDeps) {
     getConnectorSetup: {
       handle: ({ params, query }, ctx) => registry.getConnectorSetup(deps, ctx, params.connectorId, query.manifestId),
     } satisfies RouteHandlers<typeof getConnectorSetup>,
+    getPlanRoom: { handle: (_input, ctx) => registry.planRoom(deps, ctx) } satisfies RouteHandlers<typeof getPlanRoom>,
     createConnection: {
       handle: ({ body }, ctx) => registry.createConnection(deps, ctx, body),
       resultRef: (out) => out.id,

@@ -319,6 +319,26 @@ export const runPlanBehind = defineContract({
   ]),
 });
 
+/**
+ * D405, the first five minutes: questions to start from, written from what the person may see: for a type holding
+ * amounts of money, the names it is most spent with, read now as the person (at most five, never sent to a model); for
+ * the rest, their names alone. Never metered: no model is asked. A type holding no money is never read for this.
+ */
+export const suggestQuestions = defineContract({
+  service: 'compile', name: 'suggestQuestions', method: 'GET', path: '/v1/question-suggestions',
+  callers: CALLERS,
+  timeoutMs: 30_000,
+  context: 'organisation', idempotency: 'none',
+  response: z.object({
+    questions: z.array(z.object({
+      text: z.string(),
+      objectTypeId: z.uuid(),
+      /** from_data: written from values read now; from_names: from the type's and properties' names only. */
+      basis: z.enum(['from_data', 'from_names']),
+    })).max(8),
+  }),
+});
+
 /** A binding copied to a new holder: a saved view made from an Ask turn keeps the turn's values. */
 export const copyPlanBinding = defineContract({
   service: 'compile', name: 'copyPlanBinding', method: 'POST', path: '/v1/plan-bindings/:bindingId/copies',
