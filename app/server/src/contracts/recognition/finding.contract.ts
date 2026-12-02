@@ -70,6 +70,19 @@ export const computationView = z.object({
       page: z.string().nullable(),
     })),
   }).optional(),
+  /**
+   * D414, the scan: its pattern, the property that grouped the records and one of them, what the finding is about where
+   * the group is another type's object (a supplier, by Silo object id), and its figures (days late, a rise in per cent,
+   * an amount at stake). Identifiers and figures, never a record value: who it is about is read when it is shown.
+   */
+  scan: z.object({
+    pattern: z.string(),
+    groupBy: z.string(),
+    example: z.uuid(),
+    party: z.string().optional(),
+    about: z.object({ objectTypeId: z.uuid(), objectId: z.uuid() }).optional(),
+    figures: z.record(z.string(), z.number().nullable()),
+  }).optional(),
 });
 
 export const coverageView = z.object({ decided: z.int(), disputed: z.int(), empty: z.int(), unchecked: z.int() });

@@ -73,6 +73,25 @@ export const clauseSettings = z.strictObject({
 });
 export type ClauseSettings = z.output<typeof clauseSettings>;
 
+/**
+ * D414, the scan's detectors: the roles each reads, by property identity: when a record was due and when it happened,
+ * the keys it groups by (a supplier, a part), the amount per unit or the outcome or status measured, the outcome's or
+ * status's values meaning failure or open, an amount at stake, a quantity, an item. Set by Silo when it sets the scan up.
+ */
+export const scanSettings = z.strictObject({
+  planned: z.uuid().optional(),
+  actual: z.uuid().optional(),
+  by: z.array(z.uuid()).min(1).max(3),
+  measure: z.uuid().optional(),
+  values: z.array(z.string().min(1).max(200)).max(20).optional(),
+  value: z.uuid().optional(),
+  quantity: z.uuid().optional(),
+  item: z.uuid().optional(),
+  /** What each key names, where it is another type's identifier: a finding then names that object (a supplier) by its id. */
+  about: z.array(z.strictObject({ by: z.uuid(), objectTypeId: z.uuid(), connectionId: z.uuid(), sourceObject: z.string().min(1).max(512) })).max(4).optional(),
+});
+export type ScanSettings = z.output<typeof scanSettings>;
+
 export const configurationView = z.object({
   id: z.uuid(),
   detector: detectorKey,
@@ -84,6 +103,8 @@ export const configurationView = z.object({
   screening: screeningSettings.nullable(),
   /** D314: clause_comparison's settings; null for every other detector. */
   clauses: clauseSettings.nullable(),
+  /** D414: a scan detector's roles; null for every other detector. */
+  scan: scanSettings.nullable().optional(),
   enabled: z.boolean(),
   version: z.int(),
   updatedAt: z.string(),
@@ -129,6 +150,8 @@ export const configureDetector = defineContract({
     screening: screeningSettings.optional(),
     /** D314, clause_comparison only: its library and tolerance. */
     clauses: clauseSettings.optional(),
+    /** D414, the scan's detectors only: the roles it reads. */
+    scan: scanSettings.optional(),
     enabled: z.boolean().default(true),
     /** The configuration's version when read, to refuse a lost update; absent when creating. */
     version: z.int().min(1).optional(),
@@ -144,6 +167,17 @@ export const listConfigurations = defineContract({
 });
 
 /** recognition.run: run detectors on demand over an object type, within the runner's visibility. */
+/**
+ * D414, the scan: Silo sets its scan detectors up on every type from what it understood (scanSetup.service.ts), then runs
+ * them, as the person who asks: recognition.configure and recognition.run. Each run is a detector run like any other.
+ */
+export const runScan = defineContract({
+  service: 'recognition', name: 'runScan', method: 'POST', path: '/v1/recognition/scan',
+  callers: CALLERS, shed: 'recognition_run', context: 'organisation', idempotency: 'none',
+  timeoutMs: 270_000,
+  response: z.object({ configured: z.int(), runs: z.array(runView) }),
+});
+
 export const runDetectors = defineContract({
   service: 'recognition', name: 'runDetectors', method: 'POST', path: '/v1/recognition/runs',
   callers: CALLERS, shed: 'recognition_run', context: 'organisation', idempotency: 'none',

@@ -749,6 +749,7 @@ export const ROUTES = {
   runOntologyObjectSet: { method: 'POST', path: '/api/v1/ontology/object-sets/:objectSetId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
   runPipeline: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/runs', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   runRecognitionDetectors: { method: 'POST', path: '/api/v1/recognition/runs', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true },
+  runRecognitionScan: { method: 'POST', path: '/api/v1/recognition/scan', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true, timeoutMs: 270000 },
   runSimulationScenario: { method: 'POST', path: '/api/v1/simulation/scenarios/:scenarioId/runs', keyed: true, session: 'complete', access: { permission: 'simulation.run' }, writes: true, timeoutMs: 270000 },
   runStructuredPlan: { method: 'POST', path: '/api/v1/plans', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 190000 },
   runWorkspaceAnalysis: { method: 'POST', path: '/api/v1/workspace/analyses/:manifestId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -1605,6 +1606,7 @@ export interface Routes {
   runOntologyObjectSet: typeof m19.runOntologyObjectSet;
   runPipeline: typeof m37.runPipeline;
   runRecognitionDetectors: typeof m22.runRecognitionDetectors;
+  runRecognitionScan: typeof m22.runRecognitionScan;
   runSimulationScenario: typeof m30.runSimulationScenario;
   runStructuredPlan: typeof m21.runStructuredPlan;
   runWorkspaceAnalysis: typeof m37.runWorkspaceAnalysis;

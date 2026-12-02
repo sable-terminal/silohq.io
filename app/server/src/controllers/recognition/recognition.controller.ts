@@ -4,7 +4,7 @@ import type {
   computeAssociations, designateOutcome, investigate, listAssociations, listOutcomes, revokeOutcome,
 } from '../../contracts/recognition/association.contract.ts';
 import type {
-  configureDetector, getRun, listConfigurations, listDetectors, runDetectors,
+  configureDetector, getRun, listConfigurations, listDetectors, runDetectors, runScan,
 } from '../../contracts/recognition/detector.contract.ts';
 import type {
   dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, rankFindings,
@@ -13,6 +13,7 @@ import type {
   copyLens, createLens, listLenses, listLensShares, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens, updateLens,
 } from '../../contracts/recognition/lens.contract.ts';
 import { explainScreening } from '../../services/recognition/screening.service.ts';
+import { runTheScan } from '../../services/recognition/scanSetup.service.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as associations from '../../services/recognition/associations.service.ts';
 import * as configuration from '../../services/recognition/configuration.service.ts';
@@ -28,6 +29,7 @@ export function recognitionController(deps: RecognitionDeps): {
   configureDetector: RouteHandlers<typeof configureDetector>;
   listConfigurations: RouteHandlers<typeof listConfigurations>;
   runDetectors: RouteHandlers<typeof runDetectors>;
+  runScan: RouteHandlers<typeof runScan>;
   getRun: RouteHandlers<typeof getRun>;
   listFindings: RouteHandlers<typeof listFindings>;
   listFindingsRaisedSince: RouteHandlers<typeof listFindingsRaisedSince>;
@@ -62,6 +64,7 @@ export function recognitionController(deps: RecognitionDeps): {
       handle: async (input, ctx) => ({ configurations: await configuration.listConfigurations(deps, ctx, input.params.objectTypeId) }),
     },
     runDetectors: { handle: (input, ctx) => runs.runDetectorsOn(deps, ctx, input.body) },
+    runScan: { handle: (_input, ctx) => runTheScan(deps, ctx) },
     getRun: { handle: (input, ctx) => configuration.getRun(deps, ctx, input.params.runId) },
     listFindingsRaisedSince: { handle: ({ body }, ctx) => findings.listFindingsRaisedSince(deps, ctx, body) },
     listFindings: {

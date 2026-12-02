@@ -6,7 +6,8 @@
 // Clause comparison (D314) takes its clause library and tolerance; it examines no property (its
 // input is the documents linked to each object).
 
-import { clauseSettings, screeningSettings, type ClauseSettings, type ConfigurationView, type DetectorView, type ScreeningFields, type ScreeningSettings } from '../../contracts/recognition/detector.contract.ts';
+import { clauseSettings, scanSettings, screeningSettings, type ClauseSettings, type ConfigurationView, type DetectorView, type ScanSettings, type ScreeningFields, type ScreeningSettings } from '../../contracts/recognition/detector.contract.ts';
+import { isScan } from './scan.service.ts';
 import { clauseLibraryRepo } from '../../repos/recognition/index.repo.ts';
 import type { ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
@@ -29,6 +30,7 @@ const configurationView = (c: DetectorConfiguration, key: string): Configuration
   id: c.id, detector: key, objectTypeId: c.objectTypeId, properties: c.propertyIdentityIds, timeField: c.timeFieldIdentityId,
   screening: c.settings === null || key !== 'name_screening' ? null : screeningSettings.parse(c.settings),
   clauses: c.settings === null || key !== 'clause_comparison' ? null : clauseSettings.parse(c.settings),
+  scan: c.settings === null || !isScan(key) ? null : scanSettings.parse(c.settings),
   enabled: c.enabled, version: c.version, updatedAt: c.updatedAt,
 });
 
@@ -72,7 +74,8 @@ export async function listConfigurations(deps: RecognitionDeps, ctx: Context, ob
 }
 
 export async function configureDetector(deps: RecognitionDeps, ctx: Context, objectTypeId: string, detectorKey: string,
-  input: { properties: string[]; timeField: string | null; enabled: boolean; version?: number | undefined; screening?: ScreeningSettings | undefined; clauses?: ClauseSettings | undefined }): Promise<ConfigurationView> {
+  input: { properties: string[]; timeField: string | null; enabled: boolean; version?: number | undefined; screening?: ScreeningSettings | undefined; clauses?: ClauseSettings | undefined;
+    scan?: ScanSettings | undefined }): Promise<ConfigurationView> {
   const who = member(ctx);
   const type = await visibleType(deps, ctx, objectTypeId);
   await demand(deps, ctx, 'recognition.configure', { type: 'object_type', id: type.id });
@@ -102,6 +105,21 @@ export async function configureDetector(deps: RecognitionDeps, ctx: Context, obj
     const library = await inTransaction(deps.databases.pool('control'), who.request, (db) => clauseLibraryRepo.findById(db, input.clauses!.libraryId), { readOnly: true });
     if (library === undefined || library.archivedAt !== null) throw new AppError('validation', 'no such clause library', { code: 'recognition.clause_library_not_found' });
     input = { ...input, properties: [], timeField: null };
+  }
+  // D414: a scan detector reads the roles its settings name; the properties examined are those roles.
+  if (isScan(detectorKey) && input.scan === undefined && input.version !== undefined) {
+    const kept = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
+      const detector = await detectorRepo.findByKey(db, detectorKey);
+      return detector === undefined ? undefined : detectorConfigurationRepo.find(db, detector.id, type.id);
+    }, { readOnly: true });
+    if (kept?.settings != null) input = { ...input, scan: scanSettings.parse(kept.settings) };
+  }
+  if (isScan(detectorKey) !== (input.scan !== undefined)) {
+    throw new AppError('validation', isScan(detectorKey) ? 'a scan detector names the roles it reads' : 'only the scan\'s detectors take scan settings', { code: 'recognition.scan_settings' });
+  }
+  if (input.scan !== undefined) {
+    const s = input.scan;
+    input = { ...input, properties: [s.planned, s.actual, s.measure, s.value, s.quantity, s.item, ...s.by].filter((x): x is string => x !== undefined), timeField: null };
   }
   if ((detectorKey === 'name_screening') !== (input.screening !== undefined)) {
     throw new AppError('validation', detectorKey === 'name_screening' ? 'name screening names its list and fields' : 'only name screening takes screening settings', {
@@ -136,7 +154,7 @@ export async function configureDetector(deps: RecognitionDeps, ctx: Context, obj
     if (existing === undefined) {
       saved = await detectorConfigurationRepo.insert(db, {
         id: uuidv7(), organisationId: who.organisationId, detectorId: detector.id, objectTypeId: type.id, propertyIdentityIds: properties,
-        timeFieldIdentityId: input.timeField, enabled: input.enabled, configuredBy: who.membershipId, settings: (input.screening ?? input.clauses ?? null) as never,
+        timeFieldIdentityId: input.timeField, enabled: input.enabled, configuredBy: who.membershipId, settings: (input.screening ?? input.clauses ?? input.scan ?? null) as never,
       });
     } else {
       if (input.version === undefined) {
@@ -144,7 +162,7 @@ export async function configureDetector(deps: RecognitionDeps, ctx: Context, obj
       }
       saved = await detectorConfigurationRepo.updateAtVersion(db, existing.id, input.version, {
         propertyIdentityIds: properties, timeFieldIdentityId: input.timeField, enabled: input.enabled, configuredBy: who.membershipId,
-        settings: (input.screening ?? input.clauses ?? null) as never,
+        settings: (input.screening ?? input.clauses ?? input.scan ?? null) as never,
       });
       if (saved === undefined) throw new AppError('conflict', 'the configuration changed since you read it', { code: 'recognition.configuration_stale' });
     }

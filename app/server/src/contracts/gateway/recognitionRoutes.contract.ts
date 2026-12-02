@@ -39,6 +39,13 @@ export const runRecognitionDetectors = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** D414: the scan set up and run: what is going wrong, found from what Silo understood. */
+export const runRecognitionScan = definePublicRoute({
+  name: 'runRecognitionScan', method: 'POST', path: '/recognition/scan', session: 'complete', permission: run,
+  response: d.runScan.response, forwards: d.runScan,
+  call: () => ({}), reply: (output) => output,
+});
+
 export const readRecognitionRun = definePublicRoute({
   name: 'readRecognitionRun', method: 'GET', path: '/recognition/runs/:runId', session: 'complete', permission: view,
   params: d.getRun.params, response: d.getRun.response, forwards: d.getRun, call: (input) => ({ params: input.params }), reply: (output) => output,
@@ -211,7 +218,7 @@ export const explainClauseFinding = definePublicRoute({
 });
 
 export const RECOGNITION_ROUTES = [
-  listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, readRecognitionRun,
+  listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, runRecognitionScan, readRecognitionRun,
   listRecognitionFindings, readRecognitionFinding, explainScreeningFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
   createRecognitionLens, listRecognitionLenses, updateRecognitionLens, recordRecognitionLensDisposition,
   shareRecognitionLens, listRecognitionLensShares, revokeRecognitionLensShare, openRecognitionLens, listSharedRecognitionLenses, copyRecognitionLens,

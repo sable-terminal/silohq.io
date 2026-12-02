@@ -1,0 +1,110 @@
+// The scan (D414): a small company connected cold, three problems planted in it, and nobody telling Silo where to look.
+// Six suppliers deliver goods (promised and received dates, a unit price, a value) and goods-in checks pass or fail.
+// SUP-02 has been delivering later and later; SUP-03's price has crept up; SUP-05 fails its checks far more than the
+// rest. Silo makes the types itself, with the keys the plant's database declares (this cell's ontology cannot read the
+// systems, so links found from the values, D408, are the benchmark's to show), sets its scan up from what it understood (the planned and
+// actual dates, the price, the outcome whose values include a failure, the supplier the records name) and runs it: each
+// problem is found, about the right supplier (named by its object's Silo id, never its code), with its figures.
+
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
+import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
+import { runScan } from '../../src/contracts/recognition/detector.contract.ts';
+import { listFindings } from '../../src/contracts/recognition/finding.contract.ts';
+import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
+import { singleSourceObjectId } from '../../src/utils/siloObjectId.util.ts';
+import { uuidv7 } from '../db/harness.helper.ts';
+import { doc } from './connect.helper.ts';
+import { EXTRA_ROWS, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+
+const PARTIES = Array.from({ length: 6 }, (_, i) => ({ id: `SUP-0${i + 1}`, name: `Supplier ${i + 1}` }));
+const day = (n: number) => new Date(Date.UTC(2026, 0, 5) + n * 86_400_000).toISOString().slice(0, 10);
+const GOODS = Array.from({ length: 300 }, (_, i) => {
+  const party = PARTIES[i % 6]!.id;
+  const promised = day(Math.floor(i * 330 / 300));
+  // SUP-02: on time for most of the year, then later and later.
+  const late = party === 'SUP-02' ? (i > 220 ? 8 + Math.floor((i - 220) / 6) : 0) : i % 7 === 0 ? 1 : 0;
+  // SUP-03: a price creeping from 40 to over 52.
+  const price = party === 'SUP-03' ? 40 + Math.floor(i / 25) : 10 + (i % 3) / 10;
+  return { id: `G-${1000 + i}`, party_code: party, promised_on: promised, received_on: day(Math.floor(i * 330 / 300) + late), unit_price: price, quantity: 100, line_value: price * 100, currency: 'GBP' };
+});
+// SUP-05 fails one check in three; the rest now and then, spread across them.
+const CHECKS = GOODS.map((g, i) => ({ id: `CHK-${i}`, party_code: g.party_code, result: g.party_code === 'SUP-05' ? (Math.floor(i / 6) % 3 === 0 ? 'fail' : 'pass') : i % 41 === 0 ? 'fail' : 'pass' }));
+EXTRA_ROWS['/v1/parties'] = PARTIES;
+EXTRA_ROWS['/v1/goods'] = GOODS;
+EXTRA_ROWS['/v1/checks'] = CHECKS;
+
+let r: RecognitionCell;
+let connectionId = '';
+
+before(async () => {
+  r = await startRecognitionCell([{ definition: recognitionService, name: 'recognition' }], { bounds: { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '2000', EXECUTOR_MAX_RESULT_ROWS: '5000' } });
+  // Enterprise, as a countersigned contract leaves it: the no-code builder makes the plant's connector.
+  const operator = uuidv7();
+  const contract = uuidv7();
+  await r.cell.migrate.query(`insert into platform.operators (id, idp_subject, display_name, clearance, uk_resident) values ($1, $2, $2, 'sc', true)`, [operator, `op-${operator}`]);
+  await r.cell.migrate.query(
+    `insert into billing.contracts (id, organisation_id, status, platform_fee, seat_count, seat_rate, token_allocation, daily_token_limit,
+       simulation_allocation, storage_included_bytes, capabilities, term_start, term_end, payment_terms, created_by)
+     values ($1, $2, 'draft', 0, 10, 0, 1000, 40, 5, 0, '{sso}', current_date, current_date + 365, 'Net 30', $3)`, [contract, r.cell.org, operator]);
+  await r.cell.migrate.query(`update billing.entitlements set effective_to = now() where organisation_id = $1 and effective_to is null`, [r.cell.org]);
+  await r.cell.migrate.query(
+    `insert into billing.entitlements (id, organisation_id, seats, tokens_per_seat_period, simulations_per_seat_period, daily_token_limit,
+       storage_included_bytes, capabilities, source, contract_id, effective_from)
+     values ($1, $2, 10, 1000, 5, 40, 0, '{sso,ai_connector_builder,nocode_connector_builder}', 'contract', $3, now())`, [uuidv7(), r.cell.org, contract]);
+  const rest = (path: string) => ({ kind: 'rest', request: { method: 'GET', path, query: {} }, records: { jsonata: 'results' } });
+  const f = (name: string, type = 'string') => ({ name, type, nullable: false });
+  const connector = await r.gateway.call(createConnector, { body: { slug: 'plant', name: 'Plant', provider: 'Example', sourceRoute: 'visual' } }, r.keyed(r.root));
+  await r.gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+    schemaVersion: '1', identity: { name: 'plant', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl: r.apiUrl }, protocol: { kind: 'rest' }, params: [],
+    auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+    objects: [
+      { name: 'parties', identifier: ['id'], source: rest('/v1/parties'), fields: [f('id'), f('name')] },
+      { name: 'goods', identifier: ['id'], source: rest('/v1/goods'),
+        fields: [f('id'), f('party_code'), f('promised_on', 'date'), f('received_on', 'date'), f('unit_price', 'number'), f('quantity', 'integer'), f('line_value', 'number'), f('currency')],
+        relationships: [{ field: 'party_code', targetObject: 'parties', targetField: 'id', kind: 'foreign_key' }] },
+      { name: 'checks', identifier: ['id'], source: rest('/v1/checks'), fields: [f('id'), f('party_code'), f('result')],
+        relationships: [{ field: 'party_code', targetObject: 'parties', targetField: 'id', kind: 'foreign_key' }] },
+    ],
+  }) } }, r.keyed(r.root));
+  let connection = await r.gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Plant', owningScopeId: r.cell.scopes['engineering']! } }, r.keyed(r.root));
+  await r.gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, r.cell.as(r.root));
+  for (const move of ['probe', 'confirm', 'activate'] as const) {
+    if (move === 'confirm') await r.cell.passConformance(connection.id);
+    connection = await r.gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, r.cell.as(r.root));
+  }
+  connectionId = connection.id;
+  assert.equal((await r.gateway.call(deriveAndApply, { body: { connectionId } }, r.keyed(r.root))).outcome, 'applied');
+});
+
+after(async () => {
+  await r?.close();
+});
+
+describe('the scan (D414)', () => {
+  test('set up from what Silo understood and run: each planted problem found, about the right supplier', async () => {
+    const out = await r.gateway.call(runScan, {}, r.keyed(r.root));
+    assert.ok(out.configured >= 3, `configured ${out.configured}`);
+    const manifest = await r.gateway.call(getManifest, { query: {} }, r.cell.as(r.root));
+    const parties = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === 'parties'))!;
+    const supplier = (code: string) => singleSourceObjectId(r.cell.org, parties.id, connectionId, 'parties', code);
+    const found = async (detector: string) => (await r.gateway.call(listFindings, { query: { detector } }, r.cell.as(r.root))).findings;
+
+    const late = await found('late_against_plan');
+    assert.equal(late[0]?.computation.scan?.about?.objectId, supplier('SUP-02'), JSON.stringify(late.map((x) => x.computation)).slice(0, 600));
+    assert.ok((late[0]!.computation.scan!.figures['lately'] ?? 0) >= 8);
+
+    const price = await found('price_creep');
+    assert.equal(price[0]?.computation.scan?.about?.objectId, supplier('SUP-03'));
+    assert.ok(price[0]!.computation.value > 20, 'a rise of over 20%');
+    assert.ok((price[0]!.computation.scan!.figures['atStake'] ?? 0) > 0, 'what the rise cost');
+
+    const failing = await found('failure_rate');
+    assert.equal(failing[0]?.computation.scan?.about?.objectId, supplier('SUP-05'));
+    assert.deepEqual(new Set([...late, ...price, ...failing].map((x) => x.computation.scan?.about?.objectId)), new Set([supplier('SUP-02'), supplier('SUP-03'), supplier('SUP-05')]),
+      'nothing raised about the suppliers doing nothing wrong');
+  });
+});

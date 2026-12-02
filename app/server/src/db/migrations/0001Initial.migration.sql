@@ -12009,7 +12009,13 @@ insert into recognition.detectors (id, key, name, description, execution_mode, r
   -- D307: a population screened against a list (a sanctions list) by names, date of birth, country and identifiers.
   ('00000000-0000-4000-8000-0000000000db', 'name_screening', 'Name screening', 'An object''s names, date of birth, country and identifiers match an entry of a list, such as a sanctions list, with a probability that says why.', 'federated', true, false, null, '1.0.0'),
   -- D314: an object's documents (a contract linked to it) compared clause by clause with a clause library.
-  ('00000000-0000-4000-8000-0000000000dc', 'clause_comparison', 'Clause comparison', 'A document linked to an object leaves out, changes or adds clauses against the standard clauses of its kind, word by word.', 'federated', false, false, null, '1.0.0');
+  ('00000000-0000-4000-8000-0000000000dc', 'clause_comparison', 'Clause comparison', 'A document linked to an object leaves out, changes or adds clauses against the standard clauses of its kind, word by word.', 'federated', false, false, null, '1.0.0'),
+  -- D414, the scan: what is going wrong, from what Silo understood of the systems, configured automatically.
+  ('00000000-0000-4000-8000-0000000000dd', 'late_against_plan', 'Late against plan', 'A party or item whose records have been later than planned lately: later than before, and than the rest.', 'federated', true, false, null, '1.0.0'),
+  ('00000000-0000-4000-8000-0000000000de', 'price_creep', 'Price creep', 'An item whose price per unit has risen from what it was, and what the rise cost.', 'federated', true, false, null, '1.0.0'),
+  ('00000000-0000-4000-8000-0000000000df', 'failure_rate', 'Failure rate', 'A party or item failing at least twice as often as everyone.', 'federated', true, false, null, '1.0.0'),
+  ('00000000-0000-4000-8000-0000000000e0', 'overdue_open', 'Overdue', 'Records still open past their planned date, and what they hold.', 'federated', true, false, null, '1.0.0'),
+  ('00000000-0000-4000-8000-0000000000e1', 'single_source', 'Single source', 'An item only one party has ever supplied, and what depends on it.', 'federated', true, false, null, '1.0.0');
 
 -- What a detector examines on an object type (spec 38.2), by property identity.
 create table recognition.detector_configurations (

@@ -31,6 +31,9 @@ import { readPopulation, type PopulationRead } from './population.service.ts';
 import { runScreening } from './screening.service.ts';
 import { runClauses } from './clauses.service.ts';
 import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, type HistoryDetector } from './history.service.ts';
+import { isScan, runScan, type ScanDetector, type ScanRoles } from './scan.service.ts';
+import { identifierText, singleSourceObjectId } from '../../utils/siloObjectId.util.ts';
+import { scanSettings } from '../../contracts/recognition/detector.contract.ts';
 
 export interface Plan {
   detector: Detector;
@@ -92,6 +95,11 @@ export async function runDetectorsOn(deps: RecognitionDeps, ctx: Context, input:
       runs.push(await runClauses(deps, ctx, who, plan, type, configOf(plan.detector)!, manifest, startedAt));
       continue;
     }
+    // D414: a scan detector's own arithmetic over the population, by the roles its settings name.
+    if (plan.state === undefined && isScan(plan.detector.key) && population !== undefined && population.kind === 'read') {
+      runs.push(await recordScanRun(deps, who, ctx.correlationId, plan, type, configOf(plan.detector)!, population, startedAt));
+      continue;
+    }
     if (plan.state !== undefined || population === undefined || population.kind !== 'read') {
       const state = plan.state ?? { state: population!.kind as Exclude<RunState, 'ran'>, detail: (population as { detail: Record<string, string | number> }).detail };
       runs.push(await recordStateRun(deps, who, ctx.correlationId, plan, type, state, startedAt));
@@ -124,6 +132,14 @@ function planFor(detector: Detector, config: DetectorConfiguration | undefined, 
   if (detector.key === 'name_screening') {
     // Its settings name what it examines (D307); every subject property must be visible and clear to the runner.
     if (config?.settings === null || config?.settings === undefined) plan.state = { state: 'not_configured', detail: { missing: 'screening' } };
+    else if (visible.length < properties.length || properties.length < named.length) {
+      plan.state = { state: 'not_configured', detail: { missing: 'property', notVisible: named.length - visible.length } };
+    }
+    return plan;
+  }
+  if (isScan(detector.key)) {
+    // D414: its settings name the roles it reads; every one must be visible and clear to the runner.
+    if (config?.settings === null || config?.settings === undefined) plan.state = { state: 'not_configured', detail: { missing: 'scan' } };
     else if (visible.length < properties.length || properties.length < named.length) {
       plan.state = { state: 'not_configured', detail: { missing: 'property', notVisible: named.length - visible.length } };
     }
@@ -174,6 +190,33 @@ async function recordFindingsRun(deps: RecognitionDeps, who: Actor, correlationI
     raise: (thresholdOf) => runDetector(key, population.objects, plan.examined, thresholdOf).findings,
     coverage: (properties) => coverageOf(population, properties),
     perProperty: PER_PROPERTY[key], derive: () => deriveThreshold(key, population.objects.length), inputs: [],
+  });
+}
+
+/** D414: a scan detector's run: its roles by API name, its arithmetic (scan.service.ts), its findings kept as any detector's. */
+async function recordScanRun(deps: RecognitionDeps, who: Actor, correlationId: string, plan: Plan, type: ObjectTypeView, config: DetectorConfiguration,
+  population: Extract<PopulationRead, { kind: 'read' }>, startedAt: string): Promise<RunView> {
+  const settings = scanSettings.parse(config.settings);
+  const name = (id: string | undefined) => (id === undefined ? undefined : type.properties.find((p) => p.identityId === id)?.apiName);
+  const roles: ScanRoles = {
+    planned: name(settings.planned), actual: name(settings.actual), by: settings.by.map(name).filter((n): n is string => n !== undefined),
+    measure: name(settings.measure), values: settings.values, value: name(settings.value), quantity: name(settings.quantity), item: name(settings.item),
+  };
+  const findings = runScan(plan.detector.key as ScanDetector, population.objects, roles, new Date().toISOString().slice(0, 10));
+  // What each finding is about, where its key is another type's identifier: that object, by its Silo id (an identifier).
+  const byId = new Map(population.objects.map((o) => [o.id, o]));
+  for (const f of findings) {
+    const scan = f.extra?.['scan'] as { groupBy: string; example: string } | undefined;
+    const example = byId.get(scan?.example ?? '');
+    const about = settings.about?.find((a) => name(a.by) === scan?.groupBy);
+    const identifier = about === undefined || example === undefined ? undefined : identifierText(example.values[scan!.groupBy]);
+    if (about !== undefined && identifier !== undefined) {
+      f.extra = { scan: { ...scan, about: { objectTypeId: about.objectTypeId, objectId: singleSourceObjectId(who.organisationId, about.objectTypeId, about.connectionId, about.sourceObject, identifier) } } };
+    }
+  }
+  return persistFindingsRun(deps, who, correlationId, plan, type, startedAt, {
+    population: population.objects.length, raise: () => findings, coverage: (properties) => coverageOf(population, properties),
+    perProperty: false, derive: () => 1, inputs: [],
   });
 }
 

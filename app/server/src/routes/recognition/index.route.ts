@@ -8,7 +8,7 @@ import {
   computeAssociations, designateOutcome, investigate, listAssociations, listOutcomes, revokeOutcome,
 } from '../../contracts/recognition/association.contract.ts';
 import {
-  configureDetector, getRun, listConfigurations, listDetectors, runDetectors,
+  configureDetector, getRun, listConfigurations, listDetectors, runDetectors, runScan,
 } from '../../contracts/recognition/detector.contract.ts';
 import {
   dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, rankFindings,
@@ -32,7 +32,7 @@ export const service = defineService({
     return {
       routes: [
         route(listDetectors, c.listDetectors), route(configureDetector, c.configureDetector), route(listConfigurations, c.listConfigurations),
-        route(runDetectors, c.runDetectors), route(getRun, c.getRun),
+        route(runDetectors, c.runDetectors), route(runScan, c.runScan), route(getRun, c.getRun),
         route(listFindings, c.listFindings), route(listFindingsRaisedSince, c.listFindingsRaisedSince), route(getFinding, c.getFinding), route(explainScreeningFinding, c.explainScreeningFinding), route(listObjectFindings, c.listObjectFindings),
         route(dispositionFinding, c.dispositionFinding), route(rankFindings, c.rankFindings),
         route(designateOutcome, c.designateOutcome), route(revokeOutcome, c.revokeOutcome), route(listOutcomes, c.listOutcomes),
