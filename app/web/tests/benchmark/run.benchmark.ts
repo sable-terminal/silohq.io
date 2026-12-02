@@ -146,8 +146,8 @@ async function answerQuestions(silo: Silo, connected: Connected[]): Promise<Answ
 interface Scanned { configured: number; found: { problem: string; by: string | undefined }[]; missed: string[]; others: string[] }
 
 /** The company's four planted problems, each found where the scan raises it about one of these (supplier or part). */
-const PLANTED: { problem: string; detectors: string[]; about: { kind: 'supplier' | 'part'; id: string }[] }[] = [
-  { problem: 'Bolt lot TB-2610-17 reaching customers', detectors: [], about: [] },
+const PLANTED: { problem: string; detectors: string[]; about: { kind: 'supplier' | 'part' | 'ncr'; id: string }[] }[] = [
+  { problem: 'Bolt lot TB-2610-17 reaching customers', detectors: ['problem_reach'], about: [{ kind: 'ncr', id: 'open critical' }] },
   { problem: 'Hoshida delivering later and later', detectors: ['late_against_plan', 'overdue_open'], about: [{ kind: 'supplier', id: 'SUP-02' }, { kind: 'part', id: 'C-1101' }] },
   { problem: 'The aluminium housing price creeping up', detectors: ['price_creep'], about: [{ kind: 'part', id: 'C-1201' }, { kind: 'supplier', id: 'SUP-03' }] },
   { problem: 'Calder failing goods-in', detectors: ['failure_rate'], about: [{ kind: 'supplier', id: 'SUP-05' }, { kind: 'part', id: 'C-1302' }] },
@@ -164,19 +164,23 @@ async function scan(silo: Silo, rendering: Rendering, connections: Map<SystemKey
   const m = await silo.must('ontology', 'GET', '/v1/ontology');
   // Each supplier's and part's Silo object id, as the scan names them.
   const idOf = new Map<string, string>();
-  const table = (kind: 'supplier' | 'part') => rendering.tables.find((t) => t.system === 'erp' && (kind === 'supplier' ? /vendor|suppliers/i : /^(matl|components)$/i).test(t.table))!;
-  for (const kind of ['supplier', 'part'] as const) {
-    const t = table(kind);
-    const type = m.objectTypes.find((x: Json) => x.contributingObjects.some((c: Json) => c.connectionId === connections.get('erp') && c.sourceObject === fieldName(t.table)));
+  const tableOf = { supplier: ['erp', /^(vendor|suppliers)$/i], part: ['erp', /^(matl|components)$/i], ncr: ['quality', /^(ncr|non_conformances)$/i] } as const;
+  for (const kind of ['supplier', 'part', 'ncr'] as const) {
+    const [system, name] = tableOf[kind];
+    const t = rendering.tables.find((x) => x.system === system && name.test(x.table))!;
+    const type = m.objectTypes.find((x: Json) => x.contributingObjects.some((c: Json) => c.connectionId === connections.get(system) && c.sourceObject === fieldName(t.table)));
     if (type === undefined) continue;
     for (const row of t.rows) {
       const code = String(row[t.key]);
-      idOf.set(singleSourceObjectId(silo.organisationId, type.id, connections.get('erp')!, fieldName(t.table), code), `${kind}:${code}`);
+      idOf.set(singleSourceObjectId(silo.organisationId, type.id, connections.get(system)!, fieldName(t.table), code), `${kind}:${code}`);
     }
   }
-  const codeOf = (kind: 'supplier' | 'part', id: string) => rendering.shows({ kind, id } as Ref).at(-1)!;
+  // The open, critical non-conformance, as the rendering numbers it.
+  const company = harrowgate();
+  const openCritical = company.ncrs.find((n) => n.open && n.severity === 'critical')!.number;
+  const codeOf = (kind: 'supplier' | 'part' | 'ncr', id: string) => (kind === 'ncr' ? openCritical : rendering.shows({ kind, id } as Ref).at(-1)!);
   const findings: { detector: string; about: string | undefined }[] = [];
-  for (const detector of ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open']) {
+  for (const detector of ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'problem_reach']) {
     const out = await silo.call('GET', `/v1/recognition/findings?detector=${detector}&limit=100`);
     for (const f of (out.body?.findings ?? []) as Json[]) findings.push({ detector, about: idOf.get(f.computation?.scan?.about?.objectId ?? '') });
   }
