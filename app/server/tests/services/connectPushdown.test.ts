@@ -64,6 +64,19 @@ describe('the split (spec 14.5)', () => {
     assert.deepEqual([residualSort.native.sort, residualSort.native.limit], [[], null], 'sort is native only as a whole');
   });
 
+  test('a source that lists newest first only: its sort and a limit are native newest first, and oldest first is sorted in Silo', () => {
+    const newest = manifestSchema.parse({
+      ...JSON.parse(JSON.stringify(restManifest)),
+      objects: [{ ...JSON.parse(JSON.stringify(restManifest.objects[0])), pushdown: { filters: [], sort: [{ field: 'amount', patch: { cel: '{}' }, directions: ['desc'] }], limit: { patch: { cel: '{"query": {"per_page": string(limit)}}' } } } }],
+    });
+    const latest = split(newest, { object: 'deals', limit: 1, sort: [{ field: 'amount', direction: 'desc' }] });
+    assert.deepEqual([latest.native.sort.length, latest.native.limit, latest.residual.sort.length, latest.residual.limit], [1, 1, 0, null]);
+    const earliest = split(newest, { object: 'deals', limit: 1, sort: [{ field: 'amount', direction: 'asc' }] });
+    assert.deepEqual([earliest.native.sort.length, earliest.native.limit, earliest.residual.sort.length, earliest.residual.limit], [0, null, 1, 1]);
+    // Declared without directions: both, as before.
+    assert.equal(split(restManifest, { object: 'deals', limit: 1, sort: [{ field: 'amount', direction: 'asc' }] }).native.limit, 1);
+  });
+
   test('an aggregate is native when every function, grouping and filter is', () => {
     const native = split(m, { object: 'orders', aggregate: { groupBy: ['region'], measures: [{ fn: 'sum', field: 'amount', as: 'total' }] }, sort: [{ field: 'total', direction: 'desc' }], limit: 2 });
     assert.ok(native.native.aggregate !== null);

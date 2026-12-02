@@ -142,6 +142,9 @@ export function compileJsonata(source: string, bounds: JsonataBounds): CompiledJ
     return width < 0 ? fill.repeat(missing) + text : text + fill.repeat(missing);
   }, '<s-ns?:s>');
   expression.registerFunction('sha256Hex', (text: string) => hex(sha256(text)), '<s-:s>');
+  // Base64 text in JSON is UTF-8 (a Gmail message body): decoded as UTF-8, in the standard or the URL-safe alphabet,
+  // where the library's own gives each byte as a character ("Â£" for "£").
+  expression.registerFunction('base64decode', (text: string | undefined) => (text === undefined ? undefined : Buffer.from(text, 'base64').toString('utf8')), '<s-:s>');
   expression.registerFunction('parseLinkHeader', (text: string) => parseLinkHeader(text), '<s-:o>');
   // An HL7 v2 timestamp (D308) as ISO 8601, with its offset where it has one; undefined where it does not read.
   expression.registerFunction('hl7Time', (text: string) => hl7Timestamp(text) ?? undefined, '<s-:s>');

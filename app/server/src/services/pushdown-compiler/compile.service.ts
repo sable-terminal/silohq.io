@@ -84,9 +84,11 @@ export function splitPushdown(manifest: Manifest, object: ManifestObject, step: 
     && (aggregate.groupBy.length === 0 || declared.aggregates.groupBy)
     && (aggregate.window === undefined || declared.aggregates.windows);
 
-  const sortable = new Set(declared.sort.map((s) => s.field));
+  // A declared sort is native in the directions it names (absent: both); a source that lists newest first only sorts
+  // nothing oldest first.
+  const sortable = (s: { field: string; direction: 'asc' | 'desc' }) => declared.sort.some((d) => d.field === s.field && (d.directions === undefined || d.directions.includes(s.direction)));
   const sortNative = step.sort.length > 0 && (aggregate === null
-    ? step.sort.every((s) => sortable.has(s.field))
+    ? step.sort.every(sortable)
     : aggregateNative);
 
   const limit = step.limit ?? null;

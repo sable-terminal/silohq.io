@@ -265,7 +265,8 @@ export async function runSuite(manifest: Manifest, classes: readonly RunnableCla
         await test(at('filter_pushdown', 'sort', declared.field), 'filter_pushdown', name, { field: declared.field, op: 'sort' }, async () => {
           const blocked = unavailable();
           if (blocked !== undefined) return blocked;
-          const sort = [{ field: declared.field, direction: 'asc' as const }];
+          // In the direction the source sorts: ascending where it sorts both ways, else the one it declares.
+          const sort = [{ field: declared.field, direction: declared.directions?.includes('asc') === false ? 'desc' as const : 'asc' as const }];
           const native = await read(step(name, { sort }));
           const expected = sortRows([...whole!.rows], sort);
           const same = native.rows.length === expected.length && native.rows.every((r, i) => close(r[declared.field], expected[i]![declared.field]));

@@ -711,6 +711,11 @@ const pushdown = z.strictObject({
     field: name,
     /** REST: CEL over field and direction giving the request patch. */
     patch: celExpression.optional(),
+    /**
+     * The directions the source sorts in; absent, both. A source that lists newest first and cannot list oldest first
+     * (a mailbox, a message channel) declares ['desc']: the other direction is sorted after the source.
+     */
+    directions: z.array(z.enum(['asc', 'desc'])).min(1).max(2).optional(),
   })).default([]),
   /** REST: CEL over limit giving the request patch (a page size). */
   limit: z.strictObject({ patch: celExpression.optional() }).optional(),
