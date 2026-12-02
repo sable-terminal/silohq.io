@@ -3,7 +3,7 @@
 //
 // - Numbers compare as numbers, dates as calendar dates (YYYY-MM-DD), timestamps as
 //   instants (a value with no offset is the mapping's source time zone, else UTC), text by
-//   code point, booleans false before true.
+//   code point, booleans false before true. A date may be written YYYYMMDD (D409).
 // - Coded fields go through the mapping's declared value map.
 // - Masked values keep at most the last four characters of text; redacted values are gone.
 //   Neither is ever filtered, sorted, grouped or measured (the planner refuses that).
@@ -19,6 +19,7 @@ export type Json = z.core.util.JSONType;
 
 const OFFSET = /(Z|[+-]\d{2}:?\d{2})$/;
 const DATE = /^\d{4}-\d{2}-\d{2}/;
+const BASIC_DATE = /^(\d{4})(\d{2})(\d{2})$/;
 
 /** The zone's wall time as an instant: the offset that zone had then. */
 function wallToInstant(text: string, timeZone: string): number {
@@ -56,7 +57,15 @@ export function typed(raw: unknown, type: DataType, mapping: Mapping, typeParams
     case 'boolean':
       return typeof raw === 'boolean' ? raw : raw === 'true' ? true : raw === 'false' ? false : null;
     case 'date': {
-      if (typeof raw !== 'string' || !DATE.test(raw)) return null;
+      if (typeof raw !== 'string') return null;
+      // D409: ISO 8601's basic form (YYYYMMDD), as older systems keep dates in text; a date not set (zeros) is empty.
+      const basic = BASIC_DATE.exec(raw.trim());
+      if (basic !== null) {
+        const [y, m, d] = [Number(basic[1]), Number(basic[2]), Number(basic[3])];
+        const at = new Date(Date.UTC(y, m - 1, d));
+        return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d ? `${basic[1]}-${basic[2]}-${basic[3]}` : null;
+      }
+      if (!DATE.test(raw)) return null;
       return raw.slice(0, 10);
     }
     case 'timestamp': {

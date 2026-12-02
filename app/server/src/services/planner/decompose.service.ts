@@ -443,6 +443,8 @@ const GEO: readonly DataType[] = ['geopoint', 'geoshape'];
 /** Is the operator exact when the engine applies it to a bounded read of this type (spec 27.3)? */
 /** The text tests Silo applies itself where a system cannot (D380 revised): on text only. */
 const TEXT_OPS: ReadonlySet<FilterOp> = new Set(['contains', 'starts_with', 'search']);
+/** D409: a property Silo reads from another form than the source keeps (a date written YYYYMMDD): never compared or grouped by the source. */
+const rewritten = (p: PropertyAccess): boolean => p.property.typeParams?.['written'] !== undefined;
 const TEXT_TYPES: ReadonlySet<DataType> = new Set(['string', 'enum']);
 
 export function exactLocally(op: FilterOp, type: DataType): boolean {
@@ -868,7 +870,9 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
           return refuse('plan.filter_unmapped', `${f.property.property.apiName} is not held by the system ${type.type.apiName} comes from`, { element: propertyElement(f.property) });
         }
         // A list of alternatives to a text test is Silo's to apply: a system's search takes one value.
-        if (m.valueMap !== null || m.sourceTimeZone !== null || (TEXT_OPS.has(f.op) && Array.isArray(f.value))) local.push(f);
+        // A value Silo reads differently from how the source keeps it (a code map, a local time, a date written YYYYMMDD, D409)
+        // is compared by Silo: the source would compare its own form.
+        if (m.valueMap !== null || m.sourceTimeZone !== null || rewritten(f.property) || (TEXT_OPS.has(f.op) && Array.isArray(f.value))) local.push(f);
         else candidates.push({ filter: f, step: { field: m.fieldPath, op: f.op, ...(f.value === undefined ? {} : { value: f.value }) } as StepFilter });
       }
       if (candidates.length > 0) {
@@ -1022,7 +1026,7 @@ async function aggregatePushdownOf(deps: PlannerDeps, call: PlanCall, plan: Quer
     const access = node.access.properties.get(propertyId);
     if (access === undefined || access.effect !== 'allow' || access.computed !== undefined) return undefined;
     const m = access.property.mappings.find((x) => x.connectionId === step.source.connectionId && x.sourceObject === step.source.sourceObject);
-    return m === undefined || m.valueMap !== null || m.sourceTimeZone !== null ? undefined : { field: m.fieldPath, access };
+    return m === undefined || m.valueMap !== null || m.sourceTimeZone !== null || rewritten(access) ? undefined : { field: m.fieldPath, access };
   };
   const measures: AggregatePushdown['measures'] = [];
   for (const [i, m] of aggregate.measures.entries()) {

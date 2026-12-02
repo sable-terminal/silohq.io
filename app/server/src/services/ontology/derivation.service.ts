@@ -36,6 +36,7 @@ import { classify, diff, findById, highest, withEntries, type AnyEntry, type Con
 import { acting, allowed, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
 import { findLinksAcross, type AcrossFinding } from './linksAcross.service.ts';
+import { readMeanings, type Meaning } from './meanings.service.ts';
 import { findOverlaps, joined, type OverlapFinding } from './overlap.service.ts';
 import { profileObjects, profileView, type ProfileView } from './profiles.service.ts';
 import { nameFor, type TemplateMatch } from './templates.service.ts';
@@ -68,14 +69,19 @@ function freeName(base: string, taken: Set<string>): string {
 /** A declared source field mapped to a property of its own name and declared type. */
 const DECLARED_FIELD_CONFIDENCE = 0.9;
 
-const TITLE_NAMES = /^(name|title|label|display_?name|full_?name|subject|description)$|_name$/i;
+/** Names for what a record is called, written out or as older systems abbreviate them (VEND_NM, MATL_DESC). */
+const TITLE_NAMES = /^(name|title|label|display_?name|full_?name|subject|description|desc|nm)$|_(name|nm|desc|description)$/i;
 /** Which of the names for a title says most what one is: a name or a subject before a sender's name, a description last. */
-const titleRank = (name: string): number => (/^(name|title|display_?name|full_?name)$/i.test(name) ? 0 : /^(label|subject)$/i.test(name) ? 1
-  : /_name$/i.test(name) ? 2 : 3);
-/** D401: a number named for money (an amount, a total, a price), money in the currency beside it. */
-const MONEY_NAMES = /(^|_)(amount|total|price|cost|paid|value|fee|balance|subtotal|tax|charge|spend|spent|revenue)(_|$)/i;
-/** A date that says when one happened, for the type's usual time: received, created, sent and the like. */
-const WHEN_NAMES = /^(received|sent|created|occurred|issued|ordered|posted|published|recorded|logged|happened|date|timestamp|time)(_?(at|on|date|time))?$/i;
+const titleRank = (name: string): number => (/^(name|title|display_?name|full_?name|nm)$/i.test(name) ? 0 : /^(label|subject)$/i.test(name) ? 1
+  : /_(name|nm)$/i.test(name) ? 2 : 3);
+/** A description longer than this is an account of the record, not what it is called (D410). */
+const TITLE_MAX_LENGTH = 80;
+/** D401: a number named for money (an amount, a total, a price), money in the currency beside it; D409: as abbreviated (NET_PRC, GR_VAL). */
+const MONEY_NAMES = /(^|_)(amount|amt|total|price|prc|cost|paid|value|val|fee|balance|subtotal|tax|charge|spend|spent|revenue)(_|$)/i;
+/** A field naming a currency, written out or abbreviated (CURR, CCY); D409: or found holding currency codes. */
+const CURRENCY_NAMES = /^(currency|currency_code|currency_cd|ccy|curr|cur|crncy)$/i;
+/** A date that says when one happened, for the type's usual time: received, created, sent and the like, as written or abbreviated. */
+const WHEN_NAMES = /^(received|rcv|recv|sent|created|occurred|issued|ordered|ord|posted|published|recorded|logged|happened|built|build|raised|returned|ret|inspected|insp|date|timestamp|time)(_?(at|on|date|dt|time))?$/i;
 
 /** Below this share of a field's values reading as its declared type, the field is flagged. */
 const TYPE_CONFORMANCE_FLOOR = 0.95;
@@ -96,15 +102,22 @@ function rankedTitle(o: SourceObject, profiles: ReadonlyMap<string, ProfileView>
 
 /** One object type proposal per source object, filled in (spec 22.5). */
 function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: string, profiles: ReadonlyMap<string, ProfileView>, named?: TemplateMatch,
-  aliases?: ReadonlyMap<string, string>)
+  aliases?: ReadonlyMap<string, string>, meanings: ReadonlyMap<string, Meaning> = new Map())
   : DecisionView & { kind: 'object_type' } {
   const names = new Set<string>();
   const propertyOf = new Map<string, string>();
   for (const f of o.fields) propertyOf.set(f.name, freeName(snake(f.name), names));
   const identifier = o.identifier[0]!;
-  const titled = o.fields.filter((f) => f.type === 'string' && TITLE_NAMES.test(f.name)).sort((a, b) => titleRank(a.name) - titleRank(b.name))[0];
-  const ranked = titled === undefined ? rankedTitle(o, profiles) : undefined;
-  const titleField = titled ?? ranked ?? o.fields.find((f) => f.type === 'string' && !o.identifier.includes(f.name));
+  // A name says what one is; a long description is an account of it, never its title (D410).
+  const short = (f: SourceObject['fields'][number]) => (profiles.get(f.name)?.maxLength ?? 0) <= TITLE_MAX_LENGTH;
+  const titled = o.fields.filter((f) => f.type === 'string' && TITLE_NAMES.test(f.name) && short(f)).sort((a, b) => titleRank(a.name) - titleRank(b.name))[0];
+  // With no name, a record's own number is what people call it (a serial, an RMA, an order number: 3 to 24 characters,
+  // never an opaque id), before another field that happens to be unique (D410: builds were titled by work order).
+  const own = profiles.get(identifier);
+  const numbered = titled === undefined && o.identifier.length === 1 && o.fields.find((f) => f.name === identifier)?.type === 'string'
+    && own !== undefined && (own.minLength ?? 0) >= 3 && (own.maxLength ?? 99) <= 24 ? o.fields.find((f) => f.name === identifier) : undefined;
+  const ranked = titled === undefined && numbered === undefined ? rankedTitle(o, profiles) : undefined;
+  const titleField = titled ?? numbered ?? ranked ?? o.fields.find((f) => f.type === 'string' && !o.identifier.includes(f.name));
   const evidence: DecisionView['evidence'] = [
     { source: 'schema', detail: `declared object ${o.name}: ${o.fields.length} fields, identifier ${o.identifier.join(', ')}` },
   ];
@@ -128,8 +141,10 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
     confidence = Math.min(confidence, 0.5);
     evidence.push({ source: 'profile', detail: `identifier ${identifier}: ${id.distinctCount} distinct, ${id.nullCount} null in ${id.rowCount} rows; check it identifies a record` });
   }
-  if (titleField && TITLE_NAMES.test(titleField.name)) {
+  if (titleField && titled !== undefined) {
     evidence.push({ source: 'naming', detail: `title ${titleField.name}, by its name` });
+  } else if (numbered !== undefined) {
+    evidence.push({ source: 'profile', detail: `title ${numbered.name}: the record's own number, ${own!.minLength} to ${own!.maxLength} characters, and no field names it` });
   } else if (ranked !== undefined) {
     confidence = Math.min(confidence, 0.75);
     evidence.push({ source: 'profile', detail: `title ${ranked.name}: the most distinct, least empty text field` });
@@ -154,10 +169,21 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
   const candidates = (o.uniqueKeys ?? []).filter((k) => k.length === 1 && k[0] !== identifier && propertyOf.has(k[0]!)).slice(0, 8);
   for (const k of candidates) evidence.push({ source: 'schema', detail: `${propertyOf.get(k[0]!)!} is declared unique: a match key candidate for resolution` });
   const matchKeys: { property: string }[] = [];
-  // D401: a field naming a currency, for the amounts beside it.
-  const currencyField = o.fields.find((f) => f.type === 'string' && /^(currency|currency_code|ccy)$/i.test(f.name));
+  // D401: a field naming a currency, for the amounts beside it; D409: or holding only currency codes.
+  const currencyField = o.fields.find((f) => f.type === 'string' && CURRENCY_NAMES.test(f.name))
+    ?? o.fields.find((f) => f.type === 'string' && meanings.get(f.name)?.kind === 'currency');
+  // D409: what text fields mean, from their values: dates written YYYYMMDD, yes and no as Y and N.
+  for (const [field, m] of meanings) {
+    if (m.kind === 'date') evidence.push({ source: 'profile', detail: `${field}: ${m.dates} of ${m.present} values are dates written YYYYMMDD; read as dates` });
+    if (m.kind === 'flag') evidence.push({ source: 'profile', detail: `${field}: every value is ${Object.keys(m.valueMap).join(' or ')}; read as yes or no` });
+    if (m.kind === 'currency' && field === currencyField?.name && !CURRENCY_NAMES.test(field)) evidence.push({ source: 'profile', detail: `${field}: every value is a currency code; the amounts beside it are money in it` });
+  }
+  const dataTypeOf = (f: SourceObject['fields'][number]) => {
+    const m = meanings.get(f.name);
+    return m?.kind === 'date' ? 'date' as const : m?.kind === 'flag' ? 'boolean' as const : PROPOSED_TYPE[f.type];
+  };
   // The type's usual time: the date named for when one happened, else its only date; a period in a question means it.
-  const dated = o.fields.filter((f) => f.type === 'date' || f.type === 'date-time');
+  const dated = o.fields.filter((f) => f.type === 'date' || f.type === 'date-time' || meanings.get(f.name)?.kind === 'date');
   const usual = dated.find((f) => WHEN_NAMES.test(f.name)) ?? (dated.length === 1 ? dated[0] : undefined);
   if (usual !== undefined) evidence.push({ source: 'naming', detail: `usual time ${usual.name}` });
   const timeFields = dated.map((f) => ({
@@ -167,13 +193,18 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
     displayName: named?.template.name ?? singular(o.label ?? title(o.name)), pluralName: named !== undefined ? plural(named.template.name) : pluralOf(singular(o.label ?? title(o.name))),
     description: undefined,
     contributingObjects: [{ connectionId: source.connectionId, sourceObject: o.name, identifierFieldPath: identifier }],
-    properties: o.fields.map((f) => ({
-      apiName: propertyOf.get(f.name)!, displayName: aliases?.get(f.name) ?? title(f.name), description: undefined, dataType: PROPOSED_TYPE[f.type],
-      // D401: an amount beside a currency is money in it.
-      typeParams: currencyField !== undefined && MONEY_NAMES.test(f.name) && (PROPOSED_TYPE[f.type] === 'decimal' || PROPOSED_TYPE[f.type] === 'integer')
-        ? { currencyProperty: propertyOf.get(currencyField.name)! } : {},
-      nullable: f.nullable, mappings: [{ connectionId: source.connectionId, sourceObject: o.name, fieldPath: f.name }],
-    })),
+    properties: o.fields.map((f) => {
+      const m = meanings.get(f.name);
+      return {
+        apiName: propertyOf.get(f.name)!, displayName: aliases?.get(f.name) ?? title(f.name), description: undefined, dataType: dataTypeOf(f),
+        // D401: an amount beside a currency is money in it; D409: a date read from text says how it is written.
+        typeParams: m?.kind === 'date' ? { written: m.written }
+          : currencyField !== undefined && MONEY_NAMES.test(f.name) && (PROPOSED_TYPE[f.type] === 'decimal' || PROPOSED_TYPE[f.type] === 'integer')
+            ? { currencyProperty: propertyOf.get(currencyField.name)! } : {},
+        nullable: f.nullable,
+        mappings: [{ connectionId: source.connectionId, sourceObject: o.name, fieldPath: f.name, ...(m?.kind === 'flag' ? { valueMap: m.valueMap } : {}) }],
+      };
+    }),
     primaryKey: propertyOf.get(identifier)!,
     title: propertyOf.get((titleField ?? { name: identifier }).name)!,
     // A derived type comes from one system: nothing to split.
@@ -321,6 +352,9 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
   const main = await mainBranch(deps, actor);
   // discover objects -> profile fields -> ... (spec 22.2): best effort, outside the transaction.
   if (options.profile !== false) await profileObjects(deps, ctx, connectionId);
+  // What text fields mean, from their values (D409): bounded reads, outside the transaction, with profiling.
+  const meanings = options.profile === false ? new Map<string, Map<string, Meaning>>()
+    : await readMeanings(deps, ctx, await inTransaction(deps.databases.pool('control'), ctx.request, (db) => createSourceSchemas(db).of(connectionId), { readOnly: true }), options.only);
   // Value overlap with the types other systems already feed (spec 22.4): bounded reads, outside the transaction.
   const overlaps = options.overlap === false ? [] : await findOverlaps(deps, ctx, ...await inTransaction(deps.databases.pool('control'), ctx.request,
     async (db) => [await createSourceSchemas(db).of(connectionId), await readContent(db, actor.organisationId, main.headVersionId!)] as const, { readOnly: true }));
@@ -374,7 +408,8 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
     for (const o of source.objects) {
       if (options.only !== undefined && !options.only.includes(o.name)) continue;
       const named = nameFor(templates, o.fields.map((f) => f.name));
-      typeOf.set(o.name, proposeObjectType(source, o, freeName(snake(named?.template.name ?? o.name), taken), profiles.get(o.name) ?? new Map(), named, aliases));
+      typeOf.set(o.name, proposeObjectType(source, o, freeName(snake(named?.template.name ?? o.name), taken), profiles.get(o.name) ?? new Map(), named, aliases,
+        meanings.get(o.name)));
     }
     // A field whose values repeat cannot tell its records apart, so it never joins them to another system's type: it
     // refers to that type's records instead (a link across systems, D408). Unprofiled, the overlap decides as before.
