@@ -259,6 +259,8 @@ export async function createWritebackCell(options: {
    * tickets, linked to the contact by a key only the database holds (spec 43.7).
    */
   across?: boolean;
+  /** Orders whose status is kept coded (O, H, C), read as open, on hold and closed through a code map (D409). */
+  coded?: boolean;
 } = {}): Promise<WritebackCell> {
   const contacts = new Map<string, Contact>();
   const crmRequests: string[] = [];
@@ -367,7 +369,7 @@ export async function createWritebackCell(options: {
   await customer.query(`
     create schema sales;
     create table sales.orders (id integer primary key, customer text not null, status text not null, amount numeric(12,2) not null);
-    insert into sales.orders select g, 'customer ' || g, 'open', (g * 10)::numeric(12,2) from generate_series(1, 10) g;`);
+    insert into sales.orders select g, 'customer ' || g, '${options.coded ? 'O' : 'open'}', (g * 10)::numeric(12,2) from generate_series(1, 10) g;`);
   if (options.across) {
     await customer.query(`
       create table sales.customers (id integer primary key, email text not null);
@@ -541,7 +543,10 @@ export async function createWritebackCell(options: {
     properties: [
       { apiName: 'order_id', displayName: 'Order id', dataType: 'integer', nullable: false, mappings: [{ connectionId: sqlConnection, sourceObject: 'orders', fieldPath: 'id' }] },
       { apiName: 'customer', displayName: 'Customer', dataType: 'string', nullable: false, mappings: [{ connectionId: sqlConnection, sourceObject: 'orders', fieldPath: 'customer' }] },
-      { apiName: 'status', displayName: 'Status', dataType: 'string', nullable: false, mappings: [{ connectionId: sqlConnection, sourceObject: 'orders', fieldPath: 'status' }] },
+      options.coded
+        ? { apiName: 'status', displayName: 'Status', dataType: 'enum', nullable: false,
+          mappings: [{ connectionId: sqlConnection, sourceObject: 'orders', fieldPath: 'status', valueMap: { O: 'open', H: 'on hold', C: 'closed' } }] }
+        : { apiName: 'status', displayName: 'Status', dataType: 'string', nullable: false, mappings: [{ connectionId: sqlConnection, sourceObject: 'orders', fieldPath: 'status' }] },
       { apiName: 'amount', displayName: 'Amount', dataType: 'decimal', nullable: false, mappings: [{ connectionId: sqlConnection, sourceObject: 'orders', fieldPath: 'amount' }] },
     ],
     primaryKey: 'order_id', title: 'customer',

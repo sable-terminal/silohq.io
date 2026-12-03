@@ -252,6 +252,29 @@ export function customRows(t: PlannedTarget): PreviewRow[] {
 const fieldOf = (type: ObjectTypeView, property: string, connectionId: string): string | undefined =>
   type.properties.find((p) => p.apiName === property)?.mappings.find((m) => m.connectionId === connectionId)?.fieldPath;
 
+/** The code map a source field is read through (D409: a status coded O and C, a flag written Y and N), where it has one. */
+const codeMapOf = (type: ObjectTypeView, connectionId: string, field: string): Record<string, string> | null =>
+  type.properties.flatMap((p) => p.mappings).find((m) => m.connectionId === connectionId && m.fieldPath === field)?.valueMap ?? null;
+
+/**
+ * D409 for writes: a value read for an Action is what the ontology shows (the code's meaning: open, true), so criteria and
+ * CEL over current read as everywhere else; a code nobody has given a meaning stays itself.
+ */
+export function readThroughCodes(map: Record<string, string> | null, dataType: string | undefined, raw: unknown): unknown {
+  if (map === null || raw === null || raw === undefined) return raw;
+  const meaning = map[String(raw)];
+  if (meaning === undefined) return raw;
+  return dataType === 'boolean' ? (meaning === 'true' ? true : meaning === 'false' ? false : raw) : meaning;
+}
+
+/** And a value written goes back to the system's code (on hold to H, true to Y); a value that is already a code, or has none, is sent as given. */
+export function writtenThroughCodes(map: Record<string, string> | null, value: unknown): unknown {
+  if (map === null || value === null || value === undefined) return value;
+  const meaning = typeof value === 'boolean' ? String(value) : typeof value === 'string' ? value : undefined;
+  if (meaning === undefined || Object.prototype.hasOwnProperty.call(map, meaning)) return value;
+  return Object.entries(map).find(([, m]) => m === meaning)?.[0] ?? value;
+}
+
 /** A Cron's proposal (43.11): who authorised it, and, in execute mode, the bounds it must stay within. */
 export interface CronProposal {
   authorisingMembershipId: string;
@@ -438,10 +461,14 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         const out: Record<string, unknown> = {};
         if (record === null) return out;
         for (const p of objectType.properties) {
-          const field = p.mappings.find((m) => m.connectionId === connectionId)?.fieldPath;
-          if (field !== undefined && field in record) out[p.apiName] = record[field];
+          const mapping = p.mappings.find((m) => m.connectionId === connectionId);
+          if (mapping !== undefined && mapping.fieldPath in record) out[p.apiName] = readThroughCodes(mapping.valueMap ?? null, p.dataType, record[mapping.fieldPath]);
         }
         return out;
+      };
+      /** Every value a target writes, as its system writes it (D409). */
+      const asWritten = (values: Record<string, unknown>, connectionId: string) => {
+        for (const [field, value] of Object.entries(values)) values[field] = writtenThroughCodes(codeMapOf(objectType, connectionId, field), value);
       };
       for (const [connectionId, refs] of byConnection) {
         const found = connections.get(connectionId)!;
@@ -563,6 +590,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
       }
       // D392: every target's values from code, each function run once over them all.
       await planned.fill(Date.now());
+      for (const t of targets) if (t.operation === 'update_partial' || t.operation === 'update_full') asWritten(t.newValues as Record<string, unknown>, t.connectionId);
       if (excluded.some((e) => e.reason === 'record_not_found') && input.resolutionPolicy === 'strict') {
         throw new Refusal('resolve', `${excluded.filter((e) => e.reason === 'record_not_found').length} record(s) were not found in their source`);
       }
@@ -579,6 +607,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
           properties.push(property);
         }
         await planned.fill(Date.now());
+        asWritten(newValues, createOn!);
         const targetId = uuidv7();
         const sourceObject = version.permittedOperations[createOn!]!.sourceObject;
         if (version.permittedOperations[createOn!]!.operations.includes('upsert')) {
@@ -701,8 +730,8 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
         const out: Record<string, unknown> = {};
         if (values === null) return out;
         for (const p of objectType.properties) {
-          const field = p.mappings.find((m) => m.connectionId === connectionId)?.fieldPath;
-          if (field !== undefined && field in values) out[p.apiName] = values[field];
+          const mapping = p.mappings.find((m) => m.connectionId === connectionId);
+          if (mapping !== undefined && mapping.fieldPath in values) out[p.apiName] = readThroughCodes(mapping.valueMap ?? null, p.dataType, values[mapping.fieldPath]);
         }
         return out;
       };
