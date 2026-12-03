@@ -108,8 +108,11 @@ export const turnView = z.object({
   id: z.uuid(),
   sequence: z.number().int(),
   /** reply (D386): a message that was not a question over the data, answered in words by Silo's AI. */
-  outcome: z.enum(['answer', 'refusal', 'clarification', 'proposal', 'reply']),
+  /** edit (D419): what Ask made, open beside the conversation, changed as asked; reply says what changed. */
+  outcome: z.enum(['answer', 'refusal', 'clarification', 'proposal', 'reply', 'edit']),
   tool: z.enum(ASK_TOOLS),
+  /** D418, D419: what this turn made (a new answer's artifact) or changed (a version of an open one), and the version. */
+  made: z.object({ artifactId: z.uuid(), version: z.int(), change: z.enum(['made', 'asked']) }).nullable(),
   /** D386: the asker's own message, opened for them alone; null where it is not kept. */
   question: recordValue(z.string()).nullable(),
   /** D386: what Silo's AI said back, for a reply: never read from the organisation's systems. */
@@ -343,6 +346,8 @@ export const askQuestion = defineContract({
     advanced: z.boolean().default(false),
     /** The asker's page's own id for this question, to read how far it has got while it waits (D344). */
     progressId: z.uuid().optional(),
+    /** D419: what Ask made that is open beside the conversation: the question may change it (a version of it), or ask anew. */
+    artifactId: z.uuid().optional(),
   }).superRefine((b, ctx) => {
     const wanted = (SUBJECTS_OF as Record<string, readonly string[] | undefined>)[b.tool];
     if (wanted === undefined && b.subject !== undefined) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'only an explanation or navigation tool takes a subject' });

@@ -7,8 +7,8 @@
 // its owner alone. An answer block names a turn of the same thread, answered with the plan it names: a person cannot
 // place another plan or another's values in what they edit. Like its thread, it is private to its owner.
 
-import { ARTIFACT_CHANGES, artifactOutline, artifactTexts, MAX_ARTIFACT_VERSIONS, type ArtifactChange, type ArtifactOutline, type ArtifactTexts, type ArtifactView } from '../../contracts/ask/artifact.contract.ts';
-import { copyPlanBinding } from '../../contracts/compile/compile.contract.ts';
+import { ARTIFACT_CHANGES, artifactOutline, artifactTexts, MAX_ARTIFACT_BLOCKS, MAX_ARTIFACT_VERSIONS, type ArtifactBlock, type ArtifactChange, type ArtifactOutline, type ArtifactTexts, type ArtifactView } from '../../contracts/ask/artifact.contract.ts';
+import { copyPlanBinding, type EditOp, type OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { writeAskReport, type ReportDocument } from '../../contracts/workspace/report.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { AskArtifact } from '../../models/workspace/askArtifact.model.ts';
@@ -27,9 +27,15 @@ const moved = (): AppError => new AppError('conflict', 'it changed since you ope
 /** What Ask names a thing it made before a person names it: the model's words for what the answer was about. */
 const titleFor = (subject: string | undefined, sequence: number): string => (subject?.trim() || `Answer ${sequence}`).slice(0, 200);
 
-/** The outline of what one answer makes: the answer, shown as its shape chooses. */
-const answerOutline = (sequence: number, manifestId: string): ArtifactOutline =>
-  ({ schemaVersion: '1', blocks: [{ id: `answer-${sequence}`, kind: 'answer', sequence, manifestId, archetype: null, representation: null }] });
+/** D419: how a new answer is first shown, as compile decided it from the question and the plan; absent, its table. */
+export type Presentation = 'chart' | 'table' | 'summary' | undefined;
+const REPRESENTATION_OF: Readonly<Record<NonNullable<Presentation>, 'view' | 'data' | 'prose'>> = { chart: 'view', table: 'data', summary: 'prose' };
+
+/** The outline of what one answer makes: the answer, shown as asked (or as its shape chooses). */
+const answerOutline = (sequence: number, manifestId: string, presentation?: Presentation): ArtifactOutline => ({
+  schemaVersion: '1',
+  blocks: [{ id: `answer-${sequence}`, kind: 'answer', sequence, manifestId, archetype: null, representation: presentation === undefined ? null : REPRESENTATION_OF[presentation] }],
+});
 
 /** The words, sealed bound to the version (null when this build keeps no record values). */
 async function sealed(deps: AskDeps, me: Member, versionId: string, texts: ArtifactTexts): Promise<Buffer | null> {
@@ -48,14 +54,14 @@ export async function prepareForAnswer(deps: AskDeps, me: Member, subject: strin
 }
 
 /** Recorded with its turn, in the turn's transaction: the artifact and its first version. */
-export async function makeForTurn(db: Queryable, me: Member, correlationId: string, thread: AskThread, turn: AskTurn, prepared: PreparedArtifact): Promise<void> {
+export async function makeForTurn(db: Queryable, me: Member, correlationId: string, thread: AskThread, turn: AskTurn, prepared: PreparedArtifact, presentation?: Presentation): Promise<void> {
   if (turn.outcome !== 'answer' || turn.manifestId === null) return;
   await askArtifactRepo.insert(db, {
     id: prepared.artifactId, organisationId: me.organisationId, threadId: thread.id, ownerMembershipId: me.membershipId, madeAtSequence: turn.sequence,
   });
   await askArtifactVersionRepo.insert(db, {
     id: prepared.versionId, organisationId: me.organisationId, artifactId: prepared.artifactId, version: 1, parentVersion: null,
-    madeBy: 'ask', turnSequence: turn.sequence, change: 'made', outline: answerOutline(turn.sequence, turn.manifestId) as never,
+    madeBy: 'ask', turnSequence: turn.sequence, change: 'made', outline: answerOutline(turn.sequence, turn.manifestId, presentation) as never,
     texts: prepared.texts, textsPurgedAt: prepared.texts === null ? new Date().toISOString() : null,
   });
   await recordEvent(db, me, correlationId, 'ask_artifact_made', { type: 'ask_thread', id: thread.id }, { artifact_id: prepared.artifactId, sequence: turn.sequence });
@@ -280,3 +286,152 @@ export async function keep(deps: AskDeps, ctx: Context, artifactId: string, inpu
     return { artifact: await viewOf(deps, db, me, saved), reportId: report.id };
   });
 }
+
+// ----------------------------------------------------------------------------- D419: changed by asking
+
+/** What is open beside the conversation, as compile is told it: its blocks, each answer by its plan. References only. */
+export function openThingOf(outline: ArtifactOutline): OpenThingInput {
+  return {
+    blocks: outline.blocks.map((b) => (b.kind === 'answer' ? { id: b.id, kind: 'answer' as const, planId: b.manifestId } : { id: b.id, kind: b.style })),
+  };
+}
+
+/** The open artifact a question is asked about: its owner's, in this thread, as it is shown now. */
+export async function openFor(deps: AskDeps, db: Queryable, me: Member, threadId: string, artifactId: string) {
+  const a = await owned(db, me, artifactId, false);
+  if (a.threadId !== threadId) throw notFound();
+  const current = await askArtifactVersionRepo.findByArtifactIdAndVersion(db, { organisationId: me.organisationId, artifactId: a.id, version: a.currentVersion });
+  if (current === undefined) throw new AppError('integrity', 'an artifact without its shown version', { code: 'ask.artifact_version_missing' });
+  return { artifact: a, current, outline: artifactOutline.parse(current.outline) };
+}
+export type OpenArtifact = Awaited<ReturnType<typeof openFor>>;
+
+const SHOWN: Readonly<Record<EditOp extends infer O ? O extends { op: 'show'; as: infer A } ? A & string : never : never, { archetype: ArtifactBlock extends infer B ? B extends { kind: 'answer'; archetype: infer T } ? T : never : never; representation: 'view' | 'data' | 'prose' }>> = {
+  table: { archetype: null, representation: 'data' }, chart: { archetype: null, representation: 'view' }, summary: { archetype: null, representation: 'prose' },
+  ranking: { archetype: 'ranking', representation: 'view' }, series: { archetype: 'series', representation: 'view' },
+  distribution: { archetype: 'distribution', representation: 'view' }, composition: { archetype: 'composition', representation: 'view' },
+  comparison: { archetype: 'comparison', representation: 'view' },
+};
+
+/**
+ * An edit's operations applied in order to the version shown: each names blocks by id (compile checked them), new words
+ * get ids of their own, and nothing ever leaves it empty. Pure.
+ */
+export function applyOps(outline: ArtifactOutline, texts: ArtifactTexts, ops: readonly EditOp[]): { outline: ArtifactOutline; texts: ArtifactTexts } {
+  let blocks = [...outline.blocks];
+  const words: Record<string, string> = { ...texts.blocks };
+  let title = texts.title;
+  // Words added after the same block keep the order they were given in.
+  const lastAfter = new Map<string, string>();
+  const fresh = (prefix: string) => {
+    for (let n = 1; ; n++) if (!blocks.some((b) => b.id === `${prefix}-${n}`)) return `${prefix}-${n}`;
+  };
+  for (const op of ops) {
+    switch (op.op) {
+      case 'show':
+        blocks = blocks.map((b) => (b.id === op.block && b.kind === 'answer' ? { ...b, ...SHOWN[op.as] } : b));
+        break;
+      case 'rename':
+        title = op.title.trim().slice(0, 200) || title;
+        break;
+      case 'add': {
+        const id = fresh(op.style);
+        const anchor = op.after === undefined ? undefined : lastAfter.get(op.after) ?? op.after;
+        const at = anchor === undefined ? blocks.length : blocks.findIndex((b) => b.id === anchor) + 1;
+        blocks.splice(at <= 0 ? blocks.length : at, 0, { id, kind: 'text', style: op.style });
+        words[id] = op.text.slice(0, 20_000);
+        if (op.after !== undefined) lastAfter.set(op.after, id);
+        break;
+      }
+      case 'reword':
+        if (blocks.some((b) => b.id === op.block && b.kind === 'text')) words[op.block] = op.text.slice(0, 20_000);
+        break;
+      case 'remove':
+        if (blocks.length > 1) {
+          blocks = blocks.filter((b) => b.id !== op.block);
+          delete words[op.block];
+        }
+        break;
+      case 'move': {
+        const block = blocks.find((b) => b.id === op.block);
+        if (block === undefined || op.before === op.block) break;
+        blocks = blocks.filter((b) => b.id !== op.block);
+        const at = op.before === undefined ? blocks.length : blocks.findIndex((b) => b.id === op.before);
+        blocks.splice(at < 0 ? blocks.length : at, 0, block);
+        break;
+      }
+    }
+  }
+  return { outline: { schemaVersion: '1', blocks: blocks.slice(0, MAX_ARTIFACT_BLOCKS) }, texts: { title, blocks: Object.fromEntries(Object.entries(words).filter(([id]) => blocks.some((b) => b.id === id))) } };
+}
+
+/** What an edit did, in Silo's words for the conversation: the kinds of change, never the words written. */
+export function describeOps(ops: readonly EditOp[]): string {
+  const count = (op: EditOp['op'], style?: 'heading' | 'paragraph') => ops.filter((o) => o.op === op && (style === undefined || (o.op === 'add' && o.style === style))).length;
+  const n = (k: number, one: string, many: string) => (k === 1 ? `a ${one}` : `${k} ${many}`);
+  const shown = ops.filter((o): o is Extract<EditOp, { op: 'show' }> => o.op === 'show');
+  const parts = [
+    ...shown.map((o) => `shown as ${o.as === 'summary' ? 'a summary' : o.as === 'table' ? 'a table' : o.as === 'chart' ? 'a chart' : `a ${o.as}`}`),
+    ...(count('rename') > 0 ? ['renamed'] : []),
+    ...(count('add', 'heading') > 0 ? [`${n(count('add', 'heading'), 'heading', 'headings')} added`] : []),
+    ...(count('add', 'paragraph') > 0 ? [`${n(count('add', 'paragraph'), 'paragraph', 'paragraphs')} added`] : []),
+    ...(count('reword') > 0 ? [`${n(count('reword'), 'block', 'blocks')} reworded`] : []),
+    ...(count('remove') > 0 ? [`${n(count('remove'), 'block', 'blocks')} removed`] : []),
+    ...(count('move') > 0 ? [`${n(count('move'), 'block', 'blocks')} moved`] : []),
+  ];
+  const said = parts.join('; ');
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+}
+
+/** A version Ask makes, its words sealed before the turn's transaction (sealing is a call to the credential service). */
+export interface PreparedChange { versionId: string; from: number; outline?: ArtifactOutline | undefined; texts: Buffer | null }
+
+/** An edit's version, prepared: the shown version's words opened, the operations applied, the new words sealed. */
+export async function prepareEdit(deps: AskDeps, me: Member, open: OpenArtifact, ops: readonly EditOp[]): Promise<PreparedChange> {
+  const [opened] = await deps.vault.openTexts(me.organisationId, [{ versionId: open.current.id, sealed: open.current.texts }]);
+  const texts = opened === null || opened === undefined ? { title: 'What Ask made', blocks: {} } : artifactTexts.parse(JSON.parse(opened));
+  // Words no longer kept (purged) are kept as empty: the blocks stay, saying their words are gone.
+  for (const b of open.outline.blocks) if (b.kind === 'text' && !(b.id in texts.blocks)) texts.blocks[b.id] = '';
+  const applied = applyOps(open.outline, texts, ops);
+  const versionId = uuidv7();
+  return { versionId, from: open.artifact.currentVersion, outline: applied.outline, texts: await sealed(deps, me, versionId, applied.texts) };
+}
+
+/** A replacing answer's version, prepared: the shown version's words carried over, sealed for the new version. */
+export async function prepareReplace(deps: AskDeps, me: Member, open: OpenArtifact): Promise<PreparedChange> {
+  const [opened] = await deps.vault.openTexts(me.organisationId, [{ versionId: open.current.id, sealed: open.current.texts }]);
+  const versionId = uuidv7();
+  const texts = opened === null || opened === undefined ? null : await deps.vault.sealTexts({ organisationId: me.organisationId, versionId, texts: opened });
+  return { versionId, from: open.artifact.currentVersion, texts };
+}
+
+/** The outline with one answer replaced by a new turn's: shown as before, unless the new answer's shape no longer fits its picture. */
+export function replaced(outline: ArtifactOutline, blockId: string, sequence: number, manifestId: string): ArtifactOutline {
+  return { ...outline, blocks: outline.blocks.map((b) => (b.id === blockId && b.kind === 'answer' ? { ...b, sequence, manifestId, archetype: null } : b)) };
+}
+
+/** Recorded with the turn that asked for it: a version made by Ask from the one it was asked about, shown. */
+export async function appendAsked(deps: AskDeps, db: Queryable, me: Member, correlationId: string, artifactId: string, prepared: PreparedChange & { outline: ArtifactOutline }, sequence: number): Promise<{ artifactId: string; version: number }> {
+  const a = await owned(db, me, artifactId, true);
+  if (a.lastVersion >= MAX_ARTIFACT_VERSIONS) {
+    throw new AppError('bounds', `it has ${MAX_ARTIFACT_VERSIONS} versions, the most one keeps: keep it as a report and go on there`, { code: 'ask.artifact_versions_limit' });
+  }
+  const version = a.lastVersion + 1;
+  await askArtifactVersionRepo.insert(db, {
+    id: prepared.versionId, organisationId: me.organisationId, artifactId: a.id, version, parentVersion: Math.min(prepared.from, a.lastVersion),
+    madeBy: 'ask', turnSequence: sequence, change: 'asked', outline: prepared.outline as never,
+    texts: prepared.texts, textsPurgedAt: prepared.texts === null ? new Date().toISOString() : null,
+  });
+  await askArtifactRepo.update(db, a.id, { currentVersion: version, lastVersion: version, lockVersion: a.lockVersion + 1 });
+  await recordEvent(db, me, correlationId, 'ask_artifact_edited', { type: 'ask_thread', id: a.threadId }, {
+    artifact_id: a.id, version, change: 'asked', blocks: prepared.outline.blocks.length, sequence,
+  });
+  return { artifactId: a.id, version };
+}
+
+/** What Ask made or changed at each turn of a thread: the turn's sequence to the artifact and the version. */
+export async function madeAt(db: Queryable, threadId: string): Promise<Map<number, { artifactId: string; version: number; change: 'made' | 'asked' }>> {
+  const rows = await askArtifactVersionRepo.listAskedForThread(db, threadId);
+  return new Map(rows.map((r) => [r.turnSequence, { artifactId: r.artifactId, version: r.version, change: r.change === 'made' ? 'made' as const : 'asked' as const }]));
+}
+

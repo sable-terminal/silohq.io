@@ -38,8 +38,8 @@ This document is its record: what it guarantees, the order of work, and what eac
 | Stage | Scope | State |
 |---|---|---|
 | D418 | The work pane and the model: artifacts with versions, undo and redo, history; edited by hand (rename, show another way, headings and paragraphs, move, remove); kept as a live report. | Done, 3 Dec |
-| D419 | Ask makes tables, charts and documents and changes them when asked ("make it weekly", "drop Corrin", "write this up for the board"): a follow-up edits the open thing as a new version. | Next |
-| D420 | Tables edited by hand (sort, filter, columns); a changed value becomes a proposed change through its Action, reversible; kept as a workbook. | |
+| D419 | Ask makes tables, charts and documents and changes them when asked ("make it weekly", "drop Corrin", "write this up for the board"): a follow-up edits the open thing as a new version. | Done, 3 Dec |
+| D420 | Tables edited by hand (sort, filter, columns); a changed value becomes a proposed change through its Action, reversible; kept as a workbook. | Next |
 | D421 | Apps and notebooks from Ask ("keep an eye on…"); kept as a Studio app or notebook. | |
 | D422 | Replays and video: a chart, map or canvas played over time, narrated optionally, saved to Files. | |
 
@@ -126,7 +126,7 @@ stay in full, with "Work on it in Ask".
 - Local data: the schema changed, so a local Silo started on this code starts fresh
   (`npm run try -- --fresh`).
 
-## D419: Ask makes and changes things by asking (design)
+## D419: Ask makes and changes things by asking (3 December 2026)
 
 **What the person sees.**
 
@@ -153,4 +153,48 @@ once, then refused; the only figures allowed are years.
 
 **What the model is told of the open thing.** Its blocks by id and kind, and for each answer the plan it is (types,
 properties, measures; names, never values). Never its words: they are record values, kept sealed.
+
+**What was built.**
+
+- **Compile (`compileQuestion`)** takes `open`: the open thing's blocks by id, and each answer's plan id. The model is
+  told them under "Open beside the conversation", with each answer's plan in names, and gets the open instructions.
+- **Only with something open** may the model answer with an `edit` or a plan marked `replaces`. A question with nothing
+  open is sent exactly as before, so the benchmark's prompts are unchanged.
+- **An edit is checked** (`editProblem`). It is sent back once to the strongest model, then refused
+  (`compile.edit_invalid`), if it:
+  - names a block that isn't there;
+  - shows a paragraph as a chart;
+  - rewords an answer;
+  - refers to something that isn't an answer;
+  - writes a figure (any digit outside a reference or a year).
+- **A valid edit** is charged as a compile.
+- **`replaces`** is kept only when it names one of the open answers.
+- **`presentationOf`** decides how a new answer is first shown, from the question's words and the plan's shape:
+  - chart, graph, plot, visualise, picture or trend gives a chart;
+  - table or spreadsheet gives a table;
+  - summary or "in words" gives a summary;
+  - a calendar bucket gives a chart;
+  - otherwise, the table.
+- **Ask** applies an edit's operations to the version shown (`applyOps`) as a turn with outcome `edit`, whose reply is
+  Silo's own words for what changed (`describeOps`), never the words written. A replacing plan is answered as a turn,
+  and its answer takes the block's place in a new version, the words around it kept. Both versions are made by Ask from
+  the version asked about, so undo goes back to it.
+- **Each turn** says what it made or changed (`made`: the artifact, the version, made or asked). The conversation the
+  model reads says an edit changed what was open.
+- **Words in what Ask made and in reports** draw `{{answer-3}}` as that answer's first sentence from its result, for
+  whoever reads it, underlined as worked out. A report's PDF writes a single figure out, and otherwise points to the
+  answer in the report.
+- **The question box** says what it will change ("Asking about … : a question may change it, as a new version"), and
+  one click asks about something new instead.
+
+**Tests.**
+
+- `tests/services/askEdits.test.ts` covers the operations, their wording, the checks and the presentation.
+- The query suite's "what Ask makes, changed by asking (D419)" covers:
+  - an edit, the model told what is open, and its version;
+  - a figure sent back and refused;
+  - an answer asked differently, its words kept;
+  - something new made anew, as a chart;
+  - another's artifact refused.
+- The Studio browser test asks about the open thing and sees the paragraph with the answer's sentence drawn in it.
 

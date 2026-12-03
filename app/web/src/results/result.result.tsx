@@ -168,6 +168,8 @@ export interface ResultViewProps {
   /** D418: the person chose another way to show it, or another representation: kept by the page (a new version of what Ask made). */
   onArchetype?: ((archetype: Archetype) => void) | undefined;
   onRepresentation?: ((representation: Representation) => void) | undefined;
+  /** D420: what can be done with each object row of its table (change it through its Actions). */
+  rowAction?: ((object: { objectTypeId: string; id: string }) => React.ReactNode) | undefined;
 }
 
 /**
@@ -190,7 +192,7 @@ function flattenLinked<P extends { objects: Result['page']['objects'] }>(page: P
   return { ...page, objects };
 }
 
-export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question, onArchetype, onRepresentation }: ResultViewProps) {
+export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question, onArchetype, onRepresentation, rowAction }: ResultViewProps) {
   const { api } = useData();
   const names = useResultNames();
   const group = `r${useId().replace(/[^a-zA-Z0-9]/g, '')}-`;
@@ -332,7 +334,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
           </>
         ) : (
           <>
-            {dataPage !== undefined ? <ResultTable page={dataPage} columns={result.columns} label={label} selected={selection} /> : page.status === 'error' ? <ErrorMessage error={page.error} onRetry={page.refetch} /> : <Loading label="Reading the page" block={false} />}
+            {dataPage !== undefined ? <ResultTable page={dataPage} columns={result.columns} label={label} selected={selection} rowAction={rowAction} /> : page.status === 'error' ? <ErrorMessage error={page.error} onRetry={page.refetch} /> : <Loading label="Reading the page" block={false} />}
             {result.page.count > 1 ? (
               <div className={styles.pager}>
                 <Button size="sm" disabled={index === 0} onClick={() => setIndex(index - 1)} icon="chevronLeft">Previous</Button>

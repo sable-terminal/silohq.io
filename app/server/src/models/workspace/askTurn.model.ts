@@ -22,7 +22,7 @@ export interface AskTurn {
   reply: Buffer | null;
   outsideContext: JsonValue | null;
   documentContext: JsonValue | null;
-  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply';
+  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply' | 'edit';
   manifestId: string | null;
   refusalReason:
     | 'no_plan'
@@ -57,7 +57,7 @@ export interface NewAskTurn {
   reply?: Buffer | null;
   outsideContext?: JsonValue | null;
   documentContext?: JsonValue | null;
-  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply';
+  outcome: 'answer' | 'refusal' | 'clarification' | 'proposal' | 'reply' | 'edit';
   manifestId?: string | null;
   refusalReason?:
     | 'no_plan'

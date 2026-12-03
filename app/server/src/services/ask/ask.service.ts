@@ -50,7 +50,9 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { CompileOutcome, QueryEngine } from '../workspace/queryEngine.service.ts';
 import type { QuestionVault } from './questionVault.service.ts';
-import { makeForTurn, prepareForAnswer } from './artifacts.service.ts';
+import {
+  appendAsked, describeOps, madeAt, makeForTurn, openFor, openThingOf, prepareEdit, prepareForAnswer, prepareReplace, replaced, type PreparedChange,
+} from './artifacts.service.ts';
 
 
 /** A thread's name until a person names it or its first answer does (D377). */
@@ -253,6 +255,8 @@ function turnViewOf(turn: AskTurn, extra: {
   documents?: DocumentContext | null;
   /** D386: the asker's message and Silo's reply, opened for them. */
   said?: { question: string | null; reply: string | null } | undefined;
+  /** D418, D419: what Ask made or changed at each turn, by sequence. */
+  made?: ReadonlyMap<number, { artifactId: string; version: number; change: 'made' | 'asked' }> | undefined;
 } = {}): TurnView {
   const operations = turn.outcome === 'answer' && turn.manifestId !== null ? extra.chains?.get(turn.manifestId) : undefined;
   const proposed = turn.proposal as ({ kind?: string } & Record<string, unknown>) | null;
@@ -274,6 +278,7 @@ function turnViewOf(turn: AskTurn, extra: {
     resultRef: turn.resultRef, incompleteSources: extra.incompleteSources ?? [], tokensCharged: turn.tokensCharged,
     questionRetained: turn.question !== null, createdAt: turn.createdAt,
     question: extra.said?.question ?? null, reply: extra.said?.reply ?? null,
+    made: extra.made?.get(turn.sequence) ?? null,
   };
 }
 
@@ -292,6 +297,7 @@ function conversationOf(turns: readonly AskTurn[], opened: ReadonlyMap<string, {
     const o = opened.get(t.id);
     if (o?.question) lines.push({ by: 'person', text: o.question.slice(0, 4_000) });
     const did = t.outcome === 'reply' ? o?.reply ?? null
+      : t.outcome === 'edit' ? `(changed what it had made, open beside the conversation: ${o?.reply ?? 'as asked'})`
       : t.outcome === 'answer' ? '(answered it from the organisation\'s data, as its earlier plan in this thread says)'
         : t.outcome === 'clarification' ? '(asked which of several things they meant)'
           : t.outcome === 'proposal' ? '(proposed a change for them to submit)'
@@ -386,10 +392,10 @@ export async function getThread(deps: AskDeps, ctx: Context, threadId: string): 
     const thread = await ownThread(db, me, threadId, false);
     const turns = await askTurnRepo.listForThread(db, thread.id);
     const chains = await chainsOf(db, turns);
-    return { thread, turns, chains };
-  }, { readOnly: true }).then(async ({ thread, turns, chains }) => {
+    return { thread, turns, chains, made: await madeAt(db, thread.id) };
+  }, { readOnly: true }).then(async ({ thread, turns, chains, made }) => {
     const opened = await said(deps, me.organisationId, turns);
-    return { thread: threadViewOf(thread), turns: turns.map((t) => turnViewOf(t, { chains, said: opened.get(t.id) })) };
+    return { thread: threadViewOf(thread), turns: turns.map((t) => turnViewOf(t, { chains, said: opened.get(t.id), made })) };
   });
 }
 
@@ -442,6 +448,8 @@ export interface AskInput {
   advanced: boolean;
   /** The asker's page's id for this question, to read how far it has got (D344). */
   progressId?: string | undefined;
+  /** D419: what Ask made, open beside the conversation, that the question may change. */
+  artifactId?: string | undefined;
 }
 
 // A run refused for a reason the asker can act on is a refusal, never an answer without a result (D400: a system unreachable).
@@ -492,8 +500,10 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       throw new AppError('validation', 'a Cron re-runs a question: ask the question first, or ask from a saved view', { code: 'ask.cron_needs_question' });
     }
     const web = await effectiveWebPolicy(db, me.membershipId, (await organisationRepo.findById(db, me.organisationId))?.askWebEnabled === true);
+    // D419: what Ask made that is open beside the conversation, the asker's, in this thread.
+    const open = input.artifactId === undefined ? undefined : await openFor(deps, db, me, thread.id, input.artifactId);
     return {
-      web, thread, chosen, rejected, rephraseOf, previousTurnId: turns.at(-1)?.id, cronSubject, aiAgent,
+      web, thread, chosen, rejected, rephraseOf, previousTurnId: turns.at(-1)?.id, cronSubject, aiAgent, open,
       priorManifestIds: await askTurnRepo.recentManifests(db, thread.id, 5), recent: turns.slice(-10),
     };
   }, { readOnly: true });
@@ -517,6 +527,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread), priorManifestIds: context.priorManifestIds,
     chosen: context.chosen, rejected: context.rejected, advanced: input.advanced, turnId, chargeKey, previousTurnId: context.previousTurnId,
     rephraseOf: context.rephraseOf, conversation, pipelines,
+    ...(context.open === undefined ? {} : { open: openThingOf(context.open.outline) }),
     ...(context.aiAgent === undefined ? {} : {
       aiAgent: {
         id: context.aiAgent.id, name: context.aiAgent.name, brief: context.aiAgent.brief, objectTypeIds: context.aiAgent.objectTypeIds, tools: context.aiAgent.tools,
@@ -546,8 +557,17 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // D386: a reply is kept sealed as the question is; a build that keeps no questions keeps no replies, and says the reply once.
   const sealedReply = compiled.outcome === 'reply' && sealed !== null
     ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: compiled.text, column: 'reply' }) : null;
+  // D419: a plan that asks one of the open thing's answers differently changes it (a version made by Ask), rather than
+  // making a new one; an edit changes how it is shown or composed. Their words are sealed before the turn is recorded.
+  const replacing = answered && compiled.outcome === 'plan' && compiled.replaces !== undefined && context.open !== undefined
+    && context.open.outline.blocks.some((b) => b.kind === 'answer' && b.id === compiled.replaces) ? compiled.replaces : undefined;
+  const change: PreparedChange | undefined = compiled.outcome === 'edit' && context.open !== undefined ? await prepareEdit(deps, me, context.open, compiled.ops)
+    : replacing !== undefined ? await prepareReplace(deps, me, context.open!) : undefined;
+  const describedEdit = compiled.outcome === 'edit' ? describeOps(compiled.ops) : undefined;
+  const sealedEdit = describedEdit !== undefined && sealed !== null
+    ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: describedEdit, column: 'reply' }) : null;
   // D418: an answer opens as a thing of its own beside the conversation, its words sealed before the turn is recorded.
-  const artifact = answered ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
+  const artifact = answered && replacing === undefined ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
     const sequence = thread.lastSequence + 1;
@@ -614,6 +634,14 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       });
       await recordEvent(db, me, ctx.correlationId, 'ask_pipeline_run_proposed', resource, { sequence, pipeline_id: compiled.pipeline.id, tokens_charged: compiled.tokensCharged });
       if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
+    } else if (compiled.outcome === 'edit') {
+      // D419: what is open beside the conversation changed as asked: a version made by Ask; nothing read from any system.
+      if (change === undefined || change.outline === undefined || context.open === undefined) {
+        throw new AppError('internal', 'an edit came back with nothing open to change', { code: 'ask.edit_without_open' });
+      }
+      turn = await askTurnRepo.insert(db, { ...base, outcome: 'edit', reply: sealedEdit, tool: answeredWith, tokensCharged: compiled.tokensCharged });
+      await appendAsked(deps, db, me, ctx.correlationId, context.open.artifact.id, { ...change, outline: change.outline }, sequence);
+      if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
     } else if (compiled.outcome === 'reply') {
       // D386: answered in words by Silo's AI; nothing read from any system.
       turn = await askTurnRepo.insert(db, { ...base, outcome: 'reply', reply: sealedReply, tool: answeredWith, tokensCharged: compiled.tokensCharged });
@@ -662,7 +690,11 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
         ...(context.aiAgent === undefined ? {} : { ai_agent_id: context.aiAgent.id, ai_agent_version: context.aiAgent.lockVersion }),
       });
       if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
-      if (artifact !== undefined) await makeForTurn(db, me, ctx.correlationId, thread, turn, artifact);
+      if (artifact !== undefined) await makeForTurn(db, me, ctx.correlationId, thread, turn, artifact, compiled.presentation);
+      if (replacing !== undefined && change !== undefined && context.open !== undefined && turn.manifestId !== null) {
+        await appendAsked(deps, db, me, ctx.correlationId, context.open.artifact.id,
+          { ...change, outline: replaced(context.open.outline, replacing, sequence, turn.manifestId) }, sequence);
+      }
     } else {
       throw new AppError('internal', 'compile returned an outcome Ask does not know', { code: 'ask.outcome_unknown' });
     }
@@ -682,7 +714,8 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       thread: threadViewOf(updated),
       turn: turnViewOf(turn, {
         narrowing, incompleteSources: incomplete, draft, chains: await chainsOf(db, [turn]), ...(cited ? { documents } : {}),
-        said: { question: input.question, reply: compiled.outcome === 'reply' ? compiled.text : null },
+        said: { question: input.question, reply: compiled.outcome === 'reply' ? compiled.text : describedEdit ?? null },
+        made: await madeAt(db, thread.id),
       }),
     };
   });
@@ -806,10 +839,10 @@ export async function readTurn(deps: AskDeps, ctx: Context, threadId: string, se
     const thread = await ownThread(db, me, threadId, false);
     const turn = await askTurnRepo.findBySequence(db, thread.id, sequence);
     if (!turn) throw new AppError('not_found', 'no such turn', { code: 'ask.turn_not_found' });
-    return { thread, turn, chains: await chainsOf(db, [turn]) };
-  }, { readOnly: true }).then(async ({ thread, turn, chains }) => {
+    return { thread, turn, chains: await chainsOf(db, [turn]), made: await madeAt(db, thread.id) };
+  }, { readOnly: true }).then(async ({ thread, turn, chains, made }) => {
     const opened = await said(deps, me.organisationId, [turn]);
-    return { thread: threadViewOf(thread), turn: turnViewOf(turn, { chains, said: opened.get(turn.id) }) };
+    return { thread: threadViewOf(thread), turn: turnViewOf(turn, { chains, said: opened.get(turn.id), made }) };
   });
 }
 

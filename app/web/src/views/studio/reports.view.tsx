@@ -31,6 +31,7 @@ import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Directory, DOCUMENT_ACCESS, FILTERS, HELD, idFrom, NameDialog, NotFound, sharesFor, useDraft } from './kit.view.tsx';
 import { ResultByRef } from '../../results/result.result.tsx';
+import { WithReferences } from '../ask/references.view.tsx';
 import styles from './studio.view.module.css';
 
 type Report = Output<'getReport'>;
@@ -93,6 +94,11 @@ function ReportEditor({ reportId }: { reportId: string }) {
   const say = useToast();
   const read = useQuery('getReport', { params: { reportId } });
   const blocksRead = useQuery('readReportBlocks', { params: { reportId } });
+  // D419: words referring to an answer kept in the report, drawn with its sentence for the reader.
+  const referenceOf = (blockId: string) => {
+    const read = blocksRead.data?.blocks.find((x) => x.id === blockId);
+    return read === undefined ? undefined : read.resultRef;
+  };
   const save = useMutation('saveReport', { invalidates: ['getReport', 'listReports', 'readReportBlocks'] });
   const exportIt = useMutation('exportReport');
   const copy = useMutation('copyReport', { invalidates: ['listReports'] });
@@ -166,7 +172,7 @@ function ReportEditor({ reportId }: { reportId: string }) {
             ) : null}
             {editable ? <BlockEditor block={b} onChange={(x) => update(i, x)} />
               : b.kind === 'heading' ? (b.level === 1 ? <h2 className={styles.subheading}>{b.text}</h2> : <h3 className={styles.subheading}>{b.text}</h3>)
-                : b.kind === 'text' ? <p className={styles.prose}>{b.text}</p> : null}
+                : b.kind === 'text' ? <p className={styles.prose}><WithReferences text={b.text} resultRefOf={referenceOf} /></p> : null}
             {b.kind === 'objects' || b.kind === 'workbook' ? <LiveTable read={blocksRead.data?.blocks.find((x) => x.id === b.id)} caption={b.caption} /> : null}
             {b.kind === 'answer' ? (
               <LiveAnswer read={blocksRead.data?.blocks.find((x) => x.id === b.id)} block={b}

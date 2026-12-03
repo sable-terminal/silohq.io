@@ -11,6 +11,7 @@
 // unavailableEngine refuses everything (compile unavailable, runs refused as unavailable),
 // so a plan is never half-run where no query path is deployed. Tests give a fake.
 
+import type { EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import type { ClarificationOption, StoredScope } from '../../contracts/ask/thread.contract.ts';
 import type { KeptStep } from '../../contracts/compile/analysis.contract.ts';
 import type { CompiledFailure, CompiledIntent, CompiledSchedule } from '../../contracts/compile/compile.contract.ts';
@@ -61,6 +62,8 @@ export interface CompileRequest {
   } | undefined;
   /** D393: the asker's own pipelines, by name, a message may ask to run. */
   pipelines?: { id: string; name: string }[] | undefined;
+  /** D419: what Ask made, open beside the conversation, as references. */
+  open?: OpenThingInput | undefined;
 }
 
 export type CompileOutcome =
@@ -77,7 +80,13 @@ export type CompileOutcome =
     chain?: Omit<KeptStep, 'plans'>[] | undefined;
     /** D377: what it was about, in the model's words: a new thread's name. */
     subject?: string | undefined;
+    /** D419: the open answer this asks differently, by its block id. */
+    replaces?: string | undefined;
+    /** D419: how a new answer is first shown (absent: its table). */
+    presentation?: 'chart' | 'table' | 'summary' | undefined;
   }
+  /** D419: a change to what is open beside the conversation; nothing read from any system. */
+  | { outcome: 'edit'; ops: EditOp[]; tokensCharged: number; rephraseUncharged: boolean }
   | { outcome: 'clarification'; options: ClarificationOption[] }
   /** D386: a message that is not a question over the data, answered in words by Silo's AI; nothing read from any system. */
   | { outcome: 'reply'; text: string; tokensCharged: number; rephraseUncharged: boolean }

@@ -11,7 +11,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
-import { ConfirmDialog } from '../../components/dialog.component.tsx';
+import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
+import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { ObjectPanel } from '../explorer/object.view.tsx';
 import { TextArea, TextField } from '../../components/field.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
@@ -21,6 +23,7 @@ import { isApiError } from '../../api/client.api.ts';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Answer } from './thread.view.tsx';
+import { WithReferences } from './references.view.tsx';
 import {
   added, CHANGE_LABEL, KIND_LABEL, kindOf, moved, removable, removed, renamed, representedAs, shownAs, worded,
   type Artifact, type ArtifactBlock, type Edit,
@@ -57,7 +60,9 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   const [draft, setDraft] = useState<{ style: 'heading' | 'paragraph'; after?: string | undefined } | undefined>();
   const [editing, setEditing] = useState<string | undefined>();
   const [askNew, setAskNew] = useState(false);
-  const [status, setStatus] = useState('');
+  // What the last action here did, said while the version it speaks of is the one shown (Ask may change it since).
+  const [said, setStatus] = useState<{ version: number; text: string } | undefined>();
+  const status = said !== undefined && said.version === a.version ? said.text : '';
   const busy = edit.pending || show.pending;
   const kind = kindOf(a);
 
@@ -73,13 +78,13 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   const save = async (e: Edit): Promise<boolean> => {
     const r = await edit.run({ params: { artifactId: a.id }, body: e });
     if (!r.ok) { failed(r.error); return false; }
-    setStatus(`Saved as version ${r.data.version}: ${CHANGE_LABEL[e.change].toLowerCase()}.`);
+    setStatus({ version: r.data.version, text: `Saved as version ${r.data.version}: ${CHANGE_LABEL[e.change].toLowerCase()}.` });
     return true;
   };
-  const go = async (version: number, said: string) => {
+  const go = async (version: number, text: string) => {
     const r = await show.run({ params: { artifactId: a.id }, body: { version, lockVersion: a.lockVersion } });
     if (!r.ok) return failed(r.error);
-    setStatus(said);
+    setStatus({ version, text });
   };
   const keepIt = async (asNew: boolean) => {
     const r = await keep.run({ params: { artifactId: a.id }, body: { asNew } });
@@ -144,12 +149,16 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
                     archetype: b.archetype ?? undefined, representation: b.representation ?? undefined,
                     onArchetype: (next) => { if (next !== b.archetype) void save(shownAs(a, b.id, next)); },
                     onRepresentation: (next) => { if (next !== b.representation) void save(representedAs(a, b.id, next)); },
+                    rowAction: (o) => <ChangeRecord object={o} />,
                   }} />
                 ) : thread.status === 'error' ? <ErrorMessage error={thread.error} onRetry={thread.refetch} /> : <Loading label="Reading the answer" block={false} />
               ) : editing === b.id ? (
                 <Words style={b.style} initial={b.text ?? ''} pending={edit.pending} onCancel={() => setEditing(undefined)}
                   onSave={async (text) => { if (await save(worded(a, b.id, text))) setEditing(undefined); }} />
-              ) : <Text block={b} />}
+              ) : <Text block={b} resultRefOf={(id) => {
+                const referred = a.blocks.find((x) => x.id === id);
+                return referred?.kind === 'answer' ? turns.get(referred.sequence)?.resultRef ?? referred.resultRef : undefined;
+              }} />}
               <BlockTools block={b} first={i === 0} last={i === a.blocks.length - 1} canRemove={removable(a)} busy={busy} blocked={edit.blocked}
                 onEdit={() => setEditing(b.id)} onAddAfter={(style) => setDraft({ style, after: b.id })}
                 onMove={(by) => { const e = moved(a, b.id, by); if (e !== undefined) void save(e); }}
@@ -183,10 +192,29 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   );
 }
 
-function Text({ block }: { block: Extract<ArtifactBlock, { kind: 'text' }> }) {
+/**
+ * D420: a row changed through its record's Actions, never typed into the table: the record opened with what may be done
+ * to it, so a change is proposed, approved where the organisation asks, and every one can be reverted (Governance, Changes).
+ */
+function ChangeRecord({ object }: { object: { objectTypeId: string; id: string } }) {
+  const [open, setOpen] = useState(false);
+  const { lookup } = useVocabulary();
+  const name = lookup?.typeName(object.objectTypeId).toLowerCase() ?? 'record';
+  return (
+    <>
+      <Button size="sm" variant="ghost" icon="edit" onClick={() => setOpen(true)}>Change</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title={`Change this ${name}`} size="lg">
+        <p className={styles.muted}>A change goes through one of its Actions: proposed, approved where your organisation asks, and written to its system. Every change can be reverted from Governance, Changes.</p>
+        <ObjectPanel address={{ objectTypeId: object.objectTypeId, objectId: object.id }} />
+      </Dialog>
+    </>
+  );
+}
+
+function Text({ block, resultRefOf }: { block: Extract<ArtifactBlock, { kind: 'text' }>; resultRefOf: (blockId: string) => string | null | undefined }) {
   if (block.text === null) return <p className={styles.muted}>These words are no longer kept.</p>;
-  if (block.style === 'heading') return <h3 className={styles.heading}>{block.text || 'Untitled heading'}</h3>;
-  return <div className={styles.paragraph}>{block.text.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div>;
+  if (block.style === 'heading') return <h3 className={styles.heading}>{block.text ? <WithReferences text={block.text} resultRefOf={resultRefOf} /> : 'Untitled heading'}</h3>;
+  return <div className={styles.paragraph}>{block.text.split(/\n{2,}/).map((p, i) => <p key={i}><WithReferences text={p} resultRefOf={resultRefOf} /></p>)}</div>;
 }
 
 function BlockTools({ block, first, last, canRemove, busy, blocked, onEdit, onAddAfter, onMove, onRemove }: {
@@ -222,7 +250,8 @@ function Words({ style, initial, pending, onSave, onCancel }: {
     <form className={styles.words} onSubmit={submit}>
       {style === 'heading'
         ? <TextField label="Heading" value={text} maxLength={200} autoFocus onChange={(e) => setText(e.target.value)} />
-        : <TextArea label="Paragraph" value={text} maxLength={20_000} rows={4} autoFocus onChange={(e) => setText(e.target.value)} />}
+        : <TextArea label="Paragraph" value={text} maxLength={20_000} rows={4} autoFocus onChange={(e) => setText(e.target.value)}
+          hint={/\{\{[a-z0-9-]+\}\}/.test(text) ? 'A block named in double braces, {{answer-3}}, is drawn as that answer\'s own sentence, worked out for whoever reads it.' : undefined} />}
       <div className={styles.wordsActions}>
         <Button size="sm" onClick={onCancel}>Cancel</Button>
         <Button size="sm" type="submit" variant="primary" pending={pending} disabled={text.trim() === ''}>Save</Button>

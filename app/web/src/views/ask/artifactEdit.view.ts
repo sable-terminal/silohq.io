@@ -102,3 +102,19 @@ export const CHANGE_LABEL: Readonly<Record<Artifact['versions'][number]['change'
   made: 'Made from the answer', asked: 'Changed by asking', shown_as: 'Shown another way', representation: 'Switched between summary, visual and table',
   words: 'Words edited', added: 'Added', removed: 'Removed', moved: 'Moved', renamed: 'Renamed',
 };
+
+/**
+ * D419: words that refer to an answer ({{its block id}}), split so each reference is drawn as that answer's own sentence,
+ * worked out from its result for whoever reads it. Pure.
+ */
+export function splitReferences(text: string): (string | { ref: string })[] {
+  const out: (string | { ref: string })[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/\{\{([a-z0-9-]{1,40})\}\}/g)) {
+    if (m.index! > at) out.push(text.slice(at, m.index));
+    out.push({ ref: m[1]! });
+    at = m.index! + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}

@@ -302,9 +302,16 @@ export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, 
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const { markings } = await deps.services.call(previewExportMarkings, { body: { inputs } }, options);
   const computedAt = new Date().toISOString();
+  // D419: words referring to an answer ({{its block id}}) say its figure where it is one, else point to the answer.
+  const referred = (text: string) => text.replace(/\{\{([a-z0-9-]{1,40})\}\}/g, (_, id: string) => {
+    const got = read.find((x) => x.id === id);
+    if (got === undefined || got.refused !== null) return '(an answer not shown to you)';
+    if (got.rows.length === 1 && got.rows[0]!.length === 1) return `${got.header[0] ?? 'the answer'}: ${cellText(got.rows[0]![0])}`;
+    return '(the answer shown in this report)';
+  });
   const pdfBlocks: ReportBlock[] = doc.blocks.map((b): ReportBlock => {
-    if (b.kind === 'heading') return { kind: 'heading', text: b.text, level: b.level };
-    if (b.kind === 'text') return { kind: 'text', text: b.text };
+    if (b.kind === 'heading') return { kind: 'heading', text: referred(b.text), level: b.level };
+    if (b.kind === 'text') return { kind: 'text', text: referred(b.text) };
     const got = read.find((x) => x.id === b.id)!;
     const what = b.kind === 'answer' ? 'rows' : 'objects';
     const note = got.refused !== null ? `Not shown to you: ${got.refused}.`

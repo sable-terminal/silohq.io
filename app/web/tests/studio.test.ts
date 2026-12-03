@@ -55,10 +55,13 @@ const problems: string[] = [];
 const asked: CompileRequest[] = [];
 // A harder question's answer in steps (37.8), as compile would return it once a test has made the chain.
 let chainAnswer: Extract<CompileOutcome, { outcome: 'plan' }> | undefined;
+/** D419: what the model would answer about what is open beside the conversation, where a test says. */
+let openReply: ((open: NonNullable<Parameters<QueryEngine['compile']>[0]['open']>) => CompileOutcome) | undefined;
 const engine: QueryEngine = {
   ...unavailableEngine,
   async compile(request) {
     asked.push(request);
+    if (request.open !== undefined && openReply !== undefined) return openReply(request.open);
     if (request.advanced && chainAnswer !== undefined) return chainAnswer;
     return { outcome: 'refusal', reason: 'no_plan', narrowing: 'name the suppliers you mean' };
   },
@@ -712,6 +715,22 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await pane.getByRole('button', { name: 'Keep as a report' }).click();
     await toast('Kept as a report').waitFor();
     await pane.getByRole('link', { name: 'Open the report' }).waitFor();
+    // D419: with it open, the box asks about it; asked to, Ask changes it as a new version, its words referring to the
+    // answer, which is drawn with its own sentence, worked out from the data.
+    openReply = (open) => ({
+      outcome: 'edit', tokensCharged: 1, rephraseUncharged: false,
+      ops: [{ op: 'add', style: 'paragraph', text: `In words: {{${open.blocks.find((b) => b.kind === 'answer')!.id}}}.` }],
+    });
+    await page.getByText(/^Asking about How many suppliers are in each region/).waitFor();
+    await page.getByLabel('Your question').fill('Add a line saying what it shows');
+    await page.getByLabel('Work it out in steps').uncheck();
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.getByText('A paragraph added.').waitFor();
+    assert.deepEqual(asked.at(-1)!.open?.blocks.map((b) => b.kind), ['answer', 'paragraph']);
+    await pane.getByText(/^In words: Number of suppliers by region: highest north \(4\)/).waitFor();
+    await pane.getByRole('button', { name: 'Version 4 of 4' }).waitFor();
+    await shot(page, 'ask-changed');
+    openReply = undefined;
     await pane.getByRole('link', { name: 'Open in Analysis' }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
     await page.getByRole('list', { name: 'Steps' }).getByRole('listitem', { name: 'Step 2' }).waitFor();

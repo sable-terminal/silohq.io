@@ -251,3 +251,8 @@
   margin: 0;
   line-height: 1.5;
 }
+
+/* D419: an answer's own sentence, where words refer to it: marked as worked out, not written. */
+.reference {
+  border-bottom: 1px dotted var(--accent);
+}

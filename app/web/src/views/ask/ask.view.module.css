@@ -401,6 +401,23 @@
   background: linear-gradient(to bottom, transparent, var(--bg) 24px);
 }
 
+/* D419: what the next question is about, with something open beside. */
+.about {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.aboutSwitch {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .dockNote {
   margin: 0;
   color: var(--text-muted);

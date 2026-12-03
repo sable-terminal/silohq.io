@@ -44,6 +44,31 @@ export const deprecationNotice = z.object({
 });
 export type DeprecationNotice = z.infer<typeof deprecationNotice>;
 
+/**
+ * D419, what Ask made, open beside the conversation (references only: its blocks by id, each answer's plan): a message
+ * may change it. An edit is named operations over its blocks; the words in them are Silo's AI's (record values, as a
+ * reply's), never a figure: an answer's figure is referred to as {{its block id}} and drawn from the answer itself.
+ */
+export const SHOW_AS = ['table', 'chart', 'summary', 'ranking', 'series', 'distribution', 'composition', 'comparison'] as const;
+const blockRef = z.string().regex(/^[a-z0-9-]{1,40}$/);
+export const editOp = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('show'), block: blockRef, as: z.enum(SHOW_AS) }),
+  z.object({ op: z.literal('rename'), title: z.string().min(1).max(200) }),
+  z.object({ op: z.literal('add'), style: z.enum(['heading', 'paragraph']), text: z.string().min(1).max(4_000), after: blockRef.optional() }),
+  z.object({ op: z.literal('reword'), block: blockRef, text: z.string().min(1).max(4_000) }),
+  z.object({ op: z.literal('remove'), block: blockRef }),
+  z.object({ op: z.literal('move'), block: blockRef, before: blockRef.optional() }),
+]);
+export type EditOp = z.infer<typeof editOp>;
+export const openThing = z.strictObject({
+  blocks: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({ id: blockRef, kind: z.literal('answer'), planId: z.uuid() }),
+    z.strictObject({ id: blockRef, kind: z.literal('heading') }),
+    z.strictObject({ id: blockRef, kind: z.literal('paragraph') }),
+  ])).min(1).max(60),
+});
+export type OpenThingInput = z.infer<typeof openThing>;
+
 const compiled = {
   planId: z.uuid(),
   plan: queryPlan,
@@ -61,6 +86,10 @@ const compiled = {
    * "Suppliers by rating". A new Ask thread is named by it.
    */
   subject: z.string().max(120).optional(),
+  /** D419: with something open, the answer of it this question asks differently, by its block id. */
+  replaces: z.string().optional(),
+  /** D419: how it is first shown, from the question's words and the plan's shape (never the model's choice); absent, its table. */
+  presentation: z.enum(['chart', 'table', 'summary']).optional(),
 };
 
 /**
@@ -117,6 +146,8 @@ export const compileOutcome = z.discriminatedUnion('outcome', [
    * AI, charged as a compile. Never a fact read from the organisation's systems.
    */
   z.object({ outcome: z.literal('reply'), text: recordValue(z.string()), charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
+  /** D419: where something is open, a change to how it is shown or composed, charged as a compile; nothing read. */
+  z.object({ outcome: z.literal('edit'), ops: recordValue(z.array(editOp)), charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
   /**
    * Where the caller allows chains (37.8): the question compiled into a chain of analysis steps,
    * kept as an analysis manifest with its values under the binding, charged once as an advanced
@@ -235,6 +266,8 @@ export const compileQuestion = defineContract({
      * purchases") compiles to a pipeline run the asker confirms. Names only, each screened for value patterns.
      */
     pipelines: z.array(z.strictObject({ id: z.uuid(), name: z.string().max(200) })).max(100).default([]),
+    /** D419: what Ask made that is open beside the conversation, as references; the question may change it. */
+    open: openThing.optional(),
   }),
   response: compileOutcome,
   maxBodyBytes: 64 * 1024,

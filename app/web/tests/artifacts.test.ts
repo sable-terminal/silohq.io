@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { added, kindOf, moved, removable, removed, renamed, representedAs, shownAs, worded, type Artifact } from '../src/views/ask/artifactEdit.view.ts';
+import { added, kindOf, moved, removable, removed, renamed, representedAs, shownAs, splitReferences, worded, type Artifact } from '../src/views/ask/artifactEdit.view.ts';
 
 const MANIFEST = '0190c0de-0000-7000-8000-000000000001';
 const base: Artifact = {
@@ -56,5 +56,11 @@ describe('editing what Ask made (D418)', () => {
     assert.equal(kindOf(one(null, 'prose')), 'summary');
     assert.equal(kindOf(one(null, null)), 'answer');
     assert.equal(kindOf(base), 'document');
+  });
+
+  test('words referring to an answer are split so each reference is drawn as the answer\'s own sentence (D419)', () => {
+    assert.deepEqual(splitReferences('Still open: {{answer-3}}, against {{answer-5}}.'), ['Still open: ', { ref: 'answer-3' }, ', against ', { ref: 'answer-5' }, '.']);
+    assert.deepEqual(splitReferences('{{answer-3}}'), [{ ref: 'answer-3' }]);
+    assert.deepEqual(splitReferences('No figures here; {{Not A Ref}} stays as written.'), ['No figures here; {{Not A Ref}} stays as written.']);
   });
 });

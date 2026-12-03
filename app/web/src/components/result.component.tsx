@@ -6,7 +6,7 @@
 // representation lands on its row (31.5): marked, and scrolled to.
 
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { Output } from '../api/client.api.ts';
 import { useVocabulary } from '../hooks/vocabulary.hook.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
@@ -17,6 +17,8 @@ import { EmptyState } from './states.component.tsx';
 import styles from './result.component.module.css';
 
 export type ResultPage = Output<'readResultPage'>;
+/** A row's own object (a row of a list across a link is two objects, and is not one to change). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type ResultColumn = Output<'readResult'>['columns'][number];
 
 /** D388: a value as shown, opening the object it names where it names one. */
@@ -27,8 +29,10 @@ function Shown({ column, value, row }: { column: { dataType?: string | undefined
     ? <Link href={objectHref({ objectTypeId: column.references.objectTypeId, objectId: id }) as never}>{text}</Link> : <>{text}</>;
 }
 
-export function ResultTable({ page, label = 'Result', selected, columns: resultColumns }: {
+export function ResultTable({ page, label = 'Result', selected, columns: resultColumns, rowAction }: {
   page: ResultPage; label?: string;
+  /** D420: what can be done with each object row (where the page offers it): its control, in a last column. */
+  rowAction?: ((object: { objectTypeId: string; id: string }) => ReactNode) | undefined;
   /** The answer's columns: a value that points at another object is shown by its title (D388). */
   columns?: readonly ResultColumn[] | undefined;
   /** A selected group's key as JSON, or a selected object's id. */
@@ -66,7 +70,10 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
   return (
     <div className={styles.scroll}>
       <table className={styles.table} aria-label={label}>
-        <thead><tr>{columns.map((c, i) => <th key={c} scope="col" className={i > 0 && ['integer', 'decimal', 'money'].includes(property(c)?.dataType ?? '') ? styles.number : undefined}>{property(c)?.displayName ?? humanise(c)}</th>)}</tr></thead>
+        <thead><tr>
+          {columns.map((c, i) => <th key={c} scope="col" className={i > 0 && ['integer', 'decimal', 'money'].includes(property(c)?.dataType ?? '') ? styles.number : undefined}>{property(c)?.displayName ?? humanise(c)}</th>)}
+          {rowAction !== undefined ? <th scope="col"><span className={styles.muted}>Change</span></th> : null}
+        </tr></thead>
         <tbody ref={body}>
           {page.objects.map((o) => (
             <tr key={o.id} aria-selected={selected !== undefined ? o.id === selected : undefined} className={o.id === selected ? styles.selected : undefined}>
@@ -81,6 +88,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
                   ? <th key={c} scope="row"><Link href={objectHref({ objectTypeId: o.objectTypeId, objectId: o.id }) as never}>{text}</Link></th>
                   : <td key={c} className={['integer', 'decimal', 'money'].includes(property(c)?.dataType ?? '') ? styles.number : undefined}>{text}</td>;
               })}
+              {rowAction !== undefined ? <td>{UUID.test(o.id) ? rowAction({ objectTypeId: o.objectTypeId, id: o.id }) : null}</td> : null}
             </tr>
           ))}
         </tbody>

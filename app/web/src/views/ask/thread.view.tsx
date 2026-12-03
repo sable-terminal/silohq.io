@@ -109,12 +109,47 @@ type Made = Output<'listAskArtifacts'>['artifacts'][number];
 interface WorkPane {
   /** On Ask's page, with the pane beside: answers are cards that open there. Elsewhere, answers in full, with a link to Ask's page. */
   beside: boolean;
-  open: string | undefined; made: ReadonlyMap<number, Made>; show: (artifactId: string) => void;
+  open: string | undefined; made: ReadonlyMap<number, Made>; byId: ReadonlyMap<string, Made>; show: (artifactId: string) => void;
 }
 const PaneContext = createContext<WorkPane | undefined>(undefined);
 
 /** Answers asked from this page and opened beside once already: opened once only, never again on their own. */
 const autoOpened = new Set<string>();
+
+/**
+ * Asked here just now: what the turn made or changed opens beside at once, as Claude opens what it makes (a lone figure
+ * stays in the conversation, and nothing opens on its own twice).
+ */
+function useAutoOpen(turn: Turn, latest: boolean, artifactId: string | undefined, hold: boolean): void {
+  const pane = useContext(PaneContext);
+  useEffect(() => {
+    if (pane?.beside !== true || !latest || !asked.has(turn.id) || autoOpened.has(turn.id) || artifactId === undefined || hold) return;
+    autoOpened.add(turn.id);
+    if (pane.open !== artifactId) pane.show(artifactId);
+  }, [latest, artifactId, hold]);
+}
+
+/** D419: what is open changed as asked: which, to what version, and what changed in Silo's words. */
+function EditCard({ turn, latest }: { turn: Turn; latest: boolean }) {
+  const pane = useContext(PaneContext);
+  const made = turn.made === null ? undefined : pane?.byId.get(turn.made.artifactId);
+  useAutoOpen(turn, latest, turn.made?.artifactId, false);
+  const open = turn.made !== null && pane?.open === turn.made.artifactId;
+  return (
+    <div className={artifactStyles.card} data-open={open}>
+      <div className={artifactStyles.cardHead}>
+        <Icon name="edit" size={15} />
+        <span className={artifactStyles.cardTitle}>Changed: {made?.title ?? 'what is open'}</span>
+        {turn.made !== null ? <Badge>{`Version ${turn.made.version}`}</Badge> : null}
+        {turn.made === null || pane === undefined ? null : open ? <Badge tone="accent">Open beside</Badge> : pane.beside
+          ? <Button size="sm" icon="panelRight" onClick={() => pane.show(turn.made!.artifactId)}>Open</Button>
+          : <LinkButton size="sm" variant="ghost" icon="panelRight" href={hrefWith('/ask/threads/', { thread: made?.threadId ?? '', artifact: turn.made.artifactId })}>Work on it in Ask</LinkButton>}
+      </div>
+      <p className={artifactStyles.cardLead}>{turn.reply ?? 'Changed as asked.'}</p>
+      <p className={styles.muted}>Undo in it puts back what it was before.</p>
+    </div>
+  );
+}
 
 /**
  * D418: an answer in the conversation once what it made opens beside: a single figure stays here in full (there is
@@ -126,21 +161,17 @@ function AnswerCard({ threadId, turn, latest }: { threadId: string; turn: Turn; 
   const names = useResultNames();
   const result = useQuery('readResult', turn.resultRef === null ? null : { params: { queryId: turn.resultRef } }, { staleMs: 10 * 60_000 });
   const make = useMutation('makeAskArtifact', { invalidates: ['listAskArtifacts'] });
-  const made = pane.made.get(turn.sequence);
-  const lone = result.data !== undefined && isLoneFigure(result.data);
+  // What this turn made, or (D419) the open thing it changed.
+  const madeId = turn.made?.artifactId ?? pane.made.get(turn.sequence)?.id;
+  const made = madeId === undefined ? undefined : pane.byId.get(madeId);
+  const changed = turn.made?.change === 'asked';
+  const lone = result.data !== undefined && isLoneFigure(result.data) && !changed;
   const openIt = async () => {
-    if (made !== undefined) return pane.show(made.id);
+    if (madeId !== undefined) return pane.show(madeId);
     const r = await make.run({ body: { threadId, sequence: turn.sequence } });
     if (r.ok) pane.show(r.data.id);
   };
-  // Asked here just now: opened beside at once, as Claude opens what it makes (a lone figure stays in the conversation).
-  const once = useRef(false);
-  useEffect(() => {
-    if (once.current || !latest || !asked.has(turn.id) || autoOpened.has(turn.id) || made === undefined || result.data === undefined || lone) return;
-    once.current = true;
-    autoOpened.add(turn.id);
-    if (pane.open !== made.id) pane.show(made.id);
-  }, [latest, made, result.data, lone]);
+  useAutoOpen(turn, latest, madeId, result.data === undefined || lone);
   if (lone && result.data !== undefined) {
     return (
       <div className={styles.answer}>
@@ -153,13 +184,13 @@ function AnswerCard({ threadId, turn, latest }: { threadId: string; turn: Turn; 
   }
   const lead = result.data === undefined ? undefined : proseOf(result.data, shapeOf(result.data), names)[0];
   const kind = made !== undefined && made.answers + made.texts > 1 ? 'document' : 'answer';
-  const open = made !== undefined && pane.open === made.id;
+  const open = madeId !== undefined && pane.open === madeId;
   return (
     <div className={artifactStyles.card} data-open={open}>
       <div className={artifactStyles.cardHead}>
         <Icon name={kind === 'document' ? 'document' : 'chart'} size={15} />
-        <span className={artifactStyles.cardTitle}>{made?.title ?? 'The answer'}</span>
-        {made !== undefined && made.version > 1 ? <Badge>{`Version ${made.version}`}</Badge> : null}
+        <span className={artifactStyles.cardTitle}>{changed ? `Changed: ${made?.title ?? 'what is open'}` : made?.title ?? 'The answer'}</span>
+        {turn.made !== null && turn.made.version > 1 ? <Badge>{`Version ${turn.made.version}`}</Badge> : null}
         {open ? <Badge tone="accent">Open beside</Badge> : (
           <Button size="sm" icon="panelRight" pending={make.pending} blocked={make.blocked} onClick={() => void openIt()}>Open</Button>
         )}
@@ -179,6 +210,8 @@ export interface Shown {
   representation?: Representation | undefined;
   onArchetype?: ((archetype: Archetype) => void) | undefined;
   onRepresentation?: ((representation: Representation) => void) | undefined;
+  /** D420: each object row changed through its Actions. */
+  rowAction?: ((object: { objectTypeId: string; id: string }) => React.ReactNode) | undefined;
 }
 
 /** An answer in full: its result, how it was answered, and what can be done with it next. Shown in the work pane (D418). */
@@ -201,7 +234,7 @@ export function Answer({ threadId, turn, shown }: { threadId: string; turn: Turn
     <div className={styles.answer}>
       <ResultByRef key={resultRef} queryId={resultRef} label={`Answer to turn ${turn.sequence}`} expired={() => again} question={asked.get(turn.id) ?? turn.question ?? undefined}
         behind={turn.manifestId !== null && turn.chain === null ? (key) => <Behind threadId={threadId} sequence={turn.sequence} groupKey={key} /> : undefined}
-        archetype={shown?.archetype} representation={shown?.representation} onArchetype={shown?.onArchetype} onRepresentation={shown?.onRepresentation} />
+        archetype={shown?.archetype} representation={shown?.representation} onArchetype={shown?.onArchetype} onRepresentation={shown?.onRepresentation} rowAction={shown?.rowAction} />
       {turn.manifestId !== null && turn.chain !== null ? <AnsweredInSteps turn={turn} manifestId={turn.manifestId} chain={turn.chain} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <AnalyseFurther threadId={threadId} turn={turn} /> : null}
@@ -348,6 +381,7 @@ function TurnView({ threadId, turn, onChoose, busy, latest }: { threadId: string
         <div className={styles.replyBody}>
       <Worked turnId={turn.id} advanced={turn.tokensCharged >= 3} />
       {turn.outcome === 'reply' ? <Reply text={turn.reply} /> : null}
+      {turn.outcome === 'edit' ? <EditCard turn={turn} latest={latest} /> : null}
       {turn.outcome === 'answer' && turn.manifestId !== null
         ? (pane?.beside === true ? <AnswerCard threadId={threadId} turn={turn} latest={latest} /> : (
           <>
@@ -610,15 +644,20 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
   artifactId?: string | undefined; onOpenArtifact?: ((artifactId: string) => void) | undefined;
 }) {
   const thread = useQuery('readAskThread', { params: { threadId } });
-  const ask = useMutation('askQuestion', { invalidates: ['listAskThreads', 'listAskArtifacts'] });
+  const ask = useMutation('askQuestion', { invalidates: ['listAskThreads', 'listAskArtifacts', 'readAskArtifact'] });
   const router = useRouter();
   const artifacts = useQuery('listAskArtifacts', { params: { threadId } });
   const pane: WorkPane = {
     beside: onOpenArtifact !== undefined,
     open: artifactId,
     made: new Map((artifacts.data?.artifacts ?? []).map((a) => [a.madeAtSequence, a])),
+    byId: new Map((artifacts.data?.artifacts ?? []).map((a) => [a.id, a])),
     show: onOpenArtifact ?? ((id) => router.push(hrefWith('/ask/threads/', { thread: threadId, artifact: id }) as never)),
-  };
+  };  // D419: whether the next question is about what is open beside (on by default, for each thing opened).
+  const [aboutOpen, setAboutOpen] = useState(true);
+  useEffect(() => setAboutOpen(true), [artifactId]);
+  const openTitle = artifactId === undefined ? undefined : pane.byId.get(artifactId)?.title ?? 'what is open';
+
   const agentId = thread.data?.thread.aiAgentId ?? null;
   const agent = useQuery('getAiAgent', agentId === null ? null : { params: { aiAgentId: agentId } });
   // An agent that does not answer questions is asked with the first thing it may do.
@@ -631,7 +670,9 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
     const progressId = crypto.randomUUID();
     const started = Date.now();
     setPending({ question: body.clarification === undefined ? body.question : 'Use this', progressId, advanced: body.advanced === true });
-    const r = await ask.run({ params: { threadId }, body: { ...body, progressId } });
+    // D419: with something open beside, the question is asked about it (it may change it) unless the person chose otherwise.
+    const about = pane.beside && artifactId !== undefined && aboutOpen ? { artifactId } : {};
+    const r = await ask.run({ params: { threadId }, body: { ...body, progressId, ...about } });
     if (r.ok) {
       if (body.clarification === undefined) rememberQuestion(r.data.turn.id, body.question);
       if (r.data.turn.narrowing !== null) advice.set(r.data.turn.id, r.data.turn.narrowing);
@@ -680,6 +721,14 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
           </PaneContext.Provider>
           </AskNext.Provider>
           <div className={styles.dock}>
+            {pane.beside && openTitle !== undefined && t.thread.archivedAt === null ? (
+              <p className={styles.about}>
+                {aboutOpen ? <>Asking about <strong>{openTitle}</strong>: a question may change it, as a new version.</> : <>Asking about something new; <strong>{openTitle}</strong> stays as it is.</>}{' '}
+                <button type="button" className={styles.aboutSwitch} onClick={() => setAboutOpen(!aboutOpen)}>
+                  {aboutOpen ? 'Ask about something new instead' : 'Ask about it instead'}
+                </button>
+              </p>
+            ) : null}
             {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
               <Composer key={unasked ?? ''} initial={unasked} onAsk={send} pending={ask.pending} blocked={ask.blocked} error={ask.error} tool={tool} preview={!compact} />
             ) : t.thread.archivedAt !== null ? <p className={styles.muted}>This thread is archived: it takes no new question.</p> : null}

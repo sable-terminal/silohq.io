@@ -1903,6 +1903,72 @@ describe('what Ask makes (D418)', () => {
   });
 });
 
+describe('what Ask makes, changed by asking (D419)', () => {
+  test('with it open, a question changes it: shown, worded and asked differently, each a version made by Ask; never a figure in the AI\'s words', async () => {
+    await startAsk();
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push(invoicePlanReply());
+    const first = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Open invoices this year' } }, keyed(root));
+    assert.deepEqual(first.turn.made && [first.turn.made.version, first.turn.made.change], [1, 'made']);
+    const artifactId = first.turn.made!.artifactId;
+    const block = `answer-${first.turn.sequence}`;
+    const asking = (question: string) => client.call(askQuestion, { params: { threadId: thread.id }, body: { question, artifactId } }, keyed(root));
+
+    // How it is shown and composed: an edit, nothing read; the model was told what is open by its blocks and plans.
+    modelReplies.push({ outcome: 'edit', ops: [
+      { op: 'show', block, as: 'chart' },
+      { op: 'add', style: 'heading', text: 'Open invoices' },
+      { op: 'add', style: 'paragraph', text: 'Every invoice still open this year: {{' + block + '}}' },
+    ] });
+    const edited = await asking('Make it a chart and write it up for the board');
+    assert.deepEqual([edited.turn.outcome, edited.turn.reply, edited.turn.resultRef], ['edit', 'Shown as a chart; a heading added; a paragraph added.', null], JSON.stringify(edited.turn));
+    assert.deepEqual(edited.turn.made, { artifactId, version: 2, change: 'asked' });
+    assert.ok(edited.turn.tokensCharged > 0, 'charged as a compile');
+    const told = JSON.stringify(modelRequests.at(-1)!.body);
+    assert.ok(told.includes('Open beside the conversation') && told.includes(`${block}: an answer, from this plan`), 'told what is open');
+    const shown = await client.call(readAskArtifact, { params: { artifactId } }, cell.as(root));
+    assert.deepEqual(shown.blocks.map((b) => (b.kind === 'answer' ? b.representation : b.text)), ['view', 'Open invoices', `Every invoice still open this year: {{${block}}}`]);
+    assert.deepEqual(shown.versions.map((v) => [v.version, v.madeBy, v.change, v.sequence]), [[1, 'ask', 'made', first.turn.sequence], [2, 'ask', 'asked', edited.turn.sequence]]);
+
+    // A figure in the AI's own words is sent back, and refused when it comes back with one again: nothing changes.
+    modelReplies.push(
+      { outcome: 'edit', ops: [{ op: 'add', style: 'paragraph', text: 'There are 12 open invoices.' }] },
+      { outcome: 'edit', ops: [{ op: 'add', style: 'paragraph', text: 'About 12 of them.' }] },
+    );
+    const figured = await asking('Say how many there are');
+    assert.equal(figured.turn.outcome, 'refusal');
+    assert.ok(JSON.stringify(modelRequests.at(-1)!.body).includes('writes a figure'), 'told why, once');
+    assert.equal((await client.call(readAskArtifact, { params: { artifactId } }, cell.as(root))).version, 2);
+
+    // One of its answers asked differently: a plan replacing it, answered as a turn, the words kept around it.
+    const paid = invoicePlanReply();
+    paid.plan.nodes[0]!.filters[0]!.value = 'paid';
+    modelReplies.push({ ...paid, replaces: block });
+    const changed = await asking('Only the paid ones');
+    assert.equal(changed.turn.outcome, 'answer');
+    assert.deepEqual(changed.turn.made, { artifactId, version: 3, change: 'asked' });
+    const now = await client.call(readAskArtifact, { params: { artifactId } }, cell.as(root));
+    const answer = now.blocks.find((b) => b.kind === 'answer')!;
+    assert.ok(answer.kind === 'answer' && answer.sequence === changed.turn.sequence && answer.manifestId === changed.turn.manifestId && answer.representation === 'view');
+    assert.equal(now.blocks.filter((b) => b.kind === 'text').length, 2, 'its words kept');
+    assert.equal((await client.call(listAskArtifacts, { params: { threadId: thread.id } }, cell.as(root))).artifacts.length, 1, 'changed, not made anew');
+    // Undo goes back to what it was before it was asked.
+    assert.equal(now.undo, 2);
+
+    // Something new, with it open: a new thing, first shown as a chart where the question asks for one.
+    modelReplies.push(invoicePlanReply());
+    const fresh = await asking('Chart the open invoices this year');
+    assert.equal(fresh.turn.made?.change, 'made');
+    assert.notEqual(fresh.turn.made?.artifactId, artifactId);
+    const made = await client.call(readAskArtifact, { params: { artifactId: fresh.turn.made!.artifactId } }, cell.as(root));
+    assert.equal(made.blocks[0]!.kind === 'answer' && made.blocks[0]!.representation, 'view');
+    // Another's artifact is never open to them.
+    const theirs = await client.call(createThread, { body: {} }, keyed(viewer));
+    await assert.rejects(client.call(askQuestion, { params: { threadId: theirs.id }, body: { question: 'Make it a chart', artifactId } }, keyed(viewer)), { code: 'ask.artifact_not_found' });
+  });
+});
+
 describe('an AI agent\'s Action types (D393)', () => {
   test('saved only with Action types its owner may see', async () => {
     const client = cell.client('gateway');

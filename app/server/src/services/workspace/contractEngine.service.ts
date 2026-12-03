@@ -81,6 +81,8 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           // D386: Ask converses; an AI agent's thread too, within its brief.
           replies: request.conversation !== undefined, conversation: request.conversation ?? [],
           ...(request.rephraseOf === undefined ? {} : { rephraseOf: request.rephraseOf }),
+          // D419: what Ask made, open beside the conversation.
+          ...(request.open === undefined ? {} : { open: request.open }),
           ...(request.aiAgent === undefined ? {} : { aiAgent: request.aiAgent }),
           ...(request.scope?.kind === 'object' ? { focus: { objectTypeId: request.scope.objectTypeId } } : {}),
           ...(request.chosen !== undefined && chosenAbout !== undefined ? {
@@ -108,6 +110,11 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
           const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
           return { outcome: 'reply', text: out.text, tokensCharged, rephraseUncharged };
+        }
+        case 'edit': {
+          const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
+          const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
+          return { outcome: 'edit', ops: out.ops, tokensCharged, rephraseUncharged };
         }
         case 'schedule': {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
@@ -139,7 +146,10 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           const ran: RunOutcomeView | undefined = out.outcome === 'answer'
             ? resultOf(out.result)
             : undefined;
-          return { outcome: 'plan', manifestId: out.planId, compileClass: out.compileClass, tokensCharged, rephraseUncharged, ran, ...(out.subject === undefined ? {} : { subject: out.subject }) };
+          return {
+            outcome: 'plan', manifestId: out.planId, compileClass: out.compileClass, tokensCharged, rephraseUncharged, ran, ...(out.subject === undefined ? {} : { subject: out.subject }),
+            ...(out.replaces === undefined ? {} : { replaces: out.replaces }), ...(out.presentation === undefined ? {} : { presentation: out.presentation }),
+          };
         }
       }
     },

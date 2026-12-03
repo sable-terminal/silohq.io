@@ -892,3 +892,15 @@ instead of a fixed card for each kind of answer. The programme is `siloAskMakesP
     binding.
   - Kept again, the same report is brought up to date, unless it was edited in Studio since. Then it is kept as a new
     report only when asked.
+- **Changed by asking (D419)**: amends 26.4, 36.5 and 36.8.
+  - **How a question can change the open thing:** with something open, it may change it in one of two ways:
+    - how it is shown or composed: an edit of named operations, nothing read, charged as a compile;
+    - what one of its answers asks: a plan that replaces that answer.
+
+    Either way the result is a version made by Ask, undone like any other.
+  - **What the model is told:** the open thing's blocks and plans, never its words.
+  - **Figures:** the model's words never state a figure. They refer to an answer, which is drawn as its own sentence,
+    worked out for whoever reads it. Words carrying a figure are sent back once, then refused.
+  - **How a new answer is first shown:** decided from the question's words and the plan's shape, never by the model;
+    otherwise on its table.
+

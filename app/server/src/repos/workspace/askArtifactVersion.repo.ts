@@ -44,4 +44,14 @@ export const askArtifactVersionRepo = {
         where a.thread_id = $1 order by a.made_at_sequence limit 500`, [threadId]);
     return rows as AskArtifactVersion[];
   },
+
+  /** D419: the versions Ask made in a thread, by the turn that made each (a turn makes at most one). */
+  async listAskedForThread(db: Queryable, threadId: string): Promise<{ artifactId: string; version: number; change: string; turnSequence: number }[]> {
+    const { rows } = await db.query(
+      `select v.artifact_id as "artifactId", v.version, v.change, v.turn_sequence as "turnSequence"
+         from workspace.ask_artifacts a
+         join workspace.ask_artifact_versions v on v.organisation_id = a.organisation_id and v.artifact_id = a.id
+        where a.thread_id = $1 and v.made_by = 'ask' order by v.turn_sequence limit 2000`, [threadId]);
+    return rows as { artifactId: string; version: number; change: string; turnSequence: number }[];
+  },
 };

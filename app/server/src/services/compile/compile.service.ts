@@ -58,8 +58,9 @@ import { pipelineDocument, type PipelineDocument } from '../../contracts/workspa
 import { localToday } from '../planner/period.service.ts';
 import {
   CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
-  planInNames, translate, type ModelOutput,
+  planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
+import type { EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { compileChain, runChainSteps } from './analysis.service.ts';
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
@@ -93,6 +94,14 @@ const REPLY_SCHEMAS = {
 const REPLY_OUTPUTS = {
   plain: outputSpec('QueryPlanOrReply', REPLY_SCHEMAS.plain), intent: outputSpec('QueryPlanIntentOrReply', REPLY_SCHEMAS.intent),
   chain: outputSpec('QueryPlanAnalysisOrReply', REPLY_SCHEMAS.chain), both: outputSpec('QueryPlanIntentAnalysisOrReply', REPLY_SCHEMAS.both),
+};
+/** D419: where something Ask made is open, each of those with an edit besides, and a plan that may replace one of its answers. */
+const OPEN_SCHEMAS = {
+  plain: withOpen(REPLY_SCHEMAS.plain), intent: withOpen(REPLY_SCHEMAS.intent), chain: withOpen(REPLY_SCHEMAS.chain), both: withOpen(REPLY_SCHEMAS.both),
+};
+const OPEN_OUTPUTS = {
+  plain: outputSpec('QueryPlanReplyOrEdit', OPEN_SCHEMAS.plain), intent: outputSpec('QueryPlanIntentReplyOrEdit', OPEN_SCHEMAS.intent),
+  chain: outputSpec('QueryPlanAnalysisReplyOrEdit', OPEN_SCHEMAS.chain), both: outputSpec('QueryPlanIntentAnalysisReplyOrEdit', OPEN_SCHEMAS.both),
 };
 /** D386: refusals of a model's plan for a name or shape it got wrong: it is told what and asked once more. */
 const CORRECTABLE: ReadonlySet<string> = new Set([
@@ -268,7 +277,11 @@ export async function execute(deps: CompileDeps, ctx: HandlerContext, plan: Quer
 /** The model call, with one re-prompt after a schema failure and no data in it (spec 26.5). */
 async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string, access: ReaderAccess, priorPlans: string[], focusTypeId: string | undefined,
   intents: boolean, aiAgent?: QuestionInput['aiAgent'], chains = false,
-  talk: { replies: boolean; conversation: readonly { by: 'person' | 'silo'; text: string }[]; notes: string[]; pipelines?: readonly string[] | undefined } = { replies: false, conversation: [], notes: [] },
+  talk: {
+    replies: boolean; conversation: readonly { by: 'person' | 'silo'; text: string }[]; notes: string[]; pipelines?: readonly string[] | undefined;
+    /** D419: what Ask made, open beside the conversation (with replies only). */
+    open?: OpenThing | undefined;
+  } = { replies: false, conversation: [], notes: [] },
   correction?: string,
   /**
    * D399: the route asked. compile, the cell's fast model, for every question first; compile_advanced, its strongest, for a
@@ -279,7 +292,8 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   escalation = false): Promise<ModelOutput | Refusal> {
   // D386: a plan the vocabulary refused goes back once, saying what was refused (names and structure, never a value).
   const corrected = correction === undefined ? '' : `\nYour previous answer to this question was refused: ${correction}. Answer again, corrected: use only the names the vocabulary gives, exactly as written; in sort, name a measure by its "as" under measure, never under property.`;
-  const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${corrected}`;
+  const open = talk.replies ? talk.open : undefined;
+  const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${open !== undefined ? `\n${OPEN_INSTRUCTIONS}` : ''}${corrected}`;
   const organisationId = ctx.request.organisationId!;
   const { organisation, columns } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
     organisation: await organisationRepo.findById(db, organisationId),
@@ -297,6 +311,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...(focus === undefined ? [] : [{ title: 'Asked from', text: `The question is asked from ${focus.displayName} (${focus.apiName}); where it does not say what it is about, it is about that type.` }]),
     ...priorPlans.map((text, i) => ({ title: `Earlier plan ${i + 1} in this thread`, text })),
     ...(talk.replies ? [conversationText(talk.conversation)].filter((t): t is string => t !== undefined).map((text) => ({ title: 'Conversation so far', text })) : []),
+    ...(open === undefined ? [] : [{ title: 'Open beside the conversation', text: openText(open) }]),
     ...talk.notes.map((text) => ({ title: 'About this organisation\'s Silo', text })),
     // D393: the person's pipelines, by name, where a change may be asked for.
     ...(intents && talk.pipelines !== undefined && talk.pipelines.length > 0 ? [{ title: 'Pipelines the person may run', text: talk.pipelines.join('\n') }] : []),
@@ -314,14 +329,16 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
       ...(organisation.financialYearStartMonth === null ? {} : { fiscalYearStartMonth: organisation.financialYearStartMonth }),
       weekStartsOn: WEEKDAYS[organisation.weekStartDay - 1]!,
     },
-    output: talk.replies ? REPLY_OUTPUTS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
+    output: open !== undefined ? OPEN_OUTPUTS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
+      : talk.replies ? REPLY_OUTPUTS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
       : chains ? (intents ? MODEL_OUTPUT_WITH_INTENT_AND_CHAIN : MODEL_OUTPUT_WITH_CHAIN) : intents ? MODEL_OUTPUT_WITH_INTENT : MODEL_OUTPUT,
   };
   // D413: a question asked on its own (no thread, no correction) is planned once for all it was shown: asked again, the
   // same plan, so the same answer. Best effort: a cache that cannot be read or written plans afresh.
-  const schemaOf = () => (talk.replies ? REPLY_SCHEMAS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
+  const schemaOf = () => (open !== undefined ? OPEN_SCHEMAS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
+    : talk.replies ? REPLY_SCHEMAS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
     : chains ? (intents ? modelOutputWithIntentAndChainSchema : modelOutputWithChainSchema) : intents ? modelOutputWithIntentSchema : modelOutputSchema);
-  const standalone = priorPlans.length === 0 && talk.conversation.length === 0 && correction === undefined;
+  const standalone = priorPlans.length === 0 && talk.conversation.length === 0 && correction === undefined && open === undefined;
   const planKey = standalone && deps.keepPlans !== false ? compilePlanKeys.key(organisationId, { promptHash: sha256(JSON.stringify({ body, instructions })).toString('hex') }) : undefined;
   if (planKey !== undefined) {
     const kept = await deps.data.read(compilePlanKeys, planKey).catch(() => undefined);
@@ -406,6 +423,8 @@ export interface QuestionInput {
   aiAgent?: { id: string; name: string; brief: string; objectTypeIds: string[]; tools: string[]; actionTypeIds?: string[] | undefined } | undefined;
   /** D393: the asker's own pipelines, by name, a message may ask to run. */
   pipelines?: readonly { id: string; name: string }[] | undefined;
+  /** D419: what Ask made, open beside the conversation, as references. */
+  open?: OpenThingInput | undefined;
   chosen?: { about: 'object_type' | 'time_field' | 'route' | 'property'; elementId: string; rejectedIds: string[] } | undefined;
   bindingId?: string | undefined;
   execute: boolean;
@@ -516,7 +535,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   const runnable = input.aiAgent !== undefined && !input.aiAgent.tools.includes('run_pipeline') ? []
     : (input.pipelines ?? []).filter((p) => p.name.trim() !== '' && findValuePatterns(p.name).length === 0);
   const talk = {
-    replies: input.replies === true, conversation: input.conversation ?? [],
+    replies: input.replies === true, conversation: input.conversation ?? [], open: undefined as OpenThing | undefined,
     notes: empty === undefined ? [] : [`There is nothing to ask about yet: ${empty.reason}. To begin, ${empty.remedy}.`],
     pipelines: runnable.map((p) => p.name.trim()),
   };
@@ -532,6 +551,21 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const text = parsed?.success ? planInNames(parsed.data, access) : undefined;
     if (text !== undefined) prior.push(text);
     if (parsed?.success) priorTypes.push(...parsed.data.nodes.flatMap((n) => (n.objectTypeId === undefined ? [] : [n.objectTypeId])));
+  }
+  // D419: what is open beside the conversation, told to the model as its blocks and each answer's plan in names.
+  let open: OpenThing | undefined;
+  if (input.open !== undefined && input.replies === true) {
+    const blocks: OpenThing['blocks'] = [];
+    for (const b of input.open.blocks) {
+      if (b.kind !== 'answer') { blocks.push({ id: b.id, kind: b.kind }); continue; }
+      const row = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => compiledManifestRepo.findById(db, b.planId), { readOnly: true });
+      const parsed = row ? queryPlan.safeParse(row.manifest) : undefined;
+      const text = parsed?.success ? planInNames(parsed.data, access) : undefined;
+      blocks.push({ id: b.id, kind: 'answer', plan: text ?? 'a plan no longer readable' });
+      if (parsed?.success) priorTypes.push(...parsed.data.nodes.flatMap((n) => (n.objectTypeId === undefined ? [] : [n.objectTypeId])));
+    }
+    open = { blocks };
+    talk.open = open;
   }
 
   // Narrowing (decision 2026-11-15): a vocabulary larger than the bound is compiled against the
@@ -568,6 +602,26 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return { outcome: 'reply', text, charge: charged, compileClass: 'standard' };
   };
 
+  // D419: a change to what is open, checked (its blocks, and no figure in its words), sent back once to the strongest model
+  // where it is wrong, and charged as a compile: nothing is read from any system.
+  const edited = async (ops: EditOp[], retried = false): Promise<CompileOutcome> => {
+    const problem = open === undefined ? 'nothing is open beside the conversation to change' : editProblem(ops, open);
+    if (problem !== undefined) {
+      const refusal: Refusal = { code: 'compile.edit_invalid', reason: problem, element: { kind: 'plan' }, remedy: 'say what to change in other words' };
+      if (retried || open === undefined) return refused(refusal);
+      const again = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+        problem.slice(0, 600), 'compile_advanced');
+      await event('compile_corrected', { code: refusal.code, corrected: !isRefusal(again) && again.outcome === 'edit' && editProblem(again.ops, open) === undefined });
+      if (!isRefusal(again) && again.outcome === 'edit') return edited(again.ops, true);
+      if (!isRefusal(again) && again.outcome === 'reply') return replied(again.text);
+      return refused(refusal);
+    }
+    const charged = await chargeFor(uuidv7(), 'standard');
+    if (isRefusal(charged)) return refused(charged);
+    await event('compile_edit_returned', { operations: ops.length });
+    return { outcome: 'edit', ops, charge: charged, compileClass: 'standard' };
+  };
+
   // Model, then compile's two checks. D399: the fast model first (the strongest for a question worked out in steps); a plan
   // it could not make, or got wrong, goes to the strongest once.
   const firstRole = input.chains === true ? 'compile_advanced' as const : 'compile' as const;
@@ -583,6 +637,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   }
   if (isRefusal(output)) return refused(output);
   if (output.outcome === 'reply') return replied(output.text);
+  if (output.outcome === 'edit') return edited(output.ops);
   if (empty !== undefined) return refused(empty);
   let translated = translate(output, narrowing?.access ?? access, input.chosen, input.question);
   let widened = false;
@@ -591,6 +646,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk, undefined, firstRole);
     if (isRefusal(output)) return refused(output);
     if (output.outcome === 'reply') return replied(output.text);
+    if (output.outcome === 'edit') return edited(output.ops);
     translated = translate(output, access, input.chosen, input.question);
   }
   // D399: a question the fast model said the vocabulary cannot answer is asked of the strongest once, as it was asked.
@@ -600,6 +656,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       undefined, 'compile_advanced', true);
     if (!isRefusal(strongest)) {
       if (strongest.outcome === 'reply') return replied(strongest.text);
+      if (strongest.outcome === 'edit') return edited(strongest.ops);
       const retried = translate(strongest, used, input.chosen, input.question);
       await event('compile_escalated', { reason: 'outside_vocabulary', planned: !('refusal' in retried) });
       output = strongest;
@@ -614,6 +671,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       translated.refusal.reason.slice(0, 600), 'compile_advanced');
     if (!isRefusal(again)) {
       if (again.outcome === 'reply') return replied(again.text);
+      if (again.outcome === 'edit') return edited(again.ops);
       const retried = translate(again, used, input.chosen, input.question);
       await event('compile_corrected', { code: translated.refusal.code, corrected: !('refusal' in retried) });
       output = again;
@@ -627,7 +685,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const strongest = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
       undefined, 'compile_advanced', true);
-    if (!isRefusal(strongest) && strongest.outcome !== 'reply') {
+    if (!isRefusal(strongest) && strongest.outcome !== 'reply' && strongest.outcome !== 'edit') {
       const planned = translate(strongest, used, input.chosen, input.question);
       await event('compile_escalated', { reason: 'aggregate_over_text', planned: 'plan' in planned });
       if ('plan' in planned) {
@@ -804,7 +862,11 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   const notices = deprecationNotices(plan, manifest);
   const noted = notices.length === 0 ? {} : { notices };
   const subject = subjectOf(plan, manifest);
-  const named = subject === undefined ? {} : { subject };
+  // D419: the open answer this asks differently (only one the open thing has), and how a new one is first shown.
+  const replacing = open !== undefined && output.outcome === 'plan' && 'replaces' in output && typeof output.replaces === 'string'
+    && open.blocks.some((b) => b.kind === 'answer' && b.id === output.replaces) ? { replaces: output.replaces } : {};
+  const presentation = presentationOf(input.question, plan);
+  const named = { ...(subject === undefined ? {} : { subject }), ...replacing, ...(presentation === undefined ? {} : { presentation }) };
   if (!input.execute) return { outcome: 'plan', planId, plan, parameters, compileClass, charge: charged, explanation, ...noted, ...narrowedTo, ...named };
   const ran = await execute(deps, ctx, plan, parameters, planId, 'authored', input.purposeSessionIds);
   if ('refusal' in ran) return refused(ran.refusal);

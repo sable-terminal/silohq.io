@@ -21,6 +21,7 @@
 // position. Compile checks every name as it checks a plan, the question's literals become the
 // chain's parameters, and the chain is kept and charged as an advanced compile.
 
+import { editOp, type EditOp } from '../../contracts/compile/compile.contract.ts';
 import { z } from 'zod';
 import { MAX_STEPS, type AnalysisStepInput } from '../../contracts/compile/analysis.contract.ts';
 import { FILTER_OPS } from '../../contracts/connect/manifest.contract.ts';
@@ -160,7 +161,80 @@ export const modelOutputWithIntentAndChainSchema = z.discriminatedUnion('outcome
  * a greeting, thanks, what Silo can do, what an earlier answer meant. Never a fact about the organisation's records.
  */
 export const replyOutcome = z.object({ outcome: z.literal('reply'), text: z.string().min(1).max(4_000) });
-export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | z.infer<typeof replyOutcome>;
+export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | z.infer<typeof replyOutcome>
+  // D419: where something is open beside the conversation.
+  | z.infer<typeof editOutcome> | z.infer<typeof planReplacing>;
+
+/**
+ * D419, what Ask made, open beside the conversation: a message may change it. How it is shown or composed is an edit, a
+ * list of named operations over its blocks (by their ids); what one of its answers asks is a plan that replaces that
+ * answer. Words the model writes never state a figure: they refer to an answer by {{its block id}}, drawn as that
+ * answer's own sentence for whoever reads it.
+ */
+const blockRef = z.string().regex(/^[a-z0-9-]{1,40}$/);
+export const editOutcome = z.object({ outcome: z.literal('edit'), ops: z.array(editOp).min(1).max(20) });
+/** A plan that is one of the open thing's answers asked differently ("make it weekly", "only the open ones"). */
+const planReplacing = z.object({ outcome: z.literal('plan'), plan: modelPlanSchema, replaces: blockRef.optional() });
+/** Where something is open: the plan may replace one of its answers, and an edit may change it. */
+export const withOpen = (schema: { options: readonly z.ZodType[] }) => z.discriminatedUnion('outcome', [
+  ...schema.options.map((o) => ((o as z.ZodObject<{ outcome: z.ZodLiteral<string> }>).shape.outcome.value === 'plan' ? planReplacing : o)), editOutcome,
+] as never);
+
+/** The open thing as the model is told it: its blocks by id, each answer's plan in names; never its words (record values). */
+export interface OpenThing { blocks: ({ id: string; kind: 'answer'; plan: string } | { id: string; kind: 'heading' | 'paragraph' })[] }
+export function openText(open: OpenThing): string {
+  return open.blocks.map((b) => (b.kind === 'answer' ? `${b.id}: an answer, from this plan: ${b.plan}` : `${b.id}: a ${b.kind} of words`)).join('\n');
+}
+
+export const OPEN_INSTRUCTIONS = [
+  'Something Silo made is open beside the conversation (the documentation titled "Open beside the conversation" lists its blocks by id, in order).',
+  'Where the message asks to change how it is shown or what it holds (show it as a chart, table or summary, rename it, add a heading or a paragraph, reword, remove or move a block, write it up for someone),',
+  'answer with outcome edit: its operations in order, each naming the blocks it changes by their ids exactly as listed.',
+  'Where the message asks one of its answers differently (another period, grouping, filter or measure: "make it weekly", "only the open ones", "by region instead"),',
+  'answer with a plan for the whole changed question, built on that answer\'s plan, and set replaces to that answer\'s block id. A new question, about something else, is a plan without replaces.',
+  'Words you write in add and reword never state a figure, a count, an amount or a name from their records, and never guess one: where your words need what an answer shows,',
+  'write the answer\'s block id in double braces, {{answer-3}}, and Silo puts that answer\'s own sentence there, worked out from the data for whoever reads it. Years may be written.',
+  'Write as a careful analyst writes for the reader the message names: short headings, plain paragraphs that say what each answer is and why it matters.',
+].join('\n');
+
+/** Figures in the model's own words: any digit outside a {{block}} reference and a year. */
+export function figuresIn(text: string): boolean {
+  return /\d/.test(text.replace(/\{\{[a-z0-9-]{1,40}\}\}/g, '').replace(/\b(?:19|20)\d{2}\b/g, ''));
+}
+
+/** What is wrong with an edit, said for the model to correct, or undefined: a block it does not have, or a figure in its words. */
+export function editProblem(ops: readonly EditOp[], open: OpenThing): string | undefined {
+  const ids = new Set(open.blocks.map((b) => b.id));
+  const answers = new Set(open.blocks.flatMap((b) => (b.kind === 'answer' ? [b.id] : [])));
+  for (const [i, op] of ops.entries()) {
+    const named = [...('block' in op ? [op.block] : []), ...('after' in op && op.after !== undefined ? [op.after] : []), ...('before' in op && op.before !== undefined ? [op.before] : [])];
+    const unknown = named.find((id) => !ids.has(id));
+    if (unknown !== undefined) return `operation ${i + 1} (${op.op}) names ${unknown}, which the open thing does not have: use only the block ids listed`;
+    if (op.op === 'show' && !answers.has(op.block)) return `operation ${i + 1} shows ${op.block} as ${op.as}, but only an answer is shown that way`;
+    if (op.op === 'reword' && answers.has(op.block)) return `operation ${i + 1} rewords ${op.block}, an answer: its sentences are worked out from the data, never written`;
+    if ((op.op === 'add' || op.op === 'reword') && figuresIn(op.text)) {
+      return `operation ${i + 1} (${op.op}) writes a figure: never state one; write the answer's block id in double braces where its figure belongs`;
+    }
+    for (const ref of (op.op === 'add' || op.op === 'reword' ? op.text : '').matchAll(/\{\{([a-z0-9-]{1,40})\}\}/g)) {
+      if (!answers.has(ref[1]!)) return `operation ${i + 1} refers to {{${ref[1]}}}, which is not an answer of the open thing`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * How a new answer is first shown, decided from the question's words and the plan's shape, never by the model: a picture
+ * where the person asks for one or the answer is over time (a calendar bucket), a summary where they ask for words, a
+ * table where they ask for one; otherwise as every answer opens, on its table (Tommy, 2026-12-02).
+ */
+export function presentationOf(question: string, plan: { aggregate?: { groupBy: readonly { bucket?: string | undefined }[] } | undefined }): 'chart' | 'table' | 'summary' | undefined {
+  const q = question.toLowerCase();
+  if (/\b(chart|graph|plot|visuali[sz]e|picture|trend)\b/.test(q)) return 'chart';
+  if (/\b(table|spreadsheet|list (?:them|it|each|every|all))\b/.test(q)) return 'table';
+  if (/\b(summary|summari[sz]e|in words|explain)\b/.test(q)) return 'summary';
+  if ((plan.aggregate?.groupBy ?? []).some((g) => g.bucket !== undefined)) return 'chart';
+  return undefined;
+}
 
 /** The task, constant text: names only, no data. */
 // D417: the examples are from lines of business in neither of the benchmark's companies, so a result is never an
@@ -287,7 +361,7 @@ export function bucketIn(question: string): (typeof CALENDAR_UNITS)[number] | un
   return ly === null ? undefined : ({ daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year', annually: 'year' } as const)[ly[1] as 'daily'];
 }
 
-export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, access: ReaderAccess, chosen?: Chosen, wording?: string): Translated {
+export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { outcome: 'edit' }>, access: ReaderAccess, chosen?: Chosen, wording?: string): Translated {
   if (output.outcome === 'intent') return translateIntent(output.intent, access, chosen);
   if (output.outcome === 'run_pipeline') return { pipelineRun: { name: output.pipeline } };
   if (output.outcome === 'analysis') return translateChain(output.steps, access, chosen);

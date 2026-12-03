@@ -10608,7 +10608,8 @@ create table workspace.ask_turns (
   -- references (file, media item, name, the pages the passages were on, how read). Never the
   -- passages: those travel once, in the reply, read under the asker's access at that moment.
   document_context      jsonb check (document_context is null or jsonb_typeof(document_context) = 'object'),
-  outcome               text not null check (outcome in ('answer', 'refusal', 'clarification', 'proposal', 'reply')),
+  -- edit (D419): a change asked for to what Ask made, open beside the conversation; the artifact's version names this turn.
+  outcome               text not null check (outcome in ('answer', 'refusal', 'clarification', 'proposal', 'reply', 'edit')),
   manifest_id           uuid,
   -- model_unavailable (D387): the AI model could not be reached or refused Silo's credentials.
   refusal_reason        text check (refusal_reason in ('no_plan', 'bound_exceeded', 'capability_missing',
@@ -10638,9 +10639,10 @@ create table workspace.ask_turns (
   check ((proposal is not null) = (outcome = 'proposal')),
   check ((subject is not null) = (tool in ('explain_finding', 'explain_lineage', 'open_clone', 'start_scenario'))),
   check (scenario_id is null or (tool = 'start_scenario' and outcome = 'answer')),
-  check (outcome in ('answer', 'proposal', 'reply') or tokens_charged = 0),
-  check (reply is null or outcome = 'reply'),
-  check (outcome <> 'reply' or reply is not null or question_purged_at is not null)
+  check (outcome in ('answer', 'proposal', 'reply', 'edit') or tokens_charged = 0),
+  -- D419: an edit's reply is Silo's words for what it changed.
+  check (reply is null or outcome in ('reply', 'edit')),
+  check (outcome not in ('reply', 'edit') or reply is not null or question_purged_at is not null)
 ) partition by range (created_at);
 comment on table workspace.ask_turns is
   'One Ask question and its outcome. Holds the encrypted question and references, never result rows.';
