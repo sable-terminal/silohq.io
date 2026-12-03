@@ -237,6 +237,22 @@ export const connectorDraftKeys = defineKeyspace({
 });
 
 /**
+ * D413: what the model planned for a question asked on its own (no thread before it), keyed by a hash of all it was
+ * shown (the question, the vocabulary, the instructions, today), so the same question asked again is planned the same
+ * way and gives the same answer; any change to the model's world makes a new key. The question's own words may hold a
+ * value (a lot number), so it is kept as values are, for a working day. Written by compile. Not in the design doc's tables.
+ */
+export const compilePlanKeys = defineKeyspace({
+  pattern: 'res:{org}:<promptHash>:plan',
+  instance: 'data',
+  kind: 'value',
+  values: true,
+  schema: recordValue(z.record(z.string(), z.unknown())),
+  ttlSeconds: { max: 12 * HOUR, default: 8 * HOUR },
+  maxBytes: 256 * KB,
+});
+
+/**
  * A keyed compile's whole outcome (the plan, its parameters, the answer's first page), so a
  * retry under the same Idempotency-Key gets the same reply without a second model call or
  * charge. Values, so it lives as long as a result page. Written by compile. Not in the

@@ -161,6 +161,8 @@ export async function createConnectCell(options: {
     SILO_BUILD_TARGET: 'commercial', HTTP_HOST: '127.0.0.1', HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0', PG_CONTROL_URL: h.url(login as never),
     REDIS_SESSION_URL: `${LOCAL.redisUrl}/0`, REDIS_DATA_URL: `${LOCAL.redisUrl}/1`,
     CONNECT_EGRESS_ALLOW_PRIVATE: 'true', CONNECT_EGRESS_ALLOW_HTTP: 'true',
+    // Tests script the model's replies to one question; npm run try (a kept cell) reuses plans as a cell does (D413).
+    ...(options.keep === undefined ? { COMPILE_KEEP_PLANS: 'false' } : {}),
     EXECUTION_GRANT_KEY: grantKeys.privateKey, EXECUTION_GRANT_PUBLIC_KEY: grantKeys.publicKey,
     DISCOVERY_SCAN_KEY: scanKeys.privateKey, DISCOVERY_SCAN_PUBLIC_KEY: scanKeys.publicKey, ...serviceUrls(), ...extra,
   });

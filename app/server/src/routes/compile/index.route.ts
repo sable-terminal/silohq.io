@@ -21,7 +21,7 @@ export const service = defineService({
   create(deps) {
     const compileDeps = {
       databases: deps.databases, services: deps.services, data: deps.redis.data!, bounds: deps.config.executorBounds, logger: deps.logger,
-      narrowTypes: deps.config.compile.narrowTypes,
+      narrowTypes: deps.config.compile.narrowTypes, keepPlans: deps.config.compile.keepPlans,
     };
     const c = compileController(compileDeps);
     const a = analysisController(compileDeps);

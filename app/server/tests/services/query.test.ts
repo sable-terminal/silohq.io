@@ -1887,6 +1887,38 @@ describe('a harder question compiled as a chain of steps (spec 37.8, 26.10)', ()
   });
 });
 
+describe('the same question, the same plan (D413)', () => {
+  const ask = (question: string) => cell.client('gateway').call(compileQuestion, { body: { question } }, keyed(root));
+  const open = {
+    outcome: 'plan',
+    plan: { nodes: [{ objectType: 'invoice', filters: [{ property: 'status', op: 'eq', value: 'open' }] }], select: [{ node: 0, property: 'invoice_id' }], sort: [] },
+  };
+
+  before(async () => {
+    // As a cell runs it: plans kept (the other tests script different replies to one question, so keep none).
+    await cell.start(compileService, 'compile', 'test_app', { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: String(SOURCE_ROWS), EXECUTOR_MAX_RESULT_ROWS: String(RESULT_ROWS), COMPILE_KEEP_PLANS: 'true' });
+  });
+
+  test('asked again unchanged, a question is answered from the plan the model gave it, without asking the model; a new question asks', async () => {
+    modelReplies.length = 0;
+    const before = modelRequests.length;
+    modelReplies.push(open);
+    const first = await ask('Which invoices are open right now?');
+    assert.equal(first.outcome, 'answer', JSON.stringify(first).slice(0, 400));
+    assert.equal(modelRequests.length, before + 1);
+
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    const again = await ask('Which invoices are open right now?');
+    assert.equal(again.outcome, 'answer', 'the kept plan, not the different reply now scripted');
+    assert.equal(modelRequests.length, before + 1, 'the model is not asked again');
+    assert.equal(modelReplies.length, 1);
+
+    const other = await ask('Which invoices are open today?');
+    assert.equal(other.outcome, 'refusal', 'a different question is the model\'s again');
+    assert.ok(modelRequests.length > before + 1);
+  });
+});
+
 /** The model's plan for open invoices this year, as the question describe has it. */
 function invoicePlanReply() {
   return {

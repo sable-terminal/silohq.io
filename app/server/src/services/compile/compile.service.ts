@@ -37,7 +37,7 @@ import {
 } from '../../contracts/planner/plan.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import { compileOutcomeKeys } from '../../infra/keyspaces.infra.ts';
+import { compileOutcomeKeys, compilePlanKeys } from '../../infra/keyspaces.infra.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
 import type { RedisStore } from '../../infra/redis.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
@@ -74,6 +74,8 @@ export interface CompileDeps {
   logger: Logger;
   /** The object types a question is compiled against when the reader may see more (decision 2026-11-15). */
   narrowTypes: number;
+  /** Whether a standalone question asked again unchanged reuses its plan (D413); off where tests script the model. */
+  keepPlans?: boolean;
 }
 
 const MODEL_OUTPUT = outputSpec('QueryPlan', modelOutputSchema);
@@ -315,21 +317,48 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     output: talk.replies ? REPLY_OUTPUTS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
       : chains ? (intents ? MODEL_OUTPUT_WITH_INTENT_AND_CHAIN : MODEL_OUTPUT_WITH_CHAIN) : intents ? MODEL_OUTPUT_WITH_INTENT : MODEL_OUTPUT,
   };
+  // D413: a question asked on its own (no thread, no correction) is planned once for all it was shown: asked again, the
+  // same plan, so the same answer. Best effort: a cache that cannot be read or written plans afresh.
+  const schemaOf = () => (talk.replies ? REPLY_SCHEMAS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
+    : chains ? (intents ? modelOutputWithIntentAndChainSchema : modelOutputWithChainSchema) : intents ? modelOutputWithIntentSchema : modelOutputSchema);
+  const standalone = priorPlans.length === 0 && talk.conversation.length === 0 && correction === undefined;
+  const planKey = standalone && deps.keepPlans !== false ? compilePlanKeys.key(organisationId, { promptHash: sha256(JSON.stringify({ body, instructions })).toString('hex') }) : undefined;
+  if (planKey !== undefined) {
+    const kept = await deps.data.read(compilePlanKeys, planKey).catch(() => undefined);
+    if (kept !== undefined && kept !== null) {
+      try {
+        return parseOutput(schemaOf(), kept) as ModelOutput;
+      } catch {
+        // A kept plan no longer of the shape: planned afresh.
+      }
+    }
+  }
+  // Where the previous output went wrong (its place in the structure and the kind of mismatch, never a value).
+  let wrong: string | undefined;
   for (const attempt of [1, 2]) {
     try {
       const reply = await deps.services.call(callModel, {
-        body: { ...body, instructions: attempt === 1 ? instructions : `${instructions}\nThe previous output did not match the required structure. Return only that structure.` },
+        body: { ...body, instructions: attempt === 1 ? instructions
+          : `${instructions}\nThe previous output did not match the required structure${wrong === undefined ? '' : ` (at ${wrong})`}. Return only that structure: one JSON object, every name as the vocabulary writes it, every enum value one of those allowed.` },
       }, { ...opts(ctx), timeoutMs: 60_000 });
-      const schema = talk.replies ? REPLY_SCHEMAS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
-        : chains ? (intents ? modelOutputWithIntentAndChainSchema : modelOutputWithChainSchema) : intents ? modelOutputWithIntentSchema : modelOutputSchema;
-      return parseOutput(schema, reply.output) as ModelOutput;
+      const output = parseOutput(schemaOf(), reply.output) as ModelOutput;
+      if (planKey !== undefined) await deps.data.put(compilePlanKeys, planKey, reply.output as Record<string, unknown>).catch(() => undefined);
+      return output;
     } catch (error) {
       if (!isAppError(error)) throw error;
       if (error.code === 'model.role_unavailable' && role !== 'compile') {
         if (escalation) return { code: 'compile.no_strongest_model', reason: 'this cell has no stronger model to ask' };
         return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile');
       }
-      if (error.code === 'model.output_invalid' && attempt === 1) continue;
+      if (error.code === 'model.output_invalid' && attempt === 1) {
+        const first = error.details['first'];
+        wrong = typeof first === 'string' ? first.slice(0, 200) : undefined;
+        continue;
+      }
+      // Twice out of structure on the fast model: the strongest is asked before Silo says it could not.
+      if (error.code === 'model.output_invalid' && role === 'compile' && !escalation) {
+        return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile_advanced', true);
+      }
       if (error.code === 'model.output_invalid') return { code: 'compile.could_not_compile', reason: 'the question could not be compiled into a plan' };
       if (error.code === 'model.value_pattern' && brief.length > 0 && String(error.details['where'] ?? '').startsWith('vocabulary.documentation.0.')) {
         return {

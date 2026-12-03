@@ -122,7 +122,7 @@ export function loadConfig(env: Env = process.env): Config {
   const model = loadModelConfig(env, problems);
   const payments = loadPaymentsConfig(env, problems);
   const webSearch = loadWebSearchConfig(env, problems, cell?.buildTarget === 'sovereign');
-  const compile = loadCompileConfig(env, problems) ?? { narrowTypes: 20 };
+  const compile = loadCompileConfig(env, problems) ?? { narrowTypes: 20, keepPlans: true };
   const conformance = loadConformanceConfig(env, problems) ?? { streamWaitMs: 120_000, streamPollMs: 2_000 };
   const telemetry = loadTelemetryConfig(env, problems);
   const security = loadSecurityConfig(env, problems);
