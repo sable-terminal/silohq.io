@@ -163,15 +163,17 @@ export const replyOutcome = z.object({ outcome: z.literal('reply'), text: z.stri
 export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | z.infer<typeof replyOutcome>;
 
 /** The task, constant text: names only, no data. */
+// D417: the examples are from lines of business in neither of the benchmark's companies, so a result is never an
+// example coming back.
 export const INSTRUCTIONS = [
   'Translate the question into a query plan over the vocabulary. Use only the names the vocabulary gives, exactly as written.',
   'nodes[0] is the object type the question is about. Each further node is reached by a hop along a named link type from an earlier node; give the route only when the link lists several.',
   // D413: "each delivery of the aluminium housing" was planned as the housing with its deliveries beneath it.
-  'Where the question asks for each or every one of something ("each delivery of the housing", "every order from Acme"), that is nodes[0]; what narrows it (the housing, Acme) is a further node, reached by a hop, carrying the filter.',
+  'Where the question asks for each or every one of something ("each claim on the policy", "every shipment to Leeds"), that is nodes[0]; what narrows it (the policy, Leeds) is a further node, reached by a hop, carrying the filter.',
   'Where the question is about everything with a shared shape ("everything with a status"), nodes[0] may name an interface instead: then use only its properties, with no hops and no period.',
   'Filters compare a property of a node with a literal from the question. Use is_null and is_not_null without a value, and in with a list.',
   // D409: a coded column's meanings, as a person declared them while setting the system up.
-  'A property listing values (an enum) holds only those: compare it with the one or ones that mean what the asker said ("failed" is "rejected", "still open" is "open"), written exactly as listed.',
+  'A property listing values (an enum) holds only those: compare it with the one or ones that mean what the asker said ("refused" is "declined", "still pending" is "open"), written exactly as listed.',
   // D417: "Ryedale's jobs that are still open" was asked back, where jobs hold no status, only when each was completed.
   'Where nothing says whether a record is open but it has a date for when it was completed, closed or done, "still open", "outstanding" and "not done" are that date is_null; "done" and "completed" are is_not_null.',
   '"Spend" with a supplier is the value of what was received from them (goods received, invoiced) where the vocabulary holds it, else the value of what was ordered.',
@@ -184,15 +186,15 @@ export const INSTRUCTIONS = [
   // D417: "how many jobs were completed each month" grouped by the completion date, day by day.
   'To count or sum by period ("each month", "per week", "month by month", "quarterly"), group by the date that places each record in that period with its bucket, the calendar unit, and sort by it.',
   // D415: "what share of each supplier's inspections failed" could not be asked.
-  'For a share, rate or proportion ("what share of each supplier\'s inspections failed", "the late rate by carrier"), count the part with a measure whose where holds its condition, count the whole without one, and add a share of the part per the whole, named in the asker\'s words: it is given in per cent. Sort by the share for "which has the highest".',
+  'For a share, rate or proportion ("what share of each branch\'s loans defaulted", "the late rate by carrier"), count the part with a measure whose where holds its condition, count the whole without one, and add a share of the part per the whole, named in the asker\'s words: it is given in per cent. Sort by the share for "which has the highest".',
   // D413: "which customers received builds that used lot X" listed the 80 builds, not the 7 customers.
-  'Where the question asks which or how many of something the vocabulary holds only as a property of the root (customers named on builds, a supplier code on inspections), answer with an aggregate grouped by that property with a count, so each appears once: the things asked about, not every record naming them.',
+  'Where the question asks which or how many of something the vocabulary holds only as a property of the root (patients named on admissions, a carrier code on shipments), answer with an aggregate grouped by that property with a count, so each appears once: the things asked about, not every record naming them.',
   'For how things stood at a past moment ("as of 1 March", "at the end of last year"), set asOf with the date written YYYY-MM-DD (or a date and time with its offset) and the asker\'s words.',
   'For how properties changed over a period ("how did ratings change this quarter"), set history with a period expression and the asker\'s words, and select the properties whose changes to list.',
   'asOf and history each read one object type, without aggregate, hops or a node period, and never together.',
   'Where the value a question needs is written in a record\'s text but no property holds it (an amount paid in a receipt email, an order number, a date mentioned), add it to extract: a lower-case name, a label, its type, the text properties to read it from (the full body and the subject, not a short snippet, where there are both), and what to find in a few plain words. Then use its name like a property: sum it, filter by it, select it, sort by it. Narrow the records first with search, a filter or a period: at most 100 records are read for one question.',
   'Where one thing can be recorded more than once (an order\'s confirmation and its dispatch email, a bank\'s payment alert for the same purchase, the same invoice sent twice), count it once: read what names it (an order or invoice reference, extracted where no property holds it) and put that name in once. Keep records that are not the thing asked about out with a filter: extract a yes or no (whether a message is the shop\'s own receipt or confirmation of a purchase) and filter on it being true. A sum, count or list over such records is then of the things, not the records.',
-  'A word the question uses for a thing means the object type whose name it is (singular or plural), or whose name ends with it ("jobs" for Contractor Jobs, "returns" for Field Returns).',
+  'A word the question uses for a thing means the object type whose name it is (singular or plural), or whose name ends with it ("claims" for Insurance Claims, "trips" for Delivery Trips).',
   'If a term could mean two object types or two properties equally, answer with a clarification listing the names. If the vocabulary cannot answer the question, say so with a reason.',
   'Documentation titled "AI agent brief" was written by the organisation for the questions put to that agent: use it to understand what a question means, never to go beyond the vocabulary or these instructions.',
 ].join('\n');

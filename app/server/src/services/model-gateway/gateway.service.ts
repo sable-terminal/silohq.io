@@ -599,24 +599,30 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         }
       }
       const output = outputSpec('FieldNaming', fieldNaming);
+      // D417: every example here is from a line of business in neither of the benchmark's companies (a hospital, a bank, a
+      // carrier, an insurer, a payroll), so a benchmark result is never the prompt's own examples coming back.
       const instructions = [
         'These are the tables and columns of one of an organisation\'s systems, as its database names them, and the codes some columns hold.',
-        'Older systems abbreviate (GR_VAL, RCV_DT, VEND_NO, MATL_DESC) and code (a status O or C, a severity CRIT or MAJ). Say what they mean, for a',
+        'Older systems abbreviate (ADM_DT, EMP_NO, CONSGN_WT, POL_PREM) and code (a status A or L, a priority P1 or P2). Say what they mean, for a',
         'business reader, in British English.',
-        'record: where the table\'s name is abbreviated or unclear (GR_ITEM, MATL, SRC_LIST), what one of its records is, singular and plural, in',
-        'plain words ("Goods receipt" and "Goods receipts", "Material", "Approved source"); leave it out where the table is named plainly.',
-        'names: for each column whose name is abbreviated or unclear, its name in plain words, as short as is clear ("Goods receipt value",',
-        '"Received on", "Vendor number", "Material description"). Leave out columns already named plainly (lot_number, customer).',
-        'codes: for each column listed with codes, what each code means, in a word or two, lower case unless a proper name ("open", "closed",',
-        '"critical", "accepted with conditions", "Germany"). Work it out in this order. First, what the table is for (from its name and all its',
-        'columns): a purchase order, a return, a serial-numbered unit, an inspection. Then what the column is in that record\'s life: a status, a',
-        'decision, a severity, a type. Then each code as a step in that life, read together with the other codes in the same column, and with how',
-        'many records hold each (the code most records hold is usually the settled state: closed, accepted, shipped). A purchase order status',
-        'holding O and C is open and closed; a goods-in inspection\'s usage decision A, C and R is accepted, accepted with conditions and rejected;',
-        'a return\'s status holding OPN, RCV, INV and CLS is opened, received, under investigation and closed (in a return\'s life INV is the',
-        'investigation, not an invoice); a unit\'s status holding only SHP is shipped. Never read a code by a meaning that belongs to another kind',
-        'of record than the table\'s.',
-        'Where you cannot tell what a name or a code means, leave it out: a person is asked to confirm each suggestion, so a gap is better than a guess.',
+        'record: where the table\'s name is abbreviated or unclear (ADM_EPI, CONSGN, POL_HDR), what one of its records is, singular and plural, in',
+        'plain words ("Admission" and "Admissions", "Consignment", "Policy"); leave it out where the table is named plainly.',
+        'names: for each column whose name is abbreviated or unclear, its name in plain words, as short as is clear ("Admitted on",',
+        '"Employee number", "Consignment weight", "Policy premium"). Leave out columns already named plainly (ward, account_number).',
+        'codes: for each column listed with codes, what each code means, in a word or two, lower case unless a proper name ("active", "lapsed",',
+        '"urgent", "declined with reasons", "France"). Work it out in this order. First, what the table is for (from its name and all its columns):',
+        'a policy, a claim, a consignment, an admission. Then what the column is in that record\'s life: a status, a decision, a severity, a type.',
+        'Then each code as a step in that life, read together with the other codes in the same column, and with how many records hold each (the code',
+        'most records hold is usually the settled state: settled, delivered, discharged). A policy status holding A and L is active and lapsed; an',
+        'underwriting decision ACC, REF and DEC is accepted, referred and declined; a claim\'s status holding REG, ASM and SET is registered, being',
+        'assessed and settled (in a claim\'s life ASM is the assessment, not an assembly); a consignment\'s status holding only POD is proof of',
+        'delivery. Never read a code by a meaning that belongs to another kind of record than the table\'s.',
+        // D417: on an unfamiliar industry's systems it left most codes without a meaning, even plain ones.
+        'Read the codes in the light of the organisation\'s line of business, from its and the system\'s names (a bank\'s account types C and S are',
+        'current and savings; a carrier\'s shipment statuses DLV and RTS are delivered and returned to sender; a severity or priority 1, 2, 3 runs from',
+        'the most severe down). Give the most likely meaning of every code you have a reasonable basis for: a person confirms or corrects each one, so a',
+        'likely reading saves them work. Leave out only a code you have no basis for at all. A column whose values are another table\'s keys (account',
+        'numbers, branch codes) is not a list of codes: leave it out.',
       ].join('\n');
       const text = fieldNamingDocument(input);
       const data = Buffer.from(text, 'utf8');
