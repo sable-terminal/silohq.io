@@ -80,10 +80,13 @@ export interface ScanThresholds {
   risePercent: number;
   /** failure_rate: times everyone's share, at least. */
   failureTimes: number;
-  /** late_against_plan: how far a subject's recent lateness stands above everyone's, in standard errors, at least. */
+  /** late_against_plan: how far a subject's recent lateness stands above everyone's, in standard errors, at least; */
   standsOut: number;
+  /** or this far, where it carries at least this share of everyone's recent lateness. */
+  standsOutCarrying: number;
+  carriesShare: number;
 }
-export const SCAN_THRESHOLDS: ScanThresholds = { lateDays: 5, risePercent: 5, failureTimes: 2, standsOut: 3 };
+export const SCAN_THRESHOLDS: ScanThresholds = { lateDays: 5, risePercent: 5, failureTimes: 2, standsOut: 3.5, standsOutCarrying: 2, carriesShare: 0.2 };
 /** "Lately": the last quarter of the span the records cover, and at least 60 days. */
 const RECENT_SHARE = 0.25;
 
@@ -107,6 +110,7 @@ export function runScan(detector: ScanDetector, objects: readonly PopulationObje
       // How much lateness varies among everyone's recent records: a subject is raised only where its own stands out beyond
       // chance for the records it rests on (a few late work orders on one asset, when a contractor is late everywhere, do not).
       const spread = Math.sqrt(mean(recentAll.map((x) => (x - all) ** 2)));
+      const lateness = recentAll.reduce((a, b) => a + b, 0);
       for (const by of roles.by) {
         for (const group of groups(dated.map((d) => d.o), by)) {
           const mine = dated.filter((d) => group.includes(d.o));
@@ -116,7 +120,13 @@ export function runScan(detector: ScanDetector, objects: readonly PopulationObje
           const lately = mean(recent.map((d) => Math.max(0, d.late)));
           const earlier = before.length === 0 ? null : mean(before.map((d) => Math.max(0, d.late)));
           if (lately < t.lateDays || (earlier !== null && lately <= earlier) || lately < all * 1.5) continue;
-          if (spread > 0 && (lately - all) / (spread / Math.sqrt(recent.length)) < t.standsOut) continue;
+          // Or, standing out less on few records, it carries a large share of everyone's recent lateness: one supplier's four
+          // late deliveries among thirty-nine are a third of it; one asset's few, under a contractor late everywhere, are not.
+          if (spread > 0) {
+            const t2 = (lately - all) / (spread / Math.sqrt(recent.length));
+            const share = lateness === 0 ? 0 : recent.reduce((a, d) => a + Math.max(0, d.late), 0) / lateness;
+            if (t2 < t.standsOut && !(t2 >= t.standsOutCarrying && share >= t.carriesShare)) continue;
+          }
           const late = recent.filter((d) => d.late > 0).map((d) => d.o);
           const atStake = sumOf(late, roles.value);
           out.push({

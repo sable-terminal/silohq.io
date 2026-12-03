@@ -835,3 +835,37 @@ measure are in docs/siloDepthProgramme.doc.md.
   property naming them; a search word finds its singular too ("bolts" finds "bolt"); a between's end is the first day
   not included. The Claude routes take no temperature (the API refuses it on these models), so a question can still be
   planned two ways on two askings.
+
+## From finding to fix, and a second industry (D411 to D417, 2026-12-03)
+
+- **The same question, the same plan (D413)**: amends 26.2. A standalone question asked again in the same words against
+  the same vocabulary reuses the plan the model gave it for eight hours (`COMPILE_KEEP_PLANS`, on by default); a reply
+  that does not match the structure is sent back naming where it went wrong, and twice wrong on the standard compile the
+  advanced one is asked.
+- **Actions write through code maps (D416)**: amends 42.5. What an Action reads of a record is the code's meaning (open,
+  yes), so criteria and CEL over current read as everywhere else; what it sets goes back to the system as the code (on
+  hold to H, true to Y); a code given as it is, or a value with no code, is sent unchanged; a revert puts back the code.
+- **From a finding to the fix (D416)**: amends 49 and 51. A use case's build drafts, beside pipelines, an app that tracks
+  it (a monitor over a type, previewed in Studio, proposed only if it renders with no finding) and Actions that fix it
+  (properties set to a value a person gives or to one value fixed; stored on a system that has earned writes and
+  declares an update; never a delete). An Action its system cannot write yet is reported with why, never proposed. With
+  no pipeline to check, what was verified is proposed at once; an app drafted beside an Action carries its button once
+  the Action is accepted. The Application principal proposes a use case's Action types; a use case's own proposals do
+  not stop a stage proposing its own. A scan finding's Fix it describes the use case to the organisation's AI FDE in
+  words naming the pattern and the types, never a record's values.
+- **What Silo understands, across the organisation (D411)**: Ontology, What Silo understands: every system, how many of
+  its columns Silo knows and how, how the systems connect link by link and how Silo knows each, the types linked to
+  nothing, and the questions waiting, system by system.
+- **Links asked while setting up (D409, D417)**: a link Silo found from the values but would not make alone (a few codes,
+  all another table's keys) is a setup question, yes or no with its evidence; its column is never asked about as codes.
+  Answered, the decision is confirmed as the person and merged. The suggestions for codes are worked out from what the
+  table is for, the column's other codes and how many records hold each; every example the naming and planning prompts
+  give is from a line of business in neither benchmark company.
+- **The scan, more exact (D414)**: a lot's reach follows every place the lot is kept and whoever records the same lot in
+  a field naming a batch, never back up through the lot itself; late against plan raises a subject only where its recent
+  lateness stands three standard errors above everyone's; overdue groups only by a key the overdue records gather under,
+  two or more to a subject.
+- **Ask and understanding (D417)**: a plan may group a date by a calendar unit, and does where the asker says each month;
+  "still open", where a record has only a completion date, is that date empty; a word that is one type's name means that
+  type. A name or description repeated on many records names a kind, not a record (the record's number titles it);
+  compensation, refunds and payments beside a currency are money.

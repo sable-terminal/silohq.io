@@ -16,6 +16,7 @@ import { runScan } from '../../src/contracts/recognition/detector.contract.ts';
 import { listFindings, listScanFindings } from '../../src/contracts/recognition/finding.contract.ts';
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
 import { reach, reachPlan, type Step } from '../../src/services/recognition/reach.service.ts';
+import { runScan as scanPure } from '../../src/services/recognition/scan.service.ts';
 import { singleSourceObjectId } from '../../src/utils/siloObjectId.util.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { doc } from './connect.helper.ts';
@@ -189,5 +190,28 @@ describe('a lot named by its value (pure)', () => {
     const out = reach(steps, plan, new Set([JSON.stringify('BM-1')]), populations);
     assert.deepEqual(out.reached.map((x) => [(x.type as { id: string }).id, x.ids]), [['meters', ['m1', 'm2']], ['complaints', ['c1']]],
       'not the register (it holds each batch once, describing it), and not back up through the batch from the meters');
+  });
+});
+
+describe('lateness that is about its subject (pure)', () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString().slice(0, 10);
+  const record = (id: string, by: string, at: number, late: number) => ({ id, values: { by, due: day(at - late), done: day(at) } }) as never;
+  const roles = { planned: 'due', actual: 'done', by: ['by'] };
+
+  test('one supplier\'s few late deliveries among many on time are raised: they carry a large share of all the lateness', () => {
+    const rows: never[] = [];
+    // Seven suppliers delivering through the year a day or three late; s2 on time early on, then four deliveries late lately.
+    for (let i = 0; i < 35; i++) rows.push(record(`d${i}`, `s${[0, 1, 3, 4, 5, 6, 7][i % 7]}`, Math.round(i * 10.3), i % 5 === 0 ? 3 : 1));
+    rows.push(record('s2-early', 's2', 50, 1));
+    for (const [n, at, late] of [[1, 300, 11], [2, 320, 12], [3, 340, 13], [4, 355, 11]] as const) rows.push(record(`s2-late-${n}`, 's2', at, late));
+    const found = scanPure('late_against_plan', rows, roles, day(400));
+    assert.deepEqual(found.map((f) => (f.extra as { scan: { example: string } }).scan.example), ['s2-early'], 'only s2, whose late deliveries are most of the lateness lately');
+  });
+
+  test('assets lightly late under a contractor late everywhere are not raised one by one', () => {
+    const rows: never[] = [];
+    // Every asset's work orders lately two to twelve days late, much as everyone's: none stands out, none carries much of it.
+    for (let i = 0; i < 400; i++) rows.push(record(`w${i}`, `a${i % 60}`, i, i > 300 ? 2 + ((i * 7) % 11) : (i % 4)));
+    assert.deepEqual(scanPure('late_against_plan', rows, roles, day(500)), []);
   });
 });
