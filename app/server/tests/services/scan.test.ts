@@ -169,3 +169,25 @@ describe('a lot kept in more than one place (pure)', () => {
     assert.deepEqual(out.parties.map((x) => [x.property, x.count]), [['p-account', 1]]);
   });
 });
+
+describe('a lot named by its value (pure)', () => {
+  test('a notice of any item\'s lot links only to goods-in; the meters naming the same lot in their register hold it too', () => {
+    const date = { status: 'active', dataType: 'date', apiName: 'on', displayName: 'On', identityId: 'p-on' };
+    const type = (id: string, extra: object[] = []) => ({ id, apiName: id, displayName: id, properties: [...extra] }) as never;
+    const [notice, receipts, batches, meters, complaints] = [type('notice'), type('receipts', [date]), type('batches', [date]), type('meters', [date]),
+      type('complaints', [date, { status: 'active', dataType: 'string', apiName: 'account_no', displayName: 'Account', identityId: 'p-account' }])];
+    const both = (from: never, fromField: string, to: never, toField: string): Step[] => [{ from, fromField, to, toField }, { from: to, fromField: toField, to: from, toField: fromField }];
+    const steps = [...both(notice, 'lot', receipts, 'lot'), ...both(meters, 'batch_no', batches, 'batch_no'), ...both(complaints, 'meter', meters, 'serial')];
+    const plan = reachPlan(steps, notice, 'lot', [{ type: meters, field: 'batch_no' }, { type: batches, field: 'batch_no' }])!;
+    assert.deepEqual(plan.holders.map((h) => [(h.from as { id: string }).id, h.fromField]), [['meters', 'batch_no'], ['batches', 'batch_no']]);
+    const object = (id: string, values: Record<string, unknown>) => ({ id, values }) as never;
+    const populations = new Map([
+      ['meters', [object('m1', { batch_no: 'BM-1', serial: 'S1' }), object('m2', { batch_no: 'BM-1', serial: 'S2' }), object('m3', { batch_no: 'BM-2', serial: 'S3' })]],
+      ['batches', [object('b1', { batch_no: 'BM-1' }), object('b2', { batch_no: 'BM-2' })]],
+      ['complaints', [object('c1', { meter: 'S2', account_no: 'A2' })]],
+    ]);
+    const out = reach(steps, plan, new Set([JSON.stringify('BM-1')]), populations);
+    assert.deepEqual(out.reached.map((x) => [(x.type as { id: string }).id, x.ids]), [['meters', ['m1', 'm2']], ['complaints', ['c1']]],
+      'not the register (it holds each batch once, describing it), and not back up through the batch from the meters');
+  });
+});

@@ -32,7 +32,7 @@ import { runScreening } from './screening.service.ts';
 import { runClauses } from './clauses.service.ts';
 import { deriveHistoryThreshold, drift, isHistory, recurrence, timingDeviation, type HistoryDetector } from './history.service.ts';
 import { isScan, runScan, type ScanDetector, type ScanRoles } from './scan.service.ts';
-import { reach, reachFinding, reachPlan, readsFor, stepsOf } from './reach.service.ts';
+import { lotFieldsOf, reach, reachFinding, reachPlan, readsFor, stepsOf } from './reach.service.ts';
 import type { PopulationObject } from './detectors.service.ts';
 import { identifierText, singleSourceObjectId } from '../../utils/siloObjectId.util.ts';
 import { scanSettings } from '../../contracts/recognition/detector.contract.ts';
@@ -240,7 +240,7 @@ async function reachFindings(deps: RecognitionDeps, ctx: Context, type: ObjectTy
   if (problems.length === 0) return [];
   const manifest = await readManifest(deps, ctx);
   const steps = stepsOf(manifest);
-  const reachable = reachPlan(steps, type, key);
+  const reachable = reachPlan(steps, type, key, lotFieldsOf(manifest, type));
   if (reachable === undefined) return [];
   const populations = new Map<string, PopulationObject[]>();
   for (const [typeId, ids] of readsFor(steps, reachable)) {

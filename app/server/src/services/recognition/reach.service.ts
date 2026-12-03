@@ -64,20 +64,37 @@ export interface ReachPlan {
   holders: Step[];
 }
 
-/** Where a problem's key leads: the lot's homes, and every other type holding the same lot (pure). */
-export function reachPlan(steps: readonly Step[], problem: ObjectTypeView, key: string): ReachPlan | undefined {
+/** A field naming a batch, as the scan's set-up reads one: a lot, a batch, a heat, a charge, a consignment. */
+const BATCH_WORDS = /\b(lot|batch|heat|charge|consignment)\b/;
+
+/** Every other type's fields naming a batch (pure): a lot is its value, and whoever records that value records the lot. */
+export function lotFieldsOf(manifest: OntologyManifest, problem: ObjectTypeView): { type: ObjectTypeView; field: string }[] {
+  return manifest.objectTypes.filter((t) => t.status === 'active' && t.id !== problem.id).flatMap((t) => t.properties
+    .filter((p) => p.status === 'active' && (p.dataType === 'string' || p.dataType === 'enum') && BATCH_WORDS.test(`${p.apiName.replace(/_/g, ' ')} ${p.displayName}`.toLowerCase()))
+    .map((p) => ({ type: t, field: p.apiName })));
+}
+
+/**
+ * Where a problem's key leads (pure): the lot's homes (the types its key links to), and every other type holding the
+ * same lot: through a link into one of its homes, or (byValue) a field naming a batch that holds the same value; a
+ * notice of any item's lot links to goods-in, while the meters name their lots in a register of batches.
+ */
+export function reachPlan(steps: readonly Step[], problem: ObjectTypeView, key: string, byValue: readonly { type: ObjectTypeView; field: string }[] = []): ReachPlan | undefined {
   const lots: ReachPlan['lots'] = [];
   for (const s of steps.filter((x) => x.from.id === problem.id && x.fromField === key)) {
     if (!lots.some((l) => l.type.id === s.to.id && l.field === s.toField)) lots.push({ type: s.to, field: s.toField });
   }
-  if (lots.length === 0) return undefined;
+  if (lots.length === 0 && byValue.length === 0) return undefined;
   const homes = new Set(lots.map((l) => l.type.id));
   // The other holders of the same lot: types stepping into one of its homes on that field, the problem's own kind and the homes aside.
   const holders: Step[] = [];
-  for (const s of steps.filter((x) => lots.some((l) => x.to.id === l.type.id && x.toField === l.field) && x.from.id !== problem.id && !homes.has(x.from.id))) {
-    if (!holders.some((h) => h.from.id === s.from.id && h.fromField === s.fromField)) holders.push(s);
-  }
-  return { lot: lots[0]!, lots, holders };
+  const add = (s: Step) => {
+    if (s.from.id === problem.id || homes.has(s.from.id) || holders.some((h) => h.from.id === s.from.id && h.fromField === s.fromField)) return;
+    holders.push(s);
+  };
+  for (const s of steps.filter((x) => lots.some((l) => x.to.id === l.type.id && x.toField === l.field))) add(s);
+  for (const v of byValue) add({ from: v.type, fromField: v.field, to: problem, toField: key });
+  return { lot: lots[0] ?? { type: problem, field: key }, lots, holders };
 }
 
 const keyOf = (v: unknown): string | undefined => (v === null || v === undefined || v === '' ? undefined : JSON.stringify(v));
@@ -101,8 +118,8 @@ export function reach(steps: readonly Step[], plan: ReachPlan, lots: ReadonlySet
     if (first.length === 0) continue;
     seen.add(h.from.id);
     reached.push({ type: h.from, ids: first.map((o) => o.id) });
-    // 2: what they belong to, where it is activity.
-    for (const up of steps.filter((s) => s.from.id === h.from.id && !seen.has(s.to.id) && isActivity(s.to))) {
+    // 2: what they belong to, where it is activity; never back through the lot itself (its register describes it).
+    for (const up of steps.filter((s) => s.from.id === h.from.id && s.fromField !== h.fromField && !seen.has(s.to.id) && isActivity(s.to))) {
       const keys = new Set(first.map((o) => keyOf(o.values[up.fromField])).filter((k): k is string => k !== undefined));
       const second = (populations.get(up.to.id) ?? []).filter((o) => keys.has(keyOf(o.values[up.toField]) ?? ''));
       if (second.length === 0) continue;
@@ -134,7 +151,7 @@ export function readsFor(steps: readonly Step[], plan: ReachPlan): Map<string, S
   };
   for (const h of plan.holders) {
     add(h.from, h.fromField);
-    for (const up of steps.filter((s) => s.from.id === h.from.id && isActivity(s.to))) {
+    for (const up of steps.filter((s) => s.from.id === h.from.id && s.fromField !== h.fromField && isActivity(s.to))) {
       add(h.from, up.fromField);
       add(up.to, up.toField);
       for (const p of partiesOf(up.to)) add(up.to, p.apiName);
