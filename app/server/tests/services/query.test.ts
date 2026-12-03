@@ -37,6 +37,10 @@ import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../..
 import { editAskArtifact, keepAskArtifact, listAskArtifacts, makeAskArtifact, readAskArtifact, showAskArtifactVersion } from '../../src/contracts/ask/artifact.contract.ts';
 import { copyReport, getReport, readReportBlocks, saveReport } from '../../src/contracts/workspace/report.contract.ts';
 import { copyWorkbook, getWorkbook, readWorkbookRanges, saveWorkbook } from '../../src/contracts/workspace/workbook.contract.ts';
+import { getNotebook, runNotebook } from '../../src/contracts/workspace/notebook.contract.ts';
+import { keepAskReplay, readAskReplayMarkings } from '../../src/contracts/ask/artifact.contract.ts';
+import { createFilesService } from '../../src/routes/files/index.route.ts';
+import { createMemoryStore } from './memoryStore.helper.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -102,6 +106,13 @@ const EVENTS = Array.from({ length: 80 }, (_, i) => ({ id: `e${i + 1}`, kind: 't
 const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
 /** Ask, with workspace started first so Ask knows where it is (a service learns addresses as it starts): once. */
 async function startAsk(): Promise<void> {
+  // Files, where what Ask made is kept as a video (D422), in memory.
+  if (cell.ports['files'] === undefined) {
+    await cell.start(createFilesService({ store: createMemoryStore(), mediaSyncs: false }), 'files', 'test_app', {
+      OBJECT_STORE: 's3', OBJECT_BUCKET_FILES: 'silo-test-files', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true',
+      HTTP_MAX_BODY_BYTES: String(8 * 1024 * 1024),
+    });
+  }
   if (cell.ports['workspace'] === undefined) await cell.start(createWorkspaceService(), 'workspace', 'test_app');
   if (askRunning) return;
   await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
@@ -2014,6 +2025,39 @@ describe('what Ask makes, kept as a workbook; its table\'s columns and order kep
     // Kept again: the same workbook, brought up to date.
     const again = await client.call(keepAskArtifact, { params: { artifactId }, body: { as: 'workbook' } }, keyed(root));
     assert.equal(again.kept.id, kept.kept.id);
+  });
+});
+
+describe('what Ask makes, kept as a notebook and played as a kept video (D421, D422)', () => {
+  test('kept as a notebook its answer is a question cell of its own; a replay kept in Files carries what it read', async () => {
+    await startAsk();
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push(invoicePlanReply());
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Open invoices this year' } }, keyed(root));
+    const artifactId = asked.turn.made!.artifactId;
+    const block = `answer-${asked.turn.sequence}`;
+
+    const kept = await client.call(keepAskArtifact, { params: { artifactId }, body: { as: 'notebook' } }, keyed(root));
+    assert.deepEqual([kept.kept.kind, kept.artifact.keptNotebookId], ['notebook', kept.kept.id]);
+    const notebook = await client.call(getNotebook, { params: { notebookId: kept.kept.id } }, cell.as(root));
+    const question = notebook.document.cells.find((c) => c.kind === 'question')!;
+    assert.ok(question.kind === 'question' && question.planId === asked.turn.manifestId && question.bindingId !== asked.turn.id && question.name === 'answer_1');
+    assert.deepEqual(notebook.document.cells.map((c) => c.kind), ['text', 'question']);
+    const ran = await client.call(runNotebook, { params: { notebookId: kept.kept.id }, body: {} }, cell.as(root));
+    const out = ran.outputs.find((o) => o.cellId === question.id)!;
+    assert.ok(out.refused === null && out.output?.kind === 'table' && out.output.rows.length > 0, JSON.stringify(out).slice(0, 200));
+
+    // A replay: the markings it must print, then kept as a video in Files, an export of what Ask made.
+    const { markings } = await client.call(readAskReplayMarkings, { params: { artifactId }, body: { blockId: block } }, cell.as(root));
+    const video = Buffer.from('1a45dfa3 a test video'.repeat(10)).toString('base64');
+    const { file } = await client.call(keepAskReplay, { params: { artifactId }, body: { blockId: block, content: video, printedMarkingIds: markings.map((m) => m.id) } }, keyed(root));
+    assert.equal(file.name, 'Invoices by issued on, replay.webm');
+    assert.equal(file.kind, 'export');
+    // Printed with markings other than those of what it read: refused, record it again.
+    await assert.rejects(client.call(keepAskReplay, { params: { artifactId }, body: { blockId: block, content: video, printedMarkingIds: [uuidv7()] } }, keyed(root)), { code: 'files.markings_changed' });
+    await assert.rejects(client.call(readAskReplayMarkings, { params: { artifactId }, body: { blockId: 'paragraph-9' } }, cell.as(root)), { code: 'ask.artifact_block_not_found' });
+    await assert.rejects(client.call(readAskReplayMarkings, { params: { artifactId }, body: { blockId: block } }, cell.as(viewer)), { code: 'ask.artifact_not_found' });
   });
 });
 

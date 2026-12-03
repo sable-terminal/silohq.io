@@ -40,8 +40,8 @@ This document is its record: what it guarantees, the order of work, and what eac
 | D418 | The work pane and the model: artifacts with versions, undo and redo, history; edited by hand (rename, show another way, headings and paragraphs, move, remove); kept as a live report. | Done, 3 Dec |
 | D419 | Ask makes tables, charts and documents and changes them when asked ("make it weekly", "drop Corrin", "write this up for the board"): a follow-up edits the open thing as a new version. | Done, 3 Dec |
 | D420 | Tables edited by hand (sort, filter, columns); a changed value becomes a proposed change through its Action, reversible; kept as a workbook. | Done, 3 Dec |
-| D421 | Apps and notebooks from Ask ("keep an eye on…"); kept as a Studio app or notebook. | Next |
-| D422 | Replays and video: a chart, map or canvas played over time, narrated optionally, saved to Files. | |
+| D421 | Apps and notebooks from Ask ("keep an eye on…"); kept as a Studio app or notebook. | Done, 3 Dec |
+| D422 | Replays and video: a chart, map or canvas played over time, narrated optionally, saved to Files. | Done, 3 Dec (charts; maps and the canvas not yet) |
 
 After each stage, the benchmark questions are run again on both companies (`app/web/tests/benchmark`).
 
@@ -257,7 +257,7 @@ properties, measures; names, never values). Never its words: they are record val
 - Filtering a table by a value: a filter holds a value, so it belongs in the plan. It is asked for ("only the north
   region") through D419's replacement, not kept beside the outline.
 
-## D421: kept an eye on, built into an app, kept as a notebook (in progress)
+## D421: kept an eye on, built into an app, kept as a notebook (3 December 2026)
 
 **Built so far (client):**
 
@@ -270,10 +270,18 @@ properties, measures; names, never values). Never its words: they are record val
   - It asks for an app that shows each as it is now, what changed, and what needs attention, with the Actions that fit.
   - The AI FDE asks its questions and proposes the app for the person to accept, as D416's "Fix it" does.
 
-**Next:** keep as a notebook. The words become text cells and each answer a question cell, over a binding of the
-notebook's own.
+**Kept as a notebook:**
 
-## D422: replays and video (in progress)
+- `keepAskArtifact` takes `as: 'notebook'`. The title and words become text cells; a reference to an answer names its
+  table, for example "(the table answer_1)". Each answer becomes a question cell named `answer_1` and so on, labelled by
+  the heading above it or the title, over a binding of the notebook's own.
+- Only Ask writes such cells (`workspace.writeAskNotebook`); the notebook's own rule, that a question cell's plan is set
+  by asking it, still holds for edits in Studio.
+- Keeping again updates the same notebook, unless it was changed since.
+- Tested in the query suite: the question cell's plan is the turn's, with a binding of its own, and the notebook runs it
+  into rows.
+
+## D422: replays and video (3 December 2026)
 
 **Built so far (client):**
 
@@ -288,6 +296,19 @@ notebook's own.
   so.
 - **Not made up:** nothing in a replay is generated footage. Every bar is a figure of the answer.
 
-**Next:** keep a video in Files as an export carrying the markings of what the answer read. The planned export source is
-`ask_artifact`, only from Ask.
+**Kept in Files:**
+
+- **Markings first:** opening a replay reads the markings of what its answer reads for the person (`readAskReplayMarkings`).
+  The replay prints them on every frame ("Marked: …"), and a video is made only once they are known.
+- **Keep it in Files:** `keepAskReplay` files it as an export (`video/webm`, source `ask_artifact`, only from Ask), using
+  `file.export`.
+  - Its lineage is the answer's types and connections, read as the person.
+  - It carries their markings. A video printed with other markings is refused (`files.markings_changed`): record it
+    again.
+  - Files keeps up to 5 MB, so a longer video is downloaded instead.
+- **Tests:** the query suite keeps a replay, checks its name and kind, refuses wrong markings, refuses a block that is
+  not an answer, and refuses another person's artifact.
+- **Not yet tested:** the replay's canvas and recording have not been run in an automated browser test. The browser test
+  cell has no dated records, so they're to be tried on the benchmark companies' data.
+- **Not yet built:** replays of a map or the canvas.
 

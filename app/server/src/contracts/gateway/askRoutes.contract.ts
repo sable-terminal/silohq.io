@@ -158,8 +158,20 @@ export const keepAskArtifact = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+/** D422: a replay of what Ask made: the markings it prints, and kept in Files as a video (file.export). */
+export const readAskReplayMarkings = definePublicRoute({
+  name: 'readAskReplayMarkings', reads: true, method: 'POST', path: '/ask/artifacts/:artifactId/replay-markings', session: 'complete', ownRecords: true,
+  params: ar.readAskReplayMarkings.params, body: ar.readAskReplayMarkings.body, response: ar.readAskReplayMarkings.response, forwards: ar.readAskReplayMarkings,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const keepAskReplay = definePublicRoute({
+  name: 'keepAskReplay', method: 'POST', path: '/ask/artifacts/:artifactId/replays', session: 'complete', permission: { permission: 'file.export' },
+  params: ar.keepAskReplay.params, body: ar.keepAskReplay.body, response: ar.keepAskReplay.response, status: 201, forwards: ar.keepAskReplay, maxBodyBytes: 8 * 1024 * 1024,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const ASK_ROUTES = [
   createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
-  listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact,
+  listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay,
 ];

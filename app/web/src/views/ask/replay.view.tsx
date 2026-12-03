@@ -59,8 +59,8 @@ function palette(): { accent: string; text: string; muted: string; border: strin
   return { accent: v('--accent', '#6d28d9'), text: v('--text', '#171717'), muted: v('--text-muted', '#5f5f66'), border: v('--border', '#d4d4d8'), surface: v('--surface', '#ffffff') };
 }
 
-/** One moment of the replay drawn on the canvas. */
-function draw(ctx: CanvasRenderingContext2D, points: readonly ReplayPoint[], t: number, title: string, sentence: string): void {
+/** One moment of the replay drawn on the canvas, its markings (those of what it read) on every frame. */
+function draw(ctx: CanvasRenderingContext2D, points: readonly ReplayPoint[], t: number, title: string, sentence: string, markings: readonly string[]): void {
   const c = palette();
   const { drawn, growing, at } = frameAt(points, t);
   const { low, high } = scaleOf(points);
@@ -70,6 +70,11 @@ function draw(ctx: CanvasRenderingContext2D, points: readonly ReplayPoint[], t: 
   ctx.font = '600 26px system-ui, sans-serif';
   ctx.textBaseline = 'top';
   ctx.fillText(title.length > 60 ? `${title.slice(0, 59)}…` : title, 40, 32);
+  if (markings.length > 0) {
+    ctx.fillStyle = c.muted;
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.fillText(`Marked: ${markings.join(', ')}`.slice(0, 90), 40, 66);
+  }
   if (at !== undefined) {
     ctx.textAlign = 'right';
     ctx.fillStyle = c.accent;
@@ -120,11 +125,16 @@ function draw(ctx: CanvasRenderingContext2D, points: readonly ReplayPoint[], t: 
 }
 
 /** A replay of one answer, played in a dialog, and made into a video on request. */
-export function Replay({ resultRef, title, onClose, onKeep }: {
+export function Replay({ resultRef, title, onClose, onKeep, markings: marked, problem: failed }: {
   resultRef: string; title: string; onClose: () => void;
   /** Keeps the video in Files (D422), as the page does it; absent, it can be downloaded only. */
   onKeep?: ((video: Blob) => Promise<boolean>) | undefined;
+  /** The markings of what it read, printed on every frame; undefined while they are read. */
+  markings?: readonly { id: string; name: string }[] | undefined;
+  /** Why the markings could not be read, or the video not kept. */
+  problem?: unknown;
 }) {
+  const markings = useMemo(() => (marked ?? []).map((m) => m.name), [marked]);
   const names = useResultNames();
   const result = useQuery('readResult', { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
   const points = useMemo(() => (result.data === undefined ? undefined : replayPoints(result.data)), [result.data]);
@@ -142,8 +152,8 @@ export function Replay({ resultRef, title, onClose, onKeep }: {
   // The whole picture at first (and only that, where motion is reduced).
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
-    if (ctx !== null && ctx !== undefined && points !== undefined) draw(ctx, points, 1, title, sentence);
-  }, [points, title, sentence]);
+    if (ctx !== null && ctx !== undefined && points !== undefined) draw(ctx, points, 1, title, sentence, markings);
+  }, [points, title, sentence, markings]);
   useEffect(() => () => {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     if (video !== undefined) URL.revokeObjectURL(video.url);
@@ -163,7 +173,7 @@ export function Replay({ resultRef, title, onClose, onKeep }: {
     }
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / duration);
-      draw(ctx, points, t, title, sentence);
+      draw(ctx, points, t, title, sentence, markings);
       if (t < 1) frame.current = requestAnimationFrame(step);
       else { setPlaying(false); done(); }
     };
@@ -206,19 +216,21 @@ export function Replay({ resultRef, title, onClose, onKeep }: {
             aria-label={`${title}: ${points.map((p) => `${p.label} ${formatNumber(p.value)}`).join(', ')}`} />
           <div className={styles.replayControls}>
             <Button icon="play" variant="primary" disabled={playing || recording} onClick={() => void play()}>{reduced ? 'Play it (it moves)' : 'Play it'}</Button>
-            <Button icon="video" pending={recording} disabled={playing && !recording} onClick={() => void record()}>Make a video</Button>
+            <Button icon="video" pending={recording} disabled={(playing && !recording) || marked === undefined} onClick={() => void record()}>Make a video</Button>
             <label className={styles.replayAloud}>
               <input type="checkbox" checked={aloud} onChange={(e) => setAloud(e.target.checked)} /> Read it aloud as it plays
             </label>
           </div>
           {problem !== undefined ? <p className={styles.muted} role="alert">{problem}</p> : null}
+          {failed !== undefined ? <ErrorMessage error={failed} /> : null}
           {video !== undefined ? (
             <div className={styles.replayVideo}>
               <video src={video.url} controls className={styles.replayCanvas} aria-label={`The video of ${title}`} />
               <div className={styles.replayControls}>
                 <a className={styles.replayDownload} href={video.url} download={fileName}>Download it ({formatNumber(Math.round(video.blob.size / 1024))} KB)</a>
                 {onKeep !== undefined ? (
-                  <Button icon="files" pending={keeping} onClick={async () => { setKeeping(true); await onKeep(video.blob); setKeeping(false); }}>Keep it in Files</Button>
+                  <Button icon="files" pending={keeping} blocked={video.blob.size > 5 * 1024 * 1024 ? 'It is larger than Files keeps (5 MB): download it instead' : undefined}
+                    onClick={async () => { setKeeping(true); await onKeep(video.blob); setKeeping(false); }}>Keep it in Files</Button>
                 ) : null}
               </div>
               <p className={styles.muted}>The video is silent: reading aloud is the browser&rsquo;s, as it plays here.</p>

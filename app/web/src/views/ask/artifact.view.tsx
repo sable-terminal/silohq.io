@@ -34,6 +34,7 @@ import styles from './artifact.view.module.css';
 const KIND_ICON: Readonly<Record<ReturnType<typeof kindOf>, IconName>> = { table: 'table', chart: 'chart', summary: 'document', document: 'document', answer: 'chart' };
 export const reportHref = (id: string): string => hrefWith('/studio/reports/', { report: id });
 const workbookHref = (id: string): string => hrefWith('/studio/workbooks/', { workbook: id });
+const notebookHref = (id: string): string => hrefWith('/studio/notebooks/', { notebook: id });
 
 export function ArtifactPane({ threadId, artifactId, onClose }: { threadId: string; artifactId: string; onClose: () => void }) {
   const read = useQuery('readAskArtifact', { params: { artifactId } });
@@ -62,9 +63,9 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   const [draft, setDraft] = useState<{ style: 'heading' | 'paragraph'; after?: string | undefined } | undefined>();
   const [editing, setEditing] = useState<string | undefined>();
   // D420: kept again where it was kept, unless that was changed in Studio since: then, asked, kept anew.
-  const [askNew, setAskNew] = useState<'report' | 'workbook' | undefined>();
+  const [askNew, setAskNew] = useState<'report' | 'workbook' | 'notebook' | undefined>();
   const blockedOf = usePermits();
-  const mayKeep = { report: blockedOf('createReport'), workbook: blockedOf('createWorkbook') };
+  const mayKeep = { report: blockedOf('createReport'), workbook: blockedOf('createWorkbook'), notebook: blockedOf('createNotebook') };
   // D421: kept an eye on (each answer re-run each morning, the person told when it changes), or built into an app by the AI FDE.
   const { api } = useData();
   const { lookup } = useVocabulary();
@@ -128,11 +129,11 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
     if (!r.ok) return failed(r.error);
     setStatus({ version, text });
   };
-  const keepIt = async (as: 'report' | 'workbook', asNew: boolean) => {
+  const keepIt = async (as: 'report' | 'workbook' | 'notebook', asNew: boolean) => {
     const r = await keep.run({ params: { artifactId: a.id }, body: { asNew, as } });
     if (r.ok) {
-      const again = (as === 'report' ? a.keptReportId : a.keptWorkbookId) !== null && !asNew;
-      const href = as === 'report' ? reportHref(r.data.kept.id) : workbookHref(r.data.kept.id);
+      const again = (as === 'report' ? a.keptReportId : as === 'workbook' ? a.keptWorkbookId : a.keptNotebookId) !== null && !asNew;
+      const href = as === 'report' ? reportHref(r.data.kept.id) : as === 'workbook' ? workbookHref(r.data.kept.id) : notebookHref(r.data.kept.id);
       say(again ? `The ${as} is up to date` : `Kept as a ${as}`, { action: { label: 'Open it', onSelect: () => router.push(href as never) } });
       return r;
     }
@@ -182,6 +183,10 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
               ? { label: 'Update the workbook', icon: 'refresh', blocked: mayKeep.workbook, disabled: keep.pending, onSelect: () => void keepIt('workbook', false) }
               : { label: 'Keep as a workbook', icon: 'table', description: 'Its answers as live ranges, to calculate over', blocked: mayKeep.workbook, disabled: keep.pending, onSelect: () => void keepIt('workbook', false) },
             ...(a.keptWorkbookId !== null ? [{ label: 'Open the workbook', icon: 'table' as const, href: workbookHref(a.keptWorkbookId) }] : []),
+            a.keptNotebookId !== null
+              ? { label: 'Update the notebook', icon: 'refresh' as const, blocked: mayKeep.notebook, disabled: keep.pending, onSelect: () => void keepIt('notebook', false) }
+              : { label: 'Keep as a notebook', icon: 'document' as const, description: 'Its answers as tables, to work on in steps', blocked: mayKeep.notebook, disabled: keep.pending, onSelect: () => void keepIt('notebook', false) },
+            ...(a.keptNotebookId !== null ? [{ label: 'Open the notebook', icon: 'document' as const, href: notebookHref(a.keptNotebookId) }] : []),
             { separator: true as const },
             { label: 'Keep an eye on it', icon: 'eye' as const, description: 'Each morning Silo runs it again and tells you on Home when it changes',
               blocked: blockedOf('createCron') ?? blockedOf('saveWorkspaceView'), disabled: saveView.pending || cron.pending || answersHere.length === 0, onSelect: () => void keepAnEye() },
@@ -216,7 +221,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
                 ) : thread.status === 'error' ? <ErrorMessage error={thread.error} onRetry={thread.refetch} /> : <Loading label="Reading the answer" block={false} />
               ) : null}
               {b.kind === 'answer' ? (
-                <ReplayButton resultRef={turns.get(b.sequence)?.resultRef ?? b.resultRef} title={a.title ?? 'What Ask made'} />
+                <ReplayButton artifactId={a.id} blockId={b.id} resultRef={turns.get(b.sequence)?.resultRef ?? b.resultRef} title={a.title ?? 'What Ask made'} />
               ) : editing === b.id ? (
                 <Words style={b.style} initial={b.text ?? ''} pending={edit.pending} onCancel={() => setEditing(undefined)}
                   onSave={async (text) => { if (await save(worded(a, b.id, text))) setEditing(undefined); }} />
@@ -248,6 +253,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
           Every figure here is an answer Silo worked out from your systems, read as whoever opens it; none is typed in.
           {a.keptReportId !== null ? <> Kept as <Link href={reportHref(a.keptReportId) as never}>a report</Link>.</> : null}
           {a.keptWorkbookId !== null ? <> Kept as <Link href={workbookHref(a.keptWorkbookId) as never}>a workbook</Link>.</> : null}
+          {a.keptNotebookId !== null ? <> Kept as <Link href={notebookHref(a.keptNotebookId) as never}>a notebook</Link>.</> : null}
         </p>
       </div>
       <ConfirmDialog open={askNew !== undefined} onClose={() => setAskNew(undefined)} title={`Keep it as a new ${askNew ?? 'report'}?`} confirmLabel={`Keep as a new ${askNew ?? 'report'}`}
@@ -259,16 +265,45 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
 }
 
 /** D422: an answer over time played as a picture drawing itself, and made into a video, where the answer is one. */
-function ReplayButton({ resultRef, title }: { resultRef: string | null; title: string }) {
+function ReplayButton({ artifactId, blockId, resultRef, title }: { artifactId: string; blockId: string; resultRef: string | null; title: string }) {
   const result = useQuery('readResult', resultRef === null ? null : { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
   const [open, setOpen] = useState(false);
+  const say = useToast();
+  const router = useRouter();
+  // The markings of what the answer reads, printed on every frame: a kept video carries them, as every export does.
+  const markings = useMutation('readAskReplayMarkings', { refresh: false });
+  const keepVideo = useMutation('keepAskReplay', { invalidates: ['listFiles'] });
+  const keepBlocked = usePermits()('keepAskReplay');
   if (resultRef === null || result.data === undefined || replayPoints(result.data) === undefined) return null;
+  const opened = async () => {
+    setOpen(true);
+    if (markings.data === undefined) await markings.run({ params: { artifactId }, body: { blockId } });
+  };
   return (
     <>
-      <div className={styles.add}><Button size="sm" variant="ghost" icon="play" onClick={() => setOpen(true)}>Play it over time</Button></div>
-      {open ? <Replay resultRef={resultRef} title={title} onClose={() => setOpen(false)} /> : null}
+      <div className={styles.add}><Button size="sm" variant="ghost" icon="play" onClick={() => void opened()}>Play it over time</Button></div>
+      {open ? (
+        <Replay resultRef={resultRef} title={title} onClose={() => setOpen(false)} markings={markings.data?.markings}
+          problem={markings.error ?? keepVideo.error}
+          onKeep={keepBlocked !== undefined || markings.data === undefined ? undefined : async (video) => {
+            const content = await base64Of(video);
+            const r = await keepVideo.run({ params: { artifactId }, body: { blockId, content, printedMarkingIds: markings.data!.markings.map((m) => m.id) } });
+            if (r.ok) say('Kept in Files', { action: { label: 'Open it', onSelect: () => router.push(hrefWith('/files/all/', { file: r.data.file.id }) as never) } });
+            return r.ok;
+          }} />
+      ) : null}
     </>
   );
+}
+
+/** A file's bytes as base64, for a request body. */
+function base64Of(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }
 
 /**

@@ -78,6 +78,7 @@ export function workspaceController(deps: WorkspaceDeps) {
       replay: async (ref, ctx) => (ref === '' ? { outcome: 'refusal' as const, reason: 'retry', narrowing: 'ask again' } : { outcome: 'plan' as const, notebook: await notebooks.get(deps, ctx, ref!), tokensCharged: 0 }),
     } satisfies RouteHandlers<typeof nbc.askNotebookQuestion>,
     runNotebook: { handle: (input, ctx) => notebooks.run(deps, ctx, input.params.notebookId, input.body.document) } satisfies RouteHandlers<typeof nbc.runNotebook>,
+    writeAskNotebook: { handle: (input, ctx) => notebooks.writeFromAsk(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => notebooks.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof nbc.writeAskNotebook>,
     copyNotebook: {
       handle: (input, ctx) => notebooks.copy(deps, ctx, input.params.notebookId, input.body.name), resultRef: (out) => out.id, replay: (ref, ctx) => notebooks.get(deps, ctx, ref!),
     } satisfies RouteHandlers<typeof nbc.copyNotebook>,

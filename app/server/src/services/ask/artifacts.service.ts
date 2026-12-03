@@ -8,9 +8,11 @@
 // place another plan or another's values in what they edit. Like its thread, it is private to its owner.
 
 import { ARTIFACT_CHANGES, artifactOutline, artifactTexts, MAX_ARTIFACT_BLOCKS, MAX_ARTIFACT_VERSIONS, type ArtifactBlock, type ArtifactChange, type ArtifactOutline, type ArtifactTexts, type ArtifactView } from '../../contracts/ask/artifact.contract.ts';
-import { copyPlanBinding, type EditOp, type OpenThingInput } from '../../contracts/compile/compile.contract.ts';
+import { copyPlanBinding, getCompiledPlan, runCompiledPlan, type EditOp, type OpenThingInput } from '../../contracts/compile/compile.contract.ts';
+import { createExport, previewExportMarkings } from '../../contracts/files/file.contract.ts';
 import { writeAskReport, type ReportDocument } from '../../contracts/workspace/report.contract.ts';
 import { writeAskWorkbook } from '../../contracts/workspace/workbook.contract.ts';
+import { writeAskNotebook } from '../../contracts/workspace/notebook.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { AskArtifact } from '../../models/workspace/askArtifact.model.ts';
 import type { AskArtifactVersion } from '../../models/workspace/askArtifactVersion.model.ts';
@@ -98,7 +100,7 @@ async function viewOf(deps: AskDeps, db: Queryable, me: Member, a: AskArtifact):
   return {
     id: a.id, threadId: a.threadId, madeAtSequence: a.madeAtSequence, title: texts?.title ?? null,
     version: a.currentVersion, lastVersion: a.lastVersion, answers, texts: outline.blocks.length - answers,
-    keptReportId: a.keptReportId, keptWorkbookId: a.keptWorkbookId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
+    keptReportId: a.keptReportId, keptWorkbookId: a.keptWorkbookId, keptNotebookId: a.keptNotebookId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
     blocks: outline.blocks.map((b) => (b.kind === 'answer'
       ? { ...b, resultRef: turns.get(b.sequence)?.resultRef ?? null }
       : { ...b, text: texts === null ? null : texts.blocks[b.id] ?? '' })),
@@ -124,7 +126,7 @@ export async function list(deps: AskDeps, ctx: Context, threadId: string) {
         const title = opened[i] === null || opened[i] === undefined ? null : artifactTexts.safeParse(JSON.parse(opened[i]!)).data?.title ?? null;
         return {
           id: a.id, threadId: a.threadId, madeAtSequence: a.madeAtSequence, title, version: a.currentVersion, lastVersion: a.lastVersion,
-          answers, texts: outline.success ? outline.data.blocks.length - answers : 0, keptReportId: a.keptReportId, keptWorkbookId: a.keptWorkbookId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
+          answers, texts: outline.success ? outline.data.blocks.length - answers : 0, keptReportId: a.keptReportId, keptWorkbookId: a.keptWorkbookId, keptNotebookId: a.keptNotebookId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
         };
       }),
     };
@@ -293,24 +295,55 @@ function workbookItemsOf(view: ArtifactView, bound: ReadonlyMap<string, { planId
   return items.slice(0, 60);
 }
 
-/** Kept again where it was kept, unless that was changed in Studio since; otherwise a new one. */
-const keptChanged = (kind: 'report' | 'workbook') => new AppError('conflict', `the ${kind} it was kept as has been changed in Studio since: keep it as a new ${kind}, or edit the ${kind} there`, { code: 'ask.artifact_kept_changed', details: { kind } });
-const STALE = new Set(['workspace.report_stale', 'workspace.report_archived', 'workspace.report_not_found', 'workspace.workbook_stale', 'workspace.workbook_archived', 'workspace.workbook_not_found']);
+/**
+ * D421: the notebook's cells, in order: its title and words as text cells (a reference to an answer pointing to its table
+ * by name), each answer a question cell over a binding of the notebook's own, labelled by the heading above it or the title.
+ */
+function notebookCellsOf(view: ArtifactView, bound: ReadonlyMap<string, { planId: string; bindingId: string }>) {
+  const tables = new Map(view.blocks.filter((b) => b.kind === 'answer').map((b, i) => [b.id, `answer_${i + 1}`]));
+  const cells: ({ id: string; kind: 'text'; text: string } | { id: string; kind: 'question'; name: string; label: string; planId: string; bindingId: string })[] = [
+    { id: 'title', kind: 'text', text: (view.title ?? 'What Ask made').slice(0, 200) },
+  ];
+  let heading: string | undefined;
+  for (const b of view.blocks) {
+    if (b.kind === 'text') {
+      const text = (b.text ?? '').replace(/\{\{([a-z0-9-]{1,40})\}\}/g, (_, id: string) => (tables.has(id) ? `(the table ${tables.get(id)})` : '(an answer)'));
+      if (b.style === 'heading' && text.trim() !== '') heading = text.trim();
+      cells.push({ id: b.id, kind: 'text', text: text.slice(0, 20_000) });
+      continue;
+    }
+    const kept = bound.get(b.id);
+    if (kept === undefined) continue;
+    cells.push({ id: b.id, kind: 'question', name: tables.get(b.id)!, label: (heading ?? view.title ?? 'An answer from Ask').slice(0, 200), ...kept });
+    heading = undefined;
+  }
+  return cells.slice(0, 60);
+}
 
-export async function keep(deps: AskDeps, ctx: Context, artifactId: string, input: { name?: string | undefined; asNew: boolean; as: 'report' | 'workbook' }): Promise<{ artifact: ArtifactView; kept: { kind: 'report' | 'workbook'; id: string } }> {
+/** Kept again where it was kept, unless that was changed in Studio since; otherwise a new one. */
+const keptChanged = (kind: 'report' | 'workbook' | 'notebook') => new AppError('conflict', `the ${kind} it was kept as has been changed in Studio since: keep it as a new ${kind}, or edit the ${kind} there`, { code: 'ask.artifact_kept_changed', details: { kind } });
+const STALE = new Set([
+  'workspace.report_stale', 'workspace.report_archived', 'workspace.report_not_found', 'workspace.workbook_stale', 'workspace.workbook_archived', 'workspace.workbook_not_found',
+  'workspace.notebook_stale', 'workspace.notebook_archived', 'workspace.notebook_not_found',
+]);
+
+export async function keep(deps: AskDeps, ctx: Context, artifactId: string, input: { name?: string | undefined; asNew: boolean; as: 'report' | 'workbook' | 'notebook' }): Promise<{ artifact: ArtifactView; kept: { kind: 'report' | 'workbook' | 'notebook'; id: string } }> {
   const me = member(ctx);
   const view = await read(deps, ctx, artifactId);
   const artifact = await inTransaction(deps.databases.pool('control'), me.request, (db) => owned(db, me, artifactId, false), { readOnly: true });
   const name = (input.name ?? view.title ?? 'What Ask made').slice(0, 200);
   const bound = await bindingsFor(deps, ctx, view);
   const options = { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `ask.keep.${input.as}.${artifactId}.${view.version}.${ctx.idempotencyKey ?? uuidv7()}` };
-  const earlier = input.as === 'report' ? { id: artifact.keptReportId, lockVersion: artifact.keptReportLock } : { id: artifact.keptWorkbookId, lockVersion: artifact.keptWorkbookLock };
+  const earlier = input.as === 'report' ? { id: artifact.keptReportId, lockVersion: artifact.keptReportLock }
+    : input.as === 'workbook' ? { id: artifact.keptWorkbookId, lockVersion: artifact.keptWorkbookLock } : { id: artifact.keptNotebookId, lockVersion: artifact.keptNotebookLock };
   const into = !input.asNew && earlier.id !== null && earlier.lockVersion !== null ? { id: earlier.id, lockVersion: earlier.lockVersion } : undefined;
   let written: { id: string; lockVersion: number };
   try {
     written = input.as === 'report'
       ? await deps.services.call(writeAskReport, { body: { ...(into === undefined ? {} : { report: into }), name, document: reportDocumentOf(view, bound) } }, options)
-      : await deps.services.call(writeAskWorkbook, { body: { ...(into === undefined ? {} : { workbook: into }), name, items: workbookItemsOf(view, bound) } }, options);
+      : input.as === 'workbook'
+        ? await deps.services.call(writeAskWorkbook, { body: { ...(into === undefined ? {} : { workbook: into }), name, items: workbookItemsOf(view, bound) } }, options)
+        : await deps.services.call(writeAskNotebook, { body: { ...(into === undefined ? {} : { notebook: into }), name, cells: notebookCellsOf(view, bound) } }, options);
   } catch (error) {
     if (into !== undefined && isAppError(error) && STALE.has(error.code)) throw keptChanged(input.as);
     throw error;
@@ -318,7 +351,8 @@ export async function keep(deps: AskDeps, ctx: Context, artifactId: string, inpu
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const a = await owned(db, me, artifactId, true);
     const saved = (await askArtifactRepo.update(db, a.id, {
-      ...(input.as === 'report' ? { keptReportId: written.id, keptReportLock: written.lockVersion } : { keptWorkbookId: written.id, keptWorkbookLock: written.lockVersion }),
+      ...(input.as === 'report' ? { keptReportId: written.id, keptReportLock: written.lockVersion }
+        : input.as === 'workbook' ? { keptWorkbookId: written.id, keptWorkbookLock: written.lockVersion } : { keptNotebookId: written.id, keptNotebookLock: written.lockVersion }),
       lockVersion: a.lockVersion + 1,
     }))!;
     await recordEvent(db, me, ctx.correlationId, 'ask_artifact_kept', { type: 'ask_thread', id: a.threadId }, {
@@ -475,5 +509,54 @@ export async function appendAsked(deps: AskDeps, db: Queryable, me: Member, corr
 export async function madeAt(db: Queryable, threadId: string): Promise<Map<number, { artifactId: string; version: number; change: 'made' | 'asked' }>> {
   const rows = await askArtifactVersionRepo.listAskedForThread(db, threadId);
   return new Map(rows.map((r) => [r.turnSequence, { artifactId: r.artifactId, version: r.version, change: r.change === 'made' ? 'made' as const : 'asked' as const }]));
+}
+
+// ----------------------------------------------------------------------------- D422: replays kept as videos
+
+/** What an answer of the artifact reads, as the caller now: the export's inputs (types and connections) and its run. */
+async function replayInputs(deps: AskDeps, ctx: Context, artifactId: string, blockId: string) {
+  const me = member(ctx);
+  const view = await read(deps, ctx, artifactId);
+  const block = view.blocks.find((b) => b.id === blockId);
+  if (block === undefined || block.kind !== 'answer') throw new AppError('not_found', 'no such answer in it', { code: 'ask.artifact_block_not_found' });
+  const turn = await inTransaction(deps.databases.pool('control'), me.request, (db) => askTurnRepo.findBySequence(db, view.threadId, block.sequence), { readOnly: true });
+  if (turn === undefined) throw new AppError('not_found', 'its answer is no longer on the thread', { code: 'ask.turn_not_found' });
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const ran = await deps.services.call(runCompiledPlan, { params: { planId: block.manifestId }, body: { trigger: 'saved_view_run', bindingId: turn.id } }, options);
+  if (ran.outcome === 'refusal') throw new AppError('forbidden', `its answer could not be read for you: ${ran.refusal.reason}`, { code: 'ask.replay_refused' });
+  const plan = await deps.services.call(getCompiledPlan, { params: { planId: block.manifestId } }, options).catch(() => undefined);
+  const inputs = new Map<string, { node: { kind: 'object_type_version' | 'connection'; refId: string; version: string }; relation: 'exported_from' }>();
+  const connections = new Set<string>();
+  for (const column of ran.result.lineage) {
+    const typeId = plan?.plan.nodes[column.node]?.objectTypeId;
+    if (typeId !== undefined) inputs.set(`t${column.objectTypeVersionId}`, { node: { kind: 'object_type_version', refId: typeId, version: column.objectTypeVersionId }, relation: 'exported_from' });
+    for (const s of column.sources) {
+      inputs.set(`c${s.connectionId}${s.connectorVersion}`, { node: { kind: 'connection', refId: s.connectionId, version: s.connectorVersion }, relation: 'exported_from' });
+      connections.add(s.connectionId);
+    }
+  }
+  if (inputs.size === 0) throw new AppError('validation', 'its answer read nothing to keep a replay of', { code: 'ask.replay_empty' });
+  return { view, inputs: [...inputs.values()], connections: [...connections], runReference: ran.result.queryId };
+}
+
+export async function replayMarkings(deps: AskDeps, ctx: Context, artifactId: string, blockId: string) {
+  const { inputs } = await replayInputs(deps, ctx, artifactId, blockId);
+  return deps.services.call(previewExportMarkings, { body: { inputs } }, { request: ctx.request, correlationId: ctx.correlationId });
+}
+
+export async function keepReplay(deps: AskDeps, ctx: Context, artifactId: string, input: { blockId: string; content: string; printedMarkingIds: string[] }) {
+  const me = member(ctx);
+  const { view, inputs, connections, runReference } = await replayInputs(deps, ctx, artifactId, input.blockId);
+  const name = `${(view.title ?? 'What Ask made').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 180) || 'Replay'}, replay.webm`;
+  const file = await deps.services.call(createExport, {
+    body: {
+      name, contentType: 'video/webm', content: input.content, source: { kind: 'ask_artifact', artifactId: view.id }, runReference,
+      inputs, printedMarkingIds: input.printedMarkingIds, fieldPolicies: [], connectionIds: connections,
+    },
+  }, { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `ask.replay.${artifactId}.${ctx.idempotencyKey ?? uuidv7()}` });
+  await inTransaction(deps.databases.pool('control'), me.request, (db) => recordEvent(db, me, ctx.correlationId, 'ask_artifact_replay_kept', { type: 'ask_thread', id: view.threadId }, {
+    artifact_id: view.id, file_id: file.id, bytes: Buffer.from(input.content, 'base64').length, markings: input.printedMarkingIds.length,
+  }));
+  return { file };
 }
 

@@ -72,6 +72,9 @@ export async function createExportFile(deps: FilesDeps, ctx: Context & Pick<Hand
   if ((input.source.kind === 'file_conversion') !== (options.conversion === true)) {
     throw new AppError('forbidden', 'a converted file is made by converting it in Files', { code: 'files.conversion_source_refused' });
   }
+  if (input.source.kind === 'ask_artifact' && ctx.caller !== 'ask') {
+    throw new AppError('forbidden', 'a replay of what Ask made is kept through Ask', { code: 'files.ask_artifact_source_refused' });
+  }
   if (input.source.kind === 'app_package' && ctx.caller !== 'studio') {
     throw new AppError('forbidden', 'an app package is exported through Studio', { code: 'files.app_package_source_refused' });
   }
@@ -146,6 +149,7 @@ export async function createExportFile(deps: FilesDeps, ctx: Context & Pick<Hand
         sourceNotebookId: input.source.kind === 'notebook' ? input.source.notebookId : null,
         sourceFileId: input.source.kind === 'file_conversion' ? input.source.fileId : null,
         sourceDashboardMembershipId: input.source.kind === 'dashboard' ? input.source.membershipId : null,
+        sourceAskArtifactId: input.source.kind === 'ask_artifact' ? input.source.artifactId : null,
         sourceFindingId: null, sourceDetectorRunId: null, sourceReceiptId: null, sourceSimulationRunId: null,
         runReference: input.runReference ?? null, producedAt: new Date(now).toISOString(),
       });

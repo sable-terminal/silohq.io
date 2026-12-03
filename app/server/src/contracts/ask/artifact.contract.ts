@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { ARCHETYPES } from '../canvas-layout/layout.contract.ts';
+import { fileView } from '../files/file.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 
@@ -86,7 +87,7 @@ export const artifactSummary = z.object({
   version: z.int(), lastVersion: z.int(),
   /** The blocks shown now, by kind: what the pane calls it (one answer: as shown; more: a document). */
   answers: z.int(), texts: z.int(),
-  keptReportId: z.uuid().nullable(), keptWorkbookId: z.uuid().nullable(), updatedAt: z.string(), lockVersion: z.int(),
+  keptReportId: z.uuid().nullable(), keptWorkbookId: z.uuid().nullable(), keptNotebookId: z.uuid().nullable(), updatedAt: z.string(), lockVersion: z.int(),
 });
 
 export const artifactView = artifactSummary.extend({
@@ -148,13 +149,37 @@ export const showAskArtifactVersion = defineContract({
  * Kept again after more edits, the same report is brought up to date, unless it was edited in Studio since: then it
  * is refused (ask.artifact_report_changed) and kept as a new report only when asked (asNew).
  */
+/** D422: the answer block a replay plays, and the markings it must print on every frame (those of what the answer reads, for the caller). */
+export const readAskReplayMarkings = defineContract({
+  service: 'ask', name: 'readAskReplayMarkings', method: 'POST', path: '/v1/ask-artifacts/:artifactId/replay-markings', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params,
+  body: z.strictObject({ blockId: z.string().regex(/^[a-z0-9-]{1,40}$/) }),
+  response: z.object({ markings: z.array(z.object({ id: z.uuid(), name: z.string() })) }),
+});
+
+/**
+ * D422: a replay recorded in the person's browser, kept in Files as an export of what Ask made: its lineage the answer's
+ * (the types and connections it read, as the caller), carrying their markings, which the video prints on every frame
+ * (refused when they changed since it was recorded: record it again).
+ */
+export const keepAskReplay = defineContract({
+  service: 'ask', name: 'keepAskReplay', method: 'POST', path: '/v1/ask-artifacts/:artifactId/replays', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed', params,
+  body: z.strictObject({
+    blockId: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    content: recordValue(z.base64().max(Math.ceil((5 * 1024 * 1024) / 3) * 4)),
+    printedMarkingIds: z.array(z.uuid()).max(100),
+  }),
+  response: z.object({ file: fileView }), status: 201, maxBodyBytes: 8 * 1024 * 1024,
+});
+
 export const keepAskArtifact = defineContract({
   service: 'ask', name: 'keepAskArtifact', method: 'POST', path: '/v1/ask-artifacts/:artifactId/report', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params,
   body: z.strictObject({
     name: z.string().trim().min(1).max(200).optional(), asNew: z.boolean().default(false),
-    /** D420: a report (its words and answers as a document), or a workbook (its answers as live ranges to calculate over). */
-    as: z.enum(['report', 'workbook']).default('report'),
+    /** D420: a report (its words and answers as a document), or a workbook (its answers as live ranges to calculate over); D421: or a notebook (its answers as tables to work on in steps). */
+    as: z.enum(['report', 'workbook', 'notebook']).default('report'),
   }),
-  response: z.object({ artifact: artifactView, kept: z.object({ kind: z.enum(['report', 'workbook']), id: z.uuid() }) }), status: 201,
+  response: z.object({ artifact: artifactView, kept: z.object({ kind: z.enum(['report', 'workbook', 'notebook']), id: z.uuid() }) }), status: 201,
 });

@@ -330,6 +330,7 @@ export const ROUTES = {
   issueScimToken: { method: 'POST', path: '/api/v1/scim-tokens', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   keepAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/report', keyed: true, session: 'complete', access: 'own', writes: true },
   keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
+  keepAskReplay: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/replays', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   keepTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/kept', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },
   listActionEventSubscriptions: { method: 'GET', path: '/api/v1/actions/event-subscriptions', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: false },
@@ -562,6 +563,7 @@ export const ROUTES = {
   rankRecognitionFindings: { method: 'POST', path: '/api/v1/recognition/rankings', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false },
   readAskArtifact: { method: 'GET', path: '/api/v1/ask/artifacts/:artifactId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskProgress: { method: 'GET', path: '/api/v1/ask/progress/:progressId', keyed: false, session: 'complete', access: 'own', writes: false },
+  readAskReplayMarkings: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/replay-markings', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskThread: { method: 'GET', path: '/api/v1/ask/threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskWebPolicy: { method: 'GET', path: '/api/v1/ask/web-policy', keyed: false, session: 'complete', access: 'own', writes: false },
   readAssetModel: { method: 'GET', path: '/api/v1/canvas/asset-models/:assetModelId/model', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
@@ -1194,6 +1196,7 @@ export interface Routes {
   issueScimToken: typeof m31.issueProvisioningToken;
   keepAskArtifact: typeof m4.keepAskArtifact;
   keepAskCheck: typeof m4.keepAskCheck;
+  keepAskReplay: typeof m4.keepAskReplay;
   keepTextFinding: typeof m37.keepTextFinding;
   linkMediaItem: typeof m13.linkMediaItem;
   listActionEventSubscriptions: typeof m2.listActionEventSubscriptions;
@@ -1426,6 +1429,7 @@ export interface Routes {
   rankRecognitionFindings: typeof m22.rankRecognitionFindings;
   readAskArtifact: typeof m4.readAskArtifact;
   readAskProgress: typeof m4.readAskProgress;
+  readAskReplayMarkings: typeof m4.readAskReplayMarkings;
   readAskThread: typeof m4.readAskThread;
   readAskWebPolicy: typeof m4.readAskWebPolicy;
   readAssetModel: typeof m8.readAssetModel;

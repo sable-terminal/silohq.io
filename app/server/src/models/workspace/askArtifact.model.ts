@@ -20,6 +20,8 @@ export interface AskArtifact {
   keptReportLock: number | null;
   keptWorkbookId: string | null;
   keptWorkbookLock: number | null;
+  keptNotebookId: string | null;
+  keptNotebookLock: number | null;
   createdAt: string;
   updatedAt: string;
   lockVersion: number;
@@ -38,6 +40,8 @@ export interface NewAskArtifact {
   keptReportLock?: number | null;
   keptWorkbookId?: string | null;
   keptWorkbookLock?: number | null;
+  keptNotebookId?: string | null;
+  keptNotebookLock?: number | null;
   createdAt?: string;
   updatedAt?: string;
   lockVersion?: number;
@@ -51,6 +55,8 @@ export type AskArtifactChanges = Partial<Pick<AskArtifact,
   | 'keptReportLock'
   | 'keptWorkbookId'
   | 'keptWorkbookLock'
+  | 'keptNotebookId'
+  | 'keptNotebookLock'
   | 'lockVersion'>>;
 
 export type AskArtifactPrimaryKey = Pick<AskArtifact, 'id'>;
@@ -70,6 +76,8 @@ export const askArtifactTable: TableSpec<AskArtifact> = {
     keptReportLock: '"kept_report_lock"',
     keptWorkbookId: '"kept_workbook_id"',
     keptWorkbookLock: '"kept_workbook_lock"',
+    keptNotebookId: '"kept_notebook_id"',
+    keptNotebookLock: '"kept_notebook_lock"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
     lockVersion: '"lock_version"',
@@ -87,6 +95,8 @@ export const askArtifactTable: TableSpec<AskArtifact> = {
     '"kept_report_lock" as "keptReportLock"',
     '"kept_workbook_id" as "keptWorkbookId"',
     '"kept_workbook_lock" as "keptWorkbookLock"',
+    '"kept_notebook_id" as "keptNotebookId"',
+    '"kept_notebook_lock" as "keptNotebookLock"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
     '"lock_version" as "lockVersion"',

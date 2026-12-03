@@ -8,7 +8,7 @@ import { added, columnsChosen, kindOf, moved, removable, removed, renamed, repre
 const MANIFEST = '0190c0de-0000-7000-8000-000000000001';
 const base: Artifact = {
   id: '0190c0de-0000-7000-8000-0000000000a1', threadId: '0190c0de-0000-7000-8000-0000000000b1', madeAtSequence: 3, title: 'Invoices by issued on',
-  version: 2, lastVersion: 2, answers: 1, texts: 1, keptReportId: null, keptWorkbookId: null, updatedAt: '2026-12-03T10:00:00Z', lockVersion: 3,
+  version: 2, lastVersion: 2, answers: 1, texts: 1, keptReportId: null, keptWorkbookId: null, keptNotebookId: null, updatedAt: '2026-12-03T10:00:00Z', lockVersion: 3,
   blocks: [
     { id: 'heading-1', kind: 'text', style: 'heading', text: 'Still open' },
     { id: 'answer-3', kind: 'answer', sequence: 3, manifestId: MANIFEST, archetype: null, representation: null, columns: null, sort: null, resultRef: 'r1' },

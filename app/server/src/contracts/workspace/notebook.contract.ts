@@ -217,6 +217,25 @@ export const listNotebookShares = defineContract({
   context: 'organisation', idempotency: 'none', params, response: z.object({ shares: z.array(notebookShareView) }),
 });
 
+/**
+ * D421: what Ask made, kept as a notebook by its owner (the ask service calls, as them): its words as text cells and each
+ * answer a question cell over a binding of the notebook's own, copied by Ask; made, or brought up to date where Ask
+ * wrote it last (refused as stale when it was edited since).
+ */
+export const writeAskNotebook = defineContract({
+  service: 'workspace', name: 'writeAskNotebook', method: 'POST', path: '/v1/ask-notebooks', callers: ['ask'],
+  context: 'organisation', idempotency: 'keyed',
+  body: z.strictObject({
+    notebook: z.strictObject({ id: z.uuid(), lockVersion: z.int().min(1) }).optional(),
+    name: z.string().trim().min(1).max(200),
+    cells: recordValue(z.array(z.discriminatedUnion('kind', [
+      z.strictObject({ id: cellId, kind: z.literal('text'), text: z.string().max(20_000) }),
+      z.strictObject({ id: cellId, kind: z.literal('question'), name: tableName, label: z.string().trim().min(1).max(200), planId: z.uuid(), bindingId: z.uuid() }),
+    ])).min(1).max(60)),
+  }),
+  response: notebookView, status: 201, maxBodyBytes: 1024 * 1024,
+});
+
 /** Into Files: a sheet per table as computed now for the exporter, with the markings of what they read. */
 export const exportNotebook = defineContract({
   service: 'workspace', name: 'exportNotebook', method: 'POST', path: '/v1/notebooks/:notebookId/exports', callers: CALLERS,

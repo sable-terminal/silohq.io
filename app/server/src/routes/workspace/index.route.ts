@@ -97,7 +97,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(ag.copyAiAgent, c.copyAiAgent), route(ag.archiveAiAgent, c.archiveAiAgent), route(ag.shareAiAgent, c.shareAiAgent),
           route(ag.revokeAiAgentShare, c.revokeAiAgentShare), route(ag.listAiAgentShares, c.listAiAgentShares),
           route(nbc.createNotebook, c.createNotebook), route(nbc.listNotebooks, c.listNotebooks), route(nbc.getNotebook, c.getNotebook), route(nbc.saveNotebook, c.saveNotebook),
-          route(nbc.askNotebookQuestion, c.askNotebookQuestion), route(nbc.runNotebook, c.runNotebook), route(nbc.copyNotebook, c.copyNotebook),
+          route(nbc.askNotebookQuestion, c.askNotebookQuestion), route(nbc.runNotebook, c.runNotebook), route(nbc.copyNotebook, c.copyNotebook), route(nbc.writeAskNotebook, c.writeAskNotebook),
           route(nbc.archiveNotebook, c.archiveNotebook), route(nbc.shareNotebook, c.shareNotebook), route(nbc.revokeNotebookShare, c.revokeNotebookShare),
           route(nbc.listNotebookShares, c.listNotebookShares), route(nbc.exportNotebook, c.exportNotebook),
           route(mlc.createMlModel, c.createMlModel), route(mlc.listMlModels, c.listMlModels), route(mlc.getMlModel, c.getMlModel), route(mlc.saveMlModel, c.saveMlModel),

@@ -6,7 +6,7 @@ import {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
-import { editAskArtifact, keepAskArtifact, listAskArtifacts, makeAskArtifact, readAskArtifact, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
+import { editAskArtifact, keepAskArtifact, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
 import { createWebSearch, type WebSearch } from '../../infra/webSearch.infra.ts';
 import { filesDocuments, type DocumentSearch } from '../../services/ask/documents.service.ts';
 import { askController } from '../../controllers/ask/ask.controller.ts';
@@ -40,6 +40,7 @@ export function createAskService(options: { engine?: QueryEngine; vault?: Questi
           route(setAskWebScopePolicy, c.setAskWebScopePolicy), route(readAskWebPolicy, c.readAskWebPolicy),
           route(listAskArtifacts, c.listAskArtifacts), route(readAskArtifact, c.readAskArtifact), route(makeAskArtifact, c.makeAskArtifact),
           route(editAskArtifact, c.editAskArtifact), route(showAskArtifactVersion, c.showAskArtifactVersion), route(keepAskArtifact, c.keepAskArtifact),
+          route(readAskReplayMarkings, c.readAskReplayMarkings), route(keepAskReplay, c.keepAskReplay),
         ],
       };
     },

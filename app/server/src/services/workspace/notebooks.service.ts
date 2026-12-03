@@ -111,6 +111,34 @@ async function checkDocument(deps: WorkspaceDeps, ctx: Context, doc: NotebookDoc
   }
 }
 
+/**
+ * D421: what Ask made, kept as a notebook by its owner: text cells and question cells whose plans Ask asked and whose
+ * values it copied for this notebook; made, or brought up to date where Ask wrote it last (refused as stale when it was
+ * edited since, so an edit made in Studio is never lost).
+ */
+export async function writeFromAsk(deps: WorkspaceDeps, ctx: Context, input: {
+  notebook?: { id: string; lockVersion: number } | undefined; name: string; cells: NotebookCell[];
+}): Promise<NotebookView> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'notebook.save' });
+  const document = notebookDocument.parse({ schemaVersion: '1', cells: input.cells });
+  const questions = document.cells.filter((c) => c.kind === 'question').length;
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    if (input.notebook === undefined) {
+      const n = await notebookRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name: input.name, document: document as never });
+      await recordEvent(db, me, ctx.correlationId, { event: 'notebook_created', resource: { type: 'notebook', id: n.id }, detail: { copied_from: null, from_ask: true, questions } });
+      return viewOf(n, 'owner');
+    }
+    const n = await notebookRepo.findForUpdate(db, input.notebook.id);
+    if (!n || n.ownerMembershipId !== me.membershipId) throw notFound();
+    if (n.archivedAt !== null) throw new AppError('conflict', 'an archived notebook is not edited', { code: 'workspace.notebook_archived' });
+    if (n.lockVersion !== input.notebook.lockVersion) throw new AppError('conflict', 'the notebook changed since you read it', { code: 'workspace.notebook_stale' });
+    const saved = (await notebookRepo.update(db, n.id, { name: input.name, document: document as never, lockVersion: n.lockVersion + 1 }))!;
+    await recordEvent(db, me, ctx.correlationId, { event: 'notebook_saved', resource: { type: 'notebook', id: n.id }, detail: { cells: document.cells.length, from_ask: true } });
+    return viewOf(saved, 'owner');
+  });
+}
+
 export async function create(deps: WorkspaceDeps, ctx: Context, name: string): Promise<NotebookView> {
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'notebook.save' });

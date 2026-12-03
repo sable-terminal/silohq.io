@@ -62,6 +62,8 @@ export const storedExportSource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('notebook'), notebookId: z.uuid() }),
   /** A stored map or raster file in another format (D354): only from Files' own conversion. */
   z.strictObject({ kind: z.literal('file_conversion'), fileId: z.uuid() }),
+  /** D422: what Ask made, played over time and kept as a video: only from Ask. */
+  z.strictObject({ kind: z.literal('ask_artifact'), artifactId: z.uuid() }),
   /** A person's dashboard as a document (D358): only from workspace, for the exporter's own dashboard. */
   z.strictObject({ kind: z.literal('dashboard'), membershipId: z.uuid() }),
 ]);
@@ -137,7 +139,7 @@ export type FileShareView = z.infer<typeof fileShareView>;
 
 /** The markings an export of these inputs would carry, with names to print (spec 41.2). Writes nothing. */
 export const previewExportMarkings = defineContract({
-  service: 'files', name: 'previewExportMarkings', method: 'POST', path: '/v1/files/export-markings', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace'],
+  service: 'files', name: 'previewExportMarkings', method: 'POST', path: '/v1/files/export-markings', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace', 'ask'],
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({ inputs: exportInputs, carriedMarkingIds: carriedMarkings }),
   response: z.object({ markings: z.array(markingLabel) }),
@@ -150,7 +152,7 @@ export const previewExportMarkings = defineContract({
  * those printed (a marking changed in between: render again).
  */
 export const createExport = defineContract({
-  service: 'files', name: 'createExport', method: 'POST', path: '/v1/files/exports', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace'],
+  service: 'files', name: 'createExport', method: 'POST', path: '/v1/files/exports', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace', 'ask'],
   context: 'organisation', idempotency: 'keyed',
   // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).
   timeoutMs: 60_000,
@@ -169,7 +171,9 @@ export const createExport = defineContract({
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
       'text/html', 'application/rtf', 'message/rfc822',
       // D359: de-identified medical images.
-      'application/dicom']),
+      'application/dicom',
+      // D422: a replay of an answer over time, recorded in the person's browser.
+      'video/webm']),
     /** The rendered document: record values. */
     content: recordValue(z.base64().max(MAX_EXPORT_BASE64)),
     source: storedExportSource,
@@ -190,7 +194,7 @@ export const createExport = defineContract({
 
 /** An export render made, for its retry: the file as its maker sees it. */
 export const getExport = defineContract({
-  service: 'files', name: 'getExport', method: 'GET', path: '/v1/files/exports/:fileId', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace'],
+  service: 'files', name: 'getExport', method: 'GET', path: '/v1/files/exports/:fileId', callers: ['render', 'canvas-layout', 'lineage', 'studio', 'workspace', 'ask'],
   context: 'organisation', idempotency: 'none', params: byFile, response: fileView,
 });
 

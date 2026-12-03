@@ -4,9 +4,10 @@ import type {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
 import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
-import type { editAskArtifact, keepAskArtifact, listAskArtifacts, makeAskArtifact, readAskArtifact, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
+import type { editAskArtifact, keepAskArtifact, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
 import * as artifacts from '../../services/ask/artifacts.service.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
+import { getExport } from '../../contracts/files/file.contract.ts';
 import * as asking from '../../services/ask/ask.service.ts';
 import type { AskDeps } from '../../services/ask/ask.service.ts';
 
@@ -52,10 +53,18 @@ export function askController(deps: AskDeps) {
       // The artifact and the report it was kept as, so a retry replies as the first did.
       resultRef: (out) => `${out.artifact.id}.${out.kept.kind}.${out.kept.id}`,
       replay: async (ref, ctx) => {
-        const [artifactId, kind, id] = ref!.split('.') as [string, 'report' | 'workbook', string];
+        const [artifactId, kind, id] = ref!.split('.') as [string, 'report' | 'workbook' | 'notebook', string];
         return { artifact: await artifacts.read(deps, ctx, artifactId), kept: { kind, id } };
       },
     } satisfies RouteHandlers<typeof keepAskArtifact>,
+    // D422: replays kept as videos.
+    readAskReplayMarkings: { handle: (input, ctx) => artifacts.replayMarkings(deps, ctx, input.params.artifactId, input.body.blockId) } satisfies RouteHandlers<typeof readAskReplayMarkings>,
+    keepAskReplay: {
+      handle: (input, ctx) => artifacts.keepReplay(deps, ctx, input.params.artifactId, input.body),
+      resultRef: (out) => out.file.id,
+      // A retry answers with the file kept the first time.
+      replay: async (ref, ctx) => ({ file: await deps.services.call(getExport, { params: { fileId: ref! } }, { request: ctx.request, correlationId: ctx.correlationId }) }),
+    } satisfies RouteHandlers<typeof keepAskReplay>,
     // D396: checks of Ask.
     keepAskCheck: { handle: (input, ctx) => asking.keepCheck(deps, ctx, input.body) } satisfies RouteHandlers<typeof keepAskCheck>,
     listAskChecks: { handle: (_input, ctx) => asking.listChecks(deps, ctx) } satisfies RouteHandlers<typeof listAskChecks>,

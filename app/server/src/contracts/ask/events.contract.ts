@@ -12,5 +12,7 @@ export const ASK_EVENTS = [
   'ask_check_kept', 'ask_check_removed', 'ask_checks_run',
   // D418: what Ask made, beside the conversation: made, edited (what changed, by name), a version shown, kept as a report.
   'ask_artifact_made', 'ask_artifact_edited', 'ask_artifact_shown', 'ask_artifact_kept',
+  // D422: a replay of what Ask made kept in Files as a video (references and counts only).
+  'ask_artifact_replay_kept',
 ] as const;
 export type AskEventName = (typeof ASK_EVENTS)[number];

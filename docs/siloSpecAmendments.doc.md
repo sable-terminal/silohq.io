@@ -910,4 +910,15 @@ instead of a fixed card for each kind of answer. The programme is `siloAskMakesP
   - **Answers in workbooks:** a workbook holds answer ranges, each an answer's plan with the workbook's own binding,
     read live as whoever opens it and calculated over. Only Ask adds one.
   - **Keeping:** what Ask made is kept as a report or a workbook, and kept again only where it was not changed since.
+- **Kept an eye on, built into an app, kept as a notebook (D421)**: amends 36.4 and 37.
+  - **Keep an eye on it:** each answer is saved as a view, with a daily Cron telling the person on Home when it changes.
+  - **Build an app from it:** what the answers are about is described to the AI FDE in the vocabulary's names only, and
+    the AI FDE proposes the app.
+  - **Kept as a notebook:** each answer becomes a question cell over the notebook's own binding.
+- **Replays (D422)**: amends 31 and 41.
+  - An answer that is one figure over time plays as a picture drawing itself from its own figures, never generated
+    footage.
+  - It is recorded in the person's browser, and kept in Files as an export carrying the markings of what it read,
+    printed on every frame.
+  - Reading aloud is the browser's and is not in the video.
 
