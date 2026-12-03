@@ -172,7 +172,9 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
   test('a grouped answer as its archetype, a ranking, the others that fit offered; a bar followed to its objects and found again in Data (spec 31.4, 31.5)', async () => {
     await page.goto(`${origin}/ask/views/?view=${regionsViewId}`);
     const tabs = page.getByRole('tablist', { name: 'Suppliers by region: representation' });
-    await tabs.getByRole('tab', { name: 'Visual', selected: true }).waitFor();
+    // Answers open on their table (2 December); the picture is a tab away.
+    await tabs.getByRole('tab', { name: 'Table', selected: true }).waitFor();
+    await tabs.getByRole('tab', { name: 'Visual' }).click();
     const showAs = page.getByLabel('Show as');
     assert.equal(await showAs.inputValue(), 'ranking', 'one count over groups: Ranking precedes Composition');
     assert.deepEqual(await showAs.locator('option').allInnerTexts(), ['Ranking', 'Composition', 'Table']);
@@ -202,9 +204,12 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await step(3).getByLabel('Of').selectOption({ label: 'Units' });
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await step(2).getByText(/^3 orders: .+\.$/).waitFor();
-    // Units by supplier: a ranking; the bar for s01 followed back to its orders.
-    await step(3).getByRole('button', { name: /^s01: 7$/ }).click();
+    // Units by supplier: a ranking (a tab away from its table), each bar by the supplier's name (D410); the bar for Acme,
+    // whose name its two systems disagree on (both are shown), followed back to its orders.
+    await step(3).getByRole('tab', { name: 'Visual' }).click();
+    await step(3).getByRole('button', { name: /^Acme Ltd .*: 7$/ }).click();
     await step(3).getByRole('button', { name: 'Continue with the objects behind it' }).click();
+    // The step names the group by its key, the supplier's reference.
     await step(4).getByText(/^The orders behind supplier s01 in step 3$/i).waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await step(4).getByText(/^2 orders: .+\.$/).waitFor();

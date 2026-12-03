@@ -255,7 +255,6 @@ async function tune(db: Queryable, who: Parameters<typeof recordEvent>[1], corre
  * the reader may see it, read as a set of those objects (a query, never an opening).
  */
 export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limit: number): Promise<{ findings: z.infer<typeof scanFindingView>[]; withheld: number }> {
-  const manifest = await readManifest(deps, ctx);
   const names = await inTransaction(deps.databases.pool('control'), actor(ctx).request, async (db) => new Map((await detectorRepo.listActive(db)).map((d) => [d.key, d.name])), { readOnly: true });
   const found: FindingView[] = [];
   let withheld = 0;
@@ -275,7 +274,9 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
     seen.add(`${f.detector}@${about}`);
     return true;
   }).slice(0, limit);
-  // The objects they are about, by type, read once each as an explicit set, as the reader may see them.
+  // The objects they are about, by type, read once each as an explicit set, as the reader may see them. The ontology is
+  // read only where there is something to name (Home asks on every visit, and mostly there is nothing).
+  const manifest = ranked.length === 0 ? { objectTypes: [] } as unknown as Awaited<ReturnType<typeof readManifest>> : await readManifest(deps, ctx);
   const titles = new Map<string, string>();
   const byType = new Map<string, Set<string>>();
   for (const f of ranked) {

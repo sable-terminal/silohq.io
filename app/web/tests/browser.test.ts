@@ -16,6 +16,8 @@ import { createSiloesCaptureService } from '../../server/src/routes/siloes-captu
 import { createTenantMigrationsService } from '../../server/src/routes/tenant-migrations/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
 import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
+import { service as ontologyService } from '../../server/src/routes/ontology/index.route.ts';
+import { service as recognitionService } from '../../server/src/routes/recognition/index.route.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { randomBytes } from 'node:crypto';
 import { link } from '../../server/src/services/notify/templates.service.ts';
@@ -44,6 +46,9 @@ describe('the web client in a browser', { skip }, () => {
     await cell.start(createSchedulerService(), 'scheduler', 'test_app', { SCHEDULER_TICK_MS: '600000' });
     await cell.start(approvalsService, 'approvals', 'test_app');
     await cell.start(createWorkspaceService(), 'workspace', 'test_app');
+    // D414: what the scan found, on Home's inbox (recognition reads the ontology for what the reader may see).
+    await cell.start(ontologyService, 'ontology', 'test_app');
+    await cell.start(recognitionService, 'recognition', 'test_app');
     await cell.start(createNotifyService({ sweep: false }), 'notify', 'test_app', {
       SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://localhost/',
     });

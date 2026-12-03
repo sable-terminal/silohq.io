@@ -164,8 +164,9 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     await page.getByText('Ledger is live').waitFor();
     // Live: the steps give way to what it is for now, and the next useful thing (D372).
     await page.getByRole('heading', { name: 'Live', exact: true }).waitFor();
-    await page.getByText(/^People can query Ledger now/).waitFor();
-    await page.getByRole('button', { name: 'Make its object types' }).waitFor();
+    // Its object types were made as they were confirmed (D379), so it is ready to be asked about, by them.
+    await page.getByText(/^People can find, query and ask about Ledger's Customers and Invoices now\.$/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Make its object types' }).count(), 0, 'nothing left to make');
     await shot(page, 'build-live');
     assert.deepEqual(problems, []);
   });
