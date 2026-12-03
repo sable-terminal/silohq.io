@@ -19,8 +19,10 @@ export interface Place {
   /** The capabilities this place is the home of: each route has exactly one home (tests/navigation.test.ts). */
   routes: readonly RouteName[];
   icon?: IconName;
-  /** False: not listed in the sidebar (a developer's tool), reached where it is needed and found by search. */
+  /** False: not one of its area's tabs (a developer's tool), reached where it is needed and found by search. */
   sidebar?: false;
+  /** Under its area's More menu rather than a tab of its own: a job done now and then (the production UI, 3 Dec). */
+  more?: true;
 }
 
 export interface Area {

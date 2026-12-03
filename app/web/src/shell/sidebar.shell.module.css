@@ -336,3 +336,19 @@
     box-shadow: var(--shadow);
   }
 }
+
+/* Manage Silo folds away: its label is the button. */
+.groupToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.groupToggle:hover {
+  color: var(--nav-text);
+}

@@ -1,10 +1,10 @@
 'use client';
 
-// Quick access on Home (D331; a launcher since D333, Tommy chose "Launcher grid"): a small switch
-// beside the heading between Tools, Apps and Dashboard, and under it a launcher filling its panel
-// (D334): three to a row in cells divided by hairlines, an icon over each name and, with room, a
-// line on what it is for, the icons and type growing with the cells.
-// - Tools: Silo's areas; one the person may not use is shown disabled with what it needs.
+// Continue where you left off, on Home (D331; a launcher since D333; the production UI, 3 Dec: the areas are the
+// sidebar's alone, so this holds the person's own work): a small switch beside the heading between Recent, Apps and
+// Dashboard, and under it a launcher filling its panel (D334): three to a row in cells divided by hairlines, an icon over
+// each name and, with room, a line on what it is for.
+// - Recent: the questions the person asked lately, newest first, each opening its thread.
 // - Apps: the apps the person starred (marked with a star), then the organisation's other
 //   published apps, newest first; the last place opens all of them where there are more.
 // - Dashboard: the saved views the person favourited onto their dashboard.
@@ -15,31 +15,18 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import type { Output } from '../../api/client.api.ts';
 import { LinkButton } from '../../components/button.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
-import { Tooltip } from '../../components/tooltip.component.tsx';
-import { usePermit } from '../../data/query.data.ts';
-import { AREAS } from '../../navigation/areas.navigation.ts';
-import { appHref } from '../../navigation/links.navigation.ts';
-import { useWorkspace } from '../../shell/context.shell.tsx';
+import { usePermit, useQuery } from '../../data/query.data.ts';
+import { appHref, threadHref } from '../../navigation/links.navigation.ts';
 import { formatTime } from '../../utils/format.util.ts';
 import { usePublishedApps } from './estate.view.tsx';
 import styles from './quick.view.module.css';
 
 type Briefing = Output<'readBriefing'>;
-type Kind = 'tools' | 'apps' | 'dashboard';
-const KINDS: readonly { id: Kind; label: string }[] = [{ id: 'tools', label: 'Tools' }, { id: 'apps', label: 'Apps' }, { id: 'dashboard', label: 'Dashboard' }];
+type Kind = 'recent' | 'apps' | 'dashboard';
+const KINDS: readonly { id: Kind; label: string }[] = [{ id: 'recent', label: 'Recent' }, { id: 'apps', label: 'Apps' }, { id: 'dashboard', label: 'Dashboard' }];
 const KEY = 'silo.home.quick';
 /** Places a tab shows at most; the last opens the rest where there are more. */
 const MOST = 15;
-
-/** Every area but Home and Siloes. */
-const TOOLS = ['explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files'];
-
-/** Each tool in a few words. */
-const TOOL_LINE: Record<string, string> = {
-  explorer: 'Find and open objects', clones: 'Your estate, live', studio: 'Apps, workbooks, reports', ask: 'Questions in plain words',
-  scenarios: 'What-if, before you act', governance: 'Approvals, changes, audit', connect: 'Systems and agents', ontology: 'Objects, links, Actions',
-  files: 'Exports and uploads',
-};
 
 /** A place in the launcher: an icon over its name and, with room, its line. */
 function Place({ href, icon, name, line, title, starred = false }: {
@@ -75,28 +62,29 @@ function Nothing({ title, children, action }: { title: string; children: ReactNo
   );
 }
 
-function Tools() {
-  const workspace = useWorkspace();
-  const rail = new Map(workspace.rail.map((r) => [r.item as string, r]));
+/** The questions the person asked lately, each opening its thread where it was left. */
+function Recent() {
+  const threads = useQuery('listAskThreads', { query: { archived: 'false', limit: MOST } }, { staleMs: 60_000 });
+  if (threads.data === undefined) return <p className={styles.empty}>{threads.status === 'error' ? 'Your recent questions could not be read.' : 'Reading your recent questions…'}</p>;
+  if (threads.data.threads.length === 0) {
+    return (
+      <div className={styles.empty}>
+        <p>The questions you ask are kept here, to pick up where you left off.</p>
+        <LinkButton size="sm" variant="primary" icon="ask" href="/ask/threads/">Ask a question</LinkButton>
+      </div>
+    );
+  }
   return (
-    <ul className={styles.grid}>
-      {AREAS.filter((a) => TOOLS.includes(a.id)).map((a) => {
-        const item = rail.get(a.id);
-        const needs = item !== undefined && !item.available && item.needs !== null
-          ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
-        if (needs === undefined) return <Place key={a.id} href={a.href} icon={a.icon} name={a.label} line={TOOL_LINE[a.id]} title={a.tip} />;
-        return (
-          <li key={a.id}>
-            <Tooltip content={needs}>
-              <span className={styles.place} aria-disabled="true" tabIndex={0}>
-                <span className={styles.icon} aria-hidden="true"><Icon name={a.icon} size={20} /></span>
-                <span className={styles.name}>{a.label}</span>
-                <span className={styles.line}>Not open to you</span>
-              </span>
-            </Tooltip>
-          </li>
-        );
-      })}
+    <ul className={styles.recent}>
+      {threads.data.threads.slice(0, MOST).map((t) => (
+        <li key={t.id}>
+          <Link href={threadHref(t.id) as never} className={styles.recentRow} title={t.opening ?? t.title}>
+            <Icon name={t.aiAgentId !== null ? 'agent' : 'ask'} size={15} />
+            <span className={styles.recentText}>{t.opening ?? t.title}</span>
+            <span className={styles.recentWhen}>{formatTime(t.lastActivityAt)}</span>
+          </Link>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -151,12 +139,12 @@ function Dashboard({ section }: { section: Briefing['dashboard'] }) {
 }
 
 export function Quick({ apps, dashboard }: { apps: Briefing['apps']; dashboard: Briefing['dashboard'] }) {
-  const [tab, setTab] = useState<Kind>('tools');
+  const [tab, setTab] = useState<Kind>('recent');
   const switcher = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     try {
       const kept = window.localStorage.getItem(KEY);
-      if (kept === 'tools' || kept === 'apps' || kept === 'dashboard') setTab(kept);
+      if (kept === 'recent' || kept === 'apps' || kept === 'dashboard') setTab(kept);
     } catch {
       // A convenience only.
     }
@@ -180,8 +168,8 @@ export function Quick({ apps, dashboard }: { apps: Briefing['apps']; dashboard: 
   return (
     <>
       <div className={styles.head}>
-        <h2 id="home-quick" className={styles.title}>Quick access</h2>
-        <div ref={switcher} role="tablist" aria-label="Quick access" className={styles.switch} onKeyDown={onKeyDown}>
+        <h2 id="home-quick" className={styles.title}>Continue where you left off</h2>
+        <div ref={switcher} role="tablist" aria-label="Continue where you left off" className={styles.switch} onKeyDown={onKeyDown}>
           {KINDS.map((k) => (
             <button key={k.id} type="button" role="tab" id={`quick-tab-${k.id}`} data-kind={k.id} aria-selected={tab === k.id}
               aria-controls="quick-panel" tabIndex={tab === k.id ? 0 : -1} className={styles.switchButton} onClick={() => choose(k.id)}>
@@ -191,7 +179,7 @@ export function Quick({ apps, dashboard }: { apps: Briefing['apps']; dashboard: 
         </div>
       </div>
       <div id="quick-panel" role="tabpanel" aria-labelledby={`quick-tab-${tab}`} className={styles.panel}>
-        {tab === 'tools' ? <Tools /> : tab === 'apps' ? <Apps starred={apps} /> : <Dashboard section={dashboard} />}
+        {tab === 'recent' ? <Recent /> : tab === 'apps' ? <Apps starred={apps} /> : <Dashboard section={dashboard} />}
       </div>
     </>
   );

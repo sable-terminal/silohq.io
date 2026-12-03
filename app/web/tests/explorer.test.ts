@@ -194,7 +194,8 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
   });
 
   test('search: before typing, how it works; then matches by type, coverage stated, every source not searched named with why', async () => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Search', exact: true }).click();
+    // Searching every object is the header's search; its full results are their own page.
+    await page.goto(`${origin}/explorer/search/`);
     await page.getByRole('list', { name: 'How search works' }).waitFor();
     assert.equal(await page.getByRole('complementary', { name: 'Narrow by type' }).getByRole('checkbox', { name: 'All types' }).isChecked(), true);
     await shot(page, 'explorer-search-idle');

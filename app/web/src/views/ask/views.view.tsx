@@ -32,6 +32,7 @@ import { ResultByRef } from '../../results/result.result.tsx';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
+import { AskFrame } from './frame.view.tsx';
 import styles from './ask.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -195,29 +196,32 @@ export function SavedViews() {
   const viewId = params.get('view') ?? undefined;
   usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Saved views' });
   return (
-    <Page title="Saved views" description="Answers and object sets kept to run again: each runs again when opened, as whoever opens it, and costs nothing."
-      crumbs={[{ label: 'Ask', href: '/ask/threads/' }]}
-      actions={<Link href="/ask/threads/?new=1">Ask a question to save</Link>}>
-      <Inherited />
-      <Tabs label="Saved views" tabs={TABS} current={tab} onChange={setTab} />
-      <TabPanel id={tab}>
-        <Toolbar><SearchInput label="Search saved views" value={search} onChange={setSearch} /></Toolbar>
-        <QueryView query={views} what="Saved views" isEmpty={(d) => d.views.length === 0}
-          empty={tab === 'mine'
-            ? <Tutorial of="ask.views" icon="star" title="No saved views yet">Save an answer from Ask, or a narrowed type from Explorer, to run it again here.</Tutorial>
-            : <EmptyState icon="star" title={tab === 'shared' ? 'Nothing shared with you yet' : tab === 'favourited' ? 'Your dashboard is empty' : 'Nothing archived'} />}>
-          {(d) => (
-            <DataTable label="Saved views" rows={d.views} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ask/views/', { view: v.id, ...(tab === 'mine' ? {} : { set: tab }) })} columns={[
-              { id: 'name', header: 'View', primary: true, sortValue: (v) => v.name, cell: (v) => <>{v.name} {v.favourited ? <Badge tone="accent" icon="star">dashboard</Badge> : null}</> },
-              { id: 'kind', header: 'Kind', width: 'sm', cell: (v) => KIND[v.kind] },
-              { id: 'owner', header: 'Owner', width: 'md', cell: (v) => (v.access === 'owner' ? 'You' : people.nameOf(v.ownerMembershipId)) },
-              { id: 'access', header: 'You may', width: 'sm', cell: (v) => (v.access === 'owner' ? 'Everything' : humanise(v.access)) },
-              { id: 'ran', header: 'Last run', width: 'sm', sortValue: (v) => v.lastRunAt ?? '', cell: (v) => (v.lastRunAt === null ? 'Not yet' : <Time value={v.lastRunAt} />) },
-            ]} />
-          )}
-        </QueryView>
-      </TabPanel>
-      {viewId !== undefined ? <ViewDetail key={viewId} viewId={viewId} onClose={() => set({ view: undefined })} /> : null}
-    </Page>
+    <AskFrame place="views">
+      <section className={styles.main} aria-label="Saved answers">
+        <Page title="Saved answers" description="Answers and object sets kept to run again: each runs again when opened, as whoever opens it, and costs nothing."
+          actions={<Link href="/ask/threads/?new=1">Ask a question to save</Link>}>
+          <Inherited />
+          <Tabs label="Saved views" tabs={TABS} current={tab} onChange={setTab} />
+          <TabPanel id={tab}>
+            <Toolbar><SearchInput label="Search saved views" value={search} onChange={setSearch} /></Toolbar>
+            <QueryView query={views} what="Saved views" isEmpty={(d) => d.views.length === 0}
+              empty={tab === 'mine'
+                ? <Tutorial of="ask.views" icon="star" title="No saved answers yet">Save an answer from Ask, or a narrowed type from Explorer, to run it again here.</Tutorial>
+                : <EmptyState icon="star" title={tab === 'shared' ? 'Nothing shared with you yet' : tab === 'favourited' ? 'Your dashboard is empty' : 'Nothing archived'} />}>
+              {(d) => (
+                <DataTable label="Saved views" rows={d.views} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ask/views/', { view: v.id, ...(tab === 'mine' ? {} : { set: tab }) })} columns={[
+                  { id: 'name', header: 'View', primary: true, sortValue: (v) => v.name, cell: (v) => <>{v.name} {v.favourited ? <Badge tone="accent" icon="star">dashboard</Badge> : null}</> },
+                  { id: 'kind', header: 'Kind', width: 'sm', cell: (v) => KIND[v.kind] },
+                  { id: 'owner', header: 'Owner', width: 'md', cell: (v) => (v.access === 'owner' ? 'You' : people.nameOf(v.ownerMembershipId)) },
+                  { id: 'access', header: 'You may', width: 'sm', cell: (v) => (v.access === 'owner' ? 'Everything' : humanise(v.access)) },
+                  { id: 'ran', header: 'Last run', width: 'sm', sortValue: (v) => v.lastRunAt ?? '', cell: (v) => (v.lastRunAt === null ? 'Not yet' : <Time value={v.lastRunAt} />) },
+                ]} />
+              )}
+            </QueryView>
+          </TabPanel>
+          {viewId !== undefined ? <ViewDetail key={viewId} viewId={viewId} onClose={() => set({ view: undefined })} /> : null}
+        </Page>
+      </section>
+    </AskFrame>
   );
 }

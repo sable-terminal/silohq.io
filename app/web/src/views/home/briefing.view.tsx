@@ -18,7 +18,7 @@ import { Time } from '../../components/time.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { HomeBackdrop } from './backdrop.view.tsx';
 import { Inbox } from './inbox.view.tsx';
-import { Estate, HomeSearch } from './estate.view.tsx';
+import { Estate, HomeAsk } from './estate.view.tsx';
 import { Quick } from './quick.view.tsx';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
 import { formatTime } from '../../utils/format.util.ts';
@@ -76,7 +76,7 @@ export function Briefing() {
       <HomeBackdrop />
       <Page title={`${greeting()}, ${workspace.person.firstName}`} description={[organisation, today].filter(Boolean).join(' · ')} width="full" hero fill>
         <div className={styles.home}>
-          <HomeSearch />
+          <HomeAsk />
           <Estate />
           <QueryView query={briefing} what="Your briefing" skeleton>
             {(b: Briefing) => (

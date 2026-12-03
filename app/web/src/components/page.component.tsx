@@ -34,7 +34,8 @@ export function Page({ title, description, crumbs, actions, meta, children, widt
   return (
     <div className={[styles.page, styles[width], hero ? styles.hero : '', fill ? styles.fill : ''].filter(Boolean).join(' ')}>
       <header className={styles.header}>
-        {crumbs !== undefined && crumbs.length > 0 ? (
+        {/* A lone crumb names the area the sidebar and its tabs already show (the production UI, 3 Dec): only a trail is shown. */}
+        {crumbs !== undefined && crumbs.length > 1 ? (
           <nav aria-label="Breadcrumb" className={styles.crumbs}>
             <ol>
               {crumbs.map((crumb, i) => (

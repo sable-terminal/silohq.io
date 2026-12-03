@@ -55,7 +55,7 @@ export function definitionText(set: ObjectSet, lookup: Lookup | undefined, names
   }
 }
 
-function SetDetail({ set, onClose, names }: { set: ObjectSet; onClose: () => void; names: (id: string) => string }) {
+export function SetDetail({ set, onClose, names }: { set: ObjectSet; onClose: () => void; names: (id: string) => string }) {
   const workspace = useWorkspace();
   const say = useToast();
   const people = useDirectory();

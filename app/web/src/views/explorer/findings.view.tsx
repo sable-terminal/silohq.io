@@ -336,7 +336,7 @@ function FindingsList() {
       {rank.error !== undefined ? <ErrorMessage error={rank.error} /> : null}
       {ranked !== undefined ? <Banner tone="info" action={<Button size="sm" variant="ghost" onClick={() => setRanked(undefined)}>Back to score order</Button>}>Ordered by the AI ranking; each ranked finding says why.</Banner> : null}
       <QueryView query={findings} what="Findings" isEmpty={(d) => d.findings.length === 0}
-        empty={<Tutorial of="explorer.findings" icon="sparkle" title="No findings">Recognition raises findings as its detectors run over the types configured for them (Ontology › Detectors).</Tutorial>}>
+        empty={<Tutorial of="explorer.findings" icon="sparkle" title="No findings">Silo raises findings as its detectors run over the types set up for them (Organisation model › More › Detectors).</Tutorial>}>
         {(d) => (
           <>
             <DataTable label="Findings" rows={rows} rowKey={(f) => f.id} rowHref={(f) => findingHref(f.id)} columns={[
@@ -482,9 +482,41 @@ function Investigate({ open, onClose }: { open: boolean; onClose: () => void }) 
   );
 }
 
-const TABS: TabDef<'findings' | 'outcomes' | 'associations'>[] = [
-  { id: 'findings', label: 'Findings' }, { id: 'outcomes', label: 'Outcomes' }, { id: 'associations', label: 'Occurring together' },
+const TABS: TabDef<'found' | 'findings' | 'outcomes' | 'associations'>[] = [
+  { id: 'found', label: 'What Silo found' }, { id: 'findings', label: 'Every finding' }, { id: 'outcomes', label: 'Outcomes' }, { id: 'associations', label: 'Occurring together' },
 ];
+
+/**
+ * What Silo's scan found (D414; the production UI, 3 Dec: findings in words first, the table for those who analyse them):
+ * each finding as one sentence about what it names, what is at stake, and the ways on: open it, or ask about it.
+ */
+function FoundList() {
+  const found = useQuery('listScanFindings', { query: { limit: 100 } }, { keepPrevious: true, staleMs: 60_000 });
+  return (
+    <QueryView query={found} what="What Silo found" isEmpty={(d) => d.findings.length === 0}
+      empty={<EmptyState icon="sparkle" title="Nothing found going wrong">Silo's scan looks for work running late, prices creeping up, failures, overdue records and single sources. Nothing stands out now.</EmptyState>}>
+      {(d) => (
+        <>
+          <ul className={styles.found} aria-label="What Silo found">
+            {d.findings.map((f) => {
+              const stake = scanStake(f);
+              return (
+                <li key={f.findingId} className={styles.foundRow}>
+                  <span className={styles.foundText}>
+                    <Link href={findingHref(f.findingId) as never} className={styles.foundSentence}>{scanSentence(f)}</Link>
+                    <span className={styles.muted}>{f.detectorName}{stake === undefined ? '' : ` · ${stake}`} · <Time value={f.raisedAt} /></span>
+                  </span>
+                  <Link href={hrefWith('/ask/threads/', { new: 1, q: scanQuestion(f) }) as never} className={styles.foundAsk}>Ask about it</Link>
+                </li>
+              );
+            })}
+          </ul>
+          {d.withheld > 0 ? <p className={styles.muted}>{plural(d.withheld, 'finding')} you may not see.</p> : null}
+        </>
+      )}
+    </QueryView>
+  );
+}
 
 export function Findings() {
   const workspace = useWorkspace();
@@ -493,15 +525,14 @@ export function Findings() {
   const [investigating, setInvestigating] = useState(false);
   const findingId = params.get('finding') ?? undefined;
   const blockedOf = usePermits();
-  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Findings', status: workspace.lens === undefined ? 'No Lens applies' : `Lens: ${workspace.lens.name}` });
+  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Findings', status: workspace.lens === undefined ? 'Viewing everything' : `Viewing through your Lens ${workspace.lens.name}` });
   return (
-    <Page title="Findings" description="What Recognition noticed in your data, ranked by what matters. Each is a computed fact; you decide what it means."
-      crumbs={[{ label: 'Explorer', href: '/explorer/types/' }]}
-      meta={workspace.lens === undefined ? <span>No Lens on: what you decide here is shared with your organisation</span> : <span>Under your Lens {workspace.lens.name}</span>}
+    <Page title="Findings" description="What Silo found going wrong in your systems, ranked by what matters. Each is a fact Silo worked out; you decide what it means."
+      meta={workspace.lens === undefined ? <span>What you decide here is shared with your organisation</span> : <span>Viewing through your Lens {workspace.lens.name}: what you decide here is yours</span>}
       actions={<Button icon="search" blocked={blockedOf('investigateRecognition')} onClick={() => setInvestigating(true)}>Investigate a type</Button>}>
       <Tabs label="Findings" tabs={TABS} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
-        {tab === 'findings' ? <FindingsList /> : tab === 'outcomes' ? <Outcomes /> : <Associations />}
+        {tab === 'found' ? <FoundList /> : tab === 'findings' ? <FindingsList /> : tab === 'outcomes' ? <Outcomes /> : <Associations />}
       </TabPanel>
       {findingId !== undefined ? <FindingDetail key={findingId} findingId={findingId} onClose={() => set({ finding: undefined })} /> : null}
       <Investigate open={investigating} onClose={() => setInvestigating(false)} />

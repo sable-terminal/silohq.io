@@ -121,7 +121,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
   });
 
   test('the list shows it with where it stands', async () => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Connections', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Connections sections' }).getByRole('link', { name: 'Connections', exact: true }).click();
     const row = page.getByRole('table', { name: 'Connections' }).getByRole('row').filter({ hasText: 'Sales CRM' });
     await row.waitFor();
     assert.match(await row.innerText(), /Being tested/);

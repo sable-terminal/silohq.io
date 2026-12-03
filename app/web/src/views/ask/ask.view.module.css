@@ -958,3 +958,89 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
+
+/* ----------------------------------------------------------------------------- one Ask (the production UI, 3 Dec) */
+
+.sideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* The rail hidden: a slim strip keeps the way back and a new question. */
+.railStrip {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 48px;
+  padding: 12px 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.railStripNew {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+}
+
+.layout[data-working="true"] .railStrip {
+  display: none;
+}
+
+.archivedToggle {
+  display: block;
+  margin: 12px 16px 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.archivedToggle:hover {
+  color: var(--text);
+}
+
+.sideLink[aria-current='page'] {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+/* The start screen's groups of questions to begin with. */
+.starters {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  justify-items: center;
+}
+
+.startersTitle {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs, 12px);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* "Your checks" opens a dialog, so it is a button; it reads as the library's other entries. */
+.sideFoot button.sideLink {
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  font-weight: inherit;
+}

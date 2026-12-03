@@ -120,12 +120,12 @@ export const TUTORIALS = {
   // Ask
   'ask.views': { steps: [
     { icon: 'ask', title: 'Ask a question', copy: 'In Ask, or build an analysis in Explorer.', link: { label: 'Ask', href: '/ask/threads/' } },
-    { icon: 'star', title: 'Save the result', copy: 'A saved view runs again each time it is opened.' },
-    { icon: 'chart', title: 'Favourite it', copy: 'A favourited view becomes a tile on your dashboard.' },
+    { icon: 'star', title: 'Save the answer', copy: 'A saved answer runs again each time it is opened.' },
+    { icon: 'chart', title: 'Favourite it', copy: 'A favourited answer becomes a tile on your dashboard.' },
   ] },
   'ask.dashboard': { steps: [
     { icon: 'star', title: 'Save a view', copy: 'From Ask or Explorer.', link: { label: 'Saved views', href: '/ask/views/' } },
-    { icon: 'pin', title: 'Favourite it', copy: 'Each favourited view appears here as a tile.' },
+    { icon: 'pin', title: 'Favourite it', copy: 'Each favourited answer appears here as a tile.' },
     { icon: 'chart', title: 'Arrange the tiles', copy: 'See every favourite at once, run again each time.' },
   ] },
   // Scenarios

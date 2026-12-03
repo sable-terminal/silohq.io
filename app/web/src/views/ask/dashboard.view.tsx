@@ -23,6 +23,8 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { ResultByRef } from '../../results/result.result.tsx';
 import { humanise, plural } from '../../utils/format.util.ts';
 import grid from '../studio/grid.view.module.css';
+import { AskFrame } from './frame.view.tsx';
+import askStyles from './ask.view.module.css';
 import styles from './dashboard.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -70,41 +72,45 @@ export function Dashboard() {
   };
 
   return (
-    <Page title="Dashboard" description="Your favourited saved views, run again each time you open them. A dashboard is yours; one for a team is a Studio app." width="full"
-      actions={<Button icon="download" blocked={exportIt.blocked} disabled={(dashboard.data?.tiles.length ?? 0) === 0} onClick={() => setExporting(true)}>Export</Button>}>
-      {exporting ? <DocumentExportDialog what="your dashboard" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setExporting(false)}
-        onExport={async (format) => { const r = await exportIt.run({ body: { format } }); if (r.ok) say(`Saved to Files as ${r.data.file.name}`); return r.ok; }} /> : null}
-      {move.error !== undefined ? <ErrorMessage error={move.error} /> : null}
-      {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
-      <QueryView query={dashboard} what="Your dashboard" isEmpty={(d) => d.tiles.length === 0}
-        empty={<Tutorial of="ask.dashboard" icon="chart" title="Your dashboard is empty" action={<Link href="/ask/views/">Your saved views</Link>}>
-          Favourite a saved view in Explorer or Ask to add it here.
-        </Tutorial>}>
-        {(d) => (
-          <div className={grid.grid}>
-            {d.tiles.map((t) => {
-              const [c, r, w, h] = t.grid;
-              return (
-                <section key={t.tileId} aria-labelledby={`tile-${t.tileId}`}
-                  className={[grid.cell, grid[`c${Math.min(c, 12)}`], grid[`w${Math.min(w, 12)}`], grid[`r${Math.min(r, 200)}`], grid[`h${Math.min(h, 50)}`], styles.tile].join(' ')}>
-                  <div className={styles.tileHead}>
-                    <h2 id={`tile-${t.tileId}`} className={styles.tileTitle}>{t.view.name}</h2>
-                    <span className={styles.controls} role="group" aria-label={`Move ${t.view.name}`}>
-                      <IconButton size="sm" label="Move left" icon="arrowLeft" onClick={() => shift(t, -1, 0)} blocked={move.blocked} />
-                      <IconButton size="sm" label="Move right" icon="arrowRight" onClick={() => shift(t, 1, 0)} blocked={move.blocked} />
-                      <IconButton size="sm" label="Move up" icon="chevronUp" onClick={() => shift(t, 0, -1)} blocked={move.blocked} />
-                      <IconButton size="sm" label="Move down" icon="chevronDown" onClick={() => shift(t, 0, 1)} blocked={move.blocked} />
-                      <IconButton size="sm" label={`Remove ${t.view.name} from the dashboard`} icon="close" blocked={remove.blocked}
-                        onClick={() => void remove.run({ params: { viewId: t.view.id } })} />
-                    </span>
-                  </div>
-                  <TileBody viewId={t.view.id} kind={t.view.kind} tile={{ w, h }} />
-                </section>
-              );
-            })}
-          </div>
-        )}
-      </QueryView>
-    </Page>
+    <AskFrame place="dashboard">
+      <section className={askStyles.main} aria-label="Your dashboard">
+        <Page title="Dashboard" description="Your favourited saved views, run again each time you open them. A dashboard is yours; one for a team is a Studio app." width="full"
+          actions={<Button icon="download" blocked={exportIt.blocked} disabled={(dashboard.data?.tiles.length ?? 0) === 0} onClick={() => setExporting(true)}>Export</Button>}>
+          {exporting ? <DocumentExportDialog what="your dashboard" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setExporting(false)}
+            onExport={async (format) => { const r = await exportIt.run({ body: { format } }); if (r.ok) say(`Saved to Files as ${r.data.file.name}`); return r.ok; }} /> : null}
+          {move.error !== undefined ? <ErrorMessage error={move.error} /> : null}
+          {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
+          <QueryView query={dashboard} what="Your dashboard" isEmpty={(d) => d.tiles.length === 0}
+            empty={<Tutorial of="ask.dashboard" icon="chart" title="Your dashboard is empty" action={<Link href="/ask/views/">Your saved views</Link>}>
+              Favourite a saved view in Explorer or Ask to add it here.
+            </Tutorial>}>
+            {(d) => (
+              <div className={grid.grid}>
+                {d.tiles.map((t) => {
+                  const [c, r, w, h] = t.grid;
+                  return (
+                    <section key={t.tileId} aria-labelledby={`tile-${t.tileId}`}
+                      className={[grid.cell, grid[`c${Math.min(c, 12)}`], grid[`w${Math.min(w, 12)}`], grid[`r${Math.min(r, 200)}`], grid[`h${Math.min(h, 50)}`], styles.tile].join(' ')}>
+                      <div className={styles.tileHead}>
+                        <h2 id={`tile-${t.tileId}`} className={styles.tileTitle}>{t.view.name}</h2>
+                        <span className={styles.controls} role="group" aria-label={`Move ${t.view.name}`}>
+                          <IconButton size="sm" label="Move left" icon="arrowLeft" onClick={() => shift(t, -1, 0)} blocked={move.blocked} />
+                          <IconButton size="sm" label="Move right" icon="arrowRight" onClick={() => shift(t, 1, 0)} blocked={move.blocked} />
+                          <IconButton size="sm" label="Move up" icon="chevronUp" onClick={() => shift(t, 0, -1)} blocked={move.blocked} />
+                          <IconButton size="sm" label="Move down" icon="chevronDown" onClick={() => shift(t, 0, 1)} blocked={move.blocked} />
+                          <IconButton size="sm" label={`Remove ${t.view.name} from the dashboard`} icon="close" blocked={remove.blocked}
+                            onClick={() => void remove.run({ params: { viewId: t.view.id } })} />
+                        </span>
+                      </div>
+                      <TileBody viewId={t.view.id} kind={t.view.kind} tile={{ w, h }} />
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </QueryView>
+        </Page>
+      </section>
+    </AskFrame>
   );
 }

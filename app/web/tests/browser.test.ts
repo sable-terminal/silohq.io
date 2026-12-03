@@ -100,11 +100,12 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(`${origin}/connect/connections/`);
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('link', { name: 'Home', exact: true }).waitFor();
-    for (const item of ['Ask', 'Home', 'Explorer', 'Clones', 'Studio', 'Scenarios', 'Governance', 'Connect', 'Ontology', 'Files']) {
-      assert.equal(await nav.getByRole('link', { name: item, exact: true }).count(), 1, item);
-    }
+    // Home first (Silo opens there), then Ask; one entry an area: its sections are tabs along the top of its pages.
+    const areas = await nav.getByRole('link').evaluateAll((all) => all.map((el) => el.textContent?.trim() ?? '').filter((t) => t !== ''));
+    assert.deepEqual(areas.filter((a) => a !== 'Silo'), ['Home', 'Ask', 'Explore', 'Findings', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files']);
     assert.equal(await nav.getByText('Siloes', { exact: true }).count(), 0, 'Siloes is absent until a Silo is enabled');
-    assert.equal(await nav.getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the section is marked');
+    assert.equal(await nav.getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the area is marked');
+    assert.equal(await page.getByRole('navigation', { name: 'Connections sections' }).getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the section is marked');
     await nav.getByRole('button', { name: /Acme/ }).waitFor();
 
     // The header: search, + and the Lens on the left; the split screen, Settings, Notifications, Help, Tickets, then Profile at the right edge.
@@ -182,19 +183,20 @@ describe('the web client in a browser', { skip }, () => {
     await signIn(page, 'root@acme.example');
     await page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Root$/ }).waitFor();
     await page.getByText('You are all caught up').waitFor();
-    // D302: the organisation panel and search above; the five sections read left column, then right.
-    await page.getByRole('search').getByRole('searchbox', { name: 'Search your systems' }).waitFor();
-    await page.getByRole('heading', { name: 'Your organisation' }).waitFor();
+    // D302: the organisation panel and a box to ask Silo above (searching is the header's); the sections below.
+    await page.getByRole('textbox', { name: 'Ask Silo a question' }).waitFor();
+    await page.getByRole('heading', { name: 'Your organisation at a glance' }).waitFor();
     // D333: what needs the person is one inbox; quick access a launcher of Tools, Apps or Dashboard.
     await page.getByText(/nothing waits on you/).waitFor();
     assert.equal(await page.getByText(/Could not read/).count(), 0, 'every source answered');
-    const quick = page.getByRole('tablist', { name: 'Quick access' });
+    // Where the person left off: their recent questions, apps and dashboard (the areas are the sidebar's alone).
+    const quick = page.getByRole('tablist', { name: 'Continue where you left off' });
     await quick.getByRole('tab', { name: 'Apps' }).click();
     await page.locator('#quick-panel').getByText(/No apps yet|Starred/).first().waitFor();
     await quick.getByRole('tab', { name: 'Dashboard' }).click();
     await page.locator('#quick-panel').getByText(/Nothing on your dashboard/).first().waitFor();
-    await quick.getByRole('tab', { name: 'Tools' }).click();
-    await page.locator('#quick-panel').getByRole('link', { name: 'Explorer' }).waitFor();
+    await quick.getByRole('tab', { name: 'Recent' }).click();
+    await page.locator('#quick-panel').getByRole('link', { name: 'Ask a question' }).waitFor();
     await shot(page, 'home');
     await page.emulateMedia({ colorScheme: 'dark' });
     await shot(page, 'home-dark');

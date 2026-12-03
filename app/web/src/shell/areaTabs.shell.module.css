@@ -1,0 +1,57 @@
+/* An area's sections along the top of its pages: one quiet row, the current one underlined in the accent. */
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.list {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.tab[aria-disabled='true'] {
+  color: var(--text-disabled, var(--text-muted));
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.list > li {
+  display: flex;
+  align-items: center;
+}
+
+.more {
+  margin-left: 4px;
+  color: var(--text-muted);
+}

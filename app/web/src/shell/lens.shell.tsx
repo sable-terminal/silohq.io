@@ -1,8 +1,9 @@
 'use client';
 
-// The Lens chip (spec 38.9): which of the person's Lenses applies, across Explorer, object views,
-// the Clone Canvas, Ask and Recognition. A Lens belongs to the membership; the one chosen is kept
-// in this browser for that membership. Choosing none shows the shared ontology alone.
+// What the person is viewing (spec 38.9's Lens chip; the production UI, 3 Dec: nobody has to understand a Lens to use
+// Silo): everything they may see, as the organisation shares it, unless they choose one of their Lenses, which applies
+// across Explore, object views, the canvas, Ask and Findings. A Lens belongs to the membership; the one chosen is kept in
+// this browser for that membership.
 
 import Link from 'next/link';
 import { Button } from '../components/button.component.tsx';
@@ -15,14 +16,14 @@ import styles from './lens.shell.module.css';
 
 export function LensChip() {
   const workspace = useWorkspace();
-  const label = workspace.lens === undefined ? 'No Lens' : workspace.lens.name;
+  const label = workspace.lens === undefined ? 'Everything' : workspace.lens.name;
   return (
-    <Popover label="Choose a Lens" side="bottom" align="start" className={styles.panel}
+    <Popover label="What you are viewing" side="bottom" align="start" className={styles.panel}
       open={workspace.panel?.name === 'lens'}
       onOpenChange={(open) => (open ? workspace.panel?.name !== 'lens' && workspace.openPanel('lens') : workspace.panel?.name === 'lens' && workspace.closePanel())}
       renderTrigger={(props) => (
-        <Button {...props} variant="ghost" icon="lens" iconEnd="chevronDown" className={styles.chip} aria-label={`Lens: ${label}. Choose a Lens`}>
-          <span className={styles.chipText}>{label}</span>
+        <Button {...props} variant="ghost" icon="lens" iconEnd="chevronDown" className={styles.chip} aria-label={`Lens: viewing ${label}. Change what you are viewing`}>
+          <span className={styles.chipText}><span className={styles.chipLead}>Viewing</span> {label}</span>
         </Button>
       )}>
       {(close) => <LensList close={close} />}
@@ -45,8 +46,8 @@ function LensList({ close }: { close: () => void }) {
         <button type="button" className={styles.option} aria-pressed={chosen} onClick={() => choose(lens)}>
           <span className={styles.tick}>{chosen ? <Icon name="check" size={14} /> : null}</span>
           <span className={styles.text}>
-            <span>{lens?.name ?? 'No Lens'}</span>
-            <span className={styles.detail}>{detail ?? (lens === undefined ? 'The shared ontology alone' : '')}</span>
+            <span>{lens?.name ?? 'Everything'}</span>
+            <span className={styles.detail}>{detail ?? (lens === undefined ? 'All you may see, as your organisation shares it' : '')}</span>
           </span>
         </button>
       </li>
@@ -54,7 +55,7 @@ function LensList({ close }: { close: () => void }) {
   };
   return (
     <div className={styles.body}>
-      <p className={styles.intro}>A Lens is your own private workspace over the shared data: what you decide about findings, the objects you gather and the links you rely on.</p>
+      <p className={styles.intro}>You see everything you may, as your organisation shares it. If you like, view it through one of your Lenses: a private layer of your own decisions about findings, the objects you gather and the links you rely on.</p>
       <ul className={styles.list}>
         {option(undefined)}
         {mine.data?.lenses.map((lens) => option({ id: lens.id, name: lens.name }, 'Yours'))}

@@ -64,3 +64,50 @@
 .clauseText { margin: 0; font-size: var(--text-sm); line-height: 1.6; overflow-wrap: anywhere; }
 .removed { background: var(--danger-soft); color: var(--text); text-decoration: line-through; }
 .added { background: var(--ok-soft); color: var(--text); text-decoration: none; }
+
+/* What Silo found, in words: one finding a row, the way on at its end. */
+.found {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  list-style: none;
+}
+
+.foundRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.foundRow:last-child {
+  border-bottom: 0;
+}
+
+.foundText {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.foundSentence {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+}
+
+.foundSentence:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.foundAsk {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--text-sm);
+}

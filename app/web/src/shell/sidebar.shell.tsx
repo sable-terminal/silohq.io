@@ -1,13 +1,13 @@
 'use client';
 
 // The sidebar: the organisation and cell at its head (switching organisation from there), spec
-// 33.3's eleven areas in their fixed order, each opening into its sections, and the collapse
-// control at its foot. The areas sit in labelled categories (D302): Home alone, then Work, then
-// Platform, each its own list named by its label. Collapsed, it shows the areas' icons with a
-// rule between categories, each area opening its sections in a flyout. An area or section the
-// person may not use is shown disabled with what it needs, never hidden; Siloes alone is absent
-// until the organisation switches Siloes on. Silo's wordmark keeps its dot, drawn in the
-// sidebar's lighter violet so that it reads on the dark fill.
+// 33.3's eleven areas in their fixed order, one entry each, and the collapse control at its foot.
+// An area's sections are tabs along the top of its pages (areaTabs.shell.tsx), so the sidebar
+// stays short. The areas sit in labelled categories (D302): Home and Ask, then Work, then Manage,
+// each its own list named by its label. Collapsed, it shows the areas' icons with a rule between
+// categories. An area the person may not use is shown disabled with what it needs, never hidden;
+// Siloes alone is absent until the organisation switches Siloes on. Silo's wordmark keeps its dot,
+// drawn in the sidebar's lighter violet so that it reads on the dark fill.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -21,13 +21,13 @@ import { useQuery } from '../data/query.data.ts';
 import { useStored } from '../hooks/storage.hook.ts';
 import { AREA_GROUPS, AREAS } from '../navigation/areas.navigation.ts';
 import { useOrganisationLogo } from '../hooks/organisationLogo.hook.ts';
-import { areaOf, placeOf } from '../navigation/places.navigation.ts';
+import { areaOf } from '../navigation/places.navigation.ts';
 import type { Area, Place } from '../navigation/types.navigation.ts';
 import { useWorkspace } from './context.shell.tsx';
 import styles from './sidebar.shell.module.css';
 
 /** Why a section cannot be used: none of the permissions its reads need is held anywhere. */
-function useSectionGate(): (place: Place) => string | undefined {
+export function useSectionGate(): (place: Place) => string | undefined {
   const held = useQuery('readMyPermissions', {}, { staleMs: 5 * 60_000 });
   return useMemo(() => {
     const index = new Map((held.data?.permissions ?? []).map((p) => [p.id, p]));
@@ -48,14 +48,10 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   const pathname = usePathname();
   const collapsed = workspace.preferences.railCollapsed && !mobileOpen;
   const current = areaOf(pathname);
-  const currentPlace = placeOf(pathname);
-  const gate = useSectionGate();
-  const [open, setOpen] = useStored<string[]>('silo.sidebar.open', []);
   const rail = new Map(workspace.rail.map((r) => [r.item, r]));
   const areas = AREAS.filter((area) => area.needsSiloes !== true || rail.has('siloes'));
-
-  const isOpen = (area: Area) => area.id === current?.id || open.includes(area.id);
-  const toggle = (area: Area) => setOpen(open.includes(area.id) ? open.filter((id) => id !== area.id) : [...open, area.id]);
+  // Manage Silo folds away (the production UI, 3 Dec): the machinery is one click off for those who need it.
+  const [manageShown, setManageShown] = useStored<boolean>('silo.sidebar.manage', true);
 
   return (
     <nav className={[styles.sidebar, collapsed ? styles.collapsed : '', mobileOpen ? styles.mobileOpen : ''].join(' ')} aria-label="Main">
@@ -68,19 +64,24 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
           const members = areas.filter((area) => group.areas.includes(area.id));
           if (members.length === 0) return null;
           const labelId = `sidebar-group-${group.id}`;
+          const folds = group.id === 'platform' && !collapsed;
+          const folded = folds && !manageShown && !members.some((a) => a.id === current?.id);
           return (
             <div key={group.id} className={styles.group}>
-              {group.label !== undefined
+              {group.label !== undefined && folds ? (
+                <button type="button" id={labelId} className={[styles.groupLabel, styles.groupToggle].join(' ')} aria-expanded={!folded}
+                  onClick={() => setManageShown(folded)}>
+                  {group.label}<Icon name={folded ? 'chevronRight' : 'chevronDown'} size={12} />
+                </button>
+              ) : group.label !== undefined
                 ? <span id={labelId} className={collapsed ? 'visually-hidden' : styles.groupLabel}>{group.label}</span> : null}
-              <ul className={styles.list} aria-labelledby={group.label !== undefined ? labelId : undefined}>
+              {folded ? null : <ul className={styles.list} aria-labelledby={group.label !== undefined ? labelId : undefined}>
                 {members.map((area) => {
                   const item = rail.get(area.id as never);
                   const needs = item !== undefined && !item.available && item.needs !== null
                     ? `Needs the ${item.needs.class} permission class (${item.needs.permissions.join(', ')})` : undefined;
                   const active = area.id === current?.id;
-                  if (collapsed) return <CollapsedArea key={area.id} area={area} active={active} needs={needs} gate={gate} currentPlace={currentPlace?.place} />;
-                  const single = area.sections.length === 1;
-                  const expanded = !single && isOpen(area);
+                  if (collapsed) return <CollapsedArea key={area.id} area={area} active={active} needs={needs} />;
                   return (
                     <li key={area.id} className={styles.area}>
                       <div className={[styles.areaRow, active ? styles.activeArea : ''].join(' ')}>
@@ -93,50 +94,16 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
                             </span>
                           </Tooltip>
                         ) : (
-                          <Link href={area.href as never} className={styles.areaLink} aria-current={single && active ? 'page' : undefined} title={area.tip}
-                            onClick={() => {
-                              if (!single && !open.includes(area.id)) setOpen([...open, area.id]);
-                              onNavigate();
-                            }}>
+                          <Link href={area.href as never} className={styles.areaLink} aria-current={active ? 'page' : undefined} title={area.tip} onClick={onNavigate}>
                             <Icon name={area.icon} size={18} />
                             <span className={styles.areaLabel}>{area.label}</span>
                           </Link>
                         )}
-                        {!single && needs === undefined ? (
-                          <button type="button" className={styles.disclose} aria-expanded={expanded} aria-controls={expanded ? `sections-${area.id}` : undefined}
-                            aria-label={`${expanded ? 'Hide' : 'Show'} ${area.label} sections`} onClick={() => toggle(area)}>
-                            <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={14} />
-                          </button>
-                        ) : null}
                       </div>
-                      {expanded ? (
-                        <ul id={`sections-${area.id}`} className={styles.sections}>
-                          {area.sections.filter((place) => place.sidebar !== false).map((place) => {
-                            const blocked = gate(place);
-                            const here = currentPlace?.place === place;
-                            return (
-                              <li key={place.id}>
-                                {blocked !== undefined ? (
-                                  <Tooltip content={blocked} side="right">
-                                    <span className={styles.section} aria-disabled="true" tabIndex={0}>
-                                      {place.label}
-                                      <span className="visually-hidden">: {blocked}</span>
-                                    </span>
-                                  </Tooltip>
-                                ) : (
-                                  <Link href={place.href as never} className={styles.section} aria-current={here ? 'page' : undefined} onClick={onNavigate}>
-                                    {place.label}
-                                  </Link>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : null}
                     </li>
                   );
                 })}
-              </ul>
+              </ul>}
             </div>
           );
         })}
@@ -152,7 +119,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   );
 }
 
-function CollapsedArea({ area, active, needs, gate, currentPlace }: { area: Area; active: boolean; needs: string | undefined; gate: (place: Place) => string | undefined; currentPlace: Place | undefined }) {
+function CollapsedArea({ area, active, needs }: { area: Area; active: boolean; needs: string | undefined }) {
   if (needs !== undefined) {
     return (
       <li className={styles.area}>
@@ -164,33 +131,13 @@ function CollapsedArea({ area, active, needs, gate, currentPlace }: { area: Area
       </li>
     );
   }
-  if (area.sections.length === 1) {
-    return (
-      <li className={styles.area}>
-        <Tooltip content={area.label} side="right">
-          <Link href={area.href as never} className={[styles.iconLink, active ? styles.activeArea : ''].join(' ')} aria-label={area.label} aria-current={active ? 'page' : undefined}>
-            <Icon name={area.icon} size={18} />
-          </Link>
-        </Tooltip>
-      </li>
-    );
-  }
-  const items: MenuEntry[] = [
-    { group: area.label },
-    ...area.sections.filter((place) => place.sidebar !== false).map((place): MenuEntry => ({
-      label: place.label, href: place.href, blocked: gate(place), checked: undefined,
-      description: currentPlace === place ? 'You are here' : undefined,
-    })),
-  ];
   return (
     <li className={styles.area}>
-      <Menu label={area.label} items={items} side="right" align="start" renderTrigger={(props) => (
-        <Tooltip content={area.label} side="right">
-          <button type="button" {...props} className={[styles.iconLink, active ? styles.activeArea : ''].join(' ')} aria-label={area.label}>
-            <Icon name={area.icon} size={18} />
-          </button>
-        </Tooltip>
-      )} />
+      <Tooltip content={area.label} side="right">
+        <Link href={area.href as never} className={[styles.iconLink, active ? styles.activeArea : ''].join(' ')} aria-label={area.label} aria-current={active ? 'page' : undefined}>
+          <Icon name={area.icon} size={18} />
+        </Link>
+      </Tooltip>
     </li>
   );
 }

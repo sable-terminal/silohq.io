@@ -126,7 +126,7 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
   });
 
   test('the change, verified, with its receipt; a revert is prepared as its own change', async () => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Changes', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Governance sections' }).getByRole('link', { name: 'Changes', exact: true }).click();
     await page.waitForURL(/\/governance\/changes\//);
     const done = page.getByRole('table', { name: 'Changes' }).getByRole('row').filter({ hasText: 'Done and verified' });
     await done.waitFor();
@@ -176,10 +176,11 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
   test('an old address lands on the section that holds it now', async () => {
     await page.goto(`${origin}/governance/?tab=crons`);
     await page.waitForURL(`${origin}/governance/crons/`);
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Crons', exact: true }).waitFor();
-    assert.equal(await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Crons', exact: true }).getAttribute('aria-current'), 'page');
+    await page.getByRole('navigation', { name: 'Governance sections' }).getByRole('link', { name: 'Crons', exact: true }).waitFor();
+    assert.equal(await page.getByRole('navigation', { name: 'Governance sections' }).getByRole('link', { name: 'Crons', exact: true }).getAttribute('aria-current'), 'page');
     await page.goto(`${origin}/governance/?tab=not-a-tab`);
     await page.waitForURL(`${origin}/governance/approvals/`);
+    // Approvals is an area of its own (the production UI): marked in the sidebar.
     assert.equal(await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Approvals', exact: true }).getAttribute('aria-current'), 'page');
     assert.deepEqual(problems, []);
   });

@@ -77,7 +77,7 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
   });
 
   test('a proposal reviewed by an admin who is not its author: its changes and impact; approved and merged into a new main version', async () => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Proposals', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'Proposals', exact: true }).click();
     await page.getByRole('table', { name: 'Proposals' }).getByRole('link', { name: 'Add a sales region' }).click();
     await page.getByRole('heading', { level: 1, name: 'Add a sales region' }).waitFor();
     const changes = page.getByRole('table', { name: 'Changes' });
@@ -87,13 +87,13 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     // Approving applies it in the same step, as the admin may change the model.
     await page.getByRole('button', { name: 'Approve and apply', exact: true }).click();
     await page.getByText(/^Approved and applied: the model is now version \d+/).waitFor();
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Versions', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'Versions', exact: true }).click();
     await page.getByRole('table', { name: 'Versions' }).getByRole('row').filter({ hasText: 'Current' }).filter({ hasText: 'A merged proposal' }).waitFor();
     assert.deepEqual(problems, []);
   });
 
   test('the shared property is in the model, and is deprecated no earlier than thirty days ahead', async () => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Types and links', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'Types and links', exact: true }).click();
     await page.getByRole('navigation', { name: 'Elements' }).getByRole('link', { name: 'Sales region' }).click();
     await page.getByRole('button', { name: 'Deprecate', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Deprecate Sales region' });
@@ -106,7 +106,7 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
   });
 
   test('metrics (D423): none at first; one defined in words, applied at once by an admin, shown against its target, watched, and on Home', async () => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Metrics', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'Metrics', exact: true }).click();
     await page.getByRole('heading', { name: 'No metrics yet' }).waitFor();
     await page.getByRole('button', { name: 'New metric' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'New metric' });

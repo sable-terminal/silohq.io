@@ -1,6 +1,6 @@
 'use client';
 
-// The top of Home (D302; one strip since D329): a search across every connected system, and the
+// The top of Home (D302; one strip since D329): a box to ask Silo a question, and the
 // organisation at a glance, in four columns: its connections, its ontology's object types, its
 // people and its published apps. Each column shows its figure and opens its home, or, while there
 // is nothing yet, the step that starts it, with the button that does it (what it is for as its title). The figures are the reads the person may make; a
@@ -17,24 +17,26 @@ import { useUnseenTypes } from '../../hooks/vocabulary.hook.ts';
 import { usePermit, useQuery, type QueryResult } from '../../data/query.data.ts';
 import styles from './estate.view.module.css';
 
-/** Searches objects in every connected system, on Explorer's search page. */
-export function HomeSearch() {
+/**
+ * Asks Silo, from Home: the question starts a thread in Ask and is answered there. One box with one job; searching for a
+ * record, a file or a page is the header's search (/ or Cmd K), never a second box here.
+ */
+export function HomeAsk() {
   const router = useRouter();
   const id = useId();
   const [text, setText] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const q = text.trim();
-    router.push((q === '' ? '/explorer/search/' : `/explorer/search/?q=${encodeURIComponent(q)}`) as never);
+    router.push((q === '' ? '/ask/threads/' : `/ask/threads/?new=1&q=${encodeURIComponent(q)}`) as never);
   };
   return (
-    <form role="search" className={styles.search} onSubmit={submit} aria-labelledby={`${id}-label`}>
-      <label id={`${id}-label`} htmlFor={id} className="visually-hidden">Search your systems</label>
-      <span className={styles.searchIcon} aria-hidden="true"><Icon name="search" size={20} /></span>
-      <input id={id} type="search" className={styles.searchInput} value={text} onChange={(e) => setText(e.target.value)}
-        placeholder="Search for anything across your connected systems" autoComplete="off" spellCheck={false} />
-      <kbd className={styles.enter} aria-hidden="true">Enter ↵</kbd>
-      <Button type="submit" variant="primary">Search</Button>
+    <form className={styles.search} onSubmit={submit} aria-labelledby={`${id}-label`}>
+      <label id={`${id}-label`} htmlFor={id} className="visually-hidden">Ask Silo a question</label>
+      <span className={styles.searchIcon} aria-hidden="true"><Icon name="ask" size={20} /></span>
+      <input id={id} type="text" className={styles.searchInput} value={text} onChange={(e) => setText(e.target.value)}
+        placeholder="Ask about your business: which suppliers are late, what did we spend last month…" autoComplete="off" />
+      <Button type="submit" variant="primary" icon="send">Ask</Button>
     </form>
   );
 }
@@ -65,7 +67,7 @@ function connectionsColumn(read: QueryResult<Output<'listConnections'>>): Column
     id: 'connections', icon: 'plug', label: 'Connections', read, figure: read.data === undefined ? undefined : live,
     detail: halted > 0 ? <span className={styles.warn}>{count(halted)} halted</span>
       : setting > 0 ? <span>live, {count(setting)} being set up</span> : <span>live</span>,
-    open: { label: 'Open Connect', href: '/connect/connections/' }, started: held.length > 0,
+    open: { label: 'Open Connections', href: '/connect/connections/' }, started: held.length > 0,
     start: {
       title: 'Connect a system', copy: 'Connect the systems your organisation runs on, so that Silo can read them.',
       action: 'Add a connection', href: '/connect/connections/?new=1',
@@ -79,7 +81,7 @@ function ontologyColumn(read: QueryResult<Output<'readVocabulary'>>): Column {
   return {
     id: 'ontology', icon: 'ontology', label: 'Object types', read, figure: read.data === undefined ? undefined : types,
     detail: <span>{plural(links, 'link type', 'link types')}</span>,
-    open: { label: 'Open the ontology', href: '/ontology/model/' }, started: types > 0,
+    open: { label: 'Open the organisation model', href: '/ontology/model/' }, started: types > 0,
     start: {
       title: 'Model your ontology', copy: 'Turn what your systems hold into the objects, links and Actions your people work with.',
       action: 'Derive the ontology', href: '/ontology/derive/',
@@ -155,7 +157,7 @@ export function Estate() {
   return (
     <section className={styles.estate} aria-labelledby={id}>
       <div className={styles.estateHead}>
-        <h2 id={id} className={styles.estateTitle}>Your organisation</h2>
+        <h2 id={id} className={styles.estateTitle}>Your organisation at a glance</h2>
         {known.length === columns.length && done < columns.length
           ? <span className={styles.progress}>{done} of {columns.length} set up</span> : null}
       </div>

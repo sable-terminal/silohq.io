@@ -23,13 +23,13 @@ test('every route has exactly one home, and every home names a real route', () =
   assert.deepEqual(unknown, [], 'homes naming routes that do not exist');
 });
 
-test('the sidebar keeps spec 33.3\'s eleven areas in their fixed order', () => {
-  assert.deepEqual(AREAS.map((a) => a.label), ['Ask', 'Home', 'Explorer', 'Clones', 'Studio', 'Scenarios', 'Governance', 'Connect', 'Ontology', 'Files', 'Siloes']);
+test('the sidebar keeps spec 33.3\'s areas in their fixed order: Home first, where Silo opens, then Ask', () => {
+  assert.deepEqual(AREAS.map((a) => a.label), ['Home', 'Ask', 'Explore', 'Findings', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files', 'Siloes']);
 });
 
 test('the sidebar\'s categories (D302) take every area once, in that order', () => {
   assert.deepEqual(AREA_GROUPS.flatMap((g) => g.areas), AREAS.map((a) => a.id));
-  assert.deepEqual(AREA_GROUPS.map((g) => g.label), [undefined, 'Work', 'Platform']);
+  assert.deepEqual(AREA_GROUPS.map((g) => g.label), [undefined, 'Workspace', 'Manage Silo']);
 });
 
 test('places are unique and each page path resolves to its own place', () => {

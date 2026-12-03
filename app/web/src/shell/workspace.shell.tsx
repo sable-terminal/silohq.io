@@ -22,6 +22,7 @@ import { Header } from './header.shell.tsx';
 import { rememberPlace, SearchPalette } from './search.shell.tsx';
 import { typing } from './shortcuts.shell.ts';
 import { ShortcutRail } from './shortcutRail.shell.tsx';
+import { AreaTabs } from './areaTabs.shell.tsx';
 import { Sidebar } from './sidebar.shell.tsx';
 import { inPane, SplitPane } from './split.shell.tsx';
 import { StatusLine } from './status.shell.tsx';
@@ -115,6 +116,7 @@ function Frame({ children }: { children: ReactNode }) {
         <Banners />
         <div className={styles.row} ref={row}>
           <main id="main" className={styles.main} tabIndex={-1}>
+            <AreaTabs />
             <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
           </main>
           <Boundary what="The page beside">

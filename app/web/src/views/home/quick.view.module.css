@@ -267,3 +267,60 @@ a.place:hover {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+
+/* Nothing asked yet, or still reading: a line, and the way to begin. */
+.empty {
+  display: grid;
+  gap: 10px;
+  align-content: center;
+  justify-items: start;
+  height: 100%;
+  margin: 0;
+  padding: 20px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Recent questions: one per line, newest first. */
+.recent {
+  display: grid;
+  align-content: start;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+
+.recentRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.recentRow:hover {
+  background: var(--surface-sunken);
+}
+
+.recentRow svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.recentText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentWhen {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}

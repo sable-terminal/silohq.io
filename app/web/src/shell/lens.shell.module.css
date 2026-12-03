@@ -83,3 +83,9 @@
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
+
+/* "Viewing" before what is viewed, quieter than it. */
+.chipLead {
+  color: var(--text-muted);
+  font-weight: 400;
+}

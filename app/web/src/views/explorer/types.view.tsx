@@ -19,21 +19,21 @@ import type { Output } from '../../api/client.api.ts';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, TextField } from '../../components/field.component.tsx';
-import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { Icon } from '../../components/icon.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { Popover } from '../../components/popover.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { RefusalNotice } from '../../components/refusal.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { DataTable } from '../../components/table.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
+import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { titleOf, useUnseenTypes, useVocabulary, type ObjectType, type Property, type Vocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref, typeHref } from '../../navigation/links.navigation.ts';
 import { usePageContext, useWorkspace } from '../../shell/context.shell.tsx';
-import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
-import { DATA_TYPE } from '../ontology/words.view.ts';
+import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import {
   columnsOf, countPlan, facetable, filtersFromParam, filtersToParam, LISTED, NUMERIC, objectsPlan, predicateOf, rangePlan, TEMPORAL, valuesPlan,
@@ -41,6 +41,7 @@ import {
 } from '../../utils/plan.util.ts';
 import { formatValue, stateText, type ValueState } from '../../utils/value.util.ts';
 import { ObjectPanel } from './object.view.tsx';
+import { SetDetail } from './sets.view.tsx';
 import styles from './types.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -77,75 +78,72 @@ function linkedNames(type: ObjectType, vocabulary: Vocabulary): string[] {
 
 const SOURCE: Record<ObjectType['resolutionClass'], string> = { resolvable: 'Merged across systems', single_source: 'From one system' };
 
-// ----------------------------------------------------------------------------- the catalogue
+// ----------------------------------------------------------------------------- the rail and the overview
 
-function TypeCard({ type, vocabulary }: { type: ObjectType; vocabulary: Vocabulary }) {
+/** A type's count, as its row and the rail show it. */
+function CountText({ type, vocabulary }: { type: ObjectType; vocabulary: Vocabulary }) {
   const count = useCount(type, vocabulary.ontologyVersionId);
-  const links = linkedNames(type, vocabulary);
-  const properties = columnsOf(type).slice(0, 5);
+  if (count === undefined) return <span className={styles.muted}>…</span>;
+  return 'n' in count ? <>{formatNumber(count.n)}</> : <span title={count.why}>—<span className={styles.hidden}> {count.why}</span></span>;
+}
+
+/**
+ * Explorer's rail (the production UI, 3 Dec): every type the person may see, with how many objects each holds now, and
+ * the sets of objects saved from them, so a type or a set is one click from any other.
+ */
+function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; typeId: string | undefined; setId: string | undefined }) {
+  const [filter, setFilter] = useState('');
+  const sets = useQuery('listOntologyObjectSets', { query: { limit: 100 } }, { staleMs: 60_000 });
+  const words = filter.toLowerCase();
+  const matches = (t: ObjectType) => words === '' || `${t.displayName} ${t.pluralName} ${t.apiName} ${t.description ?? ''}`.toLowerCase().includes(words);
+  const types = vocabulary.objectTypes.filter(matches).sort((a, b) => a.pluralName.localeCompare(b.pluralName));
+  const saved = (sets.data?.objectSets ?? []).filter((x) => words === '' || x.name.toLowerCase().includes(words));
   return (
-    <li>
-      <Link href={typeHref(type.id) as never} className={styles.card}>
-        <span className={styles.cardHead}>
-          <span className={styles.cardIcon} aria-hidden="true"><Icon name="object" size={18} /></span>
-          <span className={styles.cardName}>{type.pluralName}</span>
-          {count === undefined ? <span className={styles.cardCount}>…</span>
-            : 'n' in count ? <span className={styles.cardCount}>{formatNumber(count.n)}</span>
-              : <span className={styles.cardCount} title={count.why}>—<span className={styles.hidden}> {count.why}</span></span>}
-        </span>
-        <span className={styles.cardDescription}>{type.description ?? `Every ${type.displayName.toLowerCase()} your systems hold.`}</span>
-        {properties.length > 0 ? (
-          <span className={styles.cardPropertyList}>
-            {columnsOf(type).slice(0, 8).map((p) => (
-              <span key={p.identityId} className={styles.cardPropertyRow}><span>{p.displayName}</span><span className={styles.cardKind}>{DATA_TYPE[p.dataType]}</span></span>
+    <nav className={styles.rail} aria-label="Your data">
+      <div className={styles.railTop}>
+        <SearchInput label="Filter the list of types and saved sets" value={filter} onChange={setFilter} delayMs={0} placeholder="Filter this list" />
+      </div>
+      <div className={styles.railList}>
+        <h2 className={styles.railLabel}>Object types</h2>
+        <ul className={styles.railItems}>
+          {types.map((t) => (
+            <li key={t.id}>
+              <Link href={typeHref(t.id) as never} className={styles.railItem} aria-current={t.id === typeId ? 'page' : undefined}>
+                <span className={styles.railName}>{t.pluralName}</span>
+                <span className={styles.railCount}><CountText type={t} vocabulary={vocabulary} /></span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {types.length === 0 ? <p className={styles.railEmpty}>No type has those words.</p> : null}
+        <h2 className={styles.railLabel}>Saved sets</h2>
+        {saved.length > 0 ? (
+          <ul className={styles.railItems}>
+            {saved.map((x) => (
+              <li key={x.id}>
+                <Link href={hrefWith('/explorer/types/', { set: x.id }) as never} className={styles.railItem} aria-current={x.id === setId ? 'page' : undefined}>
+                  <Icon name="star" size={13} /><span className={styles.railName}>{x.name}</span>
+                </Link>
+              </li>
             ))}
-          </span>
-        ) : null}
-        {properties.length > 0 ? (
-          <span className={styles.cardProperties}>
-            {properties.map((p) => <span key={p.identityId} className={styles.cardProperty}>{p.displayName}</span>)}
-            {type.properties.length > properties.length ? <span className={styles.cardMore}>+{type.properties.length - properties.length}</span> : null}
-          </span>
-        ) : null}
-        <span className={styles.cardFacts}>
-          <span>{SOURCE[type.resolutionClass]}</span>
-          {links.length > 0 ? <span className={styles.cardLinks}>Linked to {links.join(', ')}</span> : null}
-        </span>
-      </Link>
-    </li>
+          </ul>
+        ) : <p className={styles.railEmpty}>{words !== '' ? 'No saved set has those words.' : 'Narrow a type and save it as a set: it is kept here.'}</p>}
+      </div>
+    </nav>
   );
 }
 
-function Catalogue({ vocabulary }: { vocabulary: Vocabulary }) {
-  const [filter, setFilter] = useState('');
-  const words = filter.toLowerCase();
-  const matches = (t: ObjectType) => words === '' || `${t.displayName} ${t.pluralName} ${t.apiName} ${t.description ?? ''}`.toLowerCase().includes(words);
-  const byName = (a: ObjectType, b: ObjectType) => a.pluralName.localeCompare(b.pluralName);
-  const grouped = vocabulary.interfaces.map((i) => ({ title: i.displayName, types: vocabulary.objectTypes.filter((t) => t.interfaces.includes(i.id) && matches(t)).sort(byName) }))
-    .filter((g) => g.types.length > 0);
-  const others = vocabulary.objectTypes.filter((t) => t.interfaces.length === 0 && matches(t)).sort(byName);
-  const groups = [...grouped, ...(others.length > 0 ? [{ title: grouped.length > 0 ? 'Other types' : '', types: others }] : [])];
+/** With no type chosen: every type in one table, what it holds, where it comes from and what it links to. */
+function Overview({ vocabulary }: { vocabulary: Vocabulary }) {
   if (vocabulary.objectTypes.length === 0) return <Start />;
+  const rows = [...vocabulary.objectTypes].sort((a, b) => a.pluralName.localeCompare(b.pluralName));
   return (
-    <div className={styles.catalogue} data-grow-host="">
-      <div className={styles.catalogueBar}>
-        <div className={styles.find}><SearchInput label="Find a type" value={filter} onChange={setFilter} delayMs={0} placeholder="Find a type by name or what it is" /></div>
-        <span className={styles.muted}>{plural(vocabulary.objectTypes.length, 'type')} you may see</span>
-      </div>
-      {groups.map((g) => (
-        <section key={g.title || 'all'} className={styles.group} aria-label={g.title || 'Object types'} data-grow-host="">
-          {g.title !== '' ? <h2 className={styles.groupTitle}>{g.title}</h2> : null}
-          <ul className={styles.cards} data-grow="">{g.types.map((t) => <TypeCard key={t.id} type={t} vocabulary={vocabulary} />)}</ul>
-        </section>
-      ))}
-      {groups.length === 0 ? (
-        <EmptyState kind="none" ghost="cards" icon="search" title={`No type matches “${filter}”`}
-          action={<Button size="sm" onClick={() => setFilter('')}>Clear the search</Button>}
-          secondary={<LinkButton size="sm" variant="ghost" href={hrefWith('/explorer/search/', { q: filter })} icon="search">Search every object</LinkButton>}>
-          Try another word, or search every object for it instead.
-        </EmptyState>
-      ) : null}
-    </div>
+    <DataTable label="Object types" rows={rows} rowKey={(t) => t.id} rowHref={(t) => typeHref(t.id)} columns={[
+      { id: 'type', header: 'Type', primary: true, width: 'lg', cell: (t) => <span className={styles.overviewName}>{t.pluralName}{t.description !== null ? <span className={styles.muted}>{t.description}</span> : null}</span> },
+      { id: 'count', header: 'Objects', width: 'sm', align: 'end', cell: (t) => <CountText type={t} vocabulary={vocabulary} /> },
+      { id: 'from', header: 'Comes from', width: 'md', cell: (t) => SOURCE[t.resolutionClass] },
+      { id: 'links', header: 'Linked to', cell: (t) => linkedNames(t, vocabulary).join(', ') || '—' },
+    ]} />
   );
 }
 
@@ -493,7 +491,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
     status: answer === undefined ? undefined : `${formatNumber(answer.population)} ${answer.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}`,
   });
   return (
-    <Page title={type.pluralName} crumbs={[{ label: 'Explorer' }, { label: 'Object types', href: '/explorer/types/' }]} width="full" fill
+    <Page title={type.pluralName} width="full" fill
       description={(
         <>
           <span className={styles.factFigure}>{answer === undefined ? '…' : formatNumber(answer.population)}</span>
@@ -580,7 +578,7 @@ function SavedSet({ viewId, vocabulary }: { viewId: string; vocabulary: Vocabula
     return value === undefined || value === null ? `${type?.displayName ?? 'Object'} (title not shown)` : String(value);
   };
   return (
-    <Page title={view?.name ?? 'Saved object set'} crumbs={[{ label: 'Explorer' }, { label: 'Object types', href: '/explorer/types/' }]} width="full"
+    <Page title={view?.name ?? 'Saved object set'} width="full"
       description={view === undefined ? undefined : `${mine ? 'Your saved view' : 'Shared with you'} · read again now, as you${run?.outcome === 'result' && run.reduced ? ' · part of it is not visible to you' : ''}`}
       actions={!mine && view?.kind === 'object_set' && follows.data !== undefined ? (
         followId === undefined
@@ -616,9 +614,10 @@ function SavedSet({ viewId, vocabulary }: { viewId: string; vocabulary: Vocabula
 
 export function ObjectTypes() {
   const vocabulary = useVocabulary();
-  const [params] = useParams();
+  const [params, set] = useParams();
   const typeId = params.get('type') ?? undefined;
   const viewId = params.get('view') ?? undefined;
+  const setId = params.get('set') ?? undefined;
   const filters = filtersFromParam(params.get('f'));
   const q = params.get('q') ?? '';
   const selected = params.get('o') ?? undefined;
@@ -626,21 +625,30 @@ export function ObjectTypes() {
   const sort: Sort | undefined = sortText === null ? undefined : { property: sortText.replace(/^-/, ''), direction: sortText.startsWith('-') ? 'desc' : 'asc' };
   const v = vocabulary.data;
   const type = typeId === undefined ? undefined : v?.objectTypes.find((t) => t.id === typeId);
-  if (v !== undefined && viewId !== undefined) return <SavedSet viewId={viewId} vocabulary={v} />;
-  if (v !== undefined && type !== undefined) return <TypeExplorer key={type.id} type={type} vocabulary={v} filters={filters} sort={sort} q={q} selected={selected} />;
-  return <CataloguePage vocabulary={vocabulary} missing={typeId !== undefined && v !== undefined} />;
+  // A saved set opened from the rail: what it holds now, beside the list it came from.
+  const openSet = useQuery('readOntologyObjectSet', setId === undefined ? null : { params: { objectSetId: setId } });
+  let main: ReactNode;
+  if (v !== undefined && viewId !== undefined) main = <SavedSet viewId={viewId} vocabulary={v} />;
+  else if (v !== undefined && type !== undefined) main = <TypeExplorer key={type.id} type={type} vocabulary={v} filters={filters} sort={sort} q={q} selected={selected} />;
+  else main = <OverviewPage vocabulary={vocabulary} missing={typeId !== undefined && v !== undefined} />;
+  if (v === undefined || v.objectTypes.length === 0) return main;
+  return (
+    <div className={styles.browse}>
+      <ExplorerRail vocabulary={v} typeId={type?.id} setId={setId} />
+      <div className={styles.browseMain}>{main}</div>
+      {openSet.data !== undefined ? <SetDetail key={openSet.data.id} set={openSet.data} names={() => 'another set'} onClose={() => set({ set: undefined })} /> : null}
+    </div>
+  );
 }
 
-function CataloguePage({ vocabulary, missing }: { vocabulary: ReturnType<typeof useVocabulary>; missing: boolean }) {
-  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Object types' });
+function OverviewPage({ vocabulary, missing }: { vocabulary: ReturnType<typeof useVocabulary>; missing: boolean }) {
+  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Explorer' });
   const none = vocabulary.data !== undefined && vocabulary.data.objectTypes.length === 0;
   return (
-    <Page title="Object types" description="Every kind of object your systems hold. Open a type to browse, filter and preview its objects."
-      crumbs={[{ label: 'Explorer' }]} width="full" fill={none}
-      actions={none ? undefined : <LinkButton icon="search" href="/explorer/search/">Search every object</LinkButton>}>
+    <Page title="Explore your data" description="Every kind of object your systems hold, read live. Choose one to see its objects, narrow them, and open any one." width="full" fill={none}>
       {missing ? <EmptyState icon="lock" title="That type is not available to you">It may have been retired, or you may not have access to it.</EmptyState> : null}
       <QueryView query={vocabulary} what="What you may see">
-        {(v) => <Catalogue vocabulary={v} />}
+        {(v) => <Overview vocabulary={v} />}
       </QueryView>
     </Page>
   );
