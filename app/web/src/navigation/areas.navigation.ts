@@ -407,6 +407,13 @@ export const AREAS: readonly Area[] = [
           'deprecateOntologyElement', 'retireOntologyElement', 'listOntologyPropertyMappings'],
       },
       {
+        id: 'understanding', label: 'What Silo understands', href: '/ontology/understanding/', icon: 'eye',
+        purpose: 'Every system: what Silo made of it, how much it understands and how it knows, and how the systems connect.',
+        does: ['See how much of each system Silo understands', 'See how the systems connect, and how Silo knows each link', 'Find the types linked to nothing', 'Find the questions waiting on you'],
+        keywords: ['understanding', 'map', 'digital twin', 'how systems connect', 'what silo knows', 'coverage'],
+        routes: ['readOntology', 'listConnectionSetupQuestions'],
+      },
+      {
         id: 'actions', label: 'Action types', href: '/ontology/actions/', icon: 'play',
         purpose: 'The changes people may propose to your systems.',
         does: ['Propose, publish, reject and retire Action types', 'Canary sample, generic edit and physical dry runs'],
