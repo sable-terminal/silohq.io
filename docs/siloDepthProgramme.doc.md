@@ -172,6 +172,7 @@ unprompted, near the top, in both renderings, with nothing invented.
   holding at least one linked complaint; the planner follows 2,457 keys and refuses at its bound of 1,000.
 - **Secondary findings**: with a contractor late everywhere, overdue work orders gather by site; true, but the cause is
   the contractor on another type. The scan does not yet say that one finding explains another.
-- **Silo's AI and codes**: with neutral prompts it suggested the right meaning for 27 of 32 legacy code questions at the
-  utility and 17 of 21 at the factory; a person corrects the rest while setting up.
+- **Silo's AI and codes**: with neutral prompts, of the 32 questions Silo asked setting up the utility's legacy systems
+  (names and codes) the person corrected its suggested code meanings in 5, and of the factory's 21 in 4; the rest were
+  confirmed as suggested.
 
