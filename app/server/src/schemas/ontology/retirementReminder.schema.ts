@@ -13,7 +13,7 @@ import { column } from '../column.schema.ts';
 const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
-  elementKind: z.enum(['object_type', 'link_type', 'shared_property', 'interface', 'function']),
+  elementKind: z.enum(['object_type', 'link_type', 'shared_property', 'interface', 'function', 'metric']),
   elementId: column.uuid(),
   retireAfter: column.date(),
   remindOn: column.date(),

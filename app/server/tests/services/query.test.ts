@@ -12,14 +12,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
-import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
+import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { readResult, readResultPage, runObjectSet, runPlan, type QueryResult } from '../../src/contracts/executor/result.contract.ts';
 import { readObjectView } from '../../src/contracts/executor/objectView.contract.ts';
 import { grantAllowance } from '../../src/contracts/metering/allowance.contract.ts';
-import { putFunction, putInterface, putLinkType, putObjectType, putSharedProperty } from '../../src/contracts/ontology/element.contract.ts';
+import { putFunction, putInterface, putLinkType, putMetric, putObjectType, putSharedProperty } from '../../src/contracts/ontology/element.contract.ts';
 import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
@@ -2203,3 +2203,68 @@ function invoicePlanReply() {
   };
 }
 
+
+describe('metrics defined once on the ontology (D423)', () => {
+  test('a metric put on a branch, checked against its type, merged; asked for by name, it is worked out as defined', async () => {
+    const branch = await gateway.call(openBranch, { body: { name: 'metrics' } }, keyed(editor));
+    const putMetricOn = (apiName: string, body: object) => gateway.call(putMetric, { params: { branchId: branch.id, apiName }, body: body as never }, keyed(editor));
+    // Checked against the type: a total names a number; a share names the part it counts; the type exists.
+    await assert.rejects(putMetricOn('bad_total', { displayName: 'Bad', objectType: 'invoice', measure: 'sum', unit: 'number', better: 'higher' }), { code: 'ontology.metric_invalid' });
+    await assert.rejects(putMetricOn('bad_text', { displayName: 'Bad', objectType: 'invoice', measure: 'sum', property: 'status', unit: 'number', better: 'higher' }), { code: 'ontology.metric_invalid' });
+    await assert.rejects(putMetricOn('bad_share', { displayName: 'Bad', objectType: 'invoice', measure: 'share', unit: 'percent', better: 'lower' }), { code: 'ontology.metric_invalid' });
+    await assert.rejects(putMetricOn('bad_type', { displayName: 'Bad', objectType: 'nothing', measure: 'count', unit: 'count', better: 'higher' }), { code: 'ontology.object_type_unknown' });
+    const share = await putMetricOn('open_invoice_share', {
+      displayName: 'Open invoice share', description: 'How many invoices are still unpaid.', objectType: 'invoice', measure: 'share',
+      share: [{ property: 'status', op: 'eq', value: 'open' }], unit: 'percent', better: 'lower', target: 20, timeProperty: 'issued_on',
+    });
+    assert.deepEqual([share.element.measure, share.element.target, share.element.share.length, share.element.status], ['share', 20, 1, 'proposed']);
+    await putMetricOn('open_value', {
+      displayName: 'Open invoice value', objectType: 'invoice', measure: 'sum', property: 'total', where: [{ property: 'status', op: 'eq', value: 'open' }], unit: 'number', better: 'lower',
+    });
+    assert.equal((await gateway.call(getManifest, { query: {} }, cell.as(root))).metrics.length, 0, 'main has none until the proposal merges');
+    const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Metrics' } }, keyed(editor));
+    await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
+    await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));
+    const main = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    assert.deepEqual(main.metrics.map((m) => [m.apiName, m.status]).sort(), [['open_invoice_share', 'active'], ['open_value', 'active']]);
+    // Each worked out now against its target, never metered.
+    const { measured } = await gateway.call(measureMetrics, { body: {} }, cell.as(root));
+    const shareNow = measured.find((x) => x.apiName === 'open_invoice_share')!;
+    assert.ok(shareNow.refused === null && shareNow.value !== null && shareNow.value >= 0 && shareNow.value <= 100, JSON.stringify(shareNow));
+    assert.equal(shareNow.meets, shareNow.value! <= 20, 'lower is better: it meets its target at or below it');
+    assert.equal(measured.find((x) => x.apiName === 'open_value')!.meets, null, 'no target, nothing to meet');
+
+    // Asked for by name: the model is told the metrics and names them; compile works each out as defined.
+    modelReplies.length = 0;
+    modelReplies.push({ outcome: 'plan', plan: {
+      nodes: [{ objectType: 'invoice' }],
+      aggregate: { groupBy: [{ node: 0, property: 'supplier_ref' }], metrics: [{ metric: 'open_invoice_share', node: 0 }, { metric: 'open_value', node: 0 }] },
+    } });
+    const asked = await gateway.call(compileQuestion, { body: { question: 'What is the open invoice share and open value for each supplier?' } }, keyed(root));
+    const told = JSON.stringify(modelRequests.at(-1)!.body);
+    assert.ok(told.includes('open_invoice_share') && told.includes('The organisation\'s metrics'), 'the model is told the metrics');
+    assert.equal(told.includes('"open"'), false, 'never a condition\'s value');
+    assert.equal(asked.outcome, 'answer', JSON.stringify(asked).slice(0, 400));
+    if (asked.outcome !== 'answer') return;
+    assert.equal(asked.subject, 'Open invoice share by supplier', 'named by the metric it asks for');
+    const measures = asked.plan.aggregate!.measures.map((m) => m.as);
+    assert.deepEqual(measures, ['open_invoice_share_part', 'open_invoice_share_whole', 'open_value']);
+    assert.deepEqual(asked.plan.aggregate!.shares.map((s) => [s.as, s.name]), [['open_invoice_share', 'Open invoice share']]);
+    assert.ok(Object.values(asked.parameters).includes('open'), 'its conditions\' values bound as the plan\'s values');
+    for (const g of asked.result.page.groups) {
+      const part = Number(g.measures['open_invoice_share_part'] ?? 0);
+      const whole = Number(g.measures['open_invoice_share_whole'] ?? 0);
+      assert.ok(whole > 0);
+      assert.ok(Math.abs(Number(g.measures['open_invoice_share']) - (part / whole) * 100) < 0.01, JSON.stringify(g.measures));
+    }
+
+    // A metric the vocabulary does not list is sent back, named; the corrected plan stands.
+    modelReplies.push(
+      { outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], aggregate: { metrics: [{ metric: 'late_share', node: 0 }] } } },
+      { outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], aggregate: { metrics: [{ metric: 'open_value', node: 0 }] } } },
+    );
+    const corrected = await gateway.call(compileQuestion, { body: { question: 'What is our open value?' } }, keyed(root));
+    assert.equal(corrected.outcome, 'answer');
+    assert.match(JSON.stringify(modelRequests.at(-1)!.body), /there is no metric late_share/);
+  });
+});

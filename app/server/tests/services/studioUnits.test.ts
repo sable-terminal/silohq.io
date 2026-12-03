@@ -88,6 +88,23 @@ describe('the validator (spec 35.1, 35.2)', () => {
     assert.ok(codes(raw).some((c) => c.endsWith(':schema')));
   });
 
+  test('D423: a metric widget shows one of the organisation\'s metrics by id, or a measure of a set; never both, never neither', () => {
+    const METRIC = u(81);
+    const withMetrics = { ...manifest, metrics: [{ id: METRIC, apiName: 'high_pressure_share', status: 'active' }, { id: u(82), apiName: 'old', status: 'retired' }] } as unknown as OntologyManifest;
+    const raw = good();
+    (raw.pages[0]!.widgets as unknown[]).push({ id: 'kpi', kind: 'metric', metricId: METRIC, aggregate: 'count', grid: [1, 14, 3, 2] });
+    assert.deepEqual(validate(raw, withMetrics, facts).findings, []);
+    const at = (w: Record<string, unknown>) => {
+      const changed = good();
+      (changed.pages[0]!.widgets as unknown[]).push({ id: 'kpi', kind: 'metric', aggregate: 'count', grid: [1, 14, 3, 2], ...w });
+      return validate(changed, withMetrics, facts).findings.map((f) => `${f.path}:${f.code}`);
+    };
+    assert.deepEqual(at({ metricId: u(82) }), ['pages.0.widgets.6.metricId:metric_unknown'], 'a retired metric is not shown');
+    assert.deepEqual(at({ metricId: u(83) }), ['pages.0.widgets.6.metricId:metric_unknown']);
+    assert.deepEqual(at({ metricId: METRIC, source: 'pumps' }), ['pages.0.widgets.6:metric_both']);
+    assert.deepEqual(at({}), ['pages.0.widgets.6.source:variable_unknown']);
+  });
+
   test('what the schema does not allow is a finding, not a repair: no code widget exists', () => {
     const raw = good();
     (raw.pages[0]!.widgets as unknown[]).push({ id: 'js', kind: 'script', source: 'alert(1)', grid: [1, 20, 1, 1] });

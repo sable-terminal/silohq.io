@@ -34,6 +34,7 @@ import { Aliases } from './ontology/aliases.view.tsx';
 import { Branches } from './ontology/branches.view.tsx';
 import { Derive } from './ontology/derive.view.tsx';
 import { OrganisationUnderstanding } from './ontology/understanding.view.tsx';
+import { Metrics } from './ontology/metrics.view.tsx';
 import { Detectors } from './ontology/detectors.view.tsx';
 import { ClauseLibraries } from './ontology/clauses.view.tsx';
 import { Model } from './ontology/model.view.tsx';
@@ -99,6 +100,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/connect/fde/': Fde,
   '/ontology/model/': Model,
   '/ontology/understanding/': OrganisationUnderstanding,
+  '/ontology/metrics/': Metrics,
   '/ontology/actions/': ActionTypes,
   '/ontology/resolution/': Resolution,
   '/ontology/derive/': Derive,

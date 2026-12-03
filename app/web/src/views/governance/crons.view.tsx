@@ -55,9 +55,17 @@ const MEASURE_WORDS: Record<string, string> = {
   avg: 'average', twa: 'time-weighted average', max: 'highest', min: 'lowest', last: 'latest', first: 'first', sum: 'total', count: 'number of readings',
 };
 
-function conditionText(c: Condition | null): string {
+/** The metrics a condition reads (D423), by id. */
+const metricIdsOf = (c: Condition | null): string[] => (c === null ? [] : c.kind === 'metric' ? [(c.target as { metricId: string }).metricId] : c.operands.flatMap(metricIdsOf));
+
+function conditionText(c: Condition | null, metricName: (id: string) => string | undefined = () => undefined): string {
   if (c === null) return 'Every run';
-  if (c.kind === 'composite') return c.operands.map(conditionText).join(c.combinator === 'AND' ? ' and ' : ' or ');
+  if (c.kind === 'composite') return c.operands.map((o) => conditionText(o, metricName)).join(c.combinator === 'AND' ? ' and ' : ' or ');
+  if (c.kind === 'metric') {
+    // D423: one of the organisation's metrics against its target, by its name.
+    const name = metricName((c.target as { metricId: string }).metricId) ?? 'a metric';
+    return c.operator === 'went_off_target' ? `When ${name} goes off target` : `When ${name} is off target`;
+  }
   if (c.kind === 'series') {
     // D311: in words, never as stored.
     const t = c.target as { every: number; unit: string };
@@ -70,6 +78,9 @@ function conditionText(c: Condition | null): string {
   const v = c.value === null || c.value === undefined ? '' : ` ${typeof c.value === 'object' ? JSON.stringify(c.value) : String(c.value)}`;
   return c.kind === 'result' ? `When it ${op}${v}` : c.kind === 'finding' ? `When a detector ${op}${v}` : c.kind === 'prediction' ? `When a model's prediction is ${op}${v}` : `When the figure is ${op}${v}`;
 }
+
+/** A condition made only of finding and metric conditions: a Cron with no question (40.3, D423). */
+const onlyStandalone = (c: Condition): boolean => c.kind === 'finding' || c.kind === 'metric' || (c.kind === 'composite' && c.operands.every(onlyStandalone));
 
 function scheduleText(s: string | null): string {
   if (s === null) return 'When what it watches changes';
@@ -470,6 +481,9 @@ function CronDetail({ cronId, onClose }: { cronId: string; onClose: () => void }
   const people = useDirectory();
   const permits = usePermits();
   const read = useQuery('readCron', { params: { cronId } });
+  const readsMetrics = metricIdsOf(read.data?.condition ?? null).length > 0;
+  const ontology = useQuery('readOntology', readsMetrics ? { query: {} } : null, { staleMs: 300_000 });
+  const metricName = (id: string) => ontology.data?.metrics?.find((m) => m.id === id)?.displayName;
   const pause = useMutation('pauseCron', { invalidates: ['listCrons'] });
   const resume = useMutation('resumeCron', { invalidates: ['listCrons'] });
   const runNow = useMutation('runCronNow', { invalidates: ['listCronRuns'] });
@@ -495,8 +509,9 @@ function CronDetail({ cronId, onClose }: { cronId: string; onClose: () => void }
         {error !== undefined ? <ErrorMessage error={error} /> : null}
         <Properties columns={1} items={[
           ['Owner', people.nameOf(c.ownerMembershipId)],
-          ['Asks', c.savedViewId !== null ? <Link key="v" href={hrefWith('/ask/views/', { view: c.savedViewId })}>Its saved view</Link> : 'An object set'],
-          ['If', conditionText(c.condition)],
+          ['Asks', c.savedViewId !== null ? <Link key="v" href={hrefWith('/ask/views/', { view: c.savedViewId })}>Its saved view</Link>
+            : c.condition !== null && onlyStandalone(c.condition) ? 'No question: its condition reads what it names' : 'An object set'],
+          ['If', conditionText(c.condition, metricName)],
           ['Then', c.actions.map((a) => ACTION[a.kind]).join('; ')],
           ['Next run', c.nextRunAt === null ? '—' : <Time key="n" value={c.nextRunAt} exact />],
           ['Last run', c.lastRunAt === null ? 'Never' : <Time key="l" value={c.lastRunAt} />],

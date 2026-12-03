@@ -10,7 +10,7 @@ import type { TableSpec } from '../table.model.ts';
 export interface RetirementReminder {
   id: string;
   organisationId: string;
-  elementKind: 'object_type' | 'link_type' | 'shared_property' | 'interface' | 'function';
+  elementKind: 'object_type' | 'link_type' | 'shared_property' | 'interface' | 'function' | 'metric';
   elementId: string;
   retireAfter: string;
   remindOn: string;
@@ -23,7 +23,7 @@ export interface RetirementReminder {
 export interface NewRetirementReminder {
   id: string;
   organisationId: string;
-  elementKind: 'object_type' | 'link_type' | 'shared_property' | 'interface' | 'function';
+  elementKind: 'object_type' | 'link_type' | 'shared_property' | 'interface' | 'function' | 'metric';
   elementId: string;
   retireAfter: string;
   remindOn: string;

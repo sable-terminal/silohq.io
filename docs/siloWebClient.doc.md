@@ -90,6 +90,9 @@ scopes leaves the control enabled; the server decides on the scope acted on.
 - **Ask panel** on the right of every page, scoped to it (spec 33.6); collapses to a strip.
 - **What Ask made** (D418): on Ask's page an answer opens in a work pane beside the conversation, versioned, edited in
   place and kept as a report (`siloAskMakesProgramme.doc.md`).
+- **Metrics** (D423): Ontology › Metrics shows each metric worked out against its target. Metrics are defined in words,
+  and can be watched with "Tell me when it goes off target". Home lists those off target, and Studio's metric widget
+  can show one (`siloOntologyDepthProgramme.doc.md`).
 - **Status line** at the foot: the page's freshness and incompleteness.
 - **Banners** above the page: migration window, staff access, offline, load shedding.
 

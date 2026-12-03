@@ -196,6 +196,19 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
           break;
         }
         case 'metric': {
+          // D423: one of the organisation's metrics, or a measure of a set; never both.
+          if (w.metricId !== undefined) {
+            if (w.source !== undefined || w.property !== undefined || w.functionId !== undefined) {
+              find(path, 'metric_both', 'a metric widget shows one of the organisation\'s metrics or a measure of a set, not both');
+            } else if (!(manifest.metrics ?? []).some((m) => m.id === w.metricId && (m.status === 'active' || m.status === 'deprecated'))) {
+              find(`${path}.metricId`, 'metric_unknown', 'no such metric in the bound ontology version');
+            }
+            break;
+          }
+          if (w.source === undefined) {
+            find(`${path}.source`, 'variable_unknown', 'a metric widget shows one of the organisation\'s metrics or a measure of a set: name one');
+            break;
+          }
           const t = needVariable(`${path}.source`, w.source, ['objectSet'], w.id);
           if (w.property !== undefined) needProperty(`${path}.property`, t, w.property, w.id);
           else if (w.aggregate !== 'count' && w.functionId === undefined) find(`${path}`, 'measure_property', `${w.aggregate} needs a property`);
@@ -280,7 +293,7 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
         find(`${path}.condition`, 'cel_invalid', 'the condition does not compile');
       }
     }
-    const reads = [...new Set([...('source' in w ? [w.source] : []), ...('target' in w ? [w.target] : []),
+    const reads = [...new Set([...('source' in w && w.source !== undefined ? [w.source] : []), ...('target' in w ? [w.target] : []),
       ...('emits' in w && w.emits?.selectionChanged !== undefined ? [w.emits.selectionChanged] : [])])];
     e.effects.forEach((effect, k) => {
       const at = `${path}.effects.${k}`;

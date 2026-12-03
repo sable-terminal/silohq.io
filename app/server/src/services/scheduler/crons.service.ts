@@ -24,7 +24,7 @@ import { sealRecordValues } from '../../contracts/credential/recordValue.contrac
 import { subscribabilityOf } from '../change-stream/subscribability.service.ts';
 import { z } from 'zod';
 import { getActionType } from '../../contracts/actions/actionType.contract.ts';
-import { getCompiledPlan } from '../../contracts/compile/compile.contract.ts';
+import { getCompiledPlan, measureMetrics } from '../../contracts/compile/compile.contract.ts';
 import { manifestSchema, type ChangeSourceKind } from '../../contracts/connect/manifest.contract.ts';
 import type { ChangeStreamSubscription } from '../../models/connect/changeStreamSubscription.model.ts';
 import { getManifest, getVersionManifest, timeSeriesParams } from '../../contracts/ontology/manifest.contract.ts';
@@ -124,6 +124,32 @@ async function checkFindings(deps: SchedulerDeps, ctx: Context, condition: Condi
   }
 }
 
+const metricConditions = (c: ConditionInput): Extract<ConditionInput, { kind: 'metric' }>[] =>
+  c.kind === 'metric' ? [c] : c.kind === 'composite' ? c.operands.flatMap(metricConditions) : [];
+
+/**
+ * A metric condition (D423) names one of the organisation's metrics the owner may use whole, worked out now as they
+ * may see it, and one with a target: off target means nothing without one. The connections it reads (its plan's, as a
+ * question's are) are the Cron's to read.
+ */
+async function checkMetrics(deps: SchedulerDeps, ctx: Context, condition: ConditionInput): Promise<string[]> {
+  const named = metricConditions(condition);
+  if (named.length === 0) return [];
+  const { measured } = await deps.services.call(measureMetrics, { body: { metricIds: [...new Set(named.map((c) => c.metricId))] } },
+    { request: ctx.request, correlationId: ctx.correlationId });
+  for (const c of named) {
+    const m = measured.find((x) => x.metricId === c.metricId);
+    if (m === undefined || m.refused !== null) {
+      throw new AppError('validation', 'the metric condition names a metric that is not available to you', { code: 'scheduler.metric_unavailable', details: { metricId: c.metricId } });
+    }
+    if (m.target === null) {
+      throw new AppError('validation', `${m.displayName} has no target: give it one on the model to watch it against it`, { code: 'scheduler.metric_no_target', details: { metricId: c.metricId } });
+    }
+  }
+  const plans = [...new Set(measured.flatMap((m) => (m.planId === null ? [] : [m.planId])))];
+  return [...new Set((await Promise.all(plans.map((planId) => planConnections(deps, ctx, planId)))).flatMap((p) => p.connectionIds))];
+}
+
 async function insertCondition(db: Queryable, organisationId: string, automationId: string, condition: ConditionInput,
   parentConditionId: string | null, sequence: number): Promise<void> {
   const id = uuidv7();
@@ -152,6 +178,12 @@ async function insertCondition(db: Queryable, organisationId: string, automation
     await automationConditionRepo.insert(db, {
       ...base, kind: 'finding', combinator: null, operator: condition.operator, detectorId: condition.detectorId, objectTypeId: condition.objectTypeId,
       target: null, value: condition.threshold === undefined ? null : { threshold: condition.threshold },
+    });
+    return;
+  }
+  if (condition.kind === 'metric') {
+    await automationConditionRepo.insert(db, {
+      ...base, kind: 'metric', combinator: null, operator: condition.operator, target: { metricId: condition.metricId }, value: null,
     });
     return;
   }
@@ -248,18 +280,18 @@ const SUBSCRIPTION_SOURCE: Record<ChangeSourceKind, ChangeStreamSubscription['so
  * (40.2). A polling fallback does not make a stream subscribable: a Cron that polls is a
  * scheduled Cron.
  */
-/** A condition made only of finding conditions (spec 40.3). */
-export const onlyFindings = (c: ConditionInput): boolean => c.kind === 'finding' || (c.kind === 'composite' && c.operands.every(onlyFindings));
+/** A condition made only of finding conditions (spec 40.3) and metric conditions (D423): it needs no question. */
+export const onlyFindings = (c: ConditionInput): boolean => c.kind === 'finding' || c.kind === 'metric' || (c.kind === 'composite' && c.operands.every(onlyFindings));
 
 /**
  * A finding-only Cron (spec 40.3): no question, on a schedule; its condition is finding
- * conditions alone and its actions notify or escalate, since a report or a mutation acts on a
- * question's answer.
+ * conditions alone (or metric conditions, D423) and its actions notify or escalate, since a
+ * report or a mutation acts on a question's answer.
  */
 function findingOnlySubject(input: CreateInput, watch: Watch | undefined): Subject {
   if (watch !== undefined) throw new AppError('validation', 'a change trigger watches an object set', { code: 'scheduler.watch_needs_object_set' });
   if (input.condition === undefined || !onlyFindings(input.condition)) {
-    throw new AppError('validation', 'a Cron with no question runs on finding conditions alone: name a detector and an object type', {
+    throw new AppError('validation', 'a Cron with no question runs on finding or metric conditions alone: name a detector and an object type, or a metric', {
       code: 'scheduler.finding_only_conditions',
     });
   }
@@ -333,9 +365,11 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
   await demand(deps, ctx, { permission: 'automation.create' });
   const watch = 'watch' in input.trigger ? input.trigger.watch : undefined;
   const expression = 'schedule' in input.trigger ? input.trigger.schedule : null;
+  let metricConnections: string[] = [];
   if (input.condition !== undefined) {
     checkCondition(input.condition, 1);
     await checkFindings(deps, ctx, input.condition);
+    metricConnections = await checkMetrics(deps, ctx, input.condition);
   }
   if (input.actions.some((a) => a.kind === 'report')) await demand(deps, ctx, { permission: 'file.export' });
   const subject = input.subject === undefined ? findingOnlySubject(input, watch) : await resolveSubject(deps, ctx, me, { ...input, subject: input.subject }, watch);
@@ -348,7 +382,7 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
     throw new AppError('validation', 'a series condition reads the series of the Cron\'s objects: make an object set its subject', { code: 'scheduler.series_needs_set' });
   }
   const seriesConnections = input.condition === undefined ? [] : await checkSeries(deps, ctx, input.condition, subject.root);
-  const connectionIds = [...new Set([...subject.connectionIds, ...seriesConnections])].sort();
+  const connectionIds = [...new Set([...subject.connectionIds, ...seriesConnections, ...metricConnections])].sort();
   const mutateChecks = new Map<number, string[]>();
   for (const [i, action] of input.actions.entries()) {
     if (action.kind === 'mutate') mutateChecks.set(i, await checkMutate(deps, ctx, action, subject.root!));

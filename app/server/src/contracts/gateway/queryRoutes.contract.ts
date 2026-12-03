@@ -32,6 +32,13 @@ export const readCompiledPlan = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** D423: the organisation's metrics, each worked out now against its target, as the reader. Never metered. */
+export const measureOntologyMetrics = definePublicRoute({
+  name: 'measureOntologyMetrics', reads: true, method: 'POST', path: '/metrics/measurements', session: 'complete', permission: view,
+  body: cp.measureMetrics.body, response: cp.measureMetrics.response, forwards: cp.measureMetrics,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 /** D405: questions to start from, written from the person's own data. */
 export const readQuestionSuggestions = definePublicRoute({
   name: 'readQuestionSuggestions', method: 'GET', path: '/question-suggestions', session: 'complete', permission: { permission: 'query.compile' },
@@ -99,4 +106,4 @@ export const setOrganisationCalendarRoute = definePublicRoute({
 });
 
 export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
-  readOrganisationCalendar, setOrganisationCalendarRoute];
+  readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics];

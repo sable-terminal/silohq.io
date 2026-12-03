@@ -4,7 +4,7 @@
 
 import { listFieldAliases, removeFieldAlias, setFieldAlias } from '../../contracts/ontology/fieldAlias.contract.ts';
 import { rankObjectTypes } from '../../contracts/ontology/embedding.contract.ts';
-import { putFunction, putInterface, putLinkType, putObjectType, putSharedProperty } from '../../contracts/ontology/element.contract.ts';
+import { putFunction, putInterface, putLinkType, putMetric, putObjectType, putSharedProperty } from '../../contracts/ontology/element.contract.ts';
 import { getActiveVersion, getManifest, getVersionManifest, listVersions } from '../../contracts/ontology/manifest.contract.ts';
 import { listPropertyMappings } from '../../contracts/ontology/mapping.contract.ts';
 import { archiveObjectSet, getObjectSet, listObjectSets, saveObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
@@ -45,7 +45,7 @@ export function createOntologyService(options: {
           route(listVersions, c.listVersions), route(listPropertyMappings, c.listPropertyMappings),
           route(setFieldAlias, c.setFieldAlias), route(removeFieldAlias, c.removeFieldAlias), route(listFieldAliases, c.listFieldAliases),
           route(putObjectType, c.putObjectType), route(putLinkType, c.putLinkType), route(putSharedProperty, c.putSharedProperty),
-          route(putInterface, c.putInterface), route(putFunction, c.putFunction),
+          route(putInterface, c.putInterface), route(putFunction, c.putFunction), route(putMetric, c.putMetric),
           route(openBranch, c.openBranch), route(listBranches, c.listBranches), route(getBranch, c.getBranch),
           route(getBranchChanges, c.getBranchChanges), route(abandonBranch, c.abandonBranch), route(rebaseBranch, c.rebaseBranch),
           route(submitProposal, c.submitProposal), route(listProposals, c.listProposals), route(getProposal, c.getProposal),

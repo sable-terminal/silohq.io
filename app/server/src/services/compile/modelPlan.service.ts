@@ -25,13 +25,14 @@ import { editOp, type EditOp } from '../../contracts/compile/compile.contract.ts
 import { z } from 'zod';
 import { MAX_STEPS, type AnalysisStepInput } from '../../contracts/compile/analysis.contract.ts';
 import { FILTER_OPS } from '../../contracts/connect/manifest.contract.ts';
+import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
 import {
   CALENDAR_UNITS, EXTRACT_TYPES, MEASURE_FUNCTIONS, PLAN_SCHEMA_VERSION, queryPlan, TO_DATE_UNITS, TRAILING_UNITS,
   type Clarification, type PlanExtract, type PlanFilter, type PlanParameters, type PlanPeriod, type QueryPlan, type QueryPlanInput, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
 import type { PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { uuidv5 } from '../../utils/siloObjectId.util.ts';
-import { interfaceRoots, routeName } from './vocabulary.service.ts';
+import { interfaceRoots, metricsOf, routeName } from './vocabulary.service.ts';
 import { modelScheduleSchema, translateSchedule, type TranslatedSchedule } from './schedule.service.ts';
 
 const literal = z.union([z.string().max(1_000), z.number(), z.boolean()]);
@@ -71,7 +72,9 @@ export const modelPlanSchema = z.object({
       fn: z.enum(MEASURE_FUNCTIONS), node: z.int().min(0).max(7), property: z.string().max(200).optional(), as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
       /** D415: only the node's objects meeting these (none: every one). */
       where: z.array(modelFilter).max(3).optional(),
-    })).min(1).max(20),
+    })).max(20).optional(),
+    /** D423: the organisation's metrics, by name, each on the node of its type: worked out as the organisation defined it. */
+    metrics: z.array(z.object({ metric: z.string().max(200), node: z.int().min(0).max(7) })).max(5).optional(),
     /** D415: one measure as a percentage of another, per group. */
     shares: z.array(z.object({
       as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), of: z.string().max(63), per: z.string().max(63), name: z.string().min(1).max(100).optional(),
@@ -514,7 +517,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       groupBy.push({ node: g.node, property: p.property.identityId, ...(bucket === undefined ? {} : { bucket }) });
     }
     const measures = [];
-    for (const ms of m.aggregate.measures) {
+    for (const ms of m.aggregate.measures ?? []) {
       let property: string | undefined;
       if (ms.property !== undefined) {
         const p = prop(ms.node, ms.property);
@@ -532,7 +535,34 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       }
       measures.push({ fn: ms.fn, node: ms.node, as: ms.as, ...(property === undefined ? {} : { property }), ...(where === undefined ? {} : { where }) });
     }
-    const shares = (m.aggregate.shares ?? []).map((sh) => ({ as: sh.as, of: sh.of, per: sh.per, ...(sh.name === undefined ? {} : { name: sh.name }) }));
+    const shares: { as: string; of: string; per: string; name?: string }[] = (m.aggregate.shares ?? []).map((sh) => ({ as: sh.as, of: sh.of, per: sh.per, ...(sh.name === undefined ? {} : { name: sh.name }) }));
+    // D423: each metric named, expanded as the organisation defined it: its measure, or a share's part and whole.
+    for (const named of m.aggregate.metrics ?? []) {
+      const metric = metricsOf(access).find((x) => x.apiName === named.metric);
+      if (metric === undefined) return { refusal: refuse('compile.metric_unknown', `there is no metric ${named.metric}: use one of the metrics the vocabulary lists`, { element: { kind: 'plan' } }) };
+      const t = nodes[named.node];
+      if (t === undefined || t.type.id !== metric.objectTypeId) {
+        const about = access.types.get(metric.objectTypeId)?.type.apiName ?? 'another type';
+        return { refusal: refuse('compile.metric_node', `the metric ${metric.apiName} is about ${about}: name it on a node of that type`, { element: { kind: 'plan' } }) };
+      }
+      const conditionsOf = (cs: MetricView['where']): PlanFilter[] => cs.map((c) => ({
+        property: c.propertyIdentityId, op: c.op as PlanFilter['op'], ...(c.value === undefined ? {} : { value: param(c.value as never) }),
+      }) as PlanFilter);
+      const alias = (suffix: string) => `${metric.apiName.slice(0, 62 - suffix.length)}${suffix}`;
+      if (metric.measure === 'share') {
+        const whole = conditionsOf(metric.where);
+        measures.push({ fn: 'count' as const, node: named.node, as: alias('_part'), where: conditionsOf([...metric.where, ...metric.share]) });
+        measures.push({ fn: 'count' as const, node: named.node, as: alias('_whole'), ...(whole.length === 0 ? {} : { where: whole }) });
+        shares.push({ as: metric.apiName, of: alias('_part'), per: alias('_whole'), name: metric.displayName.slice(0, 100) });
+      } else {
+        const where = conditionsOf(metric.where);
+        measures.push({
+          fn: metric.measure as Exclude<MetricView['measure'], 'share'>, node: named.node, as: metric.apiName,
+          ...(metric.propertyIdentityId === null ? {} : { property: metric.propertyIdentityId }), ...(where.length === 0 ? {} : { where }),
+        });
+      }
+    }
+    if (measures.length === 0) return { refusal: refuse('compile.plan_invalid', 'the plan aggregates with no measure and no metric', { element: { kind: 'plan' } }) };
     aggregate = { groupBy, measures, shares };
   }
   const sort = [];

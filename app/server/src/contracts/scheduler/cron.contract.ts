@@ -143,13 +143,25 @@ export const seriesCondition = z.strictObject({
 }).refine((c) => (c.operator === 'no_data' ? c.measure === undefined && c.threshold === undefined : c.measure !== undefined && c.threshold !== undefined),
   'above and below name a measure and a threshold; no_data neither');
 
+/**
+ * A metric condition (D423): one of the organisation's metrics, defined once on the ontology with a target, worked out
+ * as the Cron at each run. went_off_target holds when it is off its target now and was not at the run before (the first
+ * run: when it is off); off_target at every run it is off. A metric with no value, or one the Cron may not read whole, is
+ * indeterminate. The metric must have a target. With no question, a Cron on metric (and finding) conditions alone.
+ */
+export const metricCondition = z.strictObject({
+  kind: z.literal('metric'),
+  operator: z.enum(['went_off_target', 'off_target']),
+  metricId: z.uuid(),
+});
+
 export type ConditionInput =
   | z.infer<typeof resultCondition> | z.infer<typeof valueCondition> | z.infer<typeof findingCondition> | z.infer<typeof predictionCondition>
-  | z.infer<typeof seriesCondition>
+  | z.infer<typeof seriesCondition> | z.infer<typeof metricCondition>
   | { kind: 'composite'; combinator: 'AND' | 'OR'; operands: ConditionInput[] };
 
 export const conditionInput: z.ZodType<ConditionInput> = z.lazy(() => z.union([
-  resultCondition, valueCondition, findingCondition, predictionCondition, seriesCondition,
+  resultCondition, valueCondition, findingCondition, predictionCondition, seriesCondition, metricCondition,
   z.strictObject({ kind: z.literal('composite'), combinator: z.enum(['AND', 'OR']), operands: z.array(conditionInput).min(2).max(10) }),
 ]));
 
@@ -226,7 +238,7 @@ export const PAUSED_REASONS = ['manual', 'repeated_failure', 'connection_halted'
 
 export interface ConditionView {
   id: string;
-  kind: 'result' | 'value' | 'finding' | 'prediction' | 'series' | 'composite';
+  kind: 'result' | 'value' | 'finding' | 'prediction' | 'series' | 'metric' | 'composite';
   operator: string | null;
   combinator: 'AND' | 'OR' | null;
   target: unknown;
@@ -236,7 +248,7 @@ export interface ConditionView {
 
 export const conditionView: z.ZodType<ConditionView> = z.lazy(() => z.object({
   id: z.uuid(),
-  kind: z.enum(['result', 'value', 'finding', 'prediction', 'series', 'composite']),
+  kind: z.enum(['result', 'value', 'finding', 'prediction', 'series', 'metric', 'composite']),
   operator: z.string().nullable(),
   combinator: z.enum(['AND', 'OR']).nullable(),
   target: z.unknown(),

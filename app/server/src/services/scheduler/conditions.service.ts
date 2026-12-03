@@ -23,6 +23,11 @@
 // measure is past the threshold, or (no_data) any has no point in it; undefined facts (more
 // objects than one read takes, a series that could not be read) are indeterminate.
 //
+// Metric conditions (D423) read one of the organisation's metrics against its target, worked out
+// as the Cron: off_target, met while it misses it; went_off_target, met when it misses it now and
+// did not at the last run (the first run: when it misses it). The last run's standing is kept as a
+// figure (1 off, 0 on). A metric with no value, or not read whole, is indeterminate.
+//
 // Composites: AND is not met if any operand is not met, else indeterminate if any is, else
 // met. OR is met if any operand is met, else indeterminate if any is, else not met.
 
@@ -45,7 +50,19 @@ export interface RunFacts {
   predictions?(condition: ConditionView): readonly PredictionFact[] | undefined;
   /** A series condition's measures of each object's series over its look-back (D311), or undefined where they could not be read. */
   series?(condition: ConditionView): readonly SeriesFact[] | undefined;
+  /** A metric condition's metric against its target (D423): whether it meets it, or undefined where that is undecided. */
+  metric?(condition: ConditionView): boolean | undefined;
 }
+
+/** The tree's metric conditions (D423). */
+export function metricNodes(node: ConditionView | null): ConditionView[] {
+  if (node === null) return [];
+  if (node.kind === 'metric') return [node];
+  return node.operands.flatMap(metricNodes);
+}
+
+/** Where a metric condition keeps its last standing among the figures. */
+const metricKey = (node: ConditionView): string => `metric:${(node.target as { metricId: string }).metricId}`;
 
 /** One object's series over a look-back (D311): how many points, and the condition's measure (null with none). Held for the run only. */
 export interface SeriesFact { objectId: string; count: number; value: number | null }
@@ -177,6 +194,14 @@ function evaluateNode(node: ConditionView, facts: RunFacts, previous: PreviousSt
       default: return 'indeterminate';
     }
   }
+  if (node.kind === 'metric') {
+    const meets = facts.metric?.(node);
+    if (meets === undefined) return 'indeterminate';
+    if (meets) return 'not_met';
+    if (node.operator === 'off_target') return 'met';
+    const before = previous.figures[metricKey(node)];
+    return before === undefined || before.v === 0 ? 'met' : 'not_met';
+  }
   if (node.kind === 'series') {
     const series = facts.series?.(node);
     if (series === undefined) return 'indeterminate';
@@ -219,6 +244,13 @@ export function evaluate(tree: ConditionView | null, facts: RunFacts, previous: 
     const key = figureKey(f);
     const before = figures[key];
     figures[key] = before !== undefined && before.v === current ? before : { v: current, changedAt: new Date(now).toISOString() };
+  }
+  for (const node of metricNodes(tree)) {
+    const meets = facts.metric?.(node);
+    if (meets === undefined) continue;
+    const key = metricKey(node);
+    const v = meets ? 0 : 1;
+    figures[key] = figures[key]?.v === v ? figures[key] : { v, changedAt: new Date(now).toISOString() };
   }
   return { outcome, next: { resultHash: facts.resultHash ?? previous.resultHash ?? undefined, rowCount: facts.total, figures } };
 }

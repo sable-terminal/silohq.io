@@ -8156,6 +8156,41 @@ create trigger interfaces_frozen before update on ontology.interfaces
 grant select, insert, update on ontology.interfaces to silo_app;
 grant select on ontology.interfaces to silo_report;
 
+-- D423: a metric (how the organisation is doing, defined once over one object type: a count, total, average or share,
+-- its unit, which direction is better, its target). Its definition is versioned in element_revisions like an interface's;
+-- this row is its current state, as for every element.
+create table ontology.metrics (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  ontology_version_id uuid not null,
+  api_name            text not null,
+  display_name        text not null,
+  object_type_id      uuid not null,
+  status              text not null check (status in ('proposed', 'active', 'deprecated', 'retired')),
+  origin_branch_id    uuid,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  row_version         integer not null default 1,
+  unique (organisation_id, id),
+  unique (organisation_id, api_name),
+  constraint metrics_ontology_version_fkey
+    foreign key (organisation_id, ontology_version_id) references ontology.ontology_versions (organisation_id, id),
+  constraint metrics_origin_branch_fkey
+    foreign key (organisation_id, origin_branch_id) references ontology.ontology_branches (organisation_id, id)
+);
+comment on table ontology.metrics is
+  'D423: a metric defined once over an object type, used by Ask, apps, the scan and Crons alike; its definition in element_revisions.';
+create index metrics_live on ontology.metrics (organisation_id, status) where status in ('active', 'deprecated');
+create index metrics_ontology_version on ontology.metrics (organisation_id, ontology_version_id);
+create index metrics_origin_branch on ontology.metrics (organisation_id, origin_branch_id) where origin_branch_id is not null;
+select platform.add_updated_at_trigger('ontology.metrics');
+select platform.enable_tenant_rls('ontology.metrics');
+create trigger metrics_frozen before update on ontology.metrics
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'ontology_version_id', 'created_at');
+
+grant select, insert, update on ontology.metrics to silo_app;
+grant select on ontology.metrics to silo_report;
+
 create table ontology.interface_required_properties (
   id                 uuid primary key,
   organisation_id    uuid not null references iam.organisations (id),
@@ -8392,8 +8427,10 @@ create table ontology.element_revisions (
   shared_property_id  uuid,
   function_id         uuid,
   field_authority_id  uuid,
+  -- D423.
+  metric_id           uuid,
   element_ref         uuid generated always as
-                        (coalesce(link_type_id, interface_id, shared_property_id, function_id, field_authority_id)) stored,
+                        (coalesce(link_type_id, interface_id, shared_property_id, function_id, field_authority_id, metric_id)) stored,
   revision            integer not null check (revision >= 1),
   operation           text not null check (operation in ('create', 'change', 'deprecate', 'retire', 'revoke')),
   change_class        text not null check (change_class in ('additive', 'compatible', 'breaking')),
@@ -8419,7 +8456,9 @@ create table ontology.element_revisions (
     foreign key (organisation_id, function_id) references ontology.functions (organisation_id, id),
   constraint element_revisions_field_authority_fkey
     foreign key (organisation_id, field_authority_id) references ontology.field_authorities (organisation_id, id),
-  check (num_nonnulls(link_type_id, interface_id, shared_property_id, function_id, field_authority_id) = 1),
+  constraint element_revisions_metric_fkey
+    foreign key (organisation_id, metric_id) references ontology.metrics (organisation_id, id),
+  check (num_nonnulls(link_type_id, interface_id, shared_property_id, function_id, field_authority_id, metric_id) = 1),
   constraint element_revisions_lifecycle check (
     (lifecycle = 'active' and replaced_by_ref is null and retire_after is null)
     or (lifecycle = 'deprecated' and retire_after is not null)
@@ -8442,6 +8481,8 @@ comment on constraint element_revisions_shared_property_fkey on ontology.element
 comment on constraint element_revisions_function_fkey on ontology.element_revisions is
   'lint:no-index the arc column equals element_ref, served by (organisation_id, element_ref, revision); purge is the only delete';
 comment on constraint element_revisions_field_authority_fkey on ontology.element_revisions is
+  'lint:no-index the arc column equals element_ref, served by (organisation_id, element_ref, revision); purge is the only delete';
+comment on constraint element_revisions_metric_fkey on ontology.element_revisions is
   'lint:no-index the arc column equals element_ref, served by (organisation_id, element_ref, revision); purge is the only delete';
 create index element_revisions_ontology_version on ontology.element_revisions (organisation_id, ontology_version_id);
 select platform.enable_tenant_rls('ontology.element_revisions');
@@ -8947,7 +8988,7 @@ grant select on ontology.proposal_approvals to silo_report;
 create table ontology.retirement_reminders (
   id              uuid primary key,
   organisation_id uuid not null references iam.organisations (id),
-  element_kind    text not null check (element_kind in ('object_type', 'link_type', 'shared_property', 'interface', 'function')),
+  element_kind    text not null check (element_kind in ('object_type', 'link_type', 'shared_property', 'interface', 'function', 'metric')),
   element_id      uuid not null,
   retire_after    date not null,
   remind_on       date not null,
@@ -13299,7 +13340,8 @@ create table automation.automation_conditions (
   parent_condition_id uuid,
   -- prediction (D305): a published model's predictions over the Cron's object set; target names the model.
   -- series (D311): each object's time series over a look-back; target names the property and the look-back.
-  kind                text not null check (kind in ('result', 'finding', 'value', 'composite', 'prediction', 'series')),
+  -- metric (D423): one of the organisation's metrics against its target; target names the metric.
+  kind                text not null check (kind in ('result', 'finding', 'value', 'composite', 'prediction', 'series', 'metric')),
   detector_id         uuid,
   object_type_id      uuid,
   target              jsonb,
@@ -13320,13 +13362,14 @@ create table automation.automation_conditions (
   check ((kind = 'finding') = (object_type_id is not null)),
   check ((kind = 'composite') = (combinator is not null)),
   check (kind <> 'composite' or target is null),
-  check (kind not in ('result', 'value', 'prediction', 'series') or target is not null),
+  check (kind not in ('result', 'value', 'prediction', 'series', 'metric') or target is not null),
   check ((kind = 'composite' and operator is null)
          or (kind = 'result' and operator in ('returned_rows', 'returned_none', 'count_crossed', 'differs_from_previous'))
          or (kind = 'finding' and operator in ('raised', 'score_above', 'recurred'))
          or (kind = 'value' and operator in ('above', 'below', 'changed_by_proportion', 'unchanged_for'))
          or (kind = 'prediction' and operator in ('class_predicted', 'score_above', 'score_below'))
-         or (kind = 'series' and operator in ('above', 'below', 'no_data')))
+         or (kind = 'series' and operator in ('above', 'below', 'no_data'))
+         or (kind = 'metric' and operator in ('went_off_target', 'off_target')))
 );
 comment on table automation.automation_conditions is
   'The condition tree of a Cron. No rows means a schedule that always fires.';

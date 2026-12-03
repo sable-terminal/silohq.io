@@ -922,3 +922,44 @@ instead of a fixed card for each kind of answer. The programme is `siloAskMakesP
     printed on every frame.
   - Reading aloud is the browser's and is not in the video.
 
+
+## Metrics defined once on the ontology (D423, 2026-12-03)
+
+Tommy, 3 December: "once these are done we need to deepen the ontology". The programme is
+`siloOntologyDepthProgramme.doc.md` (D423 onwards).
+
+- **A metric is an element of the ontology (D423)**: amends 21 and 25.
+  - **What it holds:**
+    - one object type;
+    - a measure: count, sum, average, minimum, maximum or share;
+    - for a sum, average, minimum or maximum, a numeric property;
+    - up to three conditions in all, counting the conditions that say which records count and, for a share, those
+      that make a record part of it;
+    - a unit, which direction is better, a target, and a date property.
+  - **How it changes:** like any element. It is put on a branch, merged through a proposal, versioned, deprecated and
+    retired.
+  - **Breaking changes:** changing what it counts is breaking. Its name, description, unit, direction and target are
+    not.
+  - **Checks:** it is refused when it cannot be worked out. Examples: a total of text, a share with no condition, or a
+    percentage that is neither a share nor an average.
+  - **Manifest:** a manifest lists metrics only when it has some, so manifest hashes made before D423 are unchanged.
+- **Ask works a metric out as defined (D423)**: amends 26.2 and 26.4.
+  - **What the model is told:** each metric the reader may use, by name, type and description. Never its conditions'
+    values.
+  - **How a named metric enters the plan:** the compiler expands it:
+    - a share becomes its part and its whole counted, and the share of one in the other;
+    - any other measure becomes one measure with its conditions.
+  - **An unknown name:** a metric name the vocabulary does not list is sent back to the model once, then refused.
+  - **Who may use one:** a reader may use a metric only when they may read every property it reads. Otherwise it is
+    left out for them, and its measurement says so. Measuring metrics asks no model and is not metered.
+- **Watched by a Cron, shown on Home and in apps (D423)**: amends 33, 35.5 and 40.3.
+  - **Crons:** a metric condition holds when the metric goes off its target (off now, and not at the last run) or
+    while it is off.
+    - The metric is worked out as the Cron, and must have a target.
+    - A Cron on metric and finding conditions alone needs no question. It reads the connections behind the metric's
+      type, and it notifies or escalates.
+    - Its notice counts the metrics off target, never their values.
+  - **Home:** lists each metric off its target beside the scan's findings, worked out as the person may see it.
+  - **Studio:** a metric widget shows one of the organisation's metrics in place of a measure of a set, worked out for
+    the viewer with its target. A widget naming both, or neither, is refused, and so is a metric the bound version does
+    not hold or has retired.

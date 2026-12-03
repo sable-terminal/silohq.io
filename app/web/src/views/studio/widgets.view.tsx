@@ -18,6 +18,7 @@ import { ResultView } from '../../results/result.result.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { ActionForm, ObjectPanel } from '../explorer/object.view.tsx';
 import { StartAnalysis } from '../explorer/start.view.tsx';
+import { metricValue, targetWords } from '../ontology/metricWords.view.ts';
 import { ApprovalInbox as Inbox } from '../governance/approvals.view.tsx';
 import { labelOf, useRows, useRuntime, useSelected, type Of, type ResultObject, type Rows } from './runtime.view.ts';
 import styles from './studio.view.module.css';
@@ -132,8 +133,38 @@ function aggregate(rows: Extract<Rows, { state: 'answer' }>, fn: Aggregate, apiN
 }
 
 export function Metric({ w }: { w: Of<'metric'> }) {
+  return w.metricId !== undefined ? <OntologyMetric w={w} metricId={w.metricId} /> : <SetMetric w={w} />;
+}
+
+/**
+ * One of the organisation's metrics (D423), as defined once on the model: worked out by Silo for whoever opens the app,
+ * as they may see it, with where it stands against its target. Refreshed with the widget.
+ */
+function OntologyMetric({ w, metricId }: { w: Of<'metric'>; metricId: string }) {
   const r = useRuntime();
-  const rows = useRows(w.source, w.property === undefined ? [] : [w.property], r.refreshOf(w.id));
+  const measured = useQuery('measureOntologyMetrics', { body: { metricIds: [metricId] } }, { staleMs: 120_000 });
+  const refresh = r.refreshOf(w.id);
+  const { refetch } = measured;
+  useEffect(() => { if (refresh > 0) refetch(); }, [refresh, refetch]);
+  if (measured.data === undefined) return measured.status === 'error' ? <ErrorMessage error={measured.error} onRetry={measured.refetch} /> : <Loading label="Working it out" />;
+  const m = measured.data.measured[0];
+  if (m === undefined) return <p className={styles.muted} role="status">This metric is no longer defined.</p>;
+  if (m.refused !== null) return <p className={styles.muted} role="status">{m.displayName} is not shown to you: {m.refused}.</p>;
+  const target = targetWords(m, m.meets);
+  return (
+    <figure className={styles.metric} aria-label={m.displayName}>
+      <p className={styles.metricValue}>{metricValue(m.value, m.unit)}</p>
+      <figcaption className={styles.muted}>
+        {m.displayName}
+        {target !== undefined ? <> · <span data-meets={m.meets === null ? undefined : String(m.meets)}>{target}</span></> : null}
+      </figcaption>
+    </figure>
+  );
+}
+
+function SetMetric({ w }: { w: Of<'metric'> }) {
+  const r = useRuntime();
+  const rows = useRows(w.source ?? '', w.property === undefined ? [] : [w.property], r.refreshOf(w.id));
   const { lookup } = useVocabulary();
   if (w.functionId !== undefined) return <p className={styles.muted}>A metric from a Function is shown where its Function runs; it is not computed in the browser.</p>;
   if (rows.state !== 'answer') return <Unanswered rows={rows} />;

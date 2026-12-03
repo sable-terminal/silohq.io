@@ -74,6 +74,8 @@ export const vocabulary = z.strictObject({
     name, description: description.optional(), parameters: list(z.strictObject({ name, type: typeName }), 100),
   }), 500).optional(),
   functions: list(z.strictObject({ name, signature: z.string().min(1).max(500), description: description.optional() }), 500).optional(),
+  /** D423: the organisation's metrics, defined once: a plan names one by name, and compile expands it. */
+  metrics: list(z.strictObject({ name, objectType: name, description: description.optional() }), 500).optional(),
   /** Source field names not denied by field policy. */
   sourceFields: list(z.strictObject({
     connection: name, object: name, field: name, type: typeName, description: description.optional(),

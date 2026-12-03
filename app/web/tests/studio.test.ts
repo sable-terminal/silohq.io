@@ -42,6 +42,8 @@ import { createAskService } from '../../server/src/routes/ask/index.route.ts';
 import { unavailableEngine, type CompileOutcome, type CompileRequest, type QueryEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { createAnalysis, runAnalysis } from '../../server/src/contracts/workspace/analysis.contract.ts';
 import { createThread } from '../../server/src/contracts/ask/thread.contract.ts';
+import { putMetric } from '../../server/src/contracts/ontology/element.contract.ts';
+import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../server/src/contracts/ontology/proposal.contract.ts';
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
@@ -779,6 +781,32 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await section('Your layouts').getByRole('link', { name: /Supplier/ }).first().waitFor();
     await section('What a type opens with').getByLabel('Type').selectOption({ label: 'Supplier' });
     await page.getByText('Generated', { exact: true }).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('D423: a metric widget shows one of the organisation\'s metrics, defined once on the model, worked out with its target', async () => {
+    const branch = await r.gateway.call(openBranch, { body: { name: 'metrics' } }, r.keyed(r.root));
+    await r.gateway.call(putMetric, { params: { branchId: branch.id, apiName: 'top_rated_share' }, body: {
+      displayName: 'Top rated share', objectType: 'supplier', measure: 'share', share: [{ property: 'rating', op: 'gte', value: 50 }], unit: 'percent', better: 'higher', target: 50,
+    } as never }, r.keyed(r.root));
+    const proposal = await r.gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'A metric' } }, r.keyed(r.root));
+    await r.gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, r.cell.as(r.root));
+    await r.gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, r.keyed(r.root));
+
+    await page.goto(`${origin}/studio/apps/`);
+    await newThing('New app', 'Scorecard', 'Create the app');
+    await page.waitForURL(/\/studio\/apps\/\?edit=/);
+    await addWidget('Metric');
+    await widget('Metric').getByLabel('Figure').selectOption({ label: 'Top rated share' });
+    // Shown as defined: no set or measure to choose.
+    assert.equal(await widget('Metric').getByLabel('Shows').count(), 0);
+    await page.getByRole('button', { name: 'Save the draft' }).click();
+    await toast('Saved. It validates.').waitFor();
+    // One of twelve suppliers rates 50 or more: worked out for whoever opens the app, against its target.
+    const shown = frame('Metric');
+    await shown.getByText('8.3%', { exact: true }).waitFor();
+    await shown.getByText('Off target (at least 50%)', { exact: true }).waitFor();
+    await shot(page, 'studio-metric');
     assert.deepEqual(problems, []);
   });
 

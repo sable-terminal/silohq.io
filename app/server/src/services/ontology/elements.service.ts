@@ -16,10 +16,10 @@
 //   with no clock but the one passed in (spec 21.11).
 
 import type {
-  FunctionDefinition, InterfaceDefinition, LinkTypeDefinition, ObjectTypeDefinition, SharedPropertyDefinition,
+  FunctionDefinition, InterfaceDefinition, LinkTypeDefinition, MetricDefinition, ObjectTypeDefinition, SharedPropertyDefinition,
 } from '../../contracts/ontology/element.contract.ts';
 import {
-  mapParams, timeSeriesParams, type FunctionView, type InterfaceView, type LinkTypeView, type ObjectTypeView, type SharedPropertyView, type TimeSeriesParams, type VersionView, AI_FUNCTION_TYPES,
+  mapParams, timeSeriesParams, type FunctionView, type InterfaceView, type LinkTypeView, type MetricView, type ObjectTypeView, type SharedPropertyView, type TimeSeriesParams, type VersionView, AI_FUNCTION_TYPES,
 } from '../../contracts/ontology/manifest.contract.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -347,6 +347,59 @@ export function resolveInterface(def: InterfaceDefinition, name: string, a: Pick
   };
 }
 
+const NUMERIC = new Set(['integer', 'decimal', 'money', 'duration']);
+const DATED = new Set(['date', 'timestamp']);
+
+/**
+ * D423: a metric's definition resolved against the branch: its type, the property it measures (a number, for a total,
+ * average, lowest or highest; none for a count or a share), its conditions over the type's own properties (a share
+ * needs the part it counts), and the date it is followed by (one of the type's dates).
+ */
+export function resolveMetric(def: MetricDefinition, name: string, a: Pick<Authoring, 'content'>): MetricView {
+  const before = findByApiName(a.content, 'metric', name);
+  const type = findByApiName(a.content, 'object_type', def.objectType);
+  if (!type || type.status === 'retired') throw refuse('ontology.object_type_unknown', `no object type ${def.objectType}`, { name: def.objectType });
+  const propertyOf = (apiName: string) => {
+    const found = type.properties.find((p) => p.apiName === apiName);
+    if (!found) throw refuse('ontology.property_unknown', `no property ${def.objectType}.${apiName}`, { property: apiName });
+    return found;
+  };
+  let propertyIdentityId: string | null = null;
+  if (def.measure === 'count' || def.measure === 'share') {
+    if (def.property !== undefined) throw refuse('ontology.metric_invalid', `a ${def.measure} measures objects, not a property`);
+  } else {
+    if (def.property === undefined) throw refuse('ontology.metric_invalid', `a metric that takes the ${def.measure} names the property it measures`);
+    const p = propertyOf(def.property);
+    if (!NUMERIC.has(p.dataType)) throw refuse('ontology.metric_invalid', `${def.property} is not a number, so it has no ${def.measure}`, { property: def.property });
+    propertyIdentityId = p.identityId;
+  }
+  if (def.measure === 'share' && def.share.length === 0) throw refuse('ontology.metric_invalid', 'a share names the part it counts (deliveries received late, inspections failed)');
+  if (def.measure !== 'share' && def.share.length > 0) throw refuse('ontology.metric_invalid', 'only a share counts a part of its objects');
+  // A measure holds at most three conditions: a share's part carries its whole's and its own.
+  if (def.where.length + def.share.length > 3) throw refuse('ontology.metric_invalid', 'a metric has at most three conditions in all');
+  const conditions = (list: MetricDefinition['where']) => list.map((c) => {
+    const p = propertyOf(c.property);
+    const nullCheck = c.op === 'is_null' || c.op === 'is_not_null';
+    if (nullCheck !== (c.value === undefined)) throw refuse('ontology.metric_invalid', nullCheck ? `${c.op} takes no value` : `${c.property} ${c.op} needs a value`);
+    if ((c.op === 'in') !== Array.isArray(c.value)) throw refuse('ontology.metric_invalid', c.op === 'in' ? 'in takes a list of values' : `${c.op} takes one value`);
+    return { propertyIdentityId: p.identityId, op: c.op, ...(c.value === undefined ? {} : { value: c.value }) };
+  });
+  let timePropertyIdentityId: string | null = null;
+  if (def.timeProperty !== undefined) {
+    const p = propertyOf(def.timeProperty);
+    if (!DATED.has(p.dataType)) throw refuse('ontology.metric_invalid', `${def.timeProperty} is not a date, so a metric is not followed over time by it`);
+    timePropertyIdentityId = p.identityId;
+  }
+  if (def.unit === 'percent' && def.measure !== 'share' && def.measure !== 'avg') {
+    throw refuse('ontology.metric_invalid', 'a percentage is a share (or an average of one)');
+  }
+  return {
+    id: before?.id ?? uuidv7(), apiName: name, status: before?.status ?? 'proposed', displayName: def.displayName, description: def.description ?? null,
+    objectTypeId: type.id, measure: def.measure, propertyIdentityId, where: conditions(def.where), share: conditions(def.share),
+    unit: def.unit, better: def.better, target: def.target, timePropertyIdentityId,
+  };
+}
+
 export async function resolveFunction(db: Queryable, def: FunctionDefinition, name: string, a: Pick<Authoring, 'content'>): Promise<FunctionView> {
   const before = findByApiName(a.content, 'function', name);
   if (before && before.kind !== def.kind) throw refuse('ontology.function_kind_fixed', 'a function keeps its kind; publish a new function');
@@ -492,7 +545,7 @@ async function mayCommitToOthers(deps: OntologyDeps, ctx: Context): Promise<bool
 
 const elementView = <T>(content: Content, kind: ElementKind, id: string): T => {
   const view = toView(content);
-  const list = { object_type: view.objectTypes, link_type: view.linkTypes, shared_property: view.sharedProperties, interface: view.interfaces, function: view.functions }[kind] as { id: string }[];
+  const list = { object_type: view.objectTypes, link_type: view.linkTypes, shared_property: view.sharedProperties, interface: view.interfaces, function: view.functions, metric: view.metrics ?? [] }[kind] as { id: string }[];
   return list.find((e) => e.id === id) as T;
 };
 
@@ -549,7 +602,7 @@ function mapApiNameConflict(error: unknown): unknown {
   return error;
 }
 
-async function putSimple<K extends 'link_type' | 'shared_property' | 'interface'>(deps: OntologyDeps, ctx: Context, branchId: string,
+async function putSimple<K extends 'link_type' | 'shared_property' | 'interface' | 'metric'>(deps: OntologyDeps, ctx: Context, branchId: string,
   kind: K, expectedHeadVersionId: string | undefined, resolve: (head: { content: Content; sources: SourceSchemas }) => Promise<AnyEntry> | AnyEntry,
   created: OntologyEvent['event']) {
   const actor = acting(ctx);
@@ -592,6 +645,13 @@ export async function putSharedProperty(deps: OntologyDeps, ctx: Context, branch
   await demand(deps, ctx, 'ontology.manage');
   return putSimple(deps, ctx, branchId, 'shared_property', def.expectedHeadVersionId, (head) => resolveSharedProperty(def, name, head),
     'shared_property_created');
+}
+
+/** D423: a metric put on the branch (ontology.propose), as any element is: main has it once its proposal merges. */
+export async function putMetric(deps: OntologyDeps, ctx: Context, branchId: string, name: string, def: MetricDefinition)
+  : Promise<{ version: VersionView; element: MetricView }> {
+  await demand(deps, ctx, 'ontology.propose');
+  return putSimple(deps, ctx, branchId, 'metric', def.expectedHeadVersionId, (head) => resolveMetric(def, name, head), 'metric_proposed');
 }
 
 export async function putInterface(deps: OntologyDeps, ctx: Context, branchId: string, name: string, def: InterfaceDefinition)

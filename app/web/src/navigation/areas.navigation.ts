@@ -416,6 +416,13 @@ export const AREAS: readonly Area[] = [
         routes: [],
       },
       {
+        id: 'metrics', label: 'Metrics', href: '/ontology/metrics/', icon: 'chart',
+        purpose: 'How your organisation is doing, each figure defined once and used the same way everywhere.',
+        does: ['See each metric now against its target', 'Define a metric: a share, count, total or average, its unit and target', 'Ask about a metric'],
+        keywords: ['metric', 'kpi', 'measure', 'target', 'rate', 'on-time', 'failure rate', 'performance'],
+        routes: ['putOntologyMetric', 'measureOntologyMetrics'],
+      },
+      {
         id: 'actions', label: 'Action types', href: '/ontology/actions/', icon: 'play',
         purpose: 'The changes people may propose to your systems.',
         does: ['Propose, publish, reject and retire Action types', 'Canary sample, generic edit and physical dry runs'],

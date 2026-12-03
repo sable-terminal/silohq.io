@@ -16,7 +16,7 @@ import { apiName, READERS, versionView } from './manifest.contract.ts';
 
 export const CHANGE_CLASSES = ['additive', 'compatible', 'breaking'] as const;
 export type ChangeClass = (typeof CHANGE_CLASSES)[number];
-export const ELEMENT_KINDS = ['object_type', 'link_type', 'shared_property', 'interface', 'function'] as const;
+export const ELEMENT_KINDS = ['object_type', 'link_type', 'shared_property', 'interface', 'function', 'metric'] as const;
 export type ElementKind = (typeof ELEMENT_KINDS)[number];
 export const IMPACT_EFFECTS = ['unaffected', 'results_may_differ', 'will_fail'] as const;
 

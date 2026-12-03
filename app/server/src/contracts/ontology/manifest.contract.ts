@@ -267,12 +267,54 @@ export const functionView = z.object({
 });
 export type FunctionView = z.infer<typeof functionView>;
 
+/**
+ * D423, a metric: a measure of how the organisation is doing, defined once over one object type and used the same way
+ * everywhere (Ask, apps, the scan, Crons): what it counts, totals or averages, or the share of the type's objects that
+ * meet a condition; which of them it is about; its unit; which direction is better; and its target, where there is one.
+ * Its conditions' values are constants of the definition ("failed", 30), as a function's expression holds them, never a
+ * value read from a system.
+ */
+export const METRIC_MEASURES = ['count', 'sum', 'avg', 'min', 'max', 'share'] as const;
+export const METRIC_UNITS = ['count', 'number', 'money', 'percent', 'days'] as const;
+export const metricCondition = z.strictObject({
+  propertyIdentityId: z.uuid(),
+  op: z.enum(['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in', 'is_null', 'is_not_null']),
+  /** Absent for is_null and is_not_null; a list for in. */
+  value: z.union([z.string().max(200), z.number(), z.boolean(), z.array(z.union([z.string().max(200), z.number()])).max(50)]).optional(),
+});
+export type MetricCondition = z.infer<typeof metricCondition>;
+export const metricView = z.object({
+  id: z.uuid(),
+  apiName,
+  status: z.enum(ELEMENT_STATUSES),
+  replacedById: z.uuid().nullable().optional(),
+  retireAfter: z.iso.date().optional(),
+  displayName: z.string(),
+  description: z.string().nullable(),
+  objectTypeId: z.uuid(),
+  /** count: how many; sum, avg, min, max: of a property; share: the part of them meeting `share`, as a percentage. */
+  measure: z.enum(METRIC_MEASURES),
+  propertyIdentityId: z.uuid().nullable(),
+  /** Which of the type's objects it is about (all, when none). */
+  where: z.array(metricCondition).max(3),
+  /** For a share: the part counted (deliveries received late, inspections failed). */
+  share: z.array(metricCondition).max(3),
+  unit: z.enum(METRIC_UNITS),
+  better: z.enum(['higher', 'lower']),
+  target: z.number().nullable(),
+  /** The date it is followed over time by (one of the type's time fields); null: the type's default. */
+  timePropertyIdentityId: z.uuid().nullable(),
+});
+export type MetricView = z.infer<typeof metricView>;
+
 export const ontologyContent = z.object({
   objectTypes: z.array(objectTypeView),
   linkTypes: z.array(linkTypeView),
   sharedProperties: z.array(sharedPropertyView),
   interfaces: z.array(interfaceView),
   functions: z.array(functionView),
+  /** D423: absent from an ontology with none, so its manifest's hash is as it was. */
+  metrics: z.array(metricView).default([]),
 });
 export type OntologyContent = z.infer<typeof ontologyContent>;
 

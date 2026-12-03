@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import {
   apiName, CARDINALITIES, DATA_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, functionView, interfaceView, linkTypeView, objectTypeView, sharedPropertyView,
-  versionView,
+  versionView, METRIC_MEASURES, METRIC_UNITS, metricCondition, metricView,
 } from './manifest.contract.ts';
 
 /** The services that author: people through the gateway, the AI FDE as a service principal. */
@@ -164,6 +164,24 @@ export const functionDefinition = z.strictObject({
 });
 export type FunctionDefinition = z.infer<typeof functionDefinition>;
 
+/** D423: a metric, named by the type and its properties' API names; resolved to ids when it is put. */
+export const metricDefinition = z.strictObject({
+  ...commonCommit,
+  displayName: text(200),
+  description,
+  objectType: apiName,
+  measure: z.enum(METRIC_MEASURES),
+  /** The property summed, averaged or compared (absent for count and share). */
+  property: apiName.optional(),
+  where: z.array(z.strictObject({ property: apiName, op: metricCondition.shape.op, value: metricCondition.shape.value })).max(3).default([]),
+  share: z.array(z.strictObject({ property: apiName, op: metricCondition.shape.op, value: metricCondition.shape.value })).max(3).default([]),
+  unit: z.enum(METRIC_UNITS),
+  better: z.enum(['higher', 'lower']),
+  target: z.number().finite().nullable().default(null),
+  timeProperty: apiName.optional(),
+});
+export type MetricDefinition = z.infer<typeof metricDefinition>;
+
 const branchElement = z.strictObject({ branchId: z.uuid(), apiName });
 
 const commit = <S extends z.ZodType>(element: S) => z.object({ version: versionView, element });
@@ -190,6 +208,13 @@ export const putInterface = defineContract({
   service: 'ontology', name: 'putInterface', method: 'PUT', path: '/v1/ontology/branches/:branchId/interfaces/:apiName',
   callers: WRITERS, context: 'organisation', idempotency: 'keyed',
   params: branchElement, body: interfaceDefinition, response: commit(interfaceView), maxBodyBytes: 32 * 1024,
+});
+
+/** D423: a metric put on the branch (ontology.propose): main has it once its proposal merges. */
+export const putMetric = defineContract({
+  service: 'ontology', name: 'putMetric', method: 'PUT', path: '/v1/ontology/branches/:branchId/metrics/:apiName',
+  callers: WRITERS, context: 'organisation', idempotency: 'keyed',
+  params: branchElement, body: metricDefinition, response: commit(metricView), maxBodyBytes: 32 * 1024,
 });
 
 /** Publishes a new immutable function version on the branch (function.author). */

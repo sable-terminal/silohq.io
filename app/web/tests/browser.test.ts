@@ -18,6 +18,7 @@ import { createWorkspaceService } from '../../server/src/routes/workspace/index.
 import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
 import { service as ontologyService } from '../../server/src/routes/ontology/index.route.ts';
 import { service as recognitionService } from '../../server/src/routes/recognition/index.route.ts';
+import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { randomBytes } from 'node:crypto';
 import { link } from '../../server/src/services/notify/templates.service.ts';
@@ -49,6 +50,8 @@ describe('the web client in a browser', { skip }, () => {
     // D414: what the scan found, on Home's inbox (recognition reads the ontology for what the reader may see).
     await cell.start(ontologyService, 'ontology', 'test_app');
     await cell.start(recognitionService, 'recognition', 'test_app');
+    // D423: the organisation's metrics off target, on Home's inbox (compile works them out).
+    await cell.start(compileService, 'compile', 'test_app');
     await cell.start(createNotifyService({ sweep: false }), 'notify', 'test_app', {
       SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://localhost/',
     });

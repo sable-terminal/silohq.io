@@ -20,7 +20,7 @@ import { keptStep, stepOutcome } from './analysis.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { pipelineDocument } from '../workspace/pipeline.contract.ts';
-import { DATA_TYPES } from '../ontology/manifest.contract.ts';
+import { DATA_TYPES, METRIC_UNITS } from '../ontology/manifest.contract.ts';
 import { queryResult, RUN_TIMEOUT_MS } from '../executor/result.contract.ts';
 import { clarification, planExplanation, planParameters, queryPlan, refusal } from '../planner/plan.contract.ts';
 import { duration } from '../simulation/graph.contract.ts';
@@ -369,6 +369,34 @@ export const suggestQuestions = defineContract({
       /** from_data: written from values read now; from_names: from the type's and properties' names only. */
       basis: z.enum(['from_data', 'from_names']),
     })).max(8),
+  }),
+});
+
+/**
+ * D423: the organisation's metrics the caller may use, each worked out now over everything as defined, as the caller
+ * (never metered: no model is asked), with its target and whether it meets it (by the direction that is better).
+ * A metric the caller cannot read whole says why.
+ */
+export const measureMetrics = defineContract({
+  service: 'compile', name: 'measureMetrics', method: 'POST', path: '/v1/metrics/measurements', callers: CALLERS,
+  timeoutMs: RUN_TIMEOUT_MS + 60_000,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ metricIds: z.array(z.uuid()).max(50).optional() }),
+  response: z.object({
+    measured: z.array(z.object({
+      metricId: z.uuid(), apiName: z.string(),
+      /** As defined, so a reader (Home, an app's widget) says it without the model. */
+      displayName: z.string(), unit: z.enum(METRIC_UNITS), better: z.enum(['higher', 'lower']),
+      /** As a share's percentage, a total or an average; null where nothing is counted, or refused. */
+      value: z.number().nullable(),
+      target: z.number().nullable(),
+      /** Whether it meets its target, the better direction considered; null with no target or no value. */
+      meets: z.boolean().nullable(),
+      refused: z.string().nullable(),
+      /** The plan it was worked out with, to ask about it further or open it. */
+      planId: z.uuid().nullable(),
+    })),
+    computedAt: z.string(),
   }),
 });
 

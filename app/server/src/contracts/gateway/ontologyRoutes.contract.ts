@@ -103,6 +103,14 @@ export const putOntologyInterface = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+/** D423: a metric put on a branch (ontology.propose), main having it once its proposal merges. */
+export const putOntologyMetric = definePublicRoute({
+  name: 'putOntologyMetric', method: 'PUT', path: '/ontology/branches/:branchId/metrics/:apiName', session: 'complete',
+  permission: { permission: 'ontology.propose' },
+  params: el.putMetric.params, body: el.putMetric.body, response: el.putMetric.response, forwards: el.putMetric,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const putOntologyFunction = definePublicRoute({
   name: 'putOntologyFunction', method: 'PUT', path: '/ontology/branches/:branchId/functions/:apiName', session: 'complete',
   permission: { permission: 'function.author' },
@@ -302,7 +310,7 @@ export const ONTOLOGY_ROUTES = [
   setOntologyFieldAlias, removeOntologyFieldAlias, listOntologyFieldAliases,
   readOntology, listOntologyPropertyMappings, readOntologyVersion, listOntologyVersions, listOntologyBranches, openOntologyBranch, readOntologyBranch,
   readOntologyBranchChanges, rebaseOntologyBranch, abandonOntologyBranch, putOntologyObjectType, putOntologyLinkType,
-  putOntologySharedProperty, putOntologyInterface, putOntologyFunction, submitOntologyProposal, listOntologyProposals,
+  putOntologySharedProperty, putOntologyInterface, putOntologyFunction, putOntologyMetric, submitOntologyProposal, listOntologyProposals,
   readOntologyProposal, approveOntologyProposal, rejectOntologyProposal, withdrawOntologyProposal, mergeOntologyProposal,
   startOntologyDerivation, deriveAndApplyOntology, confirmOntologyDecisions, profileOntologyConnection, listOntologyFieldProfiles,
   listConnectionSetupQuestions, answerConnectionSetupQuestion,

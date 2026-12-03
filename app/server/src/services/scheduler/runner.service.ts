@@ -19,7 +19,7 @@
 //    number in a row.
 
 import { proposeCronMutation } from '../../contracts/actions/mutation.contract.ts';
-import { getCompiledPlan } from '../../contracts/compile/compile.contract.ts';
+import { getCompiledPlan, measureMetrics } from '../../contracts/compile/compile.contract.ts';
 import { getManifest, getVersionManifest, timeSeriesParams, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
@@ -46,7 +46,7 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import {
-  evaluate, figureKey, findingNodes, flaggedBy, needsHash, predictionNodes, seriesFlagged, seriesNodes, type FigureState, type FindingFact, type Outcome,
+  evaluate, figureKey, findingNodes, flaggedBy, metricNodes, needsHash, predictionNodes, seriesFlagged, seriesNodes, type FigureState, type FindingFact, type Outcome,
   type PredictionFact, type PreviousState, type SeriesFact,
 } from './conditions.service.ts';
 import { predictMlModelForCron } from '../../contracts/workspace/mlModel.contract.ts';
@@ -274,9 +274,24 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
         }).catch(() => undefined));
     }
   }
+  // Metric conditions (D423): each metric worked out now as the Cron, against its target as defined now.
+  const standing = new Map<string, boolean | undefined>();
+  const metricIds = [...new Set(metricNodes(conditions).map((n) => (n.target as { metricId: string }).metricId))];
+  if (metricIds.length > 0) {
+    const measured = await deps.services.call(measureMetrics, { body: { metricIds } }, options).then((out) => out.measured).catch((error: unknown) => {
+      // Undecided, and told to the owner as any undecided condition is; the reason is logged, never a value.
+      deps.logger.failure('a Cron\'s metrics could not be worked out', error, { event: 'scheduler.metrics_unread', organisationId, resourceId: automation.id });
+      return [];
+    });
+    for (const id of metricIds) {
+      const m = measured.find((x) => x.metricId === id);
+      standing.set(id, m === undefined || m.refused !== null || m.meets === null ? undefined : m.meets);
+    }
+  }
   const evaluation = evaluate(conditions, {
     total: answered?.result.total ?? 0, resultHash, figure: (f) => (answered === undefined ? undefined : figureOf(answered.result, f)),
     findings: (node) => findings.get(node.id), predictions: (node) => predictions.get(node.id), series: (node) => series.get(node.id),
+    metric: (node) => standing.get((node.target as { metricId: string }).metricId),
   }, previous, deps.now());
   // What the predictions and series flagged: a met condition's mutate actions act on these objects only (D305, D311).
   const flagged = predictions.size === 0 && series.size === 0 ? undefined
@@ -285,6 +300,11 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
   // What a finding-only Cron's notification counts: the findings raised since the last check.
   const since = previous.findingsSince === undefined ? Number.NEGATIVE_INFINITY : Date.parse(previous.findingsSince);
   const freshFindings = [...findings.values()].flatMap((f) => f ?? []).filter((f) => Date.parse(f.raisedAt) > since).length;
+  // And what a Cron with no question counts in all (40.4: counts only): those findings, and its metrics off target (D423).
+  const standalone: Record<string, number> = {
+    ...(metricIds.length === 0 || findings.size > 0 ? { findings: freshFindings } : {}),
+    ...(metricIds.length === 0 ? {} : { metricsOffTarget: [...standing.values()].filter((meets) => meets === false).length }),
+  };
 
   const taken: { kind: string; outcome: string }[] = [];
   if (evaluation.outcome === 'met') {
@@ -299,7 +319,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
         taken.push({ kind: 'mutate', outcome: 'skipped' });
         continue;
       }
-      const outcome = await act(deps, automation, runId, action, answered?.result, planId, correlationId, root, freshFindings, flagged);
+      const outcome = await act(deps, automation, runId, action, answered?.result, planId, correlationId, root, standalone, flagged);
       if (outcome.outcome === 'failed') failed = true;
       taken.push(outcome);
     }
@@ -481,10 +501,10 @@ async function sealFigures(deps: SchedulerDeps, automationId: string, figures: R
 // ----------------------------------------------------------------------------- actions
 
 async function act(deps: SchedulerDeps, automation: Automation, runId: string, action: AutomationAction, result: QueryResult | undefined, planId: string,
-  correlationId: string, root: () => Promise<ObjectTypeView | undefined> = async () => undefined, findingCount = 0,
+  correlationId: string, root: () => Promise<ObjectTypeView | undefined> = async () => undefined, standalone: Record<string, number> = { findings: 0 },
   flagged?: ReadonlySet<string>): Promise<{ kind: string; outcome: string }> {
-  /** Counts only (40.4): the answer's rows, or for a finding-only Cron the findings it was told of. */
-  const counted: Record<string, number> = result === undefined ? { findings: findingCount } : { rows: result.total };
+  /** Counts only (40.4): the answer's rows, or for a Cron with no question the findings it was told of and its metrics off target. */
+  const counted: Record<string, number> = result === undefined ? standalone : { rows: result.total };
   const organisationId = automation.organisationId;
   const request: RequestContext = { organisationId, servicePrincipalId: automation.servicePrincipalId };
   const control = deps.databases.pool('control');

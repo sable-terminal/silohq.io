@@ -46,7 +46,8 @@ export const sizeOf = (kind: Kind): readonly [number, number] => KINDS.find((k) 
 export function summaryOf(w: AppWidget): string {
   if (w.kind === 'markdown') return w.text.trim() === '' ? '' : w.text.trim().split('\n')[0]!.replace(/^#+\s*/, '').slice(0, 40);
   if (w.kind === 'actionButton') return w.label;
-  if ('source' in w) return w.source;
+  if (w.kind === 'metric' && w.metricId !== undefined) return 'one of your metrics';
+  if ('source' in w) return w.source ?? '';
   if ('target' in w) return w.target;
   if (w.kind === 'scenarioControl') return w.variable;
   return '';

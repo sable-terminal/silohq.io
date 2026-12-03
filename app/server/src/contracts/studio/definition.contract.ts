@@ -70,9 +70,14 @@ export const widget = z.discriminatedUnion('kind', [
     /** The author's override of the archetype chosen by structure (31.4), recorded. */
     archetype: z.enum(ARCHETYPES).optional(),
   }),
+  /**
+   * One number: a measure of a set, or (D423) one of the organisation's metrics, defined once on the ontology and worked
+   * out for the viewer with its target (metricId, in place of a source; its aggregate is then not read).
+   */
   z.strictObject({
-    ...base, kind: z.literal('metric'), source: variableName,
+    ...base, kind: z.literal('metric'), source: variableName.optional(),
     aggregate: z.enum(['count', 'sum', 'avg', 'min', 'max']), property: z.uuid().optional(), functionId: z.uuid().optional(),
+    metricId: z.uuid().optional(),
   }),
   z.strictObject({ ...base, kind: z.literal('filterControls'), target: variableName, facets: ids(20), search: z.boolean().default(false), period: z.uuid().optional() }),
   z.strictObject({ ...base, kind: z.literal('actionForm'), actionTypeId: z.uuid(), params: z.record(z.string(), variableName).default({}) }),

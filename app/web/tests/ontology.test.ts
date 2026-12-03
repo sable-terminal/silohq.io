@@ -13,6 +13,8 @@ import { openBranch, submitProposal } from '../../server/src/contracts/ontology/
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
+import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
+import { createSchedulerService } from '../../server/src/routes/scheduler/index.route.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
@@ -30,6 +32,10 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     r = await startRecognitionCell([
       { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' } },
       { definition: createWorkspaceService(), name: 'workspace' },
+      // Metrics are worked out by compile (D423).
+      { definition: compileService, name: 'compile' },
+      // A metric is watched by a Cron (D423).
+      { definition: createSchedulerService(), name: 'scheduler' },
       { definition: createGatewayService(), name: 'gateway', env: gateway.env },
     ]);
     // The editor proposes an additive change on a branch of their own.
@@ -94,6 +100,49 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     assert.ok(min !== null && Date.parse(min) - Date.now() > 29 * 86_400_000, 'the earliest retirement is thirty days ahead');
     await dialog.getByRole('button', { name: 'Deprecate', exact: true }).click();
     await page.getByRole('navigation', { name: 'Elements' }).getByText('Deprecated').waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('metrics (D423): none at first; one defined in words, applied at once by an admin, shown against its target, watched, and on Home', async () => {
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Metrics', exact: true }).click();
+    await page.getByRole('heading', { name: 'No metrics yet' }).waitFor();
+    await page.getByRole('button', { name: 'New metric' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'New metric' });
+    await dialog.getByLabel('Name', { exact: true }).fill('Top rated share');
+    await dialog.getByLabel('It is about').selectOption({ label: 'Suppliers' });
+    const counting = dialog.getByRole('group', { name: 'Counting those where' });
+    await counting.getByLabel('Property').selectOption({ label: 'Rating' });
+    await counting.getByLabel('Is').selectOption({ label: 'is at least' });
+    await counting.getByLabel('Value').fill('50');
+    await dialog.getByLabel('Better when it is').selectOption({ label: 'Higher' });
+    await dialog.getByLabel('Target (optional)').fill('50');
+    await dialog.getByRole('button', { name: 'Define it' }).click();
+    await page.getByText('Top rated share is defined: Ask, apps, Home\'s scan and Crons can use it now').waitFor();
+    // One of twelve suppliers rates 50 or more: 8.3%, against at least half.
+    const card = page.getByRole('article', { name: 'Top rated share' });
+    await card.getByText('8.3%', { exact: true }).waitFor();
+    await card.getByText('Off target (at least 50%)', { exact: true }).waitFor();
+    await card.getByText('The share of suppliers where Rating is at least 50. Higher is better.').waitFor();
+    await shot(page, 'ontology-metrics');
+
+    // Watched: a daily Cron of the person's own, which says what it watches in words.
+    await card.getByRole('button', { name: 'Tell me when it goes off target' }).click();
+    const watching = page.getByRole('status').filter({ hasText: 'Watching Top rated share: you will be told on Home when it goes off target (checked every day at 09:00)' });
+    await watching.waitFor();
+    await watching.getByRole('button', { name: 'Open the Cron' }).click();
+    const cron = page.getByRole('dialog', { name: 'Top rated share off target' });
+    await cron.getByText('When Top rated share goes off target', { exact: true }).waitFor();
+    await cron.getByText('No question: its condition reads what it names', { exact: true }).waitFor();
+    await shot(page, 'ontology-metric-cron');
+
+    // Home's scan lists it, off target, and opens it on the Metrics page.
+    await page.goto(`${origin}/`);
+    const row = page.getByRole('list', { name: 'Waiting on you' }).getByRole('listitem').filter({ hasText: 'Top rated share is 8.3%' });
+    await row.getByText('Off target (at least 50%) · checked by Silo\'s scan').waitFor({ timeout: 60_000 });
+    await shot(page, 'ontology-metric-home');
+    await row.getByRole('link', { name: 'Top rated share is 8.3%' }).click();
+    await page.waitForURL(/\/ontology\/metrics\/\?metric=/);
+    await page.getByRole('article', { name: 'Top rated share' }).getByText('8.3%', { exact: true }).waitFor();
     assert.deepEqual(problems, []);
   });
 });

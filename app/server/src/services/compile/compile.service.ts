@@ -62,9 +62,10 @@ import {
 } from './modelPlan.service.ts';
 import type { EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { compileChain, runChainSteps } from './analysis.service.ts';
+import { measureMetrics } from '../../contracts/compile/compile.contract.ts';
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
-import { columnKey, modelVocabulary, vocabularyView } from './vocabulary.service.ts';
+import { columnKey, metricsOf, modelVocabulary, vocabularyView } from './vocabulary.service.ts';
 
 export interface CompileDeps {
   databases: Databases;
@@ -105,6 +106,8 @@ const OPEN_OUTPUTS = {
 };
 /** D386: refusals of a model's plan for a name or shape it got wrong: it is told what and asked once more. */
 const CORRECTABLE: ReadonlySet<string> = new Set([
+  // D423: a metric named that the vocabulary does not list, or on a node of another type.
+  'compile.metric_unknown', 'compile.metric_node',
   'compile.property_unknown', 'compile.unknown_property', 'compile.plan_invalid', 'compile.property_twice', 'compile.unknown_object_type',
   'compile.object_type_unknown', 'compile.link_type_unknown', 'compile.route_unknown', 'compile.period_field', 'compile.no_time_field',
   'compile.filter_value_missing', 'compile.interface_plan',
@@ -312,6 +315,11 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...priorPlans.map((text, i) => ({ title: `Earlier plan ${i + 1} in this thread`, text })),
     ...(talk.replies ? [conversationText(talk.conversation)].filter((t): t is string => t !== undefined).map((text) => ({ title: 'Conversation so far', text })) : []),
     ...(open === undefined ? [] : [{ title: 'Open beside the conversation', text: openText(open) }]),
+    // D423: where the organisation has defined metrics, they are asked for by name and worked out as defined.
+    ...(metricsOf(access).length === 0 ? [] : [{
+      title: 'The organisation\'s metrics',
+      text: 'The vocabulary lists the organisation\'s metrics, each defined once over one object type. Where the question asks for one of them, by its name or its meaning (an on-time rate, a failure rate, spend), put it in aggregate.metrics with the node of its type instead of writing its measure yourself, so it is worked out exactly as the organisation defined it; group and filter as the question says.',
+    }]),
     ...talk.notes.map((text) => ({ title: 'About this organisation\'s Silo', text })),
     // D393: the person's pipelines, by name, where a change may be asked for.
     ...(intents && talk.pipelines !== undefined && talk.pipelines.length > 0 ? [{ title: 'Pipelines the person may run', text: talk.pipelines.join('\n') }] : []),
@@ -888,7 +896,13 @@ export function subjectOf(plan: QueryPlan, manifest: OntologyManifest): string |
     : root.properties.find((p) => p.identityId === id)?.displayName ?? (plan.extract ?? []).find((x) => x.id === id)?.displayName);
   let title: string;
   const m = plan.aggregate?.measures[0];
-  if (plan.aggregate !== undefined && m !== undefined) {
+  // D423: a question for one of the organisation's metrics is about that metric, by its name.
+  const metric = (manifest.metrics ?? []).find((x) => plan.aggregate?.shares.some((sh) => sh.as === x.apiName) || plan.aggregate?.measures.some((ms) => ms.as === x.apiName));
+  if (plan.aggregate !== undefined && metric !== undefined) {
+    title = metric.displayName;
+    const by = plan.aggregate.groupBy.map((g) => property(g.property)).filter((x): x is string => x !== undefined);
+    if (by.length > 0) title += ` by ${by.map((b) => b.toLowerCase()).join(' and ')}`;
+  } else if (plan.aggregate !== undefined && m !== undefined) {
     title = m.fn === 'count' ? `Number of ${root.pluralName.toLowerCase()}` : `${MEASURE_WORDS[m.fn]} ${(property(m.property) ?? 'value').toLowerCase()} of ${root.pluralName.toLowerCase()}`;
     const by = plan.aggregate.groupBy.map((g) => property(g.property)).filter((x): x is string => x !== undefined);
     if (by.length > 0) title += ` by ${by.map((b) => b.toLowerCase()).join(' and ')}`;
@@ -1302,4 +1316,33 @@ export async function compileFailureStatement(deps: CompileDeps, ctx: HandlerCon
   }
   await recordQueryEvent(deps.databases, ctx.request, ctx.correlationId, 'compile_requested', { failure: true, question_length: input.question.length });
   return { outcome: 'failure', failure, charge: charged };
+}
+
+/** D423: each metric the caller may use, worked out now over everything as the organisation defined it. Never metered. */
+export async function measureMetricsNow(deps: CompileDeps, ctx: HandlerContext, metricIds: readonly string[] | undefined)
+  : Promise<z.output<typeof measureMetrics.response>> {
+  const call = callOf(ctx);
+  const versionId = (await activeVersion(plannerDeps(deps), call)).id;
+  const manifest = await manifestOf(plannerDeps(deps), call, versionId);
+  const access = await readerAccess(plannerDeps(deps), call, manifest);
+  if (isRefusal(access)) return { measured: [], computedAt: new Date().toISOString() };
+  const usable = metricsOf(access);
+  const wanted = (manifest.metrics ?? []).filter((m) => m.status !== 'retired' && m.status !== 'proposed' && (metricIds === undefined || metricIds.includes(m.id)));
+  const measured = await Promise.all(wanted.map(async (m) => {
+    const out = { metricId: m.id, apiName: m.apiName, displayName: m.displayName, unit: m.unit, better: m.better, target: m.target };
+    if (!usable.some((u) => u.id === m.id)) return { ...out, value: null, meets: null, refused: 'it reads something you may not see', planId: null };
+    const type = access.types.get(m.objectTypeId)!.type;
+    const translated = translate({ outcome: 'plan', plan: { nodes: [{ objectType: type.apiName }], aggregate: { metrics: [{ metric: m.apiName, node: 0 }] } } }, access);
+    if (!('plan' in translated)) return { ...out, value: null, meets: null, refused: 'refusal' in translated ? translated.refusal.reason : 'it could not be worked out', planId: null };
+    const explanation = await bound(deps, ctx, translated.plan, translated.parameters);
+    if (isRefusal(explanation)) return { ...out, value: null, meets: null, refused: explanation.reason, planId: null };
+    const planId = await keepPlan(deps, ctx, translated.plan, classOf(translated.plan));
+    const ran = await execute(deps, ctx, translated.plan, translated.parameters, planId, 'structured');
+    if ('refusal' in ran) return { ...out, value: null, meets: null, refused: ran.refusal.reason, planId };
+    const raw = ran.result.page.groups[0]?.measures[m.apiName];
+    const value = typeof raw === 'number' ? raw : raw === null || raw === undefined ? null : Number(raw);
+    const meets = value === null || m.target === null ? null : m.better === 'higher' ? value >= m.target : value <= m.target;
+    return { ...out, value: value !== null && Number.isFinite(value) ? value : null, meets, refused: null, planId };
+  }));
+  return { measured, computedAt: new Date().toISOString() };
 }

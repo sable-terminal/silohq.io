@@ -7,8 +7,9 @@
 //
 // What it gathers, each from a read Silo already makes and only where the person may make it:
 // approvals waiting, Crons that fired, findings on what they follow (the briefing, since their
-// last visit), unread notifications (less those that repeat an approval or a finding listed
-// already), open support tickets, connections halted or not yet live. A source that could not be
+// last visit), the organisation's metrics off their target (D423, checked with the scan), unread
+// notifications (less those that repeat an approval or a finding listed already), open support
+// tickets, connections halted or not yet live. A source that could not be
 // read is named at the foot; the rest still show. (Invitations not yet accepted are not here: no
 // read gives them to the web yet.)
 
@@ -21,13 +22,14 @@ import { Time } from '../../components/time.component.tsx';
 import { usePermit, useQuery } from '../../data/query.data.ts';
 import { approvalHref, connectionHref, cronHref, findingHref } from '../../navigation/links.navigation.ts';
 import { scanSentence, scanStake } from './scan.view.ts';
+import { metricValue, targetWords } from '../ontology/metricWords.view.ts';
 import { describe } from '../../shell/notifications.shell.tsx';
 import { formatTime } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './inbox.view.module.css';
 
 type Briefing = Output<'readBriefing'>;
-type Kind = 'approval' | 'cron' | 'finding' | 'notification' | 'ticket' | 'connection';
+type Kind = 'approval' | 'cron' | 'finding' | 'metric' | 'notification' | 'ticket' | 'connection';
 
 interface Entry {
   key: string;
@@ -46,11 +48,12 @@ const KIND: Record<Kind, { tag: string; plural: string }> = {
   approval: { tag: 'Approval', plural: 'Approvals' },
   cron: { tag: 'Cron', plural: 'Crons' },
   finding: { tag: 'Finding', plural: 'Findings' },
+  metric: { tag: 'Metric', plural: 'Metrics' },
   notification: { tag: 'Notice', plural: 'Notifications' },
   ticket: { tag: 'Ticket', plural: 'Tickets' },
   connection: { tag: 'Connection', plural: 'Connections' },
 };
-const ORDER: readonly Kind[] = ['approval', 'cron', 'finding', 'notification', 'ticket', 'connection'];
+const ORDER: readonly Kind[] = ['approval', 'cron', 'finding', 'metric', 'notification', 'ticket', 'connection'];
 
 const RISK: Record<string, string> = { data: 'Data change', bulk: 'Bulk change', external: 'Change to an outside system', physical: 'Physical action' };
 const SUBJECT: Record<string, string> = {
@@ -119,6 +122,18 @@ function useInbox(b: Briefing): { entries: Entry[]; unread: string[]; reading: b
       });
     }
   } else if (scanned.status === 'error') unread.push('the scan');
+  // D423: each of the organisation's metrics off its target, worked out as the person may see it.
+  const canMeasure = usePermit('measureOntologyMetrics').allowed;
+  const metrics = useQuery('measureOntologyMetrics', canMeasure === true ? { body: {} } : null, { refreshMs: 300_000, staleMs: 120_000 });
+  if (metrics.data !== undefined) {
+    for (const m of metrics.data.measured) {
+      if (m.meets !== false) continue;
+      entries.push({
+        key: `m${m.metricId}`, kind: 'metric', at: metrics.data.computedAt, href: hrefWith('/ontology/metrics/', { metric: m.metricId }), action: 'Open', urgent: false,
+        text: `${m.displayName} is ${metricValue(m.value, m.unit)}`, meta: `${targetWords(m, false) ?? 'Off target'} · checked by Silo's scan`,
+      });
+    }
+  } else if (metrics.status === 'error') unread.push('metrics');
 
   if (notifications.data !== undefined) {
     for (const n of notifications.data.notifications) {
@@ -172,7 +187,7 @@ export function Inbox({ briefing }: { briefing: Briefing }) {
         <span className={styles.clearIcon} aria-hidden="true"><Icon name="check" size={22} /></span>
         <p className={styles.clearTitle}>{reading ? 'Looking for what needs you…' : 'You are all caught up'}</p>
         <p className={styles.clearCopy}>
-          Approvals, Crons, findings, notifications, support tickets and connections: nothing waits on you {since}.
+          Approvals, Crons, findings, metrics, notifications, support tickets and connections: nothing waits on you {since}.
         </p>
       </div>
     );

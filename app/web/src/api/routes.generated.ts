@@ -505,6 +505,7 @@ export const ROUTES = {
   mapTilesSource: { method: 'GET', path: '/api/v1/map-tiles', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   markHomeSeen: { method: 'POST', path: '/api/v1/workspace/preferences/home-seen', keyed: false, session: 'complete', access: 'own', writes: true },
   markNotificationRead: { method: 'POST', path: '/api/v1/notifications/:notificationId/read', keyed: false, session: 'complete', access: 'own', writes: true },
+  measureOntologyMetrics: { method: 'POST', path: '/api/v1/metrics/measurements', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 190000 },
   mergeAppBranch: { method: 'POST', path: '/api/v1/studio/apps/:appId/branches/:branchId/merge', keyed: false, session: 'complete', access: 'own', writes: true },
   mergeOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/merge', keyed: true, session: 'complete', access: { permission: 'ontology.merge' }, writes: true },
   moveDashboardTile: { method: 'PUT', path: '/api/v1/workspace/dashboard/tiles/:tileId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -555,6 +556,7 @@ export const ROUTES = {
   putOntologyFunction: { method: 'PUT', path: '/api/v1/ontology/branches/:branchId/functions/:apiName', keyed: true, session: 'complete', access: { permission: 'function.author' }, writes: true },
   putOntologyInterface: { method: 'PUT', path: '/api/v1/ontology/branches/:branchId/interfaces/:apiName', keyed: true, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
   putOntologyLinkType: { method: 'PUT', path: '/api/v1/ontology/branches/:branchId/link-types/:apiName', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
+  putOntologyMetric: { method: 'PUT', path: '/api/v1/ontology/branches/:branchId/metrics/:apiName', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   putOntologyObjectType: { method: 'PUT', path: '/api/v1/ontology/branches/:branchId/object-types/:apiName', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   putOntologySharedProperty: { method: 'PUT', path: '/api/v1/ontology/branches/:branchId/shared-properties/:apiName', keyed: true, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
   raiseFdeEscalation: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/escalations', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -1371,6 +1373,7 @@ export interface Routes {
   mapTilesSource: typeof m13.mapTilesSource;
   markHomeSeen: typeof m37.markHomeSeen;
   markNotificationRead: typeof m17.markNotificationRead;
+  measureOntologyMetrics: typeof m21.measureOntologyMetrics;
   mergeAppBranch: typeof m33.mergeAppBranch;
   mergeOntologyProposal: typeof m19.mergeOntologyProposal;
   moveDashboardTile: typeof m37.moveDashboardTile;
@@ -1421,6 +1424,7 @@ export interface Routes {
   putOntologyFunction: typeof m19.putOntologyFunction;
   putOntologyInterface: typeof m19.putOntologyInterface;
   putOntologyLinkType: typeof m19.putOntologyLinkType;
+  putOntologyMetric: typeof m19.putOntologyMetric;
   putOntologyObjectType: typeof m19.putOntologyObjectType;
   putOntologySharedProperty: typeof m19.putOntologySharedProperty;
   raiseFdeEscalation: typeof m12.raiseFdeEscalation;

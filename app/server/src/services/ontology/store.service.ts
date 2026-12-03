@@ -24,8 +24,8 @@
 // retirement and rollback say otherwise. Only a rollback brings a retired or deprecated
 // element back to active (spec 25.8).
 
-import { versionView, type FunctionView, type InterfaceView, type LinkTypeView, type SharedPropertyView, type VersionView,
-  functionView, interfaceView, linkTypeView, sharedPropertyView } from '../../contracts/ontology/manifest.contract.ts';
+import { versionView, type FunctionView, type InterfaceView, type LinkTypeView, type MetricView, type SharedPropertyView, type VersionView,
+  functionView, interfaceView, linkTypeView, metricView, sharedPropertyView } from '../../contracts/ontology/manifest.contract.ts';
 import type { ChangeClass, ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { Queryable } from '../../infra/postgres.infra.ts';
 import type { JsonValue } from '../../models/table.model.ts';
@@ -33,7 +33,7 @@ import type { OntologyBranch } from '../../models/ontology/ontologyBranch.model.
 import type { OntologyVersion } from '../../models/ontology/ontologyVersion.model.ts';
 import {
   contributingObjectRepo, elementRevisionRepo, functionRepo, functionVersionRepo, interfaceImplementationRepo, interfaceRepo,
-  interfaceRequiredPropertyRepo, linkTypeRepo, linkTypeRouteRepo, objectTypeRepo, objectTypeVersionRepo, ontologyBranchRepo,
+  interfaceRequiredPropertyRepo, linkTypeRepo, linkTypeRouteRepo, metricRepo, objectTypeRepo, objectTypeVersionRepo, ontologyBranchRepo,
   ontologyProposalRepo, ontologyVersionRepo, propertyIdentityRepo, propertyMappingRepo, propertyRepo, sharedPropertyRepo, timeFieldRepo,
 } from '../../repos/ontology/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
@@ -149,7 +149,7 @@ async function readObjectTypes(db: Queryable, chain: { id: string; depth: number
 }
 
 const REVISION_KINDS = [
-  ['linkTypeId', 'link_type'], ['interfaceId', 'interface'], ['sharedPropertyId', 'shared_property'], ['functionId', 'function'],
+  ['linkTypeId', 'link_type'], ['interfaceId', 'interface'], ['sharedPropertyId', 'shared_property'], ['functionId', 'function'], ['metricId', 'metric'],
 ] as const;
 
 async function readElements(db: Queryable, chain: { id: string; depth: number; onMain: boolean }[], content: Content): Promise<void> {
@@ -161,6 +161,7 @@ async function readElements(db: Queryable, chain: { id: string; depth: number; o
     if (kind === 'link_type') content.linkTypes.push(linkTypeView.parse(entry));
     else if (kind === 'interface') content.interfaces.push(interfaceView.parse(entry));
     else if (kind === 'shared_property') content.sharedProperties.push(sharedPropertyView.parse(entry));
+    else if (kind === 'metric') content.metrics.push(metricView.parse(entry));
     else content.functions.push(functionView.parse(entry));
   }
 }
@@ -251,7 +252,7 @@ function withoutRetired(content: Content): Content {
   const keep = <T extends { status: string }>(list: T[]) => list.filter((e) => e.status !== 'retired');
   return {
     objectTypes: keep(content.objectTypes), linkTypes: keep(content.linkTypes), sharedProperties: keep(content.sharedProperties),
-    interfaces: keep(content.interfaces), functions: keep(content.functions),
+    interfaces: keep(content.interfaces), functions: keep(content.functions), metrics: keep(content.metrics),
   };
 }
 
@@ -523,6 +524,16 @@ async function writeElement(db: Queryable, at: Place, w: Write & { entry: AnyEnt
         status: lifecycle, originBranchId: null,
       });
     }
+  } else if (w.kind === 'metric') {
+    // D423: the metric's current state; its definition is the revision's snapshot.
+    const e = w.entry as MetricView;
+    if (!await metricRepo.findById(db, id)) {
+      await metricRepo.insert(db, {
+        id, organisationId, ontologyVersionId: at.versionId, apiName: e.apiName, displayName: e.displayName, objectTypeId: e.objectTypeId,
+        status: 'proposed', originBranchId: origin,
+      });
+    }
+    if (at.onMain) await metricRepo.update(db, id, { displayName: e.displayName, objectTypeId: e.objectTypeId, status: lifecycle, originBranchId: null });
   } else {
     const e = w.entry as FunctionView;
     const exists = await functionRepo.findById(db, id);
@@ -547,7 +558,7 @@ async function writeElement(db: Queryable, at: Place, w: Write & { entry: AnyEnt
   await elementRevisionRepo.insert(db, {
     id: uuidv7(), organisationId, ontologyVersionId: at.versionId,
     linkTypeId: w.kind === 'link_type' ? id : null, interfaceId: w.kind === 'interface' ? id : null,
-    sharedPropertyId: w.kind === 'shared_property' ? id : null, functionId: w.kind === 'function' ? id : null,
+    sharedPropertyId: w.kind === 'shared_property' ? id : null, functionId: w.kind === 'function' ? id : null, metricId: w.kind === 'metric' ? id : null,
     revision: (await elementRevisionRepo.maxRevision(db, id)) + 1, operation: w.operation, changeClass: w.changeClass, snapshot, lifecycle,
     replacedByRef: lifecycle === 'active' ? null : deprecation.replacedById ?? null,
     retireAfter: lifecycle === 'active' ? null : deprecation.retireAfter ?? null,

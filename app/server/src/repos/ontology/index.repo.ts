@@ -17,6 +17,7 @@ export * from './interfaceRequiredProperty.repo.ts';
 export * from './linkType.repo.ts';
 export * from './linkTypeRoute.repo.ts';
 export * from './matchKey.repo.ts';
+export * from './metric.repo.ts';
 export * from './objectRedirect.repo.ts';
 export * from './objectSet.repo.ts';
 export * from './objectType.repo.ts';

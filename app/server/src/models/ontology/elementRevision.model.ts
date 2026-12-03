@@ -16,6 +16,7 @@ export interface ElementRevision {
   sharedPropertyId: string | null;
   functionId: string | null;
   fieldAuthorityId: string | null;
+  metricId: string | null;
   elementRef: string | null;
   revision: number;
   operation: 'create' | 'change' | 'deprecate' | 'retire' | 'revoke';
@@ -43,6 +44,7 @@ export interface NewElementRevision {
   sharedPropertyId?: string | null;
   functionId?: string | null;
   fieldAuthorityId?: string | null;
+  metricId?: string | null;
   revision: number;
   operation: 'create' | 'change' | 'deprecate' | 'retire' | 'revoke';
   changeClass: 'additive' | 'compatible' | 'breaking';
@@ -68,6 +70,7 @@ export const elementRevisionTable: TableSpec<ElementRevision> = {
     sharedPropertyId: '"shared_property_id"',
     functionId: '"function_id"',
     fieldAuthorityId: '"field_authority_id"',
+    metricId: '"metric_id"',
     elementRef: '"element_ref"',
     revision: '"revision"',
     operation: '"operation"',
@@ -89,6 +92,7 @@ export const elementRevisionTable: TableSpec<ElementRevision> = {
     '"shared_property_id" as "sharedPropertyId"',
     '"function_id" as "functionId"',
     '"field_authority_id" as "fieldAuthorityId"',
+    '"metric_id" as "metricId"',
     '"element_ref" as "elementRef"',
     '"revision"',
     '"operation"',

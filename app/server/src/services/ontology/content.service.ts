@@ -4,7 +4,7 @@
 // 25.5). The database layer (store.service.ts) reads and writes these.
 
 import {
-  MANIFEST_SCHEMA_VERSION, type FunctionView, type InterfaceView, type LinkTypeView, type ObjectTypeView, type OntologyContent,
+  MANIFEST_SCHEMA_VERSION, type FunctionView, type InterfaceView, type LinkTypeView, type MetricView, type ObjectTypeView, type OntologyContent,
   type PropertyView, type SharedPropertyView,
 } from '../../contracts/ontology/manifest.contract.ts';
 import type { ChangeClass, ChangeView, ElementKind } from '../../contracts/ontology/proposal.contract.ts';
@@ -31,17 +31,19 @@ export interface Content {
   sharedProperties: SharedPropertyView[];
   interfaces: InterfaceView[];
   functions: FunctionView[];
+  /** D423. */
+  metrics: MetricView[];
 }
 
-export type AnyEntry = ObjectTypeEntry | LinkTypeView | SharedPropertyView | InterfaceView | FunctionView;
+export type AnyEntry = ObjectTypeEntry | LinkTypeView | SharedPropertyView | InterfaceView | FunctionView | MetricView;
 export type EntryOf<K extends ElementKind> = K extends 'object_type' ? ObjectTypeEntry : K extends 'link_type' ? LinkTypeView
-  : K extends 'shared_property' ? SharedPropertyView : K extends 'interface' ? InterfaceView : FunctionView;
+  : K extends 'shared_property' ? SharedPropertyView : K extends 'interface' ? InterfaceView : K extends 'metric' ? MetricView : FunctionView;
 
 export const KIND_LISTS = {
-  object_type: 'objectTypes', link_type: 'linkTypes', shared_property: 'sharedProperties', interface: 'interfaces', function: 'functions',
+  object_type: 'objectTypes', link_type: 'linkTypes', shared_property: 'sharedProperties', interface: 'interfaces', function: 'functions', metric: 'metrics',
 } as const satisfies Record<ElementKind, keyof Content>;
 
-export const emptyContent = (): Content => ({ objectTypes: [], linkTypes: [], sharedProperties: [], interfaces: [], functions: [] });
+export const emptyContent = (): Content => ({ objectTypes: [], linkTypes: [], sharedProperties: [], interfaces: [], functions: [], metrics: [] });
 
 const byApiName = <T extends { apiName: string }>(a: T, b: T): number => (a.apiName < b.apiName ? -1 : a.apiName > b.apiName ? 1 : 0);
 
@@ -65,7 +67,9 @@ export function toView(content: Content): OntologyContent {
     sharedProperties: [...content.sharedProperties].sort(byApiName),
     interfaces: [...content.interfaces].sort(byApiName),
     functions: [...content.functions].sort(byApiName),
-  };
+    // D423: only where there are any, so an ontology without metrics hashes as it did.
+    ...(content.metrics.length === 0 ? {} : { metrics: [...content.metrics].sort(byApiName) }),
+  } as OntologyContent;
 }
 
 /** SHA-256 (hex) over the canonical manifest content: equal content, equal hash. */
@@ -89,7 +93,7 @@ export function findByApiName<K extends ElementKind>(content: Content, kind: K, 
 export function withEntries(content: Content, entries: { kind: ElementKind; entry: AnyEntry }[]): Content {
   const next: Content = {
     objectTypes: [...content.objectTypes], linkTypes: [...content.linkTypes], sharedProperties: [...content.sharedProperties],
-    interfaces: [...content.interfaces], functions: [...content.functions],
+    interfaces: [...content.interfaces], functions: [...content.functions], metrics: [...content.metrics],
   };
   for (const { kind, entry } of entries) {
     const list = next[KIND_LISTS[kind]] as AnyEntry[];
@@ -247,6 +251,22 @@ function classifyFunction(before: FunctionView, after: FunctionView): Classified
   return notes.result();
 }
 
+/**
+ * D423: a metric's change. Its name and words are compatible, and so are its unit, its better direction, its target and
+ * the date it is followed by: what it measures is the same. What it measures (its type, measure, property or conditions)
+ * changes every figure ever taken of it: breaking.
+ */
+function classifyMetric(before: MetricView, after: MetricView): Classified {
+  const notes = new Notes();
+  if (before.displayName !== after.displayName || before.description !== after.description) notes.add('display_changed', 'compatible');
+  if (before.unit !== after.unit || before.better !== after.better || before.target !== after.target || before.timePropertyIdentityId !== after.timePropertyIdentityId) {
+    notes.add('presentation_changed', 'compatible');
+  }
+  if (before.objectTypeId !== after.objectTypeId || before.measure !== after.measure || before.propertyIdentityId !== after.propertyIdentityId
+    || !same(before.where, after.where) || !same(before.share, after.share)) notes.add('definition_changed', 'breaking');
+  return notes.result();
+}
+
 /** The class of one element's change (spec 25.5); a new element is additive. */
 export function classify<K extends ElementKind>(kind: K, before: EntryOf<K> | undefined, after: EntryOf<K>): Classified {
   if (before === undefined) return { changeClass: 'additive', notes: ['created'] };
@@ -255,6 +275,7 @@ export function classify<K extends ElementKind>(kind: K, before: EntryOf<K> | un
     case 'link_type': return classifyLinkType(before as LinkTypeView, after as LinkTypeView);
     case 'shared_property': return classifySharedProperty(before as SharedPropertyView, after as SharedPropertyView);
     case 'interface': return classifyInterface(before as InterfaceView, after as InterfaceView);
+    case 'metric': return classifyMetric(before as MetricView, after as MetricView);
     default: return classifyFunction(before as FunctionView, after as FunctionView);
   }
 }
@@ -270,7 +291,7 @@ function substance(kind: ElementKind, entry: AnyEntry): unknown {
   return rest;
 }
 
-export const ELEMENT_KIND_LIST: readonly ElementKind[] = ['shared_property', 'interface', 'function', 'object_type', 'link_type'];
+export const ELEMENT_KIND_LIST: readonly ElementKind[] = ['shared_property', 'interface', 'function', 'object_type', 'link_type', 'metric'];
 
 /**
  * Every element that differs between two contents, with its class. An element the base has

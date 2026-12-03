@@ -32,6 +32,8 @@ const IN_PLACE: Readonly<Record<string, string>> = {
   'views/ask/thread.view.tsx ask': 'the answer appears in the thread',
   'views/ask/threads.view.tsx rename': 'the thread\'s name changes',
   'views/connect/owningScope.view.tsx createType': 'part of sending the form it sits in, which says its own outcome',
+  'views/ontology/metrics.view.tsx branch': 'part of defining a metric, which says its own outcome: defined, or proposed',
+  'views/ontology/metrics.view.tsx put': 'part of defining a metric, which says its own outcome: defined, or proposed',
   'views/connect/owningScope.view.tsx create': 'part of sending the form it sits in, which says its own outcome',
   'views/explorer/analysis.view.tsx runIt': 'each step\'s outcome appears',
   'views/explorer/findings.view.tsx designate': 'the designation appears in the list',

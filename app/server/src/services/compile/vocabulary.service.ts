@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import type { getVocabulary } from '../../contracts/compile/compile.contract.ts';
 import type { vocabulary } from '../../contracts/model-gateway/call.contract.ts';
 import type { LinkAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
+import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
 
 /** How a route is named to the model, when a link has more than one. */
 export const routeName = (position: number): string => `route_${position}`;
@@ -27,6 +28,30 @@ function aliasesOf(p: { displayName: string; apiName: string; mappings: readonly
     if (alias !== undefined && alias.toLowerCase() !== p.displayName.toLowerCase()) names.add(alias.slice(0, 200));
   }
   return [...names].slice(0, 20);
+}
+
+/**
+ * D423: the organisation's metrics this reader may use: over a type they may see, every property the metric reads one
+ * they may see (the property it measures, one they may read whole).
+ */
+export function metricsOf(access: ReaderAccess): MetricView[] {
+  return (access.manifest.metrics ?? []).filter((m) => {
+    if (m.status === 'retired' || m.status === 'proposed') return false;
+    const t = access.types.get(m.objectTypeId);
+    if (t === undefined) return false;
+    const read = [...m.where, ...m.share].map((c) => c.propertyIdentityId).concat(m.timePropertyIdentityId === null ? [] : [m.timePropertyIdentityId]);
+    if (read.some((id) => !t.properties.has(id))) return false;
+    return m.propertyIdentityId === null || t.properties.get(m.propertyIdentityId)?.effect === 'allow';
+  });
+}
+
+const MEASURE_SAID: Readonly<Record<string, string>> = { count: 'how many', sum: 'the total', avg: 'the average', min: 'the lowest', max: 'the highest', share: 'the share' };
+
+/** D423: a metric as the model is told it: its name, what it is, how it is measured, and which way is better (names, never its conditions' values). */
+function describeMetric(m: MetricView, t: TypeAccess): string {
+  const property = m.propertyIdentityId === null ? '' : ` of ${t.properties.get(m.propertyIdentityId)?.property.displayName ?? 'a property'}`;
+  const how = m.measure === 'share' ? `the share of ${t.type.pluralName.toLowerCase()} meeting its condition` : `${MEASURE_SAID[m.measure]}${property} over ${t.type.pluralName.toLowerCase()}`;
+  return describe(m.displayName, `${m.description === null ? '' : `${m.description} `}It is ${how}; ${m.better} is better.`);
 }
 
 export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map()): z.input<typeof vocabulary> {
@@ -58,6 +83,13 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         description: `${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
       return l.routes.length === 1 ? [base] : l.routes.map((r) => ({ ...base, route: routeName(r.position) }));
     }),
+    // D423: the organisation's metrics the reader may use, each on its type.
+    ...(() => {
+      const metrics = metricsOf(access);
+      return metrics.length === 0 ? {} : {
+        metrics: metrics.map((m) => ({ name: m.apiName, objectType: access.types.get(m.objectTypeId)!.type.apiName, description: describeMetric(m, access.types.get(m.objectTypeId)!) })),
+      };
+    })(),
     ...(() => {
       const interfaces = interfaceRoots(access);
       return interfaces.length === 0 ? {} : {

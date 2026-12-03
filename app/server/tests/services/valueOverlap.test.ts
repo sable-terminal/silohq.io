@@ -134,6 +134,6 @@ describe('value overlap (22.4)', () => {
     const off = await gateway.call(startDerivation, { body: { connectionId: billing, profile: false, overlap: false } }, keyed(editor));
     assert.equal(off.decisions.filter((d) => d.apiName === 'customers').length, 0);
     assert.equal(candidatePairs({ connectionId: crm, connectionName: 'crm', connectorVersion: '1.0.0', objects: [] },
-      { objectTypes: [], linkTypes: [], sharedProperties: [], interfaces: [], functions: [] }).length, 0);
+      { objectTypes: [], linkTypes: [], sharedProperties: [], interfaces: [], functions: [], metrics: [] }).length, 0);
   });
 });

@@ -7,7 +7,7 @@ import type { Tone } from '../../components/badge.component.tsx';
 export type Manifest = Output<'readOntology'>;
 export type ObjectType = Manifest['objectTypes'][number];
 export type LinkType = Manifest['linkTypes'][number];
-export type ElementKind = 'object_type' | 'link_type' | 'shared_property' | 'interface' | 'function';
+export type ElementKind = 'object_type' | 'link_type' | 'shared_property' | 'interface' | 'function' | 'metric';
 export type DataType = ObjectType['properties'][number]['dataType'];
 export type ChangeClass = 'additive' | 'compatible' | 'breaking';
 export type Proposal = Output<'readOntologyProposal'>;
@@ -19,6 +19,7 @@ export const KIND: Record<ElementKind, { one: string; many: string }> = {
   shared_property: { one: 'Shared property', many: 'Shared properties' },
   interface: { one: 'Interface', many: 'Interfaces' },
   function: { one: 'Function', many: 'Functions' },
+  metric: { one: 'Metric', many: 'Metrics' },
 };
 
 export const ELEMENT_STATUS: Record<'active' | 'deprecated' | 'proposed' | 'retired', { label: string; tone: Tone }> = {

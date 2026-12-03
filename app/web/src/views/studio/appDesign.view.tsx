@@ -338,6 +338,9 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
   const ownAgents = useQuery('listAiAgents', widget.kind === 'askPanel' ? { query: {} } : null);
   const sharedAgents = useQuery('listAiAgents', widget.kind === 'askPanel' ? { query: { filter: 'shared' } } : null);
   const agents = [...(ownAgents.data?.aiAgents ?? []), ...(sharedAgents.data?.aiAgents ?? [])];
+  // D423: a metric widget may show one of the organisation's metrics, defined once on the model.
+  const ontology = useQuery('readOntology', widget.kind === 'metric' ? { query: {} } : null, { staleMs: 300_000 });
+  const metrics = (ontology.data?.metrics ?? []).filter((m) => m.status === 'active' || m.status === 'deprecated');
   const w = widget as AppWidget & Record<string, unknown>;
   const patch = (fields: Record<string, unknown>) => onChange({ ...w, ...fields } as AppWidget);
   const variablesOf = (kind: Variable['kind']) => Object.entries(def.variables).filter(([, v]) => v.kind === kind).map(([n]) => n);
@@ -366,7 +369,8 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
         <IconButton size="sm" icon="trash" label={`Remove this ${kindLabel(widget.kind).toLowerCase()}`} onClick={onRemove} />
       </div>
       <div className={styles.inspectorFields}>
-        {['objectTable', 'objectList', 'metric', 'chart', 'map', 'canvasEmbed'].includes(widget.kind) ? source('source', ['objectSet'], 'Shows') : null}
+        {['objectTable', 'objectList', 'chart', 'map', 'canvasEmbed'].includes(widget.kind) || (widget.kind === 'metric' && widget.metricId === undefined)
+          ? source('source', ['objectSet'], 'Shows') : null}
         {['propertyList', 'objectViewEmbed', 'timeline'].includes(widget.kind) ? source('source', ['selection'], 'Shows the object picked into') : null}
         {widget.kind === 'filterControls' ? source('target', ['objectSet'], 'Narrows') : null}
         {widget.kind === 'scenarioControl' ? source('variable', ['scenario'], 'Holds the branch in') : null}
@@ -379,8 +383,20 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
         ) : null}
         {widget.kind === 'metric' ? (
           <>
-            <SelectField label="Measure" value={widget.aggregate} onChange={(e) => patch({ aggregate: e.target.value, ...(e.target.value === 'count' ? { property: undefined } : {}) })} options={AGGREGATES} />
-            {widget.aggregate !== 'count' ? <SelectField label="Of" value={widget.property ?? ''} placeholder="Choose a property" onChange={(e) => patch({ property: e.target.value || undefined })} options={propertyOptions} /> : null}
+            <SelectField label="Figure" value={widget.metricId ?? ''} placeholder="A measure of one of the app's sets"
+              onChange={(e) => patch(e.target.value === '' ? { metricId: undefined } : {
+                metricId: e.target.value, source: undefined, property: undefined, aggregate: 'count',
+                // Room for its name and where it stands against its target: at least 4 wide and 3 high, within the 12 columns.
+                grid: [grid[0], grid[1], Math.min(Math.max(grid[2], 4), 13 - grid[0]), Math.max(grid[3], 3)],
+              })}
+              options={metrics.map((m) => ({ value: m.id, label: m.displayName }))}
+              hint={metrics.length === 0 ? 'Metrics defined on the model (Ontology, Metrics) can be shown here too.' : 'One of your organisation\'s metrics, with its target, worked out for whoever opens the app.'} />
+            {widget.metricId === undefined ? (
+              <>
+                <SelectField label="Measure" value={widget.aggregate} onChange={(e) => patch({ aggregate: e.target.value, ...(e.target.value === 'count' ? { property: undefined } : {}) })} options={AGGREGATES} />
+                {widget.aggregate !== 'count' ? <SelectField label="Of" value={widget.property ?? ''} placeholder="Choose a property" onChange={(e) => patch({ property: e.target.value || undefined })} options={propertyOptions} /> : null}
+              </>
+            ) : null}
           </>
         ) : null}
         {measure !== undefined ? (

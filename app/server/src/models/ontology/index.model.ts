@@ -17,6 +17,7 @@ export * from './interfaceRequiredProperty.model.ts';
 export * from './linkType.model.ts';
 export * from './linkTypeRoute.model.ts';
 export * from './matchKey.model.ts';
+export * from './metric.model.ts';
 export * from './objectRedirect.model.ts';
 export * from './objectSet.model.ts';
 export * from './objectType.model.ts';

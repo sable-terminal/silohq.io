@@ -3,7 +3,7 @@
 
 import { rankObjectTypes as rankTypes } from '../../services/ontology/embeddings.service.ts';
 import type { rankObjectTypes } from '../../contracts/ontology/embedding.contract.ts';
-import type { putFunction, putInterface, putLinkType, putObjectType, putSharedProperty } from '../../contracts/ontology/element.contract.ts';
+import type { putFunction, putInterface, putLinkType, putMetric, putObjectType, putSharedProperty } from '../../contracts/ontology/element.contract.ts';
 import type { getActiveVersion, getManifest, getVersionManifest, listVersions } from '../../contracts/ontology/manifest.contract.ts';
 import type { listPropertyMappings } from '../../contracts/ontology/mapping.contract.ts';
 import type { listFieldAliases, removeFieldAlias, setFieldAlias } from '../../contracts/ontology/fieldAlias.contract.ts';
@@ -32,7 +32,7 @@ async function replayCommit(deps: OntologyDeps, ctx: HandlerContext, ref: string
   const [versionId, elementId] = (ref ?? '.').split('.');
   const manifest = await versioning.getVersionManifest(deps, ctx, versionId!);
   const list = { object_type: manifest.objectTypes, link_type: manifest.linkTypes, shared_property: manifest.sharedProperties,
-    interface: manifest.interfaces, function: manifest.functions }[kind] as { id: string }[];
+    interface: manifest.interfaces, function: manifest.functions, metric: manifest.metrics }[kind] as { id: string }[];
   return { version: manifest.version, element: list.find((e) => e.id === elementId) as never };
 }
 
@@ -87,6 +87,10 @@ export function ontologyController(deps: OntologyDeps) {
       handle: ({ params, body }, ctx) => elements.putInterface(deps, ctx, params.branchId, params.apiName, body),
       resultRef: commitRef, replay: (ref, ctx) => replayCommit(deps, ctx, ref, 'interface'),
     } satisfies RouteHandlers<typeof putInterface>,
+    putMetric: {
+      handle: ({ params, body }, ctx) => elements.putMetric(deps, ctx, params.branchId, params.apiName, body),
+      resultRef: commitRef, replay: (ref, ctx) => replayCommit(deps, ctx, ref, 'metric'),
+    } satisfies RouteHandlers<typeof putMetric>,
     putFunction: {
       handle: ({ params, body }, ctx) => elements.putFunction(deps, ctx, params.branchId, params.apiName, body),
       resultRef: commitRef, replay: (ref, ctx) => replayCommit(deps, ctx, ref, 'function'),

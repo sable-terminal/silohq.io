@@ -6,7 +6,7 @@
 export const ONTOLOGY_EVENTS = [
   // Elements (21.17)
   'object_type_proposed', 'object_type_confirmed', 'object_type_rejected', 'property_mapped', 'property_unmapped', 'field_alias_set',
-  'field_alias_removed', 'time_field_declared', 'link_type_proposed', 'link_type_confirmed', 'link_default_route_set', 'interface_created',
+  'field_alias_removed', 'time_field_declared', 'link_type_proposed', 'link_type_confirmed', 'link_default_route_set', 'interface_created', 'metric_proposed',
   'interface_implemented', 'shared_property_created', 'function_version_published', 'action_type_defined', 'visual_metadata_changed',
   'object_type_marking_changed',
   // Derivation (22.9)
