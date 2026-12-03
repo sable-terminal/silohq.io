@@ -123,7 +123,7 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
           const m = mappingOf(p, connectionId, sourceObject);
           return m === undefined ? [] : [{ name: m.fieldPath, type: p.dataType }];
         }).slice(0, 300),
-        codes: aiReadsText ? coded.filter((c) => c.type.id === type.id && c.sourceObject === sourceObject).map((c) => ({ field: c.field, values: [...c.counts.keys()] })) : [],
+        codes: aiReadsText ? coded.filter((c) => c.type.id === type.id && c.sourceObject === sourceObject).map((c) => ({ field: c.field, values: [...c.counts.keys()], records: [...c.counts.values()] })) : [],
       })).filter((o) => o.fields.length > 0).slice(0, 60);
       if (objects.length > 0) naming = (await deps.services.call(nameFields, { body: { connectionId, system: source.connectionName, objects } },
         { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 120_000 })).naming;

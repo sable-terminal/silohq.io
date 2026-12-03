@@ -160,7 +160,11 @@ export const nameFields = defineContract({
       name: z.string().min(1).max(200),
       fields: z.array(z.strictObject({ name: z.string().min(1).max(200), type: z.string().max(40) })).min(1).max(300),
       /** The codes a coded column holds (at most twelve, each short). Record values: empty where Silo's AI may not read the system's records. */
-      codes: recordValue(z.array(z.strictObject({ field: z.string().min(1).max(200), values: z.array(z.string().min(1).max(40)).min(1).max(12) })).max(60)),
+      codes: recordValue(z.array(z.strictObject({
+        field: z.string().min(1).max(200), values: z.array(z.string().min(1).max(40)).min(1).max(12),
+        /** How many of the records read hold each code, in the same order: the usual state of a record from the unusual. */
+        records: z.array(z.int().min(0)).max(12).optional(),
+      })).max(60)),
     })).min(1).max(60),
   }),
   response: z.object({ model: z.string(), naming: fieldNaming }),

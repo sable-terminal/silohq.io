@@ -71,6 +71,17 @@ type Base = Omit<CallRecord, 'outcome' | 'refusalCategory' | 'reasonCode' | 'usa
 
 const sha256Hex = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
+/**
+ * The document a field-naming call reads (D409): each table with its columns, and each coded column's codes with how
+ * many of the records read hold each, so the usual state is told from the unusual.
+ */
+export function fieldNamingDocument(input: { system: string; objects: { name: string; fields: { name: string; type: string }[]; codes: { field: string; values: string[]; records?: number[] | undefined }[] }[] }): string {
+  return [`The system: ${input.system}`, ...input.objects.map((o) => [
+    '', `Table ${o.name}: ${o.fields.map((f) => `${f.name} (${f.type})`).join(', ')}`,
+    ...o.codes.map((c) => `  ${c.field} holds the codes: ${c.values.map((v, i) => (c.records?.[i] === undefined ? v : `${v} (${c.records[i]} records)`)).join(', ')}`),
+  ].join('\n'))].join('\n');
+}
+
 export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
   const { config, logger } = deps;
 
@@ -597,14 +608,17 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         'names: for each column whose name is abbreviated or unclear, its name in plain words, as short as is clear ("Goods receipt value",',
         '"Received on", "Vendor number", "Material description"). Leave out columns already named plainly (lot_number, customer).',
         'codes: for each column listed with codes, what each code means, in a word or two, lower case unless a proper name ("open", "closed",',
-        '"critical", "accepted with conditions", "Germany"). Judge from the table\'s and the column\'s names: a purchase order status holding O and C',
-        'is open and closed; a goods-in inspection\'s usage decision A, C and R is accepted, accepted with conditions and rejected.',
+        '"critical", "accepted with conditions", "Germany"). Work it out in this order. First, what the table is for (from its name and all its',
+        'columns): a purchase order, a return, a serial-numbered unit, an inspection. Then what the column is in that record\'s life: a status, a',
+        'decision, a severity, a type. Then each code as a step in that life, read together with the other codes in the same column, and with how',
+        'many records hold each (the code most records hold is usually the settled state: closed, accepted, shipped). A purchase order status',
+        'holding O and C is open and closed; a goods-in inspection\'s usage decision A, C and R is accepted, accepted with conditions and rejected;',
+        'a return\'s status holding OPN, RCV, INV and CLS is opened, received, under investigation and closed (in a return\'s life INV is the',
+        'investigation, not an invoice); a unit\'s status holding only SHP is shipped. Never read a code by a meaning that belongs to another kind',
+        'of record than the table\'s.',
         'Where you cannot tell what a name or a code means, leave it out: a person is asked to confirm each suggestion, so a gap is better than a guess.',
       ].join('\n');
-      const text = [`The system: ${input.system}`, ...input.objects.map((o) => [
-        '', `Table ${o.name}: ${o.fields.map((f) => `${f.name} (${f.type})`).join(', ')}`,
-        ...o.codes.map((c) => `  ${c.field} holds the codes: ${c.values.join(', ')}`),
-      ].join('\n'))].join('\n');
+      const text = fieldNamingDocument(input);
       const data = Buffer.from(text, 'utf8');
       const check = outputCheck(output.schema);
       const prompt = assemblePrompt({ role, instructions, output, document: { mediaType: 'text/plain', bytes: data.length } });

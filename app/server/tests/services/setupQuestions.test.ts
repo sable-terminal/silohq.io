@@ -16,6 +16,7 @@ import { answerSetupQuestion, listSetupQuestions } from '../../src/contracts/ont
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
+import { fieldNamingDocument } from '../../src/services/model-gateway/gateway.service.ts';
 import { codesOf } from '../../src/services/ontology/setup.service.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
@@ -77,6 +78,14 @@ describe('codes (pure)', () => {
     assert.ok(codesOf('STATUS', ['1', '2', '3']) !== undefined);
     assert.equal(codesOf('CUSTOMER', ['Northbridge Rail', 'Harland Marine']), undefined, 'names, not codes');
     assert.equal(codesOf('LOT', Array.from({ length: 20 }, (_, i) => `L${i}`)), undefined, 'more than twelve');
+  });
+
+  test('the suggestion reads each code with how many records hold it, beside the table\'s other columns', () => {
+    const text = fieldNamingDocument({ system: 'Legacy ERP', objects: [{
+      name: 'RMA_HDR', fields: [{ name: 'RMA_NO', type: 'string' }, { name: 'STAT', type: 'string' }, { name: 'RCV_DT', type: 'string' }],
+      codes: [{ field: 'STAT', values: ['CLS', 'INV', 'RCV'], records: [140, 6, 3] }],
+    }] });
+    assert.equal(text, 'The system: Legacy ERP\n\nTable RMA_HDR: RMA_NO (string), STAT (string), RCV_DT (string)\n  STAT holds the codes: CLS (140 records), INV (6 records), RCV (3 records)');
   });
 });
 
