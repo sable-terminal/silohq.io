@@ -312,3 +312,30 @@ properties, measures; names, never values). Never its words: they are record val
   cell has no dated records, so they're to be tried on the benchmark companies' data.
 - **Not yet built:** replays of a map or the canvas.
 
+## Checked end to end, 3 December 2026
+
+**The benchmark** was run on a fresh test Silo on 4100 with this programme's code (clean renderings):
+
+| Company | Questions | Understood | The scan |
+|---|---|---|---|
+| Harrowgate | 27 of 27 | everything | 4 of 4 planted problems, nothing else |
+| Brackenridge Water | 22 of 25 (21 before) | everything | 4 of 4 planted problems, 6 true but secondary |
+
+Brackenridge's three misses are the known gaps:
+- B09, an average of the days between two dates;
+- B24, a share across a link (asked back as a clarification);
+- B22, "Ryedale" read as a place, which it also is.
+
+Questions with nothing open are compiled exactly as before, so no other result was expected to move. The legacy
+renderings weren't run again for these stages.
+
+**The replay in a real browser**, on Brackenridge's data in its benchmark organisation:
+
+1. Asked "How many high bill complaints did we get each month this year?"
+2. The answer opened beside the conversation as a chart: a calendar bucket, so a chart by D419's rule.
+3. "Play it over time" drew January to November bar by bar from the answer's figures, with the month and figure it was
+   at, ending on the answer's sentence.
+4. "Make a video" recorded a 179 KB WebM.
+5. "Keep it in Files" filed it as an export.
+6. The page reported no errors.
+
