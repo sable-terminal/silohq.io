@@ -411,7 +411,8 @@ export const AREAS: readonly Area[] = [
         purpose: 'Every system: what Silo made of it, how much it understands and how it knows, and how the systems connect.',
         does: ['See how much of each system Silo understands', 'See how the systems connect, and how Silo knows each link', 'Find the types linked to nothing', 'Find the questions waiting on you'],
         keywords: ['understanding', 'map', 'digital twin', 'how systems connect', 'what silo knows', 'coverage'],
-        routes: ['readOntology', 'listConnectionSetupQuestions'],
+        // Read-only over routes whose home is Types and links and the connection's page.
+        routes: [],
       },
       {
         id: 'actions', label: 'Action types', href: '/ontology/actions/', icon: 'play',
