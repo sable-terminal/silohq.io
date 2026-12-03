@@ -50,12 +50,25 @@ tests, confirm, activate, automatic types) and does nothing else. It then scores
 3. **Steps a person took**, and anything Silo left for a person to review.
 
 Run: `node tests/benchmark/accounts.benchmark.ts` once, start the Silo with `SILO_TRY_ACCOUNTS_FILE` naming
-`tests/tryData.local/benchmark/accounts.json`, then `node tests/benchmark/run.benchmark.ts --rendering clean|legacy`.
+`tests/tryData.local/benchmark/accounts.json`, then
+`node tests/benchmark/run.benchmark.ts [--company harrowgate|brackenridge] --rendering clean|legacy`.
 Reports land in `tests/tryData.local/benchmark/`.
 
-Still to add: a second industry (field services or distribution); a SAP-shaped rendering; paraphrase sets (the same
-question three ways must give the same answer); scale runs (a million traced parts); systems reached through the agent
-as databases, and connectors written by the builder from the systems' own documentation.
+**A second industry (D417, 3 December)**: Brackenridge Water, a fictional UK water utility: finance (suppliers, items,
+orders, goods received, contractor jobs), assets (sites, plant, work orders, goods-in inspections, defect notices) and
+customers (2,400 accounts, premises, a register of 65 meter batches, meters, complaints), in the same two renderings (the
+legacy one with a severity 1 to 3, category codes, an open job's completion as zeros). Four planted problems: a meter
+batch that reads high reaching about 400 customers, a contractor later each month with jobs stalling, a chemical's price
+creeping, a valve maker failing goods-in. 25 questions in a utility's words, anchored to dates in the data.
+
+**The setup questions** are answered as the person setting the system up would, knowing their business: a code's true
+meaning where Silo's suggestion is missing or wrong (counted as a correction), a link yes where it is a join a person
+would draw. Every example the naming and planning prompts give is from a line of business in neither company: until 3
+December they were Harrowgate's own tables, columns and codes, which flattered its legacy results before that date.
+
+Still to add: a SAP-shaped rendering; paraphrase sets (the same question three ways must give the same answer); scale
+runs (a million traced parts); systems reached through the agent as databases, and connectors written by the builder
+from the systems' own documentation.
 
 ### Results (2 December 2026, on a test Silo)
 
@@ -73,6 +86,22 @@ either way (D413 measures that with `--repeat`).
 | D415, the enum's meanings, every filtered branch | **26** | **25** | Shares asked ("what share failed"); "failed" read as "rejected"; a trace with two filtered branches leads from the narrow one. |
 
 | The scan's reach, names, "each" as the subject (3 December) | **27** | **25** | The scan finds all four planted problems, nothing else raised. |
+| Neutral prompts; the person answers setup questions knowing the business; D413 to D417 (3 December) | **27** | **27** | Silo asked 7 and 21 questions; the person corrected its suggested code meanings in 0 and 4. |
+
+**Brackenridge Water (D417, 3 December)**, out of 25:
+
+| Run | Clean | Legacy | What it showed, and what changed |
+|---|---|---|---|
+| First, on the code Harrowgate had shaped | 18 | 16 | Understanding: 15 of 15 types and joins inside, 9 of 11 across; the scan found 4 of 4 (clean) and 3 of 4 (legacy, its severity codes never named), with 51 other findings each. Silo's AI left most legacy codes without a meaning. |
+| After the fixes it showed | **21** | **23** | Understanding complete in both (joins across 13 of 13, titles 15 of 15, money 7 of 7). The scan finds 4 of 4 in both, with 6 other findings each: overdue work orders by site, true but secondary. Silo asked 7 and 32 questions; the person corrected its suggested meanings in 0 and 5. |
+
+What the second company showed, all fixed in general terms: links of a few codes left for review were never put to the
+person (now asked during setup); the scan raised every asset a late contractor touched (now a subject must stand out
+beyond chance, or carry a fifth of everyone's lateness, and overdue records must gather under the key); "each month" was
+counted day by day (a plan now groups a date by its month); "still open" on records with only a completion date was asked
+back; a repeated description titled work orders; compensation was not money; a lot named on a notice of any item reached
+nothing because the meters name their lots in a register (the reach now follows a lot by its value); and Silo's AI
+suggested too few code meanings.
 
 **The scan (D414), unprompted, in both renderings: all 4 planted problems found, nothing else raised** (3 December):
 the bad bolt lot (NCR-0403's lot reached 80 build parts, 80 builds and 8 field returns, for 7 customers: exactly the
@@ -81,10 +110,12 @@ lateness (late against plan), the housing's price creep, and Calder's failures a
 supplier or part with its figures. Not yet: the bad bolt lot reaching customers, which needs a pattern that follows a
 problem record through its links (reach).
 
-What is left: one or two answers that move between runs (a question can be planned two ways on two askings; the
-Claude routes take no temperature); "spend" in the legacy rendering, where the model's plan twice failed the plan's
-schema; and Silo's AI suggesting a wrong meaning for a code (RMA status INV as "invoiced", not "under investigation"),
-which the benchmark confirms as suggested but a person setting the system up corrects.
+What is left: answers that move between runs (a question can be planned two ways on two askings; the Claude routes take
+no temperature; a standalone question now keeps its plan for eight hours, so it is answered the same way within that
+time). Brackenridge's misses on 3 December: an average of days between two dates (B09: no plan can compute a difference
+of two dates yet); a share across a link (B24: what share of each meter model's meters have had a complaint, refused at
+the bound of 1,000 keys a hop, or not planned); and, clean only, a code searched in the wrong property (B05) and
+"Ryedale", which is also a district, read as an area (B22): planning choices that went the other way in the first run.
 
 ## The order
 
@@ -94,13 +125,13 @@ which the benchmark confirms as suggested but a person setting the system up cor
 | D408 | Links across systems | Silo proposes joins between systems from the values themselves (a field whose values are another system's identifiers or unique keys), with the evidence, for a person to accept; today it never proposes one. |
 | D409 | What fields mean | Dates held as text, Y/N flags, decision and status codes and their labels, money and its currency, quantities, plan-versus-actual pairs (promised and received), code tables joined to their descriptions. |
 | D410 | Titles people read | A title for every type, composed from its links where no column reads well ("GB-40 · Helical gear 32T"). |
-| D411 | The twin's map | Every system, table and field: understood, guessed (with evidence) or unknown; what Silo needs a person to confirm, asked in plain words, the next step marked. Built 2 December for each system (what each column means and how Silo knows; questions waiting); an organisation-wide view to come. |
+| D411 | The twin's map | Every system, table and field: understood, guessed (with evidence) or unknown; what Silo needs a person to confirm, asked in plain words, the next step marked. Built 2 December for each system (what each column means and how Silo knows; questions waiting); the organisation-wide view built 3 December (Ontology, What Silo understands: every system, how the systems connect and how Silo knows each link, the types linked to nothing, the questions waiting). |
 | D412 | Ask at real volume | A trace starts from what it was asked about, so a hop carries only the keys it needs; bounds that hold at a factory's volume. |
 | D413 | Wording | Plurals, stems and synonyms from the company's own vocabulary; the same answer to the same question however it is worded. |
 | D414 | The scan | Silo finds what is going wrong without being asked, from general patterns over the meanings D409 gives: plan against actual, figures drifting, concentration on one source, leakage between ordered, received, invoiced and paid, bottlenecks and rework (process mining), outliers against their peers. Each finding ranked in money, with its evidence, in words for an apprentice and figures for an analyst. |
 | D415 | Measures with a condition, and shares | A count or total of only the records meeting a condition, and one measure as a percentage of another, per group: "what share of each supplier's inspections failed". Built 2 December. |
-| D416 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. First part built 2 December: watch it (a daily Cron that runs the scan's detector and tells the person while it is still found) and a question of its own to ask. Still to build: the app that tracks it and the Actions that fix it, from the AI FDE. |
-| D417 | Breadth | The benchmark's second industry, and the gaps it shows. |
+| D416 | From finding to fix | A finding becomes an app that tracks it, a Cron that watches it and Actions that fix it, built by the AI FDE as proposals a person approves; every change reversible. Built: watch it (2 December); Fix it (3 December): the finding is described to the organisation's AI FDE as a use case, whose build now drafts an app that tracks it and Actions that fix it, each checked (Studio previews the app; an Action only on a system that has earned writes) and proposed for a person to accept. Actions write through code maps (on hold to H). Not yet exercised end to end: an Action on a writable system from a finding (the benchmark's systems are read-only), and the app's button bound once its Action is accepted. |
+| D417 | Breadth | The benchmark's second industry, and the gaps it shows. Built 3 December: Brackenridge Water; results above. |
 | D418 | Real systems | The same measures on real systems (D403's accounts). |
 
 ## The scan (D414), in more detail
@@ -135,4 +166,12 @@ unprompted, near the top, in both renderings, with nothing invented.
 - **Codes only a person can name** (a usage decision A, C or R): Silo should ask, in plain words, and keep the answer
   as the field's code map.
 - **Composed titles**: a line on a bill of materials reads as its product and part ("GB-40 · Helical gear 32T").
+- **Differences of two dates** (D417, B09): "how many days after the target date, on average" needs a measure over a
+  computed value; a plan cannot compute one yet.
+- **Shares across a link** (D417, B24): "what share of each model's meters have had a complaint" counts the meters
+  holding at least one linked complaint; the planner follows 2,457 keys and refuses at its bound of 1,000.
+- **Secondary findings**: with a contractor late everywhere, overdue work orders gather by site; true, but the cause is
+  the contractor on another type. The scan does not yet say that one finding explains another.
+- **Silo's AI and codes**: with neutral prompts it suggested the right meaning for 27 of 32 legacy code questions at the
+  utility and 17 of 21 at the factory; a person corrects the rest while setting up.
 
