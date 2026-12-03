@@ -20,7 +20,9 @@ import {
 import { configureDetector } from '../../contracts/recognition/detector.contract.ts';
 import { confirmResolutionProposal, rejectResolutionProposal } from '../../contracts/resolution/proposal.contract.ts';
 import { confirmEdge } from '../../contracts/simulation/graph.contract.ts';
+import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { FdeEngagement, FdeProposal } from '../../models/fde/index.model.ts';
+import { fdeProposalTargetRepo, fdeUseCaseRepo } from '../../repos/fde/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { asPrincipal, type Context, type FdeDeps } from './deps.service.ts';
 
@@ -43,6 +45,17 @@ async function holderOf(deps: FdeDeps, ctx: Context, payload: Payload): Promise<
   const found = open.proposals.find((p) => holds(p as never));
   if (found === undefined) throw new AppError('conflict', 'the ontology no longer holds this decision open', { code: 'fde.decision_gone' });
   return { id: found.id, branchId: found.branchId };
+}
+
+/** The Action type a use case's Action piece became, once its proposal was accepted. */
+async function acceptedActionOf(deps: FdeDeps, ctx: Context, useCaseId: string, pieceName: string): Promise<string | undefined> {
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const u = await fdeUseCaseRepo.findById(db, useCaseId);
+    const piece = ((u?.build as { pieces?: { name: string; kind?: string; proposalId: string | null }[] } | undefined)?.pieces ?? [])
+      .find((x) => x.kind === 'action' && x.name === pieceName);
+    if (piece?.proposalId == null) return undefined;
+    return (await fdeProposalTargetRepo.appliedFor(db, [piece.proposalId])).find((t) => t.actionTypeId !== null)?.actionTypeId ?? undefined;
+  }, { readOnly: true });
 }
 
 export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagement, p: FdeProposal, decision: Decision,
@@ -94,11 +107,16 @@ export async function applyDecision(deps: FdeDeps, ctx: Context, e: FdeEngagemen
     }
 
     case 'studio_app': {
-      // Created as the person who decided, who owns it; marked as generated (50.9).
+      // Created as the person who decided, who owns it; marked as generated (50.9). D416: an app a use case drafted beside
+      // an Action carries that Action's button (an inbox with the record's view) once the Action has been accepted.
       if (decision === 'reject') return undefined;
+      const actionTypeId = typeof edited['actionPiece'] === 'string' && typeof edited['useCaseId'] === 'string'
+        ? await acceptedActionOf(deps, ctx, edited['useCaseId'], edited['actionPiece']) : undefined;
+      const template = actionTypeId !== undefined ? 'inbox_detail' : edited['template'];
+      const bindings = actionTypeId !== undefined ? { ...(edited['bindings'] as Record<string, unknown>), actionTypeId } : edited['bindings'];
       const created = await deps.services.call(createApp, { body: {
-        name: String(edited['name']), generatedBy: 'ai_fde', template: edited['template'] === undefined ? undefined as never
-          : { name: String(edited['template']) as never, bindings: edited['bindings'] as never },
+        name: String(edited['name']), generatedBy: 'ai_fde', template: template === undefined ? undefined as never
+          : { name: String(template) as never, bindings: bindings as never },
       } }, { ...call, idempotencyKey: `fde.${p.id}.app` });
       return { column: 'appId', id: created.app.id };
     }

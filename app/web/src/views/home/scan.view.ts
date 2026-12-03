@@ -72,3 +72,34 @@ export function scanQuestion(f: ScanFinding): string {
   }
 }
 
+/**
+ * What to ask the AI FDE to build from a finding (D416), in a person's words: the pattern and the types it is about,
+ * never a record's values (the AI FDE reads names, not data); for every record this can happen to, not this one alone.
+ */
+export function scanFixDescription(f: ScanFinding): string {
+  const records = f.objectTypePlural.toLowerCase();
+  const one = records.replace(/s$/, '');
+  const subject = (f.about?.typeName ?? f.groupedBy ?? 'group').toLowerCase();
+  const found: Record<string, string> = {
+    late_against_plan: `a ${subject} whose ${records} have lately been arriving later than planned, and later than before`,
+    price_creep: `a ${subject} whose unit price on ${records} has crept up`,
+    failure_rate: `a ${subject} whose ${records} fail more often than everyone else's`,
+    overdue_open: `${records} for a ${subject} still open past their planned date`,
+    single_source: `${records} that rely on a single ${subject}`,
+    problem_reach: `an open, critical ${one} whose lot reached what used it and the customers who had them`,
+  };
+  const fixes: Record<string, string> = {
+    late_against_plan: `putting the ${subject} on hold, or raising it with them`,
+    price_creep: `raising the price with the ${subject}, or putting them on hold`,
+    failure_rate: `putting the ${subject} on hold, or asking them for a corrective action`,
+    overdue_open: `chasing the overdue ${records}, or closing those no longer wanted`,
+    single_source: `marking that a second ${subject} is to be found`,
+    problem_reach: 'holding the lot and what used it, and telling the people who look after those customers',
+  };
+  const about = f.detector === 'problem_reach' || f.detector === 'single_source' ? records : `${subject === 'group' ? 'group' : `${subject}s`}`;
+  return `Silo's scan found ${found[f.detector] ?? `${f.detectorName.toLowerCase()} on ${records}`} (${f.detectorName}). `
+    + `Build what fixes it, for all ${about} this can happen to, not only this one: an app that tracks it, with the figure the scan uses, `
+    + `and the Actions a person takes to put it right, such as ${fixes[f.detector] ?? 'whatever puts it right'}. `
+    + 'Ask what you cannot know: which value means what in our systems, who decides, and who should be told.';
+}
+

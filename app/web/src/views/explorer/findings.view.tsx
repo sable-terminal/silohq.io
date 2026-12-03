@@ -12,6 +12,7 @@
 // each field moved the odds.
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
@@ -27,7 +28,7 @@ import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.compo
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, usePermits, useQuery } from '../../data/query.data.ts';
-import { scanQuestion, scanSentence, scanStake, scanSubject } from '../home/scan.view.ts';
+import { scanFixDescription, scanQuestion, scanSentence, scanStake, scanSubject } from '../home/scan.view.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
@@ -183,6 +184,11 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
   const scan = scanned.data?.findings.find((x) => x.findingId === findingId);
   const detectors = useQuery('listRecognitionDetectors', scan === undefined ? null : {}, { staleMs: 600_000 });
   const watch = useMutation('createCron', { invalidates: ['listCrons'] });
+  // D416: the fix is built by the AI FDE, as a use case in the organisation's engagement, each piece a proposal a person decides.
+  const router = useRouter();
+  const engagements = useQuery('listEngagements', scan === undefined ? null : {}, { staleMs: 60_000 });
+  const engagement = engagements.data?.engagements.find((e) => e.status === 'active') ?? engagements.data?.engagements.find((e) => e.status === 'paused');
+  const fix = useMutation('describeUseCase', { invalidates: ['listUseCases'] });
   return (
     <Dialog open onClose={onClose} drawer title={finding.data === undefined ? 'Finding' : titleOf(finding.data, lookup)} description="A computed fact about your data: never a judgement.">
       <QueryView query={finding} what="The finding">
@@ -263,10 +269,24 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
                       if (out.ok) say('Watched: each morning Silo looks again, and tells you on Home while it is still found');
                     }}>Watch it</Button>
                   ) : null}
+                  {scan !== undefined ? (
+                    <Button icon="sparkle" pending={fix.pending}
+                      blocked={fix.blocked ?? (engagements.data === undefined ? (engagements.error !== undefined ? 'Only people who can see the AI FDE can ask it to build a fix' : 'Reading the AI FDE')
+                        : engagement === undefined ? 'The AI FDE builds the fix: start it under Connect, AI FDE' : undefined)}
+                      onClick={async () => {
+                        if (engagement === undefined) return;
+                        const out = await fix.run({ params: { engagementId: engagement.id }, body: { description: scanFixDescription(scan) } });
+                        if (out.ok) {
+                          say('The AI FDE is reading it: its questions, then the app and Actions it proposes, come to the use case');
+                          router.push(hrefWith('/connect/fde/', { engagement: engagement.id, tab: 'usecases', useCase: out.data.id }) as never);
+                        }
+                      }}>Fix it</Button>
+                  ) : null}
                   <Link href={hrefWith('/scenarios/list/', { new: 1, finding: f.id }) as never}>Open a scenario on its objects</Link>
                   <Link href={objectHref({ objectTypeId: f.objectTypeId, objectId: f.objectIds[0] ?? '' }) as never}>Propose an Action from its first object</Link>
  </div>
                 {watch.error !== undefined ? <ErrorMessage error={watch.error} /> : null}
+                {fix.error !== undefined ? <ErrorMessage error={fix.error} /> : null}
               </Section>
             </div>
           );

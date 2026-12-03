@@ -6,21 +6,25 @@
 // type, a failing draft sent back once and dropped; a figure computed by the pipeline and put to
 // a person; a figure said to be wrong sending it back to build again with what they said, and the
 // figure's own value never reaching the model; confirmed, the pipeline proposed with the answers
-// as its evidence; accepted, it is saved as the person who accepted it.
+// as its evidence; accepted, it is saved as the person who accepted it. And (D416) what people then do with it: an
+// app that tracks it, previewed in Studio and proposed, and an Action that fixes it, checked as its own checks would
+// take it: one whose system has not earned writes is reported with why, never proposed, and not sent back to the model.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import * as f from '../../src/contracts/fde-orchestrator/engagement.contract.ts';
 import * as uc from '../../src/contracts/fde-orchestrator/useCase.contract.ts';
 import { listNotifications } from '../../src/contracts/notify/notification.contract.ts';
+import { getApp } from '../../src/contracts/studio/app.contract.ts';
 import { getPipeline } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { loadConfig } from '../../src/config/index.config.ts';
 import { openDatabases, type Databases } from '../../src/infra/postgres.infra.ts';
 import { createServiceClient, type ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createFdeOrchestratorService } from '../../src/routes/fde-orchestrator/index.route.ts';
+import { service as studioService } from '../../src/routes/studio/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createOrchestrator } from '../../src/services/fde-orchestrator/orchestrator.service.ts';
-import { checkPlan, resolveDraft } from '../../src/services/fde-orchestrator/useCaseTasks.service.ts';
+import { checkPlan, resolveAction, resolveApp, resolveDraft, type ActionSource } from '../../src/services/fde-orchestrator/useCaseTasks.service.ts';
 import { CELL_ID } from '../db/fixtures.helper.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { quiet } from './connect.helper.ts';
@@ -68,6 +72,7 @@ const BROKEN = { name: 'Margins', purpose: 'Margin by supplier', inputs: [{ id: 
 before(async () => {
   r = await startRecognitionCell([
     { definition: createWorkspaceService(), name: 'workspace' },
+    { definition: studioService, name: 'studio' },
     { definition: createFdeOrchestratorService({ schedule: false }), name: 'fde-orchestrator' },
   ]);
   gateway = r.gateway;
@@ -212,5 +217,83 @@ describe('the AI FDE compiles a use case, asking people what it cannot know (D32
     assert.equal(gone.status, 'abandoned');
     await step();
     assert.equal((await gateway.call(uc.getUseCase, { params: { useCaseId: other.id } }, asRoot())).status, 'abandoned', 'its queued compile does nothing');
+  });
+});
+
+describe('from a use case to an app that tracks it and Actions that fix it (D416)', () => {
+  const supplier = () => r.manifest.objectTypes.find((t) => t.apiName === 'supplier')!;
+  const source = (writesEnabled: boolean, update = true): ActionSource => ({
+    connection: { id: supplier().contributingObjects[0]!.connectionId, writesEnabled }, protocol: 'rest', name: 'Acme ERP', owningScopeId: r.cell.scopes['engineering']!,
+    object: { name: supplier().contributingObjects[0]!.sourceObject, identifier: ['id'], fields: ['id', 'name', 'reg_no', 'rating', 'email', 'region'].map((n) => ({ name: n })),
+      ...(update ? { writes: { update: { method: 'PATCH', path: '/v1/suppliers/{identifier}' }, risk: 'data', custom: [] } } : {}) } as never,
+  });
+  const RATE = { name: 'rate_supplier', displayName: 'Rate supplier', purpose: 'Record a supplier\'s rating after a review', objectType: 'supplier',
+    sets: [{ property: 'rating', from: 'person' as const }, { property: 'region', from: 'fixed' as const, value: 'under review' }], tell: true };
+  const TRACKER = { name: 'Supplier ratings', purpose: 'Watch every supplier\'s rating', objectType: 'supplier', columns: ['region', 'rating'], measure: 'rating', action: 'rate_supplier' };
+
+  test('an Action is checked as its own checks would take it: a system that has not earned writes is said, and is not the model\'s to correct', () => {
+    const notYet = resolveAction(RATE, r.manifest, [source(false)]);
+    assert.ok('failure' in notYet && !notYet.fixable);
+    assert.match(notYet.failure, /Acme ERP has not earned writes yet/);
+    const noUpdate = resolveAction(RATE, r.manifest, [source(true, false)]);
+    assert.ok('failure' in noUpdate && /does not take updates/.test(noUpdate.failure));
+
+    const ok = resolveAction(RATE, r.manifest, [source(true)]);
+    assert.ok(!('failure' in ok), JSON.stringify(ok));
+    const definition = ok.payload['definition'] as { rules: unknown[]; parameters: { name: string; type: string }[]; sideEffects: { kind: string }[]; permittedConnections: string[] };
+    assert.deepEqual(definition.rules, [
+      { kind: 'set_property', property: 'rating', value: { parameter: 'rating' } }, { kind: 'set_property', property: 'region', value: { cel: '"under review"' } },
+    ]);
+    assert.deepEqual(definition.parameters.map((p) => [p.name, p.type]), [['rating', 'integer']]);
+    assert.deepEqual(definition.sideEffects.map((e) => e.kind), ['notification'], 'the people concerned are told');
+    assert.deepEqual(definition.permittedConnections, [supplier().contributingObjects[0]!.connectionId]);
+    assert.match(ok.summary, /^Sets Rating to what the person gives and Region to under review on suppliers, staged for approval/);
+
+    const wrong = (sets: unknown) => resolveAction({ ...RATE, sets } as never, r.manifest, [source(true)]);
+    assert.deepEqual(wrong([{ property: 'rating', from: 'fixed', value: 'high' }]), { failure: 'rating is a number, so its value is a number', fixable: true });
+    assert.deepEqual(wrong([{ property: 'colour', from: 'person' }]), { failure: 'the Action rate_supplier sets colour, which supplier does not have', fixable: true });
+    assert.ok('failure' in wrong([{ property: 'id', from: 'person' }]), 'never the key that identifies the record');
+  });
+
+  test('an app is a monitor over the type: its title first, its columns, a numeric measure', () => {
+    const app = resolveApp(TRACKER, r.manifest);
+    assert.ok(!('failure' in app));
+    const bindings = app.bindings as { properties: string[]; measurePropertyId: string };
+    assert.equal(bindings.properties[0], supplier().titlePropertyIdentityId);
+    assert.equal(bindings.measurePropertyId, supplier().properties.find((p) => p.apiName === 'rating')!.identityId);
+    assert.ok('failure' in resolveApp({ ...TRACKER, measure: 'region' }, r.manifest), 'a measure is a number');
+  });
+
+  test('built: the app is previewed and proposed straight away (no figure to check); the Action its system cannot write is reported; accepted, the app is the person\'s', async () => {
+    const described = await gateway.call(uc.describeUseCase, { params: { engagementId }, body: { description: 'Track every supplier\'s rating, and let us re-rate one after a review.' } }, r.keyed(r.root));
+    r.modelReplies.push({ summary: 'A tracker of supplier ratings, and an Action to re-rate one.', gaps: [], questions: [],
+      blocks: [{ block: 'app', purpose: 'watch ratings', uses: ['supplier', 'supplier.rating'] }, { block: 'action', purpose: 're-rate a supplier', uses: ['supplier.rating'] }] });
+    await step();
+    const id = described.id;
+    const readIt = () => gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
+    assert.equal((await readIt()).status, 'ready', 'nothing to ask');
+    await gateway.call(uc.buildUseCase, { params: { useCaseId: id } }, asRoot());
+    const asked = r.modelRequests.length;
+    r.modelReplies.push({ apps: [TRACKER], actions: [RATE] });
+    await step();
+    assert.equal(r.modelRequests.length, asked + 1, 'an Action its system cannot write is not sent back to the model');
+    const built = await readIt();
+    assert.equal(built.status, 'presenting', built.failure ?? '');
+    assert.deepEqual(built.pieces.map((p) => [p.kind, p.name, p.status]), [['action', 'rate_supplier', 'failed'], ['app', 'Supplier ratings', 'verified']]);
+    assert.match(built.pieces[0]!.failure!, /Silo cannot change suppliers yet: crm and erp have not earned writes yet/);
+    assert.match(built.pieces[1]!.summary!, /^Tracks suppliers: Name, Region and Rating, measured by Rating\.$/, 'no button: its Action was not verified');
+
+    await step();
+    const presented = await readIt();
+    assert.equal(presented.status, 'presented', presented.failure ?? '');
+    const proposalId = presented.pieces[1]!.proposalId!;
+    const proposal = await gateway.call(f.getProposal, { params: { proposalId } }, asRoot());
+    assert.equal(proposal.kind, 'studio_app');
+    assert.deepEqual(proposal.evidence.map((e) => e.type), ['organisation_statement', 'probe']);
+    const decided = await gateway.call(f.decideProposal, { params: { proposalId }, body: { decision: 'accept' } }, asRoot());
+    assert.equal(decided.status, 'accepted');
+    const { rows } = await r.cell.migrate.query('select app_id from fde.fde_proposal_targets where proposal_id = $1', [proposalId]);
+    const app = await gateway.call(getApp, { params: { appId: rows[0].app_id as string } }, asRoot());
+    assert.deepEqual([app.app.name, app.app.generatedBy, app.app.ownerMembershipId], ['Supplier ratings', 'ai_fde', r.root.membershipId]);
   });
 });

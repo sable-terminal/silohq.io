@@ -57,10 +57,19 @@ export const useCasePlan = z.object({
   gaps: z.array(z.object({ what: z.string(), why: z.string() })),
 });
 
+/**
+ * What a build makes (D416): pipelines, and what people then do with them: an app that tracks it (a monitor over a
+ * type, carrying an Action's button once that Action is accepted) and Actions that fix it (properties set, staged for
+ * approval, undone like any change). An app or Action is verified as Studio and the Action's checks would take it.
+ */
+export const PIECE_KINDS = ['pipeline', 'app', 'action'] as const;
+
 export const useCasePiece = z.object({
   name: z.string(),
   purpose: z.string(),
-  kind: z.literal('pipeline'),
+  kind: z.enum(PIECE_KINDS),
+  /** An app's or an Action's: what it is, in words (the columns it shows; what it sets, on what). */
+  summary: z.string().nullable(),
   status: z.enum(['verified', 'failed']),
   /** The preview's row count, where it ran. */
   rows: z.int().nullable(),

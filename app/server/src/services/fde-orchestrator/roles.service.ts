@@ -226,7 +226,7 @@ async function draftConnectorFor(r: RoleContext): Promise<TaskOutcome> {
 // ----------------------------------------------------------------------------- stage 5: Action types
 
 /** The parameter type each data type is set from; composite types are left to a person. */
-const PARAMETER_OF: Partial<Record<string, 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp'>> = {
+export const PARAMETER_OF: Partial<Record<string, 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp'>> = {
   string: 'string', enum: 'string', integer: 'integer', decimal: 'decimal', boolean: 'boolean', date: 'date', timestamp: 'timestamp',
 };
 

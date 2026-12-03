@@ -74,11 +74,14 @@ export const fdeProposalRepo = {
     return (rows[0] as { n: number }).n;
   },
 
-  /** A proposal already made for this subject (a payload key), so a task run again does not repeat it. */
+  /**
+   * A proposal already made for this subject (a payload key), so a task run again does not repeat it. A use case's own
+   * (D416: its app, its Action) is not the stage's: the stage still proposes its own for the type.
+   */
   async existsFor(db: Queryable, engagementId: string, kind: string, key: string, value: string): Promise<boolean> {
     const { rows } = await db.query(
       `select exists (select 1 from fde.fde_proposals where engagement_id = $1 and kind = $2 and payload ->> $3 = $4
-         and status not in ('superseded', 'withdrawn', 'expired')) as found`, [engagementId, kind, key, value]);
+         and not payload ? 'useCaseId' and status not in ('superseded', 'withdrawn', 'expired')) as found`, [engagementId, kind, key, value]);
     return (rows[0] as { found: boolean }).found;
   },
 

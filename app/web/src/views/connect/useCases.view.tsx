@@ -4,7 +4,9 @@
 // into building blocks, names what the data lacks, and asks the people who know the business what
 // it cannot know, waiting for their answers. Asked to build, it drafts and runs each pipeline and
 // checks each figure with a person before it proposes anything. Questions are answered here, and
-// from Home when one is passed to someone (the notification links to it).
+// from Home when one is passed to someone (the notification links to it). D416: a build also makes
+// an app that tracks it and the Actions that fix it; one not proposed says why (its system has not
+// earned writes, say). A finding's "Fix it" starts a use case here.
 
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
@@ -45,6 +47,8 @@ const BLOCK: Record<Block, string> = {
   what_if: 'What-if in a scenario', optimise: 'Choose a plan (optimise)', code: 'Code', version_match: 'Version matching', aggregate: 'Group and measure', join: 'Join',
   action: 'Action', cron: 'Cron', app: 'App', extract: 'Read values from text (AI)',
 };
+
+const PIECE: Record<UseCase['pieces'][number]['kind'], string> = { pipeline: 'Pipeline', app: 'App', action: 'Action' };
 
 const shown = (answer: Question['answer']): string => (answer === null ? '' : answer === true ? 'Yes' : answer === false ? 'No' : String(answer));
 
@@ -135,7 +139,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
             actions={<>
               {u.status === 'ready' ? <Button variant="primary" icon="play" pending={build.pending} blocked={build.blocked} onClick={async () => {
                 const r = await build.run({ params: { useCaseId } });
-                if (r.ok) say('Building: it drafts each pipeline, runs it and checks its figures with you');
+                if (r.ok) say('Building: it drafts each piece, runs or previews it, and checks its figures with you');
               }}>Build it</Button> : null}
               {u.status !== 'presented' && u.status !== 'abandoned' ? <Button variant="ghost" pending={abandon.pending} blocked={abandon.blocked} onClick={async () => {
                 const r = await abandon.run({ params: { useCaseId } });
@@ -166,10 +170,11 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
             ) : null}
             {u.pieces.length > 0 ? (
               <DataTable label="What it built" rows={u.pieces} rowKey={(p) => p.name} columns={[
-                { id: 'name', header: 'Pipeline', primary: true, cell: (p) => p.name },
-                { id: 'purpose', header: 'For', cell: (p) => <span className={styles.muted}>{p.purpose}</span> },
-                { id: 'state', header: 'Checked', width: 'md', cell: (p) => (p.status === 'verified' ? <Badge tone="ok">Ran: {plural(p.rows ?? 0, 'row')}</Badge> : <Badge tone="danger">Failed</Badge>) },
-                { id: 'why', header: 'Why it failed', cell: (p) => <span className={styles.muted}>{p.failure ?? ''}</span> },
+                { id: 'name', header: 'Built', primary: true, cell: (p) => <span className={styles.row}><Badge tone="neutral">{PIECE[p.kind]}</Badge>{p.name}</span> },
+                { id: 'purpose', header: 'For', cell: (p) => <span className={styles.muted}>{p.summary ?? p.purpose}</span> },
+                { id: 'state', header: 'Checked', width: 'md', cell: (p) => (p.status !== 'verified' ? <Badge tone="danger">{p.kind === 'pipeline' ? 'Failed' : 'Not proposed'}</Badge>
+                  : p.kind === 'pipeline' ? <Badge tone="ok">Ran: {plural(p.rows ?? 0, 'row')}</Badge> : <Badge tone="ok">{p.kind === 'app' ? 'Previewed' : 'Checked'}</Badge>) },
+                { id: 'why', header: 'Why not', cell: (p) => <span className={styles.muted}>{p.failure ?? ''}</span> },
                 { id: 'proposal', header: 'Proposal', width: 'sm', cell: (p) => (p.proposalId !== null ? <Button size="sm" variant="ghost" onClick={onProposals}>Decide it</Button> : '') },
               ]} />
             ) : null}
@@ -206,7 +211,7 @@ export function UseCases({ engagementId, onProposals }: { engagementId: string; 
               { id: 'what', header: 'Use case', primary: true, cell: (u) => (u.description.length > 120 ? `${u.description.slice(0, 120)}…` : u.description) },
               { id: 'state', header: 'State', width: 'md', cell: (u) => <Badge tone={STATUS[u.status].tone}>{STATUS[u.status].label}</Badge> },
               { id: 'open', header: 'Open questions', width: 'sm', align: 'end', cell: (u) => String(u.questions.filter((q) => q.status === 'open').length) },
-              { id: 'built', header: 'Pipelines', width: 'sm', align: 'end', cell: (u) => String(u.pieces.filter((p) => p.status === 'verified').length) },
+              { id: 'built', header: 'Built', width: 'sm', align: 'end', cell: (u) => String(u.pieces.filter((p) => p.status === 'verified').length) },
               { id: 'at', header: 'Changed', width: 'sm', sortValue: (u) => u.updatedAt, cell: (u) => <Time value={u.updatedAt} /> },
             ]} />
           )}

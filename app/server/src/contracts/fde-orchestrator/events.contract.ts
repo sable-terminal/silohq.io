@@ -63,7 +63,8 @@ export const ROLE_PROPOSAL_KINDS: Readonly<Record<FdeRole, readonly ProposalKind
   integration: ['connector_manifest', 'connector_mapping', 'write_enablement'],
   ontology: ['object_type', 'link_type', 'interface', 'resolution_pair', 'field_authority', 'field_alias', 'time_field'],
   action: ['action_type'],
-  application: ['studio_app', 'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration', 'use_case_pipeline'],
+  // D416: a use case's Actions are the Application principal's to propose, as its apps and pipelines are.
+  application: ['studio_app', 'object_view_layout', 'dashboard', 'cron_notify', 'detector_configuration', 'use_case_pipeline', 'action_type'],
   simulation: ['dependency_edge'],
   reliability: ['heal_review', 'reliability_finding'],
 };

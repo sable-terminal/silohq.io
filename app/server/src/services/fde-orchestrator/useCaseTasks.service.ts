@@ -20,11 +20,24 @@
 //
 // A figure said to be wrong puts the use case back to ready: building again sends the model what
 // the person said, so the next draft follows it.
+//
+// D416: a build also drafts what people then do with it. An app that tracks it (a monitor over a type: its columns,
+// a measure; Studio previews it as the Application principal and it is proposed only if it renders with no finding)
+// and Actions that fix it (properties set to a value a person gives when they run it, or to one value fixed, a listed
+// value exactly as the vocabulary lists it; checked as the Action's own checks would: the property is the type's,
+// stored on a system that has earned writes and declares an update; never a delete). An Action the system cannot yet
+// write is reported with why, never proposed. With no pipeline to check figures for, what was verified is proposed
+// straight away. An app drafted beside an Action carries its button once that Action is accepted.
 
 import { z } from 'zod';
+import { versionDefinition, WRITING_PROTOCOLS } from '../../contracts/actions/actionType.contract.ts';
+import { manifestSchema } from '../../contracts/connect/manifest.contract.ts';
+import { getConnection } from '../../contracts/connect-registry/connection.contract.ts';
+import { getManifestVersion } from '../../contracts/connect-registry/connector.contract.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
-import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { getManifest, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
+import { previewApp } from '../../contracts/studio/app.contract.ts';
 import { ANSWER_KINDS, BUILDING_BLOCKS, useCasePlan } from '../../contracts/fde-orchestrator/useCase.contract.ts';
 import { pipelineDocument, pipelineStep, previewPipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import type { CallOptions } from '../../infra/serviceClient.infra.ts';
@@ -34,7 +47,8 @@ import { fdeUseCaseQuestionRepo, fdeUseCaseRepo } from '../../repos/fde/index.re
 import { uuidv7 } from '../../utils/id.util.ts';
 import { asPrincipal, recordEvent } from './deps.service.ts';
 import type { Evidence, NewProposal } from './proposals.service.ts';
-import { markingsOf, TaskFailure, type ModelUse, type RoleContext, type TaskOutcome } from './roles.service.ts';
+import { markingsOf, PARAMETER_OF, TaskFailure, type ModelUse, type RoleContext, type TaskOutcome, type WritableSource } from './roles.service.ts';
+import { queueUseCaseTask } from './useCases.service.ts';
 
 export const USE_CASE_TASKS: ReadonlySet<string> = new Set(['compile_use_case', 'build_use_case', 'present_use_case']);
 export const isUseCaseTask = (kind: string): boolean => USE_CASE_TASKS.has(kind);
@@ -45,8 +59,10 @@ type Document = z.infer<typeof pipelineDocument>;
 
 /** One verified (or failed) piece, as the use case's build holds it. */
 export interface Piece {
-  name: string; purpose: string; kind: 'pipeline'; status: 'verified' | 'failed'; rows: number | null; failure: string | null;
+  name: string; purpose: string; kind: 'pipeline' | 'app' | 'action'; status: 'verified' | 'failed'; rows: number | null; failure: string | null;
   proposalId: string | null; document: Document | null; objectTypeIds: string[];
+  /** An app's or an Action's: what it is, in words; and the model's draft, checked again when it comes to be proposed. */
+  summary?: string | null; payload?: Record<string, unknown> | null;
 }
 
 const as = (r: Pick<RoleContext, 'e' | 'principal' | 'correlationId'>, extra: Partial<CallOptions> = {}): CallOptions =>
@@ -66,13 +82,24 @@ async function readManifest(r: RoleContext) {
   return r.deps.services.call(getManifest, { query: {} }, as(r));
 }
 
+/** A listed (enum) property's values: the meanings its code maps give. */
+const listedValues = (p: ObjectTypeView['properties'][number]): string[] => (p.dataType !== 'enum' ? []
+  : [...new Set(p.mappings.flatMap((m) => Object.values(m.valueMap ?? {})))].filter((v) => v.length > 0 && v.length <= 200).slice(0, 50));
+
 /** The ontology's names as the principal sees them: structure only (62.1). */
 function vocabularyOf(manifest: Manifest) {
   const nameOf = new Map(manifest.objectTypes.map((t) => [t.id, t.apiName]));
   return {
     objectTypes: manifest.objectTypes.slice(0, 500).map((t) => ({
       name: t.apiName, ...(t.description ? { description: t.description.slice(0, 2000) } : {}),
-      properties: t.properties.slice(0, 500).map((p) => ({ name: p.apiName, type: p.dataType, ...(p.description ? { description: p.description.slice(0, 2000) } : {}) })),
+      properties: t.properties.slice(0, 500).map((p) => ({
+        name: p.apiName, type: p.dataType, ...(p.description ? { description: p.description.slice(0, 2000) } : {}),
+        // D409: a listed property's values, the meanings its code maps give (an Action sets one of them).
+        ...(() => {
+          const values = listedValues(p);
+          return values.length === 0 ? {} : { values };
+        })(),
+      })),
     })),
     linkTypes: manifest.linkTypes.filter((l) => nameOf.has(l.fromTypeId) && nameOf.has(l.toTypeId)).slice(0, 1000)
       .map((l) => ({ name: l.apiName, from: nameOf.get(l.fromTypeId)!, to: nameOf.get(l.toTypeId)! })),
@@ -218,6 +245,13 @@ const BUILD_INSTRUCTIONS = [
   'Follow every answer exactly: where a person said how something is worked out, work it out that way; never invent a rule they did not give.',
   'For each pipeline, name up to five figures a person would recognise (a total, a count, an average, for a period they know), each a measure over the',
   'pipeline\'s output: its function, its column (none for a count) and what it is in the business\'s words. Never invent an object type, property or link.',
+  'Where the plan has app or action blocks, or the use case asks to track or to fix something, draft those too (pipelines then only where a figure needs working out):',
+  '- an app that tracks it: a monitor over one object type (the records to watch), with up to six columns by property name, and optionally a measure',
+  '  (a numeric property) its metrics and chart use; where an Action you draft acts on the same type, name that Action so the app carries its button.',
+  '- an Action that fixes it, on one object type: each property it sets, either to a value the person gives when they run it (from: person) or to one',
+  '  fixed value (from: fixed; for a property with listed values, one of them exactly as the vocabulary lists it); and whether the people concerned are',
+  '  told. Name it in lower snake case and say it in a few words (put_on_hold, Put on hold). Never an Action that deletes. Every Action is staged for a',
+  '  person to approve and can be undone. Follow the answers: where a person said which value means what, or who decides, use exactly that.',
 ].join('\n');
 
 const FIGURE = z.object({
@@ -232,8 +266,29 @@ const DRAFT = z.object({
   steps: z.array(pipelineStep).max(50),
   figures: z.array(FIGURE).max(5),
 });
-const BUILD_OUTPUT = z.object({ pipelines: z.array(DRAFT).min(1).max(5) });
+const APP = z.object({
+  name: z.string().min(1).max(200), purpose: z.string().min(1).max(1000), objectType: z.string().min(1).max(200),
+  columns: z.array(z.string().min(1).max(200)).max(6), measure: z.string().min(1).max(200).optional(), action: z.string().min(1).max(63).optional(),
+});
+const ACTION = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), displayName: z.string().min(1).max(200), purpose: z.string().min(1).max(1000),
+  objectType: z.string().min(1).max(200),
+  sets: z.array(z.object({
+    property: z.string().min(1).max(200), from: z.enum(['person', 'fixed']), value: z.union([z.string().min(1).max(200), z.number(), z.boolean()]).optional(),
+  })).min(1).max(10),
+  tell: z.boolean(),
+});
+// Each part optional, as the gateway checks the reply against the schema itself (a default is not a schema keyword it keeps).
+const BUILD_OUTPUT = z.object({
+  pipelines: z.array(DRAFT).max(5).optional(),
+  apps: z.array(APP).max(3).optional(),
+  actions: z.array(ACTION).max(3).optional(),
+});
+type Build = { pipelines: z.infer<typeof DRAFT>[]; apps: z.infer<typeof APP>[]; actions: z.infer<typeof ACTION>[] };
+const whole = (o: z.infer<typeof BUILD_OUTPUT>): Build => ({ pipelines: o.pipelines ?? [], apps: o.apps ?? [], actions: o.actions ?? [] });
 type Draft = z.infer<typeof DRAFT>;
+export type AppDraft = z.infer<typeof APP>;
+export type ActionDraft = z.infer<typeof ACTION>;
 
 /** A draft's inputs resolved by name to the types and properties the principal sees; what it names that is not there, said. */
 export function resolveDraft(draft: Draft, manifest: Pick<Manifest, 'objectTypes'>): { document: Document; objectTypeIds: string[] } | { failure: string } {
@@ -284,32 +339,31 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
     })),
   ];
   let use: ModelUse | undefined;
-  const first = await ask(r, { instructions: BUILD_INSTRUCTIONS, question: 'Build the pipelines for this use case.', documentation, manifest, name: 'use_case_build', schema: BUILD_OUTPUT });
+  const first = await ask(r, { instructions: BUILD_INSTRUCTIONS, question: 'Build this use case.', documentation, manifest, name: 'use_case_build', schema: BUILD_OUTPUT });
   use = sumUse(use, first.modelUse);
-  let drafts = first.output.pipelines;
-  let checked = await Promise.all(drafts.map((d) => verify(r, d, manifest)));
-  if (checked.some((c) => c.status === 'failed')) {
+  let output = whole(first.output);
+  let checked = await checkAll(r, output, manifest);
+  if (checked.correctable) {
     // Once, the drafts back to the model with why each failed (51.1: what still fails is reported, not proposed).
-    const why = checked.map((c, i) => `${drafts[i]!.name}: ${c.status === 'failed' ? c.failure : 'ran'}`).join('\n');
+    // An Action its system cannot yet write is not the model's to correct: it is reported as it is.
+    const why = checked.pieces.map((p) => `${p.name}: ${p.status === 'failed' ? p.failure : p.kind === 'pipeline' ? 'ran' : 'checked'}`).join('\n');
     const again = await ask(r, {
-      instructions: `${BUILD_INSTRUCTIONS}\nSome pipelines you drafted failed when run (the last documentation entry says how). Return every pipeline again, corrected.`,
-      question: 'Correct the pipelines that failed.', documentation: [...documentation, { title: 'What failed', text: why.slice(0, 20_000) }],
+      instructions: `${BUILD_INSTRUCTIONS}\nSome of what you drafted failed its checks (the last documentation entry says how). Return everything again, corrected.`,
+      question: 'Correct what failed.', documentation: [...documentation, { title: 'What failed', text: why.slice(0, 20_000) }],
       manifest, name: 'use_case_build', schema: BUILD_OUTPUT,
     });
     use = sumUse(use, again.modelUse);
-    drafts = again.output.pipelines;
-    checked = await Promise.all(drafts.map((d) => verify(r, d, manifest)));
+    output = whole(again.output);
+    checked = await checkAll(r, output, manifest);
   }
-  const pieces: Piece[] = checked.map((c, i) => ({
-    name: drafts[i]!.name, purpose: drafts[i]!.purpose, kind: 'pipeline', status: c.status, rows: c.rows, failure: c.failure,
-    proposalId: null, document: c.document, objectTypeIds: c.objectTypeIds,
-  }));
+  const pieces = checked.pieces;
   // Each figure computed by the pipeline itself, for a person to confirm.
   const figures: { piece: Piece; measure: string; value: number | string | boolean | null }[] = [];
-  for (const [i, piece] of pieces.entries()) {
+  for (const [i, draft] of output.pipelines.entries()) {
+    const piece = pieces[i]!;
     if (piece.status !== 'verified') continue;
     const asked = [];
-    for (const f of drafts[i]!.figures) {
+    for (const f of draft.figures) {
       const value = await figureOf(r, piece.document!, f);
       if (value !== undefined) asked.push({ piece, measure: f.measure, value });
     }
@@ -324,8 +378,15 @@ async function buildUseCase(r: RoleContext): Promise<TaskOutcome> {
     if (verified.length === 0) {
       await fdeUseCaseRepo.update(db, u.id, {
         build: { pieces, round } as never, status: 'failed',
-        failure: `nothing built could be verified: ${pieces.map((p) => `${p.name}: ${p.failure}`).join('; ')}`.slice(0, 2000),
+        failure: (pieces.length === 0 ? 'the build drafted nothing to build'
+          : `nothing built could be verified: ${pieces.map((p) => `${p.name}: ${p.failure}`).join('; ')}`).slice(0, 2000),
       });
+      return;
+    }
+    if (figures.length === 0) {
+      // No pipeline whose figures a person checks: the apps and Actions verified are proposed now (each is decided on its own).
+      await fdeUseCaseRepo.update(db, u.id, { build: { pieces, round } as never, status: 'presenting' });
+      await queueUseCaseTask(db, r.e, u.id, 'present_use_case');
       return;
     }
     let ordinal = await fdeUseCaseQuestionRepo.nextOrdinal(db, u.id);
@@ -361,6 +422,201 @@ async function verify(r: RoleContext, draft: Draft, manifest: Manifest)
   return { status: 'verified', rows: out.total, failure: null, document: resolved.document, objectTypeIds: resolved.objectTypeIds };
 }
 
+// ----------------------------------------------------------------------------- apps and Actions (D416)
+
+/** A system a type is stored on, as an Action could write it: the connection, its name and owner, and the source object. */
+export type ActionSource = WritableSource & { name: string; owningScopeId: string };
+
+type Resolved = { payload: Record<string, unknown>; objectTypeIds: string[]; connectionIds: string[]; propertyIds: string[]; summary: string };
+type Unresolved = { failure: string; fixable: boolean };
+
+const listing = (xs: readonly string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+/** A fixed value as CEL, and whether the property takes it (a listed value one of its values; a number for a number). */
+function literalFor(p: ObjectTypeView['properties'][number], value: string | number | boolean): { cel: string } | { failure: string } {
+  const listed = listedValues(p);
+  const codes = [...new Set(p.mappings.flatMap((m) => Object.keys(m.valueMap ?? {})))];
+  switch (p.dataType) {
+    case 'enum':
+      if (typeof value !== 'string' || (listed.length > 0 && !listed.includes(value) && !codes.includes(value))) {
+        return { failure: `${JSON.stringify(value)} is not one of ${p.apiName}'s values${listed.length > 0 ? ` (${listing(listed)})` : ''}` };
+      }
+      return { cel: JSON.stringify(value) };
+    case 'string':
+      return typeof value === 'string' ? { cel: JSON.stringify(value) } : { failure: `${p.apiName} is text, so its value is written as text` };
+    case 'integer':
+    case 'decimal':
+      return typeof value === 'number' && Number.isFinite(value) && (p.dataType === 'decimal' || Number.isInteger(value))
+        ? { cel: p.dataType === 'decimal' && Number.isInteger(value) ? `${value}.0` : String(value) } : { failure: `${p.apiName} is a number, so its value is a number` };
+    case 'boolean':
+      return typeof value === 'boolean' ? { cel: String(value) } : { failure: `${p.apiName} is yes or no, so its value is true or false` };
+    case 'date':
+      return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? { cel: JSON.stringify(value) } : { failure: `${p.apiName} is a date, written YYYY-MM-DD` };
+    default:
+      return { failure: `${p.apiName} is set by a person when they run it, not to one fixed value` };
+  }
+}
+
+/**
+ * An Action draft checked as its own checks would take it (pure): the type and each property it sets are the
+ * ontology's; each property is stored on a system that has earned writes, writes over a transport that writes and
+ * declares an update; a fixed value is one the property takes. Then the Action type's definition, validated.
+ */
+export function resolveAction(draft: ActionDraft, manifest: Pick<Manifest, 'objectTypes' | 'version'>, sources: readonly ActionSource[]): Resolved | Unresolved {
+  const type = manifest.objectTypes.find((t) => t.apiName === draft.objectType && t.status === 'active');
+  if (type === undefined) return { failure: `the Action ${draft.name} acts on ${draft.objectType}, which the ontology does not have`, fixable: true };
+  const own = sources.filter((s) => type.contributingObjects.some((c) => c.connectionId === s.connection.id && c.sourceObject === s.object.name));
+  const writable = own.filter((s) => s.connection.writesEnabled && (WRITING_PROTOCOLS as readonly string[]).includes(s.protocol)
+    && s.object.writes?.update !== undefined && s.object.identifier.length === 1);
+  if (writable.length === 0) {
+    const names = [...new Set(own.map((s) => s.name))];
+    const notEarned = [...new Set(own.filter((s) => !s.connection.writesEnabled).map((s) => s.name))];
+    const why = own.length === 0 ? 'Silo cannot reach the system it is stored on'
+      : notEarned.length > 0 ? `${listing(notEarned)} ${notEarned.length === 1 ? 'has' : 'have'} not earned writes yet (a person runs the write check on the connection, which writes a test record, checks it and undoes it)`
+        : `${listing(names)} ${names.length === 1 ? 'does' : 'do'} not take updates to ${type.pluralName.toLowerCase()} through Silo`;
+    return { failure: `Silo cannot change ${type.pluralName.toLowerCase()} yet: ${why}. The Action is not proposed until it can.`, fixable: false };
+  }
+  const parameters: Record<string, unknown>[] = [];
+  const rules: Record<string, unknown>[] = [];
+  const said: string[] = [];
+  const propertyIds: string[] = [];
+  const connections = new Set<string>();
+  for (const set of draft.sets) {
+    const p = type.properties.find((x) => x.apiName === set.property && x.status === 'active');
+    if (p === undefined) return { failure: `the Action ${draft.name} sets ${set.property}, which ${type.apiName} does not have`, fixable: true };
+    if (p.identityId === type.primaryKeyPropertyIdentityId || p.computedFunctionVersionId !== null || PARAMETER_OF[p.dataType] === undefined) {
+      return { failure: `${p.apiName} is not set by an Action (${p.identityId === type.primaryKeyPropertyIdentityId ? 'it identifies the record' : p.computedFunctionVersionId !== null ? 'Silo works it out' : 'its kind is set by a person in the record'})`, fixable: true };
+    }
+    const on = writable.filter((s) => p.mappings.some((m) => m.connectionId === s.connection.id && m.sourceObject === s.object.name && s.object.fields.some((f) => f.name === m.fieldPath)));
+    if (on.length === 0) return { failure: `${p.displayName} is not stored on a system Silo can write`, fixable: true };
+    for (const s of on) connections.add(s.connection.id);
+    propertyIds.push(p.identityId);
+    if (set.from === 'fixed') {
+      if (set.value === undefined) return { failure: `the Action ${draft.name} fixes ${p.apiName} without saying to what`, fixable: true };
+      const literal = literalFor(p, set.value);
+      if ('failure' in literal) return { failure: literal.failure, fixable: true };
+      rules.push({ kind: 'set_property', property: p.apiName, value: { cel: literal.cel } });
+      said.push(`${p.displayName} to ${String(set.value)}`);
+    } else {
+      const listed = listedValues(p);
+      parameters.push(p.dataType === 'enum' && listed.length > 0
+        ? { name: p.apiName, type: 'enumeration', enumValues: listed, required: true }
+        : { name: p.apiName, type: PARAMETER_OF[p.dataType], required: true });
+      rules.push({ kind: 'set_property', property: p.apiName, value: { parameter: p.apiName } });
+      said.push(`${p.displayName} to what the person gives`);
+    }
+  }
+  const permitted = [...connections];
+  const definition = versionDefinition.safeParse({
+    ontologyVersionId: manifest.version.id, objectTypeId: type.id, properties: draft.sets.map((x) => x.property), parameters, rules,
+    permittedConnections: permitted, riskClass: writable.some((s) => permitted.includes(s.connection.id) && s.object.writes!.risk === 'physical') ? 'physical' : 'data',
+    sideEffects: draft.tell ? [{ kind: 'notification', recipients: ['proposer', 'approvers'], channels: ['home'] }] : [],
+    description: draft.purpose.slice(0, 2000),
+  });
+  if (!definition.success) {
+    return { failure: `the Action is not valid: ${definition.error.issues.slice(0, 3).map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, fixable: true };
+  }
+  const owner = writable.find((s) => permitted.includes(s.connection.id))!;
+  return {
+    payload: { objectTypeId: type.id, apiName: draft.name, displayName: draft.displayName.slice(0, 200), owningScopeId: owner.owningScopeId, definition: definition.data },
+    objectTypeIds: [type.id], connectionIds: permitted, propertyIds,
+    summary: `Sets ${listing(said)} on ${type.pluralName.toLowerCase()}, staged for approval${draft.tell ? '; the people concerned are told' : ''}.`,
+  };
+}
+
+/** An app draft's names resolved (pure): a monitor over the type, its title first, then the columns, and a numeric measure. */
+export function resolveApp(draft: AppDraft, manifest: Pick<Manifest, 'objectTypes'>)
+  : { objectTypeId: string; bindings: Record<string, unknown>; summary: string } | Unresolved {
+  const type = manifest.objectTypes.find((t) => t.apiName === draft.objectType && t.status === 'active');
+  if (type === undefined) return { failure: `the app ${draft.name} tracks ${draft.objectType}, which the ontology does not have`, fixable: true };
+  const columns = draft.columns.map((name) => type.properties.find((p) => p.apiName === name && p.status === 'active'));
+  const missing = draft.columns.filter((_, i) => columns[i] === undefined);
+  if (missing.length > 0) return { failure: `the app ${draft.name} shows ${missing.join(', ')}, which ${type.apiName} does not have`, fixable: true };
+  const measure = draft.measure === undefined ? undefined : type.properties.find((p) => p.apiName === draft.measure && p.status === 'active');
+  if (draft.measure !== undefined && (measure === undefined || !['integer', 'decimal', 'money'].includes(measure.dataType))) {
+    return { failure: `the app ${draft.name} measures ${draft.measure}, which is not a number of ${type.apiName}`, fixable: true };
+  }
+  const properties = [...new Set([type.titlePropertyIdentityId, ...columns.map((p) => p!.identityId)])].slice(0, 6);
+  const shown = properties.map((id) => type.properties.find((p) => p.identityId === id)?.displayName).filter((n): n is string => n !== undefined);
+  return {
+    objectTypeId: type.id, bindings: { objectTypeId: type.id, properties, ...(measure === undefined ? {} : { measurePropertyId: measure.identityId }) },
+    summary: `Tracks ${type.pluralName.toLowerCase()}: ${listing(shown)}${measure === undefined ? '' : `, measured by ${measure.displayName}`}.`,
+  };
+}
+
+/** The systems the named types are stored on, as the principal reads them; one it cannot read is left out. */
+async function sourcesFor(r: RoleContext, manifest: Manifest, typeNames: readonly string[]): Promise<ActionSource[]> {
+  const out: ActionSource[] = [];
+  const read = new Map<string, Awaited<ReturnType<typeof loadConnection>> | null>();
+  for (const t of manifest.objectTypes.filter((x) => typeNames.includes(x.apiName))) {
+    for (const c of t.contributingObjects) {
+      if (!read.has(c.connectionId)) read.set(c.connectionId, await loadConnection(r, c.connectionId).catch(() => null));
+      const loaded = read.get(c.connectionId);
+      const object = loaded?.document.objects.find((o) => o.name === c.sourceObject);
+      if (loaded == null || object === undefined) continue;
+      out.push({ connection: loaded.connection, protocol: loaded.document.protocol.kind, object, name: loaded.connection.name, owningScopeId: loaded.connection.owningScopeId });
+    }
+  }
+  return out;
+}
+
+async function loadConnection(r: RoleContext, connectionId: string) {
+  const connection = await r.deps.services.call(getConnection, { params: { connectionId } }, as(r));
+  const version = await r.deps.services.call(getManifestVersion, { params: { connectorId: connection.connectorId, versionId: connection.manifestId } }, as(r));
+  const document = manifestSchema.parse(version.document);
+  return { connection, document };
+}
+
+/** An app draft resolved and previewed in Studio as the principal: proposed only with no finding and rendering. */
+async function verifyApp(r: RoleContext, draft: AppDraft, manifest: Manifest, actions: ReadonlyMap<string, string>): Promise<Piece> {
+  const base = { name: draft.name, purpose: draft.purpose, kind: 'app' as const, rows: null, proposalId: null, document: null };
+  const resolved = resolveApp(draft, manifest);
+  if ('failure' in resolved) return { ...base, status: 'failed', failure: resolved.failure, objectTypeIds: [], summary: null, payload: { draft, fixable: resolved.fixable } };
+  const preview = await r.deps.services.call(previewApp, { body: { name: draft.name, template: { name: 'monitor', bindings: resolved.bindings as never } } }, as(r));
+  if (preview.findings.length > 0 || preview.rendered === null) {
+    const failure = preview.findings.length > 0 ? `Studio refused it: ${[...new Set(preview.findings.map((f) => f.code))].join(', ')}` : 'it does not render under the AI FDE\'s permissions';
+    return { ...base, status: 'failed', failure, objectTypeIds: [resolved.objectTypeId], summary: resolved.summary, payload: { draft, fixable: true } };
+  }
+  // Its Action's button, where an Action drafted on the same type was verified with it.
+  const action = draft.action !== undefined && actions.get(draft.action) === draft.objectType ? draft.action : undefined;
+  return {
+    ...base, status: 'verified', failure: null, objectTypeIds: [resolved.objectTypeId],
+    summary: `${resolved.summary}${action === undefined ? '' : ` With the ${action.replace(/_/g, ' ')} button once that Action is accepted.`}`,
+    payload: {
+      draft, template: 'monitor', bindings: resolved.bindings, definition: preview.definition, ontologyVersion: manifest.version.sequence,
+      ...(action === undefined ? {} : { actionPiece: action }), widgets: preview.rendered.widgets.length,
+      available: preview.rendered.widgets.filter((w) => w.status === 'available').length, markings: preview.markings,
+    },
+  };
+}
+
+/** Everything a build drafted, checked: pipelines run, Actions resolved, apps previewed; whether a failure is the model's to correct. */
+async function checkAll(r: RoleContext, output: Build, manifest: Manifest): Promise<{ pieces: Piece[]; correctable: boolean }> {
+  const pipelines = await Promise.all(output.pipelines.map((d) => verify(r, d, manifest)));
+  const sources = output.actions.length === 0 ? [] : await sourcesFor(r, manifest, output.actions.map((a) => a.objectType));
+  const actions = output.actions.map((draft) => ({ draft, out: resolveAction(draft, manifest, sources) }));
+  const verifiedActions = new Map(actions.filter((a) => !('failure' in a.out)).map((a) => [a.draft.name, a.draft.objectType]));
+  const apps = await Promise.all(output.apps.map((d) => verifyApp(r, d, manifest, verifiedActions)));
+  const pieces: Piece[] = [
+    ...pipelines.map((c, i): Piece => ({
+      name: output.pipelines[i]!.name, purpose: output.pipelines[i]!.purpose, kind: 'pipeline', status: c.status, rows: c.rows, failure: c.failure,
+      proposalId: null, document: c.document, objectTypeIds: c.objectTypeIds,
+    })),
+    ...actions.map(({ draft, out }): Piece => ('failure' in out
+      ? { name: draft.name, purpose: draft.purpose, kind: 'action', status: 'failed', rows: null, failure: out.failure, proposalId: null, document: null, objectTypeIds: [], summary: null, payload: { draft, fixable: out.fixable } }
+      : { name: draft.name, purpose: draft.purpose, kind: 'action', status: 'verified', rows: null, failure: null, proposalId: null, document: null, objectTypeIds: out.objectTypeIds, summary: out.summary, payload: { draft } })),
+    ...apps,
+  ];
+  // Names are the pieces' keys: one used twice is told apart by its kind.
+  const seen = new Set<string>();
+  for (const p of pieces) {
+    if (seen.has(p.name)) p.name = `${p.name} (${p.kind === 'action' ? 'Action' : p.kind})`.slice(0, 200);
+    seen.add(p.name);
+  }
+  const correctable = pieces.some((p) => p.status === 'failed' && (p.kind === 'pipeline' || (p.payload as { fixable?: boolean } | null | undefined)?.fixable === true));
+  return { pieces, correctable };
+}
+
 // ----------------------------------------------------------------------------- present
 
 async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
@@ -370,7 +626,7 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
   const pieces = ((u.build as { pieces?: Piece[] }).pieces ?? []);
   const proposals: NewProposal[] = [];
   const answered = questions.filter((q) => q.status === 'answered');
-  for (const piece of pieces.filter((p) => p.status === 'verified' && p.document !== null)) {
+  for (const piece of pieces.filter((p) => p.status === 'verified' && (p.kind ?? 'pipeline') === 'pipeline' && p.document !== null)) {
     // Run again: what is proposed is what the data supports now.
     const out = await preview(r, piece.document!);
     if (out.failedStep !== null) continue;
@@ -389,6 +645,44 @@ async function presentUseCase(r: RoleContext): Promise<TaskOutcome> {
       markings: await markingsOf(r, { objectTypes: piece.objectTypeIds }),
     });
   }
+  // D416: Actions and apps, each checked again against the ontology and the systems as they are now.
+  const statement: Evidence = { type: 'organisation_statement', useCaseId: u.id, questionIds: answered.filter((q) => q.phase === 'before_build').map((q) => q.id), figuresConfirmed: [] };
+  const later = pieces.filter((p) => p.status === 'verified' && (p.kind === 'action' || p.kind === 'app'));
+  if (later.length > 0) {
+    const manifest = await readManifest(r);
+    const actionDrafts = later.filter((p) => p.kind === 'action').map((p) => (p.payload as { draft: ActionDraft }).draft);
+    const sources = actionDrafts.length === 0 ? [] : await sourcesFor(r, manifest, actionDrafts.map((d) => d.objectType));
+    const proposed = new Map<string, string>();
+    for (const piece of later.filter((p) => p.kind === 'action')) {
+      const draft = (piece.payload as { draft: ActionDraft }).draft;
+      const out = resolveAction(draft, manifest, sources);
+      if ('failure' in out) continue;
+      proposed.set(draft.name, draft.objectType);
+      const names = [...new Set(sources.filter((s) => out.connectionIds.includes(s.connection.id)).map((s) => s.name))];
+      proposals.push({
+        kind: 'action_type', payload: { ...out.payload, useCaseId: u.id, pieceName: piece.name },
+        evidence: [statement, { type: 'documentation', detail: `writes earned on ${listing(names)}; every run is staged for approval and can be undone` }],
+        confidence: 0.7, verification: { writes_enabled: names.join(', '), properties: out.propertyIds.length, tells: draft.tell },
+        markings: await markingsOf(r, { connections: out.connectionIds, objectTypes: out.objectTypeIds, properties: out.propertyIds }),
+      });
+    }
+    for (const piece of later.filter((p) => p.kind === 'app')) {
+      const draft = (piece.payload as { draft: AppDraft }).draft;
+      const again = await verifyApp(r, draft, manifest, proposed);
+      if (again.status !== 'verified') continue;
+      const built = again.payload as { template: string; bindings: Record<string, unknown>; definition: unknown; ontologyVersion: number; actionPiece?: string; widgets: number; available: number; markings: string[] };
+      proposals.push({
+        kind: 'studio_app',
+        payload: {
+          objectTypeId: again.objectTypeIds[0], name: draft.name.slice(0, 200), template: built.template, bindings: built.bindings, definition: built.definition,
+          ontologyVersion: built.ontologyVersion, useCaseId: u.id, pieceName: piece.name, ...(built.actionPiece === undefined ? {} : { actionPiece: built.actionPiece }),
+        },
+        evidence: [statement, { type: 'probe', detail: `Studio validated the monitor against ontology version ${built.ontologyVersion} with no finding; ${built.available} of ${built.widgets} widgets render` }],
+        confidence: 0.7, verification: { findings: 0, widgets: built.widgets, available: built.available },
+        markings: [...new Set([...await markingsOf(r, { objectTypes: again.objectTypeIds }), ...built.markings])],
+      });
+    }
+  }
   return { proposals };
 }
 
@@ -403,7 +697,7 @@ export async function markPresented(db: Queryable, useCaseId: string, proposals:
   const u = await fdeUseCaseRepo.findForUpdate(db, useCaseId);
   if (u === undefined || u.status !== 'presenting') return;
   if (proposals.length === 0) {
-    await fdeUseCaseRepo.update(db, useCaseId, { status: 'failed', failure: 'when it came to be proposed, none of the pipelines ran on the data any more: build it again' });
+    await fdeUseCaseRepo.update(db, useCaseId, { status: 'failed', failure: 'when it came to be proposed, nothing it built held on the data and systems any more: build it again' });
     return;
   }
   const byName = new Map(proposals.map((p) => [String((p.payload as Record<string, unknown>)['pieceName']), p.id]));

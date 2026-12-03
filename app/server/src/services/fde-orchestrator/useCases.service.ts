@@ -29,13 +29,26 @@ export function questionView(q: FdeUseCaseQuestion) {
 
 export function useCaseView(u: FdeUseCase, questions: FdeUseCaseQuestion[]): UseCaseView {
   const plan = u.plan as Partial<NonNullable<UseCaseView['plan']>>;
-  const pieces = ((u.build as { pieces?: Piece[] }).pieces ?? []).map(({ objectTypeIds: _o, ...p }) => p);
+  const pieces = ((u.build as { pieces?: Piece[] }).pieces ?? [])
+    .map(({ objectTypeIds: _o, payload: _p, ...p }) => ({ ...p, kind: p.kind ?? 'pipeline', summary: p.summary ?? null }));
   return {
     id: u.id, engagementId: u.engagementId, requestedBy: u.requestedBy, description: u.description, status: u.status, failure: u.failure,
     plan: plan.summary === undefined ? null : { summary: plan.summary, blocks: plan.blocks ?? [], gaps: plan.gaps ?? [] },
     pieces: pieces as UseCaseView['pieces'], questions: questions.filter((q) => q.status !== 'withdrawn').map(questionView),
     createdAt: u.createdAt, updatedAt: u.updatedAt,
   };
+}
+
+/** The AI FDE's next step on a use case, as the engagement's Application principal, in its current stage. */
+export async function queueUseCaseTask(db: Queryable, e: FdeEngagement, useCaseId: string, kind: 'compile_use_case' | 'build_use_case' | 'present_use_case'): Promise<void> {
+  if (e.status !== 'active' && e.status !== 'paused') throw conflict(`the engagement is ${e.status}`, 'fde.not_active');
+  const stage = await fdeStageRepo.latest(db, e.id, e.currentStage);
+  const principal = (await fdePrincipalRepo.listForEngagement(db, e.id)).find((p) => p.role === 'application' && p.revokedAt === null);
+  if (stage === undefined || principal === undefined) throw conflict('the engagement has no Application principal to do this', 'fde.no_principal');
+  await fdeTaskRepo.insert(db, {
+    id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, stageId: stage.id, role: 'application', principalId: principal.id,
+    connectionId: null, kind, inputRefs: { useCaseId } as never, maxAttempts: limitsOf(e.rateLimits).attemptsPerTask,
+  });
 }
 
 export function createUseCases(deps: FdeDeps) {
@@ -47,17 +60,7 @@ export function createUseCases(deps: FdeDeps) {
     return ctx.request.membershipId;
   };
 
-  /** The AI FDE's next step on a use case, as the engagement's Application principal, in its current stage. */
-  async function queue(db: Queryable, e: FdeEngagement, useCaseId: string, kind: 'compile_use_case' | 'build_use_case' | 'present_use_case'): Promise<void> {
-    if (e.status !== 'active' && e.status !== 'paused') throw conflict(`the engagement is ${e.status}`, 'fde.not_active');
-    const stage = await fdeStageRepo.latest(db, e.id, e.currentStage);
-    const principal = (await fdePrincipalRepo.listForEngagement(db, e.id)).find((p) => p.role === 'application' && p.revokedAt === null);
-    if (stage === undefined || principal === undefined) throw conflict('the engagement has no Application principal to do this', 'fde.no_principal');
-    await fdeTaskRepo.insert(db, {
-      id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, stageId: stage.id, role: 'application', principalId: principal.id,
-      connectionId: null, kind, inputRefs: { useCaseId } as never, maxAttempts: limitsOf(e.rateLimits).attemptsPerTask,
-    });
-  }
+  const queue = queueUseCaseTask;
 
   /** The person who described it, or one holding fde.engage. */
   async function steward(ctx: Context, u: FdeUseCase): Promise<void> {
