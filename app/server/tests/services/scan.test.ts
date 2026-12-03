@@ -15,6 +15,7 @@ import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.t
 import { runScan } from '../../src/contracts/recognition/detector.contract.ts';
 import { listFindings, listScanFindings } from '../../src/contracts/recognition/finding.contract.ts';
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
+import { reach, reachPlan, type Step } from '../../src/services/recognition/reach.service.ts';
 import { singleSourceObjectId } from '../../src/utils/siloObjectId.util.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { doc } from './connect.helper.ts';
@@ -144,5 +145,27 @@ describe('the scan (D414)', () => {
     assert.equal(shown.about?.title, title === 'number' ? 'NCR-1' : (NCRS[0] as Record<string, string>)[title]);
     assert.deepEqual(Object.fromEntries(shown.reached.map((x) => [x.name, x.count])), { 'Build Parts': 6, Builds: 6, Returns: 2 });
     assert.deepEqual(shown.parties, [{ name: 'Customer', count: 4 }]);
+  });
+});
+
+describe('a lot kept in more than one place (pure)', () => {
+  test('the reach follows every home the lot has: its goods-in, and a register of batches the meters name', () => {
+    const date = { status: 'active', dataType: 'date', apiName: 'on', displayName: 'On', identityId: 'p-on' };
+    const type = (id: string, extra: object[] = []) => ({ id, apiName: id, displayName: id, properties: [...extra] }) as never;
+    const [notice, receipts, batches, meters, complaints] = [type('notice'), type('receipts', [date]), type('batches'), type('meters', [date]),
+      type('complaints', [date, { status: 'active', dataType: 'string', apiName: 'account_no', displayName: 'Account', identityId: 'p-account' }])];
+    const both = (from: never, fromField: string, to: never, toField: string): Step[] => [{ from, fromField, to, toField }, { from: to, fromField: toField, to: from, toField: fromField }];
+    const steps = [...both(notice, 'lot', receipts, 'lot'), ...both(notice, 'lot', batches, 'lot'), ...both(meters, 'lot', batches, 'lot'), ...both(complaints, 'meter', meters, 'serial')];
+    const plan = reachPlan(steps, notice, 'lot')!;
+    assert.deepEqual(plan.lots.map((l) => (l.type as { id: string }).id), ['receipts', 'batches']);
+    assert.deepEqual(plan.holders.map((h) => (h.from as { id: string }).id), ['meters'], 'the meters hold the lot through the register, not the goods-in');
+    const object = (id: string, values: Record<string, unknown>) => ({ id, values }) as never;
+    const populations = new Map([
+      ['meters', [object('m1', { lot: 'BM-1', serial: 'S1' }), object('m2', { lot: 'BM-1', serial: 'S2' }), object('m3', { lot: 'BM-2', serial: 'S3' })]],
+      ['complaints', [object('c1', { meter: 'S1', account_no: 'A1' }), object('c2', { meter: 'S3', account_no: 'A3' })]],
+    ]);
+    const out = reach(steps, plan, new Set([JSON.stringify('BM-1')]), populations);
+    assert.deepEqual(out.reached.map((x) => [(x.type as { id: string }).id, x.ids]), [['meters', ['m1', 'm2']], ['complaints', ['c1']]]);
+    assert.deepEqual(out.parties.map((x) => [x.property, x.count]), [['p-account', 1]]);
   });
 });

@@ -1,5 +1,5 @@
 // The scan's reach (D414): an open problem (a non-conformance still open and critical) traced through the batch or lot
-// it names to everything that lot reached, so a bad lot is found before the next customer finds it. General, never for
+// it names (wherever the lot is kept: its goods-in, a register of batches) to everything that lot reached, so a bad lot is found before the next customer finds it. General, never for
 // one industry: the problem is any record with a status meaning open and a severity meaning critical; the lot is the
 // key it holds of a batch-like record; what it reached is found through the links Silo understood (D408):
 //
@@ -56,20 +56,28 @@ export const partiesOf = (t: ObjectTypeView) => t.properties.filter((p) => p.sta
   && PARTY.test(`${p.apiName.replace(/_/g, ' ')} ${p.displayName}`.toLowerCase()));
 
 export interface ReachPlan {
-  /** The lot's home and the field the problem's key names there. */
+  /** The lot's home and the field the problem's key names there: the first of its homes. */
   lot: { type: ObjectTypeView; field: string };
-  /** 1: the records holding the same lot. */
+  /** Every home the lot has: a lot may be kept in more than one place (its goods-in, and a register of batches). */
+  lots: { type: ObjectTypeView; field: string }[];
+  /** 1: the records holding the same lot, through any of its homes. */
   holders: Step[];
 }
 
-/** Where a problem's key leads: the lot's home, and every other type holding the same lot (pure). */
+/** Where a problem's key leads: the lot's homes, and every other type holding the same lot (pure). */
 export function reachPlan(steps: readonly Step[], problem: ObjectTypeView, key: string): ReachPlan | undefined {
-  const out = steps.find((s) => s.from.id === problem.id && s.fromField === key);
-  if (out === undefined) return undefined;
-  const lot = { type: out.to, field: out.toField };
-  // The other holders of the same lot: types stepping into the lot's home on the same field, the problem's own kind aside.
-  const holders = steps.filter((s) => s.to.id === lot.type.id && s.toField === lot.field && s.from.id !== problem.id && s.from.id !== lot.type.id);
-  return { lot, holders };
+  const lots: ReachPlan['lots'] = [];
+  for (const s of steps.filter((x) => x.from.id === problem.id && x.fromField === key)) {
+    if (!lots.some((l) => l.type.id === s.to.id && l.field === s.toField)) lots.push({ type: s.to, field: s.toField });
+  }
+  if (lots.length === 0) return undefined;
+  const homes = new Set(lots.map((l) => l.type.id));
+  // The other holders of the same lot: types stepping into one of its homes on that field, the problem's own kind and the homes aside.
+  const holders: Step[] = [];
+  for (const s of steps.filter((x) => lots.some((l) => x.to.id === l.type.id && x.toField === l.field) && x.from.id !== problem.id && !homes.has(x.from.id))) {
+    if (!holders.some((h) => h.from.id === s.from.id && h.fromField === s.fromField)) holders.push(s);
+  }
+  return { lot: lots[0]!, lots, holders };
 }
 
 const keyOf = (v: unknown): string | undefined => (v === null || v === undefined || v === '' ? undefined : JSON.stringify(v));
@@ -82,7 +90,7 @@ export function reach(steps: readonly Step[], plan: ReachPlan, lots: ReadonlySet
   : { reached: { type: ObjectTypeView; ids: string[] }[]; parties: { property: string; type: ObjectTypeView; count: number }[] } {
   const reached: { type: ObjectTypeView; ids: string[] }[] = [];
   const parties: { property: string; type: ObjectTypeView; count: number }[] = [];
-  const seen = new Set<string>([plan.lot.type.id]);
+  const seen = new Set<string>(plan.lots.map((l) => l.type.id));
   for (const h of plan.holders) {
     if (seen.has(h.from.id)) continue;
     const all = populations.get(h.from.id) ?? [];
