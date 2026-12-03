@@ -2,7 +2,8 @@
 
 // What Silo asks while a system is set up (D409; Tommy, 2026-12-02: "ask during the setup like how you ask mid way
 // through writing code"): one question at a time, Silo's AI's suggestion filled in, confirmed or corrected on the spot,
-// then the next. Two kinds: plain names for a type's abbreviated columns, and what the codes in a coded column mean.
+// then the next. Three kinds: plain names for a type's abbreviated columns, what the codes in a coded column mean, and
+// (D417) whether a column holds another type's keys, where Silo found it from the values but would not link them alone.
 // Nothing changes until the person confirms; each answer is their own change to the model, undoable from Model history.
 
 import { useState } from 'react';
@@ -47,6 +48,25 @@ function Codes({ question, onAnswer, onSkip, pending }: {
         {blank ? <span className={styles.muted}>Give every code a meaning to confirm.</span> : null}
       </div>
     </form>
+  );
+}
+
+function Link({ question, onAnswer, onSkip, pending }: {
+  question: Extract<Question, { kind: 'link' }>; pending: boolean; onAnswer: (holds: boolean) => void; onSkip: () => void;
+}) {
+  return (
+    <div className={styles.stack}>
+      <p>
+        Does <strong>{question.holder.field}</strong> in <strong>{question.holder.typeName}</strong> name <strong>{question.target.typeName}</strong>
+        {' '}(by their {question.target.field}){question.across ? ', in another system' : ''}? If it does, Silo links them, so you can go from one to the other and ask across both.
+      </p>
+      {question.evidence.length > 0 ? <ul className={styles.plainList}>{question.evidence.map((e, i) => <li key={i} className={styles.muted}>{e}</li>)}</ul> : null}
+      <div className={styles.row}>
+        <Button variant="primary" pending={pending} onClick={() => onAnswer(true)}>Yes, link them</Button>
+        <Button variant="secondary" pending={pending} onClick={() => onAnswer(false)}>No</Button>
+        <Button variant="ghost" onClick={onSkip}>Skip for now</Button>
+      </div>
+    </div>
   );
 }
 
@@ -134,12 +154,14 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
   if (open.length === 0) return <LookForProblems name={name} answered={answered} />;
   const question = open[0]!;
   const total = answered + open.length;
-  const send = async (body: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } } | { codes: { code: string; meaning: string }[] }) => {
+  const send = async (body: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } } | { codes: { code: string; meaning: string }[] } | { link: boolean }) => {
     const out = await answer.run({ params: { connectionId, questionId: question.id }, body });
     if (!out.ok) return;
     setAnswered(answered + 1);
     say(out.data.outcome === 'applied'
-      ? question.kind === 'codes' ? `${question.propertyName} reads as what its codes mean now` : `${question.record?.suggested.plural ?? question.typeName} have their names now`
+      ? question.kind === 'codes' ? `${question.propertyName} reads as what its codes mean now`
+        : question.kind === 'link' ? ('link' in body && body.link ? `${question.holder.typeName} and ${question.target.typeName} are linked now` : 'Left unlinked, as you said')
+          : `${question.record?.suggested.plural ?? question.typeName} have their names now`
       : 'Sent for review: a second person checks changes to this system, as its super admin asked');
   };
   return (
@@ -155,7 +177,9 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
         </div>
         {question.kind === 'codes'
           ? <Codes key={question.id} question={question} pending={answer.pending} onAnswer={(codes) => void send({ codes })} onSkip={() => setSkipped([...skipped, question.id])} />
-          : <Names key={question.id} question={question} pending={answer.pending} onAnswer={(names) => void send(names)} onSkip={() => setSkipped([...skipped, question.id])} />}
+          : question.kind === 'link'
+            ? <Link key={question.id} question={question} pending={answer.pending} onAnswer={(holds) => void send({ link: holds })} onSkip={() => setSkipped([...skipped, question.id])} />
+            : <Names key={question.id} question={question} pending={answer.pending} onAnswer={(names) => void send(names)} onSkip={() => setSkipped([...skipped, question.id])} />}
         {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
       </div>
     </Panel>

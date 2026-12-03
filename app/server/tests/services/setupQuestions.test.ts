@@ -3,6 +3,8 @@
 // made, Silo asks what the status and unit codes mean (never the currency, the key or the title), with how many records
 // hold each. Silo's AI is not reachable here, so the questions come without suggestions and say so. Answered, the status
 // reads open and closed through a code map, the change is the person's (a merged proposal), and it is not asked again.
+// And (D417) a link Silo found from the values but left for a person (equipment naming three vendors' numbers) is asked
+// yes or no with its evidence, the numbers are never asked about as codes, and answered yes, the link is made.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -21,6 +23,9 @@ import { codesOf } from '../../src/services/ontology/setup.service.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
+const VENDORS = Array.from({ length: 10 }, (_, i) => ({ VEND_NO: `V${2001 + i}`, VEND_NM: `VENDOR ${i + 1} LTD` }));
+const EQUIP = Array.from({ length: 24 }, (_, i) => ({ EQ_NO: `EQ${100 + i}`, MFR_NO: `V${2003 + (i % 3)}`, EQ_TYP: ['PMP', 'PRV'][i % 2] }));
+
 const ORDERS = Array.from({ length: 30 }, (_, i) => ({ PO_NO: `45000${4101 + i}`, STAT: i < 4 ? 'O' : 'C', UOM: i % 5 === 0 ? 'KIT' : 'EA', NET_VAL: 100 + i, CURR: 'GBP' }));
 
 let api: Server;
@@ -35,6 +40,8 @@ before(async () => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
     if (req.url?.startsWith('/PO_ITEM')) { res.end(JSON.stringify(ORDERS)); return; }
+    if (req.url?.startsWith('/VENDOR')) { res.end(JSON.stringify(VENDORS)); return; }
+    if (req.url?.startsWith('/EQUIP')) { res.end(JSON.stringify(EQUIP)); return; }
     res.statusCode = 404;
     res.end('{}');
   });
@@ -121,5 +128,45 @@ describe('asked while setting up (D409)', () => {
     const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
     const type = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connectionId))!;
     assert.deepEqual(type.properties.find((p) => p.apiName === 'stat')!.mappings[0]!.valueMap, { O: 'open', C: 'closed', H: 'held' });
+  });
+});
+
+describe('a link left for a person, asked while setting up (D417)', () => {
+  test('equipment naming three vendors\' numbers: asked yes or no with why, never as codes; answered yes, the link is made', async () => {
+    const f = (name: string) => ({ name: name.toLowerCase(), path: name, type: 'string', nullable: false });
+    const object = (name: string, path: string, key: string, fields: string[]) => ({
+      name, identifier: [key], source: { kind: 'rest', request: { method: 'GET', path, query: {} }, records: { jsonata: '$' } }, fields: fields.map(f),
+    });
+    const connector = await gateway.call(createConnector, { body: { slug: 'eam', name: 'eam', provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
+    await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+      schemaVersion: '1', identity: { name: 'Plant', provider: 'Example', version: '1.0.0' },
+      transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}` }, protocol: { kind: 'rest' }, params: [],
+      auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+      objects: [object('vendor', '/VENDOR', 'vend_no', ['VEND_NO', 'VEND_NM']), object('equip', '/EQUIP', 'eq_no', ['EQ_NO', 'MFR_NO', 'EQ_TYP'])],
+    }) } }, keyed(root));
+    let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Plant', owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+    await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+    for (const move of ['probe', 'confirm', 'activate'] as const) {
+      if (move === 'confirm') await cell.passConformance(connection.id);
+      connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+    }
+    assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root))).outcome, 'applied');
+    const linked = async () => (await gateway.call(getManifest, { query: {} }, cell.as(root))).linkTypes
+      .some((l) => l.status === 'active' && l.routes.some((r) => r.connectionId === connection.id && r.foreignKeyField === 'mfr_no'));
+    assert.equal(await linked(), false, 'three codes are too few to link alone');
+
+    const listed = await gateway.call(listSetupQuestions, { params: { connectionId: connection.id } }, cell.as(root));
+    const link = listed.questions.find((q) => q.kind === 'link');
+    assert.ok(link !== undefined && link.kind === 'link', JSON.stringify(listed.questions.map((q) => q.kind)));
+    assert.equal(link.target.typeName, 'Vendors');
+    assert.ok(link.evidence.length > 0, 'with why Silo thinks so');
+    assert.ok(!listed.questions.some((q) => q.kind === 'codes' && q.field === 'mfr_no'), 'the vendors\' numbers are never asked about as codes');
+    assert.ok(listed.questions.some((q) => q.kind === 'codes' && q.field === 'eq_typ'), 'the equipment type still is');
+
+    const out = await gateway.call(answerSetupQuestion, { params: { connectionId: connection.id, questionId: link.id }, body: { link: true } }, keyed(root));
+    assert.equal(out.outcome, 'applied');
+    assert.equal(await linked(), true);
+    const again = await gateway.call(listSetupQuestions, { params: { connectionId: connection.id } }, cell.as(root));
+    assert.ok(!again.questions.some((q) => q.kind === 'link'), 'answered: not asked again');
   });
 });

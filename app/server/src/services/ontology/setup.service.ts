@@ -16,11 +16,14 @@ import { nameFields, type fieldNaming } from '../../contracts/model-gateway/extr
 import type { SetupQuestion } from '../../contracts/ontology/setup.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { connectionRepo } from '../../repos/connect/index.repo.ts';
+import { ontologyProposalRepo } from '../../repos/ontology/index.repo.ts';
+import type { DecisionView } from '../../contracts/ontology/proposal.contract.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import type { z } from 'zod';
 import type { Content, ObjectTypeEntry } from './content.service.ts';
 import { acting, demand, mainBranch, type Context, type OntologyDeps } from './deps.service.ts';
-import { applyTypeChange } from './derivation.service.ts';
+import { applyTypeChange, confirmDecisions } from './derivation.service.ts';
+import { mergeProposal, rebaseBranch } from './versioning.service.ts';
 import { definitionOf } from './overlap.service.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
 import { readContent } from './store.service.ts';
@@ -66,7 +69,16 @@ async function read(deps: OntologyDeps, ctx: Context, connectionId: string) {
     const content = await readContent(db, actor.organisationId, main.headVersionId!);
     const source = await createSourceSchemas(db).of(connectionId);
     const connection = await connectionRepo.findById(db, connectionId);
-    return { content, source, versionId: main.headVersionId!, aiReadsText: connection?.aiReadsText === true };
+    // D417: the links Silo left for a person (a few values, all another table's keys), still undecided, touching this system.
+    const pending: { proposalId: string; branchId: string; decision: Extract<DecisionView, { kind: 'link_type' }> }[] = [];
+    for (const p of (await ontologyProposalRepo.list(db, true, 200)).filter((x) => x.origin === 'derivation' && x.status === 'in_review')) {
+      for (const d of (p.changes as unknown as { decisions?: DecisionView[] }).decisions ?? []) {
+        if (d.kind !== 'link_type' || d.status !== 'undecided') continue;
+        if (!d.definition.routes.some((r) => r.connectionId === connectionId || r.referencedConnectionId === connectionId)) continue;
+        pending.push({ proposalId: p.id, branchId: p.branchId, decision: d });
+      }
+    }
+    return { content, source, versionId: main.headVersionId!, aiReadsText: connection?.aiReadsText === true, pending };
   }, { readOnly: true });
 }
 
@@ -80,11 +92,12 @@ const mappingOf = (p: ObjectTypeEntry['properties'][number], connectionId: strin
 export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, connectionId: string)
   : Promise<{ questions: SetupQuestion[]; suggestions: 'suggested' | 'unavailable' | 'codes_off' }> {
   await demand(deps, ctx, 'ontology.propose');
-  const { content, source, versionId, aiReadsText } = await read(deps, ctx, connectionId);
+  const { content, source, versionId, aiReadsText, pending } = await read(deps, ctx, connectionId);
   const typed = typesOf(content, connectionId);
-  // Keys and the fields links read are never codes to name.
-  const keyFields = new Set(content.linkTypes.filter((l) => l.status === 'active').flatMap((l) => l.routes.flatMap((r) => [
-    `${r.connectionId}/${r.sourceObject}/${r.foreignKeyField}`, `${r.referencedConnectionId ?? r.connectionId}/${r.referencedObject ?? ''}/${r.referencedField}`])));
+  // Keys and the fields links read (or would, once a person says so) are never codes to name.
+  const routes = [...content.linkTypes.filter((l) => l.status === 'active').flatMap((l) => l.routes), ...pending.flatMap((x) => x.decision.definition.routes)];
+  const keyFields = new Set(routes.flatMap((r) => [
+    `${r.connectionId}/${r.sourceObject}/${r.foreignKeyField}`, `${r.referencedConnectionId ?? r.connectionId}/${r.referencedObject ?? ''}/${r.referencedField}`]));
   const coded: Coded[] = [];
   for (const { type, sourceObject } of typed) {
     const currencies = new Set(type.properties.map((p) => p.typeParams?.['currencyProperty']).filter((x): x is string => typeof x === 'string'));
@@ -154,20 +167,52 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
       const meanings = named(sourceObject)?.codes.find((x) => x.field === c.field)?.meanings ?? [];
       questions.push({
         kind: 'codes', id: `codes.${type.id}.${c.property.identityId}`, objectTypeId: type.id, typeName: type.pluralName, property: c.property.apiName,
-        propertyName: c.property.displayName, field: c.field,
+        propertyName: c.property.displayName, field: c.field, table: sourceObject,
         codes: [...c.counts].sort((a, b) => b[1] - a[1]).map(([code, records]) => ({ code, records, suggested: meanings.find((x) => x.code === code)?.meaning ?? null })),
       });
     }
+  }
+  // D417: each link left for a person, asked yes or no with why Silo thinks so.
+  for (const { decision } of pending) {
+    const r = decision.definition.routes.find((x) => x.connectionId === connectionId || x.referencedConnectionId === connectionId)!;
+    const holder = content.objectTypes.find((t) => t.status === 'active' && t.contributingObjects.some((c) => c.connectionId === r.connectionId && c.sourceObject === r.sourceObject));
+    const other = content.objectTypes.find((t) => t.status === 'active' && t.id !== holder?.id && (t.apiName === decision.definition.from || t.apiName === decision.definition.to));
+    if (holder === undefined || other === undefined) continue;
+    const fieldName = (t: ObjectTypeEntry, connection: string, object: string | undefined, field: string) =>
+      t.properties.find((p) => p.mappings.some((m) => m.connectionId === connection && (object === undefined || m.sourceObject === object) && m.fieldPath === field))?.displayName ?? field;
+    questions.push({
+      kind: 'link', id: `link.${decision.id}`,
+      holder: { typeName: holder.pluralName, field: fieldName(holder, r.connectionId, r.sourceObject, r.foreignKeyField), table: r.sourceObject, column: r.foreignKeyField },
+      target: {
+        typeName: other.pluralName, field: fieldName(other, r.referencedConnectionId ?? r.connectionId, r.referencedObject, r.referencedField),
+        table: r.referencedObject ?? other.contributingObjects.find((c) => c.connectionId === (r.referencedConnectionId ?? r.connectionId))?.sourceObject ?? '', column: r.referencedField,
+      },
+      across: r.referencedConnectionId !== undefined && r.referencedConnectionId !== r.connectionId,
+      evidence: decision.evidence.map((e) => e.detail).slice(0, 5),
+    });
   }
   return { questions, suggestions: cached.naming === undefined ? 'unavailable' : !aiReadsText && coded.length > 0 ? 'codes_off' : 'suggested' };
 }
 
 export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, connectionId: string, questionId: string,
-  answer: { names?: { property: string; name: string }[] | undefined; record?: { singular: string; plural: string } | undefined; codes?: { code: string; meaning: string }[] | undefined })
+  answer: { names?: { property: string; name: string }[] | undefined; record?: { singular: string; plural: string } | undefined; codes?: { code: string; meaning: string }[] | undefined; link?: boolean | undefined })
   : Promise<{ outcome: 'applied' | 'awaiting_review'; proposalId: string }> {
   await demand(deps, ctx, 'ontology.confirm');
   const [kind, typeId, propertyId] = questionId.split('.');
-  const { content } = await read(deps, ctx, connectionId);
+  const { content, pending } = await read(deps, ctx, connectionId);
+  if (kind === 'link') {
+    // The decision is wherever it waits now (an answer moves the rest to a follow-up proposal); confirmed or refused as the
+    // person, and merged, so it is audited and undoable, and waits for a second person where the system asks for one.
+    if (answer.link === undefined) throw new AppError('validation', 'a link question is answered yes or no', { code: 'ontology.setup_answer_kind' });
+    const held = pending.find((x) => x.decision.id === typeId);
+    if (held === undefined) throw new AppError('not_found', 'no such question about this system', { code: 'ontology.setup_question_unknown' });
+    // The follow-up's branch began at main as it was, before the types it links were merged: brought up to date first.
+    await rebaseBranch(deps, ctx, held.branchId, {}).catch(() => undefined);
+    const decided = await confirmDecisions(deps, ctx, held.proposalId, [{ decisionId: held.decision.id, action: answer.link ? 'accept' : 'reject' }]);
+    if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposalId: decided.proposal.id };
+    const merged = await mergeProposal(deps, ctx, decided.proposal.id);
+    return { outcome: 'applied', proposalId: merged.proposal.id };
+  }
   const type = content.objectTypes.find((t) => t.id === typeId && t.status === 'active');
   const sourceObject = type?.contributingObjects.find((c) => c.connectionId === connectionId)?.sourceObject;
   if (type === undefined || sourceObject === undefined || (kind !== 'names' && kind !== 'codes')) {

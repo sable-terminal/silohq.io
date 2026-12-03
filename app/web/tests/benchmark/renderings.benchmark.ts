@@ -54,6 +54,11 @@ export interface Rendering {
   tables: Table[];
   shows: (ref: Ref) => string[];
   understanding: Understanding;
+  /**
+   * D417: what each coded column's codes mean, as the person setting the system up knows them ('table.column', lower
+   * case): they confirm Silo's suggestion where it is right and give the meaning where it is missing or wrong.
+   */
+  codes?: Record<string, Record<string, string>>;
 }
 
 const SYSTEM_NAMES: Record<SystemKey, string> = { erp: 'ERP', quality: 'Quality', production: 'Production', finance: 'Finance', assets: 'Assets', customers: 'Customers' };
@@ -324,6 +329,12 @@ function legacy(c: Company): Rendering {
         case 'failure': return [ref.id, failCode.get(ref.id) ?? ref.id];
         default: return [ref.id];
       }
+    },
+    codes: {
+      'vendor.cntry': Object.fromEntries(Object.entries(COUNTRY).map(([name, code]) => [code, name])), 'matl.uom': { EA: 'each', KIT: 'kit' },
+      'po_item.stat': { O: 'open', C: 'closed' }, 'insp_lot.ud_code': { A: 'accepted', C: 'accepted with conditions', R: 'rejected' },
+      'ncr.sev': { CRIT: 'critical', MAJ: 'major' }, 'ncr.stat': { OPEN: 'open', CLSD: 'closed' }, 'serial.stat': { WIP: 'in progress', SHP: 'shipped' },
+      'rma.stat': { INV: 'under investigation', CLSD: 'closed' },
     },
     understanding: understandingOf({
       supplier: ['erp', f('VENDOR'), f('VEND_NO')], part: ['erp', f('MATL'), f('MATL_NO')], po: ['erp', f('PO_ITEM'), f('PO_NO')],

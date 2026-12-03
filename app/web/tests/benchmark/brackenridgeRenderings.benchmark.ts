@@ -129,6 +129,7 @@ function clean(c: Water): Rendering {
     understanding: understandingOf({
       supplier: ['finance', 'suppliers', 'supplier_code'], item: ['finance', 'items', 'item_code'], po: ['finance', 'purchase_orders', 'po_number'],
       receipt: ['finance', 'goods_receipts', 'receipt_number'], lot: ['customers', 'meter_batches', 'batch_number'], site: ['assets', 'sites', 'site_code'],
+      receiptLot: ['finance', 'goods_receipts', 'lot_number'],
       asset: ['assets', 'assets', 'asset_id'], workOrder: ['assets', 'work_orders', 'work_order_number'], account: ['customers', 'customers', 'account_number'],
       premise: ['customers', 'premises', 'premise_id'], meter: ['customers', 'meters', 'serial_number'],
       holders: {
@@ -138,18 +139,19 @@ function clean(c: Water): Rendering {
           ['customers', 'meter_batches', 'item_code'], ['customers', 'meters', 'item_code']],
         po: [['finance', 'goods_receipts', 'po_number']],
         receipt: [['assets', 'inspections', 'receipt_number']],
-        lot: [['customers', 'meters', 'batch_number'], ['assets', 'defect_notices', 'lot_number']],
-        site: [['assets', 'assets', 'site_code'], ['assets', 'work_orders', 'site_code']],
+        lot: [['customers', 'meters', 'batch_number']],
+        receiptLot: [['assets', 'defect_notices', 'lot_number'], ['assets', 'inspections', 'lot_number']],
         asset: [['assets', 'work_orders', 'asset_id']],
         workOrder: [['finance', 'contractor_jobs', 'work_order_number']],
         account: [['customers', 'premises', 'account_number'], ['customers', 'complaints', 'account_number']],
         premise: [['customers', 'meters', 'premise_id']],
+        site: [['assets', 'assets', 'site_code'], ['assets', 'work_orders', 'site_code'], ['customers', 'premises', 'supply_zone']],
         meter: [['customers', 'complaints', 'meter_serial']],
       },
     } as never, {
       titles: {
         suppliers: ['name'], items: ['description'], purchase_orders: ['po_number'], goods_receipts: ['lot_number', 'receipt_number'], contractor_jobs: ['job_number'],
-        sites: ['name'], assets: ['asset_id'], work_orders: ['work_order_number'], inspections: ['inspection_number', 'lot_number'], defect_notices: ['notice_number'],
+        sites: ['name'], assets: ['asset_id'], work_orders: ['work_order_number'], inspections: ['inspection_number', 'lot_number'], defect_notices: ['notice_number', 'description'],
         customers: ['name'], premises: ['address', 'premise_id'], meter_batches: ['batch_number'], meters: ['serial_number'], complaints: ['complaint_number'],
       },
       dates: [['purchase_orders', 'ordered_on'], ['purchase_orders', 'promised_on'], ['goods_receipts', 'promised_on'], ['goods_receipts', 'received_on'], ['contractor_jobs', 'raised_on'],
@@ -293,9 +295,21 @@ function legacy(c: Water): Rendering {
         default: return [ref.id];
       }
     },
+    codes: {
+      'vendor.vend_typ': { M: 'manufacturer', C: 'contractor', T: 'merchant' }, 'vendor.cntry': Object.fromEntries(Object.entries(COUNTRY).map(([name, code]) => [code, name])),
+      'matl.uom': { EA: 'each', KIT: 'kit', TO: 'tonne' }, 'po_item.stat': { O: 'open', C: 'closed' },
+      'locn.loc_typ': { TW: 'treatment works', PS: 'pumping station', SR: 'service reservoir' }, 'locn.area': { N: 'north', S: 'south' },
+      'equip.eq_typ': { PMP: 'pump', PRV: 'pressure reducing valve', GTV: 'gate valve', DSP: 'dosing pump', KSK: 'kiosk' },
+      'workord.wo_typ': { PM: 'planned', CM: 'reactive' }, 'workord.stat': { OPEN: 'open', COMP: 'completed' }, 'workord.pri': { 1: 'high', 2: 'medium', 3: 'low' },
+      'gi_insp.rslt': { A: 'passed', R: 'failed' }, 'qnote.sev': { 1: 'critical', 2: 'major', 3: 'minor' }, 'qnote.stat': { O: 'open', C: 'closed' },
+      'acct.acct_typ': { D: 'domestic', B: 'business' }, 'acct.area': { N: 'north', S: 'south' },
+      'prem.zone': Object.fromEntries(c.sites.map((x) => [x.code, x.name])),
+      'cmplnt.cat_cd': Object.fromEntries(Object.entries(CAT).map(([name, code]) => [code, name.toLowerCase()])),
+    },
     understanding: understandingOf({
       supplier: ['finance', f('VENDOR'), f('VEND_NO')], item: ['finance', f('MATL'), f('MATL_NO')], po: ['finance', f('PO_ITEM'), f('PO_NO')],
       receipt: ['finance', f('GR_ITEM'), f('GR_NO')], lot: ['customers', f('MTR_BATCH'), f('BATCH_NO')], site: ['assets', f('LOCN'), f('LOC_CD')],
+      receiptLot: ['finance', f('GR_ITEM'), f('BATCH')],
       asset: ['assets', f('EQUIP'), f('EQ_NO')], workOrder: ['assets', f('WORKORD'), f('WO_NO')], account: ['customers', f('ACCT'), f('ACCT_NO')],
       premise: ['customers', f('PREM'), f('PREM_NO')], meter: ['customers', f('MTR'), f('MTR_SER')],
       holders: {
@@ -305,18 +319,19 @@ function legacy(c: Water): Rendering {
           ['customers', 'mtr_batch', 'matl_no'], ['customers', 'mtr', 'matl_no']],
         po: [['finance', 'gr_item', 'po_no']],
         receipt: [['assets', 'gi_insp', 'gr_no']],
-        lot: [['customers', 'mtr', 'batch_no'], ['assets', 'qnote', 'batch']],
-        site: [['assets', 'equip', 'loc_cd'], ['assets', 'workord', 'loc_cd']],
+        lot: [['customers', 'mtr', 'batch_no']],
+        receiptLot: [['assets', 'qnote', 'batch'], ['assets', 'gi_insp', 'batch']],
         asset: [['assets', 'workord', 'eq_no']],
         workOrder: [['finance', 'ctr_job', 'wo_no']],
         account: [['customers', 'prem', 'acct_no'], ['customers', 'cmplnt', 'acct_no']],
         premise: [['customers', 'mtr', 'prem_no']],
+        site: [['assets', 'equip', 'loc_cd'], ['assets', 'workord', 'loc_cd'], ['customers', 'prem', 'zone']],
         meter: [['customers', 'cmplnt', 'mtr_ser']],
       } as Record<string, Place[]>,
     } as never, {
       titles: {
         vendor: ['vend_nm'], matl: ['matl_desc'], po_item: ['po_no'], gr_item: ['batch', 'gr_no'], ctr_job: ['job_no'], locn: ['loc_desc'], equip: ['eq_no'],
-        workord: ['wo_no'], gi_insp: ['insp_no', 'batch'], qnote: ['qn_no'], acct: ['acct_nm'], prem: ['addr1', 'prem_no'], mtr_batch: ['batch_no'], mtr: ['mtr_ser'], cmplnt: ['cmp_no'],
+        workord: ['wo_no'], gi_insp: ['insp_no', 'batch'], qnote: ['qn_no', 'descr'], acct: ['acct_nm'], prem: ['addr1', 'prem_no'], mtr_batch: ['batch_no'], mtr: ['mtr_ser'], cmplnt: ['cmp_no'],
       },
       dates: [['po_item', 'ord_dt'], ['po_item', 'dlv_dt'], ['gr_item', 'dlv_dt'], ['gr_item', 'rcv_dt'], ['ctr_job', 'raised_dt'], ['ctr_job', 'tgt_dt'], ['ctr_job', 'cmpl_dt'],
         ['equip', 'inst_dt'], ['workord', 'raised_dt'], ['workord', 'due_dt'], ['workord', 'cmpl_dt'], ['gi_insp', 'insp_dt'], ['qnote', 'raised_dt'], ['acct', 'open_dt'],

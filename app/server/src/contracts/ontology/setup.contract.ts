@@ -1,7 +1,8 @@
 // Setup questions (D409; Tommy, 2026-12-02: "ask during the setup like how you ask mid way through writing code"): what
 // Silo cannot tell about a connected system on its own, asked of the person setting it up, one question at a time, with
-// its AI's suggestion filled in. Two kinds: plain names for a type's abbreviated columns (GR_VAL), and what the codes in a
-// coded column mean (a status O or C). Nothing is applied until a person answers; an answer is an ontology change made
+// its AI's suggestion filled in. Three kinds: plain names for a type's abbreviated columns (GR_VAL), what the codes in a
+// coded column mean (a status O or C), and (D417) a link Silo found from the values but would not make on its own (a few
+// codes, all another table's keys): asked yes or no, with why it thinks so. Nothing is applied until a person answers; an answer is an ontology change made
 // as them (proposed, confirmed, merged, undoable), so a second reviewer, where a system asks for one, still applies.
 
 import { z } from 'zod';
@@ -30,8 +31,21 @@ export const setupQuestion = z.discriminatedUnion('kind', [
     property: apiName,
     propertyName: z.string(),
     field: z.string(),
+    /** The table, as the system names it. */
+    table: z.string(),
     /** Each code the column holds, how many records hold it (in what Silo read), and what Silo's AI suggests it means. */
     codes: z.array(z.object({ code: z.string(), records: z.int(), suggested: z.string().nullable() })).min(1).max(12),
+  }),
+  z.object({
+    kind: z.literal('link'),
+    id: z.string(),
+    /** The type holding the key, the field it is in, and the type whose records it names, by that type's field. */
+    holder: z.object({ typeName: z.string(), field: z.string(), table: z.string(), column: z.string() }),
+    target: z.object({ typeName: z.string(), field: z.string(), table: z.string(), column: z.string() }),
+    /** Whether the two are in different systems. */
+    across: z.boolean(),
+    /** Why Silo thinks so, in words (how many of the values are the other's keys). */
+    evidence: z.array(z.string()),
   }),
 ]);
 export type SetupQuestion = z.infer<typeof setupQuestion>;
@@ -61,7 +75,10 @@ export const answerSetupQuestion = defineContract({
     record: z.strictObject({ singular: z.string().trim().min(1).max(200), plural: z.string().trim().min(1).max(200) }).optional(),
     /** For a codes question: what each code means, as the person gives it; every code the question named. */
     codes: z.array(z.strictObject({ code: z.string().min(1).max(40), meaning: z.string().trim().min(1).max(200) })).max(12).optional(),
-  }).refine((b) => (b.names === undefined && b.record === undefined) !== (b.codes === undefined), 'an answer gives names or codes'),
+    /** For a link question: whether the field does hold the other type's keys. */
+    link: z.boolean().optional(),
+  }).refine((b) => [b.names !== undefined || b.record !== undefined, b.codes !== undefined, b.link !== undefined].filter(Boolean).length === 1,
+    'an answer gives names, codes or whether the link holds'),
   response: z.object({ outcome: z.enum(['applied', 'awaiting_review']), proposalId: z.uuid() }),
   maxBodyBytes: 64 * 1024,
 });

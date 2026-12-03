@@ -124,23 +124,42 @@ async function connect(silo: Silo, rendering: Rendering): Promise<{ connected: C
   return { connected, steps };
 }
 
-interface Answered { asked: number; answered: number; suggestions: string[]; unanswered: string[] }
+interface Answered { asked: number; answered: number; corrected: number; links: { yes: number; no: number }; suggestions: string[]; unanswered: string[] }
 
 /**
- * What Silo asks while each system is set up (D409), answered as a person who trusts its suggestions would: each question
- * whose suggestion is complete is confirmed as suggested (one step each); one without a full suggestion is left.
+ * What Silo asks while each system is set up (D409, D417), answered as the person setting it up would, knowing their
+ * business: names as suggested; a code question with the codes' true meanings where the rendering says them (Silo's
+ * suggestion kept where it is right, given where it is missing or wrong: a correction), else confirmed as suggested when
+ * complete; a link question yes where it is a join a person would draw, no where it is not. Each answer is a step.
  */
-async function answerQuestions(silo: Silo, connected: Connected[]): Promise<Answered> {
-  const out: Answered = { asked: 0, answered: 0, suggestions: [], unanswered: [] };
+async function answerQuestions(silo: Silo, connected: Connected[], rendering: Rendering): Promise<Answered> {
+  const out: Answered = { asked: 0, answered: 0, corrected: 0, links: { yes: 0, no: 0 }, suggestions: [], unanswered: [] };
+  const joins = new Set(rendering.understanding.joins.flatMap((j) => [`${j.from.join('.')}|${j.to.join('.')}`, `${j.to.join('.')}|${j.from.join('.')}`]));
+  const systemOf = new Map(connected.map((c) => [c.connectionId, c.system]));
   for (const c of connected) {
     const list = await silo.call('GET', `/v1/ontology/connections/${c.connectionId}/questions`, undefined, 300_000);
     if (list.status >= 300) { out.unanswered.push(`${c.system}: could not list (${list.status})`); continue; }
     out.suggestions.push(`${c.system}: ${list.body.suggestions}`);
     for (const q of list.body.questions as Json[]) {
       out.asked += 1;
-      const body = q.kind === 'names'
-        ? { ...(q.items.length === 0 ? {} : { names: q.items.map((i: Json) => ({ property: i.property, name: i.suggested })) }), ...(q.record === undefined ? {} : { record: q.record.suggested }) }
-        : q.codes.every((x: Json) => x.suggested !== null) ? { codes: q.codes.map((x: Json) => ({ code: x.code, meaning: x.suggested })) } : undefined;
+      let body: Json;
+      if (q.kind === 'names') {
+        body = { ...(q.items.length === 0 ? {} : { names: q.items.map((i: Json) => ({ property: i.property, name: i.suggested })) }), ...(q.record === undefined ? {} : { record: q.record.suggested }) };
+      } else if (q.kind === 'link') {
+        // The other end is in this system or, across, in whichever system holds the table it names.
+        const targetSystem = rendering.tables.find((t) => fieldName(t.table) === q.target.table)?.system ?? c.system;
+        const holderSystem = rendering.tables.find((t) => fieldName(t.table) === q.holder.table)?.system ?? systemOf.get(c.connectionId)!;
+        const holds = joins.has(`${holderSystem}.${q.holder.table}.${fieldName(q.holder.column)}|${targetSystem}.${q.target.table}.${fieldName(q.target.column)}`);
+        body = { link: holds };
+        out.links[holds ? 'yes' : 'no'] += 1;
+      } else {
+        const truth = rendering.codes?.[`${q.table}.${fieldName(q.field)}`];
+        if (truth !== undefined && q.codes.every((x: Json) => truth[x.code] !== undefined)) {
+          const codes = q.codes.map((x: Json) => ({ code: x.code, meaning: x.suggested !== null && x.suggested.toLowerCase() === truth[x.code]!.toLowerCase() ? x.suggested : truth[x.code] }));
+          if (q.codes.some((x: Json) => x.suggested === null || x.suggested.toLowerCase() !== truth[x.code]!.toLowerCase())) out.corrected += 1;
+          body = { codes };
+        } else body = q.codes.every((x: Json) => x.suggested !== null) ? { codes: q.codes.map((x: Json) => ({ code: x.code, meaning: x.suggested })) } : undefined;
+      }
       if (body === undefined) { out.unanswered.push(`${q.typeName}.${q.field}: no suggestion for every code`); continue; }
       const r = await silo.call('POST', `/v1/ontology/connections/${c.connectionId}/questions/${encodeURIComponent(q.id)}/answers`, body);
       if (r.status >= 300) out.unanswered.push(`${q.id}: ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
@@ -387,7 +406,7 @@ function markdown(run: Json): string {
   const lines = [
     `# Benchmark: ${run.company ?? 'Harrowgate'}, ${run.rendering}, ${run.at}`,
     '',
-    `Silo at ${run.origin}, organisation ${run.organisation}. Steps a person took: ${run.steps} (connecting each system${run.questions ? `, and confirming ${run.questions.answered} of the ${run.questions.asked} questions Silo asked` : ''})${run.leftForReview ? `, and ${run.leftForReview} left for a person to review` : ''}.`,
+    `Silo at ${run.origin}, organisation ${run.organisation}. Steps a person took: ${run.steps} (connecting each system${run.questions ? `, and answering ${run.questions.answered} of the ${run.questions.asked} questions Silo asked, correcting its suggested meanings in ${run.questions.corrected ?? 0}` : ''})${run.leftForReview ? `, and ${run.leftForReview} left for a person to review` : ''}.`,
     '',
     `**Questions right: ${right} of ${asked.length} (${pct(right, asked.length)}).** Inside one system: ${asked.filter((a) => !a.across && a.verdict === 'right').length} of ${asked.filter((a) => !a.across).length}; across systems: ${asked.filter((a) => a.across && a.verdict === 'right').length} of ${asked.filter((a) => a.across).length}.`,
     '',
@@ -455,10 +474,10 @@ async function main(): Promise<void> {
       ({ connected, steps } = await connect(silo, rendering));
     }
     // D409: Silo's questions while setting up, answered as a person would; --cold answers none.
-    const questions = process.argv.includes('--cold') || process.argv.includes('--asked-only') ? undefined : await answerQuestions(silo, connected);
+    const questions = process.argv.includes('--cold') || process.argv.includes('--asked-only') ? undefined : await answerQuestions(silo, connected, rendering);
     if (questions !== undefined) {
       steps += questions.answered;
-      console.log(`  Silo asked ${questions.asked} questions; ${questions.answered} confirmed as suggested (${questions.suggestions.join(', ')})${questions.unanswered.length ? `; left: ${questions.unanswered.join('; ')}` : ''}`);
+      console.log(`  Silo asked ${questions.asked} questions; ${questions.answered} answered, ${questions.corrected} of them correcting Silo's suggested meanings; links ${questions.links.yes} yes, ${questions.links.no} no (${questions.suggestions.join(', ')})${questions.unanswered.length ? `; left: ${questions.unanswered.join('; ')}` : ''}`);
     }
     const u = await understanding(silo, rendering, new Map(connected.map((c) => [c.system, c.connectionId])));
     console.log(`  understood: types ${u.types.made}/${u.types.of}, joins inside ${u.joins.inside.found}/${u.joins.inside.of}, across ${u.joins.across.found}/${u.joins.across.of}, titles ${u.titles.readable}/${u.titles.of}, dates ${u.dates.found}/${u.dates.of}, money ${u.money.found}/${u.money.of}, flags ${u.flags.found}/${u.flags.of}`);
