@@ -256,3 +256,43 @@
 .reference {
   border-bottom: 1px dotted var(--accent);
 }
+
+/* D422: a replay, drawn on a canvas the width of the dialog. */
+.replay {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.replayCanvas {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.replayControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.replayAloud {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.replayVideo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.replayDownload {
+  color: var(--accent);
+  font-size: var(--text-sm);
+}

@@ -3,15 +3,15 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { added, kindOf, moved, removable, removed, renamed, representedAs, shownAs, splitReferences, worded, type Artifact } from '../src/views/ask/artifactEdit.view.ts';
+import { added, columnsChosen, kindOf, moved, removable, removed, renamed, representedAs, shownAs, sortedBy, sortRows, splitReferences, worded, appUseCase, type Artifact } from '../src/views/ask/artifactEdit.view.ts';
 
 const MANIFEST = '0190c0de-0000-7000-8000-000000000001';
 const base: Artifact = {
   id: '0190c0de-0000-7000-8000-0000000000a1', threadId: '0190c0de-0000-7000-8000-0000000000b1', madeAtSequence: 3, title: 'Invoices by issued on',
-  version: 2, lastVersion: 2, answers: 1, texts: 1, keptReportId: null, updatedAt: '2026-12-03T10:00:00Z', lockVersion: 3,
+  version: 2, lastVersion: 2, answers: 1, texts: 1, keptReportId: null, keptWorkbookId: null, updatedAt: '2026-12-03T10:00:00Z', lockVersion: 3,
   blocks: [
     { id: 'heading-1', kind: 'text', style: 'heading', text: 'Still open' },
-    { id: 'answer-3', kind: 'answer', sequence: 3, manifestId: MANIFEST, archetype: null, representation: null, resultRef: 'r1' },
+    { id: 'answer-3', kind: 'answer', sequence: 3, manifestId: MANIFEST, archetype: null, representation: null, columns: null, sort: null, resultRef: 'r1' },
   ],
   versions: [], undo: 1, redo: null,
 } as Artifact;
@@ -24,7 +24,7 @@ describe('editing what Ask made (D418)', () => {
     assert.deepEqual(e.texts, { title: 'Open invoices for the board', blocks: { 'heading-1': 'Still open' } });
     assert.deepEqual(e.outline.blocks, [
       { id: 'heading-1', kind: 'text', style: 'heading' },
-      { id: 'answer-3', kind: 'answer', sequence: 3, manifestId: MANIFEST, archetype: null, representation: null },
+      { id: 'answer-3', kind: 'answer', sequence: 3, manifestId: MANIFEST, archetype: null, representation: null, columns: null, sort: null },
     ]);
     assert.ok(!JSON.stringify(e.outline).includes('Still open'), 'no words in the outline');
   });
@@ -62,5 +62,26 @@ describe('editing what Ask made (D418)', () => {
     assert.deepEqual(splitReferences('Still open: {{answer-3}}, against {{answer-5}}.'), ['Still open: ', { ref: 'answer-3' }, ', against ', { ref: 'answer-5' }, '.']);
     assert.deepEqual(splitReferences('{{answer-3}}'), [{ ref: 'answer-3' }]);
     assert.deepEqual(splitReferences('No figures here; {{Not A Ref}} stays as written.'), ['No figures here; {{Not A Ref}} stays as written.']);
+  });
+
+  test('a table\'s columns and sort kept as a version, by name only; a page sorted numbers as numbers, empty last (D420)', () => {
+    const c = columnsChosen(base, 'answer-3', ['total', 'supplier']);
+    assert.equal(c.change, 'columns');
+    assert.deepEqual((c.outline.blocks[1] as { columns: string[] }).columns, ['total', 'supplier']);
+    const s = sortedBy(base, 'answer-3', { column: 'total', direction: 'desc' });
+    assert.deepEqual([s.change, (s.outline.blocks[1] as { sort: unknown }).sort], ['sorted', { column: 'total', direction: 'desc' }]);
+    const rows = [{ v: 9 }, { v: null }, { v: 10 }, { v: 2 }];
+    assert.deepEqual(sortRows(rows, (r) => r.v, 'desc').map((r) => r.v), [10, 9, 2, null]);
+    assert.deepEqual(sortRows([{ v: 'Item 10' }, { v: 'item 9' }, { v: '' }], (r) => r.v, 'asc').map((r) => r.v), ['item 9', 'Item 10', '']);
+  });
+
+  test('an app asked of the AI FDE is described by the vocabulary\'s names, never a value (D421)', () => {
+    const names = { type: (id: string) => ({ t1: 'Invoices', t2: 'Suppliers' } as Record<string, string>)[id] ?? '?', property: (id: string) => ({ p1: 'Total', p2: 'Supplier' } as Record<string, string>)[id] ?? '?' };
+    const said = appUseCase([
+      { nodes: [{ objectTypeId: 't1' }], aggregate: { groupBy: [{ property: 'p2' }], measures: [{ fn: 'sum', property: 'p1' }] } },
+      { nodes: [{ objectTypeId: 't2' }] },
+    ], names);
+    assert.match(said, /^An app to keep an eye on the total total of invoices by supplier; suppliers: /);
+    assert.match(said, /Ask what you cannot know\.$/);
   });
 });

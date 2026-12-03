@@ -17,7 +17,7 @@ const columns = {
   parentVersion: column.int4().nullable(),
   madeBy: z.enum(['ask', 'person']),
   turnSequence: column.int4({ gte: 1 }).nullable(),
-  change: z.enum(['made', 'shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed', 'asked']),
+  change: z.enum(['made', 'shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed', 'asked', 'columns', 'sorted']),
   outline: column.json({ type: 'object' }),
   texts: column.bytes().nullable(),
   textsPurgedAt: column.timestamptz().nullable(),

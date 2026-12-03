@@ -36,6 +36,7 @@ import { createAiAgent } from '../../src/contracts/workspace/aiAgent.contract.ts
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../src/contracts/ask/check.contract.ts';
 import { editAskArtifact, keepAskArtifact, listAskArtifacts, makeAskArtifact, readAskArtifact, showAskArtifactVersion } from '../../src/contracts/ask/artifact.contract.ts';
 import { copyReport, getReport, readReportBlocks, saveReport } from '../../src/contracts/workspace/report.contract.ts';
+import { copyWorkbook, getWorkbook, readWorkbookRanges, saveWorkbook } from '../../src/contracts/workspace/workbook.contract.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -1823,7 +1824,7 @@ describe('what Ask makes (D418)', () => {
     const { artifacts } = await client.call(listAskArtifacts, { params: { threadId: thread.id } }, cell.as(root));
     assert.deepEqual(artifacts.map((a) => [a.madeAtSequence, a.title, a.version, a.answers, a.texts]), [[asked.turn.sequence, 'Invoices by issued on', 1, 1, 0]]);
     const made = await client.call(readAskArtifact, { params: { artifactId: artifacts[0]!.id } }, cell.as(root));
-    assert.deepEqual(made.blocks, [{ id: `answer-${asked.turn.sequence}`, kind: 'answer', sequence: asked.turn.sequence, manifestId: asked.turn.manifestId, archetype: null, representation: null, resultRef: asked.turn.resultRef }]);
+    assert.deepEqual(made.blocks, [{ id: `answer-${asked.turn.sequence}`, kind: 'answer', sequence: asked.turn.sequence, manifestId: asked.turn.manifestId, archetype: null, representation: null, columns: null, sort: null, resultRef: asked.turn.resultRef }]);
     assert.deepEqual([made.versions.map((v) => [v.version, v.madeBy, v.change]), made.undo, made.redo], [[[1, 'ask', 'made']], null, null]);
     // Asking for it again (a turn answered before D418 has none until opened): the same one.
     assert.equal((await client.call(makeAskArtifact, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(root))).id, made.id);
@@ -1869,21 +1870,21 @@ describe('what Ask makes (D418)', () => {
 
     // Kept: a report whose answer is live, run with a copy of the turn's values for whoever opens it.
     const kept = await client.call(keepAskArtifact, { params: { artifactId: made.id }, body: {} }, keyed(root));
-    assert.equal(kept.artifact.keptReportId, kept.reportId);
-    const report = await client.call(getReport, { params: { reportId: kept.reportId } }, cell.as(root));
+    assert.equal(kept.artifact.keptReportId, kept.kept.id);
+    const report = await client.call(getReport, { params: { reportId: kept.kept.id } }, cell.as(root));
     assert.equal(report.name, 'Open invoices for the board');
     assert.deepEqual(report.document.blocks.map((b) => b.kind), ['heading', 'heading', 'text', 'answer']);
     const block = report.document.blocks[3]!;
     assert.ok(block.kind === 'answer' && block.planId === asked.turn.manifestId && block.bindingId !== asked.turn.id && block.representation === 'data');
-    const read = await client.call(readReportBlocks, { params: { reportId: kept.reportId } }, cell.as(root));
+    const read = await client.call(readReportBlocks, { params: { reportId: kept.kept.id } }, cell.as(root));
     const live = read.blocks.find((b) => b.id === block.id)!;
     assert.ok(live.refused === null && live.resultRef !== null && live.rows.length > 0, JSON.stringify(live.refused));
     // A person may move, re-show or remove an answer in Studio, never add one.
-    await assert.rejects(client.call(saveReport, { params: { reportId: kept.reportId }, body: {
+    await assert.rejects(client.call(saveReport, { params: { reportId: kept.kept.id }, body: {
       document: { ...report.document, blocks: [...report.document.blocks, { ...block, id: 'other', planId: uuidv7() }] }, lockVersion: report.lockVersion,
     } }, cell.as(root)), { code: 'workspace.report_answer_unknown' });
     // A copy holds a binding of its own, and reads.
-    const copied = await client.call(copyReport, { params: { reportId: kept.reportId }, body: { name: 'Copy' } }, keyed(root));
+    const copied = await client.call(copyReport, { params: { reportId: kept.kept.id }, body: { name: 'Copy' } }, keyed(root));
     const copiedBlock = copied.document.blocks.find((b) => b.kind === 'answer')!;
     assert.ok(copiedBlock.kind === 'answer' && block.kind === 'answer' && copiedBlock.bindingId !== block.bindingId);
     assert.equal((await client.call(readReportBlocks, { params: { reportId: copied.id } }, cell.as(root))).blocks.find((b) => b.id === copiedBlock.id)!.refused, null);
@@ -1891,15 +1892,15 @@ describe('what Ask makes (D418)', () => {
     // Kept again after an edit: the same report, brought up to date.
     const renamed = await client.call(editAskArtifact, { params: { artifactId: made.id }, body: { from: shown.version, change: 'renamed', outline: outline('data', [{ id: 'h', kind: 'text', style: 'heading' }, { id: 'p', kind: 'text', style: 'paragraph' }]), texts: { ...words, title: 'Open invoices, December' } } }, cell.as(root));
     const again = await client.call(keepAskArtifact, { params: { artifactId: renamed.id }, body: {} }, keyed(root));
-    assert.equal(again.reportId, kept.reportId);
-    const updated = await client.call(getReport, { params: { reportId: kept.reportId } }, cell.as(root));
+    assert.equal(again.kept.id, kept.kept.id);
+    const updated = await client.call(getReport, { params: { reportId: kept.kept.id } }, cell.as(root));
     assert.equal(updated.name, 'Open invoices, December');
     // Edited in Studio since: never overwritten; kept as a new report when asked.
-    await client.call(saveReport, { params: { reportId: kept.reportId }, body: { document: updated.document, name: 'Mine now', lockVersion: updated.lockVersion } }, cell.as(root));
-    await assert.rejects(client.call(keepAskArtifact, { params: { artifactId: made.id }, body: {} }, keyed(root)), { code: 'ask.artifact_report_changed' });
+    await client.call(saveReport, { params: { reportId: kept.kept.id }, body: { document: updated.document, name: 'Mine now', lockVersion: updated.lockVersion } }, cell.as(root));
+    await assert.rejects(client.call(keepAskArtifact, { params: { artifactId: made.id }, body: {} }, keyed(root)), { code: 'ask.artifact_kept_changed' });
     const fresh = await client.call(keepAskArtifact, { params: { artifactId: made.id }, body: { asNew: true } }, keyed(root));
-    assert.notEqual(fresh.reportId, kept.reportId);
-    assert.equal((await client.call(getReport, { params: { reportId: kept.reportId } }, cell.as(root))).name, 'Mine now');
+    assert.notEqual(fresh.kept.id, kept.kept.id);
+    assert.equal((await client.call(getReport, { params: { reportId: kept.kept.id } }, cell.as(root))).name, 'Mine now');
   });
 });
 
@@ -1966,6 +1967,53 @@ describe('what Ask makes, changed by asking (D419)', () => {
     // Another's artifact is never open to them.
     const theirs = await client.call(createThread, { body: {} }, keyed(viewer));
     await assert.rejects(client.call(askQuestion, { params: { threadId: theirs.id }, body: { question: 'Make it a chart', artifactId } }, keyed(viewer)), { code: 'ask.artifact_not_found' });
+  });
+});
+
+describe('what Ask makes, kept as a workbook; its table\'s columns and order kept (D420)', () => {
+  test('a table\'s columns and sort are a version; kept as a workbook, its answer is a live range to calculate over', async () => {
+    await startAsk();
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push(invoicePlanReply());
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Open invoices this year' } }, keyed(root));
+    const artifactId = asked.turn.made!.artifactId;
+    const answer = { id: `answer-${asked.turn.sequence}`, kind: 'answer' as const, sequence: asked.turn.sequence, manifestId: asked.turn.manifestId!, archetype: null, representation: 'data' as const };
+    // Its columns chosen and its sort: names only, a version each.
+    const chosen = await client.call(editAskArtifact, { params: { artifactId }, body: {
+      from: 1, change: 'columns', outline: { schemaVersion: '1', blocks: [{ ...answer, columns: ['invoice_id'], sort: null }] }, texts: { title: 'Open invoices', blocks: {} },
+    } }, cell.as(root));
+    const sorted = await client.call(editAskArtifact, { params: { artifactId }, body: {
+      from: chosen.version, change: 'sorted', outline: { schemaVersion: '1', blocks: [
+        { ...answer, columns: ['invoice_id'], sort: { column: 'invoice_id', direction: 'desc' } },
+        { id: 'paragraph-1', kind: 'text', style: 'paragraph' },
+      ] }, texts: { title: 'Open invoices', blocks: { 'paragraph-1': 'Newest first: {{' + answer.id + '}}' } },
+    } }, cell.as(root));
+    const shown = sorted.blocks[0]!;
+    assert.ok(shown.kind === 'answer' && shown.columns?.[0] === 'invoice_id' && shown.sort?.direction === 'desc');
+    assert.deepEqual(sorted.versions.map((v) => v.change), ['made', 'columns', 'sorted']);
+
+    // Kept as a workbook: its title and words as cells, its answer a range read live for whoever opens it.
+    const kept = await client.call(keepAskArtifact, { params: { artifactId }, body: { as: 'workbook' } }, keyed(root));
+    assert.deepEqual([kept.kept.kind, kept.artifact.keptWorkbookId, kept.artifact.keptReportId], ['workbook', kept.kept.id, null]);
+    const workbook = await client.call(getWorkbook, { params: { workbookId: kept.kept.id } }, cell.as(root));
+    const range = workbook.document.answerRanges[0]!;
+    assert.deepEqual([workbook.document.answerRanges.length, range.anchor, range.planId, range.bindingId === asked.turn.id], [1, 'A3', asked.turn.manifestId, false]);
+    assert.equal(workbook.document.sheets[0]!.cells['A1'], 'Open invoices');
+    assert.equal(workbook.document.sheets[0]!.cells[`A${3 + range.limit + 2}`], 'Newest first: (the answer above)', 'a reference a cell cannot draw points to its answer');
+    const read = await client.call(readWorkbookRanges, { params: { workbookId: kept.kept.id } }, cell.as(root));
+    const live = read.ranges.find((r) => r.id === range.id)!;
+    assert.ok(live.refused === null && live.rows.length > 0 && live.rows.length <= range.limit && live.header.length === range.columns, JSON.stringify(live).slice(0, 300));
+    // In Studio an answer is moved or removed, never added; a copy holds a binding of its own.
+    await assert.rejects(client.call(saveWorkbook, { params: { workbookId: kept.kept.id }, body: {
+      document: { ...workbook.document, answerRanges: [...workbook.document.answerRanges, { ...range, id: 'other', anchor: 'H1', bindingId: uuidv7() }] }, lockVersion: workbook.lockVersion,
+    } }, cell.as(root)), { code: 'workspace.workbook_answer_unknown' });
+    const copied = await client.call(copyWorkbook, { params: { workbookId: kept.kept.id }, body: { name: 'Copy' } }, keyed(root));
+    assert.notEqual(copied.document.answerRanges[0]!.bindingId, range.bindingId);
+    assert.equal((await client.call(readWorkbookRanges, { params: { workbookId: copied.id } }, cell.as(root))).ranges[0]!.refused, null);
+    // Kept again: the same workbook, brought up to date.
+    const again = await client.call(keepAskArtifact, { params: { artifactId }, body: { as: 'workbook' } }, keyed(root));
+    assert.equal(again.kept.id, kept.kept.id);
   });
 });
 

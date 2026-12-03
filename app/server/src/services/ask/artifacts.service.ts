@@ -10,6 +10,7 @@
 import { ARTIFACT_CHANGES, artifactOutline, artifactTexts, MAX_ARTIFACT_BLOCKS, MAX_ARTIFACT_VERSIONS, type ArtifactBlock, type ArtifactChange, type ArtifactOutline, type ArtifactTexts, type ArtifactView } from '../../contracts/ask/artifact.contract.ts';
 import { copyPlanBinding, type EditOp, type OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { writeAskReport, type ReportDocument } from '../../contracts/workspace/report.contract.ts';
+import { writeAskWorkbook } from '../../contracts/workspace/workbook.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { AskArtifact } from '../../models/workspace/askArtifact.model.ts';
 import type { AskArtifactVersion } from '../../models/workspace/askArtifactVersion.model.ts';
@@ -34,7 +35,10 @@ const REPRESENTATION_OF: Readonly<Record<NonNullable<Presentation>, 'view' | 'da
 /** The outline of what one answer makes: the answer, shown as asked (or as its shape chooses). */
 const answerOutline = (sequence: number, manifestId: string, presentation?: Presentation): ArtifactOutline => ({
   schemaVersion: '1',
-  blocks: [{ id: `answer-${sequence}`, kind: 'answer', sequence, manifestId, archetype: null, representation: presentation === undefined ? null : REPRESENTATION_OF[presentation] }],
+  blocks: [{
+    id: `answer-${sequence}`, kind: 'answer', sequence, manifestId, archetype: null, representation: presentation === undefined ? null : REPRESENTATION_OF[presentation],
+    columns: null, sort: null,
+  }],
 });
 
 /** The words, sealed bound to the version (null when this build keeps no record values). */
@@ -94,7 +98,7 @@ async function viewOf(deps: AskDeps, db: Queryable, me: Member, a: AskArtifact):
   return {
     id: a.id, threadId: a.threadId, madeAtSequence: a.madeAtSequence, title: texts?.title ?? null,
     version: a.currentVersion, lastVersion: a.lastVersion, answers, texts: outline.blocks.length - answers,
-    keptReportId: a.keptReportId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
+    keptReportId: a.keptReportId, keptWorkbookId: a.keptWorkbookId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
     blocks: outline.blocks.map((b) => (b.kind === 'answer'
       ? { ...b, resultRef: turns.get(b.sequence)?.resultRef ?? null }
       : { ...b, text: texts === null ? null : texts.blocks[b.id] ?? '' })),
@@ -120,7 +124,7 @@ export async function list(deps: AskDeps, ctx: Context, threadId: string) {
         const title = opened[i] === null || opened[i] === undefined ? null : artifactTexts.safeParse(JSON.parse(opened[i]!)).data?.title ?? null;
         return {
           id: a.id, threadId: a.threadId, madeAtSequence: a.madeAtSequence, title, version: a.currentVersion, lastVersion: a.lastVersion,
-          answers, texts: outline.success ? outline.data.blocks.length - answers : 0, keptReportId: a.keptReportId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
+          answers, texts: outline.success ? outline.data.blocks.length - answers : 0, keptReportId: a.keptReportId, keptWorkbookId: a.keptWorkbookId, updatedAt: a.updatedAt, lockVersion: a.lockVersion,
         };
       }),
     };
@@ -231,14 +235,32 @@ export async function show(deps: AskDeps, ctx: Context, artifactId: string, inpu
   });
 }
 
-/** The report's blocks: its title a heading, then each block, every answer over a binding of the report's own. */
-async function reportDocumentOf(deps: AskDeps, ctx: Context, view: ArtifactView): Promise<ReportDocument> {
+/** Each answer's turn's values copied under a binding of the kept document's own (a plan with none has no binding: nothing to copy). */
+async function bindingsFor(deps: AskDeps, ctx: Context, view: ArtifactView): Promise<Map<string, { planId: string; bindingId: string }>> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
-  const blocks: ReportDocument['blocks'] = [{ id: 'title', kind: 'heading', text: (view.title ?? 'What Ask made').slice(0, 200), level: 1 }];
   const turns = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const sequences = [...new Set(view.blocks.flatMap((b) => (b.kind === 'answer' ? [b.sequence] : [])))];
     return new Map((await Promise.all(sequences.map((s) => askTurnRepo.findBySequence(db, view.threadId, s)))).flatMap((t) => (t === undefined ? [] : [[t.sequence, t] as const])));
   }, { readOnly: true });
+  const out = new Map<string, { planId: string; bindingId: string }>();
+  for (const b of view.blocks) {
+    if (b.kind !== 'answer') continue;
+    const turn = turns.get(b.sequence);
+    if (turn === undefined) continue;
+    const bindingId = uuidv7();
+    try {
+      await deps.services.call(copyPlanBinding, { params: { bindingId: turn.id }, body: { toBindingId: bindingId } }, options);
+    } catch (error) {
+      if (!(isAppError(error) && error.category === 'not_found')) throw error;
+    }
+    out.set(b.id, { planId: b.manifestId, bindingId });
+  }
+  return out;
+}
+
+/** The report's blocks: its title a heading, then each block, every answer over a binding of the report's own. */
+function reportDocumentOf(view: ArtifactView, bound: ReadonlyMap<string, { planId: string; bindingId: string }>): ReportDocument {
+  const blocks: ReportDocument['blocks'] = [{ id: 'title', kind: 'heading', text: (view.title ?? 'What Ask made').slice(0, 200), level: 1 }];
   for (const b of view.blocks) {
     if (b.kind === 'text') {
       const text = b.text ?? '';
@@ -246,44 +268,63 @@ async function reportDocumentOf(deps: AskDeps, ctx: Context, view: ArtifactView)
       else blocks.push({ id: b.id, kind: 'text', text: text.slice(0, 10_000) });
       continue;
     }
-    const turn = turns.get(b.sequence);
-    if (turn === undefined) continue;
-    // The turn's values under a binding of the report's own (a plan with none has no binding: nothing to copy).
-    const bindingId = uuidv7();
-    try {
-      await deps.services.call(copyPlanBinding, { params: { bindingId: turn.id }, body: { toBindingId: bindingId } }, options);
-    } catch (error) {
-      if (!(isAppError(error) && error.category === 'not_found')) throw error;
-    }
-    blocks.push({ id: b.id, kind: 'answer', planId: b.manifestId, bindingId, archetype: b.archetype, representation: b.representation });
+    const kept = bound.get(b.id);
+    if (kept !== undefined) blocks.push({ id: b.id, kind: 'answer', planId: kept.planId, bindingId: kept.bindingId, archetype: b.archetype, representation: b.representation });
   }
   return { schemaVersion: '1', blocks: blocks.slice(0, 100) };
 }
 
-export async function keep(deps: AskDeps, ctx: Context, artifactId: string, input: { name?: string | undefined; asNew: boolean }): Promise<{ artifact: ArtifactView; reportId: string }> {
+/**
+ * D420: the workbook's items, in order: words as cells (a reference to an answer, which a cell cannot draw, pointing to
+ * it above or below) and each answer over a binding of the workbook's own.
+ */
+function workbookItemsOf(view: ArtifactView, bound: ReadonlyMap<string, { planId: string; bindingId: string }>) {
+  const at = new Map(view.blocks.map((b, i) => [b.id, i]));
+  const items: ({ kind: 'text'; text: string } | { kind: 'answer'; id: string; planId: string; bindingId: string })[] = [{ kind: 'text', text: (view.title ?? 'What Ask made').slice(0, 200) }];
+  view.blocks.forEach((b, i) => {
+    if (b.kind === 'text') {
+      const text = (b.text ?? '').replace(/\{\{([a-z0-9-]{1,40})\}\}/g, (_, id: string) => ((at.get(id) ?? i) > i ? '(the answer below)' : '(the answer above)'));
+      items.push({ kind: 'text', text: text.slice(0, 10_000) });
+      return;
+    }
+    const kept = bound.get(b.id);
+    if (kept !== undefined) items.push({ kind: 'answer', id: b.id, ...kept });
+  });
+  return items.slice(0, 60);
+}
+
+/** Kept again where it was kept, unless that was changed in Studio since; otherwise a new one. */
+const keptChanged = (kind: 'report' | 'workbook') => new AppError('conflict', `the ${kind} it was kept as has been changed in Studio since: keep it as a new ${kind}, or edit the ${kind} there`, { code: 'ask.artifact_kept_changed', details: { kind } });
+const STALE = new Set(['workspace.report_stale', 'workspace.report_archived', 'workspace.report_not_found', 'workspace.workbook_stale', 'workspace.workbook_archived', 'workspace.workbook_not_found']);
+
+export async function keep(deps: AskDeps, ctx: Context, artifactId: string, input: { name?: string | undefined; asNew: boolean; as: 'report' | 'workbook' }): Promise<{ artifact: ArtifactView; kept: { kind: 'report' | 'workbook'; id: string } }> {
   const me = member(ctx);
   const view = await read(deps, ctx, artifactId);
   const artifact = await inTransaction(deps.databases.pool('control'), me.request, (db) => owned(db, me, artifactId, false), { readOnly: true });
   const name = (input.name ?? view.title ?? 'What Ask made').slice(0, 200);
-  const document = await reportDocumentOf(deps, ctx, view);
-  const into = !input.asNew && artifact.keptReportId !== null && artifact.keptReportLock !== null ? { id: artifact.keptReportId, lockVersion: artifact.keptReportLock } : undefined;
-  let report;
+  const bound = await bindingsFor(deps, ctx, view);
+  const options = { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `ask.keep.${input.as}.${artifactId}.${view.version}.${ctx.idempotencyKey ?? uuidv7()}` };
+  const earlier = input.as === 'report' ? { id: artifact.keptReportId, lockVersion: artifact.keptReportLock } : { id: artifact.keptWorkbookId, lockVersion: artifact.keptWorkbookLock };
+  const into = !input.asNew && earlier.id !== null && earlier.lockVersion !== null ? { id: earlier.id, lockVersion: earlier.lockVersion } : undefined;
+  let written: { id: string; lockVersion: number };
   try {
-    report = await deps.services.call(writeAskReport, { body: { ...(into === undefined ? {} : { report: into }), name, document } },
-      { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `ask.keep.${artifactId}.${view.version}.${ctx.idempotencyKey ?? uuidv7()}` });
+    written = input.as === 'report'
+      ? await deps.services.call(writeAskReport, { body: { ...(into === undefined ? {} : { report: into }), name, document: reportDocumentOf(view, bound) } }, options)
+      : await deps.services.call(writeAskWorkbook, { body: { ...(into === undefined ? {} : { workbook: into }), name, items: workbookItemsOf(view, bound) } }, options);
   } catch (error) {
-    if (into !== undefined && isAppError(error) && (error.code === 'workspace.report_stale' || error.code === 'workspace.report_archived' || error.code === 'workspace.report_not_found')) {
-      throw new AppError('conflict', 'the report it was kept as has been changed in Studio since: keep it as a new report, or edit the report there', { code: 'ask.artifact_report_changed' });
-    }
+    if (into !== undefined && isAppError(error) && STALE.has(error.code)) throw keptChanged(input.as);
     throw error;
   }
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const a = await owned(db, me, artifactId, true);
-    const saved = (await askArtifactRepo.update(db, a.id, { keptReportId: report.id, keptReportLock: report.lockVersion, lockVersion: a.lockVersion + 1 }))!;
+    const saved = (await askArtifactRepo.update(db, a.id, {
+      ...(input.as === 'report' ? { keptReportId: written.id, keptReportLock: written.lockVersion } : { keptWorkbookId: written.id, keptWorkbookLock: written.lockVersion }),
+      lockVersion: a.lockVersion + 1,
+    }))!;
     await recordEvent(db, me, ctx.correlationId, 'ask_artifact_kept', { type: 'ask_thread', id: a.threadId }, {
-      artifact_id: a.id, version: a.currentVersion, report_id: report.id, again: into !== undefined,
+      artifact_id: a.id, version: a.currentVersion, kind: input.as, kept_id: written.id, again: into !== undefined,
     });
-    return { artifact: await viewOf(deps, db, me, saved), reportId: report.id };
+    return { artifact: await viewOf(deps, db, me, saved), kept: { kind: input.as, id: written.id } };
   });
 }
 
@@ -407,7 +448,8 @@ export async function prepareReplace(deps: AskDeps, me: Member, open: OpenArtifa
 
 /** The outline with one answer replaced by a new turn's: shown as before, unless the new answer's shape no longer fits its picture. */
 export function replaced(outline: ArtifactOutline, blockId: string, sequence: number, manifestId: string): ArtifactOutline {
-  return { ...outline, blocks: outline.blocks.map((b) => (b.id === blockId && b.kind === 'answer' ? { ...b, sequence, manifestId, archetype: null } : b)) };
+  // Its columns and sort were the old answer's: the new one is shown whole, as it comes.
+  return { ...outline, blocks: outline.blocks.map((b) => (b.id === blockId && b.kind === 'answer' ? { ...b, sequence, manifestId, archetype: null, columns: null, sort: null } : b)) };
 }
 
 /** Recorded with the turn that asked for it: a version made by Ask from the one it was asked about, shown. */

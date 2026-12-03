@@ -69,7 +69,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
         routes: [
           route(recordWorkspaceInteraction, c.recordWorkspaceInteraction),
           route(wb.createWorkbook, c.createWorkbook), route(wb.listWorkbooks, c.listWorkbooks), route(wb.getWorkbook, c.getWorkbook),
-          route(wb.saveWorkbook, c.saveWorkbook), route(wb.readWorkbookRanges, c.readWorkbookRanges), route(wb.copyWorkbook, c.copyWorkbook),
+          route(wb.saveWorkbook, c.saveWorkbook), route(wb.readWorkbookRanges, c.readWorkbookRanges), route(wb.copyWorkbook, c.copyWorkbook), route(wb.writeAskWorkbook, c.writeAskWorkbook),
           route(wb.archiveWorkbook, c.archiveWorkbook), route(wb.shareWorkbook, c.shareWorkbook), route(wb.revokeWorkbookShare, c.revokeWorkbookShare),
           route(wb.listWorkbookShares, c.listWorkbookShares), route(wb.exportWorkbook, c.exportWorkbook),
           route(rp.createReport, c.createReport), route(rp.listReports, c.listReports), route(rp.getReport, c.getReport), route(rp.saveReport, c.saveReport),

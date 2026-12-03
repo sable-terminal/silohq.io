@@ -14,7 +14,7 @@ import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import type { ShareGrantee } from '../../contracts/workspace/sharing.contract.ts';
 import {
-  workbookDocument, type LiveRange, type WorkbookDocument, type WorkbookView,
+  workbookDocument, type AnswerRange, type LiveRange, type WorkbookDocument, type WorkbookView,
 } from '../../contracts/workspace/workbook.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -25,6 +25,8 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { renderWorkbookXlsx } from '../render/xlsx.service.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
 import { columnName, display, key, MAX_COLS, MAX_ROWS, parseCell, recalculate, type Value } from './formula.service.ts';
+import { readAnswer } from './answers.service.ts';
+import { copyPlanBinding } from '../../contracts/compile/compile.contract.ts';
 import { documentShares, heldOn, revokeDocumentShare, shareDocument, type DocumentKind, type SharedDocument } from './documentShares.service.ts';
 
 type Held = 'owner' | 'view' | 'copy';
@@ -33,7 +35,7 @@ const notFound = () => new AppError('not_found', 'no such workbook', { code: 'wo
 const stale = () => new AppError('conflict', 'the workbook changed since you read it', { code: 'workspace.workbook_stale' });
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-export const blankDocument = (): WorkbookDocument => ({ schemaVersion: '1', sheets: [{ id: 'sheet-1', name: 'Sheet1', cells: {} }], liveRanges: [] });
+export const blankDocument = (): WorkbookDocument => ({ schemaVersion: '1', sheets: [{ id: 'sheet-1', name: 'Sheet1', cells: {} }], liveRanges: [], answerRanges: [] });
 const documentOf = (w: Workbook): WorkbookDocument => workbookDocument.parse(w.document);
 
 function summaryOf(w: Workbook, held: Held) {
@@ -61,11 +63,15 @@ async function readable(deps: WorkspaceDeps, me: Member, id: string): Promise<{ 
   return found;
 }
 
-/** Each range's cells on its sheet: a header row and `limit` rows of its properties. */
-function footprint(r: LiveRange): { col: number; row: number; cols: number; rows: number } | undefined {
+/** Each range's cells on its sheet: a header row and `limit` rows of its properties (or, D420, of an answer's columns). */
+function footprint(r: LiveRange | AnswerRange): { col: number; row: number; cols: number; rows: number } | undefined {
   const at = parseCell(r.anchor);
-  return at === undefined ? undefined : { ...at, cols: r.propertyIds.length, rows: r.limit + 1 };
+  return at === undefined ? undefined : { ...at, cols: 'propertyIds' in r ? r.propertyIds.length : r.columns, rows: r.limit + 1 };
 }
+/** Every range a workbook places: live ranges and (D420) answers kept from Ask. */
+const placedOf = (doc: WorkbookDocument): (LiveRange | AnswerRange)[] => [...doc.liveRanges, ...doc.answerRanges];
+/** The answers a workbook holds, by plan and binding: only Ask adds one (D420); the owner keeps, moves or removes them. */
+const answersOf = (doc: WorkbookDocument): Set<string> => new Set(doc.answerRanges.map((r) => `${r.planId}:${r.bindingId}`));
 const inside = (f: { col: number; row: number; cols: number; rows: number }, col: number, row: number) =>
   col >= f.col && col < f.col + f.cols && row >= f.row && row < f.row + f.rows;
 
@@ -73,7 +79,7 @@ const inside = (f: { col: number; row: number; cols: number; rows: number }, col
 async function checkRanges(deps: WorkspaceDeps, ctx: Context, doc: WorkbookDocument): Promise<void> {
   const refuse = (message: string, code: string) => new AppError('validation', message, { code });
   const placed: { sheetId: string; f: NonNullable<ReturnType<typeof footprint>> }[] = [];
-  for (const r of doc.liveRanges) {
+  for (const r of placedOf(doc)) {
     const sheet = doc.sheets.find((s) => s.id === r.sheetId);
     const f = footprint(r);
     if (sheet === undefined || f === undefined) throw refuse('a live range is on a sheet the workbook does not have', 'workspace.range_sheet_unknown');
@@ -146,6 +152,10 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
   // Only its owner edits: anyone else is told it does not exist, before anything of the edit is read.
   const current = await inTransaction(deps.databases.pool('control'), me.request, (db) => workbookRepo.findById(db, id), { readOnly: true });
   if (!current || current.ownerMembershipId !== me.membershipId) throw notFound();
+  const held = answersOf(documentOf(current));
+  if ([...answersOf(input.document)].some((a) => !held.has(a))) {
+    throw new AppError('validation', 'an answer is added to a workbook only by keeping it from Ask', { code: 'workspace.workbook_answer_unknown' });
+  }
   await checkRanges(deps, ctx, input.document);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const w = await workbookRepo.findForUpdate(db, id);
@@ -200,10 +210,81 @@ export async function readRange(deps: WorkspaceDeps, ctx: Context,
   };
 }
 
+/**
+ * D420: what Ask made, kept as a workbook by its owner: its words as typed cells and its answers as answer ranges, down one
+ * sheet, each answer placed by how it reads now (its width and its rows), a row between; made, or brought up to date
+ * where Ask wrote it last (refused as stale when it was edited since, so an edit made in Studio is never lost).
+ */
+export async function writeFromAsk(deps: WorkspaceDeps, ctx: Context, input: {
+  workbook?: { id: string; lockVersion: number } | undefined; name: string;
+  items: ({ kind: 'text'; text: string } | { kind: 'answer'; id: string; planId: string; bindingId: string })[];
+}): Promise<WorkbookView> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'workbook.save' });
+  const cells: Record<string, string> = {};
+  const answerRanges: AnswerRange[] = [];
+  let row = 0;
+  for (const item of input.items) {
+    if (item.kind === 'text') {
+      if (item.text.trim() === '') continue;
+      // Words, never a formula: a typed "=" stays text.
+      cells[`A${row + 1}`] = item.text.startsWith('=') ? ` ${item.text}` : item.text;
+      row += 2;
+      continue;
+    }
+    const read = await readAnswer(deps, ctx, { id: item.id, planId: item.planId, bindingId: item.bindingId }, 1_000);
+    if (read.refused !== null) throw new AppError('validation', `an answer in it could not be read for you: ${read.refused}`, { code: 'workspace.workbook_answer_refused' });
+    const columns = Math.max(1, Math.min(50, read.header.length));
+    const limit = Math.max(1, Math.min(1_000, read.total ?? read.rows.length));
+    if (row + limit + 1 > MAX_ROWS) throw new AppError('bounds', 'its answers run past the end of a sheet', { code: 'workspace.workbook_too_long' });
+    answerRanges.push({ id: item.id, sheetId: 'sheet-1', anchor: `A${row + 1}`, planId: item.planId, bindingId: item.bindingId, columns, limit });
+    row += limit + 2;
+  }
+  const document: WorkbookDocument = { schemaVersion: '1', sheets: [{ id: 'sheet-1', name: 'Sheet1', cells }], liveRanges: [], answerRanges };
+  await checkRanges(deps, ctx, document);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    if (input.workbook === undefined) {
+      const w = await workbookRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name: input.name, document: document as never });
+      await recordEvent(db, me, ctx.correlationId, { event: 'workbook_created', resource: { type: 'workbook', id: w.id }, detail: { copied_from: null, from_ask: true, answers: answerRanges.length } });
+      return viewOf(w, 'owner');
+    }
+    const w = await workbookRepo.findForUpdate(db, input.workbook.id);
+    if (!w || w.ownerMembershipId !== me.membershipId) throw notFound();
+    if (w.archivedAt !== null) throw new AppError('conflict', 'an archived workbook is not edited', { code: 'workspace.workbook_archived' });
+    if (w.lockVersion !== input.workbook.lockVersion) throw stale();
+    const saved = (await workbookRepo.update(db, w.id, { name: input.name, document: document as never, lockVersion: w.lockVersion + 1 }))!;
+    await recordEvent(db, me, ctx.correlationId, {
+      event: 'workbook_saved', resource: { type: 'workbook', id: w.id },
+      detail: { sheets: 1, cells: Object.keys(cells).length, live_ranges: 0, answers: answerRanges.length, from_ask: true },
+    });
+    return viewOf(saved, 'owner');
+  });
+}
+
+/** D420: an answer range read as the caller, cut to the cells it covers (and saying so where the answer is now longer or wider). */
+export async function readAnswerRange(deps: WorkspaceDeps, ctx: Context, r: AnswerRange): Promise<RangeRead> {
+  const read = await readAnswer(deps, ctx, { id: r.id, planId: r.planId, bindingId: r.bindingId }, r.limit);
+  const cut = (row: unknown[]) => row.slice(0, r.columns);
+  return {
+    id: r.id, header: cut(read.header) as string[], rows: read.rows.slice(0, r.limit).map(cut), total: read.total ?? 0,
+    truncated: read.truncated || read.header.length > r.columns, computedAt: read.computedAt, withheld: read.withheld, refused: read.refused,
+    ids: [], lineage: read.lineage,
+  };
+}
+
+/** Every range a workbook places, read as the caller: live ranges' objects and answers' rows. */
+async function readAll(deps: WorkspaceDeps, ctx: Context, doc: WorkbookDocument): Promise<RangeRead[]> {
+  const types = await typesOf(deps, ctx, doc.liveRanges.map((r) => r.objectSetId));
+  return Promise.all([
+    ...doc.liveRanges.map((r) => readRange(deps, ctx, r, types.get(r.objectSetId))),
+    ...doc.answerRanges.map((r) => readAnswerRange(deps, ctx, r)),
+  ]);
+}
+
 export async function readRanges(deps: WorkspaceDeps, ctx: Context, id: string) {
   const me = member(ctx);
   const { w } = await readable(deps, me, id);
-  const ranges = await Promise.all(documentOf(w).liveRanges.map((r) => readRange(deps, ctx, r)));
+  const ranges = await readAll(deps, ctx, documentOf(w));
   return { ranges: ranges.map(({ lineage: _l, ids: _i, ...rest }) => ({ ...rest, rows: rest.rows as import('zod').z.core.util.JSONType[][] })) };
 }
 
@@ -212,8 +293,17 @@ export async function copy(deps: WorkspaceDeps, ctx: Context, id: string, name: 
   const { w, held } = await readable(deps, me, id);
   if (held === 'view') throw new AppError('forbidden', 'this workbook is shared with you to open, not to copy', { code: 'workspace.workbook_copy_not_shared' });
   await demand(deps, ctx, { permission: 'workbook.save' });
+  // D420: each answer's bound values copied under a binding of the copy's own.
+  const doc = documentOf(w);
+  const answerRanges: AnswerRange[] = [];
+  for (const r of doc.answerRanges) {
+    const bindingId = uuidv7();
+    await deps.services.call(copyPlanBinding, { params: { bindingId: r.bindingId }, body: { toBindingId: bindingId } }, { request: ctx.request, correlationId: ctx.correlationId })
+      .catch((error: unknown) => { if (!(isAppError(error) && error.category === 'not_found')) throw error; });
+    answerRanges.push({ ...r, bindingId });
+  }
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
-    const made = await workbookRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name, document: w.document as never });
+    const made = await workbookRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name, document: { ...doc, answerRanges } as never });
     await recordEvent(db, me, ctx.correlationId, { event: 'workbook_created', resource: { type: 'workbook', id: made.id }, detail: { copied_from: w.id } });
     return viewOf(made, 'owner');
   });
@@ -258,7 +348,7 @@ export async function shares(deps: WorkspaceDeps, ctx: Context, id: string) {
 /** Every sheet's values as computed for the exporter: its live ranges read as them, its formulas evaluated over them. */
 export function computedSheets(doc: WorkbookDocument, reads: readonly { id: string; header: string[]; rows: unknown[][] }[], today: string): { name: string; rows: Value[][] }[] {
   const overlay = new Map<string, Value>();
-  for (const r of doc.liveRanges) {
+  for (const r of placedOf(doc)) {
     const read = reads.find((x) => x.id === r.id);
     const sheet = doc.sheets.find((s) => s.id === r.sheetId);
     const at = parseCell(r.anchor);
@@ -292,8 +382,7 @@ export async function exportWorkbook(deps: WorkspaceDeps, ctx: Keyed, id: string
   const { w } = await readable(deps, me, id);
   const doc = documentOf(w);
   // Each set's type, so the export carries the markings of the type versions its ranges read.
-  const types = await typesOf(deps, ctx, doc.liveRanges.map((r) => r.objectSetId));
-  const reads = await Promise.all(doc.liveRanges.map((r) => readRange(deps, ctx, r, types.get(r.objectSetId))));
+  const reads = await readAll(deps, ctx, doc);
   const sheets = computedSheets(doc, reads, new Date().toISOString().slice(0, 10));
   const inputs = [
     { node: { kind: 'workbook' as const, refId: w.id, version: String(w.lockVersion) }, relation: 'exported_from' as const },
@@ -340,8 +429,7 @@ export async function workbookFigures(deps: WorkspaceDeps, ctx: Context, workboo
   const index = doc.sheets.findIndex((s) => s.id === sheetId);
   const [from, to] = range.split(':').map((c) => parseCell(c));
   if (index < 0 || from === undefined || to === undefined) return { header: [], rows: [], refused: 'the workbook no longer has that sheet or range', lineage: [] };
-  const types = await typesOf(deps, ctx, doc.liveRanges.map((r) => r.objectSetId));
-  const reads = await Promise.all(doc.liveRanges.map((r) => readRange(deps, ctx, r, types.get(r.objectSetId))));
+  const reads = await readAll(deps, ctx, doc);
   const computed = computedSheets(doc, reads, new Date().toISOString().slice(0, 10))[index]!;
   const rows: string[][] = [];
   for (let r = Math.min(from.row, to.row); r <= Math.max(from.row, to.row); r++) {

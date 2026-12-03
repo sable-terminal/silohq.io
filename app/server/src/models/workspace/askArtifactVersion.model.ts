@@ -24,7 +24,9 @@ export interface AskArtifactVersion {
     | 'removed'
     | 'moved'
     | 'renamed'
-    | 'asked';
+    | 'asked'
+    | 'columns'
+    | 'sorted';
   outline: JsonValue;
   /**
    * Record value: AES-256-GCM under the organisation data key, as an Ask question. Never indexed or
@@ -53,7 +55,9 @@ export interface NewAskArtifactVersion {
     | 'removed'
     | 'moved'
     | 'renamed'
-    | 'asked';
+    | 'asked'
+    | 'columns'
+    | 'sorted';
   outline: JsonValue;
   texts?: Buffer | null;
   textsPurgedAt?: string | null;

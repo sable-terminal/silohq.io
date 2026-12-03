@@ -903,4 +903,11 @@ instead of a fixed card for each kind of answer. The programme is `siloAskMakesP
     worked out for whoever reads it. Words carrying a figure are sent back once, then refused.
   - **How a new answer is first shown:** decided from the question's words and the plan's shape, never by the model;
     otherwise on its table.
+- **Tables worked on by hand, and kept as a workbook (D420)**: amends 31.5, 37.4 and 42.
+  - **Columns and sort:** an answer's table keeps its shown columns and sort as a version, by name only. A sort orders
+    the rows only where the whole answer is on one page.
+  - **Changing a value:** a row's record is changed through its Actions, never by typing into the table.
+  - **Answers in workbooks:** a workbook holds answer ranges, each an answer's plan with the workbook's own binding,
+    read live as whoever opens it and calculated over. Only Ask adds one.
+  - **Keeping:** what Ask made is kept as a report or a workbook, and kept again only where it was not changed since.
 

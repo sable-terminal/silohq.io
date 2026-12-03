@@ -201,6 +201,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     getWorkbook: { handle: (input, ctx) => workbooks.get(deps, ctx, input.params.workbookId) } satisfies RouteHandlers<typeof wb.getWorkbook>,
     saveWorkbook: { handle: (input, ctx) => workbooks.save(deps, ctx, input.params.workbookId, input.body) } satisfies RouteHandlers<typeof wb.saveWorkbook>,
     readWorkbookRanges: { handle: (input, ctx) => workbooks.readRanges(deps, ctx, input.params.workbookId) } satisfies RouteHandlers<typeof wb.readWorkbookRanges>,
+    writeAskWorkbook: { handle: (input, ctx) => workbooks.writeFromAsk(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => workbooks.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof wb.writeAskWorkbook>,
     copyWorkbook: {
       handle: (input, ctx) => workbooks.copy(deps, ctx, input.params.workbookId, input.body.name),
       resultRef: (out) => out.id,

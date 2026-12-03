@@ -10754,12 +10754,16 @@ create table workspace.ask_artifacts (
   -- made to the report in Studio since.
   kept_report_id      uuid,
   kept_report_lock    integer check (kept_report_lock is null or kept_report_lock >= 1),
+  -- D420: kept as a workbook too, the same way.
+  kept_workbook_id    uuid,
+  kept_workbook_lock  integer check (kept_workbook_lock is null or kept_workbook_lock >= 1),
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
   lock_version        integer not null default 1,
   unique (organisation_id, id),
   unique (organisation_id, thread_id, made_at_sequence),
   check ((kept_report_id is null) = (kept_report_lock is null)),
+  check ((kept_workbook_id is null) = (kept_workbook_lock is null)),
   foreign key (organisation_id, thread_id) references workspace.ask_threads (organisation_id, id),
   foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
   check (current_version <= last_version)
@@ -10774,7 +10778,7 @@ create trigger ask_artifacts_frozen before update on workspace.ask_artifacts
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'thread_id', 'owner_membership_id', 'made_at_sequence', 'created_at');
 
 grant select, insert on workspace.ask_artifacts to silo_app;
-grant update (current_version, last_version, kept_report_id, kept_report_lock, lock_version) on workspace.ask_artifacts to silo_app;
+grant update (current_version, last_version, kept_report_id, kept_report_lock, kept_workbook_id, kept_workbook_lock, lock_version) on workspace.ask_artifacts to silo_app;
 grant select (id, organisation_id, thread_id, made_at_sequence, current_version, last_version, kept_report_id, created_at, updated_at)
   on workspace.ask_artifacts to silo_report;
 
@@ -10789,7 +10793,7 @@ create table workspace.ask_artifact_versions (
   -- The turn that made it, when Ask did.
   turn_sequence       integer check (turn_sequence is null or turn_sequence >= 1),
   -- What changed, as Silo names it (shown_as, words, added, removed, moved, renamed, made): never a value.
-  change              text not null check (change in ('made', 'shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed', 'asked')),
+  change              text not null check (change in ('made', 'shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed', 'asked', 'columns', 'sorted')),
   -- The blocks as references: each answer's turn, plan and binding and how it is shown; a text block's style. No values.
   outline             jsonb not null check (jsonb_typeof(outline) = 'object'),
   -- The words (title and each text block's), sealed under the organisation's data key, bound to this row.
@@ -10891,6 +10895,12 @@ create trigger workbooks_frozen before update on workspace.workbooks
 
 grant select, insert, update on workspace.workbooks to silo_app;
 grant select on workspace.workbooks to silo_report;
+
+-- D420: what Ask made, kept as a workbook.
+alter table workspace.ask_artifacts
+  add constraint ask_artifacts_kept_workbook_fkey
+    foreign key (organisation_id, kept_workbook_id) references workspace.workbooks (organisation_id, id);
+create index ask_artifacts_kept_workbook on workspace.ask_artifacts (organisation_id, kept_workbook_id) where kept_workbook_id is not null;
 
 -- ---------------------------------------------------------------------------
 -- workspace.reports

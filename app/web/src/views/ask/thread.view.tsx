@@ -26,6 +26,7 @@ import { isLoneFigure, ResultByRef, ResultView, useResultNames, type Representat
 import { proseOf } from '../../results/prose.result.ts';
 import { shapeOf, type Archetype } from '../../results/structure.result.ts';
 import { KIND_LABEL } from './artifactEdit.view.ts';
+import type { TableChoice } from '../../components/result.component.tsx';
 import artifactStyles from './artifact.view.module.css';
 import { AskNext } from '../../results/narrative.result.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
@@ -212,6 +213,8 @@ export interface Shown {
   onRepresentation?: ((representation: Representation) => void) | undefined;
   /** D420: each object row changed through its Actions. */
   rowAction?: ((object: { objectTypeId: string; id: string }) => React.ReactNode) | undefined;
+  /** D420: its table's columns and sort, kept as versions. */
+  table?: Pick<TableChoice, 'columns' | 'sort' | 'onColumns' | 'onSort'> | undefined;
 }
 
 /** An answer in full: its result, how it was answered, and what can be done with it next. Shown in the work pane (D418). */
@@ -234,7 +237,7 @@ export function Answer({ threadId, turn, shown }: { threadId: string; turn: Turn
     <div className={styles.answer}>
       <ResultByRef key={resultRef} queryId={resultRef} label={`Answer to turn ${turn.sequence}`} expired={() => again} question={asked.get(turn.id) ?? turn.question ?? undefined}
         behind={turn.manifestId !== null && turn.chain === null ? (key) => <Behind threadId={threadId} sequence={turn.sequence} groupKey={key} /> : undefined}
-        archetype={shown?.archetype} representation={shown?.representation} onArchetype={shown?.onArchetype} onRepresentation={shown?.onRepresentation} rowAction={shown?.rowAction} />
+        archetype={shown?.archetype} representation={shown?.representation} onArchetype={shown?.onArchetype} onRepresentation={shown?.onRepresentation} rowAction={shown?.rowAction} table={shown?.table} />
       {turn.manifestId !== null && turn.chain !== null ? <AnsweredInSteps turn={turn} manifestId={turn.manifestId} chain={turn.chain} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <AnalyseFurther threadId={threadId} turn={turn} /> : null}

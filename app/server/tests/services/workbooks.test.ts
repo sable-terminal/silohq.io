@@ -50,6 +50,7 @@ const doc = (extra: Partial<WorkbookDocument> = {}): WorkbookDocument => ({
   schemaVersion: '1',
   sheets: [{ id: 'sheet-1', name: 'Invoices', cells: { A1: 'Invoices by customer', D1: '=SUM(B4:B103)', D2: '=COUNT(B4:B103)', E1: '=D1/D2' } }],
   liveRanges: [{ id: 'range-1', sheetId: 'sheet-1', anchor: 'A3', objectSetId: setId, propertyIds: [f.prop('customer'), f.prop('total')], limit: 100 }],
+  answerRanges: [],
   ...extra,
 });
 

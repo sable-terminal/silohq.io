@@ -731,6 +731,28 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await pane.getByRole('button', { name: 'Version 4 of 4' }).waitFor();
     await shot(page, 'ask-changed');
     openReply = undefined;
+    // D420: worked on as a table: sorted by a header (the whole answer is on its page), a column hidden, each a version;
+    // then kept as a workbook, its answer a live range.
+    await pane.getByRole('tab', { name: 'Table' }).click();
+    await pane.getByRole('button', { name: 'Version 5 of 5' }).waitFor();
+    const table = pane.getByRole('table').first();
+    await table.getByRole('button', { name: /^Suppliers/ }).click();
+    await pane.getByRole('button', { name: 'Version 6 of 6' }).waitFor();
+    assert.equal(await table.getByRole('columnheader', { name: /Suppliers/ }).getAttribute('aria-sort'), 'ascending');
+    assert.match(await table.locator('tbody tr').first().innerText(), /west/);
+    await pane.getByRole('button', { name: /^Columns/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Region' }).click();
+    await pane.getByRole('button', { name: 'Version 7 of 7' }).waitFor();
+    assert.equal(await table.getByRole('columnheader', { name: 'Region' }).count(), 0);
+    await pane.getByRole('button', { name: 'More ways to keep it' }).click();
+    await page.getByRole('menuitem', { name: /Keep as a workbook/ }).click();
+    await toast('Kept as a workbook').waitFor();
+    await toast('Kept as a workbook').getByRole('button', { name: 'Open it' }).click();
+    await page.waitForURL(/\/studio\/workbooks\/\?workbook=/);
+    await page.getByText('north', { exact: true }).first().waitFor();
+    await shot(page, 'ask-workbook');
+    await page.goBack();
+    await page.waitForURL(/\/ask\/threads\//);
     await pane.getByRole('link', { name: 'Open in Analysis' }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
     await page.getByRole('list', { name: 'Steps' }).getByRole('listitem', { name: 'Step 2' }).waitFor();

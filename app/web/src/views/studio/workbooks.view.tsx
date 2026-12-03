@@ -71,19 +71,24 @@ function overlayOf(doc: Doc, ranges: Ranges | undefined): { values: Map<string, 
   const values = new Map<string, Value>();
   const headers = new Set<string>();
   const live = new Set<string>();
-  for (const r of doc.liveRanges) {
+  // Live ranges' objects and (D420) answers kept from Ask, each over the cells it covers.
+  const placed = [
+    ...doc.liveRanges.map((r) => ({ id: r.id, sheetId: r.sheetId, anchor: r.anchor, cols: r.propertyIds.length, limit: r.limit })),
+    ...doc.answerRanges.map((r) => ({ id: r.id, sheetId: r.sheetId, anchor: r.anchor, cols: r.columns, limit: r.limit })),
+  ];
+  for (const r of placed) {
     const read = ranges?.find((x) => x.id === r.id);
     const sheet = doc.sheets.find((s) => s.id === r.sheetId);
     const at = parseCell(r.anchor);
     if (sheet === undefined || at === undefined) continue;
-    for (let c = 0; c < r.propertyIds.length; c++) {
+    for (let c = 0; c < r.cols; c++) {
       const k = key(sheet.name, at.col + c, at.row);
       headers.add(k);
       live.add(k);
       values.set(k, read?.header[c] ?? '…');
     }
     for (let i = 0; i < r.limit; i++) {
-      for (let c = 0; c < r.propertyIds.length; c++) live.add(key(sheet.name, at.col + c, at.row + 1 + i));
+      for (let c = 0; c < r.cols; c++) live.add(key(sheet.name, at.col + c, at.row + 1 + i));
     }
     read?.rows.forEach((row, i) => row.forEach((v, c) => values.set(key(sheet.name, at.col + c, at.row + 1 + i),
       v === null || typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? v : JSON.stringify(v))));

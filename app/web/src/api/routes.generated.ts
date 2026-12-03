@@ -328,7 +328,7 @@ export const ROUTES = {
   investigateRecognition: { method: 'POST', path: '/api/v1/recognition/investigations', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false, timeoutMs: 200000 },
   issueAgentEnrolmentToken: { method: 'POST', path: '/api/v1/connect/agent-pools/:poolId/enrolment-tokens', keyed: false, session: 'complete', access: { permission: 'agent.enrol' }, writes: true },
   issueScimToken: { method: 'POST', path: '/api/v1/scim-tokens', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
-  keepAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/report', keyed: true, session: 'complete', access: { permission: 'report.save' }, writes: true },
+  keepAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/report', keyed: true, session: 'complete', access: 'own', writes: true },
   keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   keepTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/kept', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },

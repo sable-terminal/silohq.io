@@ -20,18 +20,20 @@ import { Menu } from '../../components/menu.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { isApiError } from '../../api/client.api.ts';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Answer } from './thread.view.tsx';
 import { WithReferences } from './references.view.tsx';
+import { Replay, replayPoints } from './replay.view.tsx';
 import {
-  added, CHANGE_LABEL, KIND_LABEL, kindOf, moved, removable, removed, renamed, representedAs, shownAs, worded,
+  added, appUseCase, CHANGE_LABEL, columnsChosen, KIND_LABEL, kindOf, moved, removable, removed, renamed, representedAs, shownAs, sortedBy, worded,
   type Artifact, type ArtifactBlock, type Edit,
 } from './artifactEdit.view.ts';
 import styles from './artifact.view.module.css';
 
 const KIND_ICON: Readonly<Record<ReturnType<typeof kindOf>, IconName>> = { table: 'table', chart: 'chart', summary: 'document', document: 'document', answer: 'chart' };
 export const reportHref = (id: string): string => hrefWith('/studio/reports/', { report: id });
+const workbookHref = (id: string): string => hrefWith('/studio/workbooks/', { workbook: id });
 
 export function ArtifactPane({ threadId, artifactId, onClose }: { threadId: string; artifactId: string; onClose: () => void }) {
   const read = useQuery('readAskArtifact', { params: { artifactId } });
@@ -59,7 +61,47 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState<{ style: 'heading' | 'paragraph'; after?: string | undefined } | undefined>();
   const [editing, setEditing] = useState<string | undefined>();
-  const [askNew, setAskNew] = useState(false);
+  // D420: kept again where it was kept, unless that was changed in Studio since: then, asked, kept anew.
+  const [askNew, setAskNew] = useState<'report' | 'workbook' | undefined>();
+  const blockedOf = usePermits();
+  const mayKeep = { report: blockedOf('createReport'), workbook: blockedOf('createWorkbook') };
+  // D421: kept an eye on (each answer re-run each morning, the person told when it changes), or built into an app by the AI FDE.
+  const { api } = useData();
+  const { lookup } = useVocabulary();
+  const saveView = useMutation('saveWorkspaceView', { invalidates: ['listWorkspaceViews'] });
+  const cron = useMutation('createCron', { invalidates: ['listCrons'] });
+  const engagements = useQuery('listEngagements', blockedOf('listEngagements') === undefined ? {} : null, { staleMs: 60_000 });
+  const engagement = engagements.data?.engagements.find((e) => e.status === 'active') ?? engagements.data?.engagements.find((e) => e.status === 'paused');
+  const describe = useMutation('describeUseCase', { invalidates: ['listUseCases'] });
+  const answersHere = a.blocks.filter((b): b is Extract<ArtifactBlock, { kind: 'answer' }> => b.kind === 'answer');
+  const keepAnEye = async () => {
+    let watched = 0;
+    for (const [i, b] of answersHere.entries()) {
+      const turn = thread.data?.turns.find((t) => t.sequence === b.sequence);
+      const name = `${a.title ?? 'What Ask made'}${answersHere.length > 1 ? ` (${i + 1})` : ''}`.slice(0, 200);
+      const view = await saveView.run({ body: { kind: 'result', name, manifestId: b.manifestId, ...(turn === undefined ? {} : { fromBindingId: turn.id }) } });
+      if (!view.ok) return;
+      const made = await cron.run({ body: {
+        name: `Keep an eye on: ${name}`.slice(0, 200), subject: { savedViewId: view.data.id }, trigger: { schedule: '0 7 * * *' },
+        condition: { kind: 'result', operator: 'differs_from_previous' }, actions: [{ kind: 'notify', recipients: [] }],
+      } });
+      if (!made.ok) return;
+      watched += 1;
+    }
+    if (watched > 0) say(`Each morning Silo runs ${watched === 1 ? 'it' : `its ${watched} answers`} again and tells you on Home when ${watched === 1 ? 'it changes' : 'one changes'}`);
+  };
+  const buildApp = async () => {
+    if (engagement === undefined || lookup === undefined) return;
+    const plans = await Promise.all(answersHere.map((b) => api.call('readCompiledPlan', { params: { planId: b.manifestId } }).then((p) => p.plan, () => undefined)));
+    const description = appUseCase(plans.filter((p): p is NonNullable<typeof p> => p !== undefined) as never, {
+      type: (id) => lookup.typeName(id, true), property: (id) => lookup.propertyName(id),
+    });
+    const out = await describe.run({ params: { engagementId: engagement.id }, body: { description } });
+    if (out.ok) {
+      say('The AI FDE is reading it: its questions, then the app it proposes, come to the use case');
+      router.push(hrefWith('/connect/fde/', { engagement: engagement.id, tab: 'usecases', useCase: out.data.id }) as never);
+    }
+  };
   // What the last action here did, said while the version it speaks of is the one shown (Ask may change it since).
   const [said, setStatus] = useState<{ version: number; text: string } | undefined>();
   const status = said !== undefined && said.version === a.version ? said.text : '';
@@ -74,7 +116,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
     }
   };
   const handled = (error: unknown) => isApiError(error) && (error.code === 'ask.artifact_moved' || error.code === 'ask.artifact_report_changed');
-  const failure = [edit.error, show.error, keep.error].find((e) => e !== undefined && !handled(e));
+  const failure = [edit.error, show.error, keep.error, saveView.error, cron.error, describe.error].find((e) => e !== undefined && !handled(e));
   const save = async (e: Edit): Promise<boolean> => {
     const r = await edit.run({ params: { artifactId: a.id }, body: e });
     if (!r.ok) { failed(r.error); return false; }
@@ -86,13 +128,15 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
     if (!r.ok) return failed(r.error);
     setStatus({ version, text });
   };
-  const keepIt = async (asNew: boolean) => {
-    const r = await keep.run({ params: { artifactId: a.id }, body: { asNew } });
+  const keepIt = async (as: 'report' | 'workbook', asNew: boolean) => {
+    const r = await keep.run({ params: { artifactId: a.id }, body: { asNew, as } });
     if (r.ok) {
-      say(a.keptReportId !== null && !asNew ? 'The report is up to date' : 'Kept as a report', { action: { label: 'Open it', onSelect: () => router.push(reportHref(r.data.reportId) as never) } });
+      const again = (as === 'report' ? a.keptReportId : a.keptWorkbookId) !== null && !asNew;
+      const href = as === 'report' ? reportHref(r.data.kept.id) : workbookHref(r.data.kept.id);
+      say(again ? `The ${as} is up to date` : `Kept as a ${as}`, { action: { label: 'Open it', onSelect: () => router.push(href as never) } });
       return r;
     }
-    if (isApiError(r.error) && r.error.code === 'ask.artifact_report_changed') setAskNew(true);
+    if (isApiError(r.error) && r.error.code === 'ask.artifact_kept_changed') setAskNew(as);
     return r;
   };
   const turns = new Map((thread.data?.turns ?? []).map((t) => [t.sequence, t]));
@@ -127,12 +171,25 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
             renderTrigger={(props) => <Button {...props} size="sm" variant="ghost" iconEnd="chevronDown">Version {a.version} of {a.lastVersion}</Button>} />
           {a.keptReportId !== null ? (
             <>
-              <Button size="sm" icon="refresh" pending={keep.pending} blocked={keep.blocked} onClick={() => void keepIt(false)}>Update the report</Button>
+              <Button size="sm" icon="refresh" pending={keep.pending} blocked={mayKeep.report} onClick={() => void keepIt('report', false)}>Update the report</Button>
               <LinkButton size="sm" variant="ghost" icon="document" href={reportHref(a.keptReportId)}>Open the report</LinkButton>
             </>
           ) : (
-            <Button size="sm" variant="primary" icon="document" pending={keep.pending} blocked={keep.blocked} onClick={() => void keepIt(false)}>Keep as a report</Button>
+            <Button size="sm" variant="primary" icon="document" pending={keep.pending} blocked={mayKeep.report} onClick={() => void keepIt('report', false)}>Keep as a report</Button>
           )}
+          <Menu label="More ways to keep it" items={[
+            a.keptWorkbookId !== null
+              ? { label: 'Update the workbook', icon: 'refresh', blocked: mayKeep.workbook, disabled: keep.pending, onSelect: () => void keepIt('workbook', false) }
+              : { label: 'Keep as a workbook', icon: 'table', description: 'Its answers as live ranges, to calculate over', blocked: mayKeep.workbook, disabled: keep.pending, onSelect: () => void keepIt('workbook', false) },
+            ...(a.keptWorkbookId !== null ? [{ label: 'Open the workbook', icon: 'table' as const, href: workbookHref(a.keptWorkbookId) }] : []),
+            { separator: true as const },
+            { label: 'Keep an eye on it', icon: 'eye' as const, description: 'Each morning Silo runs it again and tells you on Home when it changes',
+              blocked: blockedOf('createCron') ?? blockedOf('saveWorkspaceView'), disabled: saveView.pending || cron.pending || answersHere.length === 0, onSelect: () => void keepAnEye() },
+            { label: 'Build an app from it', icon: 'sparkle' as const, description: 'The AI FDE proposes an app that keeps track of it, for you to accept',
+              blocked: describe.blocked ?? (engagements.data === undefined ? (engagements.error !== undefined || blockedOf('listEngagements') !== undefined ? 'Only people who can see the AI FDE can ask it to build an app' : 'Reading the AI FDE')
+                : engagement === undefined ? 'The AI FDE builds it: start it under Connect, AI FDE' : undefined),
+              disabled: describe.pending || answersHere.length === 0, onSelect: () => void buildApp() },
+          ]} renderTrigger={(props) => <IconButton {...props} label="More ways to keep it" icon="more" size="sm" />} />
           <IconButton label="Close" icon="close" size="sm" onClick={onClose} />
         </div>
       </div>
@@ -150,8 +207,16 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
                     onArchetype: (next) => { if (next !== b.archetype) void save(shownAs(a, b.id, next)); },
                     onRepresentation: (next) => { if (next !== b.representation) void save(representedAs(a, b.id, next)); },
                     rowAction: (o) => <ChangeRecord object={o} />,
+                    table: {
+                      columns: b.columns, sort: b.sort,
+                      onColumns: (columns) => void save(columnsChosen(a, b.id, columns)),
+                      onSort: (sort) => void save(sortedBy(a, b.id, sort)),
+                    },
                   }} />
                 ) : thread.status === 'error' ? <ErrorMessage error={thread.error} onRetry={thread.refetch} /> : <Loading label="Reading the answer" block={false} />
+              ) : null}
+              {b.kind === 'answer' ? (
+                <ReplayButton resultRef={turns.get(b.sequence)?.resultRef ?? b.resultRef} title={a.title ?? 'What Ask made'} />
               ) : editing === b.id ? (
                 <Words style={b.style} initial={b.text ?? ''} pending={edit.pending} onCancel={() => setEditing(undefined)}
                   onSave={async (text) => { if (await save(worded(a, b.id, text))) setEditing(undefined); }} />
@@ -182,13 +247,27 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
         <p className={styles.note}>
           Every figure here is an answer Silo worked out from your systems, read as whoever opens it; none is typed in.
           {a.keptReportId !== null ? <> Kept as <Link href={reportHref(a.keptReportId) as never}>a report</Link>.</> : null}
+          {a.keptWorkbookId !== null ? <> Kept as <Link href={workbookHref(a.keptWorkbookId) as never}>a workbook</Link>.</> : null}
         </p>
       </div>
-      <ConfirmDialog open={askNew} onClose={() => setAskNew(false)} title="Keep it as a new report?" confirmLabel="Keep as a new report"
-        onConfirm={() => keepIt(true)}>
-        <p>The report it was kept as has been changed in Studio since, so it is not overwritten. Keep this as a new report instead? The other stays as it is.</p>
+      <ConfirmDialog open={askNew !== undefined} onClose={() => setAskNew(undefined)} title={`Keep it as a new ${askNew ?? 'report'}?`} confirmLabel={`Keep as a new ${askNew ?? 'report'}`}
+        onConfirm={() => keepIt(askNew ?? 'report', true)}>
+        <p>The {askNew ?? 'report'} it was kept as has been changed in Studio since, so it is not overwritten. Keep this as a new {askNew ?? 'report'} instead? The other stays as it is.</p>
       </ConfirmDialog>
     </aside>
+  );
+}
+
+/** D422: an answer over time played as a picture drawing itself, and made into a video, where the answer is one. */
+function ReplayButton({ resultRef, title }: { resultRef: string | null; title: string }) {
+  const result = useQuery('readResult', resultRef === null ? null : { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
+  const [open, setOpen] = useState(false);
+  if (resultRef === null || result.data === undefined || replayPoints(result.data) === undefined) return null;
+  return (
+    <>
+      <div className={styles.add}><Button size="sm" variant="ghost" icon="play" onClick={() => setOpen(true)}>Play it over time</Button></div>
+      {open ? <Replay resultRef={resultRef} title={title} onClose={() => setOpen(false)} /> : null}
+    </>
   );
 }
 

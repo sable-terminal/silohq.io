@@ -37,11 +37,29 @@ export const liveRange = z.strictObject({
 });
 export type LiveRange = z.infer<typeof liveRange>;
 
+/**
+ * D420, an Ask answer kept in a workbook: its plan run with the workbook's own binding of the values it was asked with,
+ * as whoever opens it, placed at an anchor like a live range. Only Ask adds one (keeping what it made); the owner
+ * moves or removes it. Its width and rows are as it was first read: the cells it covers. A later read longer or wider
+ * is cut to them, and says so.
+ */
+export const answerRange = z.strictObject({
+  id: slug,
+  sheetId: slug,
+  anchor: cellRef,
+  planId: z.uuid(),
+  bindingId: z.uuid(),
+  columns: z.int().min(1).max(50),
+  limit: z.int().min(1).max(1_000),
+});
+export type AnswerRange = z.infer<typeof answerRange>;
+
 export const MAX_CELLS = 50_000;
 export const workbookDocument = z.strictObject({
   schemaVersion: z.literal('1'),
   sheets: z.array(workbookSheet).min(1).max(20),
   liveRanges: z.array(liveRange).max(10).default([]),
+  answerRanges: z.array(answerRange).max(10).default([]),
 }).refine((d) => d.sheets.reduce((n, s) => n + Object.keys(s.cells).length, 0) <= MAX_CELLS, `a workbook holds at most ${MAX_CELLS} cells`);
 export type WorkbookDocument = z.infer<typeof workbookDocument>;
 
@@ -130,6 +148,25 @@ export const revokeWorkbookShare = defineContract({
 export const listWorkbookShares = defineContract({
   service: 'workspace', name: 'listWorkbookShares', method: 'GET', path: '/v1/workbooks/:workbookId/shares', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params, response: z.object({ shares: z.array(workbookShareView) }),
+});
+
+/**
+ * D420: what Ask made, kept as a workbook by its owner (the ask service calls, as them): its words as typed cells and its
+ * answers as answer ranges down one sheet, each placed by how it reads now; made, or brought up to date where Ask wrote
+ * it last (refused as stale when it was edited since). Its answers' bindings are the workbook's own, copied by Ask.
+ */
+export const writeAskWorkbook = defineContract({
+  service: 'workspace', name: 'writeAskWorkbook', method: 'POST', path: '/v1/ask-workbooks', callers: ['ask'],
+  context: 'organisation', idempotency: 'keyed',
+  body: z.strictObject({
+    workbook: z.strictObject({ id: z.uuid(), lockVersion: z.int().min(1) }).optional(),
+    name: z.string().trim().min(1).max(200),
+    items: recordValue(z.array(z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('text'), text: z.string().max(10_000) }),
+      z.strictObject({ kind: z.literal('answer'), id: slug, planId: z.uuid(), bindingId: z.uuid() }),
+    ])).min(1).max(60)),
+  }),
+  response: workbookView, status: 201, maxBodyBytes: 1024 * 1024,
 });
 
 /** Into Files: every sheet's values as computed now for the exporter, with the markings of what the live ranges read. */

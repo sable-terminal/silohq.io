@@ -39,8 +39,8 @@ This document is its record: what it guarantees, the order of work, and what eac
 |---|---|---|
 | D418 | The work pane and the model: artifacts with versions, undo and redo, history; edited by hand (rename, show another way, headings and paragraphs, move, remove); kept as a live report. | Done, 3 Dec |
 | D419 | Ask makes tables, charts and documents and changes them when asked ("make it weekly", "drop Corrin", "write this up for the board"): a follow-up edits the open thing as a new version. | Done, 3 Dec |
-| D420 | Tables edited by hand (sort, filter, columns); a changed value becomes a proposed change through its Action, reversible; kept as a workbook. | Next |
-| D421 | Apps and notebooks from Ask ("keep an eye on…"); kept as a Studio app or notebook. | |
+| D420 | Tables edited by hand (sort, filter, columns); a changed value becomes a proposed change through its Action, reversible; kept as a workbook. | Done, 3 Dec |
+| D421 | Apps and notebooks from Ask ("keep an eye on…"); kept as a Studio app or notebook. | Next |
 | D422 | Replays and video: a chart, map or canvas played over time, narrated optionally, saved to Files. | |
 
 After each stage, the benchmark questions are run again on both companies (`app/web/tests/benchmark`).
@@ -197,4 +197,97 @@ properties, measures; names, never values). Never its words: they are record val
   - something new made anew, as a chart;
   - another's artifact refused.
 - The Studio browser test asks about the open thing and sees the paragraph with the answer's sentence drawn in it.
+
+## D420: tables worked on by hand, and kept as a workbook (3 December 2026)
+
+**What a person sees.**
+
+- **Columns:** an answer's table in the pane has a Columns menu to show or hide columns. The first column of a list,
+  which opens each record, always shows.
+- **Sorting:** its headers sort it, up, down, then as it came.
+- **Versions:** each choice is a version, undone like any other.
+- **One page versus many:** a sort orders the rows only where the whole answer is on one page. Where it runs to more,
+  the header says so and suggests asking ("sort it by …"). One page of many sorted would mislead.
+- **Changing a record:** each row of a list has Change. It opens the record with its Actions, so a change is proposed,
+  approved where the organisation asks, written to its system, and can be reverted (Governance, Changes). A value is
+  never typed into the table.
+- **More ways to keep it:** "Keep as a workbook" (or Update the workbook, Open the workbook) sits beside "Keep as a
+  report".
+
+**What was built.**
+
+- **Answer blocks** carry `columns` (names, in order; null for all) and `sort` (a column and direction). These are
+  references, never values. The new version kinds are `columns` and `sorted`.
+- **A replaced answer** (D419) is shown whole, its old choices cleared.
+- **The table** (`ResultTable`) takes a `choice`:
+  - a Columns menu;
+  - headers marked with `aria-sort`;
+  - a pure, shared sort (`utils/rows.util.ts`): numbers as numbers, words with numbers in them in order, empty last.
+- **Workbooks gain `answerRanges`:**
+  - **Contents:** an answer's plan, a binding of the workbook's own, an anchor, and the width and rows it covers.
+  - **Reading:** each is read live as whoever opens the workbook, cut to its cells, and saying so when the answer has
+    grown.
+  - **Placement:** they're placed and checked like live ranges (on the sheet, over no typed cell, overlapping
+    nothing).
+  - **Use:** they're calculated over by formulas, exported and copied (a copy copies the binding).
+  - **Adding:** only Ask adds one (`workspace.writeAskWorkbook`, called by the ask service); in Studio the owner moves
+    or removes it (`workspace.workbook_answer_unknown`).
+  - **Layout:** Ask lays them down one sheet in order with the words as cells. A reference to an answer, which a cell
+    cannot draw, points to it above or below. A typed "=" stays text.
+- **Keeping:** `keepAskArtifact` takes `as` (report or workbook) and answers with what it kept. Keeping again updates
+  the same one, unless it was changed in Studio since (`ask.artifact_kept_changed`), when it's kept anew only if asked.
+  The answer reading shared by reports and workbooks is in `services/workspace/answers.service.ts`.
+
+**Tests.**
+
+- Server, the query suite's D420 test:
+  - columns and sort as versions;
+  - kept as a workbook: its title and words as cells, the answer as a live range read with rows, a reference pointing
+    to its answer;
+  - an answer refused when added in Studio;
+  - a copy with its own binding;
+  - kept again into the same workbook.
+- The browser test:
+  - the table sorted by a header (`aria-sort`, west first);
+  - a column hidden;
+  - kept as a workbook and opened, its answer's rows in the grid.
+
+**Not yet.**
+
+- Filtering a table by a value: a filter holds a value, so it belongs in the plan. It is asked for ("only the north
+  region") through D419's replacement, not kept beside the outline.
+
+## D421: kept an eye on, built into an app, kept as a notebook (in progress)
+
+**Built so far (client):**
+
+- **Keep an eye on it** is in the pane's "More ways to keep it". It saves each answer as a view, with the turn's values
+  copied, and makes a Cron on it: each morning at seven the answer is run again, and the person is told on Home when it
+  differs from the last run. It's offered where the person may make Crons and views.
+- **Build an app from it** describes what the thing is about to the organisation's AI FDE as a use case (`appUseCase`):
+  - It says, in the vocabulary's names, what each answer measures, over which type, grouped by what. It never gives a
+    value or a filter's value, so nothing of the records goes to the model.
+  - It asks for an app that shows each as it is now, what changed, and what needs attention, with the Actions that fit.
+  - The AI FDE asks its questions and proposes the app for the person to accept, as D416's "Fix it" does.
+
+**Next:** keep as a notebook. The words become text cells and each answer a question cell, over a binding of the
+notebook's own.
+
+## D422: replays and video (in progress)
+
+**Built so far (client):**
+
+- **Play it over time:** an answer that is one figure over time, wholly on its page, has "Play it over time" in the
+  pane.
+  - A canvas draws it period by period from the answer's own figures, as the reader may see them.
+  - It shows the period and figure it's at, and then the answer's sentence.
+  - About two thirds of a second a period, between six and thirty seconds, holding the whole picture at the end.
+- **Make a video:** it's recorded in the browser (MediaRecorder, WebM) and can be downloaded. Nothing leaves the browser
+  until the person keeps it.
+- **Read it aloud:** the browser speaks the answer's sentence as it plays. The video itself is silent, and the page says
+  so.
+- **Not made up:** nothing in a replay is generated footage. Every bar is a figure of the answer.
+
+**Next:** keep a video in Files as an export carrying the markings of what the answer read. The planned export source is
+`ask_artifact`, only from Ask.
 

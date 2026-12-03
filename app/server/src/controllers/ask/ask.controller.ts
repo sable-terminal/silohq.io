@@ -50,10 +50,10 @@ export function askController(deps: AskDeps) {
     keepAskArtifact: {
       handle: (input, ctx) => artifacts.keep(deps, ctx, input.params.artifactId, input.body),
       // The artifact and the report it was kept as, so a retry replies as the first did.
-      resultRef: (out) => `${out.artifact.id}.${out.reportId}`,
+      resultRef: (out) => `${out.artifact.id}.${out.kept.kind}.${out.kept.id}`,
       replay: async (ref, ctx) => {
-        const [artifactId, reportId] = ref!.split('.') as [string, string];
-        return { artifact: await artifacts.read(deps, ctx, artifactId), reportId };
+        const [artifactId, kind, id] = ref!.split('.') as [string, 'report' | 'workbook', string];
+        return { artifact: await artifacts.read(deps, ctx, artifactId), kept: { kind, id } };
       },
     } satisfies RouteHandlers<typeof keepAskArtifact>,
     // D396: checks of Ask.

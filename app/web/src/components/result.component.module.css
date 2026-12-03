@@ -51,3 +51,30 @@
   color: var(--text-muted);
 }
 .selected { background: var(--selection); }
+
+/* D420: a table worked on by hand: its columns menu above it, and headers that sort it. */
+.tableTools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.sortButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sortButton:disabled {
+  cursor: default;
+}
+
+.sortButton:not(:disabled):hover,
+.sortButton:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+}

@@ -28,6 +28,10 @@ export const artifactBlock = z.discriminatedUnion('kind', [
   z.strictObject({
     id: blockId, kind: z.literal('answer'), sequence: z.int().min(1), manifestId: z.uuid(),
     archetype: z.enum(ARCHETYPES).nullable().default(null), representation: z.enum(REPRESENTATIONS).nullable().default(null),
+    /** D420: its table's columns shown, in order, by name (null: all, as the answer gives them). Names, never values. */
+    columns: z.array(z.string().min(1).max(100)).max(100).nullable().default(null),
+    /** D420: its table sorted by a column, where the whole answer is on one page. */
+    sort: z.strictObject({ column: z.string().min(1).max(100), direction: z.enum(['asc', 'desc']) }).nullable().default(null),
   }),
   /** Words: a heading or a paragraph; the words themselves are in the version's sealed texts. */
   z.strictObject({ id: blockId, kind: z.literal('text'), style: z.enum(['heading', 'paragraph']) }),
@@ -54,10 +58,10 @@ export const artifactTexts = z.strictObject({
 export type ArtifactTexts = z.infer<typeof artifactTexts>;
 
 /** What changed, as Silo names it; never a value. */
-export const ARTIFACT_CHANGES = ['made', 'shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed', 'asked'] as const;
+export const ARTIFACT_CHANGES = ['made', 'shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed', 'asked', 'columns', 'sorted'] as const;
 export type ArtifactChange = (typeof ARTIFACT_CHANGES)[number];
 /** What a person's own edit may say it changed ('made' and 'asked' are Ask's). */
-const PERSON_CHANGES = ['shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed'] as const;
+const PERSON_CHANGES = ['shown_as', 'representation', 'words', 'added', 'removed', 'moved', 'renamed', 'columns', 'sorted'] as const;
 
 export const artifactVersionView = z.object({
   version: z.int(), parentVersion: z.int().nullable(), madeBy: z.enum(['ask', 'person']), sequence: z.int().nullable(),
@@ -68,6 +72,7 @@ export const artifactBlockView = z.discriminatedUnion('kind', [
   z.object({
     id: z.string(), kind: z.literal('answer'), sequence: z.int(), manifestId: z.uuid(),
     archetype: z.enum(ARCHETYPES).nullable(), representation: z.enum(REPRESENTATIONS).nullable(),
+    columns: z.array(z.string()).nullable(), sort: z.object({ column: z.string(), direction: z.enum(['asc', 'desc']) }).nullable(),
     /** The turn's result while it lasts (the data plane's key); null once it has expired: re-run the turn, unmetered. */
     resultRef: z.string().nullable(),
   }),
@@ -81,7 +86,7 @@ export const artifactSummary = z.object({
   version: z.int(), lastVersion: z.int(),
   /** The blocks shown now, by kind: what the pane calls it (one answer: as shown; more: a document). */
   answers: z.int(), texts: z.int(),
-  keptReportId: z.uuid().nullable(), updatedAt: z.string(), lockVersion: z.int(),
+  keptReportId: z.uuid().nullable(), keptWorkbookId: z.uuid().nullable(), updatedAt: z.string(), lockVersion: z.int(),
 });
 
 export const artifactView = artifactSummary.extend({
@@ -138,13 +143,18 @@ export const showAskArtifactVersion = defineContract({
 
 /**
  * Kept as a Studio report (37.4's sharing, PDF export and copies with it): its headings and words as the report's, each
- * answer a live block of the report, its plan run with a copy of the turn's values for whoever opens it, as them.
+ * answer a live block of the report, its plan run with a copy of the turn's values for whoever opens it, as them. Or
+ * (D420) as a workbook: its words as cells and its answers as live ranges, to calculate over.
  * Kept again after more edits, the same report is brought up to date, unless it was edited in Studio since: then it
  * is refused (ask.artifact_report_changed) and kept as a new report only when asked (asNew).
  */
 export const keepAskArtifact = defineContract({
   service: 'ask', name: 'keepAskArtifact', method: 'POST', path: '/v1/ask-artifacts/:artifactId/report', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params,
-  body: z.strictObject({ name: z.string().trim().min(1).max(200).optional(), asNew: z.boolean().default(false) }),
-  response: z.object({ artifact: artifactView, reportId: z.uuid() }), status: 201,
+  body: z.strictObject({
+    name: z.string().trim().min(1).max(200).optional(), asNew: z.boolean().default(false),
+    /** D420: a report (its words and answers as a document), or a workbook (its answers as live ranges to calculate over). */
+    as: z.enum(['report', 'workbook']).default('report'),
+  }),
+  response: z.object({ artifact: artifactView, kept: z.object({ kind: z.enum(['report', 'workbook']), id: z.uuid() }) }), status: 201,
 });

@@ -11,7 +11,7 @@ const MANIFEST = '0190c0de-0000-7000-8000-000000000001';
 const outline: ArtifactOutline = {
   schemaVersion: '1',
   blocks: [
-    { id: 'answer-3', kind: 'answer', sequence: 3, manifestId: MANIFEST, archetype: null, representation: null },
+    { id: 'answer-3', kind: 'answer', sequence: 3, manifestId: MANIFEST, archetype: null, representation: null, columns: null, sort: null },
     { id: 'paragraph-1', kind: 'text', style: 'paragraph' },
   ],
 };
@@ -52,7 +52,7 @@ describe('changing what Ask made by asking (D419)', () => {
   test('an answer asked differently replaces its block, shown as before but for a picture the new shape chooses', () => {
     const shown = { ...outline, blocks: [{ ...outline.blocks[0]!, archetype: 'ranking' as const, representation: 'view' as const }, outline.blocks[1]!] } as ArtifactOutline;
     const next = replaced(shown, 'answer-3', 5, '0190c0de-0000-7000-8000-000000000002');
-    assert.deepEqual(next.blocks[0], { id: 'answer-3', kind: 'answer', sequence: 5, manifestId: '0190c0de-0000-7000-8000-000000000002', archetype: null, representation: 'view' });
+    assert.deepEqual(next.blocks[0], { id: 'answer-3', kind: 'answer', sequence: 5, manifestId: '0190c0de-0000-7000-8000-000000000002', archetype: null, representation: 'view', columns: null, sort: null });
     assert.deepEqual(next.blocks[1], outline.blocks[1]);
   });
 

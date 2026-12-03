@@ -17,7 +17,7 @@ function parts(a: Artifact): Pick<Edit, 'outline' | 'texts'> {
     outline: {
       schemaVersion: '1',
       blocks: a.blocks.map((b) => (b.kind === 'answer'
-        ? { id: b.id, kind: 'answer' as const, sequence: b.sequence, manifestId: b.manifestId, archetype: b.archetype, representation: b.representation }
+        ? { id: b.id, kind: 'answer' as const, sequence: b.sequence, manifestId: b.manifestId, archetype: b.archetype, representation: b.representation, columns: b.columns, sort: b.sort }
         : { id: b.id, kind: 'text' as const, style: b.style })),
     },
     texts: {
@@ -43,6 +43,21 @@ export function shownAs(a: Artifact, blockId: string, archetype: Archetype): Edi
 export function representedAs(a: Artifact, blockId: string, representation: Representation): Edit {
   return edit(a, 'representation', a.blocks.map((b) => (b.id === blockId && b.kind === 'answer' ? { ...b, representation } : b)));
 }
+
+export type Sort = NonNullable<AnswerBlock['sort']>;
+
+/** D420: an answer's table shown with these columns, in this order (null: all, as the answer gives them). */
+export function columnsChosen(a: Artifact, blockId: string, columns: readonly string[] | null): Edit {
+  return edit(a, 'columns', a.blocks.map((b) => (b.id === blockId && b.kind === 'answer' ? { ...b, columns: columns === null ? null : [...columns] } : b)));
+}
+
+/** D420: an answer's table sorted by a column (null: as the answer orders it). */
+export function sortedBy(a: Artifact, blockId: string, sort: Sort | null): Edit {
+  return edit(a, 'sorted', a.blocks.map((b) => (b.id === blockId && b.kind === 'answer' ? { ...b, sort } : b)));
+}
+
+/** D420: a page of a table sorted by a column (shared with the table itself). */
+export { sortRows } from '../../utils/rows.util.ts';
 
 export function worded(a: Artifact, blockId: string, text: string): Edit {
   return edit(a, 'words', a.blocks.map((b) => (b.id === blockId && b.kind === 'text' ? { ...b, text } : b)));
@@ -101,6 +116,7 @@ export const KIND_LABEL: Readonly<Record<ReturnType<typeof kindOf>, string>> = {
 export const CHANGE_LABEL: Readonly<Record<Artifact['versions'][number]['change'], string>> = {
   made: 'Made from the answer', asked: 'Changed by asking', shown_as: 'Shown another way', representation: 'Switched between summary, visual and table',
   words: 'Words edited', added: 'Added', removed: 'Removed', moved: 'Moved', renamed: 'Renamed',
+  columns: 'Columns chosen', sorted: 'Sorted',
 };
 
 /**
@@ -117,4 +133,30 @@ export function splitReferences(text: string): (string | { ref: string })[] {
   }
   if (at < text.length) out.push(text.slice(at));
   return out;
+}
+
+/** A plan's shape, as the AI FDE may be told it: its types and properties by id, never a filter's value. */
+export interface PlanShape {
+  nodes: readonly { objectTypeId?: string | undefined }[];
+  aggregate?: { groupBy: readonly { property: string }[]; measures: readonly { fn: string; property?: string | undefined }[] } | undefined;
+}
+const MEASURE_WORDS: Readonly<Record<string, string>> = { sum: 'the total', avg: 'the average', min: 'the lowest', max: 'the highest', count_distinct: 'the distinct count of' };
+
+/**
+ * D421: what Ask made, described to the AI FDE as a use case for an app that keeps an eye on it: what each answer is
+ * about in the vocabulary's names (types, measures, what they are grouped by), never a value it holds or a filter's
+ * value, so nothing of the organisation's records goes to the model. Pure.
+ */
+export function appUseCase(plans: readonly PlanShape[], names: { type: (id: string) => string; property: (id: string) => string }): string {
+  const parts = plans.map((p) => {
+    const root = p.nodes[0]?.objectTypeId === undefined ? 'records' : names.type(p.nodes[0].objectTypeId).toLowerCase();
+    const m = p.aggregate?.measures[0];
+    const what = m === undefined ? root
+      : m.fn === 'count' ? `the number of ${root}`
+        : `${MEASURE_WORDS[m.fn] ?? m.fn} ${m.property === undefined ? 'value' : names.property(m.property).toLowerCase()} of ${root}`;
+    const by = (p.aggregate?.groupBy ?? []).map((g) => names.property(g.property).toLowerCase());
+    return by.length === 0 ? what : `${what} by ${by.join(' and ')}`;
+  });
+  const about = [...new Set(parts)].join('; ');
+  return `An app to keep an eye on ${about}: each shown as it is now for whoever opens it, what has changed since they last looked, and what needs attention, with the Actions that fit to act on it. Ask what you cannot know.`;
 }

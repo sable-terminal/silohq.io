@@ -126,7 +126,7 @@ export const runAskChecks = definePublicRoute({
   call: () => ({}), reply: (output) => output,
 });
 
-/** D418: what Ask made in a thread, opened beside it: the thread's owner's alone; kept as a report with report.save. */
+/** D418: what Ask made in a thread, opened beside it: the thread's owner's alone; kept as a report (report.save) or (D420) a workbook (workbook.save), which the workspace service decides. */
 export const listAskArtifacts = definePublicRoute({
   name: 'listAskArtifacts', method: 'GET', path: '/ask/threads/:threadId/artifacts', session: 'complete', ownRecords: true,
   params: ar.listAskArtifacts.params, response: ar.listAskArtifacts.response, forwards: ar.listAskArtifacts,
@@ -153,7 +153,7 @@ export const showAskArtifactVersion = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 export const keepAskArtifact = definePublicRoute({
-  name: 'keepAskArtifact', method: 'POST', path: '/ask/artifacts/:artifactId/report', session: 'complete', permission: { permission: 'report.save' },
+  name: 'keepAskArtifact', method: 'POST', path: '/ask/artifacts/:artifactId/report', session: 'complete', ownRecords: true,
   params: ar.keepAskArtifact.params, body: ar.keepAskArtifact.body, response: ar.keepAskArtifact.response, status: 201, forwards: ar.keepAskArtifact,
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });

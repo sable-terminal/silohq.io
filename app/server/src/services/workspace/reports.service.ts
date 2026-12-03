@@ -5,7 +5,7 @@
 // (a workbook that does not reach them refused). Nothing read is stored. An export reads every
 // block as the exporter and files a PDF of it in Files, carrying the markings of what it read.
 
-import { copyPlanBinding, getCompiledPlan, runCompiledPlan } from '../../contracts/compile/compile.contract.ts';
+import { copyPlanBinding } from '../../contracts/compile/compile.contract.ts';
 import { createExport, previewExportMarkings, type FileView } from '../../contracts/files/file.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
@@ -24,7 +24,10 @@ import { demand, member, recordEvent, type Context, type Member, type WorkspaceD
 import { documentShares, heldOn, revokeDocumentShare, shareDocument, type DocumentHeld, type DocumentKind, type SharedDocument } from './documentShares.service.ts';
 import { parseCell } from './formula.service.ts';
 import { opens, readRange, typesOf, workbookFigures } from './workbooks.service.ts';
-import { answerTable } from './notebooks.service.ts';
+import { readAnswer } from './answers.service.ts';
+
+/** At most this many of an answer's rows a report lists (its first page; the page draws the answer from its result). */
+const ANSWER_ROWS = 500;
 
 type Keyed = Context & Pick<HandlerContext, 'idempotencyKey'>;
 const notFound = () => new AppError('not_found', 'no such report', { code: 'workspace.report_not_found' });
@@ -181,35 +184,6 @@ interface BlockRead {
   resultRef: string | null;
 }
 
-/** At most this many of an answer's rows a report lists (its first page; the page draws the answer from its result). */
-const ANSWER_ROWS = 500;
-
-/** An answer block run as the reader, with the values it was asked with: its first rows, its result, and what it read. */
-async function readAnswer(deps: WorkspaceDeps, ctx: Context, b: Extract<ReportDocument['blocks'][number], { kind: 'answer' }>): Promise<BlockRead> {
-  const options = { request: ctx.request, correlationId: ctx.correlationId };
-  const none = { header: [], rows: [], total: null, truncated: false, withheld: 0, lineage: [], resultRef: null };
-  try {
-    const ran = await deps.services.call(runCompiledPlan, { params: { planId: b.planId }, body: { trigger: 'saved_view_run', bindingId: b.bindingId } }, options);
-    if (ran.outcome === 'refusal') return { id: b.id, ...none, refused: ran.refusal.reason };
-    const { table, withheld } = answerTable(ran.result, ran.result.page.objects);
-    const plan = await deps.services.call(getCompiledPlan, { params: { planId: b.planId } }, options).catch(() => undefined);
-    const lineage = new Map<string, { node: NodeRef; relation: Relation }>();
-    for (const column of ran.result.lineage) {
-      const typeId = plan?.plan.nodes[column.node]?.objectTypeId;
-      if (typeId !== undefined) lineage.set(`t${column.objectTypeVersionId}`, { node: { kind: 'object_type_version', refId: typeId, version: column.objectTypeVersionId }, relation: 'exported_from' });
-      for (const s of column.sources) lineage.set(`c${s.connectionId}${s.connectorVersion}`, { node: { kind: 'connection', refId: s.connectionId, version: s.connectorVersion }, relation: 'exported_from' });
-    }
-    const rows = table.rows.slice(0, ANSWER_ROWS);
-    return {
-      id: b.id, header: table.columns, rows, total: ran.result.total, truncated: ran.result.total > rows.length, withheld,
-      refused: null, lineage: [...lineage.values()], resultRef: ran.result.queryId,
-    };
-  } catch (error) {
-    if (isAppError(error) && ['not_found', 'forbidden', 'bounds', 'validation', 'conflict'].includes(error.category)) return { id: b.id, ...none, refused: error.message };
-    throw error;
-  }
-}
-
 /** Every live block read as the caller. */
 async function readBlocks(deps: WorkspaceDeps, ctx: Context, doc: ReportDocument): Promise<BlockRead[]> {
   const types = await typesOf(deps, ctx, doc.blocks.flatMap((b) => (b.kind === 'objects' ? [b.objectSetId] : [])));
@@ -222,7 +196,7 @@ async function readBlocks(deps: WorkspaceDeps, ctx: Context, doc: ReportDocument
       return [workbookFigures(deps, ctx, b.workbookId, b.sheetId, b.range, b.header)
         .then((f) => ({ id: b.id, header: f.header, rows: f.rows, total: null, truncated: false, withheld: 0, refused: f.refused, lineage: f.lineage, resultRef: null }))];
     }
-    if (b.kind === 'answer') return [readAnswer(deps, ctx, b)];
+    if (b.kind === 'answer') return [readAnswer(deps, ctx, b, ANSWER_ROWS)];
     return [];
   }));
 }
