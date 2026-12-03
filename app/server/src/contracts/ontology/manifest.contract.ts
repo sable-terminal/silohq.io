@@ -94,6 +94,8 @@ export const FUNCTION_CODE_LANGUAGES = ['typescript', 'python'] as const;
 /** D390: what an AI function may return: a value read from text. */
 export const AI_FUNCTION_TYPES = ['string', 'integer', 'decimal', 'date', 'boolean'] as const;
 export const RESOLUTION_CLASSES = ['resolvable', 'single_source'] as const;
+/** D424: the types a link's own property may have: values a key's record holds beside the key. */
+export const LINK_PROPERTY_TYPES = ['string', 'integer', 'decimal', 'money', 'boolean', 'date', 'timestamp'] as const;
 
 /** An element's API name: stable once confirmed, used in plans, functions and apps. */
 export const apiName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'lower snake case, starting with a letter, at most 63 characters');
@@ -191,6 +193,21 @@ export const linkRouteView = z.object({
   origin: z.enum(['declared_fk', 'person_declared', 'inferred']),
 });
 
+/**
+ * D424: a property of the link itself (a quantity on "supplies", a role on "works on"): a value the record holding the
+ * route's key holds beside it (the junction's, for a many-to-many route; otherwise the record holding the foreign key),
+ * read per route by its field. A route without a mapping has no value for it.
+ */
+export const linkPropertyView = z.object({
+  id: z.uuid(),
+  apiName,
+  displayName: z.string(),
+  description: z.string().nullable(),
+  dataType: z.enum(LINK_PROPERTY_TYPES),
+  mappings: z.array(z.object({ routeId: z.uuid(), fieldPath: z.string() })),
+});
+export type LinkPropertyView = z.infer<typeof linkPropertyView>;
+
 export const linkTypeView = z.object({
   id: z.uuid(),
   apiName,
@@ -206,6 +223,8 @@ export const linkTypeView = z.object({
   routes: z.array(linkRouteView),
   /** When null and more than one route exists, compile asks which (spec 26.9). */
   defaultRouteId: z.uuid().nullable(),
+  /** D424: the link's own properties (absent from a manifest with none, so its hash is as it was). */
+  properties: z.array(linkPropertyView).optional(),
 });
 export type LinkTypeView = z.infer<typeof linkTypeView>;
 

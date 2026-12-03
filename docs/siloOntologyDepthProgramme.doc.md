@@ -37,7 +37,7 @@ about depth. Its order was checked against the code and approved the same day.
 | Stage | Scope | State |
 |---|---|---|
 | D423 | Metrics defined once on the ontology, with targets. Ask, apps, Home's scan and Crons all use the same definition. | Done, 3 Dec |
-| D424 | Link properties. | Next |
+| D424 | Link properties: values the record joining two objects holds, shown on the link, beside each object it reaches, and asked about. | Done, 3 Dec |
 | D425 | The ontology as an API: a typed SDK and an MCP server, with the same permissions, approvals and undo. | |
 | D426 | Each object's history across systems. | |
 | D427 | Full-text search in Explorer. | |
@@ -133,8 +133,96 @@ changes, Ask, Home, the Cron and the widget all follow it.
     - Home lists it, off target, and opens it.
   - `tests/studio.test.ts`: an app's metric widget picks the metric and shows 8.3%, "Off target (at least 50%)".
 
+**Benchmark after D423** (3 December, fresh 4100 test Silo, clean renderings; D423 changed what the model returns):
+- **Harrowgate: 26 of 27.** Q14 was refused in the run because a system did not answer. Asked three more times, it
+  was right each time.
+- **Brackenridge Water: 22 of 25,** as before D423:
+  - B05 left out a supplier. It did the same in an earlier run; the answer depends on which links are confirmed during
+    set-up.
+  - B09 needs the number of days between two dates. That measure does not exist yet.
+  - B24 needed more keys than one step may carry. Before D423 it asked a clarifying question instead; it was not right
+    either time.
+
 **Not yet built.**
 - A metric is not yet counted among what depends on a type when the type is changed or retired.
 - Metrics are not suggested from what Silo understands of the systems.
 - The AI FDE does not use metrics when it drafts apps.
 - There is no measure of the time between two dates; this is the gap behind benchmark question B09.
+
+## D424: link properties (3 December 2026)
+
+**What it is.** A link can have properties of its own: values held by the record that joins two objects, beside the
+key. Examples:
+- the share of a vendor's supply that goes to a region, on the vendor-region junction;
+- the units an order is for, on the link from a supplier to its orders;
+- a role on "works on", or a date on "since".
+
+Silo keeps no copy of them. Each one is read, route by route, from a field of the record holding that route's key:
+- for a many-to-many route, the junction (the table between the two);
+- otherwise, the record that holds the foreign key.
+
+A route with no field for a property has no value for it.
+
+**Defining one.** Ontology › Types and links › a link › Edit has a section called "Its own properties". Each property
+has:
+- a name;
+- a type: text, a whole number, a decimal, money, yes or no, a date, or a date and time;
+- on each route, the field it is read from.
+
+It is saved on a branch and merged through a proposal, like any change to the model. The checks refuse:
+- a field the record does not have;
+- the route's key itself;
+- a route the link does not have;
+- a property read twice on one route.
+
+How changes are classed:
+- adding a property is additive;
+- renaming it, changing its type, or changing or removing the field it is read from is breaking;
+- changing its label or description is compatible.
+
+A link with no properties is stored exactly as before, so manifest hashes made before D424 are unchanged.
+
+**What a person sees.**
+- The link's page lists its own properties, each with the field it is read from (for example `orders.units`).
+- The object view lists, beside each linked object, the values of the record joining the two, for example
+  "o1 · Units 4". Where several records join the same two objects, each record's values are listed.
+
+**Asking about them.** The model is told each link's own properties, by name and type, under the link. A question that
+narrows by one puts the condition on the hop. Only pairs whose joining record meets the condition are linked, and the
+from side narrows to those reached, as a filter on the far node would narrow it. Examples:
+- "Which vendors send more than 70% of their supply to one region?" filters on the junction's share.
+- "How many suppliers billed us 200 or more at once?" filters on the invoice holding the key.
+
+How it is worked out:
+- Conditions are compared, never searched.
+- Values are typed as a property of that type would be; money is compared as a number.
+- Junction values are read with the junction's keys.
+- Values on the record holding the key are read with that record.
+- A link condition is never sent to the Warehouse's link table, which holds keys only, so such a question is worked
+  out by the engine.
+- A link property the model names that the route does not hold is sent back to the model once, then refused.
+
+**Tests.**
+- Server:
+  - `tests/services/query.test.ts` (D424):
+    - the checks;
+    - the merge;
+    - the object view's values on a junction route (V1: North 70, South 30) and on a key-holding route (invoice
+      totals);
+    - compiled questions narrowed on both kinds of route;
+    - the model is told the properties;
+    - an unknown one is sent back.
+  - `tests/services/ontologyContent.test.ts`: how link properties are classed, and the unchanged hash of a link
+    without them.
+- Web:
+  - `tests/linkValues.test.ts`: the values in words.
+  - `tests/ontology.test.ts`, in a browser:
+    - the link's page lists Units read from `orders.units`;
+    - the editor opens with the property filled in;
+    - Acme's orders read "o1 · Units 4" and "o2 · Units 3".
+
+**Not yet built.**
+- Actions cannot yet set a link's own properties (writing the junction record).
+- An answer's table cannot yet show them as columns.
+- Studio widgets cannot yet show them.
+

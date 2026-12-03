@@ -55,6 +55,27 @@ describe('change classes (spec 25.5)', () => {
     assert.equal(classify('link_type', { ...link, routes: [route, second] }, link).changeClass, 'breaking');
     assert.equal(classify('link_type', link, { ...link, defaultRouteId: route.id }).changeClass, 'compatible');
     assert.equal(classify('link_type', link, { ...link, cardinality: 'one_to_one' }).changeClass, 'breaking');
+    // D424: the link's own properties, as a type's are: added additive, renamed or retyped or remapped breaking, relabelled compatible.
+    const amount = { id: id(32), apiName: 'amount', displayName: 'Amount', description: null, dataType: 'money' as const, mappings: [{ routeId: route.id, fieldPath: 'total' }] };
+    const owning = { ...link, properties: [amount] };
+    assert.deepEqual(classify('link_type', link, owning).notes, ['link_property_added']);
+    assert.equal(classify('link_type', link, owning).changeClass, 'additive');
+    assert.equal(classify('link_type', owning, { ...link, properties: [{ ...amount, displayName: 'Invoiced' }] }).changeClass, 'compatible');
+    assert.equal(classify('link_type', owning, { ...link, properties: [{ ...amount, dataType: 'decimal' }] }).changeClass, 'breaking');
+    assert.equal(classify('link_type', owning, { ...link, properties: [{ ...amount, mappings: [{ routeId: route.id, fieldPath: 'net' }] }] }).changeClass, 'breaking');
+    assert.deepEqual(classify('link_type', owning, link).notes, ['link_property_removed']);
+  });
+
+  test('D424: a link without properties hashes as before; with them, they are part of the manifest', () => {
+    const route = { id: id(30), position: 0, connectionId: conn, sourceObject: 'invoices', foreignKeyField: 'vendor_id', referencedField: 'id',
+      junctionObject: null, origin: 'declared_fk' as const };
+    const link = { id: id(20), apiName: 'supplier_invoices', status: 'active' as const, forwardName: 'issues', reverseName: 'issued by',
+      fromTypeId: id(1), toTypeId: id(3), cardinality: 'one_to_many' as const, routes: [route], defaultRouteId: null };
+    const base = withEntries(emptyContent(), [{ kind: 'object_type', entry: type() }]);
+    const plain = contentHash(withEntries(base, [{ kind: 'link_type', entry: link }]));
+    assert.deepEqual(contentHash(withEntries(base, [{ kind: 'link_type', entry: { ...link, properties: [] } }])), plain, 'none is as absent');
+    const amount = { id: id(32), apiName: 'amount', displayName: 'Amount', description: null, dataType: 'money' as const, mappings: [{ routeId: route.id, fieldPath: 'total' }] };
+    assert.notDeepEqual(contentHash(withEntries(base, [{ kind: 'link_type', entry: { ...link, properties: [amount] } }])), plain);
   });
 
   test('a shared property changing type breaks; an interface gaining a requirement breaks; a new function version is additive', () => {

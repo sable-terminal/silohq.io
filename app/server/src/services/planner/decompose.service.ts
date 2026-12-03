@@ -34,7 +34,7 @@ import type { StepAggregate } from '../../contracts/connect/step.contract.ts';
 import { FILTER_OPS, type FilterOp } from '../../contracts/connect/manifest.contract.ts';
 import type { StepFilter } from '../../contracts/connect/step.contract.ts';
 import type { PeriodResolution } from '../../contracts/executor/result.contract.ts';
-import type { DataType, LinkTypeView, ObjectTypeView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
+import type { DataType, LinkPropertyView, LinkTypeView, ObjectTypeView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import {
   MAX_HOPS, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
@@ -356,7 +356,8 @@ function acrossOf(plan: QueryPlan, nodes: readonly NodeProgram[], hops: readonly
   if (hops.length !== 1 || nodes.length !== 2) return undefined;
   const hop = hops[0]!;
   const defaultRoute = hop.link.defaultRouteId ?? hop.link.routes[0]?.id;
-  if (hop.from !== 0 || hop.to !== 1 || hop.junction !== undefined || hop.route.id !== defaultRoute) return undefined;
+  // D424: the Warehouse's link table holds keys, not the link's own values: a condition on them is the engine's.
+  if (hop.from !== 0 || hop.to !== 1 || hop.junction !== undefined || hop.route.id !== defaultRoute || (hop.linkWhere ?? []).length > 0) return undefined;
   if ((nodeFilters[1] ?? []).length > 0 || plan.aggregate!.groupBy.some((g) => g.node !== 0)) return undefined;
   return { hop, target: nodes[1]! };
 }
@@ -380,6 +381,13 @@ export interface HopProgram {
    * side by the keys they name.
    */
   junction?: { object: string; fromField: string; toField: string } | undefined;
+  /**
+   * D424: the link's own properties on this route, each with the field of the record holding the key that holds it (the
+   * junction's, or the route's source object's), read with the hop.
+   */
+  linkProperties?: { property: LinkPropertyView; field: string }[] | undefined;
+  /** D424: conditions on them: a pair is linked only where its joining record meets every one. */
+  linkWhere?: { property: LinkPropertyView; field: string; op: FilterOp; value: FilterValue }[] | undefined;
 }
 
 /**
@@ -819,6 +827,32 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     }
     const planned = await planHop(index, hop.from, hop.to, link, route);
     if (isRefusal(planned)) return planned;
+    // D424: the link's own properties on this route, and any conditions on them, typed as a property's filter is.
+    const linkProperties = (link.link.properties ?? []).flatMap((p) => {
+      const m = p.mappings.find((x) => x.routeId === route.id);
+      return m === undefined ? [] : [{ property: p, field: m.fieldPath }];
+    });
+    if (linkProperties.length > 0) planned.linkProperties = linkProperties;
+    for (const f of hop.where ?? []) {
+      const lp = linkProperties.find((x) => x.property.id === f.linkProperty);
+      const element = { kind: 'link_type' as const, id: link.link.id, name: link.link.apiName };
+      if (lp === undefined) {
+        const named = (link.link.properties ?? []).find((p) => p.id === f.linkProperty);
+        return refuse('plan.link_property_unavailable', named === undefined ? `${link.link.apiName} has no such property of its own`
+          : `${link.link.apiName}'s route does not hold ${named.apiName}, so it cannot be compared there`, { element });
+      }
+      if (f.value !== undefined && !(f.value.param in parameters)) {
+        return refuse('plan.parameter_missing', `the plan's value ${f.value.param} was not supplied`, { element: { kind: 'parameter', name: f.value.param } });
+      }
+      // Typed as a property of its type would be (money compared as a number).
+      const as = { property: { identityId: lp.property.id, apiName: lp.property.apiName, dataType: lp.property.dataType === 'money' ? 'decimal' : lp.property.dataType } } as unknown as PropertyAccess;
+      if (!['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in', 'is_null', 'is_not_null'].includes(f.op)) {
+        return refuse('plan.filter_operator', `a link's own property is compared, never searched: ${f.op} does not apply to ${lp.property.apiName}`, { element });
+      }
+      const value = typedValue(as, f.op, f.value === undefined ? undefined : parameters[f.value.param], calendar);
+      if (isRefusal(value)) return value;
+      (planned.linkWhere ??= []).push({ property: lp.property, field: lp.field, op: f.op, value });
+    }
     hops.push(planned);
     if (link.link.defaultRouteId === route.id && link.routes.length > 1) defaults.routes.push({ hop: index, routeId: route.id });
   }
@@ -880,6 +914,11 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       for (const h of hops) {
         if (h.from === i && h.fromSource === source) fields.add(h.fromField);
         if (h.to === i && h.toSource === source) fields.add(h.toField);
+        // D424: a link's own properties held by the record holding its key, read with that record.
+        if (h.junction === undefined && (h.linkProperties ?? []).length > 0 && source.connectionId === h.route.connectionId && source.sourceObject === h.route.sourceObject
+          && ((h.from === i && h.fromSource === source) || (h.to === i && h.toSource === source))) {
+          for (const lp of h.linkProperties!) fields.add(lp.field);
+        }
       }
       return { node: i, source, fields: [...fields].sort(), native: [], local: [] };
     });
@@ -938,7 +977,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     }
     nodes.push({
       node: i, access: type, mode, sources, filters, period: periods.find((p) => p.node === i),
-      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true, reads: needed,
+      // D424: a hop with conditions on the link's own properties narrows its from side as a filter on this node would.
+      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0), reads: needed,
       ...(i >= planNodeCount ? { hidden: true } : {}), ...(linkedHops.has(i) ? { linkedHops: linkedHops.get(i) } : {}),
     });
   }

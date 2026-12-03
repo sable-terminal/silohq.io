@@ -211,8 +211,8 @@ before(async () => {
     insert into books.vendors values ('V1', 'Acme Ltd', 'R1', 5), ('V2', 'Brill Limited', 'R2', 3), ('V4', 'Delta', 'R4', 4), ('V9', 'Zulu', 'R9', 2);
     create table books.regions (code text primary key, region_name text);
     insert into books.regions values ('N', 'North'), ('S', 'South'), ('E', 'East');
-    create table books.vendor_regions (vendor_code text references books.vendors (code), region_code text references books.regions (code));
-    insert into books.vendor_regions values ('V1', 'N'), ('V1', 'S'), ('V2', 'N'), ('V4', 'E');`);
+    create table books.vendor_regions (vendor_code text references books.vendors (code), region_code text references books.regions (code), share integer);
+    insert into books.vendor_regions values ('V1', 'N', 70), ('V1', 'S', 30), ('V2', 'N', 100), ('V4', 'E', 100);`);
 
   cell = await createConnectCell();
   const agent: AgentChannel = {
@@ -295,7 +295,7 @@ before(async () => {
       pushdown: { filters: [{ field: 'code', ops: ['eq', 'in'] }], aggregates: { functions: ['count', 'sum', 'min', 'max', 'avg'], groupBy: true } },
     }, {
       name: 'vendor_regions', identifier: ['vendor_code', 'region_code'], source: { kind: 'sql', schema: 'books', table: 'vendor_regions' },
-      fields: [{ name: 'vendor_code', type: 'string', nullable: false }, { name: 'region_code', type: 'string', nullable: false }],
+      fields: [{ name: 'vendor_code', type: 'string', nullable: false }, { name: 'region_code', type: 'string', nullable: false }, { name: 'share', type: 'integer' }],
       pushdown: { filters: [{ field: 'vendor_code', ops: ['eq', 'in'] }] },
       relationships: [
         { field: 'vendor_code', targetObject: 'vendors', targetField: 'code', kind: 'foreign_key' },
@@ -2266,5 +2266,84 @@ describe('metrics defined once on the ontology (D423)', () => {
     const corrected = await gateway.call(compileQuestion, { body: { question: 'What is our open value?' } }, keyed(root));
     assert.equal(corrected.outcome, 'answer');
     assert.match(JSON.stringify(modelRequests.at(-1)!.body), /there is no metric late_share/);
+  });
+});
+
+describe('link properties (D424)', () => {
+  test('a link\'s own properties: checked against the record joining the two, shown on each linked object, and narrowing a hop when asked', async () => {
+    const branch = await gateway.call(openBranch, { body: { name: 'link properties' } }, keyed(editor));
+    const serves = (properties: unknown[]) => gateway.call(putLinkType, {
+      params: { branchId: branch.id, apiName: 'vendor_regions' },
+      body: { forwardName: 'serves', reverseName: 'served by', from: 'vendor', to: 'region', cardinality: 'many_to_many',
+        routes: [{ connectionId: ledger, sourceObject: 'vendors', foreignKeyField: 'vendor_code', referencedField: 'code', junctionObject: 'vendor_regions', origin: 'declared_fk' }],
+        defaultRoute: 0, properties: properties as never },
+    }, keyed(editor));
+    const share = (field: string, route = 0) => ({ apiName: 'share', displayName: 'Share', description: 'How much of the vendor\'s supply goes there, in per cent.', dataType: 'integer', fields: [{ route, field }] });
+    // Read from the junction, beside the keys: never a key itself, a field it lacks, or a route the link does not have.
+    await assert.rejects(serves([share('vendor_code')]), { code: 'ontology.link_property_field' });
+    await assert.rejects(serves([share('weight')]), { code: 'ontology.source_field_unknown' });
+    await assert.rejects(serves([share('share', 3)]), { code: 'ontology.link_property_route' });
+    const put = await serves([share('share')]);
+    assert.deepEqual(put.element.properties?.map((p) => [p.apiName, p.dataType, p.mappings[0]?.fieldPath]), [['share', 'integer', 'share']]);
+    // On a route through no junction, the record holding the key holds it: an invoice's total on the link that bills it.
+    await gateway.call(putLinkType, {
+      params: { branchId: branch.id, apiName: 'supplier_invoices' },
+      body: { forwardName: 'billed', reverseName: 'billed by', from: 'supplier', to: 'invoice', cardinality: 'one_to_many',
+        routes: [{ connectionId: crm, sourceObject: 'invoices', foreignKeyField: 'supplier_id', referencedField: 'id', origin: 'declared_fk' }], defaultRoute: 0,
+        properties: [{ apiName: 'amount', displayName: 'Amount', dataType: 'money', fields: [{ route: 0, field: 'total' }] }] },
+    }, keyed(editor));
+    const proposal = await gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Link properties' } }, keyed(editor));
+    await gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, cell.as(root));
+    await gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, keyed(root));
+    manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    assert.deepEqual(link('vendor_regions').properties?.map((p) => p.apiName), ['share']);
+
+    // Shown on each linked object: V1 sends 70% north and 30% south.
+    const vendorView = await cell.client('workspace').call(readObjectView, { body: { objectTypeId: type('vendor').id, object: { connectionId: ledger, reference: 'V1' } } }, cell.as(root));
+    assert.equal(vendorView.outcome, 'object', JSON.stringify(vendorView).slice(0, 300));
+    if (vendorView.outcome === 'object') {
+      const regions = vendorView.view.links.find((l) => l.linkTypeId === link('vendor_regions').id)!;
+      assert.deepEqual(regions.properties, [{ apiName: 'share', displayName: 'Share', dataType: 'integer' }]);
+      assert.deepEqual(regions.objects.map((o) => [o.title, o.linkValues]).sort(), [['North', [{ share: 70 }]], ['South', [{ share: 30 }]]]);
+    }
+    const supplierView = await cell.client('workspace').call(readObjectView, { body: { objectTypeId: type('supplier').id, object: { connectionId: crm, reference: 's1' } } }, cell.as(root));
+    if (supplierView.outcome === 'object') {
+      const invoices = supplierView.view.links.find((l) => l.linkTypeId === link('supplier_invoices').id)!;
+      assert.deepEqual(invoices.objects.map((o) => [o.title, o.linkValues]).sort(), [['i1', [{ amount: 120 }]], ['i2', [{ amount: 80 }]]]);
+    } else assert.fail(JSON.stringify(supplierView).slice(0, 300));
+
+    // Asked: the model is told each link's own properties and puts the condition on the hop; only pairs meeting it link.
+    modelReplies.length = 0;
+    modelReplies.push({ outcome: 'plan', plan: {
+      nodes: [{ objectType: 'vendor' }, { objectType: 'region' }],
+      hops: [{ from: 0, to: 1, link: 'vendor_regions', where: [{ property: 'share', op: 'gt', value: 70 }] }],
+      select: [{ node: 0, property: 'vendor_name' }],
+    } });
+    const most = await gateway.call(compileQuestion, { body: { question: 'Which vendors send more than 70% of their supply to one region?' } }, keyed(root));
+    const told = JSON.stringify(modelRequests.at(-1)!.body);
+    assert.ok(told.includes('Properties of links'), 'the model is told how to use them');
+    assert.match(told, /vendor_regions[^\]]*properties[^\]]*share[^\]]*integer/, 'the model is told the link\'s own properties');
+    assert.equal(most.outcome, 'answer', JSON.stringify(most).slice(0, 400));
+    if (most.outcome === 'answer') {
+      assert.deepEqual(most.plan.hops[0]!.where?.map((w) => [w.linkProperty, w.op]), [[link('vendor_regions').properties![0]!.id, 'gt']]);
+      assert.deepEqual(most.result.page.objects.map((o) => o.values['vendor_name']).sort(), ['Brill Limited', 'Delta'], 'V1 sends at most 70% anywhere; V9 serves nowhere');
+    }
+    modelReplies.push({ outcome: 'plan', plan: {
+      nodes: [{ objectType: 'supplier' }, { objectType: 'invoice' }],
+      hops: [{ from: 0, to: 1, link: 'supplier_invoices', where: [{ property: 'amount', op: 'gte', value: 200 }] }],
+      aggregate: { measures: [{ fn: 'count', node: 0, as: 'suppliers' }] },
+    } });
+    const billed = await gateway.call(compileQuestion, { body: { question: 'How many suppliers billed us 200 or more at once?' } }, keyed(root));
+    assert.equal(billed.outcome, 'answer', JSON.stringify(billed).slice(0, 400));
+    if (billed.outcome === 'answer') assert.equal(Number(billed.result.page.groups[0]!.measures['suppliers']), 2, 'Brill (300) and Delta (200)');
+
+    // A property the link does not hold is sent back, named; the corrected plan stands.
+    modelReplies.push(
+      { outcome: 'plan', plan: { nodes: [{ objectType: 'vendor' }, { objectType: 'region' }], hops: [{ from: 0, to: 1, link: 'vendor_regions', where: [{ property: 'weight', op: 'gt', value: 1 }] }] } },
+      { outcome: 'plan', plan: { nodes: [{ objectType: 'vendor' }, { objectType: 'region' }], hops: [{ from: 0, to: 1, link: 'vendor_regions', where: [{ property: 'share', op: 'is_not_null' }] }] } },
+    );
+    const corrected = await gateway.call(compileQuestion, { body: { question: 'Which vendors serve a region?' } }, keyed(root));
+    assert.equal(corrected.outcome, 'answer');
+    assert.match(JSON.stringify(modelRequests.at(-1)!.body), /no property of its own called weight/);
   });
 });

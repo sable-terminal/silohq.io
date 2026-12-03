@@ -37,6 +37,8 @@ type Element = { kind: ElementKind; id: string; apiName: string; name: string; s
 type TypeBody = Input<'putOntologyObjectType'>['body'];
 type PropertyBody = TypeBody['properties'][number];
 type LinkBody = Input<'putOntologyLinkType'>['body'];
+/** D424: the types a link's own property may have. */
+const LINK_PROPERTY_TYPES = ['string', 'integer', 'decimal', 'money', 'boolean', 'date', 'timestamp'] as const;
 type NewKind = 'object-type' | 'link-type' | 'interface' | 'shared-property' | 'function';
 
 const NEW_KIND: Record<NewKind, ElementKind> = { 'object-type': 'object_type', 'link-type': 'link_type', interface: 'interface', 'shared-property': 'shared_property', function: 'function' };
@@ -145,6 +147,17 @@ function LinkTypeView({ link, manifest }: { link: LinkType; manifest: Manifest }
         { id: 'origin', header: 'Declared by', width: 'md', cell: (r) => (r.origin === 'declared_fk' ? 'The system' : r.origin === 'inferred' ? 'Inferred from the data' : 'A person') },
       ]} />
       {link.routes.length > 1 && link.defaultRouteId === null ? <p className={styles.muted}>No default route: a question that follows this link asks which.</p> : null}
+      {/* D424: the link's own properties, each read per route from the record joining the two. */}
+      {(link.properties ?? []).length > 0 ? (
+        <DataTable label="Its own properties" rows={link.properties!} rowKey={(p) => p.id} columns={[
+          { id: 'name', header: 'Property', primary: true, cell: (p) => p.displayName },
+          { id: 'type', header: 'Type', width: 'md', cell: (p) => DATA_TYPE[p.dataType] },
+          { id: 'field', header: 'Read from', cell: (p) => <span className={styles.mono}>{p.mappings.map((m) => {
+            const r = link.routes.find((x) => x.id === m.routeId);
+            return `${r?.junctionObject ?? r?.sourceObject ?? ''}.${m.fieldPath}`;
+          }).join(', ')}</span> },
+        ]} />
+      ) : null}
     </div>
   );
 }
@@ -464,12 +477,28 @@ function LinkTypeEditor({ branchId, headVersionId, manifest, link, open, onClose
       routes: link.routes.map((r) => ({ connectionId: r.connectionId, sourceObject: r.sourceObject, foreignKeyField: r.foreignKeyField, referencedField: r.referencedField,
         ...(r.junctionObject !== null ? { junctionObject: r.junctionObject } : {}), ...(r.referencedConnectionId != null ? { referencedConnectionId: r.referencedConnectionId } : {}),
         ...(r.referencedObject != null ? { referencedObject: r.referencedObject } : {}), origin: r.origin })),
-      ...(link.defaultRouteId !== null ? { defaultRoute: link.routes.findIndex((r) => r.id === link.defaultRouteId) } : {}) }));
+      ...(link.defaultRouteId !== null ? { defaultRoute: link.routes.findIndex((r) => r.id === link.defaultRouteId) } : {}),
+      // D424: its own properties, kept as they are unless changed here.
+      ...((link.properties ?? []).length === 0 ? {} : {
+        properties: link.properties!.map((p) => ({
+          apiName: p.apiName, displayName: p.displayName, ...(p.description !== null ? { description: p.description } : {}), dataType: p.dataType,
+          fields: p.mappings.map((m) => ({ route: link.routes.find((r) => r.id === m.routeId)?.position ?? 0, field: m.fieldPath })),
+        })),
+      }) }));
+  const ownProperties = body.properties ?? [];
+  const setOwn = (next: NonNullable<LinkBody['properties']>) => setBody({ ...body, properties: next });
+  const fieldOf = (p: NonNullable<LinkBody['properties']>[number], route: number) => p.fields.find((f) => f.route === route)?.field ?? '';
+  const withField = (p: NonNullable<LinkBody['properties']>[number], route: number, field: string) => ({
+    ...p, fields: [...p.fields.filter((f) => f.route !== route), ...(field.trim() === '' ? [] : [{ route, field: field.trim() }])].sort((a, b) => a.route - b.route),
+  });
   const types = manifest.objectTypes.filter((t) => t.status !== 'retired');
   const routes = body.routes;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const r = await put.run({ params: { branchId, apiName: apiName || apiNameOf(body.forwardName) }, body: { ...body, ...(headVersionId !== null ? { expectedHeadVersionId: headVersionId } : {}) } });
+    // A property is named by its words unless it has an API name already; one with no field on any route is left out.
+    const properties = ownProperties.filter((p) => p.displayName.trim() !== '' && p.fields.length > 0)
+      .map((p) => ({ ...p, displayName: p.displayName.trim(), apiName: p.apiName || apiNameOf(p.displayName) }));
+    const r = await put.run({ params: { branchId, apiName: apiName || apiNameOf(body.forwardName) }, body: { ...body, properties, ...(headVersionId !== null ? { expectedHeadVersionId: headVersionId } : {}) } });
     if (r.ok) {
       say(`${r.data.element.forwardName} saved on the branch`);
       onClose();
@@ -504,11 +533,34 @@ function LinkTypeEditor({ branchId, headVersionId, manifest, link, open, onClose
               </div>
               <div className={styles.row}>
                 <Checkbox label="The default route" checked={body.defaultRoute === i} onChange={() => setBody({ ...body, ...(body.defaultRoute === i ? { defaultRoute: undefined } : { defaultRoute: i }) })} />
-                <Button size="sm" variant="ghost" onClick={() => setBody({ ...body, routes: routes.filter((_, j) => j !== i), defaultRoute: undefined })}>Remove</Button>
+                <Button size="sm" variant="ghost" onClick={() => setBody({
+                  ...body, routes: routes.filter((_, j) => j !== i), defaultRoute: undefined,
+                  // A removed route's fields go with it; the routes after it move up one.
+                  properties: ownProperties.map((p) => ({ ...p, fields: p.fields.filter((f) => f.route !== i).map((f) => (f.route > i ? { ...f, route: f.route - 1 } : f)) })),
+                })}>Remove</Button>
               </div>
             </Panel>
           ))}
           <Button size="sm" icon="plus" onClick={() => setBody({ ...body, routes: [...routes, { connectionId: connections.all[0]?.id ?? '', sourceObject: '', foreignKeyField: '', referencedField: '', origin: 'person_declared' }] })}>Add a route</Button>
+        </Section>
+        <Section title="Its own properties" description="Values the record joining the two holds beside the key: a quantity, a share, a role, a date. Each is read on each route from a field of that record (the table between them, or the record holding the key).">
+          {ownProperties.map((p, i) => (
+            <Panel key={i}>
+              <div className={styles.split}>
+                <TextField label="Property name" value={p.displayName} placeholder="Share" onChange={(e) => setOwn(ownProperties.map((x, j) => (j === i ? { ...x, displayName: e.target.value } : x)))} />
+                <SelectField label="Its type" value={p.dataType} onChange={(e) => setOwn(ownProperties.map((x, j) => (j === i ? { ...x, dataType: e.target.value as typeof x.dataType } : x)))}
+                  options={LINK_PROPERTY_TYPES.map((d) => ({ value: d, label: DATA_TYPE[d] }))} />
+                {routes.map((r, k) => (
+                  <TextField key={k} label={`Field in ${r.junctionObject ?? (r.sourceObject || `route ${k + 1}`)}`} value={fieldOf(p, k)}
+                    onChange={(e) => setOwn(ownProperties.map((x, j) => (j === i ? withField(x, k, e.target.value) : x)))} />
+                ))}
+              </div>
+              <div className={styles.row}>
+                <Button size="sm" variant="ghost" onClick={() => setOwn(ownProperties.filter((_, j) => j !== i))}>Remove this property</Button>
+              </div>
+            </Panel>
+          ))}
+          <Button size="sm" icon="plus" disabled={routes.length === 0} onClick={() => setOwn([...ownProperties, { apiName: '', displayName: '', dataType: 'string', fields: [] }])}>Add a property</Button>
         </Section>
         {put.error !== undefined ? <ErrorMessage error={put.error} /> : null}
         <FormActions>

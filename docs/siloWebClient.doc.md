@@ -93,6 +93,8 @@ scopes leaves the control enabled; the server decides on the scope acted on.
 - **Metrics** (D423): Ontology › Metrics shows each metric worked out against its target. Metrics are defined in words,
   and can be watched with "Tell me when it goes off target". Home lists those off target, and Studio's metric widget
   can show one (`siloOntologyDepthProgramme.doc.md`).
+- **Link properties** (D424): a link's own properties are edited with the link, listed on its page, and shown beside each
+  linked object on the object view ("o1 · Units 4").
 - **Status line** at the foot: the page's freshness and incompleteness.
 - **Banners** above the page: migration window, staff access, offline, load shedding.
 

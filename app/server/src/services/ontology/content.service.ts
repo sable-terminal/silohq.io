@@ -63,7 +63,13 @@ export function toView(content: Content): OntologyContent {
       timeFields: [...t.timeFields].sort((a, b) => a.propertyIdentityId.localeCompare(b.propertyIdentityId)),
       implements: [...t.implements].sort((a, b) => a.interfaceId.localeCompare(b.interfaceId)),
     })),
-    linkTypes: [...content.linkTypes].sort(byApiName).map((l) => ({ ...l, routes: [...l.routes].sort((a, b) => a.position - b.position) })),
+    linkTypes: [...content.linkTypes].sort(byApiName).map(({ properties, ...l }) => ({
+      ...l, routes: [...l.routes].sort((a, b) => a.position - b.position),
+      // D424: only where a link has its own properties, so a link without them hashes as it did.
+      ...(properties === undefined || properties.length === 0 ? {} : {
+        properties: [...properties].sort(byApiName).map((p) => ({ ...p, mappings: [...p.mappings].sort((a, b) => a.routeId.localeCompare(b.routeId)) })),
+      }),
+    })),
     sharedProperties: [...content.sharedProperties].sort(byApiName),
     interfaces: [...content.interfaces].sort(byApiName),
     functions: [...content.functions].sort(byApiName),
@@ -222,6 +228,26 @@ function classifyLinkType(before: LinkTypeView, after: LinkTypeView): Classified
   if (before.defaultRouteId !== after.defaultRouteId) {
     notes.add('default_route_changed', before.defaultRouteId === null ? 'compatible' : 'breaking');
   }
+  // D424: the link's own properties, as an object type's are classified.
+  const wasProps = new Map((before.properties ?? []).map((p) => [p.id, p]));
+  const nowProps = new Map((after.properties ?? []).map((p) => [p.id, p]));
+  for (const [id, p] of nowProps) {
+    const old = wasProps.get(id);
+    if (!old) {
+      notes.add('link_property_added', 'additive');
+      continue;
+    }
+    if (old.apiName !== p.apiName) notes.add('link_property_renamed', 'breaking');
+    if (old.dataType !== p.dataType) notes.add('link_property_type_changed', 'breaking');
+    if (old.displayName !== p.displayName || old.description !== p.description) notes.add('link_property_display_changed', 'compatible');
+    const oldFields = new Map(old.mappings.map((m) => [m.routeId, m.fieldPath]));
+    for (const m of p.mappings) {
+      if (!oldFields.has(m.routeId)) notes.add('link_property_mapping_added', 'additive');
+      else if (oldFields.get(m.routeId) !== m.fieldPath) notes.add('link_property_mapping_changed', 'breaking');
+    }
+    for (const routeId of oldFields.keys()) if (!p.mappings.some((m) => m.routeId === routeId)) notes.add('link_property_mapping_removed', 'breaking');
+  }
+  for (const id of wasProps.keys()) if (!nowProps.has(id)) notes.add('link_property_removed', 'breaking');
   return notes.result();
 }
 

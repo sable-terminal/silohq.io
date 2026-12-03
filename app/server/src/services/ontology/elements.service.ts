@@ -317,10 +317,30 @@ export async function resolveLinkType(def: Omit<LinkTypeDefinition, 'expectedHea
   if (def.defaultRoute !== undefined && def.defaultRoute >= routes.length) {
     throw refuse('ontology.default_route', 'the default route is one of the routes');
   }
+  // D424: the link's own properties, each read per route from a field of the record holding the route's key.
+  unique((def.properties ?? []).map((p) => p.apiName), 'link property');
+  const properties: NonNullable<LinkTypeView['properties']> = [];
+  for (const p of def.properties ?? []) {
+    const previous = before?.properties?.find((q) => q.apiName === p.apiName);
+    const mappings: { routeId: string; fieldPath: string }[] = [];
+    for (const f of p.fields) {
+      const route = routes[f.route];
+      const declared = def.routes[f.route];
+      if (route === undefined || declared === undefined) throw refuse('ontology.link_property_route', `${p.apiName} names route ${f.route}, which the link does not have`, { property: p.apiName });
+      if (mappings.some((m) => m.routeId === route.id)) throw refuse('ontology.link_property_route', `${p.apiName} is read once per route`, { property: p.apiName });
+      if (f.field === declared.foreignKeyField) throw refuse('ontology.link_property_field', `${p.apiName} reads the route's key itself: a link property is a value held beside it`, { property: p.apiName });
+      await a.sources.field(route.connectionId, route.junctionObject ?? route.sourceObject, f.field);
+      mappings.push({ routeId: route.id, fieldPath: f.field });
+    }
+    properties.push({
+      id: previous?.id ?? uuidv7(), apiName: p.apiName, displayName: p.displayName, description: p.description ?? null, dataType: p.dataType, mappings,
+    });
+  }
   return {
     id: before?.id ?? uuidv7(), apiName: name, status: before?.status ?? 'proposed', forwardName: def.forwardName, reverseName: def.reverseName,
     fromTypeId: from.id, toTypeId: to.id, cardinality: def.cardinality, routes,
     defaultRouteId: def.defaultRoute === undefined ? null : routes[def.defaultRoute]!.id,
+    ...(properties.length === 0 ? {} : { properties }),
   };
 }
 

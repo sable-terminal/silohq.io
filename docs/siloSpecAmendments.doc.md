@@ -923,7 +923,7 @@ instead of a fixed card for each kind of answer. The programme is `siloAskMakesP
   - Reading aloud is the browser's and is not in the video.
 
 
-## Metrics defined once on the ontology (D423, 2026-12-03)
+## Deepening the ontology (D423 onwards, 2026-12-03)
 
 Tommy, 3 December: "once these are done we need to deepen the ontology". The programme is
 `siloOntologyDepthProgramme.doc.md` (D423 onwards).
@@ -963,3 +963,12 @@ Tommy, 3 December: "once these are done we need to deepen the ontology". The pro
   - **Studio:** a metric widget shows one of the organisation's metrics in place of a measure of a set, worked out for
     the viewer with its target. A widget naming both, or neither, is refused, and so is a metric the bound version does
     not hold or has retired.
+- **Link properties (D424)**: amends 21.8, 25 and 26.2.
+  - **What they are:** a link type may declare up to twenty properties of its own. Each is read, route by route, from a
+    field of the record holding the route's key: the junction for a many-to-many route, otherwise the record holding
+    the foreign key. Silo keeps no copy of them.
+  - **Changes:** adding one is additive. Renaming one, retyping it, or changing or removing its field is breaking.
+  - **Where they are shown:** the object view shows each linked object with the values of the record joining the two.
+  - **In questions:** a plan's hop may hold conditions on them. Only pairs whose joining record meets the conditions
+    are linked, and the from side narrows to those reached. Such a hop is never computed from the Warehouse's link
+    table.

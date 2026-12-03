@@ -65,7 +65,11 @@ export const vocabulary = z.strictObject({
     /** The declared time fields, so the model can recognise a period (spec 26.4). */
     timeFields: list(name, 50).optional(),
   }), 500).optional(),
-  linkTypes: list(z.strictObject({ name, from: name, to: name, route: name.optional(), description: description.optional() }), 1000).optional(),
+  linkTypes: list(z.strictObject({
+    name, from: name, to: name, route: name.optional(), description: description.optional(),
+    /** D424: the link's own properties on this route (values the record joining the two holds): names and types only. */
+    properties: list(z.strictObject({ name, type: name, description: description.optional() }), 20).optional(),
+  }), 1000).optional(),
   /** Interfaces (21.9): a shared shape several object types implement, named by its shared properties. A plan may stand on one, without links. */
   interfaces: list(z.strictObject({
     name, description: description.optional(), properties: list(property, 200), implementedBy: list(name, 500),

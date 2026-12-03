@@ -111,6 +111,8 @@ const CORRECTABLE: ReadonlySet<string> = new Set([
   'compile.property_unknown', 'compile.unknown_property', 'compile.plan_invalid', 'compile.property_twice', 'compile.unknown_object_type',
   'compile.object_type_unknown', 'compile.link_type_unknown', 'compile.route_unknown', 'compile.period_field', 'compile.no_time_field',
   'compile.filter_value_missing', 'compile.interface_plan',
+  // D424: a link property named that the link does not hold on its route.
+  'compile.link_property_unknown',
 ]);
 
 /** D399: a plan that totals or counts values read from text: its own (extract) or a property an AI function reads. */
@@ -319,6 +321,11 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...(metricsOf(access).length === 0 ? [] : [{
       title: 'The organisation\'s metrics',
       text: 'The vocabulary lists the organisation\'s metrics, each defined once over one object type. Where the question asks for one of them, by its name or its meaning (an on-time rate, a failure rate, spend), put it in aggregate.metrics with the node of its type instead of writing its measure yourself, so it is worked out exactly as the organisation defined it; group and filter as the question says.',
+    }]),
+    // D424: where links hold properties of their own, a condition on one belongs on the hop.
+    ...([...access.links.values()].every((l) => (l.link.properties ?? []).length === 0) ? [] : [{
+      title: 'Properties of links',
+      text: 'Some links list properties of their own: values held by the record joining the two (a quantity on what a supplier supplies, a role on who works on what). To narrow by one ("parts Acme supplies at over 50 each"), put the condition in that hop\'s where, not on either node.',
     }]),
     ...talk.notes.map((text) => ({ title: 'About this organisation\'s Silo', text })),
     // D393: the person's pipelines, by name, where a change may be asked for.

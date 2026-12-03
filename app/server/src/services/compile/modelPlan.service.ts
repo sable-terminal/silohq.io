@@ -63,7 +63,11 @@ export const modelPlanSchema = z.object({
     filters: z.array(modelFilter).max(20).optional(),
     period: modelPeriod.optional(),
   })).min(1).max(8),
-  hops: z.array(z.object({ from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional() })).max(7).optional(),
+  hops: z.array(z.object({
+    from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional(),
+    /** D424: conditions on the link's own properties (as the vocabulary lists them under the link): only pairs meeting them are linked. */
+    where: z.array(modelFilter).max(5).optional(),
+  })).max(7).optional(),
   select: z.array(nodeRef).max(100).optional(),
   aggregate: z.object({
     /** D417: a date grouped by a calendar unit ("each month") with its bucket. */
@@ -496,7 +500,21 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
         },
       };
     }
-    hops.push({ from: h.from, to: h.to, linkTypeId: link.link.id, routeId: route.id });
+    // D424: conditions on the link's own properties, each a property the link holds on this route, its value a plan value.
+    const where: NonNullable<QueryPlanInput['hops']>[number]['where'] = [];
+    for (const f of h.where ?? []) {
+      const own = (link.link.properties ?? []).find((p) => p.apiName === f.property);
+      if (own === undefined || !own.mappings.some((x) => x.routeId === route.id)) {
+        return { refusal: refuse('compile.link_property_unknown', `${link.link.apiName} has no property of its own called ${f.property.slice(0, 100)}${own === undefined ? '' : ' on this route'}`, {
+          element: { kind: 'link_type', id: link.link.id, name: link.link.apiName },
+        }) };
+      }
+      if ((f.op === 'is_null' || f.op === 'is_not_null') !== (f.value === undefined)) {
+        return { refusal: refuse('compile.plan_invalid', 'a null check has no value; every other comparison has one', { element: { kind: 'link_type', id: link.link.id, name: link.link.apiName } }) };
+      }
+      where.push({ linkProperty: own.id, op: f.op, ...(f.value === undefined ? {} : { value: param(f.value) }) });
+    }
+    hops.push({ from: h.from, to: h.to, linkTypeId: link.link.id, routeId: route.id, ...(where.length === 0 ? {} : { where }) });
   }
 
   const select = [];

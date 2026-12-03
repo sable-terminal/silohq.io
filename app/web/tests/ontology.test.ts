@@ -8,8 +8,9 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
-import { putSharedProperty } from '../../server/src/contracts/ontology/element.contract.ts';
-import { openBranch, submitProposal } from '../../server/src/contracts/ontology/proposal.contract.ts';
+import { putLinkType, putSharedProperty } from '../../server/src/contracts/ontology/element.contract.ts';
+import { getManifest } from '../../server/src/contracts/ontology/manifest.contract.ts';
+import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../server/src/contracts/ontology/proposal.contract.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
@@ -143,6 +144,46 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     await row.getByRole('link', { name: 'Top rated share is 8.3%' }).click();
     await page.waitForURL(/\/ontology\/metrics\/\?metric=/);
     await page.getByRole('article', { name: 'Top rated share' }).getByText('8.3%', { exact: true }).waitFor();
+    assert.deepEqual(problems, []);
+  });
+
+  test('link properties (D424): a link\'s own property on the link\'s page, kept by its editor, and beside each object it reaches', async () => {
+    // Each order holds how many units it is for, beside the supplier's key: the link's own property, read there.
+    const branch = await r.gateway.call(openBranch, { body: { name: 'units' } }, r.keyed(r.editor));
+    await r.gateway.call(putLinkType, {
+      params: { branchId: branch.id, apiName: 'supplier_orders' },
+      body: { forwardName: 'Orders', reverseName: 'Supplier', from: 'supplier', to: 'order', cardinality: 'one_to_many',
+        routes: [{ connectionId: r.crm, sourceObject: 'orders', foreignKeyField: 'supplier_id', referencedField: 'id', origin: 'declared_fk' }], defaultRoute: 0,
+        properties: [{ apiName: 'units', displayName: 'Units', dataType: 'integer', fields: [{ route: 0, field: 'units' }] }] },
+    }, r.keyed(r.editor));
+    const proposal = await r.gateway.call(submitProposal, { params: { branchId: branch.id }, body: { title: 'Units on orders' } }, r.keyed(r.editor));
+    await r.gateway.call(approveProposal, { params: { proposalId: proposal.id }, body: { permission: 'ontology.confirm' } }, r.cell.as(r.root));
+    await r.gateway.call(mergeProposal, { params: { proposalId: proposal.id } }, r.keyed(r.root));
+    const manifest = await r.gateway.call(getManifest, { query: {} }, r.cell.as(r.root));
+    const link = manifest.linkTypes.find((l) => l.apiName === 'supplier_orders')!;
+
+    await page.goto(`${origin}/ontology/model/?element=${link.id}`);
+    const own = page.getByRole('table', { name: 'Its own properties' });
+    await own.getByRole('row').filter({ hasText: 'Units' }).getByText('orders.units').waitFor();
+    await shot(page, 'ontology-link-properties');
+    // Its editor, on a branch, opens with the property as it is, so saving the link keeps it.
+    const editing = await r.gateway.call(openBranch, { body: { name: 'look at orders' } }, r.keyed(r.root));
+    await page.goto(`${origin}/ontology/model/?branch=${editing.id}&element=${link.id}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit Orders' });
+    assert.equal(await editor.getByLabel('Property name').inputValue(), 'Units');
+    assert.equal(await editor.getByLabel('Its type').inputValue(), 'integer');
+    assert.equal(await editor.getByLabel('Field in orders').inputValue(), 'units');
+    await shot(page, 'ontology-link-property-editor');
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+
+    // Beside each order Acme placed: o1 for 4 units, o2 for 3.
+    const supplier = manifest.objectTypes.find((t) => t.apiName === 'supplier')!;
+    await page.goto(`${origin}/explorer/object/?type=${supplier.id}&connection=${r.crm}&ref=s01`);
+    const links = page.locator('#links');
+    await links.getByText('· Units 4').waitFor({ timeout: 60_000 });
+    await links.getByText('· Units 3').waitFor();
+    await shot(page, 'object-link-values');
     assert.deepEqual(problems, []);
   });
 });

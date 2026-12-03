@@ -37,6 +37,7 @@ import { statementOf } from './findings.view.tsx';
 import { SeriesSection, seriesProperties } from './series.view.tsx';
 import { UndoConfirm, UndoNotice } from '../governance/undo.view.tsx';
 import { useConnectionNames } from '../../hooks/connections.hook.ts';
+import { linkValueWords } from './linkValues.view.ts';
 import styles from './object.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
@@ -393,7 +394,14 @@ function ObjectBody({ view }: { view: View }) {
                 ) : null}
                 {l.objects.length > 0 ? (
                   <ul className={styles.linked}>
-                    {l.objects.map((o) => <li key={o.id}><Link href={objectHref({ objectTypeId: o.objectTypeId, objectId: o.id }) as never}>{o.title === null ? lookup?.typeName(o.objectTypeId) : String(o.title)}</Link></li>)}
+                    {l.objects.map((o) => (
+                      <li key={o.id}>
+                        <Link href={objectHref({ objectTypeId: o.objectTypeId, objectId: o.id }) as never}>{o.title === null ? lookup?.typeName(o.objectTypeId) : String(o.title)}</Link>
+                        {/* D424: the link's own values, held by the record joining the two. */}
+                        {l.properties !== undefined && o.linkValues !== undefined && o.linkValues.length > 0
+                          ? <span className={styles.muted}> · {linkValueWords(l.properties, o.linkValues)}</span> : null}
+                      </li>
+                    ))}
                   </ul>
                 ) : null}
               </li>

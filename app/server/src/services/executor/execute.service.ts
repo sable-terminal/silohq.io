@@ -38,7 +38,8 @@ import { readableText } from '../../utils/readableText.util.ts';
 import { nameReferences } from './references.service.ts';
 import { isRefusal, type ContributingObjectView, type PropertyAccess } from '../planner/access.service.ts';
 import { extractRecords } from '../../contracts/model-gateway/extraction.contract.ts';
-import { buildProgram, GROUP_ROWS, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
+import { buildProgram, GROUP_ROWS, type HopProgram, type NodeProgram, type Program, type SourceStep } from '../planner/decompose.service.ts';
+import type { DataType } from '../../contracts/ontology/manifest.contract.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from '../planner/deps.service.ts';
 import { isInterfacePlan } from '../planner/interfacePlans.service.ts';
 import { runInterfacePlan } from './interfacePlan.service.ts';
@@ -257,6 +258,36 @@ export function textOf(object: MergedObject, inputs: readonly PropertyAccess[]):
     parts.push(`${p.property.displayName}: ${readableText(d.value)}`);
   }
   return parts.join('\n').slice(0, EXTRACT_TEXT);
+}
+
+/** A junction's pair: the from key, the to key, and (D424) the link's own values its record holds. */
+export type JunctionPair = [Json, Json, Record<string, Json>?];
+
+/** D424: a link's own value as read, a number where the property is one (some systems return numbers as text). */
+function linkValue(v: Json | undefined, type: string): Json {
+  if (v === undefined || v === null) return null;
+  if ((type === 'integer' || type === 'decimal' || type === 'money') && typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return v;
+}
+
+/** D424: the link's own values a record holds (the junction's row, or the record holding the key), by API name. */
+export function linkValuesOf(hop: HopProgram, row: Row): Record<string, Json> {
+  return Object.fromEntries((hop.linkProperties ?? []).map((lp) => [lp.property.apiName, linkValue(row[lp.field], lp.property.dataType)]));
+}
+
+/** Whether the hop's route keeps its key in this source (D424: that record holds the link's own values). */
+export const holdsKey = (hop: HopProgram, source: SourceStep['source']): boolean =>
+  hop.junction === undefined && source.connectionId === hop.route.connectionId && source.sourceObject === hop.route.sourceObject;
+
+/** D424: the link's own values on an object holding the key: its record in the route's source object. */
+export function linkValuesOn(hop: HopProgram, o: MergedObject): Record<string, Json> {
+  const record = o.records.find((r) => holdsKey(hop, r.source));
+  return record === undefined ? {} : linkValuesOf(hop, record.row);
+}
+
+/** D424: whether a record's link values meet every condition the hop has on them. */
+export function linkHolds(hop: HopProgram, values: Record<string, Json>): boolean {
+  return (hop.linkWhere ?? []).every((w) => satisfies(values[w.property.apiName] ?? null, w.op, w.value, (w.property.dataType === 'money' ? 'decimal' : w.property.dataType) as DataType));
 }
 
 export class Run {
@@ -768,6 +799,9 @@ export class Run {
 
   pair(hopIndex: number, fromObjects: MergedObject[], toObjects: MergedObject[]): void {
     const hop = this.program.hops[hopIndex]!;
+    // D424: conditions on the link's own properties, read from the record holding the key (one side or the other).
+    const conditioned = (hop.linkWhere ?? []).length > 0;
+    const fromHolds = holdsKey(hop, hop.fromSource);
     const byKey = new Map<string, MergedObject[]>();
     for (const o of toObjects) {
       for (const k of this.keysOf(o, hop.toSource, hop.toField)) {
@@ -778,8 +812,16 @@ export class Run {
     }
     for (const o of fromObjects) {
       const linked: MergedObject[] = [];
-      for (const k of this.keysOf(o, hop.fromSource, hop.fromField)) {
-        for (const t of byKey.get(String(k)) ?? []) if (!linked.includes(t)) linked.push(t);
+      if (conditioned && fromHolds && !linkHolds(hop, linkValuesOn(hop, o))) {
+        // The record holding the key does not meet the conditions: nothing is linked from it.
+      } else {
+        for (const k of this.keysOf(o, hop.fromSource, hop.fromField)) {
+          for (const t of byKey.get(String(k)) ?? []) {
+            if (linked.includes(t)) continue;
+            if (conditioned && !fromHolds && !linkHolds(hop, linkValuesOn(hop, t))) continue;
+            linked.push(t);
+          }
+        }
       }
       const mine = this.links.get(o.id) ?? new Map<number, MergedObject[]>();
       mine.set(hopIndex, linked);
@@ -787,11 +829,15 @@ export class Run {
     }
   }
 
-  /** A junction's pairs (from key, to key) for these from keys, read in bounded chunks. */
-  async readJunction(hop: Program['hops'][number], keys: Json[]): Promise<[Json, Json][]> {
+  /**
+   * A junction's pairs (from key, to key) for these from keys, read in bounded chunks; with the link's own properties
+   * (D424), each pair's values, and only the pairs whose junction record meets the hop's conditions on them.
+   */
+  async readJunction(hop: Program['hops'][number], keys: Json[]): Promise<JunctionPair[]> {
     const junction = hop.junction!;
+    const extra = [...new Set((hop.linkProperties ?? []).map((lp) => lp.field))].filter((f) => f !== junction.fromField && f !== junction.toField);
     const step = { source: hop.toSource } as SourceStep;
-    const pairs: [Json, Json][] = [];
+    const pairs: JunctionPair[] = [];
     for (let i = 0; i < keys.length; i += IN_CHUNK) {
       const chunk = keys.slice(i, i + IN_CHUNK) as (string | number | boolean)[];
       let out;
@@ -799,7 +845,7 @@ export class Run {
         out = await this.deps.services.call(readObject, {
           body: {
             connectionId: hop.route.connectionId, reason: 'query',
-            step: { object: junction.object, fields: [junction.fromField, junction.toField], filters: [{ field: junction.fromField, op: 'in', value: chunk } as StepFilter] },
+            step: { object: junction.object, fields: [junction.fromField, junction.toField, ...extra], filters: [{ field: junction.fromField, op: 'in', value: chunk } as StepFilter] },
           },
         }, { ...callOptions(this.call), signal: this.signal, timeoutMs: this.program.bounds.wallTimeMs });
       } catch (error) {
@@ -810,14 +856,20 @@ export class Run {
       this.bytes += Buffer.byteLength(JSON.stringify(out.rows));
       for (const row of out.rows) {
         const [f, t] = [row[junction.fromField], row[junction.toField]];
-        if (f !== null && f !== undefined && t !== null && t !== undefined) pairs.push([f as Json, t as Json]);
+        if (f === null || f === undefined || t === null || t === undefined) continue;
+        if ((hop.linkProperties ?? []).length === 0) {
+          pairs.push([f as Json, t as Json]);
+          continue;
+        }
+        const values = linkValuesOf(hop, row as Row);
+        if (linkHolds(hop, values)) pairs.push([f as Json, t as Json, values]);
       }
     }
     return pairs;
   }
 
   /** Pairs objects across a junction: each from object to the to objects its keys' pairs name. */
-  pairThrough(hopIndex: number, fromObjects: MergedObject[], toObjects: MergedObject[], pairs: readonly [Json, Json][]): void {
+  pairThrough(hopIndex: number, fromObjects: MergedObject[], toObjects: MergedObject[], pairs: readonly JunctionPair[]): void {
     const hop = this.program.hops[hopIndex]!;
     const byKey = new Map<string, MergedObject[]>();
     for (const o of toObjects) {

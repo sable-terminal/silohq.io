@@ -81,7 +81,13 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
     linkTypes: [...access.links.values()].flatMap((l: LinkAccess) => {
       const base = { name: l.link.apiName, from: nameOf.get(l.link.fromTypeId)!, to: nameOf.get(l.link.toTypeId)!,
         description: `${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
-      return l.routes.length === 1 ? [base] : l.routes.map((r) => ({ ...base, route: routeName(r.position) }));
+      // D424: the link's own properties held on a route, by name and type.
+      const own = (routeId: string) => {
+        const properties = (l.link.properties ?? []).filter((p) => p.mappings.some((m) => m.routeId === routeId))
+          .map((p) => ({ name: p.apiName, type: p.dataType, ...(p.description === null ? {} : { description: p.description.slice(0, 2_000) }) }));
+        return properties.length === 0 ? {} : { properties };
+      };
+      return l.routes.length === 1 ? [{ ...base, ...own(l.routes[0]!.id) }] : l.routes.map((r) => ({ ...base, route: routeName(r.position), ...own(r.id) }));
     }),
     // D423: the organisation's metrics the reader may use, each on its type.
     ...(() => {

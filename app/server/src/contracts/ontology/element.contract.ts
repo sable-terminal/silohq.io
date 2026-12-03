@@ -13,7 +13,7 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import {
-  apiName, CARDINALITIES, DATA_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, functionView, interfaceView, linkTypeView, objectTypeView, sharedPropertyView,
+  apiName, CARDINALITIES, DATA_TYPES, LINK_PROPERTY_TYPES, FUNCTION_CODE_LANGUAGES, FUNCTION_KINDS, functionView, interfaceView, linkTypeView, objectTypeView, sharedPropertyView,
   versionView, METRIC_MEASURES, METRIC_UNITS, metricCondition, metricView,
 } from './manifest.contract.ts';
 
@@ -118,6 +118,17 @@ export const linkTypeDefinition = z.strictObject({
   })).min(1).max(10),
   /** Position of the default route, or none (a traversal then asks). */
   defaultRoute: z.int().min(0).max(9).optional(),
+  /**
+   * D424: the link's own properties, each read per route from a field of the record holding the route's key (the
+   * junction's, for a many-to-many route), by the route's position.
+   */
+  properties: z.array(z.strictObject({
+    apiName,
+    displayName: text(200),
+    description: text(2000).optional(),
+    dataType: z.enum(LINK_PROPERTY_TYPES),
+    fields: z.array(z.strictObject({ route: z.int().min(0).max(9), field: sourcePath })).min(1).max(10),
+  })).max(20).optional(),
 });
 export type LinkTypeDefinition = z.infer<typeof linkTypeDefinition>;
 

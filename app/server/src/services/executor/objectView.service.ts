@@ -34,7 +34,7 @@ import { callOptions, type PlanCall } from '../planner/deps.service.ts';
 import { activeVersion } from '../planner/manifests.service.ts';
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { recordQueryEvent } from './events.service.ts';
-import { computeProperties, Refused, Run, runPlan, show, type ExecutorDeps } from './execute.service.ts';
+import { computeProperties, holdsKey, linkValuesOn, Refused, Run, runPlan, show, type ExecutorDeps, type JunctionPair } from './execute.service.ts';
 import { lookupTitles } from './references.service.ts';
 import { mergeSingleSource, type MergedObject, type Row } from './merge.service.ts';
 import { masked, typed, type Json } from './values.service.ts';
@@ -120,12 +120,13 @@ function titleOf(program: Program, node: number, object: MergedObject): Json | n
 }
 
 /** One link from the root, followed on its own: its count and first objects, or why not. */
-async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pick<Link, 'count' | 'objects' | 'refusal'>> {
+async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pick<Link, 'count' | 'objects' | 'refusal' | 'properties'>> {
   try {
     const keys = run.boundKeys(run.keysOf(root, hop.fromSource, hop.fromField), hop.index);
     const target = run.program.nodes[hop.to]!;
+    let pairs: JunctionPair[] = [];
     if (hop.junction !== undefined) {
-      const pairs = keys.length === 0 ? [] : await run.readJunction(hop, keys);
+      pairs = keys.length === 0 ? [] : await run.readJunction(hop, keys);
       const toKeys = run.boundKeys(pairs.map(([, t]) => t), hop.index);
       const to = toKeys.length === 0 ? [] : await run.readNode(target, { source: hop.toSource, field: hop.toField, keys: toKeys });
       run.pairThrough(hop.index, [root], to, pairs);
@@ -134,10 +135,24 @@ async function follow(run: Run, hop: HopProgram, root: MergedObject): Promise<Pi
       run.pair(hop.index, [root], to);
     }
     const linked = [...(run.links.get(root.id)?.get(hop.index) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
+    // D424: the link's own values for each linked object: each junction record joining the two, or the record holding the key.
+    const own = hop.linkProperties ?? [];
+    const rootKeys = new Set(keys.map(String));
+    const valuesFor = (o: MergedObject): Record<string, Json>[] => {
+      if (hop.junction !== undefined) {
+        const theirs = new Set(run.keysOf(o, hop.toSource, hop.toField).map(String));
+        return pairs.filter(([f, t, v]) => v !== undefined && rootKeys.has(String(f)) && theirs.has(String(t))).map(([, , v]) => v!);
+      }
+      return [linkValuesOn(hop, holdsKey(hop, hop.fromSource) ? root : o)];
+    };
     return {
       count: linked.length,
-      objects: linked.slice(0, LINKED_SHOWN).map((o) => ({ id: o.id, objectTypeId: o.typeId, title: titleOf(run.program, hop.to, o), references: recordReferences(o) })),
+      objects: linked.slice(0, LINKED_SHOWN).map((o) => ({
+        id: o.id, objectTypeId: o.typeId, title: titleOf(run.program, hop.to, o), references: recordReferences(o),
+        ...(own.length === 0 ? {} : { linkValues: valuesFor(o) }),
+      })),
       refusal: null,
+      ...(own.length === 0 ? {} : { properties: own.map((lp) => ({ apiName: lp.property.apiName, displayName: lp.property.displayName, dataType: lp.property.dataType })) }),
     };
   } catch (error) {
     if (error instanceof Refused) return { count: null, objects: [], refusal: error.refusal };

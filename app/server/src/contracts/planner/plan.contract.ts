@@ -140,11 +140,24 @@ export const planNode = z.strictObject({
 });
 export type PlanNode = z.output<typeof planNode>;
 
+/**
+ * D424: a condition on the link's own property (a quantity on "supplies"): a pair is linked only where the record
+ * joining them holds a value meeting it, so the hop narrows its from side as a filtered node does.
+ */
+export const linkFilter = z.strictObject({
+  linkProperty: z.uuid(),
+  op: z.enum(FILTER_OPS),
+  value: paramRef.optional(),
+}).refine((f) => (f.op === 'is_null' || f.op === 'is_not_null') === (f.value === undefined),
+  'a null check has no value; every other operator has one');
+export type LinkFilter = z.infer<typeof linkFilter>;
+
 export const planHop = z.strictObject({
   from: z.int().min(0).max(7),
   to: z.int().min(1).max(7),
   linkTypeId: z.uuid(),
   routeId: z.uuid(),
+  where: z.array(linkFilter).max(5).optional(),
 });
 export type PlanHop = z.infer<typeof planHop>;
 

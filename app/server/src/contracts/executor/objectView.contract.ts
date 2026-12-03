@@ -93,6 +93,11 @@ const linkedObject = z.object({
   /** The linked object's title where the reader may see it; null otherwise (the type name stands in). */
   title: z.json(),
   references: z.array(recordReference),
+  /**
+   * D424: the link's own properties, by API name, once for each record joining the two (usually one): the junction's,
+   * or the record holding the key. Absent where the link has none on the route followed.
+   */
+  linkValues: z.array(z.record(z.string(), z.json())).optional(),
 });
 
 export const objectView = z.object({
@@ -153,6 +158,8 @@ export const objectView = z.object({
     otherTypeId: z.uuid(),
     /** How many objects it reaches; null where it could not be followed. */
     count: z.int().nullable(),
+    /** D424: the link's own properties read on the route followed, each linked object's values under linkValues. */
+    properties: z.array(z.object({ apiName: z.string(), displayName: z.string(), dataType: z.string() })).optional(),
     /** The first of them, by id. */
     objects: z.array(linkedObject),
     /** Why it was not followed, where it was not: a bound reached, a system not answering. */
