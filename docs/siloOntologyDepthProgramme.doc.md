@@ -38,7 +38,7 @@ about depth. Its order was checked against the code and approved the same day.
 |---|---|---|
 | D423 | Metrics defined once on the ontology, with targets. Ask, apps, Home's scan and Crons all use the same definition. | Done, 3 Dec |
 | D424 | Link properties: values the record joining two objects holds, shown on the link, beside each object it reaches, and asked about. | Done, 3 Dec |
-| D425 | The ontology as an API: a typed SDK and an MCP server, with the same permissions, approvals and undo. | |
+| D425 | The ontology as an API: an MCP server for AI agents and a typed TypeScript SDK, with the same permissions, approvals and undo. | Done, 3 Dec |
 | D426 | Each object's history across systems. | |
 | D427 | Full-text search in Explorer. | |
 
@@ -225,4 +225,90 @@ How it is worked out:
 - Actions cannot yet set a link's own properties (writing the junction record).
 - An answer's table cannot yet show them as columns.
 - Studio widgets cannot yet show them.
+
+## D425: the ontology as an API (3 December 2026)
+
+**What it is.** Outside code and AI agents can use the organisation's model directly, by its own names: objects,
+links, Actions and metrics. They do it as an API client (a service principal, spec 60.4), with the roles it holds:
+- they see only what the client may see;
+- an Action they propose waits for people to approve it;
+- every Action can be followed and undone.
+
+There are two ways in, and both reach Silo the same way.
+
+**The MCP server** is at `<origin>/api/mcp`. It speaks the Model Context Protocol (Streamable HTTP, versions
+2025-11-25, 2025-06-18 and 2025-03-26):
+- It is stateless: each POST carries one JSON-RPC message and gets one JSON reply.
+- There is no event stream, so GET and DELETE answer 405.
+- Only an API client's bearer access session is accepted. No session, a forged one, or a browser is refused.
+- Each tool calls a public route exactly as the REST API does:
+  - the route's own input schemas;
+  - its permission, decided by the policy service for the client's principal;
+  - the forward with the principal's context;
+  - the reply checked against the route's schema.
+
+  A route that names no permission is refused to a principal, as it is at the edge. A write re-resolves the session
+  as a write, so an organisation whose writes are paused refuses it.
+- A refused or failed tool comes back as a tool result marked as an error, which the agent reads and acts on.
+
+The tools:
+- `describe_model`: object types and their properties, links with their own properties, the Actions the client may
+  propose, and the metrics with their targets.
+- `query`: an exact answer from a plan in the model's names. This is the plan language Ask's own model writes,
+  translated and checked the same way. No model is asked and it is not metered. Each object comes with the records it
+  is read from, so an Action can be proposed on it.
+- `ask`: a question in words, put to Silo's AI and charged as a question.
+- `get_object`: one object, live, with each system's readings where they disagree, its links (and their own values),
+  and the Actions available on it.
+- `search`: objects found by words.
+- `measure_metrics`: the organisation's metrics, worked out now.
+- `propose_action`: one of the organisation's Actions, proposed on records. It is checked, previewed and left for
+  approval.
+- `action_status`: where a proposal stands: its approval, what was applied, its receipt, whether it can be undone.
+- `undo_action`: the revert of an Action that was carried out, itself approved as the Action was.
+
+**The typed SDK** is `silo.ts`. It is generated for the model as the person downloading it may see it, from
+Settings › Automations › an API client › Use from code or an AI agent. It is one TypeScript file with no
+dependencies, using only TypeScript that Node.js runs as it is. It contains:
+- each object type's properties as types, so a filter on a property suppliers do not have fails to compile;
+- the links with their own properties;
+- the Actions with their parameters;
+- the metric names.
+
+Its client exchanges the client's id and secret for an access session and exchanges again before the session ends.
+Every method is one of the MCP tools above, so code and agents follow one path.
+
+`node silo.ts mcp` runs it as a local MCP server over stdio for Claude Desktop or Claude Code, relaying each message to
+`/api/mcp`, so the agent needs no token of its own. The dialog shows the configuration to paste.
+
+**Also fixed.** Settings › Automations could not make an API client: the contract requires one to expire, and the
+dialog sent no date. It now asks for one, ninety days ahead by default.
+
+**Tests.**
+- Server, `tests/services/mcp.test.ts`, over real HTTP as an API client whose role holds ontology.view and
+  mutation.propose, granted the connections:
+  - the protocol: initialise, the tools listed with their schemas, a notification answered with 202, no batches, and
+    an unknown protocol version, no bearer, a forged bearer and a browser all refused;
+  - the tools:
+    - the model in its names;
+    - a filtered plan (Kilo, rated 95) with its records;
+    - a grouped count (twelve suppliers);
+    - an unknown type refused by the plan;
+    - an object opened;
+    - no metrics;
+    - an unknown Action, and bad arguments, returned as tool errors;
+    - `ask` refused without query.compile;
+  - the SDK:
+    - generated with the model's types;
+    - typechecked under strict TypeScript in a folder of its own, where a wrong property name fails to compile;
+    - used from code (suppliers rated 50 or more: 95);
+    - run as an MCP server over stdio, answering initialise and a count, and staying silent on a notification.
+- Web, `tests/ontology.test.ts`, in a browser: an API client is made in Settings › Automations; "Use from code or an
+  AI agent" downloads `silo.ts`, typed with suppliers, their ratings and the link to orders, and shows the agent's
+  configuration with the client's id.
+
+**Not yet built.**
+- OAuth for MCP clients that sign in themselves (an authorisation server). Today a client uses the bridge, or holds
+  and renews an access session itself.
+- An SDK for languages other than TypeScript.
 

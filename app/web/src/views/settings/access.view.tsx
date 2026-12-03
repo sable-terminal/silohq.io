@@ -30,6 +30,7 @@ import { humanise, plural } from '../../utils/format.util.ts';
 import { idFrom } from '../studio/kit.view.tsx';
 import styles from './settings.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { DeveloperUse } from './developer.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
 
 type Role = Output<'listRoles'>['roles'][number];
@@ -370,9 +371,12 @@ export function ServicePrincipals() {
   const [kind, setKind] = useState<'api_client' | 'automation'>('api_client');
   const [name, setName] = useState('');
   const [scopeId, setScopeId] = useState('');
+  // An API client always expires (spec 60.4): ninety days ahead unless chosen.
+  const [expiresOn, setExpiresOn] = useState(() => new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10));
   const [secret, setSecret] = useState<string | undefined>();
   const [revoking, setRevoking] = useState<string | undefined>();
   const [roleFor, setRoleFor] = useState<{ id: string; roleId: string } | undefined>();
+  const [using, setUsing] = useState<{ id: string; name: string } | undefined>();
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role';
   const error = grant.error ?? removeRole.error;
   return (
@@ -397,6 +401,8 @@ export function ServicePrincipals() {
               { id: 'expires', header: 'Expires', width: 'sm', cell: (p) => (p.expiresAt === null ? '—' : <Time value={p.expiresAt} />) },
               { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (p) => (p.revokedAt !== null ? null : (
                 <Menu label={p.name} items={[
+                  // D425: an API client is used from code or by an AI agent.
+                  ...(p.kind === 'api_client' ? [{ label: 'Use from code or an AI agent', icon: 'agent' as const, onSelect: () => setUsing({ id: p.id, name: p.name }) }] : []),
                   { label: 'Give it a role', icon: 'key', blocked: grant.blocked, onSelect: () => setRoleFor({ id: p.id, roleId: '' }) },
                   { label: 'Revoke', icon: 'trash', tone: 'danger', blocked: revoke.blocked, onSelect: () => setRevoking(p.id) },
                 ]} renderTrigger={(x) => <IconButton {...x} size="sm" label={`${p.name} actions`} icon="more" />} />
@@ -408,7 +414,10 @@ export function ServicePrincipals() {
       <Dialog open={making} onClose={() => setMaking(false)} title="New service principal" size="sm" busy={create.pending}>
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
-          const r = await create.run({ body: { kind, name: name.trim(), ...(scopeId === '' ? {} : { scopeId }) } });
+          const r = await create.run({ body: {
+            kind, name: name.trim(), ...(scopeId === '' ? {} : { scopeId }),
+            ...(kind === 'api_client' ? { expiresAt: new Date(`${expiresOn}T23:59:59Z`).toISOString() } : {}),
+          } });
           if (r.ok) {
             setMaking(false);
             setName('');
@@ -419,6 +428,10 @@ export function ServicePrincipals() {
           <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} options={[{ value: 'api_client', label: 'An API client' }, { value: 'automation', label: 'An automation' }]} />
           <TextField label="Name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
           <SelectField label="Within" value={scopeId} onChange={(e) => setScopeId(e.target.value)} options={[{ value: '', label: 'The organisation' }, ...(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
+          {kind === 'api_client' ? (
+            <TextField label="Expires on" type="date" required value={expiresOn} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setExpiresOn(e.target.value)}
+              hint="Its secret stops working at the end of that day; make a new one before then." />
+          ) : null}
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
           <FormActions><Button onClick={() => setMaking(false)}>Cancel</Button><Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === ''}>Make it</Button></FormActions>
         </form>
@@ -440,6 +453,7 @@ export function ServicePrincipals() {
           </form>
         ) : null}
       </Dialog>
+      {using !== undefined ? <DeveloperUse client={using} onClose={() => setUsing(undefined)} /> : null}
       <ConfirmDialog open={revoking !== undefined} onClose={() => setRevoking(undefined)} title="Revoke the principal?" confirmLabel="Revoke" tone="danger"
         onConfirm={() => revoke.run({ params: { servicePrincipalId: revoking! } }).then((r) => {
           if (r.ok) say('Revoked: its secret no longer works');

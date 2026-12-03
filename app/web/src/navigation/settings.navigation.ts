@@ -54,7 +54,8 @@ export const SETTINGS: readonly SettingsGroup[] = [
       {
         id: 'principals', label: 'Automations', href: '/settings/principals/', icon: 'agent', purpose: 'Accounts for integrations and automations, not people.',
         does: ['Create and revoke service principals', 'Grant and remove their roles'], keywords: ['api clients', 'service accounts', 'machine'],
-        routes: ['listServicePrincipals', 'createServicePrincipal', 'revokeServicePrincipal', 'grantPrincipalRole', 'removePrincipalRole'],
+        // runNamedPlan (D425): what an API client's code and AI agents run, set up here.
+        routes: ['listServicePrincipals', 'createServicePrincipal', 'revokeServicePrincipal', 'grantPrincipalRole', 'removePrincipalRole', 'runNamedPlan'],
       },
       {
         id: 'scim', label: 'User provisioning (SCIM)', href: '/settings/scim/', icon: 'refresh', purpose: 'People and groups from your identity provider.',

@@ -400,6 +400,26 @@ export const measureMetrics = defineContract({
   }),
 });
 
+/**
+ * D425: a plan written in the model's names (types, properties, links, metrics by API name, values as literals), as
+ * Ask's own model writes them, checked and run as the caller: what code and AI agents send (the MCP server's query tool,
+ * the SDK). Translated exactly as a model's plan is, so it reads nothing the caller may not; never metered, since no
+ * model is asked. Each object comes with the records it is read from, for an Action proposed on it.
+ */
+export const runNamedPlan = defineContract({
+  service: 'compile', name: 'runNamedPlan', method: 'POST', path: '/v1/plans/named', callers: CALLERS,
+  timeoutMs: RUN_TIMEOUT_MS + 60_000,
+  context: 'organisation', idempotency: 'none',
+  /** Checked against the model plan's own schema when it is translated. */
+  body: z.strictObject({ plan: z.record(z.string(), z.unknown()) }),
+  response: z.discriminatedUnion('outcome', [
+    z.object({ outcome: z.literal('answer'), planId: z.uuid(), result: queryResult }),
+    z.object({ outcome: z.literal('refusal'), refusal }),
+    z.object({ outcome: z.literal('clarification'), clarification }),
+  ]),
+  maxBodyBytes: 64 * 1024,
+});
+
 /** A binding copied to a new holder: a saved view made from an Ask turn keeps the turn's values. */
 export const copyPlanBinding = defineContract({
   service: 'compile', name: 'copyPlanBinding', method: 'POST', path: '/v1/plan-bindings/:bindingId/copies',
@@ -514,6 +534,8 @@ export const getVocabulary = defineContract({
       /** Only the routes through connections this reader holds (spec 26.3). */
       routes: z.array(z.object({ id: z.uuid(), position: z.int() })),
       defaultRouteId: z.uuid().nullable(),
+      /** D424: the link's own properties on a route this reader holds. */
+      properties: z.array(z.object({ apiName: z.string(), displayName: z.string(), dataType: z.string() })).optional(),
     })),
     /** The interfaces the reader may see that a visible type implements. */
     interfaces: z.array(z.object({ id: z.uuid(), apiName: z.string(), displayName: z.string(), description: z.string().nullable() })),

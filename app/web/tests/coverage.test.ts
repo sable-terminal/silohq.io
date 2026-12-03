@@ -8,7 +8,9 @@ import { ROUTES } from '../src/api/routes.generated.ts';
 import { calledRoutes } from './coverage.helper.ts';
 
 /** Routes a browser reaches without a page calling them by name, and why. */
-const NOT_FETCHED: Record<string, string> = {};
+const NOT_FETCHED: Record<string, string> = {
+  runNamedPlan: 'D425: plans in the model\'s names come from an API client\'s code and AI agents (the MCP server\'s query tool, the SDK); no page writes one',
+};
 
 test('every route is called from the client, or says why no page fetches it', async () => {
   const called = await calledRoutes();

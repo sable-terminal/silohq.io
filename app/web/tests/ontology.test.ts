@@ -6,6 +6,7 @@
 // blocked anywhere.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { Browser, Page } from 'playwright-core';
 import { putLinkType, putSharedProperty } from '../../server/src/contracts/ontology/element.contract.ts';
@@ -184,6 +185,33 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     await links.getByText('· Units 4').waitFor({ timeout: 60_000 });
     await links.getByText('· Units 3').waitFor();
     await shot(page, 'object-link-values');
+    assert.deepEqual(problems, []);
+  });
+
+  test('the ontology as an API (D425): an API client made, then used from code or an AI agent: the typed SDK downloaded, the agent\'s configuration shown', async () => {
+    await page.goto(`${origin}/settings/principals/`);
+    await page.getByRole('button', { name: 'New automation' }).first().click();
+    const making = page.getByRole('dialog', { name: 'New service principal' });
+    await making.getByLabel('Kind').selectOption({ label: 'An API client' });
+    await making.getByLabel('Name').fill('Supplier agent');
+    await making.getByRole('button', { name: 'Make it' }).click();
+    await page.getByText('Its secret, shown this once').waitFor();
+    const row = page.getByRole('table', { name: 'Automations' }).getByRole('row').filter({ hasText: 'Supplier agent' });
+    await row.getByRole('button', { name: 'Supplier agent actions' }).click();
+    await page.getByRole('menuitem', { name: 'Use from code or an AI agent' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Use Supplier agent from code or an AI agent' });
+    // Typed to the model as this person sees it: suppliers and their ratings, the link to orders and its units.
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download silo.ts' }).click()]);
+    assert.equal(download.suggestedFilename(), 'silo.ts');
+    const source = readFileSync((await download.path())!, 'utf8');
+    assert.match(source, /"supplier": \{/);
+    assert.match(source, /"rating": number \| null;/);
+    assert.match(source, /"supplier_orders": \{ from: "supplier"; to: "order"; properties: \{/);
+    await page.getByRole('status').filter({ hasText: 'Saved silo.ts: typed to the model as you see it now' }).waitFor();
+    const config = JSON.parse(await dialog.getByLabel('MCP configuration').innerText()) as { mcpServers: { silo: { command: string; args: string[]; env: Record<string, string> } } };
+    assert.deepEqual([config.mcpServers.silo.command, config.mcpServers.silo.args[1]], ['node', 'mcp']);
+    assert.match(config.mcpServers.silo.env['SILO_CLIENT_ID']!, /^[0-9a-f-]{36}$/);
+    await shot(page, 'settings-developer-use');
     assert.deepEqual(problems, []);
   });
 });

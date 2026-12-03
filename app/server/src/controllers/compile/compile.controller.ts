@@ -2,11 +2,11 @@
 // retry under the same key replays it without a second model call or charge.
 
 import type {
-  comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions,
+  comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runNamedPlan, runPlanBehind, suggestQuestions,
 } from '../../contracts/compile/compile.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import {
-  comparePlansOf, compiledPlan, compileFailureStatement, compileQuestion as compile, compileStructured, copyBinding, draftTable, keepOutcome, measureMetricsNow, replayOutcome, runBehind, runCompiled, suggestFirstQuestions, vocabularyOf, type CompileDeps,
+  comparePlansOf, compiledPlan, compileFailureStatement, compileQuestion as compile, compileStructured, copyBinding, draftTable, keepOutcome, measureMetricsNow, replayOutcome, runNamedPlanNow, runBehind, runCompiled, suggestFirstQuestions, vocabularyOf, type CompileDeps,
 } from '../../services/compile/compile.service.ts';
 
 export function compileController(deps: CompileDeps): {
@@ -19,6 +19,7 @@ export function compileController(deps: CompileDeps): {
   runCompiledPlan: RouteHandlers<typeof runCompiledPlan>;
   runPlanBehind: RouteHandlers<typeof runPlanBehind>;
   measureMetrics: RouteHandlers<typeof measureMetrics>;
+  runNamedPlan: RouteHandlers<typeof runNamedPlan>;
   suggestQuestions: RouteHandlers<typeof suggestQuestions>;
   copyPlanBinding: RouteHandlers<typeof copyPlanBinding>;
   compileFailure: RouteHandlers<typeof compileFailure>;
@@ -43,6 +44,7 @@ export function compileController(deps: CompileDeps): {
     runCompiledPlan: { handle: ({ params, body }, ctx) => runCompiled(deps, ctx, params.planId, body) },
     runPlanBehind: { handle: ({ params, body }, ctx) => runBehind(deps, ctx, params.planId, body) },
     measureMetrics: { handle: ({ body }, ctx) => measureMetricsNow(deps, ctx, body.metricIds) },
+    runNamedPlan: { handle: ({ body }, ctx) => runNamedPlanNow(deps, ctx, body.plan) },
     suggestQuestions: { handle: (_input, ctx) => suggestFirstQuestions(deps, ctx) },
     copyPlanBinding: { handle: ({ params, body }, ctx) => copyBinding(deps, ctx, params.bindingId, body.toBindingId) },
     compileFailure: {

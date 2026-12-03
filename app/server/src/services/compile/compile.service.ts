@@ -58,11 +58,11 @@ import { pipelineDocument, type PipelineDocument } from '../../contracts/workspa
 import { localToday } from '../planner/period.service.ts';
 import {
   CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
-  planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
+  modelPlanSchema, planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
 import type { EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { compileChain, runChainSteps } from './analysis.service.ts';
-import { measureMetrics } from '../../contracts/compile/compile.contract.ts';
+import { measureMetrics, runNamedPlan } from '../../contracts/compile/compile.contract.ts';
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
 import { columnKey, metricsOf, modelVocabulary, vocabularyView } from './vocabulary.service.ts';
@@ -269,11 +269,12 @@ export async function bound(deps: CompileDeps, ctx: HandlerContext, plan: QueryP
 const classOf = (plan: QueryPlan): 'standard' | 'advanced' => (plan.hops.length > ADVANCED_HOPS ? 'advanced' : 'standard');
 
 export async function execute(deps: CompileDeps, ctx: HandlerContext, plan: QueryPlan, parameters: PlanParameters, planId: string, trigger: string,
-  purposeSessionIds?: readonly string[]): Promise<{ result: z.infer<typeof queryResult> } | { refusal: Refusal }> {
+  purposeSessionIds?: readonly string[], options: { references?: boolean } = {}): Promise<{ result: z.infer<typeof queryResult> } | { refusal: Refusal }> {
   const out = await deps.services.call(runPlan, {
     body: {
       plan, parameters, planId, trigger: trigger as never, useCache: true,
       ...(purposeSessionIds === undefined ? {} : { purposeSessionIds: [...purposeSessionIds] }),
+      ...(options.references === true ? { references: true } : {}),
     },
   }, { ...opts(ctx), timeoutMs: deps.bounds.wallTimeMs + 10_000 });
   return out.outcome === 'answer' ? { result: out.result } : { refusal: out.refusal };
@@ -1326,6 +1327,34 @@ export async function compileFailureStatement(deps: CompileDeps, ctx: HandlerCon
 }
 
 /** D423: each metric the caller may use, worked out now over everything as the organisation defined it. Never metered. */
+/**
+ * D425: a plan in the model's names, from code or an AI agent: translated as the model's plan is (names checked against
+ * what the caller may see, values bound as parameters), bounded, kept and run, with each object's records. No model.
+ */
+export async function runNamedPlanNow(deps: CompileDeps, ctx: HandlerContext, raw: unknown): Promise<z.output<typeof runNamedPlan.response>> {
+  const parsed = modelPlanSchema.safeParse(raw);
+  if (!parsed.success) {
+    const said = parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.') || 'plan'}: ${i.message}`).join('; ');
+    return { outcome: 'refusal', refusal: { code: 'compile.plan_invalid', reason: `the plan is not in the plan language: ${said}`.slice(0, 1_000), element: { kind: 'plan' } } as Refusal };
+  }
+  const call = callOf(ctx);
+  const versionId = (await activeVersion(plannerDeps(deps), call)).id;
+  const manifest = await manifestOf(plannerDeps(deps), call, versionId);
+  const access = await readerAccess(plannerDeps(deps), call, manifest);
+  if (isRefusal(access)) return { outcome: 'refusal', refusal: access };
+  const translated = translate({ outcome: 'plan', plan: parsed.data }, access);
+  if ('clarification' in translated) return { outcome: 'clarification', clarification: translated.clarification };
+  if (!('plan' in translated)) {
+    return { outcome: 'refusal', refusal: 'refusal' in translated ? translated.refusal : { code: 'compile.plan_invalid', reason: 'a plan is nodes, hops and what to show', element: { kind: 'plan' } } as Refusal };
+  }
+  const explanation = await bound(deps, ctx, translated.plan, translated.parameters);
+  if (isRefusal(explanation)) return { outcome: 'refusal', refusal: explanation };
+  const planId = await keepPlan(deps, ctx, translated.plan, classOf(translated.plan));
+  const ran = await execute(deps, ctx, translated.plan, translated.parameters, planId, 'structured', undefined, { references: true });
+  if ('refusal' in ran) return { outcome: 'refusal', refusal: ran.refusal };
+  return { outcome: 'answer', planId, result: ran.result };
+}
+
 export async function measureMetricsNow(deps: CompileDeps, ctx: HandlerContext, metricIds: readonly string[] | undefined)
   : Promise<z.output<typeof measureMetrics.response>> {
   const call = callOf(ctx);

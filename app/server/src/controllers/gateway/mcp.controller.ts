@@ -1,0 +1,119 @@
+// D425: the ontology as an API for AI agents and code. Two doors at the public origin, beside the REST API:
+//
+// - POST /api/mcp: the Model Context Protocol (services/gateway/mcp.service.ts), for an API client's bearer access
+//   session only (spec 60.5: never a browser, never a cookie). Each tool calls a public route as the REST API does: the
+//   route's own input schemas, the route's permission decided by the policy service for the client's principal (a route
+//   with neither a permission nor a service deciding is refused to a principal, as at the edge), the forward with the
+//   principal's context, and the reply checked against the route's schema. A write re-resolves the session as a write, so
+//   an organisation's paused writes refuse it. GET and DELETE answer 405: there is no event stream and no session to end.
+// - GET /api/v1/developer/typescript-sdk: the typed SDK (services/gateway/sdk.service.ts) for the model as the caller
+//   (a person, or an API client) may see it, as a file.
+
+import type { Express, RequestHandler, Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import type { EdgeContext, EdgePrincipal, EdgeSession, PublicRoute } from '../../contracts/gateway/publicRoute.contract.ts';
+import { jsonBody } from '../../middleware/body.middleware.ts';
+import { apiClientOnly, jsonOnly, sameSiteOrClient } from '../../middleware/crossSite.middleware.ts';
+import { limitPerAddress } from '../../middleware/rateLimit.middleware.ts';
+import { localsOf, requestLog } from '../../middleware/request.middleware.ts';
+import { bearerOf, edgeSession } from '../../middleware/session.middleware.ts';
+import { checkedReply, issuesOf } from '../../middleware/validate.middleware.ts';
+import { authoriseRoute, forwardRoute, resolveEdgePrincipal } from '../../services/gateway/forwarding.service.ts';
+import { handleMessage, MCP_VERSIONS, type RouteCall } from '../../services/gateway/mcp.service.ts';
+import { readModel, typescriptSdk } from '../../services/gateway/sdk.service.ts';
+import { AppError, ContractViolation, type Issue } from '../../utils/errors.util.ts';
+import type { EdgeDeps } from './edge.controller.ts';
+
+const MCP_BODY_BYTES = 256 * 1024;
+
+/** A public route called by name as the REST API calls it, as this session or principal. */
+function routeCaller(deps: EdgeDeps, res: Response, who: { session?: EdgeSession; principal?: EdgePrincipal; token?: string }): RouteCall {
+  const byName = new Map(deps.routes.map((r) => [r.name, r]));
+  const locals = localsOf(res);
+  return async (name, raw) => {
+    const route: PublicRoute | undefined = byName.get(name);
+    if (route === undefined) throw new AppError('internal', 'a tool names a route Silo does not have', { code: 'mcp.route_unknown' });
+    // An API client reaches only a route whose permission the policy service decides, or whose service decides (as at the edge).
+    if (who.principal !== undefined && route.permission === undefined && route.decidedByService === undefined) {
+      throw new AppError('forbidden', 'an API client cannot use this', { code: 'gateway.member_required' });
+    }
+    const input: Record<string, unknown> = {};
+    const issues: Issue[] = [];
+    for (const [part, value] of [['params', raw.params ?? {}], ['query', raw.query ?? {}], ['body', raw.body]] as const) {
+      const parsed = (route as unknown as Record<string, { safeParse(v: unknown): { success: boolean; data?: unknown; error?: never } }>)[part]!.safeParse(value);
+      if (parsed.success) input[part] = parsed.data;
+      else issues.push(...issuesOf(part, parsed.error!));
+    }
+    if (issues.length > 0) throw new ContractViolation('the request does not match its contract', 'contract.request_invalid', issues);
+    let principal = who.principal;
+    // A write as the session's write: a paused organisation refuses it.
+    if (principal !== undefined && route.writes === true && who.token !== undefined) {
+      principal = await resolveEdgePrincipal(deps.services, who.token, { correlationId: locals.correlationId, writes: true });
+    }
+    const actor = (who.session ?? principal)!;
+    await authoriseRoute(deps.services, route, input as never, actor, { correlationId: locals.correlationId });
+    const ctx: EdgeContext = { session: who.session as never, principal, client: locals.client! };
+    const forwarded = await forwardRoute(deps.services, route, input as never, ctx, {
+      correlationId: locals.correlationId,
+      // Each call its own: a keyed route is never replayed from an earlier tool call.
+      idempotencyKey: `mcp_${randomUUID().replaceAll('-', '')}`,
+    });
+    return checkedReply(route.response, forwarded.body, locals.log, 'a tool\'s route response');
+  };
+}
+
+function mcp(deps: EdgeDeps): RequestHandler {
+  return async (req, res) => {
+    const locals = localsOf(res);
+    const asked = req.headers['mcp-protocol-version'];
+    if (typeof asked === 'string' && !(MCP_VERSIONS as readonly string[]).includes(asked)) {
+      res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `protocol version ${asked.slice(0, 40)} is not spoken here; ${MCP_VERSIONS.join(', ')} are` } });
+      return;
+    }
+    const token = bearerOf(req.headers.authorization);
+    if (token === undefined) {
+      res.setHeader('www-authenticate', 'Bearer realm="silo", error="invalid_token", error_description="an API client\'s access session (POST /api/v1/api-clients/sessions)"');
+      throw new AppError('unauthenticated', 'send an API client\'s access session as a bearer token', { code: 'gateway.session_required' });
+    }
+    const principal = await resolveEdgePrincipal(deps.services, token, { correlationId: locals.correlationId });
+    await deps.limiter.perSession(principal.sessionId);
+    await deps.limiter.perOrganisation(principal.organisationId);
+    locals.principal = principal;
+    locals.log = locals.log.child({ organisationId: principal.organisationId, sessionId: principal.sessionId });
+    const reply = await handleMessage(req.body, routeCaller(deps, res, { principal, token }), { version: deps.config.release });
+    if (reply === undefined) {
+      res.status(202).end();
+      return;
+    }
+    res.status(200).json(reply);
+  };
+}
+
+function sdk(deps: EdgeDeps): RequestHandler {
+  return async (_req, res) => {
+    const locals = localsOf(res);
+    const who = locals.principal !== undefined ? { principal: locals.principal } : { session: locals.session as EdgeSession };
+    const model = await readModel(routeCaller(deps, res, who));
+    const organisationId = (locals.principal ?? (locals.session as EdgeSession)).organisationId!;
+    const source = typescriptSdk(model, { origin: deps.publicOrigin, organisationId, generatedAt: new Date().toISOString() });
+    res.setHeader('content-type', 'text/plain; charset=utf-8');
+    res.setHeader('content-disposition', 'attachment; filename="silo.ts"');
+    res.status(200).send(source);
+  };
+}
+
+export function mountMcp(app: Express, deps: EdgeDeps): void {
+  const { config, limiter, services } = deps;
+  const log = requestLog(deps.logger, { id: 'mcp', method: 'POST', event: 'gateway.request', message: 'request' });
+  app.post('/api/mcp', log, apiClientOnly(), limitPerAddress(limiter, config.http.trustProxyHops), jsonOnly(), jsonBody(Math.min(MCP_BODY_BYTES, config.http.maxBodyBytes)), mcp(deps));
+  for (const method of ['get', 'delete'] as const) {
+    app[method]('/api/mcp', (_req, res) => {
+      res.setHeader('allow', 'POST');
+      res.status(405).json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'POST one JSON-RPC message: Silo\'s MCP server is stateless and sends no event stream' } });
+    });
+  }
+  app.get('/api/v1/developer/typescript-sdk',
+    requestLog(deps.logger, { id: 'typescriptSdk', method: 'GET', event: 'gateway.request', message: 'request' }),
+    sameSiteOrClient(deps.publicOrigin), limitPerAddress(limiter, config.http.trustProxyHops),
+    edgeSession('complete', services, limiter, { principals: true }), sdk(deps));
+}

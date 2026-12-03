@@ -26,7 +26,7 @@ import type { RequestLimiter } from './rateLimit.middleware.ts';
 import { localsOf } from './request.middleware.ts';
 
 /** The token of an Authorization: Bearer header, if there is one. */
-function bearerOf(header: string | undefined): string | undefined {
+export function bearerOf(header: string | undefined): string | undefined {
   if (header === undefined || !header.startsWith('Bearer ')) return undefined;
   const token = header.slice('Bearer '.length).trim();
   if (!sessionTokenSchema.safeParse(token).success) {

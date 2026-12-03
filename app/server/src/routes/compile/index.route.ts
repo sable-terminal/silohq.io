@@ -4,7 +4,7 @@
 // compile without a model call.
 
 import {
-  comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions,
+  comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runNamedPlan, runPlanBehind, suggestQuestions,
 } from '../../contracts/compile/compile.contract.ts';
 import { analysisFromPlan, compileAnalysis, getAnalysis, runAnalysis } from '../../contracts/compile/analysis.contract.ts';
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../contracts/compile/calendar.contract.ts';
@@ -30,7 +30,7 @@ export const service = defineService({
       routes: [
         route(getOrganisationCalendar, calendar.get), route(setOrganisationCalendar, calendar.set),
         route(compileQuestion, c.compileQuestion), route(compileFailure, c.compileFailure), route(compilePlan, c.compilePlan), route(getCompiledPlan, c.getCompiledPlan), route(draftPlanTable, c.draftPlanTable), route(comparePlans, c.comparePlans),
-        route(getVocabulary, c.getVocabulary), route(runCompiledPlan, c.runCompiledPlan), route(runPlanBehind, c.runPlanBehind), route(suggestQuestions, c.suggestQuestions), route(copyPlanBinding, c.copyPlanBinding), route(measureMetrics, c.measureMetrics),
+        route(getVocabulary, c.getVocabulary), route(runCompiledPlan, c.runCompiledPlan), route(runPlanBehind, c.runPlanBehind), route(suggestQuestions, c.suggestQuestions), route(copyPlanBinding, c.copyPlanBinding), route(measureMetrics, c.measureMetrics), route(runNamedPlan, c.runNamedPlan),
         route(compileAnalysis, a.compileAnalysis), route(runAnalysis, a.runAnalysis), route(getAnalysis, a.getAnalysis), route(analysisFromPlan, a.analysisFromPlan),
       ],
     };

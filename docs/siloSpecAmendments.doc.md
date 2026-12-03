@@ -972,3 +972,12 @@ Tommy, 3 December: "once these are done we need to deepen the ontology". The pro
   - **In questions:** a plan's hop may hold conditions on them. Only pairs whose joining record meets the conditions
     are linked, and the from side narrows to those reached. Such a hop is never computed from the Warehouse's link
     table.
+- **The ontology as an API (D425)**: amends 60.4 to 60.6.
+  - **The MCP server:** at `/api/mcp`, for API clients' bearer access sessions only. Each tool calls a public route
+    under that route's own permission, as the client's principal: never as a person, never approving.
+  - **Plans in names:** a public route runs a plan written in the model's names (`POST /api/v1/plans/named`), checked
+    as a model's plan is. It is not metered.
+  - **The typed SDK:** a TypeScript SDK typed to the model as the downloader may see it, from
+    `/api/v1/developer/typescript-sdk`. It holds the client's id and secret and runs as a local MCP server over stdio.
+  - **Expiry:** an API client made in Settings › Automations names its expiry (ninety days by default), as 60.4
+    requires.

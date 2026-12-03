@@ -755,6 +755,7 @@ export const ROUTES = {
   runFunctionEval: { method: 'POST', path: '/api/v1/function-evals/:evalId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true, timeoutMs: 270000 },
   runMeasurement: { method: 'POST', path: '/api/v1/measurement-plans/:planId/runs', keyed: true, session: 'complete', access: 'own', writes: true },
   runMediaSyncNow: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/runs', keyed: false, session: 'complete', access: 'own', writes: true, timeoutMs: 270000 },
+  runNamedPlan: { method: 'POST', path: '/api/v1/plans/named', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 190000 },
   runNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   runOntologyObjectSet: { method: 'POST', path: '/api/v1/ontology/object-sets/:objectSetId/runs', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
   runPipeline: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/runs', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
@@ -1623,6 +1624,7 @@ export interface Routes {
   runFunctionEval: typeof m37.runFunctionEval;
   runMeasurement: typeof m37.runMeasurement;
   runMediaSyncNow: typeof m13.runMediaSyncNow;
+  runNamedPlan: typeof m21.runNamedPlan;
   runNotebook: typeof m37.runNotebook;
   runOntologyObjectSet: typeof m19.runOntologyObjectSet;
   runPipeline: typeof m37.runPipeline;

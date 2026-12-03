@@ -161,6 +161,10 @@ export function vocabularyView(access: ReaderAccess): z.output<typeof getVocabul
       fromTypeId: l.link.fromTypeId, toTypeId: l.link.toTypeId,
       routes: l.routes.map((r) => ({ id: r.id, position: r.position })),
       defaultRouteId: l.routes.some((r) => r.id === l.link.defaultRouteId) ? l.link.defaultRouteId : null,
+      ...(() => {
+        const own = (l.link.properties ?? []).filter((p) => p.mappings.some((m) => l.routes.some((r) => r.id === m.routeId)));
+        return own.length === 0 ? {} : { properties: own.map((p) => ({ apiName: p.apiName, displayName: p.displayName, dataType: p.dataType })) };
+      })(),
     })),
     interfaces: access.manifest.interfaces.filter((i) => implemented.has(i.id) && access.interfaces.has(i.id))
       .map((i) => ({ id: i.id, apiName: i.apiName, displayName: i.displayName, description: i.description })),

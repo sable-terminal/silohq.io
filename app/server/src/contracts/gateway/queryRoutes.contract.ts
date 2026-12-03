@@ -39,6 +39,13 @@ export const measureOntologyMetrics = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+/** D425: a plan in the model's names, run as the caller: an API client's (code and AI agents: the MCP server's query tool), never a page's. Never metered. */
+export const runNamedPlan = definePublicRoute({
+  name: 'runNamedPlan', reads: true, method: 'POST', path: '/plans/named', session: 'complete', permission: view,
+  body: cp.runNamedPlan.body, response: cp.runNamedPlan.response, forwards: cp.runNamedPlan,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 /** D405: questions to start from, written from the person's own data. */
 export const readQuestionSuggestions = definePublicRoute({
   name: 'readQuestionSuggestions', method: 'GET', path: '/question-suggestions', session: 'complete', permission: { permission: 'query.compile' },
@@ -106,4 +113,4 @@ export const setOrganisationCalendarRoute = definePublicRoute({
 });
 
 export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
-  readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics];
+  readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];

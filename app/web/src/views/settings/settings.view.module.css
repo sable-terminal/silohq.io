@@ -25,3 +25,17 @@
 .treeRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 6px; }
 .linkButton { all: unset; cursor: pointer; color: var(--accent); }
 .linkButton:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* D425: code to copy, wrapped within the dialog rather than running off its side. */
+.codeBlock {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

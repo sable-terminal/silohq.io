@@ -95,6 +95,8 @@ scopes leaves the control enabled; the server decides on the scope acted on.
   can show one (`siloOntologyDepthProgramme.doc.md`).
 - **Link properties** (D424): a link's own properties are edited with the link, listed on its page, and shown beside each
   linked object on the object view ("o1 · Units 4").
+- **From code or an AI agent** (D425): Settings › Automations › an API client › "Use from code or an AI agent" downloads
+  the typed SDK (`silo.ts`) and shows the MCP configuration for Claude Desktop or Claude Code.
 - **Status line** at the foot: the page's freshness and incompleteness.
 - **Banners** above the page: migration window, staff access, offline, load shedding.
 
