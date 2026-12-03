@@ -14,7 +14,8 @@
 import type { BomLine, Company, InspectionResult } from './company.benchmark.ts';
 
 export type RenderingName = 'clean' | 'legacy';
-export type SystemKey = 'erp' | 'quality' | 'production';
+/** A system's key in its company (Harrowgate's erp, quality and production; another company's own). */
+export type SystemKey = string;
 type FieldType = 'string' | 'integer' | 'number' | 'boolean' | 'date';
 type Row = Record<string, string | number | boolean | null>;
 
@@ -33,7 +34,9 @@ export interface Table {
 /** A thing the questions name, shown as the rendering shows it: any of these strings means it is there. */
 export type Ref =
   | { kind: 'supplier' | 'part' | 'product' | 'customer' | 'lot' | 'serial' | 'rma' | 'ncr' | 'po' | 'failure' | 'text'; id: string }
-  | { kind: 'result'; id: InspectionResult };
+  | { kind: 'result'; id: InspectionResult }
+  /** Another company's own kinds of thing (D417): a site, an asset, a work order, a meter, a complaint category. */
+  | { kind: `x-${string}`; id: string };
 
 export interface Understanding {
   /** Every join a person would draw: [system, table, column] to [system, table, column]; the second is the referenced side. */
@@ -53,8 +56,8 @@ export interface Rendering {
   understanding: Understanding;
 }
 
-const SYSTEM_NAMES: Record<SystemKey, string> = { erp: 'ERP', quality: 'Quality', production: 'Production' };
-export const systemName = (company: string, system: SystemKey): string => `${company} ${SYSTEM_NAMES[system]}`;
+const SYSTEM_NAMES: Record<SystemKey, string> = { erp: 'ERP', quality: 'Quality', production: 'Production', finance: 'Finance', assets: 'Assets', customers: 'Customers' };
+export const systemName = (company: string, system: SystemKey): string => `${company} ${SYSTEM_NAMES[system] ?? system}`;
 
 export function render(company: Company, name: RenderingName): Rendering {
   return name === 'clean' ? clean(company) : legacy(company);
@@ -202,8 +205,8 @@ function clean(c: Company): Rendering {
 // ---------------------------------------------------------------------------------------------------------------- legacy
 
 const COUNTRY: Record<string, string> = { Germany: 'DE', Japan: 'JP', 'United Kingdom': 'GB', 'Czech Republic': 'CZ', Sweden: 'SE' };
-const yyyymmdd = (iso: string | null): string | null => (iso === null ? null : iso.replace(/-/g, ''));
-const yn = (b: boolean): string => (b ? 'Y' : 'N');
+export const yyyymmdd = (iso: string | null): string | null => (iso === null ? null : iso.replace(/-/g, ''));
+export const yn = (b: boolean): string => (b ? 'Y' : 'N');
 /** Usage decisions, as a QM module codes them: accept, accept with conditions, reject. */
 const DECISION: Record<InspectionResult, string> = { pass: 'A', conditional: 'C', fail: 'R' };
 
@@ -349,10 +352,10 @@ function legacy(c: Company): Rendering {
   };
 }
 
-type Place = [SystemKey, string, string];
+export type Place = [SystemKey, string, string];
 
 /** The joins a person would draw: each holder of a key to the table it identifies; across systems where they differ. */
-function understandingOf(keys: Record<string, Place | Record<string, Place[]>> & { holders: Record<string, Place[]> }, rest: Omit<Understanding, 'joins'>): Understanding {
+export function understandingOf(keys: Record<string, Place | Record<string, Place[]>> & { holders: Record<string, Place[]> }, rest: Omit<Understanding, 'joins'>): Understanding {
   const joins: Understanding['joins'] = [];
   for (const [entity, holders] of Object.entries(keys.holders)) {
     const to = keys[entity] as Place;

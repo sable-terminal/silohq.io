@@ -9,7 +9,10 @@
 //   3. Asks every question (questions.benchmark.ts) as a person asks in Ask, and marks each answer against the right
 //      one computed from the company: right, wrong, refused or not understood.
 //
-//   node tests/benchmark/run.benchmark.ts --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only] [--repeat 3] [--cold]
+//   node tests/benchmark/run.benchmark.ts [--company harrowgate|brackenridge] --rendering clean|legacy [--org bench-2] [--only Q01,Q12] [--asked-only] [--repeat 3] [--cold]
+//
+// D417: --company chooses the business (benchmarks.benchmark.ts): Harrowgate, a factory (the default), or Brackenridge
+// Water, a utility, so a result is not one Silo was tuned to.
 //
 // After connecting, Silo's setup questions (D409) are answered as a person who trusts its suggestions would, each a step;
 // --cold answers none.
@@ -22,10 +25,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import type { Server } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { harrowgate } from './company.benchmark.ts';
-import { QUESTIONS, type Expectation, type Question } from './questions.benchmark.ts';
+import { benchmarkOf, type Benchmark } from './benchmarks.benchmark.ts';
+import type { Expectation, Question } from './questions.benchmark.ts';
 import { fieldName, systemName, type Ref, type Rendering, type RenderingName, type SystemKey } from './renderings.benchmark.ts';
-import { COMPANY, manifestOf, PORT, renderings, serveSystems, SYSTEMS, tokenOf } from './systems.benchmark.ts';
+import { manifestOf, PORT, serveSystems, tokenOf } from './systems.benchmark.ts';
 import { singleSourceObjectId } from '../../../server/src/utils/siloObjectId.util.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +41,10 @@ const arg = (name: string): string | undefined => {
   return i < 0 ? undefined : process.argv[i + 1];
 };
 const origin = arg('origin') ?? 'http://localhost:4100';
+const BENCH: Benchmark = benchmarkOf(arg('company'));
+const COMPANY = BENCH.company;
+const SYSTEMS = BENCH.systems;
+const PLANTED = BENCH.planted;
 
 // ------------------------------------------------------------------------------------------------------------ the API
 
@@ -92,8 +99,8 @@ async function connect(silo: Silo, rendering: Rendering): Promise<{ connected: C
   let steps = 0;
   for (const system of SYSTEMS) {
     const name = systemName(COMPANY, system);
-    const connector = await silo.must('connector', 'POST', '/v1/connect/connectors', { slug: `${COMPANY}-${system}`.toLowerCase(), name, provider: name, sourceRoute: 'visual' });
-    await silo.must('version', 'POST', `/v1/connect/connectors/${connector.id}/versions`, { document: manifestOf(rendering, system) });
+    const connector = await silo.must('connector', 'POST', '/v1/connect/connectors', { slug: `${BENCH.key}-${system}`.toLowerCase(), name, provider: name, sourceRoute: 'visual' });
+    await silo.must('version', 'POST', `/v1/connect/connectors/${connector.id}/versions`, { document: manifestOf(BENCH, rendering, system) });
     let c = await silo.must('connection', 'POST', '/v1/connect/connections', { connectorId: connector.id, name, owningScopeId: scope.id ?? scope.scopeId });
     await silo.must('secrets', 'POST', `/v1/connect/connections/${c.id}/secrets`, { values: { token: tokenOf(system) } });
     steps += 1; // a person gives the address and token; Silo does the rest
@@ -145,14 +152,6 @@ async function answerQuestions(silo: Silo, connected: Connected[]): Promise<Answ
 
 interface Scanned { configured: number; found: { problem: string; by: string | undefined }[]; missed: string[]; others: string[] }
 
-/** The company's four planted problems, each found where the scan raises it about one of these (supplier or part). */
-const PLANTED: { problem: string; detectors: string[]; about: { kind: 'supplier' | 'part' | 'ncr'; id: string }[] }[] = [
-  { problem: 'Bolt lot TB-2610-17 reaching customers', detectors: ['problem_reach'], about: [{ kind: 'ncr', id: 'open critical' }] },
-  { problem: 'Hoshida delivering later and later', detectors: ['late_against_plan', 'overdue_open'], about: [{ kind: 'supplier', id: 'SUP-02' }, { kind: 'part', id: 'C-1101' }] },
-  { problem: 'The aluminium housing price creeping up', detectors: ['price_creep'], about: [{ kind: 'part', id: 'C-1201' }, { kind: 'supplier', id: 'SUP-03' }] },
-  { problem: 'Calder failing goods-in', detectors: ['failure_rate'], about: [{ kind: 'supplier', id: 'SUP-05' }, { kind: 'part', id: 'C-1302' }] },
-];
-
 /**
  * The scan (D414), run as a person would from its page, then scored: which planted problems it found unprompted (a
  * finding of the right pattern about the right supplier or part), and what else it raised (single sources aside: a list,
@@ -162,23 +161,18 @@ async function scan(silo: Silo, rendering: Rendering, connections: Map<SystemKey
   const run = await silo.call('POST', '/v1/recognition/scan', {}, 300_000);
   if (run.status >= 300) return { configured: 0, found: [], missed: PLANTED.map((p) => p.problem), others: [`the scan failed: ${run.status} ${JSON.stringify(run.body).slice(0, 200)}`] };
   const m = await silo.must('ontology', 'GET', '/v1/ontology');
-  // Each supplier's and part's Silo object id, as the scan names them.
+  // Each planted problem's records' Silo object ids, as the scan names them: the table that holds each, and its key.
   const idOf = new Map<string, string>();
-  const tableOf = { supplier: ['erp', /^(vendor|suppliers)$/i], part: ['erp', /^(matl|components)$/i], ncr: ['quality', /^(ncr|non_conformances)$/i] } as const;
-  for (const kind of ['supplier', 'part', 'ncr'] as const) {
-    const [system, name] = tableOf[kind];
-    const t = rendering.tables.find((x) => x.system === system && name.test(x.table))!;
-    const type = m.objectTypes.find((x: Json) => x.contributingObjects.some((c: Json) => c.connectionId === connections.get(system) && c.sourceObject === fieldName(t.table)));
+  for (const a of PLANTED.flatMap((p) => p.about)) {
+    const t = rendering.tables.find((x) => x.system === a.system && a.table.test(x.table));
+    if (t === undefined) continue;
+    const type = m.objectTypes.find((x: Json) => x.contributingObjects.some((c: Json) => c.connectionId === connections.get(a.system) && c.sourceObject === fieldName(t.table)));
     if (type === undefined) continue;
     for (const row of t.rows) {
       const code = String(row[t.key]);
-      idOf.set(singleSourceObjectId(silo.organisationId, type.id, connections.get(system)!, fieldName(t.table), code), `${kind}:${code}`);
+      idOf.set(singleSourceObjectId(silo.organisationId, type.id, connections.get(a.system)!, fieldName(t.table), code), `${a.system}:${t.table}:${code}`);
     }
   }
-  // The open, critical non-conformance, as the rendering numbers it.
-  const company = harrowgate();
-  const openCritical = company.ncrs.find((n) => n.open && n.severity === 'critical')!.number;
-  const codeOf = (kind: 'supplier' | 'part' | 'ncr', id: string) => (kind === 'ncr' ? openCritical : rendering.shows({ kind, id } as Ref).at(-1)!);
   const findings: { detector: string; about: string | undefined }[] = [];
   for (const detector of ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'problem_reach']) {
     const out = await silo.call('GET', `/v1/recognition/findings?detector=${detector}&limit=100`);
@@ -188,7 +182,10 @@ async function scan(silo: Silo, rendering: Rendering, connections: Map<SystemKey
   const missed: string[] = [];
   const used = new Set<number>();
   for (const p of PLANTED) {
-    const wanted = new Set(p.about.map((a) => `${a.kind}:${codeOf(a.kind, a.id)}`));
+    const wanted = new Set(p.about.flatMap((a) => {
+      const t = rendering.tables.find((x) => x.system === a.system && a.table.test(x.table));
+      return t === undefined ? [] : [`${a.system}:${t.table}:${a.code(rendering)}`];
+    }));
     const i = findings.findIndex((f) => p.detectors.includes(f.detector) && f.about !== undefined && wanted.has(f.about));
     if (i < 0) { missed.push(p.problem); continue; }
     found.push({ problem: p.problem, by: findings[i]!.detector });
@@ -345,7 +342,7 @@ interface Asked {
   rightTimes?: number; attempts?: number;
 }
 
-async function ask(silo: Silo, q: Question, rendering: Rendering, company: ReturnType<typeof harrowgate>): Promise<Asked> {
+async function ask(silo: Silo, q: Question<unknown>, rendering: Rendering, company: unknown): Promise<Asked> {
   const started = Date.now();
   const base = { id: q.id, ask: q.ask, kind: q.kind, across: q.across };
   let r: Response;
@@ -388,7 +385,7 @@ function markdown(run: Json): string {
   const asked: Asked[] = run.asked;
   const right = asked.filter((a) => a.verdict === 'right').length;
   const lines = [
-    `# Benchmark: ${run.rendering}, ${run.at}`,
+    `# Benchmark: ${run.company ?? 'Harrowgate'}, ${run.rendering}, ${run.at}`,
     '',
     `Silo at ${run.origin}, organisation ${run.organisation}. Steps a person took: ${run.steps} (connecting each system${run.questions ? `, and confirming ${run.questions.answered} of the ${run.questions.asked} questions Silo asked` : ''})${run.leftForReview ? `, and ${run.leftForReview} left for a person to review` : ''}.`,
     '',
@@ -421,9 +418,9 @@ interface Account { organisation: { slug: string }; person: { email: string; pas
 
 async function main(): Promise<void> {
   const renderingName = (arg('rendering') ?? 'clean') as RenderingName;
-  const rendering = renderings()[renderingName];
+  const rendering = BENCH.renderings()[renderingName];
   if (rendering === undefined) throw new Error('--rendering is clean or legacy');
-  const company = harrowgate();
+  const questionsOf = BENCH.questions();
   const only = arg('only')?.split(',');
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
 
@@ -445,7 +442,7 @@ async function main(): Promise<void> {
     if (account === undefined) throw new Error('every benchmark organisation is used: add more (accounts.benchmark.ts) and restart the Silo');
     if (!process.argv.includes('--asked-only')) writeFileSync(USED, JSON.stringify([...used, account.organisation.slug]));
     await silo.signIn(account.organisation.slug, account.person.email, account.person.password);
-    console.log(`Benchmark ${renderingName} in ${account.organisation.slug} on ${origin}`);
+    console.log(`Benchmark ${COMPANY}, ${renderingName}, in ${account.organisation.slug} on ${origin}`);
 
     let connected: Connected[];
     let steps = 0;
@@ -474,9 +471,9 @@ async function main(): Promise<void> {
       console.log(`  the scan: ${scanned.found.length} of ${PLANTED.length} planted problems found (${scanned.found.map((f) => `${f.problem}, by ${f.by}`).join('; ') || 'none'}); missed: ${scanned.missed.join('; ') || 'none'}; ${scanned.others.length} other findings`);
     }
     const asked: Asked[] = [];
-    for (const q of QUESTIONS.filter((x) => only === undefined || only.includes(x.id))) {
+    for (const { question: q, truth } of questionsOf.filter((x) => only === undefined || only.includes(x.question.id))) {
       const attempts: Asked[] = [];
-      for (let i = 0; i < repeat; i++) attempts.push(await ask(silo, q, rendering, company));
+      for (let i = 0; i < repeat; i++) attempts.push(await ask(silo, q, rendering, truth));
       const wrong = attempts.find((x) => x.verdict !== 'right');
       const rightTimes = attempts.filter((x) => x.verdict === 'right').length;
       const a: Asked = { ...(wrong ?? attempts[0]!), ...(repeat > 1 ? { rightTimes, attempts: repeat } : {}) };
@@ -484,9 +481,9 @@ async function main(): Promise<void> {
       console.log(`  ${a.id} ${a.verdict.padEnd(14)} ${repeat > 1 ? `${rightTimes}/${repeat} ` : ''}${String(a.seconds).padStart(5)}s  ${a.ask}${a.why.length ? `\n        ${a.why.join('; ')}` : ''}`);
     }
     const at = new Date().toISOString();
-    const run = { rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, questions, scanned, understanding: u, asked };
+    const run = { company: COMPANY, rendering: renderingName, at, origin, organisation: account.organisation.slug, steps, leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0), connected, questions, scanned, understanding: u, asked };
     mkdirSync(OUT, { recursive: true });
-    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-${renderingName}`);
+    const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-${BENCH.key === 'harrowgate' ? '' : `${BENCH.key}-`}${renderingName}`);
     writeFileSync(`${stem}.json`, JSON.stringify(run, null, 1));
     writeFileSync(`${stem}.md`, markdown(run));
     const right = asked.filter((a) => a.verdict === 'right').length;

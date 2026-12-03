@@ -24,13 +24,13 @@ export interface Expectation {
 
 export type QuestionKind = 'lookup' | 'aggregate' | 'trend' | 'trace' | 'wording' | 'depth';
 
-export interface Question {
+export interface Question<C = Company> {
   id: string;
   ask: string;
   kind: QuestionKind;
   /** Whether the answer needs records from more than one system joined. */
   across: boolean;
-  expect: (c: Company) => Expectation | Expectation[];
+  expect: (c: C) => Expectation | Expectation[];
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
