@@ -72,14 +72,19 @@ either way (D413 measures that with `--repeat`).
 | Setup questions (D409) | 23 | 22 | Silo asked 7 and 21 questions while setting up (codes and abbreviations); each confirmed as suggested. |
 | D415, the enum's meanings, every filtered branch | **26** | **25** | Shares asked ("what share failed"); "failed" read as "rejected"; a trace with two filtered branches leads from the narrow one. |
 
-**The scan (D414), unprompted, in both renderings: 3 of the 4 planted problems found, nothing else raised.** Hoshida's
+| The scan's reach, names, "each" as the subject (3 December) | **27** | **25** | The scan finds all four planted problems, nothing else raised. |
+
+**The scan (D414), unprompted, in both renderings: all 4 planted problems found, nothing else raised** (3 December):
+the bad bolt lot (NCR-0403's lot reached 80 build parts, 80 builds and 8 field returns, for 7 customers: exactly the
+company's own figures), Hoshida's lateness, the housing's price creep and Calder's failures. Earlier, 3 of 4: Hoshida's
 lateness (late against plan), the housing's price creep, and Calder's failures at goods-in, each about the right
 supplier or part with its figures. Not yet: the bad bolt lot reaching customers, which needs a pattern that follows a
 problem record through its links (reach).
 
-What is left: one or two answers that move between runs (a question asked twice can be planned two ways: D413
-measures it with `--repeat`); the bill of materials traced from a part's name (Q18); "spend" asked back as which
-amount (Q06, legacy); and the scan's reach pattern.
+What is left: one or two answers that move between runs (a question can be planned two ways on two askings; the
+Claude routes take no temperature); "spend" in the legacy rendering, where the model's plan twice failed the plan's
+schema; and Silo's AI suggesting a wrong meaning for a code (RMA status INV as "invoiced", not "under investigation"),
+which the benchmark confirms as suggested but a person setting the system up corrects.
 
 ## The order
 
