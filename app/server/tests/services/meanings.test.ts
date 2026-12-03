@@ -3,7 +3,8 @@
 // flag, amounts beside a column called CURR, a long description, its vendor's name and no name of its own; derivation
 // makes the dates dates (each
 // saying how it is written), the flag yes/no through a code map, the amounts money in CURR, the usual time the
-// received date, and the record's own number its title, never the long description.
+// received date, and the record's own number its title, never the long description. And (D417) work orders whose
+// description names only their kind ("Pump fault", on many) are titled by their number; compensation beside CURR is money.
 
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -68,6 +69,10 @@ const RECEIPTS = Array.from({ length: 40 }, (_, i) => ({
   DESCR: `Goods received against the purchase order and booked to stock in the main warehouse after counting, line ${i}; nothing outstanding.`,
 }));
 
+const WORK = Array.from({ length: 120 }, (_, i) => ({
+  WO_NO: `00${4100 + i}`, DESCRIPTION: ['PUMP FAULT', 'VALVE FAULT', 'PUMP PLANNED MAINTENANCE'][i % 3], COMPENSATION: i % 5 === 0 ? 30 : 0, CURR: 'GBP',
+}));
+
 let api: Server;
 let cell: ConnectCell;
 let gateway: ServiceClient;
@@ -79,6 +84,7 @@ before(async () => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
     if (req.url?.startsWith('/GR_ITEM')) { res.end(JSON.stringify(RECEIPTS)); return; }
+    if (req.url?.startsWith('/WORKORD')) { res.end(JSON.stringify(WORK)); return; }
     res.statusCode = 404;
     res.end('{}');
   });
@@ -106,6 +112,9 @@ describe('an older database derived', () => {
       objects: [{
         name: 'gr_item', identifier: ['gr_no'], source: { kind: 'rest', request: { method: 'GET', path: '/GR_ITEM', query: {} }, records: { jsonata: '$' } },
         fields: [f('GR_NO'), f('BATCH'), f('DLV_DT'), f('RCV_DT'), f('VEND_NM'), f('NET_PRC', 'number'), f('GR_VAL', 'number'), f('CURR'), f('QC_FLG'), f('DESCR')],
+      }, {
+        name: 'workord', identifier: ['wo_no'], source: { kind: 'rest', request: { method: 'GET', path: '/WORKORD', query: {} }, records: { jsonata: '$' } },
+        fields: [f('WO_NO'), f('DESCRIPTION'), f('COMPENSATION', 'number'), f('CURR')],
       }],
     }) } }, keyed(root));
     let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'legacy', owningScopeId: cell.scopes['engineering']! } }, keyed(root));
@@ -117,7 +126,10 @@ describe('an older database derived', () => {
     const out = await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root));
     assert.equal(out.outcome, 'applied');
     const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
-    const type = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connection.id))!;
+    const type = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connection.id && c.sourceObject === 'gr_item'))!;
+    const work = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connection.id && c.sourceObject === 'workord'))!;
+    assert.equal(work.properties.find((x) => x.identityId === work.titlePropertyIdentityId)!.apiName, 'wo_no', 'its number: three descriptions over 120 orders name a kind, not an order');
+    assert.deepEqual(work.properties.find((x) => x.apiName === 'compensation')!.typeParams, { currencyProperty: 'curr' });
     const p = (name: string) => type.properties.find((x) => x.apiName === name)!;
     assert.equal(p('rcv_dt').dataType, 'date');
     assert.deepEqual(p('rcv_dt').typeParams, { written: 'yyyymmdd' });

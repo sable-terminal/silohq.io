@@ -80,8 +80,10 @@ export interface ScanThresholds {
   risePercent: number;
   /** failure_rate: times everyone's share, at least. */
   failureTimes: number;
+  /** late_against_plan: how far a subject's recent lateness stands above everyone's, in standard errors, at least. */
+  standsOut: number;
 }
-export const SCAN_THRESHOLDS: ScanThresholds = { lateDays: 5, risePercent: 5, failureTimes: 2 };
+export const SCAN_THRESHOLDS: ScanThresholds = { lateDays: 5, risePercent: 5, failureTimes: 2, standsOut: 3 };
 /** "Lately": the last quarter of the span the records cover, and at least 60 days. */
 const RECENT_SHARE = 0.25;
 
@@ -100,8 +102,12 @@ export function runScan(detector: ScanDetector, objects: readonly PopulationObje
       const first = Math.min(...dated.map((d) => d.at));
       const last = Math.max(...dated.map((d) => d.at));
       const since = last - Math.max(60, Math.round((last - first) * RECENT_SHARE));
+      const recentAll = dated.filter((d) => d.at > since).map((d) => Math.max(0, d.late));
+      const all = mean(recentAll);
+      // How much lateness varies among everyone's recent records: a subject is raised only where its own stands out beyond
+      // chance for the records it rests on (a few late work orders on one asset, when a contractor is late everywhere, do not).
+      const spread = Math.sqrt(mean(recentAll.map((x) => (x - all) ** 2)));
       for (const by of roles.by) {
-        const all = mean(dated.filter((d) => d.at > since).map((d) => Math.max(0, d.late)));
         for (const group of groups(dated.map((d) => d.o), by)) {
           const mine = dated.filter((d) => group.includes(d.o));
           const recent = mine.filter((d) => d.at > since);
@@ -110,6 +116,7 @@ export function runScan(detector: ScanDetector, objects: readonly PopulationObje
           const lately = mean(recent.map((d) => Math.max(0, d.late)));
           const earlier = before.length === 0 ? null : mean(before.map((d) => Math.max(0, d.late)));
           if (lately < t.lateDays || (earlier !== null && lately <= earlier) || lately < all * 1.5) continue;
+          if (spread > 0 && (lately - all) / (spread / Math.sqrt(recent.length)) < t.standsOut) continue;
           const late = recent.filter((d) => d.late > 0).map((d) => d.o);
           const atStake = sumOf(late, roles.value);
           out.push({
@@ -173,7 +180,12 @@ export function runScan(detector: ScanDetector, objects: readonly PopulationObje
       const now = days(today)!;
       const overdue = objects.filter((o) => open.has(String(o.values[roles.measure!])) && (days(o.values[roles.planned!]) ?? Infinity) < now);
       for (const by of roles.by) {
-        for (const group of groups(overdue, by)) {
+        const subjects = groups(overdue, by);
+        // A key that spreads the overdue records thinly (one each over many assets) is not what they have in common: it
+        // is used only where they gather, at least two to a subject on average, and a subject is raised with two or more.
+        if (subjects.length === 0 || overdue.length / subjects.length < 2) continue;
+        for (const group of subjects) {
+          if (group.length < 2) continue;
           const most = Math.max(...group.map((o) => now - days(o.values[roles.planned!])!));
           const atStake = sumOf(group, roles.value);
           out.push({

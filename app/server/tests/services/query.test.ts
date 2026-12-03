@@ -1919,6 +1919,28 @@ describe('the same question, the same plan (D413)', () => {
   });
 });
 
+describe('counted by period (D417)', () => {
+  const ask = (question: string) => cell.client('gateway').call(compileQuestion, { body: { question } }, keyed(root));
+  const totals = (bucket?: string) => ({ outcome: 'plan', plan: {
+    nodes: [{ objectType: 'invoice', filters: [] }],
+    aggregate: { groupBy: [{ node: 0, property: 'issued_on', ...(bucket === undefined ? {} : { bucket }) }], measures: [{ fn: 'sum', node: 0, property: 'total', as: 'total' }] },
+    sort: [{ property: 'issued_on', direction: 'asc' }],
+  } });
+  type Planned = { outcome: string; plan?: { aggregate?: { groupBy: { bucket?: string }[] } } };
+
+  test('a date grouped under "each month" is grouped by its month; a bucket the model gives is kept; without such words, none', async () => {
+    modelReplies.length = 0;
+    modelReplies.push(totals());
+    const monthly = await ask('How much did we invoice each month?') as Planned;
+    assert.equal(monthly.outcome, 'answer', JSON.stringify(monthly).slice(0, 300));
+    assert.equal(monthly.plan?.aggregate?.groupBy[0]?.bucket, 'month', 'the day each was issued, gathered into its month');
+    modelReplies.push(totals('quarter'));
+    assert.equal((await ask('What was invoiced quarter by quarter?') as Planned).plan?.aggregate?.groupBy[0]?.bucket, 'quarter');
+    modelReplies.push(totals());
+    assert.equal((await ask('Total invoiced on each issue date') as Planned).plan?.aggregate?.groupBy[0]?.bucket, undefined);
+  });
+});
+
 /** The model's plan for open invoices this year, as the question describe has it. */
 function invoicePlanReply() {
   return {

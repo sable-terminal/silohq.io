@@ -76,8 +76,10 @@ const titleRank = (name: string): number => (/^(name|title|display_?name|full_?n
   : /_(name|nm)$/i.test(name) ? 2 : 3);
 /** A description longer than this is an account of the record, not what it is called (D410). */
 const TITLE_MAX_LENGTH = 80;
+/** A name or description whose values are fewer than this share of its records names a kind of record, not a record (D417). */
+const TITLE_MIN_DISTINCT = 0.05;
 /** D401: a number named for money (an amount, a total, a price), money in the currency beside it; D409: as abbreviated (NET_PRC, GR_VAL). */
-const MONEY_NAMES = /(^|_)(amount|amt|total|price|prc|cost|paid|value|val|fee|balance|subtotal|tax|charge|spend|spent|revenue)(_|$)/i;
+const MONEY_NAMES = /(^|_)(amount|amt|total|price|prc|cost|paid|value|val|fee|balance|subtotal|tax|charge|spend|spent|revenue|compensation|comp|refund|credit|payment|rebate)(_|$)/i;
 /** A field naming a currency, written out or abbreviated (CURR, CCY); D409: or found holding currency codes. */
 const CURRENCY_NAMES = /^(currency|currency_code|currency_cd|ccy|curr|cur|crncy)$/i;
 /** A date that says when one happened, for the type's usual time: received, created, sent and the like, as written or abbreviated. */
@@ -118,7 +120,15 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
     const object = singular(o.name).toLowerCase().replace(/_/g, '');
     return object.startsWith(prefix) || prefix.startsWith(object);
   };
-  const titled = o.fields.filter((f) => f.type === 'string' && TITLE_NAMES.test(f.name) && short(f) && own(f.name)).sort((a, b) => titleRank(a.name) - titleRank(b.name))[0];
+  // D417: and one that tells records apart: "Pump fault" on a thousand work orders says what kind each is, not which; a
+  // name repeated now and then (two J. Smiths among customers) still does.
+  const varied = (f: SourceObject['fields'][number]) => {
+    const p = profiles.get(f.name);
+    if (p === undefined || p.distinctCount === null || p.rowCount === 0) return true;
+    const filled = p.rowCount - p.nullCount - p.emptyCount;
+    return filled === 0 || p.distinctCount / filled >= TITLE_MIN_DISTINCT;
+  };
+  const titled = o.fields.filter((f) => f.type === 'string' && TITLE_NAMES.test(f.name) && short(f) && own(f.name) && varied(f)).sort((a, b) => titleRank(a.name) - titleRank(b.name))[0];
   // With no name, a record's own number is what people call it (a serial, an RMA, an order number: 3 to 24 characters,
   // never an opaque id), before another field that happens to be unique (D410: builds were titled by work order).
   const number = profiles.get(identifier);

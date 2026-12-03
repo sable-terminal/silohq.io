@@ -584,14 +584,14 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   if (isRefusal(output)) return refused(output);
   if (output.outcome === 'reply') return replied(output.text);
   if (empty !== undefined) return refused(empty);
-  let translated = translate(output, narrowing?.access ?? access, input.chosen);
+  let translated = translate(output, narrowing?.access ?? access, input.chosen, input.question);
   let widened = false;
   if (narrowing !== undefined && 'refusal' in translated && WIDEN_ON.has(translated.refusal.code)) {
     widened = true;
     output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk, undefined, firstRole);
     if (isRefusal(output)) return refused(output);
     if (output.outcome === 'reply') return replied(output.text);
-    translated = translate(output, access, input.chosen);
+    translated = translate(output, access, input.chosen, input.question);
   }
   // D399: a question the fast model said the vocabulary cannot answer is asked of the strongest once, as it was asked.
   if ('refusal' in translated && firstRole === 'compile' && translated.refusal.code === 'compile.outside_vocabulary') {
@@ -600,7 +600,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       undefined, 'compile_advanced', true);
     if (!isRefusal(strongest)) {
       if (strongest.outcome === 'reply') return replied(strongest.text);
-      const retried = translate(strongest, used, input.chosen);
+      const retried = translate(strongest, used, input.chosen, input.question);
       await event('compile_escalated', { reason: 'outside_vocabulary', planned: !('refusal' in retried) });
       output = strongest;
       translated = retried;
@@ -614,7 +614,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       translated.refusal.reason.slice(0, 600), 'compile_advanced');
     if (!isRefusal(again)) {
       if (again.outcome === 'reply') return replied(again.text);
-      const retried = translate(again, used, input.chosen);
+      const retried = translate(again, used, input.chosen, input.question);
       await event('compile_corrected', { code: translated.refusal.code, corrected: !('refusal' in retried) });
       output = again;
       translated = retried;
@@ -628,7 +628,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const strongest = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
       undefined, 'compile_advanced', true);
     if (!isRefusal(strongest) && strongest.outcome !== 'reply') {
-      const planned = translate(strongest, used, input.chosen);
+      const planned = translate(strongest, used, input.chosen, input.question);
       await event('compile_escalated', { reason: 'aggregate_over_text', planned: 'plan' in planned });
       if ('plan' in planned) {
         output = strongest;

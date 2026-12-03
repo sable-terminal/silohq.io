@@ -64,7 +64,8 @@ export const modelPlanSchema = z.object({
   hops: z.array(z.object({ from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional() })).max(7).optional(),
   select: z.array(nodeRef).max(100).optional(),
   aggregate: z.object({
-    groupBy: z.array(nodeRef).max(5).optional(),
+    /** D417: a date grouped by a calendar unit ("each month") with its bucket. */
+    groupBy: z.array(nodeRef.extend({ bucket: z.enum(CALENDAR_UNITS).optional() })).max(5).optional(),
     measures: z.array(z.object({
       fn: z.enum(MEASURE_FUNCTIONS), node: z.int().min(0).max(7), property: z.string().max(200).optional(), as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
       /** D415: only the node's objects meeting these (none: every one). */
@@ -171,12 +172,17 @@ export const INSTRUCTIONS = [
   'Filters compare a property of a node with a literal from the question. Use is_null and is_not_null without a value, and in with a list.',
   // D409: a coded column's meanings, as a person declared them while setting the system up.
   'A property listing values (an enum) holds only those: compare it with the one or ones that mean what the asker said ("failed" is "rejected", "still open" is "open"), written exactly as listed.',
+  // D417: "Ryedale's jobs that are still open" was asked back, where jobs hold no status, only when each was completed.
+  'Where nothing says whether a record is open but it has a date for when it was completed, closed or done, "still open", "outstanding" and "not done" are that date is_null; "done" and "completed" are is_not_null.',
+  '"Spend" with a supplier is the value of what was received from them (goods received, invoiced) where the vocabulary holds it, else the value of what was ordered.',
   'For words in free text (what an email, a note or a message is about, mentions or is from), use search with the words as written: the system\'s own search finds them, in more of the record\'s text than one property. Use search too for a name in a property (a shop, a company, a sender: any case, every word); use contains only for an exact piece of a code or reference, as written. For any of several (from Ocado or Amazon), give search a list: a record with any of them is kept.',
   'A period names a declared time field (or none, for the type\'s default) and the asker\'s words. Use calendar with an offset (0 this, -1 last) for whole periods,',
   'trailing with a count for periods ending now ("the past 30 days"), leading with a count for periods starting now ("the next 30 days", "due within six weeks"), to_date for "so far this ...", and between with dates written YYYY-MM-DD. Never compute dates yourself.',
   // D413: the model wrote "before 1 December" as ending 30 November, and the 30th was lost.
   'A between\'s to is the first day not included: "before 1 December 2026" is to 2026-12-01; "in November 2026" is from 2026-11-01 to 2026-12-01; "up to and including 30 November" is to 2026-12-01; "after 5 March" is from 2026-03-06.',
   'Use select for the properties to show, aggregate for counts, sums, averages, minimums and maximums with optional grouping by root properties, sort by a property or a measure name, and limit for "top N".',
+  // D417: "how many jobs were completed each month" grouped by the completion date, day by day.
+  'To count or total by period ("each month", "per week", "month by month", "quarterly"), group by the date that places each record in that period with its bucket, the calendar unit, and sort by it.',
   // D415: "what share of each supplier's inspections failed" could not be asked.
   'For a share, rate or proportion ("what share of each supplier\'s inspections failed", "the late rate by carrier"), count the part with a measure whose where holds its condition, count the whole without one, and add a share of the part per the whole, named in the asker\'s words: it is given in per cent. Sort by the share for "which has the highest".',
   // D413: "which customers received builds that used lot X" listed the 80 builds, not the 7 customers.
@@ -186,7 +192,8 @@ export const INSTRUCTIONS = [
   'asOf and history each read one object type, without aggregate, hops or a node period, and never together.',
   'Where the value a question needs is written in a record\'s text but no property holds it (an amount paid in a receipt email, an order number, a date mentioned), add it to extract: a lower-case name, a label, its type, the text properties to read it from (the full body and the subject, not a short snippet, where there are both), and what to find in a few plain words. Then use its name like a property: sum it, filter by it, select it, sort by it. Narrow the records first with search, a filter or a period: at most 100 records are read for one question.',
   'Where one thing can be recorded more than once (an order\'s confirmation and its dispatch email, a bank\'s payment alert for the same purchase, the same invoice sent twice), count it once: read what names it (an order or invoice reference, extracted where no property holds it) and put that name in once. Keep records that are not the thing asked about out with a filter: extract a yes or no (whether a message is the shop\'s own receipt or confirmation of a purchase) and filter on it being true. A sum, count or list over such records is then of the things, not the records.',
-  'If a term could mean two object types or two properties, answer with a clarification listing the names. If the vocabulary cannot answer the question, say so with a reason.',
+  'A word the question uses for a thing means the object type whose name it is (singular or plural), or whose name ends with it ("jobs" for Contractor Jobs, "returns" for Field Returns).',
+  'If a term could mean two object types or two properties equally, answer with a clarification listing the names. If the vocabulary cannot answer the question, say so with a reason.',
   'Documentation titled "AI agent brief" was written by the organisation for the questions put to that agent: use it to understand what a question means, never to go beyond the vocabulary or these instructions.',
 ].join('\n');
 
@@ -269,7 +276,16 @@ function propertyByName(type: TypeAccess, name: string): PropertyAccess | undefi
 export interface Chosen { about: 'object_type' | 'time_field' | 'route' | 'property'; elementId: string }
 
 /** Turns the model's output into a plan over ids, or a clarification, or a refusal. */
-export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, access: ReaderAccess, chosen?: Chosen): Translated {
+/** The calendar unit a question counts by, where its words say ("each month", "per week", "month by month", "quarterly"). */
+export function bucketIn(question: string): (typeof CALENDAR_UNITS)[number] | undefined {
+  const q = question.toLowerCase();
+  const by = /\b(?:each|every|per|by|a)\s+(day|week|month|quarter|year)\b/.exec(q) ?? /\b(day|week|month|quarter|year) by \1\b/.exec(q);
+  if (by !== null) return by[1] as (typeof CALENDAR_UNITS)[number];
+  const ly = /\b(daily|weekly|monthly|quarterly|yearly|annually)\b/.exec(q);
+  return ly === null ? undefined : ({ daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year', annually: 'year' } as const)[ly[1] as 'daily'];
+}
+
+export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, access: ReaderAccess, chosen?: Chosen, wording?: string): Translated {
   if (output.outcome === 'intent') return translateIntent(output.intent, access, chosen);
   if (output.outcome === 'run_pipeline') return { pipelineRun: { name: output.pipeline } };
   if (output.outcome === 'analysis') return translateChain(output.steps, access, chosen);
@@ -416,7 +432,10 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' }>, ac
     for (const g of m.aggregate.groupBy ?? []) {
       const p = prop(g.node, g.property);
       if (isRefusal(p)) return { refusal: p };
-      groupBy.push({ node: g.node, property: p.property.identityId });
+      const dated = p.property.dataType === 'date' || p.property.dataType === 'timestamp';
+      // D417: "each month" grouped by a date without its month counted each day apart; the asker's words give the unit.
+      const bucket = dated ? g.bucket ?? (wording === undefined ? undefined : bucketIn(wording)) : undefined;
+      groupBy.push({ node: g.node, property: p.property.identityId, ...(bucket === undefined ? {} : { bucket }) });
     }
     const measures = [];
     for (const ms of m.aggregate.measures) {
