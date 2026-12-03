@@ -182,7 +182,7 @@ export const INSTRUCTIONS = [
   'A between\'s to is the first day not included: "before 1 December 2026" is to 2026-12-01; "in November 2026" is from 2026-11-01 to 2026-12-01; "up to and including 30 November" is to 2026-12-01; "after 5 March" is from 2026-03-06.',
   'Use select for the properties to show, aggregate for counts, sums, averages, minimums and maximums with optional grouping by root properties, sort by a property or a measure name, and limit for "top N".',
   // D417: "how many jobs were completed each month" grouped by the completion date, day by day.
-  'To count or total by period ("each month", "per week", "month by month", "quarterly"), group by the date that places each record in that period with its bucket, the calendar unit, and sort by it.',
+  'To count or sum by period ("each month", "per week", "month by month", "quarterly"), group by the date that places each record in that period with its bucket, the calendar unit, and sort by it.',
   // D415: "what share of each supplier's inspections failed" could not be asked.
   'For a share, rate or proportion ("what share of each supplier\'s inspections failed", "the late rate by carrier"), count the part with a measure whose where holds its condition, count the whole without one, and add a share of the part per the whole, named in the asker\'s words: it is given in per cent. Sort by the share for "which has the highest".',
   // D413: "which customers received builds that used lot X" listed the 80 builds, not the 7 customers.
