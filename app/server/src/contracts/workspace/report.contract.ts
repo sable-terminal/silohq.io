@@ -11,6 +11,7 @@ import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { fileView } from '../files/file.contract.ts';
 import { shareGrantee } from './sharing.contract.ts';
+import { ARCHETYPES } from '../canvas-layout/layout.contract.ts';
 
 const CALLERS = ['gateway'] as const;
 const slug = z.string().regex(/^[a-z0-9-]{1,40}$/);
@@ -27,6 +28,15 @@ export const reportBlock = z.discriminatedUnion('kind', [
   z.strictObject({
     id: slug, kind: z.literal('workbook'), caption, workbookId: z.uuid(), sheetId: slug,
     range: z.string().regex(/^[A-Z]{1,3}[1-9][0-9]{0,4}:[A-Z]{1,3}[1-9][0-9]{0,4}$/), header: z.boolean().default(true),
+  }),
+  /**
+   * D418, an Ask answer kept: its plan run with the values it was asked with (a binding of the report's own), as whoever
+   * opens the report, shown as its author chose (an archetype and representation of chapter 31; null: as its shape
+   * chooses). Only Ask adds one (keeping what it made); the owner moves, re-captions, re-shows or removes it.
+   */
+  z.strictObject({
+    id: slug, kind: z.literal('answer'), caption, planId: z.uuid(), bindingId: z.uuid(),
+    archetype: z.enum(ARCHETYPES).nullable().default(null), representation: z.enum(['prose', 'view', 'data']).nullable().default(null),
   }),
 ]);
 export type ReportBlockInput = z.infer<typeof reportBlock>;
@@ -88,8 +98,25 @@ export const readReportBlocks = defineContract({
       truncated: z.boolean(),
       withheld: z.int(),
       refused: z.string().nullable(),
+      /** D418: an answer block's result, read like any answer's (readResult); null for the other blocks or where refused. */
+      resultRef: z.string().nullable().default(null),
     })),
   }),
+});
+
+/**
+ * D418: what Ask made, kept as a report by its owner (the ask service calls, as them): made, or, given the report and
+ * the lock version Ask last wrote it at, brought up to date (refused as stale when it was edited since). Its answer
+ * blocks' bindings are the report's own, copied by Ask from the turns'.
+ */
+export const writeAskReport = defineContract({
+  service: 'workspace', name: 'writeAskReport', method: 'POST', path: '/v1/ask-reports', callers: ['ask'],
+  context: 'organisation', idempotency: 'keyed',
+  body: z.strictObject({
+    report: z.strictObject({ id: z.uuid(), lockVersion: z.int().min(1) }).optional(),
+    name: z.string().trim().min(1).max(200), document: recordValue(reportDocument),
+  }),
+  response: reportView, status: 201, maxBodyBytes: 2 * 1024 * 1024,
 });
 
 export const copyReport = defineContract({

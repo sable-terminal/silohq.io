@@ -4,6 +4,8 @@ import type {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
 } from '../../contracts/ask/thread.contract.ts';
 import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
+import type { editAskArtifact, keepAskArtifact, listAskArtifacts, makeAskArtifact, readAskArtifact, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
+import * as artifacts from '../../services/ask/artifacts.service.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as asking from '../../services/ask/ask.service.ts';
 import type { AskDeps } from '../../services/ask/ask.service.ts';
@@ -39,6 +41,21 @@ export function askController(deps: AskDeps) {
     rerunTurn: {
       handle: (input, ctx) => asking.rerun(deps, ctx, input.params.threadId, input.params.sequence),
     } satisfies RouteHandlers<typeof rerunTurn>,
+    // D418: what Ask made, beside the conversation.
+    listAskArtifacts: { handle: (input, ctx) => artifacts.list(deps, ctx, input.params.threadId) } satisfies RouteHandlers<typeof listAskArtifacts>,
+    readAskArtifact: { handle: (input, ctx) => artifacts.read(deps, ctx, input.params.artifactId) } satisfies RouteHandlers<typeof readAskArtifact>,
+    makeAskArtifact: { handle: (input, ctx) => artifacts.make(deps, ctx, input.body) } satisfies RouteHandlers<typeof makeAskArtifact>,
+    editAskArtifact: { handle: (input, ctx) => artifacts.edit(deps, ctx, input.params.artifactId, input.body) } satisfies RouteHandlers<typeof editAskArtifact>,
+    showAskArtifactVersion: { handle: (input, ctx) => artifacts.show(deps, ctx, input.params.artifactId, input.body) } satisfies RouteHandlers<typeof showAskArtifactVersion>,
+    keepAskArtifact: {
+      handle: (input, ctx) => artifacts.keep(deps, ctx, input.params.artifactId, input.body),
+      // The artifact and the report it was kept as, so a retry replies as the first did.
+      resultRef: (out) => `${out.artifact.id}.${out.reportId}`,
+      replay: async (ref, ctx) => {
+        const [artifactId, reportId] = ref!.split('.') as [string, string];
+        return { artifact: await artifacts.read(deps, ctx, artifactId), reportId };
+      },
+    } satisfies RouteHandlers<typeof keepAskArtifact>,
     // D396: checks of Ask.
     keepAskCheck: { handle: (input, ctx) => asking.keepCheck(deps, ctx, input.body) } satisfies RouteHandlers<typeof keepAskCheck>,
     listAskChecks: { handle: (_input, ctx) => asking.listChecks(deps, ctx) } satisfies RouteHandlers<typeof listAskChecks>,

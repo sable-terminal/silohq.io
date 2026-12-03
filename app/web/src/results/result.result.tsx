@@ -135,6 +135,10 @@ function Selected({ result, shape, names, selection, onClear, actions, behind }:
 }
 
 /** A page's own moves on a selection: a group's key, or an object's id. */
+/** One figure over everything, nothing grouped: said in full where it is, with nothing to switch between or work on. */
+export const isLoneFigure = (result: Result): boolean =>
+  result.kind === 'groups' && result.page.groups.length === 1 && Object.keys(result.page.groups[0]!.key).length === 0 && result.measures.length > 0;
+
 export type SelectionActions = (selection: { group?: Record<string, unknown>; object?: string }) => React.ReactNode;
 
 export interface ResultViewProps {
@@ -161,6 +165,9 @@ export interface ResultViewProps {
   behind?: ((key: Record<string, unknown>) => React.ReactNode) | undefined;
   /** The question as the person asked it, for Silo's AI putting the answer into words. */
   question?: string | undefined;
+  /** D418: the person chose another way to show it, or another representation: kept by the page (a new version of what Ask made). */
+  onArchetype?: ((archetype: Archetype) => void) | undefined;
+  onRepresentation?: ((representation: Representation) => void) | undefined;
 }
 
 /**
@@ -183,7 +190,7 @@ function flattenLinked<P extends { objects: Result['page']['objects'] }>(page: P
   return { ...page, objects };
 }
 
-export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question }: ResultViewProps) {
+export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question, onArchetype, onRepresentation }: ResultViewProps) {
   const { api } = useData();
   const names = useResultNames();
   const group = `r${useId().replace(/[^a-zA-Z0-9]/g, '')}-`;
@@ -218,6 +225,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
   }, [api, result.queryId, shape, chosen, authored, tile]);
   const overrideTo = (next: Archetype) => {
     setOverride(next === standing ? undefined : next);
+    onArchetype?.(next);
     if (next !== chosen && next !== standing) {
       void api.call('recordRenderSelection', { body: {
         surface: 'view', resultRef: result.queryId, resultStructure: shape.structure, chosen, alternativesOffered: shape.fits.filter((a) => a !== chosen), overriddenTo: next,
@@ -226,6 +234,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
   };
   const choose = (next: Representation) => {
     setRepresentation(next);
+    onRepresentation?.(next);
     if (savedViewId !== undefined) void api.call('setViewPreference', { body: { savedViewId, preferredRepresentation: next } }).catch(() => undefined);
   };
 
@@ -265,8 +274,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
   const context = contextOf(result, names);
   // One figure, nothing grouped: the figure leads, large, with what it is, and where it came from under it. A Visual
   // or a Table of one number adds nothing, so there is nothing to switch between (the UI walkthrough: "Objects is 14").
-  const lone = result.kind === 'groups' && result.page.groups.length === 1 && Object.keys(result.page.groups[0]!.key).length === 0 && result.measures.length > 0
-    ? result.measures[0]! : undefined;
+  const lone = isLoneFigure(result) ? result.measures[0]! : undefined;
   if (lone !== undefined) {
     const group = result.page.groups[0]!;
     return (

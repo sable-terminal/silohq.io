@@ -34,7 +34,7 @@ export const ENCRYPTED_COLUMNS = [
   'simulation.staged_action_bases.base_value', 'simulation.staged_action_bases.staged_value',
   'automation.automation_run_state.previous_value', 'workspace.ask_turns.question',
   'siloes.transitions.previous_value', 'siloes.transitions.new_value', 'siloes.silo_baselines.last_observed_value',
-  'siloes.silo_extractions.value', 'workspace.ml_model_versions.artifact',
+  'siloes.silo_extractions.value', 'workspace.ml_model_versions.artifact', 'workspace.ask_artifact_versions.texts',
 ];
 
 // Who-did-it identities. Their rows are never deleted (the never-deleted rule checks no

@@ -9,6 +9,9 @@
 // D386: Silo's AI's reply, where a message was not a question over the data, is kept the same
 // way (its own column, purged with the question); and both are opened again for their asker
 // alone, to show the conversation and to give the model what was said.
+//
+// D418: the words of what Ask made (an artifact version's title and text) are kept the same way,
+// bound to their version's row.
 
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
@@ -21,13 +24,25 @@ export interface QuestionVault {
   seal(input: { organisationId: string; threadId: string; turnId: string; question: string; column?: VaultColumn | undefined }): Promise<Buffer | null>;
   /** Sealed questions and replies opened, in order; null where one is not kept. */
   open(organisationId: string, items: readonly { turnId: string; column: VaultColumn; sealed: Buffer | null }[]): Promise<(string | null)[]>;
+  /** D418: an artifact version's words, sealed bound to the version, or null when nothing is kept. */
+  sealTexts(input: { organisationId: string; versionId: string; texts: string }): Promise<Buffer | null>;
+  /** D418: artifact versions' words opened, in order; null where none is kept. */
+  openTexts(organisationId: string, items: readonly { versionId: string; sealed: Buffer | null }[]): Promise<(string | null)[]>;
 }
+
+const ARTIFACT_TEXTS = (versionId: string) => ({ table: 'workspace.ask_artifact_versions', id: versionId, column: 'texts' });
 
 export const questionsNotKept: QuestionVault = {
   async seal() {
     return null;
   },
   async open(_organisationId, items) {
+    return items.map(() => null);
+  },
+  async sealTexts() {
+    return null;
+  },
+  async openTexts(_organisationId, items) {
     return items.map(() => null);
   },
 };
@@ -48,6 +63,24 @@ export function sealedQuestions(services: ServiceClient): QuestionVault {
         const part = kept.slice(at, at + 5_000);
         const out = await services.call(openRecordValues, {
           body: { items: part.map((x) => ({ binding: { table: 'workspace.ask_turns', id: x.turnId, column: x.column }, sealed: x.sealed!.toString('base64') })) },
+        }, { request: { organisationId }, correlationId: uuidv7() });
+        part.forEach((x, n) => { opened[x.i] = Buffer.from(out.items[n]!, 'base64').toString('utf8'); });
+      }
+      return opened;
+    },
+    async sealTexts({ organisationId, versionId, texts }) {
+      const out = await services.call(sealRecordValues, {
+        body: { items: [{ binding: ARTIFACT_TEXTS(versionId), value: Buffer.from(texts, 'utf8').toString('base64') }] },
+      }, { request: { organisationId }, correlationId: uuidv7() });
+      return Buffer.from(out.items[0]!, 'base64');
+    },
+    async openTexts(organisationId, items) {
+      const kept = items.map((x, i) => ({ ...x, i })).filter((x) => x.sealed !== null);
+      const opened: (string | null)[] = items.map(() => null);
+      for (let at = 0; at < kept.length; at += 5_000) {
+        const part = kept.slice(at, at + 5_000);
+        const out = await services.call(openRecordValues, {
+          body: { items: part.map((x) => ({ binding: ARTIFACT_TEXTS(x.versionId), sealed: x.sealed!.toString('base64') })) },
         }, { request: { organisationId }, correlationId: uuidv7() });
         part.forEach((x, n) => { opened[x.i] = Buffer.from(out.items[n]!, 'base64').toString('utf8'); });
       }

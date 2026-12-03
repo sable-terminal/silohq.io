@@ -30,6 +30,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Directory, DOCUMENT_ACCESS, FILTERS, HELD, idFrom, NameDialog, NotFound, sharesFor, useDraft } from './kit.view.tsx';
+import { ResultByRef } from '../../results/result.result.tsx';
 import styles from './studio.view.module.css';
 
 type Report = Output<'getReport'>;
@@ -157,7 +158,7 @@ function ReportEditor({ reportId }: { reportId: string }) {
           <section key={b.id} aria-label={`Block ${i + 1}`} className={editable ? styles.card : styles.stackTight}>
             {editable ? (
               <div className={styles.cardHead}>
-                <span className={styles.muted}>{b.kind === 'heading' ? 'Heading' : b.kind === 'text' ? 'Text' : b.kind === 'objects' ? 'Objects' : 'Workbook figures'}</span>
+                <span className={styles.muted}>{b.kind === 'heading' ? 'Heading' : b.kind === 'text' ? 'Text' : b.kind === 'objects' ? 'Objects' : b.kind === 'answer' ? 'An answer kept from Ask' : 'Workbook figures'}</span>
                 <IconButton size="sm" icon="chevronUp" label="Move up" disabled={i === 0} onClick={() => moveBlock(i, -1)} />
                 <IconButton size="sm" icon="chevronDown" label="Move down" disabled={i === blocks.length - 1} onClick={() => moveBlock(i, 1)} />
                 <IconButton size="sm" icon="trash" label={`Remove block ${i + 1}`} onClick={() => change(blocks.filter((_, j) => j !== i))} />
@@ -167,6 +168,10 @@ function ReportEditor({ reportId }: { reportId: string }) {
               : b.kind === 'heading' ? (b.level === 1 ? <h2 className={styles.subheading}>{b.text}</h2> : <h3 className={styles.subheading}>{b.text}</h3>)
                 : b.kind === 'text' ? <p className={styles.prose}>{b.text}</p> : null}
             {b.kind === 'objects' || b.kind === 'workbook' ? <LiveTable read={blocksRead.data?.blocks.find((x) => x.id === b.id)} caption={b.caption} /> : null}
+            {b.kind === 'answer' ? (
+              <LiveAnswer read={blocksRead.data?.blocks.find((x) => x.id === b.id)} block={b}
+                onShown={editable ? (shown) => update(i, { ...b, ...shown }) : undefined} />
+            ) : null}
           </section>
         ))}
         {editable && blocks.length < 100 ? <AddBlock onAdd={(b) => change([...blocks, b])} /> : null}
@@ -230,7 +235,35 @@ function BlockEditor({ block, onChange }: { block: Block; onChange: (b: Block) =
       return <ObjectsBlock block={block} onChange={onChange} />;
     case 'workbook':
       return <WorkbookBlock block={block} onChange={onChange} />;
+    case 'answer':
+      return (
+        <div className={styles.fields}>
+          <TextField label="Caption" value={block.caption ?? ''} maxLength={200} onChange={(e) => onChange({ ...block, caption: e.target.value === '' ? undefined : e.target.value })} />
+          <p className={styles.muted}>Kept from Ask: its figures are worked out for whoever opens the report. Choose how it is shown below; only Ask adds an answer.</p>
+        </div>
+      );
   }
+}
+
+/**
+ * D418: an answer kept from Ask, run as whoever opens the report and drawn as any answer is (summary, visual or table,
+ * as its author chose); the owner's change of how it is shown goes into the report.
+ */
+function LiveAnswer({ read, block, onShown }: {
+  read: Read | undefined; block: Extract<Block, { kind: 'answer' }>;
+  onShown?: ((shown: Pick<Extract<Block, { kind: 'answer' }>, 'archetype' | 'representation'>) => void) | undefined;
+}) {
+  if (read === undefined) return <Loading label="Reading the answer" block={false} />;
+  if (read.refused !== null) return <p className={styles.muted}>Not shown to you: {read.refused}.</p>;
+  if (read.resultRef === null) return <p className={styles.muted}>This answer could not be read.</p>;
+  return (
+    <div className={styles.stackTight}>
+      {block.caption !== undefined ? <p className={styles.muted}>{block.caption}</p> : null}
+      <ResultByRef queryId={read.resultRef} label={block.caption ?? 'An answer'} archetype={block.archetype ?? undefined} representation={block.representation ?? undefined}
+        onArchetype={onShown === undefined ? undefined : (archetype) => onShown({ archetype, representation: block.representation })}
+        onRepresentation={onShown === undefined ? undefined : (representation) => onShown({ archetype: block.archetype, representation })} />
+    </div>
+  );
 }
 
 function ObjectsBlock({ block, onChange }: { block: Extract<Block, { kind: 'objects' }>; onChange: (b: Block) => void }) {

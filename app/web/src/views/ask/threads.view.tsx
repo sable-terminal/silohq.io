@@ -25,6 +25,7 @@ import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
+import { ArtifactPane } from './artifact.view.tsx';
 import { AskReadiness } from './readiness.view.tsx';
 import { ChecksDialog } from './checks.view.tsx';
 import styles from './ask.view.module.css';
@@ -51,6 +52,8 @@ export function Threads() {
   const say = useToast();
   const [params, setParams] = useParams();
   const threadId = params.get('thread') ?? undefined;
+  // D418: what Ask made, open beside the conversation (in the address, so it can be shared and reopened).
+  const artifactId = threadId === undefined ? undefined : params.get('artifact') ?? undefined;
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState(false);
   const threads = useQuery('listAskThreads', { query: { ...(search === '' ? {} : { search }), archived: archived ? 'true' : 'false' } }, { keepPrevious: true });
@@ -89,7 +92,7 @@ export function Threads() {
   }, []);
 
   return (
-    <div className={styles.layout}>
+    <div className={styles.layout} data-working={artifactId !== undefined}>
       {checking ? <ChecksDialog onClose={() => setChecking(false)} /> : null}
       <nav className={styles.side} aria-label="Your threads">
         <div className={styles.sideTop}>
@@ -166,10 +169,13 @@ export function Threads() {
                 say('Thread archived');
                 router.push('/ask/threads/' as never);
               }} />
-            <ThreadView key={threadId} threadId={threadId} />
+            <ThreadView key={threadId} threadId={threadId} artifactId={artifactId} onOpenArtifact={(id) => setParams({ artifact: id }, { push: true })} />
           </>
         )}
       </section>
+      {threadId !== undefined && artifactId !== undefined ? (
+        <ArtifactPane key={artifactId} threadId={threadId} artifactId={artifactId} onClose={() => setParams({ artifact: undefined }, { push: true })} />
+      ) : null}
     </div>
   );
 }

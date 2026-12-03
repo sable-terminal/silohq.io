@@ -219,6 +219,7 @@ export const ROUTES = {
   draftConnector: { method: 'POST', path: '/api/v1/connect/builds', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true, timeoutMs: 270000 },
   draftSiloDefinition: { method: 'POST', path: '/api/v1/import-siloes/:siloId/definition-drafts', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   dropChangeCapture: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/capture/drop', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
+  editAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/versions', keyed: false, session: 'complete', access: 'own', writes: true },
   enableStream: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream', keyed: false, session: 'complete', access: { permission: 'stream.enable' }, writes: true },
   endChangeFreeze: { method: 'POST', path: '/api/v1/admin/change-policy/freezes/:freezeId/end', keyed: false, session: 'complete', access: { permission: 'org.change_window.manage' }, writes: true },
   endFdeSession: { method: 'POST', path: '/api/v1/fde/sessions/:sessionId/end', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -327,6 +328,7 @@ export const ROUTES = {
   investigateRecognition: { method: 'POST', path: '/api/v1/recognition/investigations', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false, timeoutMs: 200000 },
   issueAgentEnrolmentToken: { method: 'POST', path: '/api/v1/connect/agent-pools/:poolId/enrolment-tokens', keyed: false, session: 'complete', access: { permission: 'agent.enrol' }, writes: true },
   issueScimToken: { method: 'POST', path: '/api/v1/scim-tokens', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
+  keepAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/report', keyed: true, session: 'complete', access: { permission: 'report.save' }, writes: true },
   keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   keepTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/kept', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true, timeoutMs: 120000 },
   linkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -345,6 +347,7 @@ export const ROUTES = {
   listApps: { method: 'GET', path: '/api/v1/studio/apps', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppShares: { method: 'GET', path: '/api/v1/studio/apps/:appId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppTemplates: { method: 'GET', path: '/api/v1/studio/templates', keyed: false, session: 'complete', access: { permission: 'app.create' }, writes: false },
+  listAskArtifacts: { method: 'GET', path: '/api/v1/ask/threads/:threadId/artifacts', keyed: false, session: 'complete', access: 'own', writes: false },
   listAskBehind: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/behind', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   listAskChecks: { method: 'GET', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: 'own', writes: false },
   listAskThreads: { method: 'GET', path: '/api/v1/ask/threads', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -496,6 +499,7 @@ export const ROUTES = {
   listWorkspaceViews: { method: 'GET', path: '/api/v1/workspace/views', keyed: false, session: 'complete', access: 'own', writes: false },
   listWorkspaceViewShares: { method: 'GET', path: '/api/v1/workspace/views/:viewId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listWritablePoints: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
+  makeAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts', keyed: false, session: 'complete', access: 'own', writes: true },
   makePipelineTable: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/table', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   mapTilesSource: { method: 'GET', path: '/api/v1/map-tiles', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   markHomeSeen: { method: 'POST', path: '/api/v1/workspace/preferences/home-seen', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -556,6 +560,7 @@ export const ROUTES = {
   raiseSupportTicket: { method: 'POST', path: '/api/v1/support/tickets', keyed: false, session: 'complete', access: 'service', writes: true },
   raiseWritablePointRisk: { method: 'POST', path: '/api/v1/connect/writable-points/:pointId/risk', keyed: false, session: 'complete', access: 'service', writes: true },
   rankRecognitionFindings: { method: 'POST', path: '/api/v1/recognition/rankings', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false },
+  readAskArtifact: { method: 'GET', path: '/api/v1/ask/artifacts/:artifactId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskProgress: { method: 'GET', path: '/api/v1/ask/progress/:progressId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskThread: { method: 'GET', path: '/api/v1/ask/threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskWebPolicy: { method: 'GET', path: '/api/v1/ask/web-policy', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -836,6 +841,7 @@ export const ROUTES = {
   shareSimulationScenario: { method: 'PUT', path: '/api/v1/simulation/scenarios/:scenarioId/shares', keyed: false, session: 'complete', access: 'service', writes: true },
   shareWorkbook: { method: 'POST', path: '/api/v1/workbooks/:workbookId/shares', keyed: false, session: 'complete', access: { permission: 'workbook.save' }, writes: true },
   shareWorkspaceView: { method: 'PUT', path: '/api/v1/workspace/views/:viewId/shares', keyed: false, session: 'complete', access: 'own', writes: true },
+  showAskArtifactVersion: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/shown', keyed: false, session: 'complete', access: 'own', writes: true },
   signIn: { method: 'POST', path: '/api/v1/sessions', keyed: false, session: 'none', access: 'open', writes: false },
   signInOptions: { method: 'GET', path: '/api/v1/sso/options', keyed: false, session: 'none', access: 'open', writes: false },
   signOut: { method: 'DELETE', path: '/api/v1/session', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
@@ -1077,6 +1083,7 @@ export interface Routes {
   draftConnector: typeof m7.draftConnector;
   draftSiloDefinition: typeof m29.draftSiloDefinition;
   dropChangeCapture: typeof m32.dropChangeCapture;
+  editAskArtifact: typeof m4.editAskArtifact;
   enableStream: typeof m32.enableStream;
   endChangeFreeze: typeof m3.endChangeFreeze;
   endFdeSession: typeof m12.endFdeSession;
@@ -1185,6 +1192,7 @@ export interface Routes {
   investigateRecognition: typeof m22.investigateRecognition;
   issueAgentEnrolmentToken: typeof m10.issueAgentEnrolmentToken;
   issueScimToken: typeof m31.issueProvisioningToken;
+  keepAskArtifact: typeof m4.keepAskArtifact;
   keepAskCheck: typeof m4.keepAskCheck;
   keepTextFinding: typeof m37.keepTextFinding;
   linkMediaItem: typeof m13.linkMediaItem;
@@ -1203,6 +1211,7 @@ export interface Routes {
   listApps: typeof m33.listApps;
   listAppShares: typeof m33.listAppShares;
   listAppTemplates: typeof m33.listAppTemplates;
+  listAskArtifacts: typeof m4.listAskArtifacts;
   listAskBehind: typeof m4.listAskBehind;
   listAskChecks: typeof m4.listAskChecks;
   listAskThreads: typeof m4.listAskThreads;
@@ -1354,6 +1363,7 @@ export interface Routes {
   listWorkspaceViews: typeof m37.listWorkspaceViews;
   listWorkspaceViewShares: typeof m37.listWorkspaceViewShares;
   listWritablePoints: typeof m10.listWritablePoints;
+  makeAskArtifact: typeof m4.makeAskArtifact;
   makePipelineTable: typeof m37.makePipelineTable;
   mapTilesSource: typeof m13.mapTilesSource;
   markHomeSeen: typeof m37.markHomeSeen;
@@ -1414,6 +1424,7 @@ export interface Routes {
   raiseSupportTicket: typeof m34.raiseSupportTicket;
   raiseWritablePointRisk: typeof m10.raiseWritablePointRisk;
   rankRecognitionFindings: typeof m22.rankRecognitionFindings;
+  readAskArtifact: typeof m4.readAskArtifact;
   readAskProgress: typeof m4.readAskProgress;
   readAskThread: typeof m4.readAskThread;
   readAskWebPolicy: typeof m4.readAskWebPolicy;
@@ -1694,6 +1705,7 @@ export interface Routes {
   shareSimulationScenario: typeof m30.shareSimulationScenario;
   shareWorkbook: typeof m37.shareWorkbook;
   shareWorkspaceView: typeof m37.shareWorkspaceView;
+  showAskArtifactVersion: typeof m4.showAskArtifactVersion;
   signIn: typeof m27.signIn;
   signInOptions: typeof m31.signInOptions;
   signOut: typeof m27.signOut;

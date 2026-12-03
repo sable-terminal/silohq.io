@@ -50,6 +50,7 @@ import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { CompileOutcome, QueryEngine } from '../workspace/queryEngine.service.ts';
 import type { QuestionVault } from './questionVault.service.ts';
+import { makeForTurn, prepareForAnswer } from './artifacts.service.ts';
 
 
 /** A thread's name until a person names it or its first answer does (D377). */
@@ -189,24 +190,24 @@ export async function setWebPolicy(deps: AskDeps, ctx: Context, enabled: boolean
   });
 }
 
-type Context = Pick<HandlerContext, 'request' | 'correlationId'> & { idempotencyKey?: string | undefined };
+export type Context = Pick<HandlerContext, 'request' | 'correlationId'> & { idempotencyKey?: string | undefined };
 
-interface Member { organisationId: string; membershipId: string; request: RequestContext }
+export interface Member { organisationId: string; membershipId: string; request: RequestContext }
 
-function member(ctx: Context): Member {
+export function member(ctx: Context): Member {
   const { organisationId, membershipId } = ctx.request;
   if (membershipId === undefined) throw new AppError('forbidden', 'Ask is a member\'s', { code: 'ask.member_required' });
   return { organisationId: organisationId!, membershipId, request: ctx.request };
 }
 
-async function demand(deps: AskDeps, ctx: Context, permission: string): Promise<void> {
+export async function demand(deps: AskDeps, ctx: Context, permission: string): Promise<void> {
   const answer = await deps.services.call(authorise, { body: { permission } }, { request: ctx.request, correlationId: ctx.correlationId });
   if (answer.decision !== 'allow') {
     throw new AppError('forbidden', `you do not hold ${permission}`, { code: 'ask.not_permitted', details: { permission } });
   }
 }
 
-async function recordEvent(db: Queryable, me: Member, correlationId: string, event: AskEventName | 'ask_scope_widened' | 'web_search_sent',
+export async function recordEvent(db: Queryable, me: Member, correlationId: string, event: AskEventName | 'ask_scope_widened' | 'web_search_sent',
   resource: { type: string; id: string }, detail: Record<string, string | number | boolean | null> = {}): Promise<void> {
   const payload = auditEventMessage.schema.parse({
     event, actor: { kind: 'membership', membershipId: me.membershipId }, subjectMembershipId: null, scopeId: null, resource,
@@ -331,7 +332,7 @@ const TOOL_WORDS: Readonly<Record<AiAgent['tools'][number], string>> = {
   run_pipeline: 'offer your pipelines to run',
 };
 
-async function ownThread(db: Queryable, me: Member, threadId: string, lock: boolean): Promise<AskThread> {
+export async function ownThread(db: Queryable, me: Member, threadId: string, lock: boolean): Promise<AskThread> {
   const thread = lock ? await askThreadRepo.findForUpdate(db, threadId) : await askThreadRepo.findById(db, threadId);
   // A thread is private and never shared (36.8).
   if (!thread || thread.ownerMembershipId !== me.membershipId) throw threadNotFound();
@@ -545,6 +546,8 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // D386: a reply is kept sealed as the question is; a build that keeps no questions keeps no replies, and says the reply once.
   const sealedReply = compiled.outcome === 'reply' && sealed !== null
     ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: compiled.text, column: 'reply' }) : null;
+  // D418: an answer opens as a thing of its own beside the conversation, its words sealed before the turn is recorded.
+  const artifact = answered ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
     const sequence = thread.lastSequence + 1;
@@ -659,6 +662,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
         ...(context.aiAgent === undefined ? {} : { ai_agent_id: context.aiAgent.id, ai_agent_version: context.aiAgent.lockVersion }),
       });
       if (compiled.rephraseUncharged) await recordEvent(db, me, ctx.correlationId, 'ask_rephrase_uncharged', resource, { sequence });
+      if (artifact !== undefined) await makeForTurn(db, me, ctx.correlationId, thread, turn, artifact);
     } else {
       throw new AppError('internal', 'compile returned an outcome Ask does not know', { code: 'ask.outcome_unknown' });
     }

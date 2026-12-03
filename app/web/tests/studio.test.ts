@@ -81,7 +81,9 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
       { definition: canvasLayoutService, name: 'canvas-layout', env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2` } },
       // Ask, for a thread with an AI agent (D236).
       { definition: createAskService({ engine }), name: 'ask' },
-      { definition: createGatewayService(), name: 'gateway', env: gateway.env },
+      // One session works through every Studio tool in two minutes, far faster than a person: the per-session limit is
+      // raised here, as for the accessibility walk (it is tested in the gateway's own suite).
+      { definition: createGatewayService(), name: 'gateway', env: { ...gateway.env, GATEWAY_REQUESTS_PER_SESSION: '100000' } },
     ]);
     browser = await launch();
     page = await open(browser, problems);
@@ -678,16 +680,39 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await working.getByText('Worked out the steps to answer it').waitFor();
     await working.getByText(/Writing up the answer…|Wrote up the answer/).waitFor();
     await shot(page, 'ask-thinking');
-    await page.getByText('Answered in 2 steps: filter, then group.').waitFor();
+    // D418: the answer opens beside the conversation as a thing of its own; the conversation keeps a card of it.
+    // Named by what it is (an answer; a chart once shown as one) and what it is about.
+    await page.getByRole('complementary', { name: /^Answer: How many suppliers are in each region/ }).waitFor();
+    const pane = page.getByRole('complementary', { name: /How many suppliers are in each region/ });
+    await pane.getByText('Answered in 2 steps: filter, then group.').waitFor();
     await page.getByText(/^Worked for \d+s · \d+ steps$/).waitFor();
-    // Several regions: drawn as a ranking, north's bar first.
-    await page.getByRole('button', { name: /^north: 4$/ }).first().waitFor();
+    await page.getByRole('button', { name: 'Open beside' }).or(page.getByText('Open beside', { exact: true })).first().waitFor();
     await page.getByText('3 tokens', { exact: true }).waitFor();
     // D339: the question just asked shows above its answer, in this session.
-    await page.getByText('How many suppliers are in each region, step by step?', { exact: true }).waitFor();
-    await shot(page, 'ask-answer');
+    await page.getByRole('article', { name: 'Turn 1' }).getByText('How many suppliers are in each region, step by step?', { exact: true }).first().waitFor();
     assert.equal(asked.at(-1)!.advanced, true, 'asked as a harder question');
-    await page.getByRole('link', { name: 'Open in Analysis' }).click();
+    // Shown as a picture: a new version. Several regions: drawn as a ranking, north's bar first.
+    await pane.getByRole('tab', { name: 'Visual' }).click();
+    await pane.getByRole('button', { name: /^north: 4$/ }).first().waitFor();
+    await pane.getByText('Saved as version 2: switched between summary, visual and table.').waitFor();
+    await page.getByRole('complementary', { name: /^Chart: How many suppliers/ }).waitFor();
+    // Undo shows the first version (its table) again; redo brings the picture back. Nothing is lost.
+    await pane.getByRole('button', { name: 'Undo' }).click();
+    await pane.getByText('Undone: showing version 1.').waitFor();
+    await pane.getByRole('tab', { name: 'Table', selected: true }).waitFor();
+    await pane.getByRole('button', { name: 'Redo' }).click();
+    await pane.getByRole('button', { name: /^north: 4$/ }).first().waitFor();
+    // Words of the person's own, then kept as a report whose answer stays live.
+    await pane.getByRole('button', { name: 'Add a paragraph' }).click();
+    await pane.getByLabel('Paragraph').fill('Counted from every supplier, by region.');
+    await pane.getByRole('button', { name: 'Save', exact: true }).click();
+    await pane.getByText('Counted from every supplier, by region.').waitFor();
+    await pane.getByRole('button', { name: 'Version 3 of 3' }).waitFor();
+    await shot(page, 'ask-answer');
+    await pane.getByRole('button', { name: 'Keep as a report' }).click();
+    await toast('Kept as a report').waitFor();
+    await pane.getByRole('link', { name: 'Open the report' }).waitFor();
+    await pane.getByRole('link', { name: 'Open in Analysis' }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
     await page.getByRole('list', { name: 'Steps' }).getByRole('listitem', { name: 'Step 2' }).waitFor();
     chainAnswer = undefined;

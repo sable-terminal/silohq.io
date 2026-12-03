@@ -869,3 +869,26 @@ measure are in docs/siloDepthProgramme.doc.md.
   "still open", where a record has only a completion date, is that date empty; a word that is one type's name means that
   type. A name or description repeated on many records names a kind, not a record (the record's number titles it);
   compensation, refunds and payments beside a currency are money.
+
+## Ask makes things (D418, 2026-12-03)
+
+Tommy, 3 December: Ask should work like Claude, "spinning up editable documents, tables graphs even videos as needed",
+instead of a fixed card for each kind of answer. The programme is `siloAskMakesProgramme.doc.md` (D418 to D422).
+
+- **What Ask made (D418)**: amends 36.5 and 36.8.
+  - **Opening:** an answer opens as a thing of its own beside the conversation. A single figure stays in the
+    conversation.
+  - **Versions:** its owner renames it, shows an answer another way, and adds, edits, moves and removes headings and
+    paragraphs. Each edit is a new version made from the one shown; none is lost. Undo and redo move which version is
+    shown, and any version can be shown again.
+  - **What it keeps:** references only (each answer's turn and plan, and how it is shown), and its words sealed under
+    the organisation's data key, opened for its owner alone, like a question.
+  - **Integrity:** an edit names the version it was made from and is refused if another was shown since. Its answers
+    are its thread's own answered turns.
+- **An answer kept in a report (D418)**: amends 37.4.
+  - A report holds an answer block: its plan, run with a binding of the report's own, as whoever opens the report, and
+    shown as its author chose.
+  - Only Ask adds one, by keeping what it made. The owner moves, re-captions, re-shows or removes it. A copy copies its
+    binding.
+  - Kept again, the same report is brought up to date, unless it was edited in Studio since. Then it is kept as a new
+    report only when asked.

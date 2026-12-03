@@ -73,7 +73,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(wb.archiveWorkbook, c.archiveWorkbook), route(wb.shareWorkbook, c.shareWorkbook), route(wb.revokeWorkbookShare, c.revokeWorkbookShare),
           route(wb.listWorkbookShares, c.listWorkbookShares), route(wb.exportWorkbook, c.exportWorkbook),
           route(rp.createReport, c.createReport), route(rp.listReports, c.listReports), route(rp.getReport, c.getReport), route(rp.saveReport, c.saveReport),
-          route(rp.readReportBlocks, c.readReportBlocks), route(rp.copyReport, c.copyReport), route(rp.archiveReport, c.archiveReport), route(rp.shareReport, c.shareReport),
+          route(rp.readReportBlocks, c.readReportBlocks), route(rp.copyReport, c.copyReport), route(rp.writeAskReport, c.writeAskReport), route(rp.archiveReport, c.archiveReport), route(rp.shareReport, c.shareReport),
           route(rp.revokeReportShare, c.revokeReportShare), route(rp.listReportShares, c.listReportShares), route(rp.exportReport, c.exportReport),
           route(pr.createProcess, c.createProcess), route(pr.listProcesses, c.listProcesses), route(pr.getProcess, c.getProcess), route(pr.saveProcess, c.saveProcess),
           route(pr.readProcessAnalysis, c.readProcessAnalysis), route(pr.copyProcess, c.copyProcess), route(pr.archiveProcess, c.archiveProcess),

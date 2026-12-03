@@ -34,6 +34,8 @@ import { askQuestion, createThread, draftTurnTable, listTurnBehind, rerunTurn } 
 import { createAnalysisFromTurn, readAnalysis, runAnalysis as runWorkspaceAnalysis } from '../../src/contracts/workspace/analysis.contract.ts';
 import { createAiAgent } from '../../src/contracts/workspace/aiAgent.contract.ts';
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../src/contracts/ask/check.contract.ts';
+import { editAskArtifact, keepAskArtifact, listAskArtifacts, makeAskArtifact, readAskArtifact, showAskArtifactVersion } from '../../src/contracts/ask/artifact.contract.ts';
+import { copyReport, getReport, readReportBlocks, saveReport } from '../../src/contracts/workspace/report.contract.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
@@ -97,6 +99,13 @@ const NOTES = Array.from({ length: 40 }, (_, i) => ({ id: `n${String(i + 1).padS
 const EVENTS = Array.from({ length: 80 }, (_, i) => ({ id: `e${i + 1}`, kind: 'tick' }));
 
 const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
+/** Ask, with workspace started first so Ask knows where it is (a service learns addresses as it starts): once. */
+async function startAsk(): Promise<void> {
+  if (cell.ports['workspace'] === undefined) await cell.start(createWorkspaceService(), 'workspace', 'test_app');
+  if (askRunning) return;
+  await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
+  askRunning = true;
+}
 const source = (p: string) => ({ kind: 'rest', request: { method: 'GET', path: p, query: {} }, records: { jsonata: 'results' } });
 
 // ----------------------------------------------------------------------------- the ontology, as ids
@@ -1606,8 +1615,7 @@ describe('a change asked for: an intent (spec 42.9)', () => {
 describe('starting a scenario from Ask (spec 36.4, 39.4)', () => {
   test('the failure the question states, compiled and saved as the asker\'s failure scenario on the object named; charged once as a compile', async () => {
     await cell.start(simulationService, 'simulation', 'test_app');
-    await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
-    askRunning = true;
+    await startAsk();
     const client = cell.client('gateway');
     const thread = await client.call(createThread, { body: {} }, keyed(root));
     const objectId = uuidv7();
@@ -1632,11 +1640,7 @@ describe('starting a scenario from Ask (spec 36.4, 39.4)', () => {
 
 describe('an Ask answer continued as an analysis (spec 37.8)', () => {
   test('its plan made steps, its values carried under the analysis and its period kept as the asker wrote it; another member may not continue it', async () => {
-    if (!askRunning) {
-      await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
-      askRunning = true;
-    }
-    await cell.start(createWorkspaceService(), 'workspace', 'test_app');
+    await startAsk();
     const client = cell.client('gateway');
     const thread = await client.call(createThread, { body: {} }, keyed(root));
     modelReplies.push(invoicePlanReply());
@@ -1808,6 +1812,97 @@ describe('checks of Ask (D396)', () => {
   });
 });
 
+describe('what Ask makes (D418)', () => {
+  test('an answer opens as a thing of its own: versions, undo and redo, its words sealed, kept as a live report', async () => {
+    await startAsk();
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.push(invoicePlanReply());
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Open invoices this year' } }, keyed(root));
+    assert.equal(asked.turn.outcome, 'answer');
+    const { artifacts } = await client.call(listAskArtifacts, { params: { threadId: thread.id } }, cell.as(root));
+    assert.deepEqual(artifacts.map((a) => [a.madeAtSequence, a.title, a.version, a.answers, a.texts]), [[asked.turn.sequence, 'Invoices by issued on', 1, 1, 0]]);
+    const made = await client.call(readAskArtifact, { params: { artifactId: artifacts[0]!.id } }, cell.as(root));
+    assert.deepEqual(made.blocks, [{ id: `answer-${asked.turn.sequence}`, kind: 'answer', sequence: asked.turn.sequence, manifestId: asked.turn.manifestId, archetype: null, representation: null, resultRef: asked.turn.resultRef }]);
+    assert.deepEqual([made.versions.map((v) => [v.version, v.madeBy, v.change]), made.undo, made.redo], [[[1, 'ask', 'made']], null, null]);
+    // Asking for it again (a turn answered before D418 has none until opened): the same one.
+    assert.equal((await client.call(makeAskArtifact, { body: { threadId: thread.id, sequence: asked.turn.sequence } }, cell.as(root))).id, made.id);
+    // Private to its owner, as the thread.
+    await assert.rejects(client.call(readAskArtifact, { params: { artifactId: made.id } }, cell.as(viewer)), { code: 'ask.artifact_not_found' });
+    await assert.rejects(client.call(listAskArtifacts, { params: { threadId: thread.id } }, cell.as(viewer)), { code: 'ask.thread_not_found' });
+
+    // An edit: a heading and a paragraph added, the answer shown as its table. A new version, made from the first.
+    const answer = made.blocks[0]!;
+    const outline = (representation: 'prose' | 'view' | 'data' | null, extra: { id: string; kind: 'text'; style: 'heading' | 'paragraph' }[]) => ({
+      schemaVersion: '1' as const, blocks: [...extra, { id: answer.id, kind: 'answer' as const, sequence: asked.turn.sequence, manifestId: asked.turn.manifestId!, archetype: null, representation }],
+    });
+    const words = { title: 'Open invoices for the board', blocks: { h: 'What is still open', p: 'Every invoice still open this year, oldest first.' } };
+    const edited = await client.call(editAskArtifact, { params: { artifactId: made.id }, body: {
+      from: 1, change: 'added', outline: outline('data', [{ id: 'h', kind: 'text', style: 'heading' }, { id: 'p', kind: 'text', style: 'paragraph' }]), texts: words,
+    } }, cell.as(root));
+    assert.deepEqual([edited.version, edited.title, edited.undo, edited.redo, edited.blocks.map((b) => (b.kind === 'text' ? b.text : b.representation))],
+      [2, 'Open invoices for the board', 1, null, ['What is still open', 'Every invoice still open this year, oldest first.', 'data']]);
+    // Its words are sealed: never in the row as written.
+    const rows = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(`select texts, outline::text as outline from workspace.ask_artifact_versions where artifact_id = $1 order by version`, [made.id]));
+    assert.equal(rows.rows.length, 2);
+    for (const r of rows.rows) {
+      assert.ok(Buffer.isBuffer(r.texts) && !r.texts.toString('utf8').includes('board') && !r.texts.toString('utf8').includes('Invoices by'), 'sealed');
+      assert.ok(!String(r.outline).includes('still open'), 'the outline holds references only');
+    }
+    // Refused: an edit from a version no longer shown; words for a block it does not have; another plan.
+    await assert.rejects(client.call(editAskArtifact, { params: { artifactId: made.id }, body: { from: 1, change: 'renamed', outline: outline(null, []), texts: { title: 'x', blocks: {} } } }, cell.as(root)), { code: 'ask.artifact_moved' });
+    await assert.rejects(client.call(editAskArtifact, { params: { artifactId: made.id }, body: { from: 2, change: 'words', outline: outline(null, []), texts: { title: 'x', blocks: { p: 'stray' } } } }, cell.as(root)), { code: 'ask.artifact_texts_mismatch' });
+    await assert.rejects(client.call(editAskArtifact, { params: { artifactId: made.id }, body: {
+      from: 2, change: 'added', outline: { schemaVersion: '1', blocks: [{ id: 'x', kind: 'answer', sequence: asked.turn.sequence, manifestId: uuidv7(), archetype: null, representation: null }] }, texts: { title: 'x', blocks: {} },
+    } }, cell.as(root)), { code: 'ask.artifact_answer_unknown' });
+
+    // Undo shows the first again; nothing is lost: redo brings the edit back.
+    const undone = await client.call(showAskArtifactVersion, { params: { artifactId: made.id }, body: { version: edited.undo!, lockVersion: edited.lockVersion } }, cell.as(root));
+    assert.deepEqual([undone.version, undone.lastVersion, undone.title, undone.undo, undone.redo, undone.blocks.length], [1, 2, 'Invoices by issued on', null, 2, 1]);
+    await assert.rejects(client.call(showAskArtifactVersion, { params: { artifactId: made.id }, body: { version: 2, lockVersion: edited.lockVersion } }, cell.as(root)), { code: 'ask.artifact_moved' });
+    // An edit from the first: a third version, made from the first; redo from the first now goes to it.
+    const branched = await client.call(editAskArtifact, { params: { artifactId: made.id }, body: { from: 1, change: 'shown_as', outline: { schemaVersion: '1', blocks: [{ id: answer.id, kind: 'answer', sequence: asked.turn.sequence, manifestId: asked.turn.manifestId!, archetype: 'table', representation: null }] }, texts: { title: 'Open invoices', blocks: {} } } }, cell.as(root));
+    assert.deepEqual([branched.version, branched.undo, branched.versions.map((v) => v.parentVersion)], [3, 1, [null, 1, 1]]);
+    const back = await client.call(showAskArtifactVersion, { params: { artifactId: made.id }, body: { version: 1, lockVersion: branched.lockVersion } }, cell.as(root));
+    assert.equal(back.redo, 3);
+    const shown = await client.call(showAskArtifactVersion, { params: { artifactId: made.id }, body: { version: 2, lockVersion: back.lockVersion } }, cell.as(root));
+
+    // Kept: a report whose answer is live, run with a copy of the turn's values for whoever opens it.
+    const kept = await client.call(keepAskArtifact, { params: { artifactId: made.id }, body: {} }, keyed(root));
+    assert.equal(kept.artifact.keptReportId, kept.reportId);
+    const report = await client.call(getReport, { params: { reportId: kept.reportId } }, cell.as(root));
+    assert.equal(report.name, 'Open invoices for the board');
+    assert.deepEqual(report.document.blocks.map((b) => b.kind), ['heading', 'heading', 'text', 'answer']);
+    const block = report.document.blocks[3]!;
+    assert.ok(block.kind === 'answer' && block.planId === asked.turn.manifestId && block.bindingId !== asked.turn.id && block.representation === 'data');
+    const read = await client.call(readReportBlocks, { params: { reportId: kept.reportId } }, cell.as(root));
+    const live = read.blocks.find((b) => b.id === block.id)!;
+    assert.ok(live.refused === null && live.resultRef !== null && live.rows.length > 0, JSON.stringify(live.refused));
+    // A person may move, re-show or remove an answer in Studio, never add one.
+    await assert.rejects(client.call(saveReport, { params: { reportId: kept.reportId }, body: {
+      document: { ...report.document, blocks: [...report.document.blocks, { ...block, id: 'other', planId: uuidv7() }] }, lockVersion: report.lockVersion,
+    } }, cell.as(root)), { code: 'workspace.report_answer_unknown' });
+    // A copy holds a binding of its own, and reads.
+    const copied = await client.call(copyReport, { params: { reportId: kept.reportId }, body: { name: 'Copy' } }, keyed(root));
+    const copiedBlock = copied.document.blocks.find((b) => b.kind === 'answer')!;
+    assert.ok(copiedBlock.kind === 'answer' && block.kind === 'answer' && copiedBlock.bindingId !== block.bindingId);
+    assert.equal((await client.call(readReportBlocks, { params: { reportId: copied.id } }, cell.as(root))).blocks.find((b) => b.id === copiedBlock.id)!.refused, null);
+
+    // Kept again after an edit: the same report, brought up to date.
+    const renamed = await client.call(editAskArtifact, { params: { artifactId: made.id }, body: { from: shown.version, change: 'renamed', outline: outline('data', [{ id: 'h', kind: 'text', style: 'heading' }, { id: 'p', kind: 'text', style: 'paragraph' }]), texts: { ...words, title: 'Open invoices, December' } } }, cell.as(root));
+    const again = await client.call(keepAskArtifact, { params: { artifactId: renamed.id }, body: {} }, keyed(root));
+    assert.equal(again.reportId, kept.reportId);
+    const updated = await client.call(getReport, { params: { reportId: kept.reportId } }, cell.as(root));
+    assert.equal(updated.name, 'Open invoices, December');
+    // Edited in Studio since: never overwritten; kept as a new report when asked.
+    await client.call(saveReport, { params: { reportId: kept.reportId }, body: { document: updated.document, name: 'Mine now', lockVersion: updated.lockVersion } }, cell.as(root));
+    await assert.rejects(client.call(keepAskArtifact, { params: { artifactId: made.id }, body: {} }, keyed(root)), { code: 'ask.artifact_report_changed' });
+    const fresh = await client.call(keepAskArtifact, { params: { artifactId: made.id }, body: { asNew: true } }, keyed(root));
+    assert.notEqual(fresh.reportId, kept.reportId);
+    assert.equal((await client.call(getReport, { params: { reportId: kept.reportId } }, cell.as(root))).name, 'Mine now');
+  });
+});
+
 describe('an AI agent\'s Action types (D393)', () => {
   test('saved only with Action types its owner may see', async () => {
     const client = cell.client('gateway');
@@ -1838,10 +1933,7 @@ describe('a harder question compiled as a chain of steps (spec 37.8, 26.10)', ()
   };
 
   test('charged once as an advanced compile, run step by step, kept as the turn\'s answer; re-run free; continued in Analysis with its values', async () => {
-    if (!askRunning) {
-      await cell.start(createAskService({ documents: null }), 'ask', 'test_app');
-      askRunning = true;
-    }
+    await startAsk();
     const client = cell.client('gateway');
     const thread = await client.call(createThread, { body: {} }, keyed(root));
     const ask = (advanced: boolean) => client.call(askQuestion, {

@@ -6,6 +6,7 @@
 
 import * as th from '../ask/thread.contract.ts';
 import * as ck from '../ask/check.contract.ts';
+import * as ar from '../ask/artifact.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
 const compile = { permission: 'query.compile' };
@@ -125,7 +126,40 @@ export const runAskChecks = definePublicRoute({
   call: () => ({}), reply: (output) => output,
 });
 
+/** D418: what Ask made in a thread, opened beside it: the thread's owner's alone; kept as a report with report.save. */
+export const listAskArtifacts = definePublicRoute({
+  name: 'listAskArtifacts', method: 'GET', path: '/ask/threads/:threadId/artifacts', session: 'complete', ownRecords: true,
+  params: ar.listAskArtifacts.params, response: ar.listAskArtifacts.response, forwards: ar.listAskArtifacts,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const readAskArtifact = definePublicRoute({
+  name: 'readAskArtifact', method: 'GET', path: '/ask/artifacts/:artifactId', session: 'complete', ownRecords: true,
+  params: ar.readAskArtifact.params, response: ar.readAskArtifact.response, forwards: ar.readAskArtifact,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const makeAskArtifact = definePublicRoute({
+  name: 'makeAskArtifact', method: 'POST', path: '/ask/artifacts', session: 'complete', ownRecords: true,
+  body: ar.makeAskArtifact.body, response: ar.makeAskArtifact.response, status: 201, forwards: ar.makeAskArtifact,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+export const editAskArtifact = definePublicRoute({
+  name: 'editAskArtifact', method: 'POST', path: '/ask/artifacts/:artifactId/versions', session: 'complete', ownRecords: true,
+  params: ar.editAskArtifact.params, body: ar.editAskArtifact.body, response: ar.editAskArtifact.response, status: 201, forwards: ar.editAskArtifact,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const showAskArtifactVersion = definePublicRoute({
+  name: 'showAskArtifactVersion', method: 'POST', path: '/ask/artifacts/:artifactId/shown', session: 'complete', ownRecords: true,
+  params: ar.showAskArtifactVersion.params, body: ar.showAskArtifactVersion.body, response: ar.showAskArtifactVersion.response, forwards: ar.showAskArtifactVersion,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const keepAskArtifact = definePublicRoute({
+  name: 'keepAskArtifact', method: 'POST', path: '/ask/artifacts/:artifactId/report', session: 'complete', permission: { permission: 'report.save' },
+  params: ar.keepAskArtifact.params, body: ar.keepAskArtifact.body, response: ar.keepAskArtifact.response, status: 201, forwards: ar.keepAskArtifact,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const ASK_ROUTES = [
   createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
+  listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact,
 ];

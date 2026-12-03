@@ -5,6 +5,7 @@
 // (a workbook that does not reach them refused). Nothing read is stored. An export reads every
 // block as the exporter and files a PDF of it in Files, carrying the markings of what it read.
 
+import { copyPlanBinding, getCompiledPlan, runCompiledPlan } from '../../contracts/compile/compile.contract.ts';
 import { createExport, previewExportMarkings, type FileView } from '../../contracts/files/file.contract.ts';
 import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
@@ -23,6 +24,7 @@ import { demand, member, recordEvent, type Context, type Member, type WorkspaceD
 import { documentShares, heldOn, revokeDocumentShare, shareDocument, type DocumentHeld, type DocumentKind, type SharedDocument } from './documentShares.service.ts';
 import { parseCell } from './formula.service.ts';
 import { opens, readRange, typesOf, workbookFigures } from './workbooks.service.ts';
+import { answerTable } from './notebooks.service.ts';
 
 type Keyed = Context & Pick<HandlerContext, 'idempotencyKey'>;
 const notFound = () => new AppError('not_found', 'no such report', { code: 'workspace.report_not_found' });
@@ -116,11 +118,18 @@ export async function get(deps: WorkspaceDeps, ctx: Context, id: string): Promis
   return viewOf(r, held);
 }
 
+/** The answers a report holds, by their plan and binding: only Ask adds one (D418); the owner keeps, moves or removes them. */
+const answersOf = (doc: ReportDocument): Set<string> => new Set(doc.blocks.flatMap((b) => (b.kind === 'answer' ? [`${b.planId}:${b.bindingId}`] : [])));
+
 export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input: { name?: string | undefined; document: ReportDocument; lockVersion: number }): Promise<ReportView> {
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'report.save' });
   const current = await inTransaction(deps.databases.pool('control'), me.request, (db) => reportRepo.findById(db, id), { readOnly: true });
   if (!current || current.ownerMembershipId !== me.membershipId) throw notFound();
+  const held = answersOf(documentOf(current));
+  if ([...answersOf(input.document)].some((a) => !held.has(a))) {
+    throw refuse('an answer is added to a report only by keeping it from Ask', 'workspace.report_answer_unknown');
+  }
   await checkBlocks(deps, ctx, me, input.document);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const r = await reportRepo.findForUpdate(db, id);
@@ -130,7 +139,36 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
     const saved = (await reportRepo.update(db, id, { ...(input.name === undefined ? {} : { name: input.name }), document: input.document as never, lockVersion: r.lockVersion + 1 }))!;
     await recordEvent(db, me, ctx.correlationId, {
       event: 'report_saved', resource: { type: 'report', id },
-      detail: { blocks: input.document.blocks.length, live_blocks: input.document.blocks.filter((b) => b.kind === 'objects' || b.kind === 'workbook').length },
+      detail: { blocks: input.document.blocks.length, live_blocks: input.document.blocks.filter((b) => b.kind !== 'heading' && b.kind !== 'text').length },
+    });
+    return viewOf(saved, 'owner');
+  });
+}
+
+/**
+ * D418: what Ask made, kept as a report by its owner: made, or brought up to date where Ask wrote it last (refused as
+ * stale when it was edited in Studio since, so an edit there is never lost). The ask service calls, as the owner, with
+ * answer blocks over bindings it copied for this report.
+ */
+export async function writeFromAsk(deps: WorkspaceDeps, ctx: Context, input: { report?: { id: string; lockVersion: number } | undefined; name: string; document: ReportDocument }): Promise<ReportView> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'report.save' });
+  await checkBlocks(deps, ctx, me, input.document);
+  const answers = input.document.blocks.filter((b) => b.kind === 'answer').length;
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    if (input.report === undefined) {
+      const r = await reportRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name: input.name, document: input.document as never });
+      await recordEvent(db, me, ctx.correlationId, { event: 'report_created', resource: { type: 'report', id: r.id }, detail: { copied_from: null, from_ask: true, answers } });
+      return viewOf(r, 'owner');
+    }
+    const r = await reportRepo.findForUpdate(db, input.report.id);
+    if (!r || r.ownerMembershipId !== me.membershipId) throw notFound();
+    if (r.archivedAt !== null) throw new AppError('conflict', 'an archived report is not edited', { code: 'workspace.report_archived' });
+    if (r.lockVersion !== input.report.lockVersion) throw stale();
+    const saved = (await reportRepo.update(db, r.id, { name: input.name, document: input.document as never, lockVersion: r.lockVersion + 1 }))!;
+    await recordEvent(db, me, ctx.correlationId, {
+      event: 'report_saved', resource: { type: 'report', id: r.id },
+      detail: { blocks: input.document.blocks.length, live_blocks: input.document.blocks.filter((b) => b.kind !== 'heading' && b.kind !== 'text').length, from_ask: true },
     });
     return viewOf(saved, 'owner');
   });
@@ -139,6 +177,37 @@ export async function save(deps: WorkspaceDeps, ctx: Context, id: string, input:
 interface BlockRead {
   id: string; header: string[]; rows: unknown[][]; total: number | null; truncated: boolean; withheld: number; refused: string | null;
   lineage: { node: NodeRef; relation: Relation }[];
+  /** An answer block's result, for the reader's page to draw as any answer is. */
+  resultRef: string | null;
+}
+
+/** At most this many of an answer's rows a report lists (its first page; the page draws the answer from its result). */
+const ANSWER_ROWS = 500;
+
+/** An answer block run as the reader, with the values it was asked with: its first rows, its result, and what it read. */
+async function readAnswer(deps: WorkspaceDeps, ctx: Context, b: Extract<ReportDocument['blocks'][number], { kind: 'answer' }>): Promise<BlockRead> {
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const none = { header: [], rows: [], total: null, truncated: false, withheld: 0, lineage: [], resultRef: null };
+  try {
+    const ran = await deps.services.call(runCompiledPlan, { params: { planId: b.planId }, body: { trigger: 'saved_view_run', bindingId: b.bindingId } }, options);
+    if (ran.outcome === 'refusal') return { id: b.id, ...none, refused: ran.refusal.reason };
+    const { table, withheld } = answerTable(ran.result, ran.result.page.objects);
+    const plan = await deps.services.call(getCompiledPlan, { params: { planId: b.planId } }, options).catch(() => undefined);
+    const lineage = new Map<string, { node: NodeRef; relation: Relation }>();
+    for (const column of ran.result.lineage) {
+      const typeId = plan?.plan.nodes[column.node]?.objectTypeId;
+      if (typeId !== undefined) lineage.set(`t${column.objectTypeVersionId}`, { node: { kind: 'object_type_version', refId: typeId, version: column.objectTypeVersionId }, relation: 'exported_from' });
+      for (const s of column.sources) lineage.set(`c${s.connectionId}${s.connectorVersion}`, { node: { kind: 'connection', refId: s.connectionId, version: s.connectorVersion }, relation: 'exported_from' });
+    }
+    const rows = table.rows.slice(0, ANSWER_ROWS);
+    return {
+      id: b.id, header: table.columns, rows, total: ran.result.total, truncated: ran.result.total > rows.length, withheld,
+      refused: null, lineage: [...lineage.values()], resultRef: ran.result.queryId,
+    };
+  } catch (error) {
+    if (isAppError(error) && ['not_found', 'forbidden', 'bounds', 'validation', 'conflict'].includes(error.category)) return { id: b.id, ...none, refused: error.message };
+    throw error;
+  }
 }
 
 /** Every live block read as the caller. */
@@ -147,12 +216,13 @@ async function readBlocks(deps: WorkspaceDeps, ctx: Context, doc: ReportDocument
   return Promise.all(doc.blocks.flatMap((b): Promise<BlockRead>[] => {
     if (b.kind === 'objects') {
       return [readRange(deps, ctx, { id: b.id, objectSetId: b.objectSetId, propertyIds: b.propertyIds, limit: b.limit }, types.get(b.objectSetId))
-        .then((r) => ({ id: b.id, header: r.header, rows: r.rows, total: r.refused === null ? r.total : null, truncated: r.truncated, withheld: r.withheld, refused: r.refused, lineage: r.lineage }))];
+        .then((r) => ({ id: b.id, header: r.header, rows: r.rows, total: r.refused === null ? r.total : null, truncated: r.truncated, withheld: r.withheld, refused: r.refused, lineage: r.lineage, resultRef: null }))];
     }
     if (b.kind === 'workbook') {
       return [workbookFigures(deps, ctx, b.workbookId, b.sheetId, b.range, b.header)
-        .then((f) => ({ id: b.id, header: f.header, rows: f.rows, total: null, truncated: false, withheld: 0, refused: f.refused, lineage: f.lineage }))];
+        .then((f) => ({ id: b.id, header: f.header, rows: f.rows, total: null, truncated: false, withheld: 0, refused: f.refused, lineage: f.lineage, resultRef: null }))];
     }
+    if (b.kind === 'answer') return [readAnswer(deps, ctx, b)];
     return [];
   }));
 }
@@ -172,8 +242,17 @@ export async function copy(deps: WorkspaceDeps, ctx: Context, id: string, name: 
   const { r, held } = await readable(deps, me, id);
   if (held === 'view') throw new AppError('forbidden', 'this report is shared with you to open, not to copy', { code: 'workspace.report_copy_not_shared' });
   await demand(deps, ctx, { permission: 'report.save' });
+  // D418: each answer's bound values copied under a binding of the copy's own.
+  const doc = documentOf(r);
+  const blocks: ReportDocument['blocks'] = [];
+  for (const b of doc.blocks) {
+    if (b.kind !== 'answer') { blocks.push(b); continue; }
+    const bindingId = uuidv7();
+    await deps.services.call(copyPlanBinding, { params: { bindingId: b.bindingId }, body: { toBindingId: bindingId } }, { request: ctx.request, correlationId: ctx.correlationId });
+    blocks.push({ ...b, bindingId });
+  }
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
-    const made = await reportRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name, document: r.document as never });
+    const made = await reportRepo.insert(db, { id: uuidv7(), organisationId: me.organisationId, ownerMembershipId: me.membershipId, name, document: { ...doc, blocks } as never });
     await recordEvent(db, me, ctx.correlationId, { event: 'report_created', resource: { type: 'report', id: made.id }, detail: { copied_from: r.id } });
     return viewOf(made, 'owner');
   });
@@ -227,8 +306,9 @@ export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, 
     if (b.kind === 'heading') return { kind: 'heading', text: b.text, level: b.level };
     if (b.kind === 'text') return { kind: 'text', text: b.text };
     const got = read.find((x) => x.id === b.id)!;
+    const what = b.kind === 'answer' ? 'rows' : 'objects';
     const note = got.refused !== null ? `Not shown to you: ${got.refused}.`
-      : [got.truncated && got.total !== null ? `The first ${got.rows.length} of ${got.total} objects.` : '', got.withheld > 0 ? `${got.withheld} column${got.withheld === 1 ? '' : 's'} withheld from you.` : ''].filter(Boolean).join(' ') || undefined;
+      : [got.truncated && got.total !== null ? `The first ${got.rows.length} of ${got.total} ${what}.` : '', got.withheld > 0 ? `${got.withheld} column${got.withheld === 1 ? '' : 's'} withheld from you.` : ''].filter(Boolean).join(' ') || undefined;
     return { kind: 'table', caption: b.caption, header: got.header, rows: got.rows.map((row) => row.map(cellText)), note };
   });
   // D358: in the format asked for, each carrying the markings.

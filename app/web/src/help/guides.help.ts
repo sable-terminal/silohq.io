@@ -77,12 +77,13 @@ export const GUIDES: readonly Guide[] = [
     title: 'Ask a question about your data',
     summary: 'Ask in plain language and get an answer that says where every figure came from.',
     places: ['/ask/threads/', '/ask/views/', '/ask/dashboard/'],
-    keywords: ['ai', 'question', 'natural language', 'answer', 'chat'],
+    keywords: ['ai', 'question', 'natural language', 'answer', 'chat', 'document', 'version', 'undo'],
     steps: [
       'Open the Ask panel on the right of any page (Ctrl J), or go to Ask › Threads.',
       'Type your question as you would ask a colleague. A question asked from a page is scoped to what that page shows.',
       'If Silo is not sure what you meant, it asks; choose the option you meant.',
-      'An answer you want again can be saved as a view; favourite a saved view to put it on your dashboard.',
+      'An answer opens beside the conversation. Show it as a summary, a picture or a table, rename it, and add headings and paragraphs of your own. Every change is a new version: Undo and Redo step through them, and the version menu shows any of them again.',
+      'Keep it as a report to share it or export it: its figures stay live for whoever opens it. An answer you want again can also be saved as a view; favourite a saved view to put it on your dashboard.',
     ],
   },
   {

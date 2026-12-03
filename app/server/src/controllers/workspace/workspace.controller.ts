@@ -181,6 +181,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     saveReport: { handle: (input, ctx) => reports.save(deps, ctx, input.params.reportId, input.body) } satisfies RouteHandlers<typeof rp.saveReport>,
     readReportBlocks: { handle: (input, ctx) => reports.blocks(deps, ctx, input.params.reportId) } satisfies RouteHandlers<typeof rp.readReportBlocks>,
     copyReport: { handle: (input, ctx) => reports.copy(deps, ctx, input.params.reportId, input.body.name), resultRef: (out) => out.id, replay: (ref, ctx) => reports.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof rp.copyReport>,
+    writeAskReport: { handle: (input, ctx) => reports.writeFromAsk(deps, ctx, input.body), resultRef: (out) => out.id, replay: (ref, ctx) => reports.get(deps, ctx, ref!) } satisfies RouteHandlers<typeof rp.writeAskReport>,
     archiveReport: { handle: (input, ctx) => reports.archive(deps, ctx, input.params.reportId) } satisfies RouteHandlers<typeof rp.archiveReport>,
     shareReport: { handle: (input, ctx) => reports.share(deps, ctx, input.params.reportId, input.body) } satisfies RouteHandlers<typeof rp.shareReport>,
     revokeReportShare: { handle: (input, ctx) => reports.revoke(deps, ctx, input.params.reportId, input.params.shareId) } satisfies RouteHandlers<typeof rp.revokeReportShare>,

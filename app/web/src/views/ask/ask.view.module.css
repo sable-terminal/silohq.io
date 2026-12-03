@@ -750,9 +750,27 @@
   background: var(--surface);
 }
 
+/* D418: what Ask made open beside the conversation: the threads step aside, the conversation narrows, and the work
+   takes the rest of the width. */
+.layout[data-working="true"] .side {
+  display: none;
+}
+
+.layout[data-working="true"] .main {
+  flex: 0 1 44%;
+  min-width: 340px;
+  max-width: 640px;
+}
+
 @media (max-width: 900px) {
   .layout {
     flex-direction: column;
+  }
+
+  .layout[data-working="true"] .main {
+    flex: none;
+    max-width: none;
+    max-height: 45vh;
   }
 
   .side {

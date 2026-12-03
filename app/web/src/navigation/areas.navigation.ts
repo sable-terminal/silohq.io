@@ -10,10 +10,11 @@ export const AREAS: readonly Area[] = [
       {
         id: 'threads', label: 'Threads', href: '/ask/threads/', icon: 'ask',
         purpose: 'Questions in plain language, answered with where every figure came from.',
-        does: ['Ask, clarify and follow up', 'Answers as prose, a view or data', 'Rename, archive and rescope threads'],
+        does: ['Ask, clarify and follow up', 'Answers as prose, a view or data', 'Work on an answer beside the conversation: a table, chart or document, every version kept', 'Rename, archive and rescope threads'],
         keywords: ['question', 'chat', 'natural language', 'ai'],
         routes: ['listAskThreads', 'createAskThread', 'readAskThread', 'askQuestion', 'readAskProgress', 'rerunAskTurn', 'draftAskTable', 'listAskBehind', 'readQuestionSuggestions',
           'keepAskCheck', 'listAskChecks', 'removeAskCheck', 'runAskChecks', 'renameAskThread', 'archiveAskThread', 'scopeAskThread',
+          'listAskArtifacts', 'readAskArtifact', 'makeAskArtifact', 'editAskArtifact', 'showAskArtifactVersion', 'keepAskArtifact',
           'compileQuestion', 'readCompiledPlan', 'readResult', 'readResultPage', 'narrateResult'],
       },
       {

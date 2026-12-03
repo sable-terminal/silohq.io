@@ -12,6 +12,8 @@ export * from './appReleaseStage.model.ts';
 export * from './appShare.model.ts';
 export * from './appTransferFlag.model.ts';
 export * from './appVersion.model.ts';
+export * from './askArtifact.model.ts';
+export * from './askArtifactVersion.model.ts';
 export * from './askCheck.model.ts';
 export * from './askCheckRun.model.ts';
 export * from './askThread.model.ts';

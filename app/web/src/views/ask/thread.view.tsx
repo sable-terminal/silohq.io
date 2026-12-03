@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -22,7 +22,11 @@ import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { findingHref, objectHref, scenarioHref } from '../../navigation/links.navigation.ts';
 import { ResultTable } from '../../components/result.component.tsx';
-import { ResultByRef } from '../../results/result.result.tsx';
+import { isLoneFigure, ResultByRef, ResultView, useResultNames, type Representation } from '../../results/result.result.tsx';
+import { proseOf } from '../../results/prose.result.ts';
+import { shapeOf, type Archetype } from '../../results/structure.result.ts';
+import { KIND_LABEL } from './artifactEdit.view.ts';
+import artifactStyles from './artifact.view.module.css';
 import { AskNext } from '../../results/narrative.result.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -96,7 +100,89 @@ const stageText = (stage: Stage['stage'], advanced: boolean, done: boolean): str
   stage === 'planning' && advanced ? (done ? 'Worked out the steps to answer it' : 'Working out the steps to answer it') : STAGE_WORDS[stage][done ? 'done' : 'doing'];
 
 /** An answer's result, a page at a time; an expired result is run again, unmetered. */
-function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
+type Made = Output<'listAskArtifacts'>['artifacts'][number];
+
+/**
+ * D418: where what Ask made opens. On Ask's page, beside the conversation (the open one marked); elsewhere (the Ask
+ * island), on Ask's page. Absent, answers are shown in full where they are (a saved view's own thread).
+ */
+interface WorkPane {
+  /** On Ask's page, with the pane beside: answers are cards that open there. Elsewhere, answers in full, with a link to Ask's page. */
+  beside: boolean;
+  open: string | undefined; made: ReadonlyMap<number, Made>; show: (artifactId: string) => void;
+}
+const PaneContext = createContext<WorkPane | undefined>(undefined);
+
+/** Answers asked from this page and opened beside once already: opened once only, never again on their own. */
+const autoOpened = new Set<string>();
+
+/**
+ * D418: an answer in the conversation once what it made opens beside: a single figure stays here in full (there is
+ * nothing to work on); anything else is a card naming what it made, its first sentence, and Open. A new answer asked
+ * here opens beside at once.
+ */
+function AnswerCard({ threadId, turn, latest }: { threadId: string; turn: Turn; latest: boolean }) {
+  const pane = useContext(PaneContext)!;
+  const names = useResultNames();
+  const result = useQuery('readResult', turn.resultRef === null ? null : { params: { queryId: turn.resultRef } }, { staleMs: 10 * 60_000 });
+  const make = useMutation('makeAskArtifact', { invalidates: ['listAskArtifacts'] });
+  const made = pane.made.get(turn.sequence);
+  const lone = result.data !== undefined && isLoneFigure(result.data);
+  const openIt = async () => {
+    if (made !== undefined) return pane.show(made.id);
+    const r = await make.run({ body: { threadId, sequence: turn.sequence } });
+    if (r.ok) pane.show(r.data.id);
+  };
+  // Asked here just now: opened beside at once, as Claude opens what it makes (a lone figure stays in the conversation).
+  const once = useRef(false);
+  useEffect(() => {
+    if (once.current || !latest || !asked.has(turn.id) || autoOpened.has(turn.id) || made === undefined || result.data === undefined || lone) return;
+    once.current = true;
+    autoOpened.add(turn.id);
+    if (pane.open !== made.id) pane.show(made.id);
+  }, [latest, made, result.data, lone]);
+  if (lone && result.data !== undefined) {
+    return (
+      <div className={styles.answer}>
+        <ResultView result={result.data} label={`Answer to turn ${turn.sequence}`} question={asked.get(turn.id) ?? turn.question ?? undefined} />
+        <div className={styles.expired}>
+          <Button size="sm" variant="ghost" icon="panelRight" pending={make.pending} onClick={() => void openIt()}>Open beside</Button>
+        </div>
+      </div>
+    );
+  }
+  const lead = result.data === undefined ? undefined : proseOf(result.data, shapeOf(result.data), names)[0];
+  const kind = made !== undefined && made.answers + made.texts > 1 ? 'document' : 'answer';
+  const open = made !== undefined && pane.open === made.id;
+  return (
+    <div className={artifactStyles.card} data-open={open}>
+      <div className={artifactStyles.cardHead}>
+        <Icon name={kind === 'document' ? 'document' : 'chart'} size={15} />
+        <span className={artifactStyles.cardTitle}>{made?.title ?? 'The answer'}</span>
+        {made !== undefined && made.version > 1 ? <Badge>{`Version ${made.version}`}</Badge> : null}
+        {open ? <Badge tone="accent">Open beside</Badge> : (
+          <Button size="sm" icon="panelRight" pending={make.pending} blocked={make.blocked} onClick={() => void openIt()}>Open</Button>
+        )}
+      </div>
+      {lead !== undefined ? <p className={artifactStyles.cardLead}>{lead}</p>
+        : turn.resultRef === null ? <p className={styles.muted}>Its result has expired: open it to run it again (not charged).</p>
+        : result.status === 'error' ? <p className={styles.muted}>Open it to read the answer.</p> : <Loading label="Reading the answer" block={false} />}
+      {make.error !== undefined ? <ErrorMessage error={make.error} /> : null}
+      <p className={styles.muted}>{kind === 'document' ? KIND_LABEL.document : 'Answer'} · edit it, show it another way, or keep it as a report.</p>
+    </div>
+  );
+}
+
+/** How an answer is shown in what Ask made (D418): the author's choices, each change kept as a new version. */
+export interface Shown {
+  archetype?: Archetype | undefined;
+  representation?: Representation | undefined;
+  onArchetype?: ((archetype: Archetype) => void) | undefined;
+  onRepresentation?: ((representation: Representation) => void) | undefined;
+}
+
+/** An answer in full: its result, how it was answered, and what can be done with it next. Shown in the work pane (D418). */
+export function Answer({ threadId, turn, shown }: { threadId: string; turn: Turn; shown?: Shown | undefined }) {
   const [resultRef, setResultRef] = useState(turn.resultRef);
   const rerun = useMutation('rerunAskTurn', { refresh: false });
   const again = (
@@ -114,7 +200,8 @@ function Answer({ threadId, turn }: { threadId: string; turn: Turn }) {
   return (
     <div className={styles.answer}>
       <ResultByRef key={resultRef} queryId={resultRef} label={`Answer to turn ${turn.sequence}`} expired={() => again} question={asked.get(turn.id) ?? turn.question ?? undefined}
-        behind={turn.manifestId !== null && turn.chain === null ? (key) => <Behind threadId={threadId} sequence={turn.sequence} groupKey={key} /> : undefined} />
+        behind={turn.manifestId !== null && turn.chain === null ? (key) => <Behind threadId={threadId} sequence={turn.sequence} groupKey={key} /> : undefined}
+        archetype={shown?.archetype} representation={shown?.representation} onArchetype={shown?.onArchetype} onRepresentation={shown?.onRepresentation} />
       {turn.manifestId !== null && turn.chain !== null ? <AnsweredInSteps turn={turn} manifestId={turn.manifestId} chain={turn.chain} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
       {turn.manifestId !== null && turn.chain === null ? <AnalyseFurther threadId={threadId} turn={turn} /> : null}
@@ -247,8 +334,9 @@ function RunPipeline({ pipelineId, name }: { pipelineId: string; name: string })
   );
 }
 
-function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: Turn; onChoose: (optionId: string) => void; busy: boolean }) {
+function TurnView({ threadId, turn, onChoose, busy, latest }: { threadId: string; turn: Turn; onChoose: (optionId: string) => void; busy: boolean; latest: boolean }) {
   const { lookup } = useVocabulary();
+  const pane = useContext(PaneContext);
   return (
     <article className={styles.turn} aria-label={`Turn ${turn.sequence}`}>
       <div className={styles.asked}>
@@ -260,7 +348,17 @@ function TurnView({ threadId, turn, onChoose, busy }: { threadId: string; turn: 
         <div className={styles.replyBody}>
       <Worked turnId={turn.id} advanced={turn.tokensCharged >= 3} />
       {turn.outcome === 'reply' ? <Reply text={turn.reply} /> : null}
-      {turn.outcome === 'answer' && turn.manifestId !== null ? <Answer threadId={threadId} turn={turn} /> : null}
+      {turn.outcome === 'answer' && turn.manifestId !== null
+        ? (pane?.beside === true ? <AnswerCard threadId={threadId} turn={turn} latest={latest} /> : (
+          <>
+            <Answer threadId={threadId} turn={turn} />
+            {pane?.made.get(turn.sequence) !== undefined ? (
+              <div className={styles.expired}>
+                <LinkButton size="sm" variant="ghost" icon="panelRight" href={hrefWith('/ask/threads/', { thread: threadId, artifact: pane.made.get(turn.sequence)!.id })}>Work on it in Ask</LinkButton>
+              </div>
+            ) : null}
+          </>
+        )) : null}
       {turn.outcome === 'refusal' ? (
         <Banner tone="info" title={REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}>
           {(() => {
@@ -506,9 +604,21 @@ function Worked({ turnId, advanced }: { turnId: string; advanced: boolean }) {
   );
 }
 
-export function ThreadView({ threadId, compact = false }: { threadId: string; compact?: boolean }) {
+export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifact }: {
+  threadId: string; compact?: boolean;
+  /** D418: what Ask made that is open beside the conversation, and how to open another there; absent, it opens on Ask's page. */
+  artifactId?: string | undefined; onOpenArtifact?: ((artifactId: string) => void) | undefined;
+}) {
   const thread = useQuery('readAskThread', { params: { threadId } });
-  const ask = useMutation('askQuestion', { invalidates: ['listAskThreads'] });
+  const ask = useMutation('askQuestion', { invalidates: ['listAskThreads', 'listAskArtifacts'] });
+  const router = useRouter();
+  const artifacts = useQuery('listAskArtifacts', { params: { threadId } });
+  const pane: WorkPane = {
+    beside: onOpenArtifact !== undefined,
+    open: artifactId,
+    made: new Map((artifacts.data?.artifacts ?? []).map((a) => [a.madeAtSequence, a])),
+    show: onOpenArtifact ?? ((id) => router.push(hrefWith('/ask/threads/', { thread: threadId, artifact: id }) as never)),
+  };
   const agentId = thread.data?.thread.aiAgentId ?? null;
   const agent = useQuery('getAiAgent', agentId === null ? null : { params: { aiAgentId: agentId } });
   // An agent that does not answer questions is asked with the first thing it may do.
@@ -557,15 +667,17 @@ export function ThreadView({ threadId, compact = false }: { threadId: string; co
           ) : null}
           {t.turns.length === 0 && pending === undefined ? <p className={styles.firstHint}>Ask your first question below.</p> : null}
           <AskNext.Provider value={t.thread.archivedAt === null && !ask.pending ? (question) => void send({ question, ...(tool === undefined ? {} : { tool }) }) : undefined}>
+          <PaneContext.Provider value={pane}>
           <ol className={styles.turns}>
-            {t.turns.map((turn) => (
+            {t.turns.map((turn, i) => (
               <li key={turn.id}>
-                <TurnView threadId={threadId} turn={turn} busy={ask.pending}
+                <TurnView threadId={threadId} turn={turn} busy={ask.pending} latest={i === t.turns.length - 1}
                   onChoose={(optionId) => void send({ question: 'Use this', clarification: { sequence: turn.sequence, optionId } })} />
               </li>
             ))}
             {pending !== undefined ? <li><Pending question={pending.question} progressId={pending.progressId} advanced={pending.advanced} /></li> : null}
           </ol>
+          </PaneContext.Provider>
           </AskNext.Provider>
           <div className={styles.dock}>
             {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
