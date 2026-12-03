@@ -101,4 +101,16 @@ describe('asked while setting up (D409)', () => {
     const again = await gateway.call(listSetupQuestions, { params: { connectionId } }, cell.as(root));
     assert.deepEqual(again.questions.filter((q) => q.kind === 'codes').map((q) => q.kind === 'codes' ? q.field : ''), ['uom'], 'answered: not asked again');
   });
+
+  test('a code that appears later is asked about alone, and joins the meanings given before; until then it shows as itself', async () => {
+    ORDERS.push({ PO_NO: '450004999', STAT: 'H', UOM: 'EA', NET_VAL: 50, CURR: 'GBP' }, { PO_NO: '450005000', STAT: 'H', UOM: 'EA', NET_VAL: 60, CURR: 'GBP' });
+    const listed = await gateway.call(listSetupQuestions, { params: { connectionId } }, cell.as(root));
+    const status = listed.questions.find((q) => q.kind === 'codes' && q.field === 'stat');
+    assert.ok(status !== undefined && status.kind === 'codes');
+    assert.deepEqual(status.codes.map((c) => [c.code, c.records]), [['H', 2]], 'only the new code');
+    await gateway.call(answerSetupQuestion, { params: { connectionId, questionId: status.id }, body: { codes: [{ code: 'H', meaning: 'held' }] } }, keyed(root));
+    const manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    const type = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connectionId))!;
+    assert.deepEqual(type.properties.find((p) => p.apiName === 'stat')!.mappings[0]!.valueMap, { O: 'open', C: 'closed', H: 'held' });
+  });
 });

@@ -43,7 +43,8 @@ export function typed(raw: unknown, type: DataType, mapping: Mapping, typeParams
   if (raw === null || raw === undefined) return null;
   if (mapping.valueMap !== null) {
     const mapped = mapping.valueMap[String(raw)];
-    if (mapped === undefined) return null;
+    // D409: a code nobody has said the meaning of yet is shown as itself, never as empty (it is asked about at setup).
+    if (mapped === undefined) return type === 'enum' && (typeof raw === 'string' || typeof raw === 'number') ? String(raw) : null;
     if (type === 'boolean') return mapped === 'true' ? true : mapped === 'false' ? false : null;
     return mapped;
   }

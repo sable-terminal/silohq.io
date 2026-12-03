@@ -52,6 +52,14 @@ describe('the rules (pure)', () => {
     assert.equal(typed('20261332', 'date', PLAIN), null);
     assert.equal(typed('00000000', 'date', PLAIN), null);
   });
+
+  test('a code with no meaning given yet shows as itself in an enum; a yes or no with an unknown code is empty', () => {
+    const coded = { valueMap: { O: 'open', C: 'closed' }, sourceTimeZone: null } as unknown as Parameters<typeof typed>[2];
+    assert.equal(typed('O', 'enum', coded), 'open');
+    assert.equal(typed('H', 'enum', coded), 'H');
+    const flag = { valueMap: { Y: 'true', N: 'false' }, sourceTimeZone: null } as unknown as Parameters<typeof typed>[2];
+    assert.equal(typed('X', 'boolean', flag), null);
+  });
 });
 
 const RECEIPTS = Array.from({ length: 40 }, (_, i) => ({

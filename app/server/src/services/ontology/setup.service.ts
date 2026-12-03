@@ -25,7 +25,8 @@ import { definitionOf } from './overlap.service.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
 import { readContent } from './store.service.ts';
 
-export const SAMPLE_ROWS = 2_000;
+/** Rows read for a coded column's codes: enough to see a code that only later records hold (work in progress). */
+export const SAMPLE_ROWS = 50_000;
 export const MAX_CODES = 12;
 const CODE = /^[A-Z0-9][A-Z0-9_\-/]{0,5}$/;
 /** Names that say a column holds codes, for one whose codes are all digits (a status 1, 2, 3). */
@@ -87,11 +88,11 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
   const coded: Coded[] = [];
   for (const { type, sourceObject } of typed) {
     const currencies = new Set(type.properties.map((p) => p.typeParams?.['currencyProperty']).filter((x): x is string => typeof x === 'string'));
-    const candidates = type.properties.filter((p) => p.status !== 'retired' && p.computedFunctionVersionId === null && p.dataType === 'string'
+    const candidates = type.properties.filter((p) => p.status !== 'retired' && p.computedFunctionVersionId === null && (p.dataType === 'string' || p.dataType === 'enum')
       && p.identityId !== type.titlePropertyIdentityId && p.identityId !== type.primaryKeyPropertyIdentityId && !currencies.has(p.apiName))
       .flatMap((p) => {
         const m = mappingOf(p, connectionId, sourceObject);
-        return m === undefined || m.valueMap !== null || keyFields.has(`${connectionId}/${sourceObject}/${m.fieldPath}`) ? [] : [{ p, field: m.fieldPath }];
+        return m === undefined || keyFields.has(`${connectionId}/${sourceObject}/${m.fieldPath}`) ? [] : [{ p, field: m.fieldPath, known: m.valueMap }];
       });
     if (candidates.length === 0) continue;
     try {
@@ -100,7 +101,10 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
       }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 });
       for (const c of candidates) {
         const counts = codesOf(c.field, out.rows.map((r) => r[c.field]).filter((v) => v !== null && v !== undefined).map(String));
-        if (counts !== undefined) coded.push({ type, sourceObject, property: c.p, field: c.field, counts });
+        if (counts === undefined) continue;
+        // A column already answered is asked again only about codes that have appeared since, those alone.
+        const fresh = c.known === null ? counts : new Map([...counts].filter(([code]) => !(code in c.known!)));
+        if (fresh.size > 0) coded.push({ type, sourceObject, property: c.p, field: c.field, counts: fresh });
       }
     } catch {
       deps.logger.warn('an object could not be read for setup questions', { event: 'ontology.setup_unread', resourceType: 'connection', resourceId: connectionId });
@@ -185,7 +189,9 @@ export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, conn
   if (property === undefined || answer.codes === undefined || answer.codes.length === 0) {
     throw new AppError('validation', 'a codes question is answered with what each code means', { code: 'ontology.setup_answer_kind' });
   }
-  const valueMap = Object.fromEntries(answer.codes.map((c) => [c.code, c.meaning.slice(0, 200)]));
+  // New codes in a column already answered join its meanings; the earlier ones stand.
+  const before = property.mappings.find((m) => m.connectionId === connectionId && m.sourceObject === sourceObject)?.valueMap ?? {};
+  const valueMap = { ...before, ...Object.fromEntries(answer.codes.map((c) => [c.code, c.meaning.slice(0, 200)])) };
   // A column read through a code map is an enum: its values are the meanings given.
   definition.properties = definition.properties.map((p) => (p.apiName !== property.apiName ? p : {
     ...p, dataType: 'enum' as const,

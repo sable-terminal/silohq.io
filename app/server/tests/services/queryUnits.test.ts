@@ -130,7 +130,8 @@ describe('values (spec 27.6, 57.4)', () => {
     assert.equal(typed('12.5', 'decimal', mapping), 12.5);
     assert.equal(typed('12.5', 'integer', mapping), null, 'not an integer: empty, never rounded');
     assert.equal(typed('A', 'enum', { ...mapping, valueMap: { A: 'active' } }), 'active');
-    assert.equal(typed('Z', 'enum', { ...mapping, valueMap: { A: 'active' } }), null);
+    // D409: a code nobody has given a meaning for yet shows as itself, never empty: it is asked about at setup.
+    assert.equal(typed('Z', 'enum', { ...mapping, valueMap: { A: 'active' } }), 'Z');
   });
 
   test('a masked value keeps at most its last four characters', () => {
