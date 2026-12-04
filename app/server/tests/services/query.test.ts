@@ -14,6 +14,7 @@ import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
+import { readMemberModel, readMyModel, removeMyName, setMyName } from '../../src/contracts/compile/personalModel.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { readResult, readResultPage, runObjectSet, runPlan, type QueryResult } from '../../src/contracts/executor/result.contract.ts';
@@ -2348,5 +2349,93 @@ describe('link properties (D424)', () => {
     const corrected = await gateway.call(compileQuestion, { body: { question: 'Which vendors serve a region?' } }, keyed(root));
     assert.equal(corrected.outcome, 'answer');
     assert.match(JSON.stringify(modelRequests.at(-1)!.body), /no property of its own called weight/);
+  });
+});
+
+describe('each person\'s own model: their own names, and administrators\' reads (docs/siloPersonalModel.doc.md, 4 Dec 2026)', () => {
+  const vocabOf = (who: Signed) => gateway.call(getVocabulary, { query: {} }, cell.as(who));
+
+  test('a person names a type and a property: their vocabulary shows their names, the organisation\'s beside them; nobody else\'s changes', async () => {
+    const supplier = type('supplier');
+    const before = (await vocabOf(viewer)).objectTypes.find((t) => t.id === supplier.id)!;
+    const name = before.properties.find((p) => p.apiName === 'name')!;
+    const given = await gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: supplier.id, name: 'Maker', pluralName: 'Makers' } }, cell.as(viewer));
+    await gateway.call(setMyName, { body: { elementKind: 'property', elementId: name.identityId, objectTypeId: supplier.id, name: 'Trading name' } }, cell.as(viewer));
+    const mine = (await vocabOf(viewer)).objectTypes.find((t) => t.id === supplier.id)!;
+    assert.deepEqual([mine.displayName, mine.pluralName, mine.organisationName, mine.organisationPluralName], ['Maker', 'Makers', supplier.displayName, supplier.pluralName]);
+    const shown = mine.properties.find((p) => p.identityId === name.identityId)!;
+    assert.deepEqual([shown.displayName, shown.organisationName, shown.apiName, shown.effect], ['Trading name', name.displayName, 'name', 'mask'], 'a name changes no access');
+    const roots = (await vocabOf(root)).objectTypes.find((t) => t.id === supplier.id)!;
+    assert.deepEqual([roots.displayName, roots.organisationName], [supplier.displayName, undefined], 'another person sees the organisation\'s names');
+    // Named again: the one name replaced.
+    const again = await gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: supplier.id, name: 'Maker', pluralName: 'Makers of things' } }, cell.as(viewer));
+    assert.equal(again.id, given.id);
+    const model = await gateway.call(readMyModel, {}, cell.as(viewer));
+    assert.deepEqual(model.names.map((n) => [n.elementKind, n.name, n.pluralName]), [['object_type', 'Maker', 'Makers of things'], ['property', 'Trading name', null]]);
+    assert.deepEqual(model.reads, []);
+  });
+
+  test('a name is refused for what the person cannot see, for a second thing of one kind, and where it is already the name', async () => {
+    const invoice = type('invoice');
+    const total = (await vocabOf(root)).objectTypes.find((t) => t.id === invoice.id)!.properties.find((p) => p.apiName === 'total')!;
+    await assert.rejects(gateway.call(setMyName, { body: { elementKind: 'property', elementId: total.identityId, objectTypeId: invoice.id, name: 'Amount' } }, cell.as(viewer)),
+      { code: 'compile.element_unknown' }, 'total is denied to the viewer');
+    await assert.rejects(gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: uuidv7(), name: 'Thing' } }, cell.as(viewer)), { code: 'compile.element_unknown' });
+    await assert.rejects(gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: invoice.id, name: 'maker' } }, cell.as(viewer)), { code: 'compile.name_taken' });
+    await assert.rejects(gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: invoice.id, name: invoice.displayName } }, cell.as(viewer)), { code: 'compile.name_unchanged' });
+    await assert.rejects(gateway.call(setMyName, { body: { elementKind: 'property', elementId: total.identityId, name: 'Amount' } as never }, cell.as(root)), { category: 'validation' },
+      'a property is named with its type');
+  });
+
+  test('the model is told the asker\'s words for what they named, and only the asker\'s', async () => {
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    await gateway.call(compileQuestion, { body: { question: 'Which makers have open invoices?' } }, keyed(viewer));
+    const told = JSON.stringify(modelRequests.at(-1)!.body);
+    for (const words of ['The asker calls these', 'Makers of things', 'Maker', 'The asker calls this', 'Trading name']) assert.ok(told.includes(words), words);
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    await gateway.call(compileQuestion, { body: { question: 'Which makers have open invoices?' } }, keyed(root));
+    assert.ok(!JSON.stringify(modelRequests.at(-1)!.body).includes('The asker calls'), 'another person\'s names are never told');
+  });
+
+  test('an administrator reads someone\'s own model only over them; each read is recorded, audited and shown to the person', async () => {
+    const ada = await cell.member('ada@acme.example', 'Admin', 'sales');
+    const sam = await cell.member('sam@acme.example', 'Member', 'sales');
+    for (const connectionId of [crm, ledger]) {
+      await gateway.call(grantConnection, { body: { connectionId, grantee: { kind: 'membership', id: sam.membershipId }, access: 'read' } }, cell.as(root));
+    }
+    await gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: type('invoice').id, name: 'Bill', pluralName: 'Bills' } }, cell.as(sam));
+    await assert.rejects(gateway.call(readMemberModel, { params: { membershipId: sam.membershipId } }, cell.as(viewer)), { code: 'compile.not_permitted' }, 'a member is no administrator');
+    await assert.rejects(gateway.call(readMemberModel, { params: { membershipId: viewer.membershipId } }, cell.as(ada)), { code: 'compile.not_permitted' },
+      'the viewer is not in Sales, where Ada administers');
+    assert.deepEqual((await gateway.call(readMemberModel, { params: { membershipId: sam.membershipId } }, cell.as(ada))).names.map((n) => n.name), ['Bill']);
+    assert.deepEqual((await gateway.call(readMemberModel, { params: { membershipId: viewer.membershipId } }, cell.as(root))).names.map((n) => n.name).sort(), ['Maker', 'Trading name'],
+      'a super admin reads anyone\'s');
+    const told = await gateway.call(readMyModel, {}, cell.as(sam));
+    assert.deepEqual(told.reads.map((r) => r.readByName), ['New Member'], 'Sam is shown who looked');
+    assert.equal((await gateway.call(readMyModel, {}, cell.as(viewer))).reads.length, 1);
+    const { rows } = await cell.migrate.query(
+      `select payload->>'subjectMembershipId' as subject, payload->'actor'->>'membershipId' as actor from platform.outbox
+        where organisation_id = $1 and payload->>'event' = 'personal_model_read' order by seq`, [cell.org]);
+    assert.deepEqual(rows.map((r) => [r.subject, r.actor]), [[sam.membershipId, ada.membershipId], [viewer.membershipId, root.membershipId]], 'each read is audited, naming the person');
+    // Reading one's own records nothing; a person not of the organisation is not found.
+    await gateway.call(readMemberModel, { params: { membershipId: sam.membershipId } }, cell.as(sam));
+    assert.equal((await gateway.call(readMyModel, {}, cell.as(sam))).reads.length, 1);
+    await assert.rejects(gateway.call(readMemberModel, { params: { membershipId: uuidv7() } }, cell.as(root)), { code: 'compile.member_unknown' });
+  });
+
+  test('a name removed gives the organisation\'s back; another person\'s cannot be removed', async () => {
+    const model = await gateway.call(readMyModel, {}, cell.as(viewer));
+    const property = model.names.find((n) => n.elementKind === 'property')!;
+    assert.deepEqual(await gateway.call(removeMyName, { params: { nameId: property.id } }, cell.as(root)), { removed: false }, 'not root\'s');
+    assert.deepEqual(await gateway.call(removeMyName, { params: { nameId: property.id } }, cell.as(viewer)), { removed: true });
+    const supplier = (await vocabOf(viewer)).objectTypes.find((t) => t.id === type('supplier').id)!;
+    const shown = supplier.properties.find((p) => p.identityId === property.elementId)!;
+    const organisations = (await vocabOf(root)).objectTypes.find((t) => t.id === type('supplier').id)!.properties.find((p) => p.identityId === property.elementId)!;
+    assert.deepEqual([shown.displayName, shown.organisationName], [organisations.displayName, undefined]);
+    assert.equal(supplier.displayName, 'Maker', 'the type keeps its name');
+    const { rows } = await cell.migrate.query(
+      `select payload->>'event' as event, payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_name_%' order by seq`, [cell.org]);
+    assert.deepEqual(rows.map((r) => r.event), ['personal_name_set', 'personal_name_set', 'personal_name_set', 'personal_name_set', 'personal_name_removed']);
+    assert.ok(!JSON.stringify(rows).includes('Maker'), 'never the words');
   });
 });

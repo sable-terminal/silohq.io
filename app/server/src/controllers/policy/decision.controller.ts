@@ -3,7 +3,7 @@
 import type { authorise, declassificationDecision, listHeldPermissions, listMyPermissions, listPermittedScopes, readMarkingBanner, resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { permissionRepo } from '../../repos/iam/index.repo.ts';
+import { permissionRepo, scopeMembershipRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { actorOf, AUDITED_DENIALS, recordCeilingRefusal, recordDenial, type AdminDeps } from '../../services/policy/deps.service.ts';
 import * as governance from '../../services/policy/governance.service.ts';
@@ -21,10 +21,20 @@ export function decisionController(deps: AdminDeps): {
     authorise: {
       async handle(input, ctx) {
         const actor = actorOf(ctx);
-        const reason = await deps.policy.decide({
-          actor, permission: input.body.permission, scopeId: input.body.scopeId, resource: input.body.resource,
-          organisationWide: input.body.organisationWide === true, purposeSessionIds: input.body.purposeSessionIds,
+        const decide = (where: { scopeId?: string | undefined; organisationWide?: boolean }) => deps.policy.decide({
+          actor, permission: input.body.permission, scopeId: where.scopeId ?? input.body.scopeId, resource: input.body.resource,
+          organisationWide: where.organisationWide ?? input.body.organisationWide === true, purposeSessionIds: input.body.purposeSessionIds,
         });
+        let reason = await decide(input.body.overMembershipId === undefined ? {} : { organisationWide: true });
+        // Over a person: organisation-wide, or on a scope they belong to (as administersMember decides, 56.7).
+        if (reason !== 'allowed' && input.body.overMembershipId !== undefined) {
+          const scopes = await inTransaction(deps.databases.pool('control'), ctx.request,
+            (db) => scopeMembershipRepo.activeScopes(db, input.body.overMembershipId!), { readOnly: true });
+          for (const scope of scopes) {
+            const onScope = await decide({ scopeId: scope.scopeId, organisationWide: false });
+            if (onScope === 'allowed') { reason = onScope; break; }
+          }
+        }
         if (reason !== 'allowed') {
           ctx.logger.debug('authorisation denied', { event: 'authorisation.denied', reason });
           // spec 57.11: authorisation_denied, for refusals that are authorisation decisions.

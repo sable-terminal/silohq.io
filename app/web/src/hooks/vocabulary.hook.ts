@@ -24,6 +24,12 @@ export interface Lookup {
   typeName(id: string, plural?: boolean): string;
   /** A property's display name (by its identity id), or a statement that it is not visible. */
   propertyName(identityId: string): string;
+  /**
+   * The organisation's names, where the reader calls something else (their own model, 4 Dec 2026): what the pages
+   * that define the organisation's model show, so a person's own words never read as the organisation's.
+   */
+  organisationTypeName(id: string, plural?: boolean): string;
+  organisationPropertyName(identityId: string): string;
 }
 
 export function lookupOf(vocabulary: Vocabulary): Lookup {
@@ -39,6 +45,15 @@ export function lookupOf(vocabulary: Vocabulary): Lookup {
       return type === undefined ? 'a type you cannot see' : plural ? type.pluralName : type.displayName;
     },
     propertyName: (identityId) => properties.get(identityId)?.property.displayName ?? 'a property you cannot see',
+    organisationTypeName: (id, plural = false) => {
+      const type = types.get(id);
+      if (type === undefined) return 'a type you cannot see';
+      return plural ? type.organisationPluralName ?? type.pluralName : type.organisationName ?? type.displayName;
+    },
+    organisationPropertyName: (identityId) => {
+      const property = properties.get(identityId)?.property;
+      return property === undefined ? 'a property you cannot see' : property.organisationName ?? property.displayName;
+    },
   };
 }
 

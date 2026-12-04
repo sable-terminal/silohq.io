@@ -33,8 +33,8 @@ export const SETTINGS: readonly SettingsGroup[] = [
     items: [
       {
         id: 'people', label: 'Members and invitations', href: '/settings/people/', icon: 'people', purpose: 'Who is in your organisation.',
-        does: ['Invite people', 'See, resend and withdraw invitations', 'Suspend, reinstate and remove members'], keywords: ['users', 'members', 'invite', 'team', 'invitation'],
-        routes: ['listMembers', 'createInvitation', 'listInvitations', 'resendInvitation', 'revokeInvitation', 'suspendMember', 'reinstateMember', 'removeMember'],
+        does: ['Invite people', 'See, resend and withdraw invitations', 'Suspend, reinstate and remove members', 'See a member\'s own model (they are told)'], keywords: ['users', 'members', 'invite', 'team', 'invitation'],
+        routes: ['listMembers', 'createInvitation', 'listInvitations', 'resendInvitation', 'revokeInvitation', 'suspendMember', 'reinstateMember', 'removeMember', 'readMemberModel'],
       },
       {
         id: 'seats', label: 'Seats', href: '/settings/seats/', icon: 'user', purpose: 'Who holds a seat, and your seat pool.',

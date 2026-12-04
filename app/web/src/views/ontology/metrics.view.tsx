@@ -35,8 +35,9 @@ export function Metrics() {
   const [making, setMaking] = useState(false);
   const [focus] = useParam('metric');
   const names = {
-    type: (id: string, plural?: boolean) => lookup?.typeName(id, plural) ?? 'records',
-    property: (id: string) => lookup?.propertyName(id) ?? 'a property',
+    // The organisation's metrics, in the organisation's names (never the reader's own, 4 Dec 2026).
+    type: (id: string, plural?: boolean) => lookup?.organisationTypeName(id, plural) ?? 'records',
+    property: (id: string) => lookup?.organisationPropertyName(id) ?? 'a property',
   };
   const make = useMutation('putOntologyMetric', { refresh: false });
   return (

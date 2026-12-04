@@ -13,6 +13,8 @@ import { createGatewayService } from '../../server/src/routes/gateway/index.rout
 import { service as searchService } from '../../server/src/routes/search/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
+import { readMyModel, setMyName } from '../../server/src/contracts/compile/personalModel.contract.ts';
+import { grantConnection } from '../../server/src/contracts/policy/governance.contract.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
@@ -253,6 +255,55 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.waitForURL(/\/explorer\/object\/\?type=/);
     await page.getByRole('main').getByRole('heading', { level: 2, name: 'Properties' }).waitFor();
     await page.unroute('**/api/v1/search/objects');
+    assert.deepEqual(problems, []);
+  });
+
+  test('their own model: a type called by their own name from Explore, listed in Your model, read by an administrator only when asked, and removed (4 Dec 2026)', async () => {
+    await page.goto(`${origin}/explorer/types/`);
+    await page.getByRole('navigation', { name: 'Your data' }).getByRole('link', { name: /^Suppliers\b/ }).click();
+    await page.getByRole('table', { name: 'Objects' }).waitFor();
+    await page.getByRole('button', { name: 'Call them something else' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Call something by your own name' });
+    await dialog.getByLabel('What you call one').fill('Vendor');
+    assert.equal(await dialog.getByLabel('What you call more than one').inputValue(), 'Vendors', 'a first guess at more than one, which they may change');
+    await dialog.getByRole('button', { name: 'Use my name' }).click();
+    await page.getByText(/^Silo calls them Vendors for you now/).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Vendors' }).waitFor();
+    await page.getByText(/Your name for Suppliers/).waitFor();
+    await shot(page, 'own-name-explore');
+
+    // Your model lists it, says who can see it, and who has looked.
+    await page.goto(`${origin}/account/model/`);
+    const names = page.getByRole('table', { name: 'Your names' });
+    await names.getByRole('row', { name: /Suppliers.*Vendors \(one: Vendor\)/ }).waitFor();
+    await page.getByText('Your administrators can see your model').waitFor();
+    await page.getByText('No administrator has looked at your model.').waitFor();
+    await shot(page, 'own-model');
+
+    // An administrator reads someone's own model only when they ask; the person is shown that they looked.
+    const supplierType = r.type('supplier');
+    // The viewer may see suppliers once they hold the systems suppliers are read from.
+    for (const connectionId of [r.crm, r.erp]) {
+      await r.gateway.call(grantConnection, { body: { connectionId, grantee: { kind: 'membership', id: r.viewer.membershipId }, access: 'read' } }, r.cell.as(r.root));
+    }
+    await r.gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: supplierType.id, name: 'Maker', pluralName: 'Makers' } }, r.cell.as(r.viewer));
+    await page.goto(`${origin}/settings/people/?member=${r.viewer.membershipId}`);
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('region', { name: 'Their own model' }).or(drawer.getByLabel('Their own model')).first().waitFor();
+    assert.equal((await r.gateway.call(readMyModel, {}, r.cell.as(r.viewer))).reads.length, 0, 'nothing is read until they ask');
+    await drawer.getByRole('button', { name: 'See their own model' }).click();
+    await drawer.getByRole('table', { name: 'Their names' }).getByRole('row', { name: /Suppliers.*Makers \(one: Maker\)/ }).waitFor();
+    assert.equal((await r.gateway.call(readMyModel, {}, r.cell.as(r.viewer))).reads.length, 1, 'the viewer is shown who looked');
+    await shot(page, 'their-model');
+    await page.keyboard.press('Escape');
+
+    // Removed: the organisation's name again.
+    await page.goto(`${origin}/account/model/`);
+    await names.getByRole('button', { name: 'Remove' }).click();
+    await page.getByText(/^Removed: Silo uses the organisation's name for it again/).waitFor();
+    await page.getByText(/You have not named anything yet/).waitFor();
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    await page.getByRole('heading', { level: 1, name: 'Suppliers' }).waitFor();
     assert.deepEqual(problems, []);
   });
 });

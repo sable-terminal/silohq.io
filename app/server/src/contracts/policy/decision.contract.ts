@@ -50,9 +50,16 @@ export const authorise = defineContract({
     }).optional(),
     /** Allow only through a grant held organisation-wide, not on a scope or a resource. */
     organisationWide: z.literal(true).optional(),
+    /**
+     * A person acted on (an administrator reading their own model, 4 Dec 2026): allowed through a grant held
+     * organisation-wide or on a scope the person belongs to, as administering a member is decided (56.7).
+     */
+    overMembershipId: z.uuid().optional(),
     purposeSessionIds: purposeSessionIds.optional(),
   }).refine((b) => b.organisationWide === undefined || (b.scopeId === undefined && b.resource === undefined),
-    'an organisation-wide decision names no scope or resource'),
+    'an organisation-wide decision names no scope or resource')
+    .refine((b) => b.overMembershipId === undefined || (b.scopeId === undefined && b.resource === undefined && b.organisationWide === undefined),
+      'a decision over a person names no scope or resource: the person\'s scopes are decided'),
   response: z.object({
     decision: z.enum(['allow', 'deny']),
     reason: z.enum(['allowed', ...DENIAL_REASONS]),

@@ -16,7 +16,7 @@
 // Plans are kept in ontology.compiled_manifests as structure with placeholders, one row per
 // manifest hash and policy version.
 
-import { fieldAliasRepo } from '../../repos/ontology/index.repo.ts';
+import { fieldAliasRepo, personalNameRepo } from '../../repos/ontology/index.repo.ts';
 import { narrowFor, WIDEN_ON } from './narrowing.service.ts';
 import { z } from 'zod';
 import type {
@@ -38,7 +38,7 @@ import {
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { compileOutcomeKeys, compilePlanKeys } from '../../infra/keyspaces.infra.ts';
-import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
+import { inTransaction, type Databases, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RedisStore } from '../../infra/redis.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { ExecutorBounds } from '../../config/limits.config.ts';
@@ -65,7 +65,7 @@ import { compileChain, runChainSteps } from './analysis.service.ts';
 import { measureMetrics, runNamedPlan } from '../../contracts/compile/compile.contract.ts';
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
-import { columnKey, metricsOf, modelVocabulary, vocabularyView } from './vocabulary.service.ts';
+import { columnKey, metricsOf, modelVocabulary, NO_OWN_NAMES, ownNamesOf, vocabularyView, type OwnNames } from './vocabulary.service.ts';
 
 export interface CompileDeps {
   databases: Databases;
@@ -301,10 +301,12 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   const open = talk.replies ? talk.open : undefined;
   const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${open !== undefined ? `\n${OPEN_INSTRUCTIONS}` : ''}${corrected}`;
   const organisationId = ctx.request.organisationId!;
-  const { organisation, columns } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
+  const { organisation, columns, own } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
     organisation: await organisationRepo.findById(db, organisationId),
     // The organisation's names for its columns (21.6), heard as names for the properties mapped from them.
     columns: new Map((await fieldAliasRepo.live(db)).map((a) => [columnKey(a.connectionId, a.fieldPath), a.alias])),
+    // The asker's own names (their own model, 4 Dec 2026): a question in their words means what they named.
+    own: await readOwnNames(db, ctx),
   }), { readOnly: true });
   if (!organisation) throw new AppError('not_found', 'no such organisation', { code: 'compile.organisation_unknown' });
   const today = localToday(Date.now(), organisation.calendarTimeZone);
@@ -335,7 +337,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   const body = {
     role,
     vocabulary: {
-      ...modelVocabulary(access, columns),
+      ...modelVocabulary(access, columns, own),
       ...(documentation.length === 0 ? {} : { documentation }),
     },
     question,
@@ -998,7 +1000,8 @@ export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerConte
   const versionId = (await activeVersion(plannerDeps(deps), call)).id;
   const access = await readerAccess(plannerDeps(deps), call, await manifestOf(plannerDeps(deps), call, versionId));
   if (isRefusal(access)) return { questions: [] };
-  const vocabulary = vocabularyView(access);
+  // Suggested in the person's own words, where they have named things (their own model).
+  const vocabulary = vocabularyView(access, await inTransaction(deps.databases.pool('control'), ctx.request, (db) => readOwnNames(db, ctx), { readOnly: true }));
   type Question = z.output<typeof suggestQuestions.response>['questions'][number];
   const fromData: Question[] = [];
   const fromNames: Question[] = [];
@@ -1264,7 +1267,13 @@ export async function vocabularyOf(deps: CompileDeps, ctx: HandlerContext, ontol
   const versionId = ontologyVersionId ?? (await activeVersion(plannerDeps(deps), call, branchId)).id;
   const access = await readerAccess(plannerDeps(deps), call, await manifestOf(plannerDeps(deps), call, versionId));
   if (isRefusal(access)) throw new AppError('forbidden', access.reason, { code: access.code });
-  return vocabularyView(access);
+  return vocabularyView(access, await inTransaction(deps.databases.pool('control'), ctx.request, (db) => readOwnNames(db, ctx), { readOnly: true }));
+}
+
+/** The reader's own names (their own model, 4 Dec 2026); none for a service or service principal. */
+async function readOwnNames(db: Queryable, ctx: HandlerContext): Promise<OwnNames> {
+  const membershipId = ctx.request.membershipId;
+  return membershipId === undefined ? NO_OWN_NAMES : ownNamesOf(await personalNameRepo.mine(db, membershipId));
 }
 
 /** What the model may say a failure is (39.4): simulation's forms, no defaults (the model gateway refuses sample values). */

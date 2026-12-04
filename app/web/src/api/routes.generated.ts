@@ -598,6 +598,8 @@ export const ROUTES = {
   readMediaItemFrame: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/frames/:frame', keyed: false, session: 'complete', access: 'own', writes: false },
   readMediaItemTile: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/tiles/:z/:x/:y', keyed: false, session: 'complete', access: 'own', writes: false },
   readMemberAllowance: { method: 'GET', path: '/api/v1/members/:membershipId/allowance', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
+  readMemberModel: { method: 'POST', path: '/api/v1/admin/members/:membershipId/model-reads', keyed: false, session: 'complete', access: 'service', writes: true },
+  readMyModel: { method: 'GET', path: '/api/v1/my-model', keyed: false, session: 'complete', access: 'own', writes: false },
   readMyPermissions: { method: 'GET', path: '/api/v1/session/permissions', keyed: false, session: 'complete', access: 'own', writes: false },
   readNotification: { method: 'GET', path: '/api/v1/notifications/:notificationId', keyed: false, session: 'complete', access: 'own', writes: false },
   readObjectChanges: { method: 'POST', path: '/api/v1/siloes/object-changes', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -670,6 +672,7 @@ export const ROUTES = {
   removeMediaSync: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMember: { method: 'POST', path: '/api/v1/admin/members/:membershipId/remove', keyed: false, session: 'complete', access: { permission: 'member.suspend' }, writes: true },
   removeMfaFactor: { method: 'POST', path: '/api/v1/mfa/factors/:factorId/removal', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  removeMyName: { method: 'DELETE', path: '/api/v1/my-model/names/:nameId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeOntologyFieldAlias: { method: 'DELETE', path: '/api/v1/ontology/field-aliases/:aliasId', keyed: false, session: 'complete', access: 'service', writes: true },
   removePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   removePrincipalRole: { method: 'POST', path: '/api/v1/governance/service-principals/:servicePrincipalId/roles/:roleId/remove', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -820,6 +823,7 @@ export const ROUTES = {
   setInferenceSettings: { method: 'PATCH', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'org.inference.manage' }, writes: true },
   setMediaLinkRule: { method: 'PUT', path: '/api/v1/media-sets/:mediaSetId/link-rule', keyed: false, session: 'complete', access: 'own', writes: true },
   setMediaSync: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
+  setMyName: { method: 'PUT', path: '/api/v1/my-model/names', keyed: false, session: 'complete', access: 'own', writes: true },
   setOntologyFieldAlias: { method: 'PUT', path: '/api/v1/ontology/field-aliases', keyed: false, session: 'complete', access: 'service', writes: true },
   setOperatorAccessPolicy: { method: 'PUT', path: '/api/v1/operator-access/policy', keyed: false, session: 'complete', access: { permission: 'org.operator_access.policy' }, writes: true },
   setOrganisationCalendar: { method: 'PUT', path: '/api/v1/organisation/calendar', keyed: false, session: 'complete', access: { permission: 'calendar.manage' }, writes: true },
@@ -1485,6 +1489,8 @@ export interface Routes {
   readMediaItemFrame: typeof m13.readMediaItemFrame;
   readMediaItemTile: typeof m13.readMediaItemTile;
   readMemberAllowance: typeof m6.readMemberAllowance;
+  readMemberModel: typeof m22.readMemberModel;
+  readMyModel: typeof m22.readMyModel;
   readMyPermissions: typeof m0.readMyPermissions;
   readNotification: typeof m18.readNotification;
   readObjectChanges: typeof m30.readObjectChanges;
@@ -1557,6 +1563,7 @@ export interface Routes {
   removeMediaSync: typeof m13.removeMediaSync;
   removeMember: typeof m3.removeMember;
   removeMfaFactor: typeof m0.removeMfaFactor;
+  removeMyName: typeof m22.removeMyName;
   removeOntologyFieldAlias: typeof m20.removeOntologyFieldAlias;
   removePipelineSchedule: typeof m38.removePipelineSchedule;
   removePrincipalRole: typeof m14.removePrincipalRole;
@@ -1707,6 +1714,7 @@ export interface Routes {
   setInferenceSettings: typeof m3.setInferenceSettings;
   setMediaLinkRule: typeof m13.setMediaLinkRule;
   setMediaSync: typeof m13.setMediaSync;
+  setMyName: typeof m22.setMyName;
   setOntologyFieldAlias: typeof m20.setOntologyFieldAlias;
   setOperatorAccessPolicy: typeof m21.setOperatorAccessPolicy;
   setOrganisationCalendar: typeof m22.setOrganisationCalendarRoute;

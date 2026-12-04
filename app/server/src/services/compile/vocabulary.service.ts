@@ -15,6 +15,26 @@ export const routeName = (position: number): string => `route_${position}`;
 const describe = (displayName: string, description: string | null): string =>
   (description === null ? displayName : `${displayName}: ${description}`).slice(0, 2_000);
 
+/**
+ * A reader's own names (their own model, 4 Dec 2026): for types by type id, for properties by type and identity id
+ * (ownKey). Laid over the vocabulary they are shown, and told to the model as the asker's words.
+ */
+export interface OwnNames {
+  readonly types: ReadonlyMap<string, { name: string; pluralName: string | null }>;
+  readonly properties: ReadonlyMap<string, string>;
+}
+export const NO_OWN_NAMES: OwnNames = { types: new Map(), properties: new Map() };
+export const ownKey = (typeId: string, identityId: string): string => `${typeId}\u0000${identityId}`;
+
+export function ownNamesOf(rows: readonly { elementKind: string; elementId: string; objectTypeId: string | null; name: string; pluralName: string | null }[]): OwnNames {
+  return {
+    types: new Map(rows.filter((r) => r.elementKind === 'object_type').map((r) => [r.elementId, { name: r.name, pluralName: r.pluralName }])),
+    properties: new Map(rows.filter((r) => r.elementKind === 'property' && r.objectTypeId !== null).map((r) => [ownKey(r.objectTypeId!, r.elementId), r.name])),
+  };
+}
+
+const quoted = (words: string): string => `"${words.replaceAll('"', '\'')}"`;
+
 /** The organisation's aliases by column (spec 21.6), as compile reads them for the vocabulary. */
 export type ColumnAliases = ReadonlyMap<string, string>;
 export const columnKey = (connectionId: string, fieldPath: string): string => `${connectionId}\u0000${fieldPath}`;
@@ -54,18 +74,27 @@ function describeMetric(m: MetricView, t: TypeAccess): string {
   return describe(m.displayName, `${m.description === null ? '' : `${m.description} `}It is ${how}; ${m.better} is better.`);
 }
 
-export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map()): z.input<typeof vocabulary> {
+export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map(), own: OwnNames = NO_OWN_NAMES): z.input<typeof vocabulary> {
   const types = [...access.types.values()];
   const nameOf = new Map(types.map((t) => [t.type.id, t.type.apiName]));
   return {
     objectTypes: types.map((t) => ({
       name: t.type.apiName,
-      description: describe(t.type.displayName, t.type.description),
+      description: (() => {
+        // Their own model: the asker's words for the type come first, so a question in them means this type.
+        const theirs = own.types.get(t.type.id);
+        const said = theirs === undefined ? '' : `The asker calls these ${quoted(theirs.pluralName ?? theirs.name)} (one: ${quoted(theirs.name)}). `;
+        return describe(`${said}${t.type.displayName}`, t.type.description);
+      })(),
       properties: [...t.properties.values()].map((p) => ({
         name: p.property.apiName, type: p.property.dataType,
-        description: describe(p.property.displayName, p.property.description),
+        description: (() => {
+          const theirs = own.properties.get(ownKey(t.type.id, p.property.identityId));
+          return describe(`${theirs === undefined ? '' : `The asker calls this ${quoted(theirs)}. `}${p.property.displayName}`, p.property.description);
+        })(),
         ...(() => {
-          const names = aliasesOf(p.property, columns);
+          const theirs = own.properties.get(ownKey(t.type.id, p.property.identityId));
+          const names = [...new Set([...(theirs === undefined ? [] : [theirs.slice(0, 200)]), ...aliasesOf(p.property, columns)])].slice(0, 20);
           return names.length === 0 ? {} : { aliases: names };
         })(),
         // D409: an enum's declared values, the meanings its code maps give.
@@ -133,24 +162,33 @@ export function interfaceRoots(access: ReaderAccess): { type: TypeAccess; implem
   });
 }
 
-export function vocabularyView(access: ReaderAccess): z.output<typeof getVocabulary.response> {
+export function vocabularyView(access: ReaderAccess, own: OwnNames = NO_OWN_NAMES): z.output<typeof getVocabulary.response> {
   const implemented = new Set([...access.types.values()].flatMap((t) => t.type.implements.map((i) => i.interfaceId)));
   return {
     ontologyVersionId: access.manifest.version.id,
     objectTypes: [...access.types.values()].map((t) => {
       const times = new Set(t.type.timeFields.map((f) => f.propertyIdentityId));
       const fallback = t.type.defaultTimeFieldPropertyIdentityId;
+      // Their own model: their names in place of the organisation's, the organisation's kept beside them.
+      const theirs = own.types.get(t.type.id);
+      const names = theirs === undefined ? { displayName: t.type.displayName, pluralName: t.type.pluralName } : {
+        displayName: theirs.name, pluralName: theirs.pluralName ?? theirs.name, organisationName: t.type.displayName, organisationPluralName: t.type.pluralName,
+      };
       return {
-        id: t.type.id, apiName: t.type.apiName, displayName: t.type.displayName, pluralName: t.type.pluralName, description: t.type.description,
+        id: t.type.id, apiName: t.type.apiName, ...names, description: t.type.description,
         resolutionClass: t.type.resolutionClass,
         titleProperty: t.properties.has(t.type.titlePropertyIdentityId) ? t.type.titlePropertyIdentityId : null,
         // The identifying property, where the reader may see it unshaped: one object can then be named in a filter (37.8).
         primaryKey: t.type.primaryKeyPropertyIdentityId !== null && t.properties.get(t.type.primaryKeyPropertyIdentityId)?.effect === 'allow' ? t.type.primaryKeyPropertyIdentityId : null,
         interfaces: t.type.implements.map((i) => i.interfaceId).filter((id) => access.interfaces.has(id)),
-        properties: [...t.properties.values()].map((p) => ({
-          identityId: p.property.identityId, apiName: p.property.apiName, displayName: p.property.displayName, dataType: p.property.dataType,
-          description: p.property.description ?? null, effect: p.effect, isTimeField: times.has(p.property.identityId),
-        })),
+        properties: [...t.properties.values()].map((p) => {
+          const own_ = own.properties.get(ownKey(t.type.id, p.property.identityId));
+          return {
+            identityId: p.property.identityId, apiName: p.property.apiName,
+            ...(own_ === undefined ? { displayName: p.property.displayName } : { displayName: own_, organisationName: p.property.displayName }),
+            dataType: p.property.dataType, description: p.property.description ?? null, effect: p.effect, isTimeField: times.has(p.property.identityId),
+          };
+        }),
         defaultTimeField: fallback !== null && t.properties.has(fallback) ? fallback : null,
         // The connections it reads from, by id only: so Ask can say which connected systems nothing reads yet.
         connections: [...new Set((t.type.contributingObjects ?? []).map((c) => c.connectionId))],

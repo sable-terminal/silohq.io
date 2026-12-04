@@ -2,6 +2,7 @@
 
 import type { ComponentType } from 'react';
 import { Allowance } from './account/allowance.view.tsx';
+import { YourModel } from './account/model.view.tsx';
 import { Devices } from './account/devices.view.tsx';
 import { Organisations } from './account/organisations.view.tsx';
 import { Profile } from './account/profile.view.tsx';
@@ -86,6 +87,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/account/security/': Security,
   '/account/devices/': Devices,
   '/account/allowance/': Allowance,
+  '/account/model/': YourModel,
   '/account/organisations/': Organisations,
   '/ask/threads/': Threads,
   '/ask/dashboard/': Dashboard,

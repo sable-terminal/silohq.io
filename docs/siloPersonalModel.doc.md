@@ -153,12 +153,43 @@ A person's own model is stored as their own rows laid over the organisation's mo
 
 ### Stages
 
-1. **Names**, the "Your model" page, revision binding, and the administrator's audited read with the notice. Admin reads
-   come first so the page can say they exist from the start.
-2. **Measures**: calculated properties and metrics.
+1. **Names** for types and properties, the "Your model" page, and the administrator's audited read with the notice.
+   Admin reads come first so the page can say they exist from the start.
+2. **Measures**: calculated properties and metrics, names for links and metrics, and revision binding (names alone
+   never change what a plan means, since plans name API names).
 3. **Sets** in the model; Lenses fold in.
 4. **Learning** from use.
 5. **Their own data**: files first, then systems allowed for personal use.
 6. **Sharing and proposing**.
 
 Each stage is built and tested whole (database, server, web, browser) before the next.
+
+## Done
+
+### 1. Names (4 December 2026)
+
+- **Tables:** `ontology.personal_names` (a person's name for a type, with what they call more than one, or for a
+  property of a type) and `ontology.personal_model_reads` (each administrator's read). Described in
+  docs/siloDatabaseDesign.doc.md.
+- **Served by compile**, not the ontology service: compile works out the reader's access, so it can refuse a name for
+  anything outside it without another service call, and it already builds every vocabulary. Routes: `readMyModel`,
+  `setMyName`, `removeMyName` (a person's own records only) and `readMemberModel` (decided by compile through policy).
+- **Where names show:** the reader's vocabulary carries their name as `displayName` and `pluralName`, and the
+  organisation's as `organisationName` and `organisationPluralName`. Every page that reads the vocabulary shows their
+  names; the organisation-model pages (metrics, terminology) show the organisation's. Suggested questions use their
+  names.
+- **Ask:** the model is told "The asker calls these "Vendors" (one: "Vendor")" for a type, and a property's name is
+  given as an alias. Another person's names are never told.
+- **Never wider:** a name is refused for a type or property the person cannot see (`compile.element_unknown`), for a
+  second thing of one kind (`compile.name_taken`), and where it is already the name (`compile.name_unchanged`). A name
+  changes no access: a masked property stays masked.
+- **Administrators:** the new permission `member.model_read` (authorising, scopeable; Admin and Super admin) is decided
+  over the person read. `authorise` takes `overMembershipId`: allowed organisation-wide, or on a scope the person
+  belongs to. Each read is recorded, audited with the person as its subject (`personal_model_read`), and listed on the
+  person's page under Who has looked. An administrator's own model is never recorded as read.
+- **Web:** "Your model" (/account/model/, from the account menu): the notice that administrators can see it, the
+  person's names (change, remove), and who has looked. "Call them something else" on a type in Explore, whose header then
+  says "Your name for Suppliers". In People, a member's drawer has "See their own model", read only when asked.
+- **Tests:** server query.test (names, refusals, the model's words, administrators' reads, removal), the database
+  tests (142 permissions), and a browser test in explorer.test.
+

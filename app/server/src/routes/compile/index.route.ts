@@ -8,6 +8,8 @@ import {
 } from '../../contracts/compile/compile.contract.ts';
 import { analysisFromPlan, compileAnalysis, getAnalysis, runAnalysis } from '../../contracts/compile/analysis.contract.ts';
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../contracts/compile/calendar.contract.ts';
+import { readMemberModel, readMyModel, removeMyName, setMyName } from '../../contracts/compile/personalModel.contract.ts';
+import { personalModelController } from '../../controllers/compile/personalModel.controller.ts';
 import { analysisController } from '../../controllers/compile/analysis.controller.ts';
 import { calendarController } from '../../controllers/compile/calendar.controller.ts';
 import { compileController } from '../../controllers/compile/compile.controller.ts';
@@ -26,12 +28,15 @@ export const service = defineService({
     const c = compileController(compileDeps);
     const a = analysisController(compileDeps);
     const calendar = calendarController({ databases: deps.databases, services: deps.services });
+    const own = personalModelController(compileDeps);
     return {
       routes: [
         route(getOrganisationCalendar, calendar.get), route(setOrganisationCalendar, calendar.set),
         route(compileQuestion, c.compileQuestion), route(compileFailure, c.compileFailure), route(compilePlan, c.compilePlan), route(getCompiledPlan, c.getCompiledPlan), route(draftPlanTable, c.draftPlanTable), route(comparePlans, c.comparePlans),
         route(getVocabulary, c.getVocabulary), route(runCompiledPlan, c.runCompiledPlan), route(runPlanBehind, c.runPlanBehind), route(suggestQuestions, c.suggestQuestions), route(copyPlanBinding, c.copyPlanBinding), route(measureMetrics, c.measureMetrics), route(runNamedPlan, c.runNamedPlan),
         route(compileAnalysis, a.compileAnalysis), route(runAnalysis, a.runAnalysis), route(getAnalysis, a.getAnalysis), route(analysisFromPlan, a.analysisFromPlan),
+        // Each person's own model (4 Dec 2026).
+        route(readMyModel, own.readMyModel), route(setMyName, own.setMyName), route(removeMyName, own.removeMyName), route(readMemberModel, own.readMemberModel),
       ],
     };
   },

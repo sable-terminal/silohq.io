@@ -498,8 +498,12 @@ export const getVocabulary = defineContract({
     objectTypes: z.array(z.object({
       id: z.uuid(),
       apiName: z.string(),
+      /** The reader's own name for it where they gave one (their own model, 4 Dec 2026), otherwise the organisation's. */
       displayName: z.string(),
       pluralName: z.string(),
+      /** The organisation's names, where the reader calls it something else: what the organisation model's pages show. */
+      organisationName: z.string().optional(),
+      organisationPluralName: z.string().optional(),
       description: z.string().nullable(),
       /** single_source: one system's records; resolvable: merged across systems by the entity graph. */
       resolutionClass: z.enum(['single_source', 'resolvable']),
@@ -512,7 +516,10 @@ export const getVocabulary = defineContract({
       properties: z.array(z.object({
         identityId: z.uuid(),
         apiName: z.string(),
+        /** The reader's own name for it where they gave one, otherwise the organisation's. */
         displayName: z.string(),
+        /** The organisation's name, where the reader calls it something else. */
+        organisationName: z.string().optional(),
         dataType: z.enum(DATA_TYPES),
         description: z.string().nullable(),
         /** A masked or redacted property is shown but never filtered, sorted or grouped on. */

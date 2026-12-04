@@ -43,12 +43,16 @@ export async function recordQueryEvents(databases: Databases, request: RequestCo
   });
 }
 
-/** A compile event in the caller's transaction, beside the change it records (calendar_changed). */
-export async function recordCompileEvent(db: Queryable, request: RequestContext, correlationId: string, event: CompileEventName, detail: EventDetail): Promise<void> {
+/**
+ * A compile event in the caller's transaction, beside the change it records (calendar_changed): about the organisation,
+ * or about a resource of its own and the person it concerns (an administrator's read of someone's own model).
+ */
+export async function recordCompileEvent(db: Queryable, request: RequestContext, correlationId: string, event: CompileEventName, detail: EventDetail,
+  about?: { resource: { type: string; id: string }; subjectMembershipId?: string }): Promise<void> {
   const organisationId = request.organisationId!;
   const payload = auditEventMessage.schema.parse({
-    event, actor: { kind: 'membership', membershipId: request.membershipId! }, subjectMembershipId: null, scopeId: null,
-    resource: { type: 'organisation', id: organisationId }, purposeSessionId: null, operatorAccessSessionId: null, ipHash: null, detail,
+    event, actor: { kind: 'membership', membershipId: request.membershipId! }, subjectMembershipId: about?.subjectMembershipId ?? null, scopeId: null,
+    resource: about?.resource ?? { type: 'organisation', id: organisationId }, purposeSessionId: null, operatorAccessSessionId: null, ipHash: null, detail,
   });
   await outboxRepo.insert(db, {
     id: uuidv7(), organisationId, topic: auditEventMessage.topic, orderingKey: organisationId,

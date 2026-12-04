@@ -26,6 +26,8 @@ export * from './ontologyBranch.model.ts';
 export * from './ontologyDependency.model.ts';
 export * from './ontologyProposal.model.ts';
 export * from './ontologyVersion.model.ts';
+export * from './personalModelRead.model.ts';
+export * from './personalName.model.ts';
 export * from './planBinding.model.ts';
 export * from './property.model.ts';
 export * from './propertyIdentity.model.ts';

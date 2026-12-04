@@ -44,6 +44,7 @@ import { ObjectPanel } from './object.view.tsx';
 import { SetDetail } from './sets.view.tsx';
 import styles from './types.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { NameDialog } from '../account/model.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
 
 type Result = Extract<Output<'runStructuredPlan'>, { outcome: 'answer' }>['result'];
@@ -459,6 +460,8 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
 }) {
   const [, set] = useParams();
   const [saving, setSaving] = useState(false);
+  // Their own name for this kind of thing (their own model, 4 Dec 2026).
+  const [naming, setNaming] = useState(false);
   const [hidden, setHidden] = useHidden(type.id);
   const title = titleOf(type);
   const searchable = title !== undefined && title.effect === 'allow' && title.dataType === 'string';
@@ -499,10 +502,13 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
           {` · ${SOURCE[type.resolutionClass]}`}
           {links.length > 0 ? ` · Linked to ${links.join(', ')}` : ''}
           {answer !== undefined && answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} stood alone for want of a match key` : ''}
+          {/* Every adaptation says why: the name is theirs, and the organisation's is beside it. */}
+          {type.organisationPluralName !== undefined ? ` · Your name for ${type.organisationPluralName}` : ''}
         </>
       )}
       actions={(
         <>
+          <Button icon="edit" variant="ghost" onClick={() => setNaming(true)}>Call them something else</Button>
           <Button icon="star" disabled={answer === undefined} onClick={() => setSaving(true)}>Save as object set</Button>
           <LinkButton icon="chart" href={hrefWith('/explorer/analyses/', { type: type.id, f: filters.length === 0 ? undefined : filtersToParam(filters) })}>Analyse</LinkButton>
         </>
@@ -548,6 +554,10 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
         </div>
       </div>
       <SaveAsSet key={JSON.stringify(filters)} type={type} filters={filters} open={saving} onClose={() => setSaving(false)} />
+      {naming ? (
+        <NameDialog open onClose={() => setNaming(false)}
+          preset={{ typeId: type.id, ...(type.organisationName !== undefined ? { current: { name: type.displayName, pluralName: type.pluralName } } : {}) }} />
+      ) : null}
     </Page>
   );
 }

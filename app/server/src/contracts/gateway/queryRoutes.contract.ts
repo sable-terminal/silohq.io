@@ -5,6 +5,7 @@
 // query.advanced again, and every element is checked against the reader's vocabulary.
 
 import * as cp from '../compile/compile.contract.ts';
+import * as pm from '../compile/personalModel.contract.ts';
 import * as cal from '../compile/calendar.contract.ts';
 import * as ex from '../executor/result.contract.ts';
 import * as ov from '../executor/objectView.contract.ts';
@@ -112,5 +113,33 @@ export const setOrganisationCalendarRoute = definePublicRoute({
   call: (i) => ({ body: i.body }), reply: (o) => o,
 });
 
-export const QUERY_ROUTES = [compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
+// Each person's own model (docs/siloPersonalModel.doc.md; 4 Dec 2026): their own names reach only their own records
+// (compile scopes each to the membership in the context); an administrator's read is decided by compile, through policy
+// over the person read.
+export const readMyModel = definePublicRoute({
+  name: 'readMyModel', method: 'GET', path: '/my-model', session: 'complete', ownRecords: true,
+  response: pm.readMyModel.response, forwards: pm.readMyModel,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const setMyName = definePublicRoute({
+  name: 'setMyName', method: 'PUT', path: '/my-model/names', session: 'complete', ownRecords: true,
+  body: pm.setMyName.body, response: pm.setMyName.response, forwards: pm.setMyName,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const removeMyName = definePublicRoute({
+  name: 'removeMyName', method: 'DELETE', path: '/my-model/names/:nameId', session: 'complete', ownRecords: true,
+  params: pm.removeMyName.params, response: pm.removeMyName.response, forwards: pm.removeMyName,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const readMemberModel = definePublicRoute({
+  name: 'readMemberModel', method: 'POST', path: '/admin/members/:membershipId/model-reads', session: 'complete',
+  decidedByService: 'compile asks policy for member.model_read over the person read (organisation-wide or on a scope they belong to), and records the read',
+  params: pm.readMemberModel.params, response: pm.readMemberModel.response, forwards: pm.readMemberModel,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];

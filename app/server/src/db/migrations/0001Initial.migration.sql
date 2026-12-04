@@ -1376,6 +1376,7 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('marking.declassify', 'authorising', false, 'Request a declassification Action for a named marking'),
   ('marking.manage', 'standard', true, 'Create and retire markings; apply direct markings to resources'),
   ('member.invite', 'standard', true, 'Scopes, admin appointment, invitation, suspension and removal within the admin''s subtree, subject to 56.7'),
+  ('member.model_read', 'authorising', true, 'Read the own model, sources and use of a person in the admin''s subtree; each read is recorded and shown to the person (4 Dec 2026)'),
   ('member.suspend', 'standard', true, 'Scopes, admin appointment, invitation, suspension and removal within the admin''s subtree, subject to 56.7'),
   ('mutation.approve', 'authorising', true, 'Approve or reject a pending chain, subject to qualification'),
   ('mutation.execute', 'standard', true, 'Execute an approved chain and confirm a canary remainder, where separated from approval. Where not separated, approval executes.'),
@@ -1459,7 +1460,7 @@ set search_path = pg_catalog
 as $$
 declare
   v_member      text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'ai_agent.save', 'notebook.save', 'model.save'];
-  v_admin       text[] := array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage'] || v_member;
+  v_admin       text[] := array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read'] || v_member;
   v_reviewer    text[] := array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view'];
   v_billing     text[] := array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release'];
   v_physical    text[] := array['actuation.approve'];
@@ -9083,6 +9084,69 @@ create trigger object_sets_frozen before update on ontology.object_sets
 
 grant select, insert, update on ontology.object_sets to silo_app;
 grant select on ontology.object_sets to silo_report;
+
+-- ===========================================================================
+-- Each person's own model (docs/siloPersonalModel.doc.md; 4 December 2026): a layer over the organisation's model,
+-- kept per membership. Stage 1: their own names, and each time an administrator read it.
+-- ===========================================================================
+
+create table ontology.personal_names (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  element_kind    text not null check (element_kind in ('object_type', 'property')),
+  element_id      uuid not null,
+  object_type_id  uuid,
+  name            text not null check (length(name) between 1 and 200 and name = btrim(name)),
+  plural_name     text check (plural_name is null or (length(plural_name) between 1 and 200 and plural_name = btrim(plural_name))),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint personal_names_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint personal_names_object_type_fkey
+    foreign key (organisation_id, object_type_id) references ontology.object_types (organisation_id, id),
+  check ((element_kind = 'property') = (object_type_id is not null)),
+  check (plural_name is null or element_kind = 'object_type')
+);
+comment on table ontology.personal_names is
+  'A person''s own name for an element of the organisation''s model, shown to them alone in place of the organisation''s.';
+comment on column ontology.personal_names.element_id is
+  'The id that stays the same across versions: an object type''s id, or a property''s identity id.';
+comment on column ontology.personal_names.object_type_id is 'For a property: the type it is a property of.';
+create unique index personal_names_one_per_element on ontology.personal_names (organisation_id, membership_id, element_kind, element_id);
+create index personal_names_object_type on ontology.personal_names (organisation_id, object_type_id) where object_type_id is not null;
+-- Two things of one kind (two properties of one type) never share a person's name.
+create unique index personal_names_words on ontology.personal_names
+  (organisation_id, membership_id, element_kind, coalesce(object_type_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name));
+select platform.add_updated_at_trigger('ontology.personal_names');
+select platform.enable_tenant_rls('ontology.personal_names');
+create trigger personal_names_frozen before update on ontology.personal_names
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'element_kind', 'element_id', 'object_type_id', 'created_at');
+
+grant select, insert, update, delete on ontology.personal_names to silo_app;
+grant select on ontology.personal_names to silo_report;
+
+create table ontology.personal_model_reads (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  read_by         uuid not null,
+  read_at         timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint personal_model_reads_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint personal_model_reads_read_by_fkey
+    foreign key (organisation_id, read_by) references iam.memberships (organisation_id, id),
+  check (read_by <> membership_id)
+);
+comment on table ontology.personal_model_reads is
+  'Each time an administrator read a person''s own model (member.model_read). The audit log records it too; this is what the person is shown.';
+create index personal_model_reads_whose on ontology.personal_model_reads (organisation_id, membership_id, read_at desc);
+select platform.enable_tenant_rls('ontology.personal_model_reads');
+
+grant select, insert on ontology.personal_model_reads to silo_app;
+grant select on ontology.personal_model_reads to silo_report;
 
 -- ===========================================================================
 -- Proposal approvals (spec 25.4)

@@ -2764,6 +2764,27 @@ Indexes:
 - FK indexes: `(organisation_id, base_type_id)` where not null; `(organisation_id, base_interface_id)` where not null; `(organisation_id, ontology_version_id)`.
 Security: RLS standard. Markings of an object set derive from the types it touches (via `iam.object_type_markings`); this table stores none. Written by `ontology-service` (`object_set.save`). Shared sets are re-checked under the opener's permissions at evaluation, not at read of this row.
 
+### `ontology.personal_names`
+Purpose: a person's own name for an object type or a property of the organisation's model, shown to them alone in place of the organisation's (each person's own model, stage 1; docs/siloPersonalModel.doc.md, 4 Dec 2026).
+Columns:
+- `id`, `organisation_id`, `membership_id` uuid, not null.
+- `element_kind` text, not null. Check in (`object_type`, `property`).
+- `element_id` uuid, not null. The id that stays the same across versions: the object type's id, or the property's identity id.
+- `object_type_id` uuid, null. For a property, its type. Check `(element_kind = 'property') = (object_type_id is not null)`.
+- `name` text, not null, 1 to 200 characters, trimmed. `plural_name` text, null, likewise; a type's only.
+- `created_at`, `updated_at` timestamptz, not null.
+Keys: primary key `(id)`; `unique (organisation_id, id)`; unique index `(organisation_id, membership_id, element_kind, element_id)` (one name per element); unique index `(organisation_id, membership_id, element_kind, coalesce(object_type_id, nil), lower(name))` (two things of one kind never share a person's name).
+References: `(organisation_id, membership_id) → iam.memberships`; `(organisation_id, object_type_id) → ontology.object_types`. `element_id` has no reference: an element the organisation retires keeps the name, and the name is left out wherever the element is.
+Indexes: `(organisation_id, object_type_id)` where not null (FK).
+Security: RLS standard. Read and written by `compile`, which lays the names over the reader's vocabulary and refuses a name for anything outside it; each row is the person's own (the service scopes every read and change to the membership in the context). Events `personal_name_set`, `personal_name_removed` name the kind, never the words. Frozen: `id`, `organisation_id`, `membership_id`, `element_kind`, `element_id`, `object_type_id`, `created_at`. Deleted when the person removes it.
+
+### `ontology.personal_model_reads`
+Purpose: each time an administrator read a person's own model, under `member.model_read` over that person; what the person is shown under Who has looked. The audit log records it too (`personal_model_read`, naming the person as its subject).
+Columns: `id`, `organisation_id`, `membership_id` (whose), `read_by` (the administrator's membership) uuid, not null; `read_at` timestamptz, not null, default now(). Check `read_by <> membership_id`.
+Keys and references: primary key `(id)`; `unique (organisation_id, id)`; `(organisation_id, membership_id)` and `(organisation_id, read_by) → iam.memberships`.
+Indexes: `(organisation_id, membership_id, read_at desc)`.
+Security: RLS standard. Appended by `compile`; never updated or deleted.
+
 ---
 
 ## Versions, branches, proposals, dependencies

@@ -28,6 +28,8 @@ import { useWorkspace } from '../../shell/context.shell.tsx';
 import { formatNumber, humanise, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { idFrom } from '../studio/kit.view.tsx';
+import { namedThing } from '../account/model.view.tsx';
+import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import styles from './settings.view.module.css';
 
 type Member = Output<'listMembers'>['members'][number];
@@ -219,8 +221,36 @@ function MemberDrawer({ membershipId, member, onClose }: { membershipId: string;
           {revoke.error !== undefined ? <ErrorMessage error={revoke.error} /> : null}
           <FormActions><Button type="submit" pending={grant.pending} blocked={grant.blocked} disabled={roleId === ''}>Grant</Button></FormActions>
         </form>
+        <TheirModel membershipId={membershipId} name={member?.displayName ?? 'They'} />
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * Their own model (4 Dec 2026): read only when asked, since each look is recorded in the audit log and shown to the
+ * person. Their names are shown against the organisation's, as far as this administrator may see what they name.
+ */
+function TheirModel({ membershipId, name }: { membershipId: string; name: string }) {
+  const read = useMutation('readMemberModel');
+  const { lookup } = useVocabulary();
+  const me = useWorkspace().session.membershipId;
+  if (membershipId === me) return null;
+  const names = read.data?.names;
+  return (
+    <section className={styles.stack} aria-label="Their own model">
+      <strong>Their own model</strong>
+      <p className={styles.muted}>Their own names for what Silo shows. {name} is told each time an administrator looks, and each look is recorded in the audit log.</p>
+      {names === undefined ? (
+        <FormActions><Button pending={read.pending} onClick={() => void read.run({ params: { membershipId } })}>See their own model</Button></FormActions>
+      ) : names.length === 0 ? <EmptyNote>They have not named anything.</EmptyNote> : (
+        <DataTable label="Their names" rows={names} rowKey={(n) => n.id} dense columns={[
+          { id: 'theirs', header: 'The organisation calls it', primary: true, cell: (n) => namedThing(n, lookup) ?? <span className={styles.muted}>Something you cannot see</span> },
+          { id: 'yours', header: 'They call it', cell: (n) => (n.pluralName !== null && n.pluralName !== n.name ? `${n.pluralName} (one: ${n.name})` : n.name) },
+        ]} />
+      )}
+      {read.error !== undefined ? <ErrorMessage error={read.error} /> : null}
+    </section>
   );
 }
 

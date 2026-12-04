@@ -198,7 +198,7 @@ export function Terminology() {
   const list = useQuery('listTerminologySkins', {});
   const supersede = useMutation('supersedeTerminologySkin', { invalidates: ['listTerminologySkins', 'readVocabulary'] });
   const [making, setMaking] = useState(false);
-  const targetName = (t: Target) => (t.kind === 'object_type' ? `${lookup?.typeName(t.objectTypeId) ?? 'A type'}${t.stateValue !== undefined ? `, in state ${t.stateValue}` : ''}`
+  const targetName = (t: Target) => (t.kind === 'object_type' ? `${lookup?.organisationTypeName(t.objectTypeId) ?? 'A type'}${t.stateValue !== undefined ? `, in state ${t.stateValue}` : ''}`
     : t.kind === 'link_type' ? (lookup?.links.get(t.linkTypeId)?.forwardName ?? 'A link')
       : actions.data?.actionTypes.find((a) => a.id === t.actionTypeId)?.displayName ?? 'An Action');
   const live = (list.data?.skins ?? []).filter((s) => s.supersededAt === null);
@@ -233,7 +233,7 @@ function WordDialog({ actions, onClose }: { actions: Output<'listActionTypes'>['
   const [state, setState] = useState('');
   const [singular, setSingular] = useState('');
   const [pluralWord, setPluralWord] = useState('');
-  const options = kind === 'object_type' ? (vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))
+  const options = kind === 'object_type' ? (vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.organisationName ?? t.displayName }))
     : kind === 'link_type' ? (vocabulary?.linkTypes ?? []).map((l) => ({ value: l.id, label: l.forwardName }))
       : actions.map((a) => ({ value: a.id, label: a.displayName }));
   const target: Target = kind === 'object_type' ? { kind, objectTypeId: id, ...(state.trim() === '' ? {} : { stateValue: state.trim() }) } : kind === 'link_type' ? { kind, linkTypeId: id } : { kind, actionTypeId: id };

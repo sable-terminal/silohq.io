@@ -22,6 +22,12 @@ export const ACCOUNT: readonly Place[] = [
     routes: ['listPushDevices', 'registerPushDevice', 'removePushDevice', 'readWebPushKey'],
   },
   {
+    id: 'model', label: 'Your model', href: '/account/model/', icon: 'ontology', purpose: 'Your own names for what Silo shows, used for you alone, and who has looked at them.',
+    does: ['Call a kind of thing or a column by your own name', 'Change or remove your names', 'See which administrators looked at your model'],
+    keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model'],
+    routes: ['readMyModel', 'setMyName', 'removeMyName'],
+  },
+  {
     id: 'allowance', label: 'Allowance', href: '/account/allowance/', icon: 'chart', purpose: 'How much of today\'s model allowance you have used.',
     does: ['See your daily allowance and use'], keywords: ['tokens', 'ai usage', 'limit'],
     routes: ['readOwnAllowance'],
