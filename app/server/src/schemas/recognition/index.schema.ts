@@ -20,3 +20,4 @@ export * from './lensDisposition.schema.ts';
 export * from './lensLink.schema.ts';
 export * from './lensShare.schema.ts';
 export * from './outcomeDesignation.schema.ts';
+export * from './personalDisposition.schema.ts';

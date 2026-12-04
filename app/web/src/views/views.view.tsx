@@ -44,7 +44,6 @@ import { Resolution } from './ontology/resolution.view.tsx';
 import { Versions } from './ontology/versions.view.tsx';
 import { Analyses } from './explorer/analysis.view.tsx';
 import { Findings } from './explorer/findings.view.tsx';
-import { Lenses } from './explorer/lenses.view.tsx';
 import { Search } from './explorer/search.view.tsx';
 import { ObjectSets } from './explorer/sets.view.tsx';
 import { ObjectTypes } from './explorer/types.view.tsx';
@@ -152,7 +151,6 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/governance/audit/': AuditLog,
   '/governance/staff/': StaffAccess,
   '/explorer/findings/': Findings,
-  '/explorer/lenses/': Lenses,
   '/explorer/sets/': ObjectSets,
   '/explorer/analyses/': Analyses,
   '/explorer/types/': ObjectTypes,

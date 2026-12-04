@@ -231,9 +231,12 @@ export type PlanExtract = z.infer<typeof planExtract>;
  * - arithmetic: a number with another property's, or with a number the person gave: add, subtract, multiply, divide, or
  *   percent (the first as a percentage of the second);
  * - compare: whether the first is more or less than (or equal to) the second, or a number: yes or no (late, over budget).
+ * - in_set (stage 3): whether the object is in one of the person's saved sets ("my key suppliers"), named by the set's id:
+ *   never its condition, whose values stay with the set. The planner reads the set under the runner's access when the
+ *   plan runs, so a set they may not use is refused.
  * The planner turns a recipe into the expression the executor runs (planner/calculation.service.ts).
  */
-export const CALCULATION_KINDS = ['days_between', 'days_since', 'days_until', 'arithmetic', 'compare'] as const;
+export const CALCULATION_KINDS = ['days_between', 'days_since', 'days_until', 'arithmetic', 'compare', 'in_set'] as const;
 export const ARITHMETIC_OPS = ['add', 'subtract', 'multiply', 'divide', 'percent'] as const;
 export const COMPARE_OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'ne'] as const;
 /** A number a person gives a calculation: within a trillion either way, to at most six places. */
@@ -246,12 +249,14 @@ export const calculationRecipe = z.union([
   z.strictObject({ kind: z.literal('days_until'), to: z.uuid() }),
   z.strictObject({ kind: z.literal('arithmetic'), op: z.enum(ARITHMETIC_OPS), a: z.uuid(), b: z.uuid().optional(), number: calculationNumber.optional() }).refine(oneSecond, SECOND),
   z.strictObject({ kind: z.literal('compare'), op: z.enum(COMPARE_OPS), a: z.uuid(), b: z.uuid().optional(), number: calculationNumber.optional() }).refine(oneSecond, SECOND),
+  z.strictObject({ kind: z.literal('in_set'), objectSetId: z.uuid() }),
 ]);
 export type CalculationRecipe = z.infer<typeof calculationRecipe>;
 
-/** The properties a recipe reads, by identity id. */
+/** The properties a recipe reads, by identity id (a set's are its condition's, read with the set when the plan runs). */
 export const recipeInputs = (r: CalculationRecipe): string[] => {
   switch (r.kind) {
+    case 'in_set': return [];
     case 'days_between': return [...new Set([r.from, r.to])];
     case 'days_since': return [r.from];
     case 'days_until': return [r.to];

@@ -15,7 +15,7 @@
 import type { LensView } from '../../contracts/recognition/lens.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Lens } from '../../models/recognition/lens.model.ts';
-import { findingRepo, lensDispositionRepo, lensRepo, lensShareRepo } from '../../repos/recognition/index.repo.ts';
+import { findingRepo, lensDispositionRepo, lensRepo, lensShareRepo, personalDispositionRepo } from '../../repos/recognition/index.repo.ts';
 import { AppError, fromDatabaseError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { access, member, readManifest, recordEvent, type Context, type RecognitionDeps } from './deps.service.ts';
@@ -242,6 +242,8 @@ export async function recordLensDisposition(deps: RecognitionDeps, ctx: Context,
     const row = await lensDispositionRepo.upsert(db, {
       organisationId: who.organisationId, lensId, findingId, disposition, recordedAt: new Date().toISOString(),
     });
+    // Lenses fold into each person's own model (stage 3): a decision in their Lens is their own decision too.
+    await personalDispositionRepo.record(db, { organisationId: who.organisationId, membershipId: who.membershipId, findingId, disposition, recordedAt: row.recordedAt });
     return { lensId, findingId, disposition: row.disposition, recordedAt: row.recordedAt };
   });
 }

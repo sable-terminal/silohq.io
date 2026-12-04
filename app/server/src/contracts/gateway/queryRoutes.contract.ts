@@ -159,6 +159,19 @@ export const removeMyMetric = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** Stage 3: a saved set put in a person's model, or taken out; their own records only. */
+export const addMySet = definePublicRoute({
+  name: 'addMySet', method: 'PUT', path: '/my-model/sets', session: 'complete', ownRecords: true,
+  body: pm.addMySet.body, response: pm.addMySet.response, forwards: pm.addMySet,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const removeMySet = definePublicRoute({
+  name: 'removeMySet', method: 'DELETE', path: '/my-model/sets/:setId', session: 'complete', ownRecords: true,
+  params: pm.removeMySet.params, response: pm.removeMySet.response, forwards: pm.removeMySet,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const readMemberModel = definePublicRoute({
   name: 'readMemberModel', method: 'POST', path: '/admin/members/:membershipId/model-reads', session: 'complete',
   decidedByService: 'compile asks policy for member.model_read over the person read (organisation-wide or on a scope they belong to), and records the read',
@@ -166,5 +179,5 @@ export const readMemberModel = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
-export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];

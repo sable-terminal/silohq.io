@@ -12,8 +12,9 @@ import {
   configureDetector, getRun, listConfigurations, listDetectors, runDetectors, type RunView,
 } from '../../src/contracts/recognition/detector.contract.ts';
 import {
-  dispositionFinding, getFinding, listFindings, listObjectFindings, rankFindings, type FindingView,
+  dispositionFinding, getFinding, listFindings, listObjectFindings, rankFindings, recordMyDisposition, removeMyDisposition, type FindingView,
 } from '../../src/contracts/recognition/finding.contract.ts';
+import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import { applyMarking, createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import {
   copyLens, createLens, listLenses, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens,
@@ -214,17 +215,56 @@ describe('dispositions and thresholds (spec 38.5, 38.9)', () => {
       { code: 'recognition.finding_stale' });
   });
 
-  test('a Lens dismissal silences a finding for its owner only, and never tunes', async () => {
+  test('a Lens dismissal silences a finding for its owner only (their own decision, stage 3), and never tunes', async () => {
     const lens = await r.gateway.call(createLens, { body: { name: 'Mine', workingSets: [] } }, r.cell.as(r.root));
     const f = (await findings({ detector: 'disagreement' })).findings[0]!;
     await r.gateway.call(recordLensDisposition, { params: { lensId: lens.id, findingId: f.id }, body: { disposition: 'dismissed' } }, r.cell.as(r.root));
     const through = await findings({ detector: 'disagreement', lensId: lens.id });
     assert.equal(through.silenced, 1);
     assert.ok(!through.findings.some((x) => x.id === f.id));
-    assert.ok((await findings({ detector: 'disagreement' })).findings.some((x) => x.id === f.id), 'still there without the Lens');
+    // Lenses fold into the person's own model: the decision is theirs everywhere, and nobody else's.
+    assert.ok(!(await findings({ detector: 'disagreement' })).findings.some((x) => x.id === f.id), 'theirs without the Lens too');
+    assert.ok((await findings({ detector: 'disagreement' }, r.editor)).findings.some((x) => x.id === f.id && x.yourDisposition === null), 'never anyone else\'s');
     const { lenses } = await r.gateway.call(listLenses, {}, r.cell.as(r.root));
     assert.equal(lenses.find((l) => l.id === lens.id)!.dispositions.dismissed, 1);
     await assert.rejects(r.gateway.call(listFindings, { query: { lensId: lens.id } as never }, r.cell.as(r.editor)), { code: 'recognition.lens_not_found' });
+    const later = (await findings({ detector: 'disagreement', includeDismissedByYou: 'true' })).findings.find((x) => x.id === f.id)!;
+    assert.deepEqual([later.yourDisposition, later.orgDisposition], ['dismissed', null], 'never counted for the organisation');
+    // Changed their mind: shown to them again.
+    assert.deepEqual(await r.gateway.call(removeMyDisposition, { params: { findingId: f.id } }, r.cell.as(r.root)), { removed: true });
+    assert.ok((await findings({ detector: 'disagreement' })).findings.some((x) => x.id === f.id));
+  });
+
+  test('a Lens folds into its owner\'s model once: its decisions become theirs, the latest winning, and its saved sets join their model', async () => {
+    const [f, g] = (await findings({ detector: 'disagreement' }, r.editor)).findings;
+    const set = await r.gateway.call(saveObjectSet, { body: { name: 'North suppliers', definition: {
+      kind: 'filter', base: { objectTypeId: r.type('supplier').id }, predicate: { cel: 'object.region == "north"', properties: [r.prop('supplier', 'region')] },
+    } } }, r.keyed(r.editor));
+    // A Lens made before stage 3, with a decision only in it (as stored then) and a saved set.
+    const lens = await r.gateway.call(createLens, { body: { name: 'Old lens', workingSets: [{ kind: 'object_set', name: 'North', objectSetId: set.id }] } }, r.cell.as(r.editor));
+    await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(
+      `insert into recognition.lens_dispositions (organisation_id, lens_id, finding_id, disposition, recorded_at) values ($1, $2, $3, 'deferred', now() - interval '1 day'),
+         ($1, $2, $4, 'confirmed', now() - interval '1 day')`, [r.cell.org, lens.id, f!.id, g!.id]));
+    // Decided since, on its own: the Lens carried later never undoes it.
+    await r.gateway.call(recordMyDisposition, { params: { findingId: g!.id }, body: { disposition: 'dismissed' } }, r.cell.as(r.editor));
+    const read = await findings({ detector: 'disagreement', includeDismissedByYou: 'true' }, r.editor);
+    assert.deepEqual([f!.id, g!.id].map((id) => read.findings.find((x) => x.id === id)!.yourDisposition), ['deferred', 'dismissed']);
+    const { rows } = await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(
+      `select (select count(*)::int from ontology.personal_sets where membership_id = $1 and object_set_id = $2) as sets,
+              (select carried_at is not null from recognition.lenses where id = $3) as carried`, [r.editor.membershipId, set.id, lens.id]));
+    assert.deepEqual(rows[0], { sets: 1, carried: true });
+    // Their own dismissal silences it for them only; the organisation's disposition and thresholds are untouched.
+    assert.equal((await findings({ detector: 'disagreement' }, r.editor)).findings.some((x) => x.id === g!.id), false);
+    const roots = (await findings({ detector: 'disagreement' })).findings.find((x) => x.id === g!.id)!;
+    assert.deepEqual([roots.yourDisposition, roots.orgDisposition, roots.version], [null, null, g!.version]);
+    await r.gateway.call(removeMyDisposition, { params: { findingId: g!.id } }, r.cell.as(r.editor));
+    await r.gateway.call(removeMyDisposition, { params: { findingId: f!.id } }, r.cell.as(r.editor));
+    // A finding the person may not see cannot be decided on.
+    const hidden = (await findings({ detector: 'unmatched_record' })).findings[0];
+    if (hidden !== undefined) {
+      await assert.rejects(r.gateway.call(recordMyDisposition, { params: { findingId: hidden.id }, body: { disposition: 'dismissed' } }, r.cell.as(r.viewer)),
+        { code: 'recognition.finding_not_found' });
+    }
   });
 
   test('a shared Lens opens under the recipient\'s own access; view does not copy; revoking ends it (decision 2026-11-14)', async () => {

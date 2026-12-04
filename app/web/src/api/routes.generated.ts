@@ -58,6 +58,7 @@ export const ROUTES = {
   addFunctionEvalCase: { method: 'POST', path: '/api/v1/function-evals/:evalId/cases', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   addIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   addMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
+  addMySet: { method: 'PUT', path: '/api/v1/my-model/sets', keyed: false, session: 'complete', access: 'own', writes: true },
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -647,6 +648,7 @@ export const ROUTES = {
   rebuildIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types/:definitionId/rebuild', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   reconcileWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/reconciliations', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   recordCanvasInteraction: { method: 'POST', path: '/api/v1/canvas/interactions', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
+  recordMyFindingDecision: { method: 'PUT', path: '/api/v1/recognition/my-dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
   recordRecognitionLensDisposition: { method: 'PUT', path: '/api/v1/recognition/lenses/:lensId/dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
   recordRenderSelection: { method: 'POST', path: '/api/v1/render/selections', keyed: false, session: 'complete', access: 'own', writes: false },
   recordWorkspaceInteraction: { method: 'POST', path: '/api/v1/workspace/interactions', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -673,8 +675,10 @@ export const ROUTES = {
   removeMember: { method: 'POST', path: '/api/v1/admin/members/:membershipId/remove', keyed: false, session: 'complete', access: { permission: 'member.suspend' }, writes: true },
   removeMfaFactor: { method: 'POST', path: '/api/v1/mfa/factors/:factorId/removal', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   removeMyCalculation: { method: 'DELETE', path: '/api/v1/my-model/calculations/:calculationId', keyed: false, session: 'complete', access: 'own', writes: true },
+  removeMyFindingDecision: { method: 'DELETE', path: '/api/v1/recognition/my-dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMyMetric: { method: 'DELETE', path: '/api/v1/my-model/metrics/:metricId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMyName: { method: 'DELETE', path: '/api/v1/my-model/names/:nameId', keyed: false, session: 'complete', access: 'own', writes: true },
+  removeMySet: { method: 'DELETE', path: '/api/v1/my-model/sets/:setId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeOntologyFieldAlias: { method: 'DELETE', path: '/api/v1/ontology/field-aliases/:aliasId', keyed: false, session: 'complete', access: 'service', writes: true },
   removePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   removePrincipalRole: { method: 'POST', path: '/api/v1/governance/service-principals/:servicePrincipalId/roles/:roleId/remove', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -953,6 +957,7 @@ export interface Routes {
   addFunctionEvalCase: typeof m38.addFunctionEvalCase;
   addIndexType: typeof m19.addIndexTypeRoute;
   addMediaItem: typeof m13.addMediaItem;
+  addMySet: typeof m22.addMySet;
   addScopeMember: typeof m3.addScopeMember;
   addShortcut: typeof m38.addShortcut;
   allocateSeatPool: typeof m27.allocateSeatPool;
@@ -1542,6 +1547,7 @@ export interface Routes {
   rebuildIndexType: typeof m19.rebuildIndexTypeRoute;
   reconcileWarehouse: typeof m37.reconcileWarehouseRoute;
   recordCanvasInteraction: typeof m8.recordCanvasInteraction;
+  recordMyFindingDecision: typeof m23.recordMyFindingDecision;
   recordRecognitionLensDisposition: typeof m23.recordRecognitionLensDisposition;
   recordRenderSelection: typeof m8.recordRenderSelection;
   recordWorkspaceInteraction: typeof m38.recordWorkspaceInteraction;
@@ -1568,8 +1574,10 @@ export interface Routes {
   removeMember: typeof m3.removeMember;
   removeMfaFactor: typeof m0.removeMfaFactor;
   removeMyCalculation: typeof m22.removeMyCalculation;
+  removeMyFindingDecision: typeof m23.removeMyFindingDecision;
   removeMyMetric: typeof m22.removeMyMetric;
   removeMyName: typeof m22.removeMyName;
+  removeMySet: typeof m22.removeMySet;
   removeOntologyFieldAlias: typeof m20.removeOntologyFieldAlias;
   removePipelineSchedule: typeof m38.removePipelineSchedule;
   removePrincipalRole: typeof m14.removePrincipalRole;

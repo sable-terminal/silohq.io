@@ -30,5 +30,7 @@ export const COMPILE_EVENTS = [
   'calendar_changed', 'personal_name_set', 'personal_name_removed', 'personal_model_read',
   // Each person's own model, stage 2: their calculations and metrics (the kind or measure, never the words or numbers).
   'personal_calculation_set', 'personal_calculation_removed', 'personal_metric_set', 'personal_metric_removed',
+  // Stage 3: a saved set put in their model, or taken out (the set by reference).
+  'personal_set_added', 'personal_set_removed',
 ] as const;
 export type CompileEventName = (typeof COMPILE_EVENTS)[number];

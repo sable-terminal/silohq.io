@@ -15,6 +15,7 @@ const columns = {
   counts: column.json().nullable(),
   evaluatedAt: column.timestamptz().nullable(),
   archivedAt: column.timestamptz().nullable(),
+  carriedAt: column.timestamptz().nullable(),
   version: column.int4(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
@@ -33,6 +34,7 @@ export const newLensSchema = z.strictObject({
   counts: columns.counts.exactOptional(),
   evaluatedAt: columns.evaluatedAt.exactOptional(),
   archivedAt: columns.archivedAt.exactOptional(),
+  carriedAt: columns.carriedAt.exactOptional(),
   version: columns.version.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
@@ -46,5 +48,6 @@ export const lensChangesSchema = z.strictObject({
   counts: columns.counts.exactOptional(),
   evaluatedAt: columns.evaluatedAt.exactOptional(),
   archivedAt: columns.archivedAt.exactOptional(),
+  carriedAt: columns.carriedAt.exactOptional(),
   version: columns.version.exactOptional(),
 }) satisfies z.ZodType<LensChanges>;

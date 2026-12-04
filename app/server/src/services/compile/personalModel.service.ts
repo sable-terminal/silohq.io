@@ -12,7 +12,7 @@
 
 import type { z } from 'zod';
 import type {
-  PersonalCalculationView, PersonalMetricDefinition, PersonalMetricView, PersonalNameView, readMemberModel, readMyModel, saveMyCalculation, saveMyMetric, setMyName,
+  PersonalCalculationView, PersonalMetricDefinition, PersonalMetricView, PersonalNameView, PersonalSetView, readMemberModel, readMyModel, saveMyCalculation, saveMyMetric, setMyName,
 } from '../../contracts/compile/personalModel.contract.ts';
 import type { PlanCalculation } from '../../contracts/planner/plan.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -20,7 +20,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { PersonalMetric, PersonalName, PersonalProperty } from '../../models/ontology/index.model.ts';
 import type { Queryable } from '../../repos/base.repo.ts';
-import { personalMetricRepo, personalModelReadRepo, personalNameRepo, personalPropertyRepo } from '../../repos/ontology/index.repo.ts';
+import { objectSetRepo, personalMetricRepo, personalModelReadRepo, personalNameRepo, personalPropertyRepo, personalSetRepo } from '../../repos/ontology/index.repo.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { isRefusal, readerAccess, type ReaderAccess, type TypeAccess } from '../planner/access.service.ts';
@@ -28,7 +28,8 @@ import { calculationAccess, describeRecipe } from '../planner/calculation.servic
 import { activeVersion, manifestOf } from '../planner/manifests.service.ts';
 import { recordCompileEvent } from '../executor/events.service.ts';
 import type { CompileDeps } from './compile.service.ts';
-import { calculationOf, layOwn, metricDefinitionOf, readOwnLayer } from './ownModel.service.ts';
+import { apiNameFrom, calculationOf, layOwn, metricDefinitionOf, readOwnLayer, setTypeOf, type OwnLayer } from './ownModel.service.ts';
+import { carryLenses } from '../recognition/carry.service.ts';
 import { metricsOf, ownKey } from './vocabulary.service.ts';
 
 /** How many of the administrators' reads a person is shown. */
@@ -85,19 +86,42 @@ function metricView(row: PersonalMetric, usable: boolean): PersonalMetricView | 
 }
 
 /** Everything of a person's own model, as the reader (the person, or an administrator) may read it. */
+/** A set in the person's model, and whether Ask can answer about it for this reader now (and why not). */
+function setView(entry: OwnLayer['sets'][number], layer: OwnLayer, access: ReaderAccess | undefined): PersonalSetView {
+  const { row, set } = entry;
+  const base = { id: row.id, objectSetId: row.objectSetId, addedAt: row.createdAt };
+  if (set === undefined) return { ...base, name: null, objectTypeId: null, askable: false, why: 'The set is no longer there for you: it was removed, or is no longer shared with you.' };
+  const definition = layer.setDefinitions.get(set.id);
+  const typeId = definition === undefined ? undefined : setTypeOf(definition);
+  if (definition === undefined || typeId === undefined) {
+    return { ...base, name: set.name, objectTypeId: set.baseTypeId, askable: false, why: 'Ask understands a set of conditions on one kind of thing, or a list of things. Open this one in Explore.' };
+  }
+  const calculation = layer.calculations.find((c) => c.id === set.id)!;
+  const type = access?.types.get(typeId);
+  const checked = type === undefined ? undefined : calculationAccess(type, calculation, layer.setDefinitions);
+  return {
+    ...base, name: set.name, objectTypeId: typeId, askable: checked !== undefined && !('code' in checked),
+    why: type === undefined ? 'It is a set of a kind of thing you cannot see now.' : checked !== undefined && 'code' in checked ? `${checked.reason}.` : null,
+  };
+}
+
 async function ownModelOf(db: Queryable, membershipId: string, access: ReaderAccess | undefined) {
   const [names, calculations, metrics] = [await personalNameRepo.mine(db, membershipId), await personalPropertyRepo.mine(db, membershipId), await personalMetricRepo.mine(db, membershipId)];
-  const usableMetrics = access === undefined ? new Set<string>() : new Set(metricsOf(layOwn(access, await readOwnLayer(db, membershipId))).map((m) => m.id));
+  const layer = await readOwnLayer(db, membershipId);
+  const usableMetrics = access === undefined ? new Set<string>() : new Set(metricsOf(layOwn(access, layer)).map((m) => m.id));
   return {
     names: names.map(nameView),
     calculations: calculations.flatMap((r) => calculationView(r, access) ?? []),
     metrics: metrics.flatMap((r) => metricView(r, usableMetrics.has(r.id)) ?? []),
+    sets: layer.sets.map((entry) => setView(entry, layer, access)),
   };
 }
 
 export async function readMyModelNow(deps: CompileDeps, ctx: HandlerContext): Promise<z.output<typeof readMyModel.response>> {
   const me = person(ctx, 'reading your own model');
   const access = await accessNow(deps, ctx).catch(() => undefined);
+  // Their Lenses, carried into their model once (stage 3): their saved sets and decisions on findings become theirs here.
+  await inTransaction(deps.databases.pool('control'), ctx.request, (db) => carryLenses(db, me.organisationId, me.membershipId));
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
     ...await ownModelOf(db, me.membershipId, access),
     reads: (await personalModelReadRepo.latestFor(db, me.membershipId, READS_SHOWN)).map((r) => ({ readByName: r.readByName, readAt: r.readAt })),
@@ -171,17 +195,6 @@ export async function removeMyNameNow(deps: CompileDeps, ctx: HandlerContext, na
   });
 }
 
-/** A lower snake case name made from a person's words, apart from those taken: "Days late" to days_late. */
-export function apiNameFrom(words: string, takenNames: ReadonlySet<string>): string {
-  let base = words.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-  if (base === '') base = 'mine';
-  if (!/^[a-z]/.test(base)) base = `my_${base}`;
-  base = base.slice(0, 56).replace(/_+$/, '');
-  let candidate = base;
-  for (let n = 2; takenNames.has(candidate); n += 1) candidate = `${base}_${n}`;
-  return candidate;
-}
-
 /** A name already used on the type, in the organisation's words or the person's own: refused, so a question never means two things. */
 function nameClash(type: TypeAccess, words: string, ownNames: ReadonlyMap<string, string>, except?: string): boolean {
   const lowered = words.toLowerCase();
@@ -191,6 +204,9 @@ function nameClash(type: TypeAccess, words: string, ownNames: ReadonlyMap<string
 
 export async function saveMyCalculationNow(deps: CompileDeps, ctx: HandlerContext, input: z.output<typeof saveMyCalculation.body>): Promise<PersonalCalculationView> {
   const me = person(ctx, 'making a calculation of your own');
+  if (input.recipe.kind === 'in_set') {
+    throw new AppError('validation', 'a set is put in your model as a set, from Your sets', { code: 'compile.calculation_invalid' });
+  }
   const access = await accessNow(deps, ctx);
   const type = visibleType(access, input.objectTypeId);
   try {
@@ -351,4 +367,33 @@ export async function readMemberModelNow(deps: CompileDeps, ctx: HandlerContext,
     if (mapped.category === 'conflict') throw new AppError('not_found', 'no such member', { code: 'compile.member_unknown' });
     throw mapped;
   }
+}
+
+/** Puts a saved set in the person's model: theirs, or shared with them, and not removed. */
+export async function addMySetNow(deps: CompileDeps, ctx: HandlerContext, objectSetId: string): Promise<PersonalSetView> {
+  const me = person(ctx, 'putting a set in your own model');
+  const access = await accessNow(deps, ctx).catch(() => undefined);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const set = await objectSetRepo.findById(db, objectSetId);
+    if (set === undefined || set.archivedAt !== null || (set.ownerMembershipId !== me.membershipId && set.visibility !== 'shared')) {
+      throw new AppError('not_found', 'that set is not one you can use', { code: 'compile.set_unknown' });
+    }
+    const added = await personalSetRepo.addOnce(db, { id: uuidv7(), organisationId: me.organisationId, membershipId: me.membershipId, objectSetId });
+    if (added) {
+      await recordCompileEvent(db, ctx.request, ctx.correlationId, 'personal_set_added', {}, { resource: { type: 'object_set', id: objectSetId } });
+    }
+    const layer = await readOwnLayer(db, me.membershipId);
+    return setView(layer.sets.find((e) => e.row.objectSetId === objectSetId)!, layer, access);
+  });
+}
+
+export async function removeMySetNow(deps: CompileDeps, ctx: HandlerContext, setId: string): Promise<{ removed: boolean }> {
+  const me = person(ctx, 'taking a set out of your own model');
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const row = await personalSetRepo.findById(db, setId);
+    if (row === undefined || row.membershipId !== me.membershipId) return { removed: false };
+    await personalSetRepo.remove(db, row.id);
+    await recordCompileEvent(db, ctx.request, ctx.correlationId, 'personal_set_removed', {}, { resource: { type: 'object_set', id: row.objectSetId } });
+    return { removed: true };
+  });
 }

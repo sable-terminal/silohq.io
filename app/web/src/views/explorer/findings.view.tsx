@@ -1,9 +1,9 @@
 'use client';
 
 // Findings (spec 38): what Recognition noticed in the person's data, by the score its detectors
-// computed, under the Lens that applies. A finding is a computed fact (a statistic against a
-// threshold over a population, with the coverage it was computed on), never a judgement. The
-// person dismisses, defers or confirms it in their Lens (silencing it for them only); a holder of
+// computed. A finding is a computed fact (a statistic against a threshold over a population, with
+// the coverage it was computed on), never a judgement. The person dismisses, defers or confirms it
+// for themselves (their own model, stage 3: silencing it for them only, never counted); a holder of
 // finding.disposition does so for the organisation, which tunes the detector's threshold. Beside
 // the list: the outcomes the organisation designated, the associations between findings and
 // outcomes, an AI ranking that cites why, and an investigation of a type's anomalies, clusters,
@@ -175,10 +175,11 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
   const workspace = useWorkspace();
   const say = useToast();
   const { lookup } = useVocabulary();
-  const lensId = workspace.lens?.id;
-  const finding = useQuery('readRecognitionFinding', { params: { findingId }, query: lensId === undefined ? {} : { lensId } });
+  const finding = useQuery('readRecognitionFinding', { params: { findingId }, query: {} });
   const run = useQuery('readRecognitionRun', finding.data === undefined ? null : { params: { runId: finding.data.runId } });
-  const mine = useMutation('recordRecognitionLensDisposition', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listRecognitionLenses'] });
+  // Their own decision (their own model): theirs alone, never counted for the organisation.
+  const mine = useMutation('recordMyFindingDecision', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listObjectFindings'] });
+  const undo = useMutation('removeMyFindingDecision', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding', 'listObjectFindings'] });
   const org = useMutation('dispositionRecognitionFinding', { invalidates: ['listRecognitionFindings', 'readRecognitionFinding'] });
   // D414/D416: a scan finding said in words, watched by a Cron, and asked about with a question of its own.
   const scanned = useQuery('listScanFindings', { query: { limit: 100 } }, { staleMs: 120_000 });
@@ -215,17 +216,22 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               {f.usefulness !== null ? <p className={styles.muted}>{f.usefulness.statement}</p> : null}
               {f.detector === 'name_screening' ? <ScreeningExplanation findingId={f.id} /> : null}
               {f.detector === 'clause_comparison' ? <ClauseExplanation findingId={f.id} /> : null}
-              <Section title="In your Lens" description={lensId === undefined ? 'Choose a Lens from the Lens chip at the top to keep your own decisions, apart from everyone else\'s.' : `Only you see it so in ${workspace.lens!.name}: it still counts for Crons and for everyone else.`}>
+              <Section title="For you" description="Only you see your decision: a finding you dismiss is hidden from you, and still counts for Crons and for everyone else.">
                 <div className={styles.row}>
-                  {f.lensDisposition !== null ? <Badge tone={DISPOSITION[f.lensDisposition].tone}>{DISPOSITION[f.lensDisposition].label}</Badge> : null}
+                  {f.yourDisposition !== null ? <Badge tone={DISPOSITION[f.yourDisposition].tone}>{DISPOSITION[f.yourDisposition].label}</Badge> : <span className={styles.muted}>Not decided</span>}
                   {(['confirmed', 'deferred', 'dismissed'] as const).map((d) => (
-                    <Button key={d} size="sm" disabled={f.lensDisposition === d} blocked={lensId === undefined ? 'Choose a Lens first' : mine.blocked} pending={mine.pending}
-                      onClick={() => void mine.run({ params: { lensId: lensId!, findingId: f.id }, body: { disposition: d } }).then((r) => r.ok && say(`${DISPOSITION[d].label} in your Lens`))}>
+                    <Button key={d} size="sm" disabled={f.yourDisposition === d} blocked={mine.blocked} pending={mine.pending}
+                      onClick={() => void mine.run({ params: { findingId: f.id }, body: { disposition: d } }).then((r) => r.ok && say(`${DISPOSITION[d].label} for you: only you see this`))}>
                       {d === 'confirmed' ? 'Confirm' : d === 'deferred' ? 'Defer' : 'Dismiss'}
                     </Button>
                   ))}
+                  {f.yourDisposition !== null ? (
+                    <Button size="sm" variant="ghost" pending={undo.pending}
+                      onClick={() => void undo.run({ params: { findingId: f.id } }).then((r) => r.ok && say('Your decision is removed'))}>Undo</Button>
+                  ) : null}
                 </div>
                 {mine.error !== undefined ? <ErrorMessage error={mine.error} /> : null}
+                {undo.error !== undefined ? <ErrorMessage error={undo.error} /> : null}
               </Section>
               <Section title="For the organisation" description="Counts toward the detector's threshold for everyone.">
                 <div className={styles.row}>
@@ -298,16 +304,16 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
 }
 
 function FindingsList() {
-  const workspace = useWorkspace();
   const { lookup } = useVocabulary();
   const [params, set] = useParams();
   const type = params.get('type') ?? '';
   const detector = params.get('detector') ?? '';
   const [superseded, setSuperseded] = useState(false);
-  const lensId = workspace.lens?.id;
+  // Their own dismissals are hidden from them, unless they ask to see them (to change their mind).
+  const [dismissed, setDismissed] = useState(false);
   const findings = useQuery('listRecognitionFindings', {
     query: { ...(type === '' ? {} : { objectTypeId: type }), ...(detector === '' ? {} : { detector }), includeSuperseded: superseded ? 'true' : 'false',
-      ...(lensId === undefined ? {} : { lensId }), limit: 200 },
+      includeDismissedByYou: dismissed ? 'true' : 'false', limit: 200 },
   }, { keepPrevious: true });
   const rank = useMutation('rankRecognitionFindings', { refresh: false });
   const [ranked, setRanked] = useState<Map<string, { position: number; citation: string }> | undefined>(undefined);
@@ -332,6 +338,7 @@ function FindingsList() {
           <SelectField label="Detector" value={detector} onChange={(e) => set({ detector: e.target.value })} placeholder="Every detector"
             options={detectors.map((d) => ({ value: d, label: humanise(d) }))} />
           <Checkbox label="Include superseded" checked={superseded} onChange={(e) => setSuperseded(e.target.checked)} />
+          <Checkbox label="Include ones you dismissed" checked={dismissed} onChange={(e) => setDismissed(e.target.checked)} />
         </div>
       </Toolbar>
       {rank.error !== undefined ? <ErrorMessage error={rank.error} /> : null}
@@ -345,14 +352,14 @@ function FindingsList() {
               { id: 'finding', header: 'Finding', primary: true, cell: (f) => titleOf(f, lookup) },
               { id: 'statement', header: ranked !== undefined ? 'Why' : 'What it computed', cell: (f) => <span className={styles.muted}>{ranked?.get(f.id)?.citation ?? statementOf(f)}</span> },
               { id: 'score', header: 'Score', width: 'xs', align: 'end', sortValue: (f) => f.score, cell: (f) => <span className={styles.score}>{formatNumber(f.score, 2)}</span> },
-              { id: 'yours', header: 'Your Lens', width: 'sm', cell: (f) => (f.lensDisposition === null ? '—' : <Badge tone={DISPOSITION[f.lensDisposition].tone}>{DISPOSITION[f.lensDisposition].label}</Badge>) },
+              { id: 'yours', header: 'Yours', width: 'sm', cell: (f) => (f.yourDisposition === null ? '—' : <Badge tone={DISPOSITION[f.yourDisposition].tone}>{DISPOSITION[f.yourDisposition].label}</Badge>) },
               { id: 'org', header: 'Organisation', width: 'sm', cell: (f) => (f.orgDisposition === null ? '—' : <Badge tone={DISPOSITION[f.orgDisposition].tone}>{DISPOSITION[f.orgDisposition].label}</Badge>) },
               { id: 'raised', header: 'Raised', width: 'sm', sortValue: (f) => f.raisedAt, cell: (f) => <Time value={f.raisedAt} /> },
             ]} />
             {d.withheld > 0 || d.silenced > 0 ? (
               <p className={styles.muted}>
                 {d.withheld > 0 ? `${plural(d.withheld, 'finding')} you may not see. ` : ''}
-                {d.silenced > 0 ? `${plural(d.silenced, 'finding')} dismissed in your Lens, not shown.` : ''}
+                {d.silenced > 0 ? `${plural(d.silenced, 'finding')} you dismissed, not shown: choose Include ones you dismissed to see them.` : ''}
               </p>
             ) : null}
           </>
@@ -529,16 +536,15 @@ function FoundList() {
 }
 
 export function Findings() {
-  const workspace = useWorkspace();
   const [params, set] = useParams();
   const [tab, setTab] = useTab(TABS);
   const [investigating, setInvestigating] = useState(false);
   const findingId = params.get('finding') ?? undefined;
   const blockedOf = usePermits();
-  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Findings', status: workspace.lens === undefined ? 'Viewing everything' : `Viewing through your Lens ${workspace.lens.name}` });
+  usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Findings' });
   return (
     <Page title="Findings" description="What Silo found going wrong in your systems, ranked by what matters. Each is a fact Silo worked out; you decide what it means."
-      meta={workspace.lens === undefined ? <span>What you decide here is shared with your organisation</span> : <span>Viewing through your Lens {workspace.lens.name}: what you decide here is yours</span>}
+      meta={<span>Decide for yourself, or for the organisation: only a decision for the organisation changes what others see</span>}
       actions={<Button icon="search" blocked={blockedOf('investigateRecognition')} onClick={() => setInvestigating(true)}>Investigate a type</Button>}>
       <Tabs label="Findings" tabs={TABS} current={tab} onChange={setTab} />
       <TabPanel id={tab}>

@@ -88,6 +88,12 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         description: (() => {
           // Their own calculation: told as the asker's, with how it is worked out.
           const calculation = access.own?.calculations.get(p.property.identityId);
+          // Their own set (stage 3): a question about it is about this type, where this is true.
+          if (calculation?.recipe.kind === 'in_set') {
+            const things = (own.types.get(t.type.id)?.pluralName ?? t.type.pluralName).toLowerCase();
+            return describe(`The asker's own set ${quoted(p.property.displayName)}`,
+              `true for the ${things} in it. A question about ${quoted(p.property.displayName.toLowerCase())} is about ${things} where this is true.`);
+          }
           if (calculation !== undefined) {
             return describe(`The asker's own calculation, ${quoted(p.property.displayName)}`,
               describeRecipe(calculation.recipe, (id) => t.properties.get(id)?.property.displayName ?? 'a property', { numbers: false }));
@@ -197,8 +203,9 @@ export function vocabularyView(access: ReaderAccess, own: OwnNames = access.own?
             identityId: p.property.identityId, apiName: p.property.apiName,
             ...(own_ === undefined ? { displayName: p.property.displayName } : { displayName: own_, organisationName: p.property.displayName }),
             dataType: p.property.dataType, description: p.property.description ?? null, effect: p.effect, isTimeField: times.has(p.property.identityId),
-            // Their own calculation: theirs alone, worked out from the type's own properties.
+            // Their own calculation: theirs alone, worked out from the type's own properties; or their own set (stage 3).
             ...(access.own?.calculations.has(p.property.identityId) === true ? { yours: true } : {}),
+            ...(access.own?.calculations.get(p.property.identityId)?.recipe.kind === 'in_set' ? { inSet: p.property.identityId } : {}),
           };
         }),
         defaultTimeField: fallback !== null && t.properties.has(fallback) ? fallback : null,

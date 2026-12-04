@@ -19,7 +19,8 @@ import styles from './account.view.module.css';
 
 export type OwnCalculation = Output<'readMyModel'>['calculations'][number];
 export type OwnMetric = Output<'readMyModel'>['metrics'][number];
-type Recipe = Input<'saveMyCalculation'>['body']['recipe'];
+/** A recipe a person writes here: a set is put in their model as a set, never written as a calculation. */
+type Recipe = Exclude<Input<'saveMyCalculation'>['body']['recipe'], { kind: 'in_set' }>;
 type MetricDefinition = Input<'saveMyMetric'>['body']['definition'];
 
 const DATES = new Set(['date', 'timestamp']);
@@ -28,7 +29,7 @@ const NUMERIC = new Set(['integer', 'decimal', 'money', 'duration']);
 const COMPARED: Readonly<Record<string, string>> = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most', eq: 'equal to', ne: 'not equal to' };
 
 /** What a recipe works out, in words: "the days from Due date to Received date". */
-export function recipeWords(recipe: Recipe, nameOf: (identityId: string) => string): string {
+export function recipeWords(recipe: Input<'saveMyCalculation'>['body']['recipe'], nameOf: (identityId: string) => string): string {
   const second = (r: { b?: string | undefined; number?: number | undefined }) => (r.b !== undefined ? nameOf(r.b) : String(r.number ?? ''));
   switch (recipe.kind) {
     case 'days_between': return `the days from ${nameOf(recipe.from)} to ${nameOf(recipe.to)}`;
@@ -41,6 +42,7 @@ export function recipeWords(recipe: Recipe, nameOf: (identityId: string) => stri
         : recipe.op === 'divide' ? `${a} divided by ${b}` : `${a} as a percentage of ${b}`;
     }
     case 'compare': return `whether ${nameOf(recipe.a)} is ${COMPARED[recipe.op]} ${second(recipe)}`;
+    case 'in_set': return 'whether it is in the set';
   }
 }
 
@@ -104,7 +106,7 @@ export function CalculationDialog({ onClose, preset }: { onClose: () => void; pr
   const existing = preset?.calculation;
   const [typeId, setTypeId] = useState(existing?.objectTypeId ?? preset?.typeId ?? '');
   const [name, setName] = useState(existing?.name ?? '');
-  const [parts, setParts] = useState<Parts>(partsOf(existing?.recipe));
+  const [parts, setParts] = useState<Parts>(partsOf(existing?.recipe as Recipe | undefined));
   const type = lookup?.types.get(typeId);
   const types = [...(vocabulary?.objectTypes ?? [])].sort((a, b) => a.pluralName.localeCompare(b.pluralName));
   const set = (change: Partial<Parts>) => setParts({ ...parts, ...change });

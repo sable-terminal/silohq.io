@@ -12,6 +12,7 @@ import {
 } from '../../contracts/recognition/detector.contract.ts';
 import {
   dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listScanFindings, listObjectFindings, rankFindings,
+  recordMyDisposition, removeMyDisposition,
 } from '../../contracts/recognition/finding.contract.ts';
 import {
   copyLens, createLens, listLenses, listLensShares, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens, updateLens,
@@ -48,7 +49,7 @@ export const service = defineService({
         route(createLens, c.createLens), route(listLenses, c.listLenses), route(updateLens, c.updateLens),
         route(shareLens, c.shareLens), route(listLensShares, c.listLensShares), route(revokeLensShare, c.revokeLensShare),
         route(openLens, c.openLens), route(listSharedLenses, c.listSharedLenses), route(copyLens, c.copyLens),
-        route(recordLensDisposition, c.recordLensDisposition),
+        route(recordLensDisposition, c.recordLensDisposition), route(recordMyDisposition, c.recordMyDisposition), route(removeMyDisposition, c.removeMyDisposition),
         // D314: clause libraries, and clause findings explained.
         route(cl.listClauseLibraries, clauses.listClauseLibraries), route(cl.getClauseLibrary, clauses.getClauseLibrary),
         route(cl.createClauseLibrary, clauses.createClauseLibrary), route(cl.saveClauseLibrary, clauses.saveClauseLibrary),

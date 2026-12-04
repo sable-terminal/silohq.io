@@ -44,7 +44,7 @@ const AREA: Record<string, string> = {
   calendar: 'Organisation', canvas: 'Canvases', clearance: 'Markings and clearances', clone: 'Clones', connect: 'Connections', connection: 'Connections',
   connector: 'Connections', contract: 'Billing', discovery: 'Discovery', estate: 'Clones', fde: 'AI FDE', file: 'Files', finding: 'Findings',
   fleet: 'Releases', function: 'Functions', gov: 'Lineage', graph: 'Dependency graph', iam: 'Audit log', industrial: 'Industrial systems',
-  key: 'Encryption keys', lens: 'Lenses', lineage: 'Lineage', live: 'Live state', marking: 'Markings and clearances', member: 'People',
+  key: 'Encryption keys', lens: 'Your own model', lineage: 'Lineage', live: 'Live state', marking: 'Markings and clearances', member: 'People',
   model: 'Models', mutation: 'Changes to connected systems', notebook: 'Notebooks', oauth_client: 'Connections', object: 'Objects',
   object_set: 'Saved sets', ontology: 'Ontology', operator_access: 'Silo staff access', org: 'Organisation', outcome: 'Scenarios', payment: 'Billing',
   pipeline: 'Pipelines', platform: 'Audit log', process: 'Processes', purpose: 'Purposes', query: 'Querying', recognition: 'Findings',

@@ -108,6 +108,8 @@ export const findingView = z.object({
   orgDisposition: z.enum(DISPOSITIONS).nullable(),
   /** The disposition in the Lens the request named, if any. */
   lensDisposition: z.enum(DISPOSITIONS).nullable(),
+  /** The reader's own decision (their own model, stage 3): theirs alone, never counted. */
+  yourDisposition: z.enum(DISPOSITIONS).nullable(),
   /**
    * Where the organisation turned inference on for findings (D73): the chance a finding of this
    * detector on this type is confirmed rather than dismissed, from the organisation's own
@@ -193,13 +195,15 @@ export const listFindings = defineContract({
     includeSuperseded: z.enum(['true', 'false']).default('false'),
     /** Apply a Lens: its dismissed findings are silenced for its owner (38.9). */
     lensId: z.uuid().optional(),
+    /** The reader's own dismissals are silenced for them unless they ask to see those too (to change their mind). */
+    includeDismissedByYou: z.enum(['true', 'false']).default('false'),
     limit: z.coerce.number().int().min(1).max(500).default(100),
   }),
   response: z.object({
     findings: z.array(findingView),
     /** Findings left out because the reader cannot see them. Counted, never described. */
     withheld: z.int(),
-    /** Findings silenced by the Lens's dismissals. */
+    /** Findings silenced by the reader's own dismissals (or the Lens's). */
     silenced: z.int(),
   }),
 });
@@ -272,6 +276,25 @@ export const listObjectFindings = defineContract({
   params: z.strictObject({ objectTypeId: z.uuid(), objectId: z.uuid() }),
   query: z.strictObject({ lensId: z.uuid().optional() }),
   response: z.object({ findings: z.array(findingView), withheld: z.int() }),
+});
+
+/**
+ * A person's own decision on a finding (their own model, stage 3; the Lens folded in): theirs wherever findings are shown
+ * to them, never counted toward tuning. Needs nothing beyond seeing the finding (38.11).
+ */
+export const recordMyDisposition = defineContract({
+  service: 'recognition', name: 'recordMyDisposition', method: 'PUT', path: '/v1/recognition/my-dispositions/:findingId',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ findingId: z.uuid() }),
+  body: z.strictObject({ disposition: z.enum(DISPOSITIONS) }),
+  response: z.object({ findingId: z.uuid(), disposition: z.enum(DISPOSITIONS), recordedAt: z.string() }),
+});
+
+export const removeMyDisposition = defineContract({
+  service: 'recognition', name: 'removeMyDisposition', method: 'DELETE', path: '/v1/recognition/my-dispositions/:findingId',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ findingId: z.uuid() }),
+  response: z.object({ removed: z.boolean() }),
 });
 
 /** finding.disposition: an organisation disposition, which counts toward tuning (38.5). */

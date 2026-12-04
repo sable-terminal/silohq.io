@@ -2798,6 +2798,14 @@ References: `(organisation_id, membership_id) → iam.memberships`; `(organisati
 Indexes: `(organisation_id, object_type_id)` (FK).
 Security: RLS standard. Read and written by `compile`, which checks the recipe against the person's access when it is saved (every input seen in full, recorded rather than computed, of a kind the recipe fits); each row is the person's own. Events `personal_calculation_set` (the recipe's kind), `personal_calculation_removed`, never the words or numbers. Frozen: `id`, `organisation_id`, `membership_id`, `object_type_id`, `api_name`, `created_at`. Deleted when the person removes it.
 
+### `ontology.personal_sets`
+Purpose: a saved set a person uses as a kind of thing in their own model ("my key suppliers"; stage 3): one of theirs, or one shared with them. The set stays where it is; this row says it is part of their model, so Ask understands it by name. A plan that uses it names the set by id (an `in_set` calculation), never its condition, whose values stay with the set; the planner reads the set under the runner's access when the plan runs.
+Columns: `id`, `organisation_id`, `membership_id`, `object_set_id` uuid, not null; `created_at` timestamptz, not null.
+Keys: primary key `(id)`; `unique (organisation_id, id)`; unique index `(organisation_id, membership_id, object_set_id)` (once each).
+References: `(organisation_id, membership_id) → iam.memberships`; `(organisation_id, object_set_id) → ontology.object_sets`. A set archived, or no longer shared with them, stays listed in their model as no longer there.
+Indexes: `(organisation_id, object_set_id)` (FK).
+Security: RLS standard. Written by `compile` (put in or taken out, events `personal_set_added`, `personal_set_removed`) and by `recognition` when it carries a Lens's saved sets over; each row is the person's own. Deleted when they take the set out.
+
 ### `ontology.personal_metrics`
 Purpose: a person's own metric over one object type, defined as the organisation's are (D423: a count, total, average, lowest, highest or share, its conditions, unit, better direction, target and time field), measured for them alone and offered to Ask beside the organisation's. It may measure, or count by, one of their own calculations (stage 2).
 Columns:
@@ -3873,12 +3881,13 @@ Columns:
 - `counts` jsonb, null. Added. Counts at last evaluation.
 - `evaluated_at` timestamptz, null. Added.
 - `archived_at` timestamptz, null. Added. Removal is a status change.
+- `carried_at` timestamptz, null. Added (each person's own model, stage 3, 4 Dec 2026): when its saved sets and decisions on findings were carried into its owner's own model, once, the first time they read their findings or their model. The Lens itself is kept.
 - `version` integer, not null, default 1. Added. Optimistic lock.
 - `created_at` timestamptz, not null, default `now()`.
 - `updated_at` timestamptz, not null, default `now()`. Added.
 Keys: primary key `(id)`; `unique (organisation_id, id)`; `unique (organisation_id, membership_id, name) where archived_at is null`.
 References: `(organisation_id, membership_id) → iam.memberships`.
-Indexes: the name unique index serves the workspace header Lens selector (a member's live Lenses). No GIN on `working_sets`: nothing filters inside it.
+Indexes: the name unique index serves a member's live Lenses (the header's Lens selector, until Lenses folded into each person's own model). No GIN on `working_sets`: nothing filters inside it.
 Security: RLS standard plus an owner rule in the service: private by default, readable by others only through a live `lens_shares` row. Written by `recognition`.
 
 ### `recognition.lens_dispositions`
@@ -3894,6 +3903,14 @@ References: `(organisation_id, lens_id) → recognition.lenses`; `(organisation_
 Indexes: `(organisation_id, finding_id)`: FK. The primary key serves "dispositions of this finding in the active Lens" and "all dispositions in a Lens".
 Security: RLS standard. Written by `recognition`. Cron finding conditions ignore this table by design (a finding silenced in a Lens still satisfies a condition).
 
+
+### `recognition.personal_dispositions`
+Purpose: a person's own decision on a finding (each person's own model, stage 3; Lenses folded in), theirs wherever findings are shown to them. A dismissal silences the finding for them alone; it never counts toward a threshold, and everyone else still sees the finding. A decision in one of their Lenses is recorded here too, and a Lens carried over brings its decisions, the latest on each finding winning.
+Columns: `organisation_id`, `membership_id`, `finding_id` uuid, not null; `disposition` text, not null, check in (`confirmed`, `dismissed`, `deferred`); `recorded_at` timestamptz, not null.
+Keys: primary key `(organisation_id, membership_id, finding_id)`.
+References: `(organisation_id, membership_id) → iam.memberships`; `(organisation_id, finding_id) → recognition.findings`.
+Indexes: `(organisation_id, finding_id)` (FK).
+Security: RLS standard. Written by `recognition` (a person's own decision, which needs nothing beyond seeing the finding) and by `compile` when it carries a Lens over as the person opens their model; each row is the person's own. Deleted when they undo it.
 ### `recognition.lens_links`
 Purpose: reinforced links, written when a question genuinely relates two object types through a join. Spec chapter 38 (38.9).
 Columns:

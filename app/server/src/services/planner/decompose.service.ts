@@ -50,7 +50,7 @@ import {
 } from './access.service.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from './deps.service.ts';
 import { manifestOf } from './manifests.service.ts';
-import { withCalculations } from './calculation.service.ts';
+import { setsOf, withCalculations } from './calculation.service.ts';
 import { resolvePeriod, startOfDay, type Calendar, endOfDate } from './period.service.ts';
 import { isSpatialOp, spatialOperand } from '../../utils/spatialFilter.util.ts';
 
@@ -629,8 +629,10 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   // Each person's own model: the calculations the plan carries, on every node of their type, worked out under this
   // reader's access (a reader who may not see one's inputs in full is refused it).
   if (plan.calculate !== undefined) {
+    // Their sets, read now under this reader's access (stage 3).
+    const sets = await setsOf(deps, call, plan.calculate);
     for (const [i, t] of nodeTypes.entries()) {
-      const laid = withCalculations(t, plan.calculate);
+      const laid = withCalculations(t, plan.calculate, sets);
       if (isRefusal(laid)) return laid;
       nodeTypes[i] = laid;
     }

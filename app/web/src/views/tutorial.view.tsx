@@ -49,11 +49,6 @@ export const TUTORIALS = {
     { icon: 'filter', title: 'Narrow a type', copy: 'In Object types, filter a type down to the objects you want.', link: { label: 'Object types', href: '/explorer/types/' } },
     { icon: 'star', title: 'Save it as a set', copy: 'The set keeps the filters and is read again whenever it is opened, in views, apps and Crons.' },
   ] },
-  'explorer.lenses': { need: ['types'], steps: [
-    { icon: 'lens', title: 'Create a Lens', copy: 'Your own private workspace over the shared data.' },
-    { icon: 'edit', title: 'Record your decisions', copy: 'Confirm, dismiss or defer findings in your Lens without changing anyone else\'s.' },
-    { icon: 'share', title: 'Switch or share it', copy: 'Switch Lens from the header on any page; copy or share one with others.' },
-  ] },
   'explorer.findings': { need: ['types'], steps: [
     { icon: 'eye', title: 'Configure detectors', copy: 'Choose what Recognition looks for in your data.', link: { label: 'Detectors', href: '/ontology/detectors/' } },
     { icon: 'sparkle', title: 'Read its findings', copy: 'What a detector notices is ranked here by what matters, with what it references and why.' },

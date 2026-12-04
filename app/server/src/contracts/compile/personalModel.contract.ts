@@ -87,7 +87,26 @@ export const personalMetricView = z.object({
 });
 export type PersonalMetricView = z.infer<typeof personalMetricView>;
 
-const ownModel = { names: z.array(personalNameView), calculations: z.array(personalCalculationView), metrics: z.array(personalMetricView) };
+/**
+ * Stage 3: a saved set in the person's model (theirs, or shared with them): a kind of thing Ask understands by name, where
+ * it is a set of conditions on one type or a list of its objects and the person may see what it reads.
+ */
+export const personalSetView = z.object({
+  id: z.uuid(),
+  objectSetId: z.uuid(),
+  /** The set's name; null where it is no longer there for them (removed, or no longer shared with them). */
+  name: z.string().nullable(),
+  objectTypeId: z.uuid().nullable(),
+  /** Whether Ask can answer questions about it now, and why not where it cannot. */
+  askable: z.boolean(),
+  why: z.string().nullable(),
+  addedAt: z.string(),
+});
+export type PersonalSetView = z.infer<typeof personalSetView>;
+
+const ownModel = {
+  names: z.array(personalNameView), calculations: z.array(personalCalculationView), metrics: z.array(personalMetricView), sets: z.array(personalSetView),
+};
 
 /** The signed-in person's own model, and each time an administrator read it (newest first, the latest 50). */
 export const readMyModel = defineContract({
@@ -143,6 +162,22 @@ export const removeMyMetric = defineContract({
   service: 'compile', name: 'removeMyMetric', method: 'DELETE', path: '/v1/my-model/metrics/:metricId', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ metricId: z.uuid() }),
+  response: z.object({ removed: z.boolean() }),
+});
+
+/** Puts a saved set in the person's model: one of theirs, or one shared with them. */
+export const addMySet = defineContract({
+  service: 'compile', name: 'addMySet', method: 'PUT', path: '/v1/my-model/sets', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ objectSetId: z.uuid() }),
+  response: personalSetView,
+});
+
+/** Takes a set out of the person's model; the set itself is kept. */
+export const removeMySet = defineContract({
+  service: 'compile', name: 'removeMySet', method: 'DELETE', path: '/v1/my-model/sets/:setId', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ setId: z.uuid() }),
   response: z.object({ removed: z.boolean() }),
 });
 

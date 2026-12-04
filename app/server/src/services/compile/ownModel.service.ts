@@ -4,16 +4,21 @@
 //
 // A plan that uses one of their calculations carries it (completeOwn), so the planner and executor never read a person's
 // layer: whoever runs the plan, whenever, it means what it meant, worked out under the runner's own access.
+//
+// Stage 3: their sets (a saved set of theirs, or one shared with them, put in their model) are each a yes-or-no
+// calculation of the set's type (in_set): a plan names the set by id, and the planner reads the set when the plan runs,
+// so the set's condition and its values stay with the set.
 
 import type { PersonalMetricDefinition } from '../../contracts/compile/personalModel.contract.ts';
 import { personalMetricDefinition } from '../../contracts/compile/personalModel.contract.ts';
 import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
+import { setDefinition, type SetDefinition } from '../../contracts/ontology/objectSet.contract.ts';
 import { calculationRecipe, type PlanCalculation, type QueryPlan } from '../../contracts/planner/plan.contract.ts';
-import type { PersonalMetric, PersonalProperty } from '../../models/ontology/index.model.ts';
+import type { ObjectSet, PersonalMetric, PersonalProperty, PersonalSet } from '../../models/ontology/index.model.ts';
 import type { Queryable } from '../../repos/base.repo.ts';
-import { personalMetricRepo, personalNameRepo, personalPropertyRepo } from '../../repos/ontology/index.repo.ts';
+import { objectSetRepo, personalMetricRepo, personalNameRepo, personalPropertyRepo, personalSetRepo } from '../../repos/ontology/index.repo.ts';
 import type { ReaderAccess, TypeAccess } from '../planner/access.service.ts';
-import { calculationAccess } from '../planner/calculation.service.ts';
+import { calculationAccess, type SetDefinitions } from '../planner/calculation.service.ts';
 import { NO_OWN_NAMES, ownNamesOf, type OwnNames } from './vocabulary.service.ts';
 
 export interface OwnLayer {
@@ -22,8 +27,34 @@ export interface OwnLayer {
   calculations: PlanCalculation[];
   /** Their metrics, with their definitions as stored (rows that no longer read are left out). */
   metrics: { row: PersonalMetric; definition: PersonalMetricDefinition }[];
+  /** Stage 3: the sets in their model, each with the set as they may use it now (undefined: removed, or no longer theirs to use). */
+  sets: { row: PersonalSet; set: ObjectSet | undefined }[];
+  /** The definitions of the sets they may use, by set id: what an in_set calculation reads. */
+  setDefinitions: SetDefinitions;
 }
-export const NO_OWN_LAYER: OwnLayer = { names: NO_OWN_NAMES, calculations: [], metrics: [] };
+export const NO_OWN_LAYER: OwnLayer = { names: NO_OWN_NAMES, calculations: [], metrics: [], sets: [], setDefinitions: new Map() };
+
+/** A lower snake case name made from a person's words, apart from those taken: "Days late" to days_late. */
+export function apiNameFrom(words: string, takenNames: ReadonlySet<string>): string {
+  let base = words.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (base === '') base = 'mine';
+  if (!/^[a-z]/.test(base)) base = `my_${base}`;
+  base = base.slice(0, 56).replace(/_+$/, '');
+  let candidate = base;
+  for (let n = 2; takenNames.has(candidate); n += 1) candidate = `${base}_${n}`;
+  return candidate;
+}
+
+/** The type a set is a yes-or-no property of, where it is one: a set of conditions on a type, or a list of its objects. */
+export function setTypeOf(definition: SetDefinition): string | undefined {
+  if (definition.kind === 'explicit') return definition.objectTypeId;
+  if (definition.kind === 'filter' && 'objectTypeId' in definition.base && definition.search === undefined) return definition.base.objectTypeId;
+  return undefined;
+}
+
+/** A set the person may use now: theirs, or shared with them, and not removed. */
+const usableBy = (set: ObjectSet | undefined, membershipId: string): set is ObjectSet =>
+  set !== undefined && set.archivedAt === null && (set.ownerMembershipId === membershipId || set.visibility === 'shared');
 
 /** A stored calculation as a plan carries it, or undefined where its recipe no longer reads. */
 export function calculationOf(row: PersonalProperty): PlanCalculation | undefined {
@@ -39,10 +70,31 @@ export function metricDefinitionOf(row: PersonalMetric): PersonalMetricDefinitio
 /** The person's own layer; none for a service principal or a service. */
 export async function readOwnLayer(db: Queryable, membershipId: string | undefined): Promise<OwnLayer> {
   if (membershipId === undefined) return NO_OWN_LAYER;
-  const [names, calculations, metrics] = [await personalNameRepo.mine(db, membershipId), await personalPropertyRepo.mine(db, membershipId), await personalMetricRepo.mine(db, membershipId)];
+  const [names, calculations, metrics, inModel] = [
+    await personalNameRepo.mine(db, membershipId), await personalPropertyRepo.mine(db, membershipId), await personalMetricRepo.mine(db, membershipId),
+    await personalSetRepo.mine(db, membershipId),
+  ];
+  const sets = await Promise.all(inModel.map(async (row) => {
+    const found = await objectSetRepo.findById(db, row.objectSetId);
+    return { row, set: usableBy(found, membershipId) ? found : undefined };
+  }));
+  const setDefinitions = new Map<string, SetDefinition | undefined>();
+  const taken = new Set<string>();
+  const setCalculations: PlanCalculation[] = [];
+  for (const { set } of sets) {
+    const parsed = set === undefined ? undefined : setDefinition.safeParse(set.definition);
+    if (set === undefined || parsed?.success !== true) continue;
+    setDefinitions.set(set.id, parsed.data);
+    const typeId = setTypeOf(parsed.data);
+    if (typeId === undefined) continue;
+    const apiName = apiNameFrom(`in ${set.name}`, taken);
+    taken.add(apiName);
+    setCalculations.push({ id: set.id, objectTypeId: typeId, apiName, displayName: set.name, recipe: { kind: 'in_set', objectSetId: set.id } });
+  }
   return {
     names: ownNamesOf(names),
-    calculations: calculations.flatMap((r) => calculationOf(r) ?? []),
+    calculations: [...calculations.flatMap((r) => calculationOf(r) ?? []), ...setCalculations],
+    sets, setDefinitions,
     metrics: metrics.flatMap((row) => {
       const definition = metricDefinitionOf(row);
       return definition === undefined ? [] : [{ row, definition }];
@@ -71,7 +123,7 @@ export function layOwn(access: ReaderAccess, own: OwnLayer): ReaderAccess {
   for (const c of own.calculations) {
     const type = types.get(c.objectTypeId);
     if (type === undefined) continue;
-    const p = calculationAccess(access.types.get(c.objectTypeId)!, c);
+    const p = calculationAccess(access.types.get(c.objectTypeId)!, c, own.setDefinitions);
     if ('code' in p) continue;
     types.set(type.type.id, { ...type, properties: new Map([...type.properties, [c.id, p]]) } satisfies TypeAccess);
     calculations.set(c.id, c);

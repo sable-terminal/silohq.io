@@ -2,12 +2,13 @@
 // administrators' reads.
 
 import type {
-  readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, saveMyCalculation, saveMyMetric, setMyName,
+  addMySet, readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, saveMyCalculation, saveMyMetric, setMyName,
 } from '../../contracts/compile/personalModel.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { CompileDeps } from '../../services/compile/compile.service.ts';
 import {
-  readMemberModelNow, readMyModelNow, removeMyCalculationNow, removeMyMetricNow, removeMyNameNow, saveMyCalculationNow, saveMyMetricNow, setMyNameNow,
+  addMySetNow, readMemberModelNow, readMyModelNow, removeMyCalculationNow, removeMyMetricNow, removeMyNameNow, removeMySetNow, saveMyCalculationNow, saveMyMetricNow,
+  setMyNameNow,
 } from '../../services/compile/personalModel.service.ts';
 
 export function personalModelController(deps: CompileDeps): {
@@ -18,6 +19,8 @@ export function personalModelController(deps: CompileDeps): {
   removeMyCalculation: RouteHandlers<typeof removeMyCalculation>;
   saveMyMetric: RouteHandlers<typeof saveMyMetric>;
   removeMyMetric: RouteHandlers<typeof removeMyMetric>;
+  addMySet: RouteHandlers<typeof addMySet>;
+  removeMySet: RouteHandlers<typeof removeMySet>;
   readMemberModel: RouteHandlers<typeof readMemberModel>;
 } {
   return {
@@ -28,6 +31,8 @@ export function personalModelController(deps: CompileDeps): {
     removeMyCalculation: { handle: ({ params }, ctx) => removeMyCalculationNow(deps, ctx, params.calculationId) },
     saveMyMetric: { handle: ({ body }, ctx) => saveMyMetricNow(deps, ctx, body) },
     removeMyMetric: { handle: ({ params }, ctx) => removeMyMetricNow(deps, ctx, params.metricId) },
+    addMySet: { handle: ({ body }, ctx) => addMySetNow(deps, ctx, body.objectSetId) },
+    removeMySet: { handle: ({ params }, ctx) => removeMySetNow(deps, ctx, params.setId) },
     readMemberModel: { handle: ({ params }, ctx) => readMemberModelNow(deps, ctx, params.membershipId) },
   };
 }

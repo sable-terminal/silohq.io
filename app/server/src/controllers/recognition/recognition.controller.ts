@@ -8,6 +8,7 @@ import type {
 } from '../../contracts/recognition/detector.contract.ts';
 import type {
   dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, listScanFindings, rankFindings,
+  recordMyDisposition, removeMyDisposition,
 } from '../../contracts/recognition/finding.contract.ts';
 import type {
   copyLens, createLens, listLenses, listLensShares, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens, updateLens,
@@ -40,6 +41,8 @@ export function recognitionController(deps: RecognitionDeps): {
   explainScreeningFinding: RouteHandlers<typeof explainScreeningFinding>;
   listObjectFindings: RouteHandlers<typeof listObjectFindings>;
   dispositionFinding: RouteHandlers<typeof dispositionFinding>;
+  recordMyDisposition: RouteHandlers<typeof recordMyDisposition>;
+  removeMyDisposition: RouteHandlers<typeof removeMyDisposition>;
   rankFindings: RouteHandlers<typeof rankFindings>;
   designateOutcome: RouteHandlers<typeof designateOutcome>;
   revokeOutcome: RouteHandlers<typeof revokeOutcome>;
@@ -78,7 +81,7 @@ export function recognitionController(deps: RecognitionDeps): {
       handle: (input, ctx) => findings.listFindings(deps, ctx, {
         objectTypeId: input.query.objectTypeId, detector: input.query.detector, detectorId: input.query.detectorId,
         includeSuperseded: input.query.includeSuperseded === 'true',
-        lensId: input.query.lensId, limit: input.query.limit,
+        lensId: input.query.lensId, limit: input.query.limit, includeDismissedByYou: input.query.includeDismissedByYou === 'true',
       }),
     },
     getFinding: { handle: (input, ctx) => findings.getFinding(deps, ctx, input.params.findingId, input.query.lensId) },
@@ -87,6 +90,8 @@ export function recognitionController(deps: RecognitionDeps): {
       handle: (input, ctx) => findings.listObjectFindings(deps, ctx, input.params.objectTypeId, input.params.objectId, input.query.lensId),
     },
     dispositionFinding: { handle: (input, ctx) => findings.dispositionFinding(deps, ctx, input.params.findingId, input.body) },
+    recordMyDisposition: { handle: (input, ctx) => findings.recordMyDisposition(deps, ctx, input.params.findingId, input.body.disposition) },
+    removeMyDisposition: { handle: (input, ctx) => findings.removeMyDisposition(deps, ctx, input.params.findingId) },
     rankFindings: { handle: (input, ctx) => ranking.rankFindings(deps, ctx, input.body) },
     designateOutcome: { handle: (input, ctx) => associations.designateOutcome(deps, ctx, input.body) },
     revokeOutcome: { handle: (input, ctx) => associations.revokeOutcome(deps, ctx, input.params.outcomeId) },

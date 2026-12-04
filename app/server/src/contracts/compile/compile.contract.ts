@@ -531,6 +531,8 @@ export const getVocabulary = defineContract({
         isTimeField: z.boolean(),
         /** The reader's own calculation (their own model, stage 2): theirs alone, its description says how it is worked out. */
         yours: z.literal(true).optional(),
+        /** Stage 3: one of the reader's own sets, as a yes-or-no property of its type (in it or not), by the set's id. */
+        inSet: z.uuid().optional(),
       })),
       defaultTimeField: z.uuid().nullable(),
       /** The connections it reads from (its contributing objects'), by id: which connected systems a question can reach. */

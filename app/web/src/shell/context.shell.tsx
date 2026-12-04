@@ -1,7 +1,7 @@
 'use client';
 
 // What every page in the workspace knows: the session, the person, their organisations, where
-// the organisation lives, their preferences, the active Lens (spec 38.9), and what the page has
+// the organisation lives, their preferences, and what the page has
 // told the shell about itself (the Ask scope, its status line, its commands for search).
 //
 // The session is handled here once (guarantee 4): when any request finds it ended, every read is
@@ -12,7 +12,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Input, Output } from '../api/client.api.ts';
 import { useClientStatus, useData, useMutation, useQuery } from '../data/query.data.ts';
-import { readStored, writeStored } from '../hooks/storage.hook.ts';
 import { here, signInHref } from '../utils/href.util.ts';
 import { useAction } from '../hooks/action.hook.ts';
 
@@ -38,7 +37,7 @@ export interface PageContext {
   commands?: readonly PageCommand[] | undefined;
 }
 
-export type PanelName = 'search' | 'create' | 'notifications' | 'help' | 'tickets' | 'profile' | 'lens';
+export type PanelName = 'search' | 'create' | 'notifications' | 'help' | 'tickets' | 'profile';
 
 export interface PanelRequest {
   name: PanelName;
@@ -48,7 +47,6 @@ export interface PanelRequest {
   route?: string | undefined;
 }
 
-export interface Lens { id: string; name: string }
 
 export interface Workspace {
   session: Output<'currentSession'>;
@@ -59,8 +57,6 @@ export interface Workspace {
   setPreferences(changes: { railCollapsed?: boolean; askPanelOpen?: boolean }): void;
   /** Absent when the person may not read it, or it could not be read. */
   residency: Output<'getResidency'> | undefined;
-  lens: Lens | undefined;
-  setLens(lens: Lens | undefined): void;
   page: PageContext;
   setPage(page: PageContext | undefined): void;
   panel: PanelRequest | undefined;
@@ -101,9 +97,6 @@ export function usePageContext(page: PageContext): void {
 type TabMessage = { type: 'signed-out' } | { type: 'switched'; organisationId: string };
 const CHANNEL = 'silo.session';
 
-function lensKey(membershipId: string): string {
-  return `silo.lens.${membershipId}`;
-}
 
 export type Opening = { state: 'opening' } | { state: 'failed'; error: unknown; retry: () => void } | { state: 'open'; workspace: Workspace };
 
@@ -130,7 +123,6 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
 
   const [page, setPageState] = useState<PageContext>({});
   const [panel, setPanel] = useState<PanelRequest | undefined>(undefined);
-  const [lens, setLensState] = useState<Lens | undefined>(undefined);
   const [localPreferences, setLocalPreferences] = useState<{ railCollapsed?: boolean; askPanelOpen?: boolean }>({});
   const [pendingQuestion, setPendingQuestion] = useState<string | undefined>(undefined);
 
@@ -170,10 +162,6 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
     return () => channel.close();
   }, [cache, toSignIn]);
 
-  const membershipId = session.data?.membershipId ?? undefined;
-  useEffect(() => {
-    if (membershipId !== undefined) setLensState(readStored<Lens | undefined>(lensKey(membershipId), undefined));
-  }, [membershipId]);
 
   // A migration's read-only window known from the residency read, before any write is refused.
   const { status: statusStore } = useData();
@@ -205,11 +193,6 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
         void savePreferences.run({ body: changes });
       },
       residency: residency.data,
-      lens,
-      setLens(next) {
-        setLensState(next);
-        if (membershipId !== undefined) writeStored(lensKey(membershipId), next);
-      },
       page,
       setPage,
       panel,
@@ -264,7 +247,7 @@ export function WorkspaceProvider({ children, fallback }: { children: ReactNode;
         window.location.assign('/');
       },
     };
-  }, [ready, session.data, person.data, memberships.data, rail.data, preferences.data, localPreferences, residency.data, lens, membershipId, page, setPage, panel,
+  }, [ready, session.data, person.data, memberships.data, rail.data, preferences.data, localPreferences, residency.data, page, setPage, panel,
     pendingQuestion, savePreferences, signOutCall, singleLogout, switchCall, cache, router]);
 
   if (workspace === undefined) {

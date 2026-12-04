@@ -18,7 +18,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import type { Output } from '../../api/client.api.ts';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, TextField } from '../../components/field.component.tsx';
+import { Checkbox, FormActions, TextField } from '../../components/field.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { Page } from '../../components/page.component.tsx';
 import { Popover } from '../../components/popover.component.tsx';
@@ -427,6 +427,9 @@ function SaveAsSet({ type, filters, open, onClose }: { type: ObjectType; filters
   const [, set] = useParams();
   const saveSet = useMutation('saveOntologyObjectSet', { invalidates: ['listOntologyObjectSets'] });
   const saveView = useMutation('saveWorkspaceView', { invalidates: ['listWorkspaceViews'] });
+  // Their own model (stage 3): a set they save is put in it, so Ask understands it by name, unless they say not.
+  const addToModel = useMutation('addMySet', { invalidates: ['readMyModel', 'readVocabulary'] });
+  const [inModel, setInModel] = useState(true);
   const [name, setName] = useState(`${type.pluralName}${filters.length > 0 ? ' (filtered)' : ''}`);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -436,20 +439,27 @@ function SaveAsSet({ type, filters, open, onClose }: { type: ObjectType; filters
     if (!made.ok) return;
     const view = await saveView.run({ body: { kind: 'object_set', name: name.trim(), objectSetId: made.data.id } });
     if (!view.ok) return;
-    say(`Saved as “${view.data.name}”.`);
+    if (inModel) {
+      const added = await addToModel.run({ body: { objectSetId: made.data.id } });
+      if (!added.ok) return;
+    }
+    say(inModel ? `Saved as “${view.data.name}”: Ask understands it by name, for you alone` : `Saved as “${view.data.name}”.`);
     onClose();
     set({ view: view.data.id, type: undefined, f: undefined, s: undefined, q: undefined, o: undefined }, { push: true });
   };
   return (
-    <Dialog open={open} onClose={onClose} title="Save as an object set" size="sm" busy={saveSet.pending || saveView.pending}
+    <Dialog open={open} onClose={onClose} title="Save as a set" size="sm" busy={saveSet.pending || saveView.pending || addToModel.pending}
       description="It keeps the filters, not the objects, and is read again whenever it is opened. Private to you until you share it.">
       <form onSubmit={(e) => void submit(e)} className={styles.form}>
         <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <Checkbox label="Ask about it by name" hint={`Puts it in your model: "${name.trim() || 'it'}" in a question means these ${type.pluralName.toLowerCase()}, for you alone.`}
+          checked={inModel} onChange={(e) => setInModel(e.target.checked)} />
         {saveSet.error !== undefined ? <ErrorMessage error={saveSet.error} /> : null}
         {saveView.error !== undefined ? <ErrorMessage error={saveView.error} /> : null}
+        {addToModel.error !== undefined ? <ErrorMessage error={addToModel.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={saveSet.pending || saveView.pending} blocked={saveSet.blocked} disabled={name.trim() === ''}>Save</Button>
+          <Button type="submit" variant="primary" pending={saveSet.pending || saveView.pending || addToModel.pending} blocked={saveSet.blocked} disabled={name.trim() === ''}>Save</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -513,7 +523,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
         <>
           <Button icon="edit" variant="ghost" onClick={() => setNaming(true)}>Call them something else</Button>
           <Button icon="plus" variant="ghost" onClick={() => setCalculating(true)}>Add a column of your own</Button>
-          <Button icon="star" disabled={answer === undefined} onClick={() => setSaving(true)}>Save as object set</Button>
+          <Button icon="star" disabled={answer === undefined} onClick={() => setSaving(true)}>Save as a set</Button>
           <LinkButton icon="chart" href={hrefWith('/explorer/analyses/', { type: type.id, f: filters.length === 0 ? undefined : filtersToParam(filters) })}>Analyse</LinkButton>
         </>
       )}>

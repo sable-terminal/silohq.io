@@ -1,10 +1,12 @@
 'use client';
 
 // Your model (docs/siloPersonalModel.doc.md; 4 Dec 2026): a person's own names for what Silo shows (kinds of thing, their
-// properties and links, and the organisation's metrics), their own calculations and metrics (stage 2), which Silo uses for
-// them alone (Explore, Ask, Home), and each time an administrator looked at them. Nothing of theirs changes anybody's access
+// properties and links, and the organisation's metrics), their own calculations and metrics (stage 2), and their sets
+// (stage 3: saved sets Ask understands by name, and what older Lenses kept), which Silo uses for them alone (Explore, Ask,
+// Home), and each time an administrator looked at them. Nothing of theirs changes anybody's access
 // or anybody else's view: the organisation's model keeps its own names.
 
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
@@ -19,7 +21,10 @@ import { useToast } from '../../components/toast.component.tsx';
 import type { Output } from '../../api/client.api.ts';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
+import { findingHref, objectHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
+import { hrefWith } from '../../utils/href.util.ts';
+import { plural } from '../../utils/format.util.ts';
 import { metricSentence, metricValue, type Metric } from '../ontology/metricWords.view.ts';
 import { CalculationDialog, OwnMetricDialog, recipeWords, type CalculationPreset, type OwnCalculation, type OwnMetric } from './measures.view.tsx';
 import styles from './account.view.module.css';
@@ -149,6 +154,69 @@ export function NameDialog({ open, onClose, preset }: { open: boolean; onClose: 
   );
 }
 
+type OwnSet = Output<'readMyModel'>['sets'][number];
+
+/** Putting a saved set in your model: one of yours, or one shared with you, not in it yet. */
+function AddSetDialog({ inModel, onClose }: { inModel: ReadonlySet<string>; onClose: () => void }) {
+  const say = useToast();
+  const sets = useQuery('listOntologyObjectSets', { query: {} });
+  const add = useMutation('addMySet', { invalidates: ['readMyModel', 'readVocabulary'] });
+  const [chosen, setChosen] = useState('');
+  const open = (sets.data?.objectSets ?? []).filter((x) => !inModel.has(x.id));
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (chosen === '') return;
+    const r = await add.run({ body: { objectSetId: chosen } });
+    if (r.ok) {
+      say(r.data.askable ? `${r.data.name} is in your model: Ask understands it by name` : `${r.data.name} is in your model. ${r.data.why ?? ''}`);
+      onClose();
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} title="Add a saved set to your model" busy={add.pending}
+      description="Ask then understands it by name, for you alone. A set shared with you stays its owner's: you use it as it is.">
+      <form className={styles.enrol} onSubmit={(e) => void submit(e)} aria-label="Add a saved set">
+        <QueryView query={sets} what="Your saved sets" isEmpty={() => open.length === 0}
+          empty={<EmptyNote>Every saved set you can use is in your model already. Save a filtered list in Explore to make another.</EmptyNote>}>
+          {() => <SelectField label="Set" value={chosen} placeholder="Choose a set" onChange={(e) => setChosen(e.target.value)} options={open.map((x) => ({ value: x.id, label: x.name }))} />}
+        </QueryView>
+        {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose} disabled={add.pending}>Cancel</Button>
+          <Button type="submit" variant="primary" pending={add.pending} disabled={chosen === ''}>Add it</Button>
+        </FormActions>
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * What a person's older Lenses kept besides saved sets and decisions (which are in their model now): lists of findings and
+ * of objects gathered by hand, kept as they were. Shown only where there are any.
+ */
+function KeptFromLenses() {
+  const { lookup } = useVocabulary();
+  const lenses = useQuery('listRecognitionLenses', {}, { staleMs: 5 * 60_000 });
+  const lists = (lenses.data?.lenses ?? []).flatMap((l) => l.workingSets.filter((w) => w.kind !== 'object_set').map((w) => ({ lens: l.name, list: w })));
+  if (lists.length === 0) return null;
+  return (
+    <div aria-label="Kept from your Lenses">
+      <p className={styles.muted}>Kept from your Lenses, as they were:</p>
+      <ul>
+        {lists.map(({ lens, list }, i) => (
+          <li key={`${lens}:${i}`}>
+            <strong>{list.name}</strong>{' '}
+            {list.kind === 'findings' ? <span>{plural(list.findingIds.length, 'finding')}: {list.findingIds.slice(0, 5).map((id, n) => <span key={id}>{n > 0 ? ', ' : ''}<Link href={findingHref(id) as never}>{n + 1}</Link></span>)}</span>
+              : list.kind === 'objects' ? <span>{plural(list.objectIds.length, lookup?.typeName(list.objectTypeId) ?? 'object')}: {list.objectIds.slice(0, 5).map((id, n) => (
+                <span key={id}>{n > 0 ? ', ' : ''}<Link href={objectHref({ objectTypeId: list.objectTypeId, objectId: id }) as never}>{n + 1}</Link></span>
+              ))}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** One of a person's metrics as the organisation's metric words read it. */
 const asMetric = (m: OwnMetric): Metric => ({ ...m.definition, id: m.id, apiName: m.apiName, displayName: m.name, objectTypeId: m.objectTypeId, status: 'active' }) as unknown as Metric;
 
@@ -160,6 +228,8 @@ export function YourModel() {
   const remove = useMutation('removeMyName', { invalidates: ['readMyModel', 'readVocabulary', 'measureOntologyMetrics'] });
   const removeCalculation = useMutation('removeMyCalculation', { invalidates: ['readMyModel', 'readVocabulary'] });
   const removeMetric = useMutation('removeMyMetric', { invalidates: ['readMyModel', 'measureOntologyMetrics'] });
+  const removeSet = useMutation('removeMySet', { invalidates: ['readMyModel', 'readVocabulary'] });
+  const [picking, setPicking] = useState(false);
   const [naming, setNaming] = useState<NamePreset | 'new' | undefined>(undefined);
   const [calculating, setCalculating] = useState<CalculationPreset | undefined>(undefined);
   const [measuring, setMeasuring] = useState<OwnMetric | 'new' | undefined>(undefined);
@@ -243,6 +313,26 @@ export function YourModel() {
         </QueryView>
         {removeMetric.error !== undefined ? <ErrorMessage error={removeMetric.error} /> : null}
       </Section>
+      <Section title="Your sets" description="Saved sets you use as kinds of thing: Ask understands each by name, for you alone. The sets themselves stay where they are."
+        actions={<Button size="sm" icon="plus" onClick={() => setPicking(true)}>Add a saved set</Button>}>
+        <QueryView query={model} what="Your sets" isEmpty={(d) => d.sets.length === 0}
+          empty={<EmptyNote>No sets in your model yet. Save a filtered list in Explore as a set, or add one you already have.</EmptyNote>}>
+          {(d) => (
+            <DataTable label="Your sets" rows={d.sets} rowKey={(x) => x.id} columns={[
+              { id: 'name', header: 'Set', primary: true, cell: (x: OwnSet) => (x.name === null ? <span className={styles.muted}>A set no longer there for you</span>
+                : <Link href={hrefWith('/explorer/sets/', { set: x.objectSetId }) as never}>{x.name}</Link>) },
+              { id: 'of', header: 'Of', cell: (x) => (x.objectTypeId === null ? '—' : lookup?.typeName(x.objectTypeId, true) ?? '') },
+              { id: 'ask', header: 'In Ask', cell: (x) => (x.askable ? 'Understood by name' : <span className={styles.muted}>{x.why}</span>) },
+              { id: 'act', header: <span className="visually-hidden">Take out</span>, align: 'end', cell: (x) => (
+                <Button size="sm" variant="ghost" pending={removeSet.pending}
+                  onClick={() => void removeSet.run({ params: { setId: x.id } }).then((r) => r.ok && say(`${x.name ?? 'The set'} is out of your model; the set itself is kept`))}>Take out</Button>
+              ) },
+            ]} />
+          )}
+        </QueryView>
+        {removeSet.error !== undefined ? <ErrorMessage error={removeSet.error} /> : null}
+        <KeptFromLenses />
+      </Section>
       <Section title="Who has looked" description="Each time an administrator looked at your model, newest first.">
         <QueryView query={model} what="Who has looked" isEmpty={(d) => d.reads.length === 0} empty={<EmptyNote>No administrator has looked at your model.</EmptyNote>}>
           {(d) => (
@@ -256,6 +346,7 @@ export function YourModel() {
       {naming !== undefined ? <NameDialog open onClose={() => setNaming(undefined)} preset={naming === 'new' ? undefined : naming} /> : null}
       {calculating !== undefined ? <CalculationDialog onClose={() => setCalculating(undefined)} preset={calculating} /> : null}
       {measuring !== undefined ? <OwnMetricDialog onClose={() => setMeasuring(undefined)} metric={measuring === 'new' ? undefined : measuring} /> : null}
+      {picking ? <AddSetDialog inModel={new Set((model.data?.sets ?? []).map((x) => x.objectSetId))} onClose={() => setPicking(false)} /> : null}
     </Page>
   );
 }
@@ -266,7 +357,7 @@ export function TheirModelTables({ model }: { model: Output<'readMemberModel'> }
   const ontology = useQuery('readOntology', { query: {} }, { staleMs: 5 * 60_000 });
   const metricNames: MetricNames = new Map((ontology.data?.metrics ?? []).map((m) => [m.id, m.displayName]));
   const names = { type: (id: string, plural?: boolean) => lookup?.organisationTypeName(id, plural) ?? 'records', property: (id: string) => lookup?.organisationPropertyName(id) ?? 'something you cannot see' };
-  if (model.names.length + model.calculations.length + model.metrics.length === 0) return <EmptyNote>They have not named, calculated or measured anything of their own.</EmptyNote>;
+  if (model.names.length + model.calculations.length + model.metrics.length + model.sets.length === 0) return <EmptyNote>They have not named, calculated or measured anything of their own.</EmptyNote>;
   return (
     <>
       {model.names.length > 0 ? (
@@ -279,6 +370,12 @@ export function TheirModelTables({ model }: { model: Output<'readMemberModel'> }
         <DataTable label="Their calculations" rows={model.calculations} rowKey={(c) => c.id} columns={[
           { id: 'name', header: 'Calculation', primary: true, cell: (c) => c.name },
           { id: 'how', header: 'Works out', cell: (c) => c.says ?? <span className={styles.muted}>On something you cannot see</span> },
+        ]} />
+      ) : null}
+      {model.sets.length > 0 ? (
+        <DataTable label="Their sets" rows={model.sets} rowKey={(x) => x.id} columns={[
+          { id: 'name', header: 'Set', primary: true, cell: (x) => x.name ?? <span className={styles.muted}>A set no longer there</span> },
+          { id: 'of', header: 'Of', cell: (x) => (x.objectTypeId === null ? '—' : lookup?.organisationTypeName(x.objectTypeId, true) ?? '') },
         ]} />
       ) : null}
       {model.metrics.length > 0 ? (

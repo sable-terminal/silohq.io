@@ -47,7 +47,6 @@ export const CREATE: readonly CreateGroup[] = [
       { label: 'Report', description: 'A document with live figures', icon: 'document', href: '/studio/reports/?new=1', route: 'createReport', keywords: ['note', 'notes', 'document'] },
       { label: 'Notebook', description: 'Cells over your data', icon: 'document', href: '/studio/notebooks/?new=1', route: 'createNotebook' },
       { label: 'Process analysis', description: 'Mine a process from history', icon: 'branch', href: '/studio/processes/?new=1', route: 'createProcess' },
-      { label: 'Lens', description: 'Your own private workspace', icon: 'lens', href: '/explorer/lenses/?new=1', route: 'createRecognitionLens' },
     ],
   },
   {

@@ -30,6 +30,7 @@ export * from './personalMetric.model.ts';
 export * from './personalModelRead.model.ts';
 export * from './personalName.model.ts';
 export * from './personalProperty.model.ts';
+export * from './personalSet.model.ts';
 export * from './planBinding.model.ts';
 export * from './property.model.ts';
 export * from './propertyIdentity.model.ts';

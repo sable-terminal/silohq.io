@@ -112,13 +112,14 @@ describe('the web client in a browser', { skip }, () => {
     assert.equal(await page.getByRole('navigation', { name: 'Connections sections' }).getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the section is marked');
     await nav.getByRole('button', { name: /Acme/ }).waitFor();
 
-    // The header: search, + and the Lens on the left; the split screen, Settings, Notifications, Help, Tickets, then Profile at the right edge.
+    // The header: search and + on the left (no Lens: each person's own model holds what it did); the split screen, Settings, Notifications, Help, Tickets, then Profile at the right edge.
     const header = page.getByRole('banner');
     const controls = await header.locator('button, a').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
     const at = (name: RegExp) => controls.findIndex((label) => name.test(label));
-    const order = [/^Search/, /^New$/, /^Lens/, /^Split screen/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Support tickets$/, /^Your account/].map(at);
+    const order = [/^Search/, /^New$/, /^Split screen/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Support tickets$/, /^Your account/].map(at);
     assert.ok(order.every((i) => i >= 0), `every control is there: ${JSON.stringify(controls)}`);
     assert.deepEqual([...order].sort((a, b) => a - b), order, `in order: ${JSON.stringify(controls)}`);
+    assert.ok(!controls.some((label) => /Lens/.test(label)), 'the word Lens has left the interface');
     await shot(page, 'workspace');
 
     // "/" opens search; it finds settings by name and goes to them on Enter.

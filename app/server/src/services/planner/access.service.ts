@@ -46,6 +46,10 @@ export interface PropertyAccess {
   computed?: {
     functionVersionId: string; expression: string; inputs: string[]; costLimit: number;
     links?: { linkTypeId: string; apiName: string; otherTypeId: string; properties: { identityId: string; apiName: string }[] }[] | undefined;
+    /** A saved set's condition (their own model, stage 3): an empty or undecided input is null to it, as a set's run reads it. */
+    nulls?: boolean | undefined;
+    /** An explicit set's members, by Silo object id: in the set or not, with no expression. */
+    members?: ReadonlySet<string> | undefined;
   } | undefined;
   /**
    * D381: a value read from the object's text by Silo's AI for one question (its inputs are computed.inputs): what to find.

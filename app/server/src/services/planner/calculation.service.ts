@@ -7,11 +7,23 @@
 //   function over what the caller cannot see).
 // - The expression is written here from the recipe, never taken from the plan, so a plan carries no code of its own.
 // - Days are whole days of the UTC calendar between dates; between two times, or a time and now, they are fractional.
+// - A saved set (stage 3, in_set) is read when the plan runs, under the runner's access (a set they may not use is
+//   refused): a set of conditions on the type is its condition, an empty or undecided value null to it, as running the set
+//   reads it; a list of objects is its members. Other sets (over links, combined, over an interface, searched) are opened
+//   in Explore rather than asked about.
 
+import { getObjectSet, type SetDefinition } from '../../contracts/ontology/objectSet.contract.ts';
 import type { CalculationRecipe, PlanCalculation, Refusal } from '../../contracts/planner/plan.contract.ts';
 import { recipeInputs } from '../../contracts/planner/plan.contract.ts';
+import { isAppError } from '../../utils/errors.util.ts';
 import { uuidv5 } from '../../utils/siloObjectId.util.ts';
 import type { PropertyAccess, TypeAccess } from './access.service.ts';
+import { callOptions, type PlanCall, type PlannerDeps } from './deps.service.ts';
+
+/** The sets a plan's calculations name, as the runner may use them: a definition, or undefined where they may not. */
+export type SetDefinitions = ReadonlyMap<string, SetDefinition | undefined>;
+/** Steps a set's condition may take for one object, as running the set allows it. */
+const SET_COST = 10_000;
 
 /** Steps an expression may take for one object: a recipe's is a handful. */
 const CALCULATION_COST = 200;
@@ -45,6 +57,7 @@ export function describeRecipe(recipe: CalculationRecipe, nameOf: (identityId: s
       const said: Readonly<Record<string, string>> = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most', eq: 'equal to', ne: 'not equal to' };
       return `whether ${nameOf(recipe.a)} is ${said[recipe.op]} ${second(recipe)}`;
     }
+    case 'in_set': return 'whether it is in the set';
   }
 }
 
@@ -55,7 +68,7 @@ function resultType(recipe: CalculationRecipe, typeOf: (id: string) => string): 
     case 'days_since': return typeOf(recipe.from) === 'date' ? 'integer' : 'decimal';
     case 'days_until': return typeOf(recipe.to) === 'date' ? 'integer' : 'decimal';
     case 'arithmetic': return 'decimal';
-    case 'compare': return 'boolean';
+    case 'compare': case 'in_set': return 'boolean';
   }
 }
 
@@ -87,6 +100,7 @@ function expressionOf(recipe: CalculationRecipe, input: (id: string) => Property
       const b = recipe.b !== undefined ? (dates ? seconds(recipe.b) : number(recipe.b)) : literal(recipe.number!);
       return `${a} ${OPERATOR[recipe.op]} ${b}`;
     }
+    case 'in_set': return '';
   }
 }
 
@@ -104,16 +118,27 @@ function misfit(recipe: CalculationRecipe, typeOf: (id: string) => string): stri
       if (all(ids, DATES) && recipe.b !== undefined) return undefined;
       return 'a comparison is between two numbers, or two dates or times';
     }
+    case 'in_set': return undefined;
   }
 }
 
-/**
- * The calculation as a property of its type for this reader, or why it cannot be: an input missing from what they may
- * see, shown to them only in part (masked or redacted), itself worked out (a calculation reads recorded values), or of a
- * kind the recipe does not fit.
- */
-export function calculationAccess(type: TypeAccess, c: PlanCalculation): PropertyAccess | Refusal {
-  const ids = recipeInputs(c.recipe);
+/** Each set the calculations name, read as the runner may use it (theirs, or shared with them, and not removed). */
+export async function setsOf(deps: PlannerDeps, call: PlanCall, calculations: readonly PlanCalculation[] | undefined): Promise<SetDefinitions> {
+  const out = new Map<string, SetDefinition | undefined>();
+  for (const c of calculations ?? []) {
+    if (c.recipe.kind !== 'in_set' || out.has(c.recipe.objectSetId)) continue;
+    try {
+      out.set(c.recipe.objectSetId, (await deps.services.call(getObjectSet, { params: { objectSetId: c.recipe.objectSetId } }, callOptions(call))).definition);
+    } catch (error) {
+      if (!isAppError(error) || (error.category !== 'not_found' && error.category !== 'forbidden')) throw error;
+      out.set(c.recipe.objectSetId, undefined);
+    }
+  }
+  return out;
+}
+
+/** Checks that each input is one the reader sees in full and recorded; the first that is not, refused. */
+function checkInputs(type: TypeAccess, c: PlanCalculation, ids: readonly string[]): Refusal | undefined {
   for (const id of ids) {
     const p = type.properties.get(id);
     if (p === undefined) {
@@ -132,13 +157,50 @@ export function calculationAccess(type: TypeAccess, c: PlanCalculation): Propert
       });
     }
   }
+  return undefined;
+}
+
+/** A saved set as a yes-or-no property of its type: in the set, or not. */
+function setAccess(type: TypeAccess, c: PlanCalculation & { recipe: { kind: 'in_set' } }, apiName: string, sets: SetDefinitions | undefined): PropertyAccess | Refusal {
+  const definition = sets?.get(c.recipe.objectSetId);
+  if (definition === undefined) {
+    return refuse('plan.set_unavailable', `${c.displayName} is a set that is no longer there, or not one you may use`, { element: { kind: 'plan' } });
+  }
+  const property = {
+    identityId: c.id, apiName, displayName: c.displayName, description: 'Your own set: whether each is in it', dataType: 'boolean' as const, typeParams: {},
+    nullable: false, isMatchKey: false, sharedPropertyId: null, computedFunctionVersionId: null, status: 'active' as const, mappings: [],
+  };
+  if (definition.kind === 'explicit' && definition.objectTypeId === type.type.id) {
+    return { property, effect: 'allow', computed: { functionVersionId: uuidv5(c.id, 'members'), expression: '', inputs: [], costLimit: 0, members: new Set(definition.ids) } };
+  }
+  if (definition.kind === 'filter' && 'objectTypeId' in definition.base && definition.base.objectTypeId === type.type.id && definition.search === undefined) {
+    const wrong = checkInputs(type, c, definition.predicate.properties);
+    if (wrong !== undefined) return wrong;
+    return {
+      property, effect: 'allow',
+      computed: { functionVersionId: uuidv5(c.id, definition.predicate.cel), expression: definition.predicate.cel, inputs: [...definition.predicate.properties], costLimit: SET_COST, nulls: true },
+    };
+  }
+  return refuse('plan.set_unsupported', `${c.displayName} is a set Silo answers by opening it: open it in Explore`, { element: { kind: 'plan' } });
+}
+
+/**
+ * The calculation as a property of its type for this reader, or why it cannot be: an input missing from what they may
+ * see, shown to them only in part (masked or redacted), itself worked out (a calculation reads recorded values), or of a
+ * kind the recipe does not fit.
+ */
+export function calculationAccess(type: TypeAccess, c: PlanCalculation, sets?: SetDefinitions): PropertyAccess | Refusal {
+  // Named apart from the organisation's own property of that name, so the answer's columns never meet.
+  const clash = [...type.properties.values()].some((p) => p.property.apiName === c.apiName && p.property.identityId !== c.id);
+  if (c.recipe.kind === 'in_set') return setAccess(type, c as PlanCalculation & { recipe: { kind: 'in_set' } }, clash ? `${c.apiName.slice(0, 58)}_mine` : c.apiName, sets);
+  const ids = recipeInputs(c.recipe);
+  const wrongInput = checkInputs(type, c, ids);
+  if (wrongInput !== undefined) return wrongInput;
   const typeOf = (id: string) => type.properties.get(id)!.property.dataType;
   const wrong = misfit(c.recipe, typeOf);
   if (wrong !== undefined) return refuse('plan.calculation_input', `${c.displayName} cannot be worked out: ${wrong}`, { element: { kind: 'plan' } });
   const expression = expressionOf(c.recipe, (id) => type.properties.get(id)!);
-  // Named apart from the organisation's own property of that name, so the answer's columns never meet.
-  const taken = [...type.properties.values()].some((p) => p.property.apiName === c.apiName && p.property.identityId !== c.id);
-  const apiName = taken ? `${c.apiName.slice(0, 58)}_mine` : c.apiName;
+  const apiName = clash ? `${c.apiName.slice(0, 58)}_mine` : c.apiName;
   return {
     property: {
       identityId: c.id, apiName, displayName: c.displayName,
@@ -153,12 +215,12 @@ export function calculationAccess(type: TypeAccess, c: PlanCalculation): Propert
 }
 
 /** The type with each of the plan's calculations over it added as a property, or the first that cannot be. */
-export function withCalculations(type: TypeAccess, calculations: readonly PlanCalculation[] | undefined): TypeAccess | Refusal {
+export function withCalculations(type: TypeAccess, calculations: readonly PlanCalculation[] | undefined, sets?: SetDefinitions): TypeAccess | Refusal {
   const mine = (calculations ?? []).filter((c) => c.objectTypeId === type.type.id);
   if (mine.length === 0) return type;
   const properties = new Map(type.properties);
   for (const c of mine) {
-    const p = calculationAccess(type, c);
+    const p = calculationAccess(type, c, sets);
     if ('code' in p) return p;
     properties.set(c.id, p);
   }

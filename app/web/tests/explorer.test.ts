@@ -14,6 +14,7 @@ import { service as searchService } from '../../server/src/routes/search/index.r
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
 import { readMyModel, setMyName } from '../../server/src/contracts/compile/personalModel.contract.ts';
+import { getVocabulary } from '../../server/src/contracts/compile/compile.contract.ts';
 import { grantConnection } from '../../server/src/contracts/policy/governance.contract.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
@@ -121,10 +122,11 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
   });
 
   test('a result saved as an object set, private to its owner, reopened and read again', async () => {
-    await page.getByRole('button', { name: 'Save as object set' }).click();
-    await page.getByLabel('Name').fill('Northern suppliers');
+    await page.getByRole('button', { name: 'Save as a set' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Northern suppliers');
+    assert.equal(await page.getByRole('checkbox', { name: /Ask about it by name/ }).isChecked(), true, 'put in their model unless they say not');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.getByText('Saved as “Northern suppliers”.').waitFor();
+    await page.getByText('Saved as “Northern suppliers”: Ask understands it by name, for you alone').waitFor();
 
     // Cmd-K finds the saved view, and the type.
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
@@ -372,6 +374,37 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
     await page.getByRole('table', { name: 'Objects' }).waitFor();
     assert.ok(!(await page.getByRole('table', { name: 'Objects' }).getByRole('columnheader').allTextContents()).includes('Doubled rating'));
+    assert.deepEqual(problems, []);
+  });
+
+  test('their sets: a set saved from Explore is in their model, Ask understands it by name, it can be taken out and added back; Lenses lead to Your model (stage 3)', async () => {
+    // The old Lenses address opens Your model.
+    await page.goto(`${origin}/explorer/lenses/`);
+    await page.waitForURL(`${origin}/account/model/`);
+    const sets = page.getByRole('table', { name: 'Your sets' });
+    await sets.getByRole('row', { name: /Northern suppliers.*Suppliers.*Understood by name/ }).waitFor();
+    // Explore offers it as a filter of suppliers, and never as a column.
+    const supplierType = r.type('supplier');
+    const vocabulary = await r.gateway.call(getVocabulary, { query: {} }, r.cell.as(r.root));
+    const own = vocabulary.objectTypes.find((t) => t.id === supplierType.id)!.properties.find((p) => p.displayName === 'Northern suppliers')!;
+    assert.deepEqual([own.dataType, own.yours, own.inSet !== undefined], ['boolean', true, true]);
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    await page.getByRole('table', { name: 'Objects' }).waitFor();
+    assert.ok(!(await page.getByRole('table', { name: 'Objects' }).getByRole('columnheader').allTextContents()).includes('Northern suppliers'));
+    await shot(page, 'own-sets-explore');
+
+    // Taken out (the set kept), and added back.
+    await page.goto(`${origin}/account/model/`);
+    await sets.getByRole('button', { name: 'Take out' }).click();
+    await page.getByText(/^Northern suppliers is out of your model; the set itself is kept/).waitFor();
+    await page.getByText(/^No sets in your model yet/).waitFor();
+    await page.getByRole('button', { name: 'Add a saved set' }).click();
+    const adding = page.getByRole('dialog', { name: 'Add a saved set to your model' });
+    await adding.getByLabel('Set', { exact: true }).selectOption({ label: 'Northern suppliers' });
+    await adding.getByRole('button', { name: 'Add it' }).click();
+    await page.getByText(/^Northern suppliers is in your model: Ask understands it by name/).waitFor();
+    await sets.getByRole('row', { name: /Northern suppliers/ }).waitFor();
+    await shot(page, 'own-sets');
     assert.deepEqual(problems, []);
   });
 });

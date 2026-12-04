@@ -77,14 +77,6 @@ export const AREAS: readonly Area[] = [
         keywords: ['analyse', 'chain', 'pivot', 'time series', 'compare', 'drill down'],
         routes: ['createWorkspaceAnalysis', 'createWorkspaceAnalysisFromTurn', 'createWorkspaceAnalysisFromAppChart', 'readWorkspaceAnalysis', 'runWorkspaceAnalysis'],
       },
-      {
-        id: 'lenses', label: 'Lenses', href: '/explorer/lenses/', icon: 'lens', sidebar: false,
-        purpose: 'Your own private workspaces over the shared data.',
-        does: ['Create, copy and share Lenses', 'Record your decisions on findings in a Lens', 'Switch Lens from the header, on any page'],
-        keywords: ['lens', 'working layer', 'perspective'],
-        routes: ['listRecognitionLenses', 'listSharedRecognitionLenses', 'createRecognitionLens', 'copyRecognitionLens', 'openRecognitionLens', 'updateRecognitionLens',
-          'shareRecognitionLens', 'listRecognitionLensShares', 'revokeRecognitionLensShare', 'recordRecognitionLensDisposition'],
-      },
     ],
   },
   {
@@ -96,7 +88,7 @@ export const AREAS: readonly Area[] = [
         does: ['Rank findings', 'Investigate a finding: what it references and why it was raised', 'See why a screening match was raised: both names part by part',
           'Dismiss it for yourself or the organisation', 'Designate outcomes; see findings that occur together'],
         keywords: ['recognition', 'anomalies', 'insights', 'alerts', 'outcomes', 'sanctions', 'screening', 'kyc', 'watch list'],
-        routes: ['listRecognitionFindings', 'listScanFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'explainClauseFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
+        routes: ['listRecognitionFindings', 'listScanFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'explainClauseFinding', 'investigateRecognition', 'dispositionRecognitionFinding', 'recordMyFindingDecision', 'removeMyFindingDecision',
           'designateRecognitionOutcome', 'listRecognitionOutcomes', 'revokeRecognitionOutcome', 'computeRecognitionAssociations', 'startRecognitionAssociations', 'listRecognitionAssociations', 'readRecognitionRun'],
       },
     ],

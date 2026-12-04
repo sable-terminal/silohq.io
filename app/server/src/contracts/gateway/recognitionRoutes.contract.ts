@@ -126,6 +126,19 @@ export const recordRecognitionLensDisposition = definePublicRoute({
   forwards: l.recordLensDisposition, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+/** Their own model (stage 3): a person's own decision on a finding they may see; their own records only. */
+export const recordMyFindingDecision = definePublicRoute({
+  name: 'recordMyFindingDecision', method: 'PUT', path: '/recognition/my-dispositions/:findingId', session: 'complete',
+  ownRecords: true, params: f.recordMyDisposition.params, body: f.recordMyDisposition.body, response: f.recordMyDisposition.response,
+  forwards: f.recordMyDisposition, call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+export const removeMyFindingDecision = definePublicRoute({
+  name: 'removeMyFindingDecision', method: 'DELETE', path: '/recognition/my-dispositions/:findingId', session: 'complete',
+  ownRecords: true, params: f.removeMyDisposition.params, response: f.removeMyDisposition.response,
+  forwards: f.removeMyDisposition, call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 const LENS_DECIDES = 'recognition decides: the Lens owner shares it, and a recipient opens it under their own access (decision 2026-11-14)';
 
 export const shareRecognitionLens = definePublicRoute({
@@ -240,7 +253,7 @@ export const explainClauseFinding = definePublicRoute({
 export const RECOGNITION_ROUTES = [
   listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, runRecognitionScan, startRecognitionScan, readRecognitionRun,
   listRecognitionFindings, listScanFindings, readRecognitionFinding, explainScreeningFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
-  createRecognitionLens, listRecognitionLenses, updateRecognitionLens, recordRecognitionLensDisposition,
+  createRecognitionLens, listRecognitionLenses, updateRecognitionLens, recordRecognitionLensDisposition, recordMyFindingDecision, removeMyFindingDecision,
   shareRecognitionLens, listRecognitionLensShares, revokeRecognitionLensShare, openRecognitionLens, listSharedRecognitionLenses, copyRecognitionLens,
   designateRecognitionOutcome, revokeRecognitionOutcome, listRecognitionOutcomes, computeRecognitionAssociations, startRecognitionAssociations, listRecognitionAssociations,
   investigateRecognition,

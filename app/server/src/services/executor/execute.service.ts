@@ -206,6 +206,11 @@ export function computeProperties(node: NodeProgram, objects: readonly MergedObj
     && p.sandboxed === undefined && node.reads.has(p.property.identityId));
   for (const p of computed) {
     const spec = p.computed!;
+    // An explicit set (their own model, stage 3): whether each object is one of its members.
+    if (spec.members !== undefined) {
+      for (const o of objects) o.values.set(p.property.identityId, { value: spec.members.has(o.id), state: 'only' });
+      continue;
+    }
     let program = computeCache.get(spec.functionVersionId);
     if (program === undefined) {
       program = compileCel(spec.expression, { object: 'map', links: 'map', params: 'map', now: 'timestamp' });
@@ -217,17 +222,25 @@ export function computeProperties(node: NodeProgram, objects: readonly MergedObj
       let missing = false;
       for (const input of inputs) {
         const d = o.values.get(input.property.identityId);
-        if (d === undefined || undecided(d.state) || d.value === null) { missing = true; break; }
+        if (d === undefined || undecided(d.state) || d.value === null) {
+          // A set's condition reads an empty or undecided value as null, as running the set does.
+          if (spec.nulls === true) { object[input.property.apiName] = null; continue; }
+          missing = true;
+          break;
+        }
         object[input.property.apiName] = d.value;
       }
       if (missing) { o.values.set(p.property.identityId, { value: null, state: 'unchecked' }); continue; }
       try {
         const out = program.evaluate({ object, links: {}, params: {}, now }, { steps: spec.costLimit, timeMs: COMPUTE_TIME_MS });
+        // A set's condition holds or not: an object is in it only where it holds, as running the set keeps it.
+        if (spec.nulls === true) { o.values.set(p.property.identityId, { value: out === true, state: 'only' }); continue; }
         // A computed value is typed by the property as a source value would be, with no value map or time zone to apply.
         const raw = out instanceof Date ? out.toISOString() : out;
         const value = raw === null || raw === undefined ? null : typed(raw, p.property.dataType, COMPUTED_MAPPING, p.property.typeParams);
         o.values.set(p.property.identityId, value === null ? { value: null, state: 'empty' } : { value, state: 'only' });
       } catch {
+        if (spec.nulls === true) { o.values.set(p.property.identityId, { value: false, state: 'only' }); continue; }
         o.values.set(p.property.identityId, { value: null, state: 'unchecked' });
       }
     }

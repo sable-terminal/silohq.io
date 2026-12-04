@@ -228,3 +228,34 @@ Each stage is built and tested whole (database, server, web, browser) before the
 - **Tests:** server `calculation.test` (recipes, refusals, expressions), query.test (calculations made, refused, carried
   and refused to a runner who may not see their inputs; metrics; link and metric names; what the model is told;
   administrators' reads; removal), and a browser test in explorer.test.
+
+### 3. Sets, and Lenses folded in (4 December 2026)
+
+- **Sets in their model** (`ontology.personal_sets`): a saved set of theirs, or one shared with them, put in their model
+  (from Explore's "Save as a set", where "Ask about it by name" is on unless they turn it off; from a set's drawer; or from
+  Your model). Ask is told it as the asker's own set on its type, a yes-or-no property ("in_my_key_suppliers"), so "my key
+  suppliers" in a question is that type where it is true. Explore offers it as a filter, never as a column.
+- **A plan names the set, never its condition** (an `in_set` calculation the plan carries): a set's condition holds
+  values ("region is north"), and plans never hold values. The planner reads the set when the plan runs, under the
+  runner's access, so a colleague given an answer over a private set is refused it (`plan.set_unavailable`) rather than
+  shown it. A set of conditions on one type is worked out as running the set reads it (an empty or undecided value is
+  null to its condition); a list of objects by its members. A set over links, a combination of sets, one over an
+  interface or one searched by words is opened in Explore, and Your model says so.
+  - *Changed from the design:* the design had plain-filter sets fold into a question as filters, and other sets answered
+    through their members within an analysis step's bounds. Sets of conditions and lists are both answered in the plan
+    itself instead; walked and combined sets are not yet asked about.
+- **Lenses fold in.** A person's decisions on findings are their own (`recognition.personal_dispositions`) wherever
+  findings are shown to them: Confirm, Defer or Dismiss "for you" on a finding, with Undo; a dismissal hides it from them
+  alone, with "Include ones you dismissed" to change their mind; never counted toward a threshold. The first time they
+  read findings or open Your model, each Lens of theirs is carried over once (`carried_at`): its decisions (the latest on
+  each finding winning, so it never undoes a later one) and its saved sets. Its other lists (findings and objects
+  gathered by hand) stay with the Lens and are listed in Your model as kept. A decision still recorded in a Lens (the API
+  remains for older clients) is the person's own too.
+- **The word Lens has left the interface:** no Lens chip in the header or the status line, no Lenses page (its address
+  opens Your model), nothing in the + menu or the tutorials, and the permission group reads "Your own model". The Lens
+  API, its shares and its permission stay, for sharing in stage 6.
+- **Tests:** recognition.test (a Lens decision is its owner's everywhere and nobody else's; a Lens carried over once, the
+  latest decision winning; decisions undone), query.test (a set as a yes-or-no in Ask and Explore, never its condition in
+  a plan; refused to a runner who may not use it; a list of objects; a set over links said to be opened instead; taken
+  out and kept), and browser tests (explorer.test: Your sets, taken out and added back; the old Lenses address; browser.test:
+  no Lens in the header).

@@ -7,7 +7,7 @@
 // reach, or why they were not followed. Its sections read separately (34.2), so one that cannot be
 // read says why and the rest stand: Actions with their submission criteria and the changes a
 // proposal would make, the timeline of observed changes (Capture), findings naming it under the
-// Lens that applies, scenarios that stage an Action on it or reach it, and its media (D238). The
+// person's own decisions on them, scenarios that stage an Action on it or reach it, and its media (D238). The
 // Ask panel is scoped to the object (33.6), by reference.
 
 import { AddAsCheck } from '../ontology/evals.view.tsx';
@@ -278,9 +278,7 @@ function Timeline({ view }: { view: View }) {
 }
 
 function Findings({ view }: { view: View }) {
-  const workspace = useWorkspace();
-  const lensId = workspace.lens?.id;
-  const findings = useQuery('listObjectFindings', { params: { objectTypeId: view.objectTypeId, objectId: view.id }, query: lensId === undefined ? {} : { lensId } });
+  const findings = useQuery('listObjectFindings', { params: { objectTypeId: view.objectTypeId, objectId: view.id }, query: {} });
   if (findings.status === 'error') return <ErrorMessage error={findings.error} onRetry={findings.refetch} />;
   if (findings.data === undefined) return <Loading label="Reading its findings" block={false} />;
   return (
@@ -290,7 +288,7 @@ function Findings({ view }: { view: View }) {
           {findings.data.findings.map((f) => (
             <li key={f.id}>
               <Link href={findingHref(f.id) as never}>{humanise(f.detector)}</Link> <span className={styles.muted}>{statementOf(f)}</span>
-              {f.lensDisposition !== null ? <> <Badge>{humanise(f.lensDisposition)} in your Lens</Badge></> : null}
+              {f.yourDisposition !== null ? <> <Badge>{humanise(f.yourDisposition)} by you</Badge></> : null}
             </li>
           ))}
         </ul>

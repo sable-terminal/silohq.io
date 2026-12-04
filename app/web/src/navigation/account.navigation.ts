@@ -25,9 +25,13 @@ export const ACCOUNT: readonly Place[] = [
     id: 'model', label: 'Your model', href: '/account/model/', icon: 'ontology',
     purpose: 'Your own names, calculations and metrics for what Silo shows, used for you alone, and who has looked at them.',
     does: ['Call a kind of thing, a column, a link or a metric by your own name', 'Add a calculation of your own, such as days late', 'Make a metric of your own',
+      'Put a saved set in your model, so Ask understands it by name',
       'Change or remove your names, calculations and metrics', 'See which administrators looked at your model'],
-    keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi'],
-    routes: ['readMyModel', 'setMyName', 'removeMyName', 'saveMyCalculation', 'removeMyCalculation', 'saveMyMetric', 'removeMyMetric'],
+    keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi', 'set', 'my sets', 'lens'],
+    routes: ['readMyModel', 'setMyName', 'removeMyName', 'saveMyCalculation', 'removeMyCalculation', 'saveMyMetric', 'removeMyMetric', 'addMySet', 'removeMySet',
+      // Lenses folded in (stage 3): what an older Lens kept is listed here; their decisions on findings are made on Findings.
+      'listRecognitionLenses', 'listSharedRecognitionLenses', 'createRecognitionLens', 'copyRecognitionLens', 'openRecognitionLens', 'updateRecognitionLens',
+      'shareRecognitionLens', 'listRecognitionLensShares', 'revokeRecognitionLensShare', 'recordRecognitionLensDisposition'],
   },
   {
     id: 'allowance', label: 'Allowance', href: '/account/allowance/', icon: 'chart', purpose: 'How much of today\'s model allowance you have used.',

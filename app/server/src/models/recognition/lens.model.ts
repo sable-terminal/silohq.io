@@ -17,6 +17,11 @@ export interface Lens {
   counts: JsonValue | null;
   evaluatedAt: string | null;
   archivedAt: string | null;
+  /**
+   * When its saved sets and decisions on findings were carried into its owner's own model (stage 3,
+   * 4 Dec 2026).
+   */
+  carriedAt: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -32,6 +37,7 @@ export interface NewLens {
   counts?: JsonValue | null;
   evaluatedAt?: string | null;
   archivedAt?: string | null;
+  carriedAt?: string | null;
   version?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -45,6 +51,7 @@ export type LensChanges = Partial<Pick<Lens,
   | 'counts'
   | 'evaluatedAt'
   | 'archivedAt'
+  | 'carriedAt'
   | 'version'>>;
 
 export type LensPrimaryKey = Pick<Lens, 'id'>;
@@ -61,6 +68,7 @@ export const lensTable: TableSpec<Lens> = {
     counts: '"counts"',
     evaluatedAt: '"evaluated_at"',
     archivedAt: '"archived_at"',
+    carriedAt: '"carried_at"',
     version: '"version"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
@@ -75,6 +83,7 @@ export const lensTable: TableSpec<Lens> = {
     '"counts"',
     '"evaluated_at" as "evaluatedAt"',
     '"archived_at" as "archivedAt"',
+    '"carried_at" as "carriedAt"',
     '"version"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',

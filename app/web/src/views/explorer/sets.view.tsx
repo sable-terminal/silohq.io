@@ -62,6 +62,11 @@ export function SetDetail({ set, onClose, names }: { set: ObjectSet; onClose: ()
   const { lookup } = useVocabulary();
   const run = useQuery('runOntologyObjectSet', { params: { objectSetId: set.id }, body: {} }, { staleMs: 60_000 });
   const archive = useMutation('archiveOntologyObjectSet', { invalidates: ['listOntologyObjectSets'] });
+  // Their own model (stage 3): whether the set is in it, so Ask understands it by name.
+  const model = useQuery('readMyModel', {});
+  const inModel = model.data?.sets.find((x) => x.objectSetId === set.id);
+  const add = useMutation('addMySet', { invalidates: ['readMyModel', 'readVocabulary'] });
+  const take = useMutation('removeMySet', { invalidates: ['readMyModel', 'readVocabulary'] });
   const [archiving, setArchiving] = useState(false);
   const mine = set.ownerMembershipId === workspace.session.membershipId;
   const outcome = run.data;
@@ -86,6 +91,21 @@ export function SetDetail({ set, onClose, names }: { set: ObjectSet; onClose: ()
                 <ResultView result={outcome.result} label={`${set.name} now`} />
               </>
             )}
+        </Section>
+        <Section title="In your model" description="A set in your model is a kind of thing Ask understands by name, for you alone.">
+          {model.data === undefined ? null : inModel === undefined ? (
+            <Button icon="plus" pending={add.pending} onClick={() => void add.run({ body: { objectSetId: set.id } }).then((r) => r.ok && say(
+              r.data.askable ? `${set.name} is in your model: Ask understands it by name` : `${set.name} is in your model. ${r.data.why ?? ''}`))}>Ask about it by name</Button>
+          ) : (
+            <div className={styles.stack}>
+              <p className={styles.muted}>{inModel.askable ? 'In your model: Ask understands it by name.' : `In your model. ${inModel.why ?? ''}`}</p>
+              <Button variant="ghost" pending={take.pending} onClick={() => void take.run({ params: { setId: inModel.id } }).then((r) => r.ok && say(`${set.name} is out of your model; the set itself is kept`))}>
+                Take it out of your model
+              </Button>
+            </div>
+          )}
+          {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
+          {take.error !== undefined ? <ErrorMessage error={take.error} /> : null}
         </Section>
         {mine ? (
           <Button variant="ghost" icon="trash" blocked={archive.blocked} onClick={() => setArchiving(true)}>Archive this set</Button>

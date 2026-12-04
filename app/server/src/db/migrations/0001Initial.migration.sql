@@ -1369,7 +1369,7 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('industrial.connect', 'standard', true, 'Create MQTT or OPC UA connections and endpoints'),
   ('industrial.declare_writable', 'standard', true, 'Declare a writable point, its value check and risk class; nominate test-safe points; record a policy None exception'),
   ('key.rotate', 'silo_staff', false, 'Start a KEK rotation in a cell'),
-  ('lens.share', 'standard', true, 'Share a Lens beyond its owner'),
+  ('lens.share', 'standard', true, 'Share what is kept in your own model (an older Lens) beyond yourself'),
   ('lineage.read', 'standard', true, 'Query the lineage graph across the organisation, within the reviewer''s markings'),
   ('lineage.view', 'standard', true, 'See lineage of a figure or artefact the reader can already see'),
   ('live.bounds.manage', 'standard', true, 'Lowering subscription bounds within contract'),
@@ -9221,6 +9221,30 @@ create trigger personal_metrics_frozen before update on ontology.personal_metric
 grant select, insert, update, delete on ontology.personal_metrics to silo_app;
 grant select on ontology.personal_metrics to silo_report;
 
+-- Each person's own model, stage 3 (4 Dec 2026): a saved set they use as a kind of thing in their model ("my key
+-- suppliers"). The set itself stays where it is (ontology.object_sets: theirs, or shared with them); this row says it is
+-- part of their model, so Ask understands it by name. A plan that uses it names the set, never its condition's values.
+create table ontology.personal_sets (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  object_set_id   uuid not null,
+  created_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint personal_sets_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint personal_sets_object_set_fkey
+    foreign key (organisation_id, object_set_id) references ontology.object_sets (organisation_id, id)
+);
+comment on table ontology.personal_sets is
+  'A saved set a person uses as a kind of thing in their own model; read under their access, as the set itself is.';
+create unique index personal_sets_once on ontology.personal_sets (organisation_id, membership_id, object_set_id);
+create index personal_sets_object_set on ontology.personal_sets (organisation_id, object_set_id);
+select platform.enable_tenant_rls('ontology.personal_sets');
+
+grant select, insert, delete on ontology.personal_sets to silo_app;
+grant select on ontology.personal_sets to silo_report;
+
 -- ===========================================================================
 -- Proposal approvals (spec 25.4)
 -- ===========================================================================
@@ -13001,6 +13025,7 @@ create table recognition.lenses (
   counts          jsonb,
   evaluated_at    timestamptz,
   archived_at     timestamptz,
+  carried_at      timestamptz,
   version         integer not null default 1,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
@@ -13009,6 +13034,8 @@ create table recognition.lenses (
 );
 comment on table recognition.lenses is
   'A member''s private working layer over the shared ontology. Readable by others only through a live share.';
+comment on column recognition.lenses.carried_at is
+  'When its saved sets and decisions on findings were carried into its owner''s own model (stage 3, 4 Dec 2026).';
 comment on column recognition.lenses.working_sets is
   'Set definitions and reference lists. References, counts and definitions only; no record values.';
 create unique index lenses_live_name on recognition.lenses (organisation_id, membership_id, name)
@@ -13036,6 +13063,29 @@ select platform.enable_tenant_rls('recognition.lens_dispositions');
 
 grant select, insert, update on recognition.lens_dispositions to silo_app;
 grant select on recognition.lens_dispositions to silo_report;
+
+-- Each person's own model, stage 3 (4 Dec 2026): a person's own decision on a finding, theirs wherever findings are shown
+-- (the Lens's dispositions, carried over). A dismissal silences the finding for them only, and never counts toward a
+-- detector's threshold; everyone else still sees it.
+create table recognition.personal_dispositions (
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  finding_id      uuid not null,
+  disposition     text not null check (disposition in ('confirmed', 'dismissed', 'deferred')),
+  recorded_at     timestamptz not null,
+  primary key (organisation_id, membership_id, finding_id),
+  constraint personal_dispositions_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint personal_dispositions_finding_fkey
+    foreign key (organisation_id, finding_id) references recognition.findings (organisation_id, id)
+);
+comment on table recognition.personal_dispositions is
+  'A person''s own decision on a finding. Personal; never counts toward thresholds; silences a dismissed finding for them only.';
+create index personal_dispositions_finding on recognition.personal_dispositions (organisation_id, finding_id);
+select platform.enable_tenant_rls('recognition.personal_dispositions');
+
+grant select, insert, update, delete on recognition.personal_dispositions to silo_app;
+grant select on recognition.personal_dispositions to silo_report;
 
 create table recognition.lens_links (
   organisation_id     uuid not null references iam.organisations (id),

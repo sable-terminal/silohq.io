@@ -25,6 +25,14 @@ export const lensRepo = {
     return rows as Lens[];
   },
 
+  /** A person's Lenses not yet carried into their own model (stage 3, 4 Dec 2026). */
+  async uncarried(db: Queryable, membershipId: string): Promise<Lens[]> {
+    const { rows } = await db.query(
+      `select ${lensTable.select} from recognition.lenses where membership_id = $1 and archived_at is null and carried_at is null order by created_at, id`,
+      [membershipId]);
+    return rows as Lens[];
+  },
+
   /** Optimistic: undefined when the Lens moved since it was read. */
   async updateAtVersion(db: Queryable, id: string, version: number, changes: { name?: string; workingSets?: unknown; archivedAt?: string })
     : Promise<Lens | undefined> {

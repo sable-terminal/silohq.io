@@ -24,7 +24,8 @@ export const LISTED = new Set(['string', 'enum', 'boolean']);
 
 /** The properties a table shows: the title first, then the others in order, up to eight in all. */
 export function columnsOf(type: ObjectType): Property[] {
-  const shown = type.properties.filter((p) => SHOWN_TYPES.has(p.dataType));
+  // Their own sets are kinds of thing of theirs, not columns: offered as filters, never shown by default.
+  const shown = type.properties.filter((p) => SHOWN_TYPES.has(p.dataType) && p.inSet === undefined);
   const title = shown.find((p) => p.identityId === type.titleProperty);
   // Their own calculations (their own model) come straight after the title: a column someone made is one they want to see.
   const yours = shown.filter((p) => p.yours === true && p !== title);

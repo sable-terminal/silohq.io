@@ -15,7 +15,7 @@ import pg from 'pg';
 import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import {
-  readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, saveMyCalculation, saveMyMetric, setMyName,
+  addMySet, readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, saveMyCalculation, saveMyMetric, setMyName,
 } from '../../src/contracts/compile/personalModel.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -2609,5 +2609,90 @@ describe('each person\'s own model, stage 2: their own calculations and metrics,
       'personal_calculation_set', 'personal_calculation_removed', 'personal_metric_removed',
     ]);
     assert.ok(!JSON.stringify(rows).includes('VAT') && !JSON.stringify(rows).includes('1.25'), 'never the words or numbers');
+  });
+});
+
+describe('each person\'s own model, stage 3: saved sets as kinds of thing in their model', () => {
+  const invoiceIn = async (who: Signed) => (await gateway.call(getVocabulary, { query: {} }, cell.as(who))).objectTypes.find((t) => t.id === type('invoice').id)!;
+  let big: { id: string };
+  let bigPlanId: string;
+
+  test('a set of conditions in their model: a yes-or-no of its type for them alone, a plan naming the set and never its condition', async () => {
+    big = await gateway.call(saveObjectSet, { body: { name: 'Big invoices', definition: {
+      kind: 'filter', base: { objectTypeId: type('invoice').id }, predicate: { cel: 'object.total > 100.0', properties: [prop('invoice', 'total')] },
+    } } }, keyed(root));
+    const added = await gateway.call(addMySet, { body: { objectSetId: big.id } }, cell.as(root));
+    assert.deepEqual([added.name, added.objectTypeId, added.askable, added.why], ['Big invoices', type('invoice').id, true, null]);
+    assert.equal((await gateway.call(addMySet, { body: { objectSetId: big.id } }, cell.as(root))).id, added.id, 'added once');
+    const shown = (await invoiceIn(root)).properties.find((p) => p.identityId === big.id)!;
+    assert.deepEqual([shown.displayName, shown.dataType, shown.yours, shown.inSet, shown.apiName], ['Big invoices', 'boolean', true, big.id, 'in_big_invoices']);
+    assert.ok(!(await invoiceIn(viewer)).properties.some((p) => p.identityId === big.id), 'nobody else\'s');
+
+    const listed = await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: big.id, op: 'eq', value: { param: 'p1' } }] }],
+      select: [{ node: 0, property: prop('invoice', 'total') }],
+    }), { p1: true });
+    const out = answer(listed);
+    const everything = answer(await run(root, plan({ nodes: [{ objectTypeId: type('invoice').id }], select: [{ node: 0, property: prop('invoice', 'total') }] })));
+    assert.equal(out.page.objects.length, everything.page.objects.filter((o) => Number(o.values['total']) > 100).length);
+    assert.ok(out.page.objects.length > 0 && out.page.objects.every((o) => Number(o.values['total']) > 100), 'only its members');
+    // As a column: each invoice, in the set or not.
+    const column = await run(root, plan({ nodes: [{ objectTypeId: type('invoice').id }], select: [prop('invoice', 'total'), big.id].map((property) => ({ node: 0, property })) }));
+    assert.ok(answer(column).page.objects.every((o) => o.values['in_big_invoices'] === Number(o.values['total']) > 100));
+    bigPlanId = (column as { planId: string }).planId;
+    const kept = await gateway.call(getCompiledPlan, { params: { planId: (listed as { planId: string }).planId } }, cell.as(root));
+    assert.deepEqual(kept.plan.calculate!.map((c) => c.recipe), [{ kind: 'in_set', objectSetId: big.id }]);
+    assert.ok(!JSON.stringify(kept.plan).includes('object.total'), 'the set\'s condition, and its values, stay with the set');
+    // Run by someone who may not use the set (it is private to its owner): refused, never answered from its condition.
+    const refused = await run(viewer, { ...kept.plan, select: [{ node: 0, property: prop('invoice', 'status') }] } as never, { p1: true });
+    assert.equal(refused.outcome, 'refusal');
+    if (refused.outcome === 'refusal') assert.equal(refused.refusal.code, 'plan.set_unavailable');
+  });
+
+  test('Ask is told their sets as kinds of thing, and a plan naming one is answered over its members', async () => {
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    await gateway.call(compileQuestion, { body: { question: 'How many of my big invoices are open?' } }, keyed(root));
+    const told = JSON.stringify(modelRequests.at(-1)!.body);
+    for (const words of ['The asker\'s own set', 'Big invoices', 'in_big_invoices']) assert.ok(told.includes(words), words);
+    assert.ok(!told.includes('object.total'), 'never the set\'s condition');
+    modelReplies.push({ outcome: 'plan', plan: {
+      nodes: [{ objectType: 'invoice', filters: [{ property: 'in_big_invoices', op: 'eq', value: true }] }],
+      aggregate: { measures: [{ fn: 'count', node: 0, as: 'n' }] },
+    } });
+    const asked = await gateway.call(compileQuestion, { body: { question: 'How many big invoices do I have?' } }, keyed(root));
+    assert.equal(asked.outcome, 'answer', JSON.stringify(asked).slice(0, 400));
+    if (asked.outcome !== 'answer') return;
+    const everything = answer(await run(root, plan({ nodes: [{ objectTypeId: type('invoice').id }], select: [{ node: 0, property: prop('invoice', 'total') }] })));
+    assert.equal(Number(asked.result.page.groups[0]!.measures['n']), everything.page.objects.filter((o) => Number(o.values['total']) > 100).length);
+  });
+
+  test('a list of objects is a set Ask can use; a set over links is opened instead, and says so; taking one out keeps the set', async () => {
+    const some = answer(await run(root, plan({ nodes: [{ objectTypeId: type('invoice').id }], select: [{ node: 0, property: prop('invoice', 'invoice_id') }] })));
+    const chosen = some.page.objects.slice(0, 2).map((o) => o.id);
+    const listed = await gateway.call(saveObjectSet, { body: { name: 'Watched invoices', definition: { kind: 'explicit', objectTypeId: type('invoice').id, ids: chosen } } }, keyed(root));
+    await gateway.call(addMySet, { body: { objectSetId: listed.id } }, cell.as(root));
+    const members = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: listed.id, op: 'eq', value: { param: 'p1' } }] }],
+      select: [{ node: 0, property: prop('invoice', 'invoice_id') }],
+    }), { p1: true }));
+    assert.deepEqual(members.page.objects.map((o) => o.id).sort(), [...chosen].sort());
+    const walked = await gateway.call(saveObjectSet, { body: { name: 'Their regions', definition: {
+      kind: 'traversal', start: { objectSetId: big.id }, path: [{ linkTypeId: link('supplier_invoices').id, direction: 'reverse' }],
+    } } }, keyed(root));
+    const over = await gateway.call(addMySet, { body: { objectSetId: walked.id } }, cell.as(root));
+    assert.equal(over.askable, false);
+    assert.match(over.why!, /Open this one in Explore/);
+    await assert.rejects(gateway.call(addMySet, { body: { objectSetId: big.id } }, cell.as(viewer)), { code: 'compile.set_unknown' }, 'a set private to another');
+    const model = await gateway.call(readMyModel, {}, cell.as(root));
+    assert.deepEqual(model.sets.map((x) => [x.name, x.askable]), [['Big invoices', true], ['Watched invoices', true], ['Their regions', false]]);
+    const bigRow = model.sets.find((x) => x.objectSetId === big.id)!;
+    assert.deepEqual(await gateway.call(removeMySet, { params: { setId: bigRow.id } }, cell.as(viewer)), { removed: false }, 'not the viewer\'s');
+    assert.deepEqual(await gateway.call(removeMySet, { params: { setId: bigRow.id } }, cell.as(root)), { removed: true });
+    assert.ok(!(await invoiceIn(root)).properties.some((p) => p.identityId === big.id));
+    const again = await gateway.call(runCompiledPlan, { params: { planId: bigPlanId }, body: {} }, cell.as(root));
+    assert.notEqual(again.outcome, 'refusal', 'the set itself is kept, and a plan naming it still runs');
+    const { rows } = await cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_set_%' order by seq`, [cell.org]);
+    assert.deepEqual(rows.map((r) => r.event), ['personal_set_added', 'personal_set_added', 'personal_set_added', 'personal_set_removed']);
   });
 });

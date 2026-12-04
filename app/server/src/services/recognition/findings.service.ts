@@ -9,6 +9,10 @@
 // the finding was raised under weighs the dispositions recorded since it last moved: from
 // five on, mostly dismissed raises it and mostly confirmed lowers it, by at most a quarter.
 // Every movement is audited with its evidence. Lens dispositions never count.
+//
+// A person's own decisions (each person's own model, stage 3; docs/siloPersonalModel.doc.md): their decision on each
+// finding is theirs wherever findings are shown to them (yourDisposition), and a dismissal silences the finding for them
+// alone. Their Lenses are carried into these the first time they read findings (carry.service.ts). Never counted.
 
 import { accessToLens } from './lensAccess.service.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
@@ -22,8 +26,9 @@ import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Finding } from '../../models/recognition/finding.model.ts';
 import {
   detectorRepo, detectorRunRepo, detectorThresholdRepo, findingConnectionRepo, findingLinkRepo, findingMarkingRepo, findingObjectRepo, findingRepo,
-  findingScoreRepo, lensDispositionRepo, lensRepo,
+  findingScoreRepo, lensDispositionRepo, lensRepo, personalDispositionRepo,
 } from '../../repos/recognition/index.repo.ts';
+import { carryLenses } from './carry.service.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { access, demand, member, readManifest, recordEvent, actor, type Context, type RecognitionDeps } from './deps.service.ts';
 import { CEILING, isFederated, PER_PROPERTY, tunedThreshold } from './detectors.service.ts';
@@ -56,13 +61,15 @@ async function usefulnessOf(db: Queryable, findings: readonly Finding[]): Promis
   return out;
 }
 
-export async function assemble(db: Queryable, findings: readonly Finding[], manifest: OntologyManifest, lensId: string | undefined): Promise<Assembled[]> {
+export async function assemble(db: Queryable, findings: readonly Finding[], manifest: OntologyManifest, lensId: string | undefined, membershipId?: string)
+  : Promise<Assembled[]> {
   const ids = findings.map((f) => f.id);
   const usefulness = await usefulnessOf(db, findings);
-  const [objects, connections, markings, scores, links, runs, registry, lens] = await Promise.all([
+  const [objects, connections, markings, scores, links, runs, registry, lens, mine] = await Promise.all([
     findingObjectRepo.listFor(db, ids), findingConnectionRepo.listFor(db, ids), findingMarkingRepo.listFor(db, ids), findingScoreRepo.listFor(db, ids),
     findingLinkRepo.listFor(db, ids), detectorRunRepo.listByIds(db, [...new Set(findings.map((f) => f.detectorRunId))]), detectorRepo.listActive(db),
     lensId === undefined ? Promise.resolve([]) : lensDispositionRepo.listFor(db, lensId, ids),
+    membershipId === undefined ? Promise.resolve([]) : personalDispositionRepo.listFor(db, membershipId, ids),
   ]);
   const group = <T extends { findingId: string }>(rows: readonly T[]) => {
     const map = new Map<string, T[]>();
@@ -88,6 +95,7 @@ export async function assemble(db: Queryable, findings: readonly Finding[], mani
         score: Number(scores.find((s) => s.findingId === f.id)?.score ?? 0),
         links: (linksOf.get(f.id) ?? []).map((l) => ({ findingId: l.linkedFindingId, sharedObjects: l.sharedRefsCount })),
         orgDisposition: f.orgDisposition, lensDisposition: lens.find((d) => d.findingId === f.id)?.disposition ?? null,
+        yourDisposition: mine.find((d) => d.findingId === f.id)?.disposition ?? null,
         usefulness: usefulness.get(`${f.detectorId}/${f.objectTypeId}`) ?? null,
         current: f.supersededAt === null, raisedAt: f.raisedAt, supersededAt: f.supersededAt, version: f.version,
       },
@@ -118,12 +126,22 @@ async function ownLens(db: Queryable, membershipId: string, lensId: string): Pro
   }
 }
 
+/** A person's Lenses, carried into their own model once (carry.service.ts); nothing for a service principal. */
+export async function carryFor(deps: RecognitionDeps, who: { organisationId: string; membershipId?: string | undefined; request: Context['request'] }): Promise<void> {
+  if (who.membershipId === undefined) return;
+  const membershipId = who.membershipId;
+  await inTransaction(deps.databases.pool('control'), who.request, (db) => carryLenses(db, who.organisationId, membershipId));
+}
+
 export async function listFindings(deps: RecognitionDeps, ctx: Context, query: {
   objectTypeId?: string | undefined; detector?: string | undefined; detectorId?: string | undefined; includeSuperseded: boolean;
   lensId?: string | undefined; limit: number;
+  /** Their own model: findings they dismissed too (to change their mind). */
+  includeDismissedByYou?: boolean | undefined;
 }): Promise<{ findings: FindingView[]; withheld: number; silenced: number }> {
   const who = actor(ctx);
   if (query.lensId !== undefined) member(ctx);
+  await carryFor(deps, who);
   const manifest = await readManifest(deps, ctx);
   const assembled = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
     if (query.lensId !== undefined) await ownLens(db, who.membershipId!, query.lensId);
@@ -134,11 +152,11 @@ export async function listFindings(deps: RecognitionDeps, ctx: Context, query: {
       ...(query.objectTypeId === undefined ? {} : { objectTypeId: query.objectTypeId }), ...(detectorId === undefined ? {} : { detectorId }),
       includeSuperseded: query.includeSuperseded, limit: query.limit,
     });
-    return assemble(db, rows, manifest, query.lensId);
+    return assemble(db, rows, manifest, query.lensId, who.membershipId);
   }, { readOnly: true });
   const { visible, withheld } = await visibleTo(deps, ctx, assembled);
-  // A dismissal in the reader's Lens silences the finding for them only (38.9).
-  const shown = visible.filter((a) => a.view.lensDisposition !== 'dismissed');
+  // A dismissal in the reader's Lens, or their own, silences the finding for them only (38.9).
+  const shown = visible.filter((a) => a.view.lensDisposition !== 'dismissed' && (query.includeDismissedByYou === true || a.view.yourDisposition !== 'dismissed'));
   return { findings: shown.map((a) => a.view), withheld, silenced: visible.length - shown.length };
 }
 
@@ -151,7 +169,7 @@ export async function listFindingsRaisedSince(deps: RecognitionDeps, ctx: Contex
       .filter((f) => f.orgDisposition !== 'dismissed');
     const registry = await detectorRepo.listActive(db);
     return {
-      assembled: await assemble(db, rows.slice(0, input.limit), manifest, undefined),
+      assembled: (await assemble(db, rows.slice(0, input.limit), manifest, undefined, who.membershipId)).filter((a) => a.view.yourDisposition !== 'dismissed'),
       names: new Map(registry.map((d) => [d.key, d.name])), more: rows.length > input.limit,
     };
   }, { readOnly: true });
@@ -172,7 +190,7 @@ export async function getFinding(deps: RecognitionDeps, ctx: Context, findingId:
   const assembled = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
     if (lensId !== undefined) await ownLens(db, who.membershipId!, lensId);
     const finding = await findingRepo.findById(db, findingId);
-    return finding === undefined ? [] : assemble(db, [finding], manifest, lensId);
+    return finding === undefined ? [] : assemble(db, [finding], manifest, lensId, who.membershipId);
   }, { readOnly: true });
   const { visible } = await visibleTo(deps, ctx, assembled);
   if (visible.length === 0) throw notFound();
@@ -184,11 +202,12 @@ export async function listObjectFindings(deps: RecognitionDeps, ctx: Context, ob
   : Promise<{ findings: FindingView[]; withheld: number }> {
   const who = actor(ctx);
   if (lensId !== undefined) member(ctx);
+  await carryFor(deps, who);
   const manifest = await readManifest(deps, ctx);
   const assembled = await inTransaction(deps.databases.pool('control'), who.request, async (db) => {
     if (lensId !== undefined) await ownLens(db, who.membershipId!, lensId);
     const ids = await findingObjectRepo.currentFindingsOn(db, objectTypeId, objectId, 200);
-    return assemble(db, await findingRepo.list(db, { ids, includeSuperseded: false, limit: 200 }), manifest, lensId);
+    return assemble(db, await findingRepo.list(db, { ids, includeSuperseded: false, limit: 200 }), manifest, lensId, who.membershipId);
   }, { readOnly: true });
   const { visible, withheld } = await visibleTo(deps, ctx, assembled);
   return { findings: visible.map((a) => a.view), withheld };
@@ -213,7 +232,7 @@ export async function dispositionFinding(deps: RecognitionDeps, ctx: Context, fi
       detail: { disposition: input.disposition, detector: seen.detector },
     });
     const movement = await tune(db, who, ctx.correlationId, seen.detector, updated);
-    return { finding: (await assemble(db, [updated], manifest, undefined))[0]!.view, tuned: movement };
+    return { finding: (await assemble(db, [updated], manifest, undefined, who.membershipId))[0]!.view, tuned: movement };
   });
   return { finding, tuned };
 }
@@ -333,3 +352,26 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
   };
 }
 
+/**
+ * A person's own decision on a finding they may see (their own model, stage 3): theirs alone, wherever findings are shown
+ * to them; a dismissal silences it for them, and none counts toward a threshold. Needs nothing beyond seeing the finding.
+ */
+export async function recordMyDisposition(deps: RecognitionDeps, ctx: Context, findingId: string, disposition: Disposition)
+  : Promise<{ findingId: string; disposition: Disposition; recordedAt: string }> {
+  const who = member(ctx);
+  // A finding the person cannot see is not found (38.11).
+  await getFinding(deps, ctx, findingId, undefined);
+  return inTransaction(deps.databases.pool('control'), who.request, async (db) => {
+    const row = (await personalDispositionRepo.record(db, {
+      organisationId: who.organisationId, membershipId: who.membershipId, findingId, disposition, recordedAt: new Date().toISOString(),
+    }))!;
+    return { findingId, disposition: row.disposition, recordedAt: row.recordedAt };
+  });
+}
+
+export async function removeMyDisposition(deps: RecognitionDeps, ctx: Context, findingId: string): Promise<{ removed: boolean }> {
+  const who = member(ctx);
+  return inTransaction(deps.databases.pool('control'), who.request, async (db) => ({
+    removed: await personalDispositionRepo.remove(db, { organisationId: who.organisationId, membershipId: who.membershipId, findingId }),
+  }));
+}

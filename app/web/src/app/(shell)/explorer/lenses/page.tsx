@@ -1,8 +1,10 @@
 'use client';
 
+// Lenses folded into each person's own model (4 Dec 2026): the old address opens Your model.
+
 import { Suspense } from 'react';
-import { SectionPage } from '../../../../views/section.view.tsx';
+import { AreaRedirect } from '../../../../views/section.view.tsx';
 
 export default function Page() {
-  return <Suspense fallback={null}><SectionPage href="/explorer/lenses/" /></Suspense>;
+  return <Suspense fallback={null}><AreaRedirect area="account" tabs={{}} fallback="model/" /></Suspense>;
 }
