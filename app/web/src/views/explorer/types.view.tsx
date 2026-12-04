@@ -45,6 +45,7 @@ import { SetDetail } from './sets.view.tsx';
 import styles from './types.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { NameDialog } from '../account/model.view.tsx';
+import { CalculationDialog } from '../account/measures.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
 
 type Result = Extract<Output<'runStructuredPlan'>, { outcome: 'answer' }>['result'];
@@ -342,7 +343,7 @@ function Columns({ type, hidden, onChange }: { type: ObjectType; hidden: Set<str
                 else next.add(p.identityId);
                 onChange(next);
               }} />
-              <span className={styles.valueText}>{p.displayName}</span>
+              <span className={styles.valueText}>{p.displayName}{p.yours === true ? ' (yours)' : ''}</span>
             </label>
           </li>
         ))}
@@ -462,6 +463,8 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
   const [saving, setSaving] = useState(false);
   // Their own name for this kind of thing (their own model, 4 Dec 2026).
   const [naming, setNaming] = useState(false);
+  // A calculation of their own on this kind of thing: a column of theirs (stage 2).
+  const [calculating, setCalculating] = useState(false);
   const [hidden, setHidden] = useHidden(type.id);
   const title = titleOf(type);
   const searchable = title !== undefined && title.effect === 'allow' && title.dataType === 'string';
@@ -509,6 +512,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
       actions={(
         <>
           <Button icon="edit" variant="ghost" onClick={() => setNaming(true)}>Call them something else</Button>
+          <Button icon="plus" variant="ghost" onClick={() => setCalculating(true)}>Add a column of your own</Button>
           <Button icon="star" disabled={answer === undefined} onClick={() => setSaving(true)}>Save as object set</Button>
           <LinkButton icon="chart" href={hrefWith('/explorer/analyses/', { type: type.id, f: filters.length === 0 ? undefined : filtersToParam(filters) })}>Analyse</LinkButton>
         </>
@@ -558,6 +562,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
         <NameDialog open onClose={() => setNaming(false)}
           preset={{ typeId: type.id, ...(type.organisationName !== undefined ? { current: { name: type.displayName, pluralName: type.pluralName } } : {}) }} />
       ) : null}
+      {calculating ? <CalculationDialog onClose={() => setCalculating(false)} preset={{ typeId: type.id }} /> : null}
     </Page>
   );
 }

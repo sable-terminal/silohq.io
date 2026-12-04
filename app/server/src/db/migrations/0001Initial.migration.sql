@@ -9094,11 +9094,12 @@ create table ontology.personal_names (
   id              uuid primary key,
   organisation_id uuid not null references iam.organisations (id),
   membership_id   uuid not null,
-  element_kind    text not null check (element_kind in ('object_type', 'property')),
+  element_kind    text not null check (element_kind in ('object_type', 'property', 'link_type', 'metric')),
   element_id      uuid not null,
   object_type_id  uuid,
   name            text not null check (length(name) between 1 and 200 and name = btrim(name)),
   plural_name     text check (plural_name is null or (length(plural_name) between 1 and 200 and plural_name = btrim(plural_name))),
+  reverse_name    text check (reverse_name is null or (length(reverse_name) between 1 and 200 and reverse_name = btrim(reverse_name))),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (organisation_id, id),
@@ -9107,18 +9108,23 @@ create table ontology.personal_names (
   constraint personal_names_object_type_fkey
     foreign key (organisation_id, object_type_id) references ontology.object_types (organisation_id, id),
   check ((element_kind = 'property') = (object_type_id is not null)),
-  check (plural_name is null or element_kind = 'object_type')
+  check (plural_name is null or element_kind = 'object_type'),
+  check (reverse_name is null or element_kind = 'link_type')
 );
 comment on table ontology.personal_names is
   'A person''s own name for an element of the organisation''s model, shown to them alone in place of the organisation''s.';
 comment on column ontology.personal_names.element_id is
-  'The id that stays the same across versions: an object type''s id, or a property''s identity id.';
+  'The id that stays the same across versions: an object type''s, link type''s or metric''s id, or a property''s identity id.';
 comment on column ontology.personal_names.object_type_id is 'For a property: the type it is a property of.';
+comment on column ontology.personal_names.name is 'For a link type: its name read from its first type (a supplier''s "orders").';
+comment on column ontology.personal_names.reverse_name is 'For a link type: its name read from its second type (an order''s "supplier").';
 create unique index personal_names_one_per_element on ontology.personal_names (organisation_id, membership_id, element_kind, element_id);
 create index personal_names_object_type on ontology.personal_names (organisation_id, object_type_id) where object_type_id is not null;
--- Two things of one kind (two properties of one type) never share a person's name.
+-- Two things of one kind (two properties of one type) never share a person's name. Links are read from their types, where
+-- two links may well be called alike (a supplier's orders, a customer's orders), so they are not held to it.
 create unique index personal_names_words on ontology.personal_names
-  (organisation_id, membership_id, element_kind, coalesce(object_type_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name));
+  (organisation_id, membership_id, element_kind, coalesce(object_type_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name))
+  where element_kind <> 'link_type';
 select platform.add_updated_at_trigger('ontology.personal_names');
 select platform.enable_tenant_rls('ontology.personal_names');
 create trigger personal_names_frozen before update on ontology.personal_names
@@ -9147,6 +9153,73 @@ select platform.enable_tenant_rls('ontology.personal_model_reads');
 
 grant select, insert on ontology.personal_model_reads to silo_app;
 grant select on ontology.personal_model_reads to silo_report;
+
+-- Each person's own model, stage 2 (4 Dec 2026): a person's own calculated property of one type ("days late"), worked out
+-- for each object from that object's own properties by a recipe (days between two dates, a difference, a comparison). A
+-- plan that uses one carries its recipe, so a rerun means what it meant; the planner works it out under the reader's access.
+create table ontology.personal_properties (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  object_type_id  uuid not null,
+  api_name        text not null check (api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
+  name            text not null check (length(name) between 1 and 200 and name = btrim(name)),
+  recipe          jsonb not null check (jsonb_typeof(recipe) = 'object' and recipe ? 'kind'),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint personal_properties_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint personal_properties_object_type_fkey
+    foreign key (organisation_id, object_type_id) references ontology.object_types (organisation_id, id)
+);
+comment on table ontology.personal_properties is
+  'A person''s own calculated property of one object type, shown and used for them alone; worked out under the reader''s access.';
+comment on column ontology.personal_properties.recipe is
+  'What it works out, from the object''s own properties by identity id (contracts/planner/plan.contract.ts calculationRecipe).';
+create unique index personal_properties_words on ontology.personal_properties (organisation_id, membership_id, object_type_id, lower(name));
+create unique index personal_properties_api_name on ontology.personal_properties (organisation_id, membership_id, object_type_id, api_name);
+create index personal_properties_object_type on ontology.personal_properties (organisation_id, object_type_id);
+select platform.add_updated_at_trigger('ontology.personal_properties');
+select platform.enable_tenant_rls('ontology.personal_properties');
+create trigger personal_properties_frozen before update on ontology.personal_properties
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'object_type_id', 'api_name', 'created_at');
+
+grant select, insert, update, delete on ontology.personal_properties to silo_app;
+grant select on ontology.personal_properties to silo_report;
+
+-- Each person's own model, stage 2: a person's own metric over one type, defined as the organisation's are (D423): a
+-- count, total, average or share, its unit, which way is better, its target. It may measure their own calculated property.
+create table ontology.personal_metrics (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  object_type_id  uuid not null,
+  api_name        text not null check (api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
+  name            text not null check (length(name) between 1 and 200 and name = btrim(name)),
+  definition      jsonb not null check (jsonb_typeof(definition) = 'object' and definition ? 'measure'),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  constraint personal_metrics_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint personal_metrics_object_type_fkey
+    foreign key (organisation_id, object_type_id) references ontology.object_types (organisation_id, id)
+);
+comment on table ontology.personal_metrics is
+  'A person''s own metric over one object type, defined as the organisation''s are (D423), used for them alone.';
+comment on column ontology.personal_metrics.definition is
+  'Measure, the property measured, conditions, unit, which way is better, target and time field, by identity id (contracts/compile/personalModel.contract.ts).';
+create unique index personal_metrics_words on ontology.personal_metrics (organisation_id, membership_id, lower(name));
+create unique index personal_metrics_api_name on ontology.personal_metrics (organisation_id, membership_id, api_name);
+create index personal_metrics_object_type on ontology.personal_metrics (organisation_id, object_type_id);
+select platform.add_updated_at_trigger('ontology.personal_metrics');
+select platform.enable_tenant_rls('ontology.personal_metrics');
+create trigger personal_metrics_frozen before update on ontology.personal_metrics
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'object_type_id', 'api_name', 'created_at');
+
+grant select, insert, update, delete on ontology.personal_metrics to silo_app;
+grant select on ontology.personal_metrics to silo_report;
 
 -- ===========================================================================
 -- Proposal approvals (spec 25.4)

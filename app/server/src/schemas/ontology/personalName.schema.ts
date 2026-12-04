@@ -14,11 +14,12 @@ const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
   membershipId: column.uuid(),
-  elementKind: z.enum(['object_type', 'property']),
+  elementKind: z.enum(['object_type', 'property', 'link_type', 'metric']),
   elementId: column.uuid(),
   objectTypeId: column.uuid().nullable(),
   name: column.text(),
   pluralName: column.text().nullable(),
+  reverseName: column.text().nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -36,6 +37,7 @@ export const newPersonalNameSchema = z.strictObject({
   objectTypeId: columns.objectTypeId.exactOptional(),
   name: columns.name,
   pluralName: columns.pluralName.exactOptional(),
+  reverseName: columns.reverseName.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewPersonalName>;
@@ -44,8 +46,10 @@ export const newPersonalNameSchema = z.strictObject({
 export const personalNameChangesSchema = z.strictObject({
   name: columns.name.exactOptional(),
   pluralName: columns.pluralName.exactOptional(),
+  reverseName: columns.reverseName.exactOptional(),
 }) satisfies z.ZodType<PersonalNameChanges>;
 
 // Checked by the database only (no Zod translation):
 // - name: CHECK ((((length(name) >= 1) AND (length(name) <= 200)) AND (name = btrim(name))))
 // - plural_name: CHECK (((plural_name IS NULL) OR (((length(plural_name) >= 1) AND (length(plural_name) <= 200)) AND (plural_name = btrim(plural_name)))))
+// - reverse_name: CHECK (((reverse_name IS NULL) OR (((length(reverse_name) >= 1) AND (length(reverse_name) <= 200)) AND (reverse_name = btrim(reverse_name)))))

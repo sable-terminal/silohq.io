@@ -385,8 +385,12 @@ export const measureMetrics = defineContract({
   response: z.object({
     measured: z.array(z.object({
       metricId: z.uuid(), apiName: z.string(),
-      /** As defined, so a reader (Home, an app's widget) says it without the model. */
+      /** As defined, so a reader (Home, an app's widget) says it without the model; the reader's own name where they gave one. */
       displayName: z.string(), unit: z.enum(METRIC_UNITS), better: z.enum(['higher', 'lower']),
+      /** The organisation's name, where the reader calls it something else (their own model). */
+      organisationName: z.string().optional(),
+      /** The reader's own metric (their own model, stage 2), measured for them alone. */
+      yours: z.literal(true).optional(),
       /** As a share's percentage, a total or an average; null where nothing is counted, or refused. */
       value: z.number().nullable(),
       target: z.number().nullable(),
@@ -525,6 +529,8 @@ export const getVocabulary = defineContract({
         /** A masked or redacted property is shown but never filtered, sorted or grouped on. */
         effect: z.enum(['allow', 'mask', 'redact']),
         isTimeField: z.boolean(),
+        /** The reader's own calculation (their own model, stage 2): theirs alone, its description says how it is worked out. */
+        yours: z.literal(true).optional(),
       })),
       defaultTimeField: z.uuid().nullable(),
       /** The connections it reads from (its contributing objects'), by id: which connected systems a question can reach. */
@@ -533,9 +539,12 @@ export const getVocabulary = defineContract({
     linkTypes: z.array(z.object({
       id: z.uuid(),
       apiName: z.string(),
-      /** As read from the from side, and from the to side (spec 34.2: linked objects by link type and direction). */
+      /** As read from the from side, and from the to side (spec 34.2: linked objects by link type and direction); the reader's own where they gave them. */
       forwardName: z.string(),
       reverseName: z.string(),
+      /** The organisation's names, where the reader calls it something else. */
+      organisationForwardName: z.string().optional(),
+      organisationReverseName: z.string().optional(),
       fromTypeId: z.uuid(),
       toTypeId: z.uuid(),
       /** Only the routes through connections this reader holds (spec 26.3). */

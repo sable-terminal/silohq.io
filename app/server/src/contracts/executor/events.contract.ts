@@ -26,5 +26,9 @@ export type QueryEventName = (typeof QUERY_EVENTS)[number] | 'query_executed';
  * Compile's standard-class events (spec 26.14): calendar_changed is read first, since it changes every saved period's meaning.
  * Each person's own model (4 Dec 2026): a name set or removed (its kind, never its words), and an administrator's read of it.
  */
-export const COMPILE_EVENTS = ['calendar_changed', 'personal_name_set', 'personal_name_removed', 'personal_model_read'] as const;
+export const COMPILE_EVENTS = [
+  'calendar_changed', 'personal_name_set', 'personal_name_removed', 'personal_model_read',
+  // Each person's own model, stage 2: their calculations and metrics (the kind or measure, never the words or numbers).
+  'personal_calculation_set', 'personal_calculation_removed', 'personal_metric_set', 'personal_metric_removed',
+] as const;
 export type CompileEventName = (typeof COMPILE_EVENTS)[number];

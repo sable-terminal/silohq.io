@@ -1,20 +1,33 @@
-// Each person's own model (docs/siloPersonalModel.doc.md; 4 Dec 2026): their own names, and administrators' reads.
+// Each person's own model (docs/siloPersonalModel.doc.md; 4 Dec 2026): their own names, calculations and metrics, and
+// administrators' reads.
 
-import type { readMemberModel, readMyModel, removeMyName, setMyName } from '../../contracts/compile/personalModel.contract.ts';
+import type {
+  readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, saveMyCalculation, saveMyMetric, setMyName,
+} from '../../contracts/compile/personalModel.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { CompileDeps } from '../../services/compile/compile.service.ts';
-import { readMemberModelNow, readMyModelNow, removeMyNameNow, setMyNameNow } from '../../services/compile/personalModel.service.ts';
+import {
+  readMemberModelNow, readMyModelNow, removeMyCalculationNow, removeMyMetricNow, removeMyNameNow, saveMyCalculationNow, saveMyMetricNow, setMyNameNow,
+} from '../../services/compile/personalModel.service.ts';
 
 export function personalModelController(deps: CompileDeps): {
   readMyModel: RouteHandlers<typeof readMyModel>;
   setMyName: RouteHandlers<typeof setMyName>;
   removeMyName: RouteHandlers<typeof removeMyName>;
+  saveMyCalculation: RouteHandlers<typeof saveMyCalculation>;
+  removeMyCalculation: RouteHandlers<typeof removeMyCalculation>;
+  saveMyMetric: RouteHandlers<typeof saveMyMetric>;
+  removeMyMetric: RouteHandlers<typeof removeMyMetric>;
   readMemberModel: RouteHandlers<typeof readMemberModel>;
 } {
   return {
     readMyModel: { handle: (_input, ctx) => readMyModelNow(deps, ctx) },
     setMyName: { handle: ({ body }, ctx) => setMyNameNow(deps, ctx, body) },
     removeMyName: { handle: ({ params }, ctx) => removeMyNameNow(deps, ctx, params.nameId) },
+    saveMyCalculation: { handle: ({ body }, ctx) => saveMyCalculationNow(deps, ctx, body) },
+    removeMyCalculation: { handle: ({ params }, ctx) => removeMyCalculationNow(deps, ctx, params.calculationId) },
+    saveMyMetric: { handle: ({ body }, ctx) => saveMyMetricNow(deps, ctx, body) },
+    removeMyMetric: { handle: ({ params }, ctx) => removeMyMetricNow(deps, ctx, params.metricId) },
     readMemberModel: { handle: ({ params }, ctx) => readMemberModelNow(deps, ctx, params.membershipId) },
   };
 }

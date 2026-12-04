@@ -14,7 +14,9 @@ import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
-import { readMemberModel, readMyModel, removeMyName, setMyName } from '../../src/contracts/compile/personalModel.contract.ts';
+import {
+  readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, saveMyCalculation, saveMyMetric, setMyName,
+} from '../../src/contracts/compile/personalModel.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { readResult, readResultPage, runObjectSet, runPlan, type QueryResult } from '../../src/contracts/executor/result.contract.ts';
@@ -2437,5 +2439,175 @@ describe('each person\'s own model: their own names, and administrators\' reads 
       `select payload->>'event' as event, payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_name_%' order by seq`, [cell.org]);
     assert.deepEqual(rows.map((r) => r.event), ['personal_name_set', 'personal_name_set', 'personal_name_set', 'personal_name_set', 'personal_name_removed']);
     assert.ok(!JSON.stringify(rows).includes('Maker'), 'never the words');
+  });
+});
+
+describe('each person\'s own model, stage 2: their own calculations and metrics, and names for links and metrics', () => {
+  const invoiceIn = async (who: Signed) => (await gateway.call(getVocabulary, { query: {} }, cell.as(who))).objectTypes.find((t) => t.id === type('invoice').id)!;
+  const calc = (who: Signed, name: string, recipe: object, calculationId?: string) => gateway.call(saveMyCalculation, {
+    body: { objectTypeId: type('invoice').id, name, recipe: recipe as never, ...(calculationId === undefined ? {} : { calculationId }) },
+  }, cell.as(who));
+  const today = () => { const n = new Date(); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()); };
+  let withVat: { id: string; apiName: string };
+  let large: { id: string; apiName: string };
+  let age: { id: string; apiName: string };
+  let keptPlanId: string;
+
+  test('a person makes calculations of a type: theirs alone, worked out in every answer, and carried by the plans that use them', async () => {
+    withVat = await calc(root, 'With VAT', { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 1.2 });
+    large = await calc(root, 'Large', { kind: 'compare', op: 'gt', a: prop('invoice', 'total'), number: 100 });
+    const made = await calc(root, 'Age in days', { kind: 'days_since', from: prop('invoice', 'issued_on') });
+    age = made;
+    assert.deepEqual([withVat.apiName, large.apiName, made.apiName, made.says, made.usable], ['with_vat', 'large', 'age_in_days', 'the days since Issued on', true]);
+    const mine = (await invoiceIn(root)).properties.find((p) => p.identityId === withVat.id)!;
+    assert.deepEqual([mine.displayName, mine.dataType, mine.effect, mine.yours], ['With VAT', 'decimal', 'allow', true]);
+    assert.equal((await invoiceIn(root)).properties.find((p) => p.identityId === large.id)!.dataType, 'boolean');
+    assert.ok(!(await invoiceIn(viewer)).properties.some((p) => p.identityId === withVat.id), 'nobody else is shown them');
+
+    // A plan naming them by id (Explore's columns), carrying nothing: compile adds what it uses, and the executor works each out.
+    const listed = await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id }],
+      select: [prop('invoice', 'invoice_id'), prop('invoice', 'total'), prop('invoice', 'issued_on'), withVat.id, large.id, age.id].map((property) => ({ node: 0, property })),
+      sort: [{ property: withVat.id, direction: 'desc' }],
+    }));
+    const out = answer(listed);
+    assert.equal(out.columns.find((c) => c.property === withVat.id)!.displayName, 'With VAT', 'named in the answer, for whoever reads it');
+    assert.ok(out.page.objects.length > 0);
+    for (const o of out.page.objects) {
+      const total = Number(o.values['total']);
+      assert.ok(Math.abs(Number(o.values['with_vat']) - total * 1.2) < 1e-6, JSON.stringify(o.values));
+      assert.equal(o.values['large'], total > 100);
+      assert.equal(o.values['age_in_days'], Math.round((today() - Date.parse(`${String(o.values['issued_on'])}T00:00:00Z`)) / 86_400_000));
+    }
+    assert.deepEqual(values(out, 'with_vat'), [...values(out, 'with_vat')].sort((a, b) => Number(b) - Number(a)), 'sorted by it');
+    keptPlanId = (listed as { planId: string }).planId;
+    const kept = await gateway.call(getCompiledPlan, { params: { planId: keptPlanId } }, cell.as(root));
+    assert.deepEqual(kept.plan.calculate!.map((c) => c.apiName).sort(), ['age_in_days', 'large', 'with_vat'], 'the kept plan carries its calculations');
+    // Filtered by one: only the large ones.
+    const big = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, filters: [{ property: large.id, op: 'eq', value: { param: 'p1' } }] }],
+      select: [{ node: 0, property: prop('invoice', 'total') }],
+    }), { p1: true }));
+    assert.ok(big.page.objects.length > 0 && big.page.objects.every((o) => Number(o.values['total']) > 100));
+  });
+
+  test('a calculation is refused over what its maker cannot see in full, where its recipe does not fit, and by a name already used', async () => {
+    await assert.rejects(calc(viewer, 'With VAT', { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 1.2 }), { code: 'compile.calculation_invalid' },
+      'total is denied to the viewer');
+    await assert.rejects(calc(root, 'Odd', { kind: 'days_between', from: prop('invoice', 'status'), to: prop('invoice', 'issued_on') }), { code: 'compile.calculation_invalid' });
+    await assert.rejects(calc(root, 'Twice', { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total_with_vat'), number: 2 }), { code: 'compile.calculation_invalid' },
+      'a calculation reads recorded values, never a computed one');
+    await assert.rejects(calc(root, 'Total with VAT', { kind: 'arithmetic', op: 'add', a: prop('invoice', 'total'), number: 1 }), { code: 'compile.name_taken' },
+      'the organisation\'s property is called that');
+    await assert.rejects(calc(root, 'with vat', { kind: 'arithmetic', op: 'add', a: prop('invoice', 'total'), number: 1 }), { code: 'compile.name_taken' }, 'their own is');
+    await assert.rejects(calc(root, 'Halves', { kind: 'arithmetic', op: 'divide', a: prop('invoice', 'total') } as never), { category: 'validation' }, 'a second part is needed');
+    // Changed: the same calculation, a new recipe; its API name kept.
+    const changed = await calc(root, 'With VAT', { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 1.25 }, withVat.id);
+    assert.deepEqual([changed.id, changed.apiName], [withVat.id, 'with_vat']);
+    const out = answer(await run(root, plan({ nodes: [{ objectTypeId: type('invoice').id }], select: [prop('invoice', 'total'), withVat.id].map((property) => ({ node: 0, property })) })));
+    for (const o of out.page.objects) assert.ok(Math.abs(Number(o.values['with_vat']) - Number(o.values['total']) * 1.25) < 1e-6, 'worked out by the new recipe');
+  });
+
+  test('a plan carrying someone\'s calculation means what it meant, and is worked out only for a runner who may see its inputs', async () => {
+    // The kept plan still multiplies by 1.2: its calculation travelled with it.
+    const again = await gateway.call(runCompiledPlan, { params: { planId: keptPlanId }, body: {} }, cell.as(root));
+    assert.equal(again.outcome, 'answer');
+    if (again.outcome !== 'answer') return;
+    for (const o of again.result.page.objects) assert.ok(Math.abs(Number(o.values['with_vat']) - Number(o.values['total']) * 1.2) < 1e-6);
+    const kept = await gateway.call(getCompiledPlan, { params: { planId: keptPlanId } }, cell.as(root));
+    const refused = await run(viewer, { ...kept.plan, select: kept.plan.select.filter((s) => s.property !== prop('invoice', 'total')) } as never);
+    assert.equal(refused.outcome, 'refusal');
+    if (refused.outcome === 'refusal') assert.equal(refused.refusal.code, 'plan.calculation_input', 'the viewer may not see the total it reads');
+  });
+
+  test('a person makes metrics of their own, measured for them alone, and names the organisation\'s metrics and links', async () => {
+    const metric = (who: Signed, name: string, definition: object, metricId?: string) => gateway.call(saveMyMetric, {
+      body: { objectTypeId: type('invoice').id, name, definition: definition as never, ...(metricId === undefined ? {} : { metricId }) },
+    }, cell.as(who));
+    await assert.rejects(metric(root, 'Bad', { measure: 'sum', propertyIdentityId: prop('invoice', 'status'), unit: 'number', better: 'higher' }), { code: 'compile.metric_invalid' });
+    await assert.rejects(metric(root, 'Bad', { measure: 'share', unit: 'percent', better: 'lower' }), { code: 'compile.metric_invalid' });
+    await assert.rejects(metric(root, 'Open invoice share', { measure: 'count', unit: 'count', better: 'higher' }), { code: 'compile.name_taken' }, 'the organisation has one by that name');
+    await assert.rejects(metric(viewer, 'Mine', { measure: 'avg', propertyIdentityId: withVat.id, unit: 'number', better: 'higher' }), { code: 'compile.element_unknown' },
+      'not the viewer\'s calculation');
+    const share = await metric(root, 'Large invoice share', { measure: 'share', share: [{ propertyIdentityId: large.id, op: 'eq', value: true }], unit: 'percent', better: 'lower', target: 40 });
+    await metric(root, 'Average with VAT', { measure: 'avg', propertyIdentityId: withVat.id, unit: 'number', better: 'higher' });
+    assert.equal(share.apiName, 'large_invoice_share');
+
+    // Names for the organisation's metric and a link.
+    const orgShare = (await gateway.call(getManifest, { query: {} }, cell.as(root))).metrics.find((m) => m.apiName === 'open_invoice_share')!;
+    await gateway.call(setMyName, { body: { elementKind: 'metric', elementId: orgShare.id, name: 'Unpaid share' } }, cell.as(root));
+    await gateway.call(setMyName, { body: { elementKind: 'link_type', elementId: link('supplier_invoices').id, name: 'Bills', reverseName: 'Payee' } }, cell.as(root));
+    await assert.rejects(gateway.call(setMyName, { body: { elementKind: 'metric', elementId: share.id, name: 'Mine' } }, cell.as(root)), { code: 'compile.element_unknown' },
+      'their own metric already has their name');
+    const links = (await gateway.call(getVocabulary, { query: {} }, cell.as(root))).linkTypes.find((l) => l.id === link('supplier_invoices').id)!;
+    assert.deepEqual([links.forwardName, links.reverseName, links.organisationForwardName], ['Bills', 'Payee', link('supplier_invoices').forwardName]);
+
+    const all = answer(await run(root, plan({ nodes: [{ objectTypeId: type('invoice').id }], select: [{ node: 0, property: prop('invoice', 'total') }] })));
+    const totals = all.page.objects.map((o) => Number(o.values['total']));
+    const { measured } = await gateway.call(measureMetrics, { body: {} }, cell.as(root));
+    const mineNow = measured.find((m) => m.metricId === share.id)!;
+    assert.equal(mineNow.yours, true);
+    assert.ok(Math.abs(mineNow.value! - (100 * totals.filter((t) => t > 100).length) / totals.length) < 1e-6, JSON.stringify(mineNow));
+    assert.equal(mineNow.meets, mineNow.value! <= 40);
+    const average = measured.find((m) => m.displayName === 'Average with VAT')!;
+    assert.ok(Math.abs(average.value! - (totals.reduce((a, b) => a + b, 0) / totals.length) * 1.25) < 1e-6, JSON.stringify(average));
+    const named = measured.find((m) => m.metricId === orgShare.id)!;
+    assert.deepEqual([named.displayName, named.organisationName, named.yours], ['Unpaid share', 'Open invoice share', undefined]);
+    const viewers = (await gateway.call(measureMetrics, { body: {} }, cell.as(viewer))).measured;
+    assert.ok(!viewers.some((m) => m.metricId === share.id) && viewers.find((m) => m.metricId === orgShare.id)?.displayName !== 'Unpaid share', 'nobody else\'s');
+    const model = await gateway.call(readMyModel, {}, cell.as(root));
+    assert.deepEqual(model.metrics.map((m) => [m.name, m.usable]), [['Large invoice share', true], ['Average with VAT', true]]);
+    assert.deepEqual(model.calculations.map((c) => c.name), ['With VAT', 'Large', 'Age in days']);
+  });
+
+  test('the model is told the asker\'s calculations, metrics and names; a plan naming them carries what it uses', async () => {
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    await gateway.call(compileQuestion, { body: { question: 'Which invoices are large?' } }, keyed(root));
+    const told = JSON.stringify(modelRequests.at(-1)!.body);
+    for (const words of ['The asker\'s own calculation', 'With VAT', 'The asker\'s own metric', 'large_invoice_share', 'The asker calls this', 'Unpaid share', 'The asker calls these', 'Bills', 'Payee']) {
+      assert.ok(told.includes(words), words);
+    }
+    assert.ok(!told.includes('1.25') && told.includes('a number they set'), 'a recipe\'s numbers are told by name, never value, as a metric\'s conditions are');
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    await gateway.call(compileQuestion, { body: { question: 'Which invoices are large?' } }, keyed(viewer));
+    assert.ok(!JSON.stringify(modelRequests.at(-1)!.body).includes('With VAT'), 'never another person\'s');
+
+    modelReplies.push({ outcome: 'plan', plan: {
+      nodes: [{ objectType: 'invoice' }], select: [{ node: 0, property: 'invoice_id' }, { node: 0, property: 'with_vat' }], sort: [{ property: 'with_vat', direction: 'desc' }],
+    } });
+    const asked = await gateway.call(compileQuestion, { body: { question: 'Invoices by value with VAT' } }, keyed(root));
+    assert.equal(asked.outcome, 'answer', JSON.stringify(asked).slice(0, 400));
+    if (asked.outcome !== 'answer') return;
+    assert.deepEqual(asked.plan.calculate!.map((c) => c.id), [withVat.id]);
+    assert.equal(asked.result.columns.find((c) => c.property === withVat.id)!.displayName, 'With VAT');
+    modelReplies.push({ outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], aggregate: { metrics: [{ metric: 'large_invoice_share', node: 0 }] } } });
+    const metricAsked = await gateway.call(compileQuestion, { body: { question: 'What is my large invoice share?' } }, keyed(root));
+    assert.equal(metricAsked.outcome, 'answer', JSON.stringify(metricAsked).slice(0, 400));
+    if (metricAsked.outcome !== 'answer') return;
+    assert.equal(metricAsked.subject, 'Large invoice share');
+    assert.deepEqual(metricAsked.plan.calculate!.map((c) => c.id), [large.id], 'its share condition reads their calculation, which the plan carries');
+  });
+
+  test('an administrator reads someone\'s calculations and metrics; a removed calculation leaves the plans that carried it as they were', async () => {
+    const viewers = await calc(viewer, 'Days old', { kind: 'days_since', from: prop('invoice', 'issued_on') });
+    const read = await gateway.call(readMemberModel, { params: { membershipId: viewer.membershipId } }, cell.as(root));
+    assert.deepEqual(read.calculations.map((c) => [c.name, c.says]), [['Days old', 'the days since Issued on']]);
+    assert.deepEqual(await gateway.call(removeMyCalculation, { params: { calculationId: viewers.id } }, cell.as(root)), { removed: false }, 'not root\'s');
+    assert.deepEqual(await gateway.call(removeMyCalculation, { params: { calculationId: withVat.id } }, cell.as(root)), { removed: true });
+    assert.ok(!(await invoiceIn(root)).properties.some((p) => p.identityId === withVat.id));
+    const again = await gateway.call(runCompiledPlan, { params: { planId: keptPlanId }, body: {} }, cell.as(root));
+    assert.equal(again.outcome, 'answer', 'a kept plan carries its own calculation');
+    const average = (await gateway.call(readMyModel, {}, cell.as(root))).metrics.find((m) => m.name === 'Average with VAT')!;
+    assert.equal(average.usable, false, 'a metric over a removed calculation can no longer be worked out');
+    const metricId = average.id;
+    assert.deepEqual(await gateway.call(removeMyMetric, { params: { metricId } }, cell.as(root)), { removed: true });
+    const { rows } = await cell.migrate.query(
+      `select payload->>'event' as event, payload->'detail' as detail from platform.outbox
+        where organisation_id = $1 and payload->>'event' in ('personal_calculation_set', 'personal_calculation_removed', 'personal_metric_set', 'personal_metric_removed') order by seq`, [cell.org]);
+    assert.deepEqual(rows.map((r) => r.event), [
+      'personal_calculation_set', 'personal_calculation_set', 'personal_calculation_set', 'personal_calculation_set', 'personal_metric_set', 'personal_metric_set',
+      'personal_calculation_set', 'personal_calculation_removed', 'personal_metric_removed',
+    ]);
+    assert.ok(!JSON.stringify(rows).includes('VAT') && !JSON.stringify(rows).includes('1.25'), 'never the words or numbers');
   });
 });

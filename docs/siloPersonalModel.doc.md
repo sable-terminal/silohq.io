@@ -193,3 +193,38 @@ Each stage is built and tested whole (database, server, web, browser) before the
 - **Tests:** server query.test (names, refusals, the model's words, administrators' reads, removal), the database
   tests (142 permissions), and a browser test in explorer.test.
 
+### 2. Measures (4 December 2026)
+
+- **Calculations of their own** (`ontology.personal_properties`): a calculated property of one type, chosen from plain
+  recipes rather than written as an expression, so anyone can make one: days from one date to another, days since or until
+  a date, a number plus, minus, times, divided by or as a percentage of another (or of a number they give), and whether one
+  is more or less than another (yes or no). The planner writes the expression from the recipe
+  (`services/planner/calculation.service.ts`), and the executor works it out after merge as it does the organisation's
+  computed properties. A calculation reads only recorded properties the person sees in full; one that reads something
+  they can no longer see is left out, and Your model says why.
+- **Plans carry the calculations they use** (`calculate` on the query plan). Compile adds each one a plan refers to
+  (Explore's columns, Ask's plans, chains, metrics), so a kept plan, a saved view or a shared answer means what it meant
+  after its maker changes or removes the calculation, and it is worked out only for a runner who may see its inputs in
+  full (`plan.calculation_input` otherwise). A plan with none is as it was, hash and all.
+  - *Changed from the design:* there is no `personal_model_revisions` counter. Binding a plan to a revision would have
+    needed every revision kept; carrying the definition in the plan gives the same guarantee with nothing kept, and lets a
+    plan shared with a colleague work for them. Metrics were already expanded into a plan's measures when it is made.
+- **Metrics of their own** (`ontology.personal_metrics`), defined as the organisation's are (D423) and checked the same way,
+  over the type as the person sees it with their own calculations ("the share of deliveries where Days late is over 0").
+  Measured for them beside the organisation's (Home's off-target entries, Metrics, `measureOntologyMetrics` marks them
+  `yours`), and offered to Ask beside the organisation's. A metric's name may not be one the organisation's metrics use.
+- **Names for links and the organisation's metrics:** `personal_names` takes `link_type` (a name read from each end) and
+  `metric`. The vocabulary carries their link names with the organisation's beside them; measuring a metric gives their
+  name with the organisation's.
+- **The model** is told "The asker's own calculation" with what it works out (its numbers as "a number they set", as a
+  metric's conditions are told by name, never value), "The asker's own metric", and their names for links and metrics.
+- **Web:** Your model lists their calculations and metrics (change, remove) beside their names. Explore has "Add a column
+  of your own" on every type; their columns come straight after the title, marked "(yours)" in the column picker. Metrics
+  lists their own metrics (marked Yours, changed there) after the organisation's, has "Make one of your own", and "Call it
+  something else" on each of the organisation's. An administrator's read in People shows names, calculations and metrics,
+  described in the administrator's own view (an input they may not see is not named).
+- **Not yet:** an object's own page does not show a person's calculations (its view is read by the executor, which never
+  reads a person's layer); a Cron cannot watch a person's own metric.
+- **Tests:** server `calculation.test` (recipes, refusals, expressions), query.test (calculations made, refused, carried
+  and refused to a runner who may not see their inputs; metrics; link and metric names; what the model is told;
+  administrators' reads; removal), and a browser test in explorer.test.

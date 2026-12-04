@@ -2765,15 +2765,15 @@ Indexes:
 Security: RLS standard. Markings of an object set derive from the types it touches (via `iam.object_type_markings`); this table stores none. Written by `ontology-service` (`object_set.save`). Shared sets are re-checked under the opener's permissions at evaluation, not at read of this row.
 
 ### `ontology.personal_names`
-Purpose: a person's own name for an object type or a property of the organisation's model, shown to them alone in place of the organisation's (each person's own model, stage 1; docs/siloPersonalModel.doc.md, 4 Dec 2026).
+Purpose: a person's own name for an object type, a property, a link type or one of the organisation's metrics, shown to them alone in place of the organisation's (each person's own model, stages 1 and 2; docs/siloPersonalModel.doc.md, 4 Dec 2026).
 Columns:
 - `id`, `organisation_id`, `membership_id` uuid, not null.
-- `element_kind` text, not null. Check in (`object_type`, `property`).
-- `element_id` uuid, not null. The id that stays the same across versions: the object type's id, or the property's identity id.
+- `element_kind` text, not null. Check in (`object_type`, `property`, `link_type`, `metric`).
+- `element_id` uuid, not null. The id that stays the same across versions: the object type's, link type's or metric's id, or the property's identity id.
 - `object_type_id` uuid, null. For a property, its type. Check `(element_kind = 'property') = (object_type_id is not null)`.
-- `name` text, not null, 1 to 200 characters, trimmed. `plural_name` text, null, likewise; a type's only.
+- `name` text, not null, 1 to 200 characters, trimmed; for a link, its name read from its first type. `plural_name` text, null, likewise; a type's only. `reverse_name` text, null, likewise; a link's only, its name read from its second type.
 - `created_at`, `updated_at` timestamptz, not null.
-Keys: primary key `(id)`; `unique (organisation_id, id)`; unique index `(organisation_id, membership_id, element_kind, element_id)` (one name per element); unique index `(organisation_id, membership_id, element_kind, coalesce(object_type_id, nil), lower(name))` (two things of one kind never share a person's name).
+Keys: primary key `(id)`; `unique (organisation_id, id)`; unique index `(organisation_id, membership_id, element_kind, element_id)` (one name per element); unique index `(organisation_id, membership_id, element_kind, coalesce(object_type_id, nil), lower(name))` where the kind is not `link_type` (two things of one kind never share a person's name; links are read from their types, where two may well be called alike).
 References: `(organisation_id, membership_id) → iam.memberships`; `(organisation_id, object_type_id) → ontology.object_types`. `element_id` has no reference: an element the organisation retires keeps the name, and the name is left out wherever the element is.
 Indexes: `(organisation_id, object_type_id)` where not null (FK).
 Security: RLS standard. Read and written by `compile`, which lays the names over the reader's vocabulary and refuses a name for anything outside it; each row is the person's own (the service scopes every read and change to the membership in the context). Events `personal_name_set`, `personal_name_removed` name the kind, never the words. Frozen: `id`, `organisation_id`, `membership_id`, `element_kind`, `element_id`, `object_type_id`, `created_at`. Deleted when the person removes it.
@@ -2784,6 +2784,31 @@ Columns: `id`, `organisation_id`, `membership_id` (whose), `read_by` (the admini
 Keys and references: primary key `(id)`; `unique (organisation_id, id)`; `(organisation_id, membership_id)` and `(organisation_id, read_by) → iam.memberships`.
 Indexes: `(organisation_id, membership_id, read_at desc)`.
 Security: RLS standard. Appended by `compile`; never updated or deleted.
+
+### `ontology.personal_properties`
+Purpose: a person's own calculated property of one object type ("days late"), worked out for each object from its own recorded properties by a recipe, for them alone (each person's own model, stage 2). A plan that uses one carries its recipe (`planCalculation` in the plan contract), so a kept plan means what it meant after the person changes or removes it, and the planner works it out under the runner's access.
+Columns:
+- `id`, `organisation_id`, `membership_id`, `object_type_id` uuid, not null.
+- `api_name` text, not null, lower snake case (how plans and the model name it; made from the name it was first given, and kept).
+- `name` text, not null, 1 to 200 characters, trimmed.
+- `recipe` jsonb, not null, an object with a `kind`: days between two dates, days since or until a date, a sum with another property or a number, or a comparison (`calculationRecipe`), naming the inputs by identity id.
+- `created_at`, `updated_at` timestamptz, not null.
+Keys: primary key `(id)`; `unique (organisation_id, id)`; unique indexes `(organisation_id, membership_id, object_type_id, lower(name))` and `(organisation_id, membership_id, object_type_id, api_name)`.
+References: `(organisation_id, membership_id) → iam.memberships`; `(organisation_id, object_type_id) → ontology.object_types`. The recipe's inputs have no reference: one the organisation retires, or the person may no longer see in full, leaves the calculation out wherever it would be used, and Your model says so.
+Indexes: `(organisation_id, object_type_id)` (FK).
+Security: RLS standard. Read and written by `compile`, which checks the recipe against the person's access when it is saved (every input seen in full, recorded rather than computed, of a kind the recipe fits); each row is the person's own. Events `personal_calculation_set` (the recipe's kind), `personal_calculation_removed`, never the words or numbers. Frozen: `id`, `organisation_id`, `membership_id`, `object_type_id`, `api_name`, `created_at`. Deleted when the person removes it.
+
+### `ontology.personal_metrics`
+Purpose: a person's own metric over one object type, defined as the organisation's are (D423: a count, total, average, lowest, highest or share, its conditions, unit, better direction, target and time field), measured for them alone and offered to Ask beside the organisation's. It may measure, or count by, one of their own calculations (stage 2).
+Columns:
+- `id`, `organisation_id`, `membership_id`, `object_type_id` uuid, not null.
+- `api_name` text, not null, lower snake case (as for a calculation; told to the model apart from the organisation's metrics' names).
+- `name` text, not null, 1 to 200 characters, trimmed.
+- `definition` jsonb, not null, an object with a `measure` (`personalMetricDefinition`), naming properties by identity id.
+- `created_at`, `updated_at` timestamptz, not null.
+Keys: primary key `(id)`; `unique (organisation_id, id)`; unique indexes `(organisation_id, membership_id, lower(name))` and `(organisation_id, membership_id, api_name)`.
+References and indexes: as `personal_properties`.
+Security: RLS standard. Read and written by `compile`, which checks the definition against the person's access with their own calculations laid over it, and refuses a name the organisation's metrics use. Events `personal_metric_set` (the measure), `personal_metric_removed`. Frozen: as `personal_properties`. Deleted when the person removes it.
 
 ---
 

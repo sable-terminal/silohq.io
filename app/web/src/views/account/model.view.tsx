@@ -1,8 +1,9 @@
 'use client';
 
-// Your model (docs/siloPersonalModel.doc.md; 4 Dec 2026): a person's own names for what Silo shows, which Silo uses for
-// them alone (Explore, Ask, Home), and each time an administrator looked at them. Their names change nobody's access and
-// nobody else's view: the organisation's model keeps its own names.
+// Your model (docs/siloPersonalModel.doc.md; 4 Dec 2026): a person's own names for what Silo shows (kinds of thing, their
+// properties and links, and the organisation's metrics), their own calculations and metrics (stage 2), which Silo uses for
+// them alone (Explore, Ask, Home), and each time an administrator looked at them. Nothing of theirs changes anybody's access
+// or anybody else's view: the organisation's model keeps its own names.
 
 import { useState, type FormEvent } from 'react';
 import { Banner } from '../../components/banner.component.tsx';
@@ -19,6 +20,8 @@ import type { Output } from '../../api/client.api.ts';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
+import { metricSentence, metricValue, type Metric } from '../ontology/metricWords.view.ts';
+import { CalculationDialog, OwnMetricDialog, recipeWords, type CalculationPreset, type OwnCalculation, type OwnMetric } from './measures.view.tsx';
 import styles from './account.view.module.css';
 
 type OwnName = Output<'readMyModel'>['names'][number];
@@ -32,85 +35,140 @@ export function pluralOf(word: string): string {
   return `${w}s`;
 }
 
-/** What a name is for, in the organisation's words: "Suppliers", or "Suppliers: Name". */
-export function namedThing(n: Pick<OwnName, 'elementKind' | 'elementId' | 'objectTypeId'>, lookup: Lookup | undefined): string | undefined {
+/** The organisation's metrics by id, with their names: what a name for one is for. */
+type MetricNames = ReadonlyMap<string, string>;
+
+/** What a name is for, in the organisation's words: "Suppliers", "Suppliers: Name", a link, or a metric. */
+export function namedThing(n: Pick<OwnName, 'elementKind' | 'elementId' | 'objectTypeId'>, lookup: Lookup | undefined, metrics: MetricNames = new Map()): string | undefined {
   if (lookup === undefined) return undefined;
   if (n.elementKind === 'object_type') return lookup.types.has(n.elementId) ? lookup.organisationTypeName(n.elementId, true) : undefined;
+  if (n.elementKind === 'link_type') {
+    const link = lookup.links.get(n.elementId);
+    return link === undefined ? undefined
+      : `The link between ${lookup.organisationTypeName(link.fromTypeId, true)} and ${lookup.organisationTypeName(link.toTypeId, true)}: ${link.organisationForwardName ?? link.forwardName} / ${link.organisationReverseName ?? link.reverseName}`;
+  }
+  if (n.elementKind === 'metric') {
+    const name = metrics.get(n.elementId);
+    return name === undefined ? undefined : `The metric ${name}`;
+  }
   const type = n.objectTypeId === null ? undefined : lookup.types.get(n.objectTypeId);
   const property = lookup.properties.get(n.elementId);
   return type === undefined || property === undefined ? undefined : `${lookup.organisationTypeName(type.id, true)}: ${lookup.organisationPropertyName(n.elementId)}`;
 }
 
-/** Their name as they read it: "Makers (one: Maker)" for a type, the name for a property. */
-const theirWords = (n: Pick<OwnName, 'name' | 'pluralName'>) => (n.pluralName !== null && n.pluralName !== n.name ? `${n.pluralName} (one: ${n.name})` : n.name);
+/** Their name as they read it: "Makers (one: Maker)" for a type, "Bills / Payee" for a link, the name for anything else. */
+const theirWords = (n: Pick<OwnName, 'name' | 'pluralName' | 'reverseName'>) => (n.pluralName !== null && n.pluralName !== n.name ? `${n.pluralName} (one: ${n.name})`
+  : n.reverseName !== null ? `${n.name} / ${n.reverseName}` : n.name);
 
 /**
- * Giving something your own name: a type, or one of its properties. Opened from Your model, or from a type in Explore
- * (preset). Their own name replaces one they gave before.
+ * Giving something your own name: a type, one of its properties or links, or one of the organisation's metrics. Opened
+ * from Your model, from a type in Explore, or from a metric (preset). Their own name replaces one they gave before.
  */
-export interface NamePreset { typeId: string; propertyId?: string; current?: { name: string; pluralName: string | null } }
+export interface NamePreset {
+  typeId?: string;
+  propertyId?: string;
+  linkId?: string;
+  /** One of the organisation's metrics, by id and the organisation's name for it. */
+  metric?: { id: string; name: string };
+  current?: { name: string; pluralName: string | null; reverseName?: string | null };
+}
 
 export function NameDialog({ open, onClose, preset }: { open: boolean; onClose: () => void; preset?: NamePreset | undefined }) {
   const say = useToast();
   const { data: vocabulary, lookup } = useVocabulary();
-  const save = useMutation('setMyName', { invalidates: ['readMyModel', 'readVocabulary'] });
+  const save = useMutation('setMyName', { invalidates: ['readMyModel', 'readVocabulary', 'measureOntologyMetrics'] });
   const [typeId, setTypeId] = useState(preset?.typeId ?? '');
-  const [propertyId, setPropertyId] = useState(preset?.propertyId ?? '');
+  // What of the type: '' the type itself, a property's identity id, or link:<id>.
+  const [what, setWhat] = useState(preset?.linkId !== undefined ? `link:${preset.linkId}` : preset?.propertyId ?? '');
   const [name, setName] = useState(preset?.current?.name ?? '');
   const [many, setMany] = useState<string | undefined>(preset?.current?.pluralName ?? undefined);
+  const [reverse, setReverse] = useState(preset?.current?.reverseName ?? '');
+  const metric = preset?.metric;
   const type = lookup?.types.get(typeId);
-  const forType = propertyId === '';
+  const linkId = what.startsWith('link:') ? what.slice(5) : undefined;
+  const link = linkId === undefined ? undefined : lookup?.links.get(linkId);
+  const forType = metric === undefined && what === '';
   const plural = many ?? pluralOf(name);
   const types = [...(vocabulary?.objectTypes ?? [])].sort((a, b) => (a.organisationPluralName ?? a.pluralName).localeCompare(b.organisationPluralName ?? b.pluralName));
+  const links = type === undefined ? [] : [...(lookup?.links.values() ?? [])].filter((l) => l.fromTypeId === type.id || l.toTypeId === type.id);
+  const ready = name.trim() !== '' && (metric !== undefined || type !== undefined) && (linkId === undefined || link !== undefined);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (type === undefined || name.trim() === '') return;
-    const r = await save.run({
-      body: forType
-        ? { elementKind: 'object_type', elementId: type.id, name: name.trim(), ...(plural.trim() === '' ? {} : { pluralName: plural.trim() }) }
-        : { elementKind: 'property', elementId: propertyId, objectTypeId: type.id, name: name.trim() },
-    });
+    if (!ready) return;
+    const words = name.trim();
+    const body = metric !== undefined ? { elementKind: 'metric' as const, elementId: metric.id, name: words }
+      : link !== undefined ? { elementKind: 'link_type' as const, elementId: link.id, name: words, ...(reverse.trim() === '' ? {} : { reverseName: reverse.trim() }) }
+        : forType ? { elementKind: 'object_type' as const, elementId: type!.id, name: words, ...(plural.trim() === '' ? {} : { pluralName: plural.trim() }) }
+          : { elementKind: 'property' as const, elementId: what, objectTypeId: type!.id, name: words };
+    const r = await save.run({ body });
     if (r.ok) {
-      say(`Silo calls ${forType ? 'them' : 'it'} ${forType && plural.trim() !== '' ? plural.trim() : name.trim()} for you now: only you see this name`);
+      say(`Silo calls ${forType ? 'them' : 'it'} ${forType && plural.trim() !== '' ? plural.trim() : words} for you now: only you see this name`);
       onClose();
     }
   };
   return (
-    <Dialog open={open} onClose={onClose} title="Call something by your own name"
+    <Dialog open={open} onClose={onClose} title={metric !== undefined ? `Call ${metric.name} something else` : 'Call something by your own name'}
       description="Silo uses your name for you alone, in Ask, Explore and Home. Everyone else keeps the organisation's name, and nobody's access changes.">
       <form className={styles.enrol} onSubmit={(e) => void submit(e)} aria-label="Your own name">
-        <SelectField label="Kind of thing" value={typeId} placeholder="Choose one" onChange={(e) => { setTypeId(e.target.value); setPropertyId(''); }}
-          options={types.map((t) => ({ value: t.id, label: t.organisationPluralName ?? t.pluralName }))} />
-        {type !== undefined ? (
-          <SelectField label="What to name" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}
-            options={[{ value: '', label: `${type.organisationPluralName ?? type.pluralName} themselves` },
-              ...type.properties.map((p) => ({ value: p.identityId, label: `Their ${(p.organisationName ?? p.displayName).toLowerCase()}` }))]} />
+        {metric === undefined ? (
+          <>
+            <SelectField label="Kind of thing" value={typeId} placeholder="Choose one" onChange={(e) => { setTypeId(e.target.value); setWhat(''); }}
+              options={types.map((t) => ({ value: t.id, label: t.organisationPluralName ?? t.pluralName }))} />
+            {type !== undefined ? (
+              <SelectField label="What to name" value={what} onChange={(e) => setWhat(e.target.value)}
+                options={[{ value: '', label: `${type.organisationPluralName ?? type.pluralName} themselves` },
+                  ...type.properties.filter((p) => p.yours !== true).map((p) => ({ value: p.identityId, label: `Their ${(p.organisationName ?? p.displayName).toLowerCase()}` })),
+                  ...links.map((l) => ({
+                    value: `link:${l.id}`,
+                    label: `Their link with ${(lookup?.organisationTypeName(l.fromTypeId === type.id ? l.toTypeId : l.fromTypeId, true) ?? '').toLowerCase()} (${l.organisationForwardName ?? l.forwardName} / ${l.organisationReverseName ?? l.reverseName})`,
+                  }))]} />
+            ) : null}
+          </>
         ) : null}
-        <TextField label={forType ? 'What you call one' : 'What you call it'} required value={name} maxLength={200}
-          onChange={(e) => setName(e.target.value)} placeholder={forType ? 'Vendor' : 'Trading name'} />
+        {link !== undefined ? (
+          <>
+            <TextField label={`What one of the ${lookup?.organisationTypeName(link.fromTypeId, true).toLowerCase()} calls its ${lookup?.organisationTypeName(link.toTypeId, true).toLowerCase()}`}
+              required value={name} maxLength={200} onChange={(e) => setName(e.target.value)} placeholder={link.organisationForwardName ?? link.forwardName} />
+            <TextField label={`What one of the ${lookup?.organisationTypeName(link.toTypeId, true).toLowerCase()} calls its ${lookup?.organisationTypeName(link.fromTypeId, false).toLowerCase()}`}
+              value={reverse} maxLength={200} onChange={(e) => setReverse(e.target.value)} placeholder={link.organisationReverseName ?? link.reverseName} />
+          </>
+        ) : (
+          <TextField label={forType ? 'What you call one' : 'What you call it'} required value={name} maxLength={200}
+            onChange={(e) => setName(e.target.value)} placeholder={forType ? 'Vendor' : metric !== undefined ? 'Unpaid share' : 'Trading name'} />
+        )}
         {forType ? (
           <TextField label="What you call more than one" value={plural} maxLength={200} onChange={(e) => setMany(e.target.value)} />
         ) : null}
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={save.pending}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={save.pending} disabled={type === undefined || name.trim() === ''}>Use my name</Button>
+          <Button type="submit" variant="primary" pending={save.pending} disabled={!ready}>Use my name</Button>
         </FormActions>
       </form>
     </Dialog>
   );
 }
 
+/** One of a person's metrics as the organisation's metric words read it. */
+const asMetric = (m: OwnMetric): Metric => ({ ...m.definition, id: m.id, apiName: m.apiName, displayName: m.name, objectTypeId: m.objectTypeId, status: 'active' }) as unknown as Metric;
+
 export function YourModel() {
   const say = useToast();
   const model = useQuery('readMyModel', {});
+  const ontology = useQuery('readOntology', { query: {} }, { staleMs: 5 * 60_000 });
   const { lookup } = useVocabulary();
-  const remove = useMutation('removeMyName', { invalidates: ['readMyModel', 'readVocabulary'] });
+  const remove = useMutation('removeMyName', { invalidates: ['readMyModel', 'readVocabulary', 'measureOntologyMetrics'] });
+  const removeCalculation = useMutation('removeMyCalculation', { invalidates: ['readMyModel', 'readVocabulary'] });
+  const removeMetric = useMutation('removeMyMetric', { invalidates: ['readMyModel', 'measureOntologyMetrics'] });
   const [naming, setNaming] = useState<NamePreset | 'new' | undefined>(undefined);
+  const [calculating, setCalculating] = useState<CalculationPreset | undefined>(undefined);
+  const [measuring, setMeasuring] = useState<OwnMetric | 'new' | undefined>(undefined);
+  const metricNames: MetricNames = new Map((ontology.data?.metrics ?? []).map((m) => [m.id, m.displayName]));
+  const names = { type: (id: string, plural?: boolean) => lookup?.typeName(id, plural) ?? 'records', property: (id: string) => lookup?.propertyName(id) ?? 'a property' };
   usePageContext({});
   return (
     <Page title="Your model" width="narrow"
-      description="Your own words for what Silo shows. Silo uses them for you alone, in Ask, Explore and Home. Everyone else, and the organisation's model, keep the organisation's names."
+      description="Your own words for what Silo shows, and your own calculations and metrics. Silo uses them for you alone, in Ask, Explore and Home. Everyone else, and the organisation's model, keep the organisation's."
       actions={<Button variant="primary" icon="edit" onClick={() => setNaming('new')}>Name something</Button>}>
       <Banner title="Your administrators can see your model">
         Each time one of them looks at it, Silo records it in the audit log and lists it here, under Who has looked.
@@ -120,12 +178,17 @@ export function YourModel() {
           empty={<EmptyNote>You have not named anything yet. Choose Name something, or Call them something else on any kind of thing in Explore.</EmptyNote>}>
           {(d) => (
             <DataTable label="Your names" rows={d.names} rowKey={(n) => n.id} columns={[
-              { id: 'theirs', header: 'The organisation calls it', primary: true, cell: (n) => namedThing(n, lookup) ?? <span className={styles.muted}>Something you can no longer see</span> },
+              { id: 'theirs', header: 'The organisation calls it', primary: true, cell: (n) => namedThing(n, lookup, metricNames) ?? <span className={styles.muted}>Something you can no longer see</span> },
               { id: 'yours', header: 'You call it', cell: (n) => theirWords(n) },
               { id: 'act', header: <span className="visually-hidden">Change or remove</span>, align: 'end', cell: (n) => (
                 <span className={styles.actions}>
-                  {namedThing(n, lookup) !== undefined ? (
-                    <Button size="sm" variant="ghost" onClick={() => setNaming({ ...(n.elementKind === 'object_type' ? { typeId: n.elementId } : { typeId: n.objectTypeId!, propertyId: n.elementId }), current: n })}>Change</Button>
+                  {namedThing(n, lookup, metricNames) !== undefined ? (
+                    <Button size="sm" variant="ghost" onClick={() => setNaming({
+                      ...(n.elementKind === 'object_type' ? { typeId: n.elementId } : n.elementKind === 'property' ? { typeId: n.objectTypeId!, propertyId: n.elementId }
+                        : n.elementKind === 'link_type' ? { typeId: lookup?.links.get(n.elementId)?.fromTypeId ?? '', linkId: n.elementId }
+                          : { metric: { id: n.elementId, name: metricNames.get(n.elementId) ?? 'the metric' } }),
+                      current: n,
+                    })}>Change</Button>
                   ) : null}
                   <Button size="sm" variant="ghost" pending={remove.pending}
                     onClick={() => void remove.run({ params: { nameId: n.id } }).then((r) => r.ok && say(`Removed: Silo uses the organisation's name for it again`))}>Remove</Button>
@@ -135,6 +198,50 @@ export function YourModel() {
           )}
         </QueryView>
         {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
+      </Section>
+      <Section title="Your calculations" description="Worked out for each one from what it records: a column of yours in Explore, and words Ask understands. Each reads only what you see in full."
+        actions={<Button size="sm" icon="plus" onClick={() => setCalculating({})}>Add a calculation</Button>}>
+        <QueryView query={model} what="Your calculations" isEmpty={(d) => d.calculations.length === 0}
+          empty={<EmptyNote>No calculations yet. Add one here, or choose Add a column of your own on any kind of thing in Explore: days late, a difference, whether something is over budget.</EmptyNote>}>
+          {(d) => (
+            <DataTable label="Your calculations" rows={d.calculations} rowKey={(c) => c.id} columns={[
+              { id: 'name', header: 'Name', primary: true, cell: (c: OwnCalculation) => c.name },
+              { id: 'on', header: 'On', cell: (c) => lookup?.typeName(c.objectTypeId, true) ?? '' },
+              { id: 'how', header: 'Works out', cell: (c) => (c.usable && c.says !== null ? c.says
+                : <span className={styles.muted}>{lookup === undefined ? '' : `${recipeWords(c.recipe, lookup.propertyName)}: it reads something you can no longer see in full, so it is left out`}</span>) },
+              { id: 'act', header: <span className="visually-hidden">Change or remove</span>, align: 'end', cell: (c) => (
+                <span className={styles.actions}>
+                  <Button size="sm" variant="ghost" onClick={() => setCalculating({ calculation: c })}>Change</Button>
+                  <Button size="sm" variant="ghost" pending={removeCalculation.pending}
+                    onClick={() => void removeCalculation.run({ params: { calculationId: c.id } }).then((r) => r.ok && say(`Removed ${c.name}: answers you kept that used it still work it out as they did`))}>Remove</Button>
+                </span>
+              ) },
+            ]} />
+          )}
+        </QueryView>
+        {removeCalculation.error !== undefined ? <ErrorMessage error={removeCalculation.error} /> : null}
+      </Section>
+      <Section title="Your metrics" description="Figures you follow, defined once: Home and Metrics show them to you, and Ask works each out the same way every time."
+        actions={<Button size="sm" icon="plus" onClick={() => setMeasuring('new')}>Make a metric</Button>}>
+        <QueryView query={model} what="Your metrics" isEmpty={(d) => d.metrics.length === 0}
+          empty={<EmptyNote>No metrics of your own yet. A metric can count, total or average what you see, or take the share of it meeting a condition, your own calculations included.</EmptyNote>}>
+          {(d) => (
+            <DataTable label="Your metrics" rows={d.metrics} rowKey={(m) => m.id} columns={[
+              { id: 'name', header: 'Name', primary: true, cell: (m: OwnMetric) => m.name },
+              { id: 'what', header: 'Measures', cell: (m) => (m.usable ? metricSentence(asMetric(m), names)
+                : <span className={styles.muted}>It reads something you can no longer see in full, so it is left out</span>) },
+              { id: 'target', header: 'Target', cell: (m) => (m.definition.target === null ? '—' : `${m.definition.better === 'higher' ? 'At least' : 'At most'} ${metricValue(m.definition.target, m.definition.unit)}`) },
+              { id: 'act', header: <span className="visually-hidden">Change or remove</span>, align: 'end', cell: (m) => (
+                <span className={styles.actions}>
+                  <Button size="sm" variant="ghost" onClick={() => setMeasuring(m)}>Change</Button>
+                  <Button size="sm" variant="ghost" pending={removeMetric.pending}
+                    onClick={() => void removeMetric.run({ params: { metricId: m.id } }).then((r) => r.ok && say(`Removed ${m.name}`))}>Remove</Button>
+                </span>
+              ) },
+            ]} />
+          )}
+        </QueryView>
+        {removeMetric.error !== undefined ? <ErrorMessage error={removeMetric.error} /> : null}
       </Section>
       <Section title="Who has looked" description="Each time an administrator looked at your model, newest first.">
         <QueryView query={model} what="Who has looked" isEmpty={(d) => d.reads.length === 0} empty={<EmptyNote>No administrator has looked at your model.</EmptyNote>}>
@@ -147,6 +254,39 @@ export function YourModel() {
         </QueryView>
       </Section>
       {naming !== undefined ? <NameDialog open onClose={() => setNaming(undefined)} preset={naming === 'new' ? undefined : naming} /> : null}
+      {calculating !== undefined ? <CalculationDialog onClose={() => setCalculating(undefined)} preset={calculating} /> : null}
+      {measuring !== undefined ? <OwnMetricDialog onClose={() => setMeasuring(undefined)} metric={measuring === 'new' ? undefined : measuring} /> : null}
     </Page>
+  );
+}
+
+/** A person's own model, as an administrator reads it (People): names, calculations and metrics. */
+export function TheirModelTables({ model }: { model: Output<'readMemberModel'> }) {
+  const { lookup } = useVocabulary();
+  const ontology = useQuery('readOntology', { query: {} }, { staleMs: 5 * 60_000 });
+  const metricNames: MetricNames = new Map((ontology.data?.metrics ?? []).map((m) => [m.id, m.displayName]));
+  const names = { type: (id: string, plural?: boolean) => lookup?.organisationTypeName(id, plural) ?? 'records', property: (id: string) => lookup?.organisationPropertyName(id) ?? 'something you cannot see' };
+  if (model.names.length + model.calculations.length + model.metrics.length === 0) return <EmptyNote>They have not named, calculated or measured anything of their own.</EmptyNote>;
+  return (
+    <>
+      {model.names.length > 0 ? (
+        <DataTable label="Their names" rows={model.names} rowKey={(n) => n.id} columns={[
+          { id: 'theirs', header: 'The organisation calls it', primary: true, cell: (n) => namedThing(n, lookup, metricNames) ?? <span className={styles.muted}>Something you cannot see</span> },
+          { id: 'yours', header: 'They call it', cell: (n) => theirWords(n) },
+        ]} />
+      ) : null}
+      {model.calculations.length > 0 ? (
+        <DataTable label="Their calculations" rows={model.calculations} rowKey={(c) => c.id} columns={[
+          { id: 'name', header: 'Calculation', primary: true, cell: (c) => c.name },
+          { id: 'how', header: 'Works out', cell: (c) => c.says ?? <span className={styles.muted}>On something you cannot see</span> },
+        ]} />
+      ) : null}
+      {model.metrics.length > 0 ? (
+        <DataTable label="Their metrics" rows={model.metrics} rowKey={(m) => m.id} columns={[
+          { id: 'name', header: 'Metric', primary: true, cell: (m) => m.name },
+          { id: 'what', header: 'Measures', cell: (m) => (lookup?.types.has(m.objectTypeId) === true ? metricSentence(asMetric(m), names) : <span className={styles.muted}>On something you cannot see</span>) },
+        ]} />
+      ) : null}
+    </>
   );
 }

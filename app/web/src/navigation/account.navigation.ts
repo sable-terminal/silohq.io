@@ -22,10 +22,12 @@ export const ACCOUNT: readonly Place[] = [
     routes: ['listPushDevices', 'registerPushDevice', 'removePushDevice', 'readWebPushKey'],
   },
   {
-    id: 'model', label: 'Your model', href: '/account/model/', icon: 'ontology', purpose: 'Your own names for what Silo shows, used for you alone, and who has looked at them.',
-    does: ['Call a kind of thing or a column by your own name', 'Change or remove your names', 'See which administrators looked at your model'],
-    keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model'],
-    routes: ['readMyModel', 'setMyName', 'removeMyName'],
+    id: 'model', label: 'Your model', href: '/account/model/', icon: 'ontology',
+    purpose: 'Your own names, calculations and metrics for what Silo shows, used for you alone, and who has looked at them.',
+    does: ['Call a kind of thing, a column, a link or a metric by your own name', 'Add a calculation of your own, such as days late', 'Make a metric of your own',
+      'Change or remove your names, calculations and metrics', 'See which administrators looked at your model'],
+    keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi'],
+    routes: ['readMyModel', 'setMyName', 'removeMyName', 'saveMyCalculation', 'removeMyCalculation', 'saveMyMetric', 'removeMyMetric'],
   },
   {
     id: 'allowance', label: 'Allowance', href: '/account/allowance/', icon: 'chart', purpose: 'How much of today\'s model allowance you have used.',

@@ -672,6 +672,8 @@ export const ROUTES = {
   removeMediaSync: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMember: { method: 'POST', path: '/api/v1/admin/members/:membershipId/remove', keyed: false, session: 'complete', access: { permission: 'member.suspend' }, writes: true },
   removeMfaFactor: { method: 'POST', path: '/api/v1/mfa/factors/:factorId/removal', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  removeMyCalculation: { method: 'DELETE', path: '/api/v1/my-model/calculations/:calculationId', keyed: false, session: 'complete', access: 'own', writes: true },
+  removeMyMetric: { method: 'DELETE', path: '/api/v1/my-model/metrics/:metricId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMyName: { method: 'DELETE', path: '/api/v1/my-model/names/:nameId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeOntologyFieldAlias: { method: 'DELETE', path: '/api/v1/ontology/field-aliases/:aliasId', keyed: false, session: 'complete', access: 'service', writes: true },
   removePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/removal', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -784,6 +786,8 @@ export const ROUTES = {
   saveMeasurementPlan: { method: 'PUT', path: '/api/v1/measurement-plans/:planId', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   saveMediaSet: { method: 'PUT', path: '/api/v1/media-sets/:mediaSetId', keyed: false, session: 'complete', access: 'own', writes: true },
   saveMlModel: { method: 'PUT', path: '/api/v1/ml-models/:mlModelId', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
+  saveMyCalculation: { method: 'PUT', path: '/api/v1/my-model/calculations', keyed: false, session: 'complete', access: 'own', writes: true },
+  saveMyMetric: { method: 'PUT', path: '/api/v1/my-model/metrics', keyed: false, session: 'complete', access: 'own', writes: true },
   saveNotebook: { method: 'PUT', path: '/api/v1/notebooks/:notebookId', keyed: false, session: 'complete', access: { permission: 'notebook.save' }, writes: true },
   saveOntologyObjectSet: { method: 'POST', path: '/api/v1/ontology/object-sets', keyed: true, session: 'complete', access: { permission: 'object_set.save' }, writes: true },
   savePipeline: { method: 'PUT', path: '/api/v1/pipelines/:pipelineId', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
@@ -1563,6 +1567,8 @@ export interface Routes {
   removeMediaSync: typeof m13.removeMediaSync;
   removeMember: typeof m3.removeMember;
   removeMfaFactor: typeof m0.removeMfaFactor;
+  removeMyCalculation: typeof m22.removeMyCalculation;
+  removeMyMetric: typeof m22.removeMyMetric;
   removeMyName: typeof m22.removeMyName;
   removeOntologyFieldAlias: typeof m20.removeOntologyFieldAlias;
   removePipelineSchedule: typeof m38.removePipelineSchedule;
@@ -1675,6 +1681,8 @@ export interface Routes {
   saveMeasurementPlan: typeof m38.saveMeasurementPlan;
   saveMediaSet: typeof m13.saveMediaSet;
   saveMlModel: typeof m38.saveMlModel;
+  saveMyCalculation: typeof m22.saveMyCalculation;
+  saveMyMetric: typeof m22.saveMyMetric;
   saveNotebook: typeof m38.saveNotebook;
   saveOntologyObjectSet: typeof m20.saveOntologyObjectSet;
   savePipeline: typeof m38.savePipeline;

@@ -25,7 +25,8 @@ import {
   timeSeriesParams, type contributingObjectView, type linkRouteView, type LinkTypeView, type ObjectTypeView, type OntologyManifest, type PropertyView,
   type TimeSeriesParams,
 } from '../../contracts/ontology/manifest.contract.ts';
-import type { Refusal } from '../../contracts/planner/plan.contract.ts';
+import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
+import type { PlanCalculation, Refusal } from '../../contracts/planner/plan.contract.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from './deps.service.ts';
@@ -87,6 +88,24 @@ export interface ReaderAccess {
   droppedForMarkings: { objectTypeId: string; unsatisfiedMarkings: number }[];
   /** Changes whenever what this actor may see changes: part of the result cache key (spec 24.6). */
   fingerprint: string;
+  /**
+   * Each person's own model, laid over the reader's access by compile alone (compile/ownModel.service.ts): their own
+   * metrics, and their calculations by id (each already a property of its type here, where its inputs are theirs to see).
+   * A plan carries the calculations it uses, so the planner and executor never read this.
+   */
+  own?: { names: OwnNames; metrics: MetricView[]; calculations: ReadonlyMap<string, PlanCalculation> } | undefined;
+}
+
+/**
+ * A reader's own names (their own model, 4 Dec 2026): for types by type id, for properties by type and identity id
+ * (compile/vocabulary.service.ts ownKey), for link types (read from each end) and the organisation's metrics by id. Laid
+ * over the vocabulary they are shown, and told to the model as the asker's words.
+ */
+export interface OwnNames {
+  readonly types: ReadonlyMap<string, { name: string; pluralName: string | null }>;
+  readonly properties: ReadonlyMap<string, string>;
+  readonly links: ReadonlyMap<string, { name: string; reverseName: string | null }>;
+  readonly metrics: ReadonlyMap<string, string>;
 }
 
 /** D311: where a time-series property's points are; undefined for any other property (or parameters that do not read). */

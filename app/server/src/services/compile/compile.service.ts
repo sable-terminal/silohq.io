@@ -16,7 +16,7 @@
 // Plans are kept in ontology.compiled_manifests as structure with placeholders, one row per
 // manifest hash and policy version.
 
-import { fieldAliasRepo, personalNameRepo } from '../../repos/ontology/index.repo.ts';
+import { fieldAliasRepo } from '../../repos/ontology/index.repo.ts';
 import { narrowFor, WIDEN_ON } from './narrowing.service.ts';
 import { z } from 'zod';
 import type {
@@ -65,7 +65,8 @@ import { compileChain, runChainSteps } from './analysis.service.ts';
 import { measureMetrics, runNamedPlan } from '../../contracts/compile/compile.contract.ts';
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
-import { columnKey, metricsOf, modelVocabulary, NO_OWN_NAMES, ownNamesOf, vocabularyView, type OwnNames } from './vocabulary.service.ts';
+import { columnKey, metricsOf, modelVocabulary, ownKey, vocabularyView } from './vocabulary.service.ts';
+import { completeOwn, layOwn, readOwnLayer, type OwnLayer } from './ownModel.service.ts';
 
 export interface CompileDeps {
   databases: Databases;
@@ -301,12 +302,10 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   const open = talk.replies ? talk.open : undefined;
   const instructions = `${intents ? INTENT_INSTRUCTIONS : INSTRUCTIONS}${chains ? `\n${CHAIN_INSTRUCTIONS}` : ''}${talk.replies ? `\n${REPLY_INSTRUCTIONS}` : ''}${open !== undefined ? `\n${OPEN_INSTRUCTIONS}` : ''}${corrected}`;
   const organisationId = ctx.request.organisationId!;
-  const { organisation, columns, own } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
+  const { organisation, columns } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({
     organisation: await organisationRepo.findById(db, organisationId),
     // The organisation's names for its columns (21.6), heard as names for the properties mapped from them.
     columns: new Map((await fieldAliasRepo.live(db)).map((a) => [columnKey(a.connectionId, a.fieldPath), a.alias])),
-    // The asker's own names (their own model, 4 Dec 2026): a question in their words means what they named.
-    own: await readOwnNames(db, ctx),
   }), { readOnly: true });
   if (!organisation) throw new AppError('not_found', 'no such organisation', { code: 'compile.organisation_unknown' });
   const today = localToday(Date.now(), organisation.calendarTimeZone);
@@ -337,7 +336,8 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   const body = {
     role,
     vocabulary: {
-      ...modelVocabulary(access, columns, own),
+      // The asker's own model is laid over access (compileQuestion): a question in their words means what they named.
+      ...modelVocabulary(access, columns),
       ...(documentation.length === 0 ? {} : { documentation }),
     },
     question,
@@ -523,8 +523,10 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // Vocabulary, before any model call.
   const versionId = input.ontologyVersionId ?? (await activeVersion(plannerDeps(deps), call, input.branchId)).id;
   const manifest = await manifestOf(plannerDeps(deps), call, versionId);
-  const visible = await readerAccess(plannerDeps(deps), call, manifest);
-  if (isRefusal(visible)) return refused(visible);
+  const base = await readerAccess(plannerDeps(deps), call, manifest);
+  if (isRefusal(base)) return refused(base);
+  // Their own model (docs/siloPersonalModel.doc.md): their names, calculations and metrics laid over what they may see.
+  const visible = layOwn(base, await ownLayer(deps, ctx));
   // Spec 21.15, 57.11: each type the reader's markings left out, never resolved and filtered
   // afterwards, is recorded by reference with how many markings it lacks; never the question.
   await recordQueryEvents(deps.databases, ctx.request, ctx.correlationId, visible.droppedForMarkings.map((d) => ({
@@ -761,7 +763,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     if (input.intents !== true) {
       return refused({ code: 'compile.not_a_question', reason: 'that asks for a change: ask it in Ask, which proposes it as an Action for you to submit' });
     }
-    const intent = translated.intent;
+    const intent = translated.intent.targets === null ? translated.intent
+      : { ...translated.intent, targets: { ...translated.intent.targets, plan: completeOwn(translated.intent.targets.plan, access.own?.calculations) } };
     let targetsPlanId: string | null = null;
     if (intent.targets !== null) {
       const explanation = await bound(deps, ctx, intent.targets.plan, intent.targets.parameters, input.purposeSessionIds);
@@ -848,7 +851,9 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return { outcome: 'analysis', manifestId: kept.manifestId, compileClass: 'advanced', charge: charged, steps, ran: ran.steps };
   }
 
-  const { plan, parameters } = translated;
+  // A plan carries the asker's own calculations it uses, so it means what it meant whoever runs it.
+  const plan = completeOwn(translated.plan, access.own?.calculations);
+  const { parameters } = translated;
   const compileClass = classOf(plan);
   if (compileClass === 'advanced' && !await allowed(deps, ctx, 'query.advanced', input.purposeSessionIds)) {
     return refused({
@@ -879,7 +884,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
 
   const notices = deprecationNotices(plan, manifest);
   const noted = notices.length === 0 ? {} : { notices };
-  const subject = subjectOf(plan, manifest);
+  const subject = subjectOf(plan, manifest, access.own);
   // D419: the open answer this asks differently (only one the open thing has), and how a new one is first shown.
   const replacing = open !== undefined && output.outcome === 'plan' && 'replaces' in output && typeof output.replaces === 'string'
     && open.blocks.some((b) => b.kind === 'answer' && b.id === output.replaces) ? { replaces: output.replaces } : {};
@@ -899,17 +904,22 @@ const MEASURE_WORDS: Readonly<Record<MeasureFunction, string>> = {
  * D377: what a plan is about, from the ontology's names only (types, properties, measures), never a filter's value: a
  * thread is named by it, and a title is not sealed as a question is. "Number of suppliers by region", "Suppliers by rating".
  */
-export function subjectOf(plan: QueryPlan, manifest: OntologyManifest): string | undefined {
-  const root = plan.nodes[0]?.objectTypeId === undefined ? undefined : manifest.objectTypes.find((t) => t.id === plan.nodes[0]!.objectTypeId);
-  if (root === undefined) return undefined;
+export function subjectOf(plan: QueryPlan, manifest: OntologyManifest, own?: ReaderAccess['own']): string | undefined {
+  const found = plan.nodes[0]?.objectTypeId === undefined ? undefined : manifest.objectTypes.find((t) => t.id === plan.nodes[0]!.objectTypeId);
+  if (found === undefined) return undefined;
+  // Their own model: named in the asker's words, where they gave the type or its properties their own names.
+  const theirs = own?.names.types.get(found.id);
+  const root = { ...found, pluralName: theirs === undefined ? found.pluralName : theirs.pluralName ?? theirs.name };
   const property = (id: string | undefined) => (id === undefined ? undefined
-    : root.properties.find((p) => p.identityId === id)?.displayName ?? (plan.extract ?? []).find((x) => x.id === id)?.displayName);
+    : own?.names.properties.get(ownKey(root.id, id)) ?? root.properties.find((p) => p.identityId === id)?.displayName
+      ?? (plan.extract ?? []).find((x) => x.id === id)?.displayName ?? (plan.calculate ?? []).find((c) => c.id === id)?.displayName);
   let title: string;
   const m = plan.aggregate?.measures[0];
-  // D423: a question for one of the organisation's metrics is about that metric, by its name.
-  const metric = (manifest.metrics ?? []).find((x) => plan.aggregate?.shares.some((sh) => sh.as === x.apiName) || plan.aggregate?.measures.some((ms) => ms.as === x.apiName));
+  // D423: a question for one of the organisation's metrics (or the asker's own) is about that metric, by its name.
+  const metric = [...(manifest.metrics ?? []), ...(own?.metrics ?? [])]
+    .find((x) => plan.aggregate?.shares.some((sh) => sh.as === x.apiName) || plan.aggregate?.measures.some((ms) => ms.as === x.apiName));
   if (plan.aggregate !== undefined && metric !== undefined) {
-    title = metric.displayName;
+    title = own?.names.metrics.get(metric.id) ?? metric.displayName;
     const by = plan.aggregate.groupBy.map((g) => property(g.property)).filter((x): x is string => x !== undefined);
     if (by.length > 0) title += ` by ${by.map((b) => b.toLowerCase()).join(' and ')}`;
   } else if (plan.aggregate !== undefined && m !== undefined) {
@@ -952,8 +962,10 @@ export async function replayOutcome(deps: CompileDeps, ctx: HandlerContext, ref:
 }
 
 /** A plan in structure (spec 26.2): vocabulary and bounds first, no model call, never metered. */
-export async function compileStructured(deps: CompileDeps, ctx: HandlerContext, input: z.output<typeof compilePlan.body>)
+export async function compileStructured(deps: CompileDeps, ctx: HandlerContext, given: z.output<typeof compilePlan.body>)
   : Promise<z.output<typeof compilePlan.response>> {
+  // Their own model: a plan naming one of the asker's calculations (Explore's column) carries it from here on.
+  const input = { ...given, plan: completeOwn(given.plan, (await ownLayer(deps, ctx)).calculations) };
   const explanation = await bound(deps, ctx, input.plan, input.parameters, input.purposeSessionIds);
   if (isRefusal(explanation)) {
     await recordQueryEvent(deps.databases, ctx.request, ctx.correlationId, 'plan_bounds_refused', { code: explanation.code });
@@ -1001,7 +1013,7 @@ export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerConte
   const access = await readerAccess(plannerDeps(deps), call, await manifestOf(plannerDeps(deps), call, versionId));
   if (isRefusal(access)) return { questions: [] };
   // Suggested in the person's own words, where they have named things (their own model).
-  const vocabulary = vocabularyView(access, await inTransaction(deps.databases.pool('control'), ctx.request, (db) => readOwnNames(db, ctx), { readOnly: true }));
+  const vocabulary = vocabularyView(layOwn(access, await ownLayer(deps, ctx)));
   type Question = z.output<typeof suggestQuestions.response>['questions'][number];
   const fromData: Question[] = [];
   const fromNames: Question[] = [];
@@ -1267,13 +1279,12 @@ export async function vocabularyOf(deps: CompileDeps, ctx: HandlerContext, ontol
   const versionId = ontologyVersionId ?? (await activeVersion(plannerDeps(deps), call, branchId)).id;
   const access = await readerAccess(plannerDeps(deps), call, await manifestOf(plannerDeps(deps), call, versionId));
   if (isRefusal(access)) throw new AppError('forbidden', access.reason, { code: access.code });
-  return vocabularyView(access, await inTransaction(deps.databases.pool('control'), ctx.request, (db) => readOwnNames(db, ctx), { readOnly: true }));
+  return vocabularyView(layOwn(access, await ownLayer(deps, ctx)));
 }
 
-/** The reader's own names (their own model, 4 Dec 2026); none for a service or service principal. */
-async function readOwnNames(db: Queryable, ctx: HandlerContext): Promise<OwnNames> {
-  const membershipId = ctx.request.membershipId;
-  return membershipId === undefined ? NO_OWN_NAMES : ownNamesOf(await personalNameRepo.mine(db, membershipId));
+/** The reader's own model (4 Dec 2026): their names, calculations and metrics; none for a service or service principal. */
+export async function ownLayer(deps: CompileDeps, ctx: HandlerContext): Promise<OwnLayer> {
+  return inTransaction(deps.databases.pool('control'), ctx.request, (db) => readOwnLayer(db, ctx.request.membershipId), { readOnly: true });
 }
 
 /** What the model may say a failure is (39.4): simulation's forms, no defaults (the model gateway refuses sample values). */
@@ -1369,20 +1380,29 @@ export async function measureMetricsNow(deps: CompileDeps, ctx: HandlerContext, 
   const call = callOf(ctx);
   const versionId = (await activeVersion(plannerDeps(deps), call)).id;
   const manifest = await manifestOf(plannerDeps(deps), call, versionId);
-  const access = await readerAccess(plannerDeps(deps), call, manifest);
-  if (isRefusal(access)) return { measured: [], computedAt: new Date().toISOString() };
+  const base = await readerAccess(plannerDeps(deps), call, manifest);
+  if (isRefusal(base)) return { measured: [], computedAt: new Date().toISOString() };
+  // Their own model: their own metrics after the organisation's, and their names for the organisation's.
+  const access = layOwn(base, await ownLayer(deps, ctx));
   const usable = metricsOf(access);
-  const wanted = (manifest.metrics ?? []).filter((m) => m.status !== 'retired' && m.status !== 'proposed' && (metricIds === undefined || metricIds.includes(m.id)));
+  const mine = new Set((access.own?.metrics ?? []).map((m) => m.id));
+  const wanted = [...(manifest.metrics ?? []), ...(access.own?.metrics ?? [])]
+    .filter((m) => m.status !== 'retired' && m.status !== 'proposed' && (metricIds === undefined || metricIds.includes(m.id)));
   const measured = await Promise.all(wanted.map(async (m) => {
-    const out = { metricId: m.id, apiName: m.apiName, displayName: m.displayName, unit: m.unit, better: m.better, target: m.target };
+    const theirs = access.own?.names.metrics.get(m.id);
+    const out = {
+      metricId: m.id, apiName: m.apiName, displayName: theirs ?? m.displayName, unit: m.unit, better: m.better, target: m.target,
+      ...(theirs === undefined ? {} : { organisationName: m.displayName }), ...(mine.has(m.id) ? { yours: true as const } : {}),
+    };
     if (!usable.some((u) => u.id === m.id)) return { ...out, value: null, meets: null, refused: 'it reads something you may not see', planId: null };
     const type = access.types.get(m.objectTypeId)!.type;
     const translated = translate({ outcome: 'plan', plan: { nodes: [{ objectType: type.apiName }], aggregate: { metrics: [{ metric: m.apiName, node: 0 }] } } }, access);
     if (!('plan' in translated)) return { ...out, value: null, meets: null, refused: 'refusal' in translated ? translated.refusal.reason : 'it could not be worked out', planId: null };
-    const explanation = await bound(deps, ctx, translated.plan, translated.parameters);
+    const plan = completeOwn(translated.plan, access.own?.calculations);
+    const explanation = await bound(deps, ctx, plan, translated.parameters);
     if (isRefusal(explanation)) return { ...out, value: null, meets: null, refused: explanation.reason, planId: null };
-    const planId = await keepPlan(deps, ctx, translated.plan, classOf(translated.plan));
-    const ran = await execute(deps, ctx, translated.plan, translated.parameters, planId, 'structured');
+    const planId = await keepPlan(deps, ctx, plan, classOf(plan));
+    const ran = await execute(deps, ctx, plan, translated.parameters, planId, 'structured');
     if ('refusal' in ran) return { ...out, value: null, meets: null, refused: ran.refusal.reason, planId };
     const raw = ran.result.page.groups[0]?.measures[m.apiName];
     const value = typeof raw === 'number' ? raw : raw === null || raw === undefined ? null : Number(raw);

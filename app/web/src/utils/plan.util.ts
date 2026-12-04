@@ -26,7 +26,9 @@ export const LISTED = new Set(['string', 'enum', 'boolean']);
 export function columnsOf(type: ObjectType): Property[] {
   const shown = type.properties.filter((p) => SHOWN_TYPES.has(p.dataType));
   const title = shown.find((p) => p.identityId === type.titleProperty);
-  return [...(title === undefined ? [] : [title]), ...shown.filter((p) => p !== title)].slice(0, 8);
+  // Their own calculations (their own model) come straight after the title: a column someone made is one they want to see.
+  const yours = shown.filter((p) => p.yours === true && p !== title);
+  return [...(title === undefined ? [] : [title]), ...yours, ...shown.filter((p) => p !== title && p.yours !== true)].slice(0, Math.max(8, 1 + yours.length));
 }
 
 /** Properties a facet is offered for: read plainly (never masked or redacted, spec 34.1) and of a kind facets show. */

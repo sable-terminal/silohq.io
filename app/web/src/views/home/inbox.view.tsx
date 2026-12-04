@@ -130,7 +130,7 @@ function useInbox(b: Briefing): { entries: Entry[]; unread: string[]; reading: b
       if (m.meets !== false) continue;
       entries.push({
         key: `m${m.metricId}`, kind: 'metric', at: metrics.data.computedAt, href: hrefWith('/ontology/metrics/', { metric: m.metricId }), action: 'Open', urgent: false,
-        text: `${m.displayName} is ${metricValue(m.value, m.unit)}`, meta: `${targetWords(m, false) ?? 'Off target'} · checked by Silo's scan`,
+        text: `${m.displayName} is ${metricValue(m.value, m.unit)}`, meta: `${targetWords(m, false) ?? 'Off target'} · ${m.yours === true ? 'your own metric, ' : ''}checked by Silo's scan`,
       });
     }
   } else if (metrics.status === 'error') unread.push('metrics');

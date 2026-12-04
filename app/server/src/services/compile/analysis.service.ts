@@ -20,7 +20,8 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import { compiledManifestRepo, planBindingRepo } from '../../repos/ontology/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { isRefusal } from '../planner/access.service.ts';
-import { bound, boundParameters, compiledPlan, execute, keepAnalysis, keepBinding, vocabularyOf, type CompileDeps } from './compile.service.ts';
+import { bound, boundParameters, compiledPlan, execute, keepAnalysis, keepBinding, ownLayer, vocabularyOf, type CompileDeps } from './compile.service.ts';
+import { completeOwn } from './ownModel.service.ts';
 
 type Vocabulary = z.output<typeof getVocabulary.response>;
 type Refused = { position: number; operation: AnalysisStep['operation']; refusal: Refusal };
@@ -262,8 +263,11 @@ export async function analysisFromPlan(deps: CompileDeps, ctx: HandlerContext, i
 export async function compileChain(deps: CompileDeps, ctx: HandlerContext, input: z.output<typeof compileContract.body>, ontologyVersionId?: string)
   : Promise<z.output<typeof compileContract.response>> {
   const vocabulary = await vocabularyOf(deps, ctx, ontologyVersionId);
-  const chain = chainOf(input.steps, vocabulary);
-  if (!Array.isArray(chain)) return { outcome: 'refusal', refused: chain };
+  const built = chainOf(input.steps, vocabulary);
+  if (!Array.isArray(built)) return { outcome: 'refusal', refused: built };
+  // Their own model: each step's plan carries the asker's own calculations it uses, so the chain means what it meant.
+  const own = (await ownLayer(deps, ctx)).calculations;
+  const chain = built.map((step) => ({ ...step, plans: step.plans.map((plan) => completeOwn(plan, own)) }));
   // Each plan against the reader's vocabulary and bounds now, so a step that could never run is refused at once.
   for (const step of chain) {
     for (const plan of step.plans) {

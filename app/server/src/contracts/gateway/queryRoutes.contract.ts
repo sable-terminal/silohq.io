@@ -134,6 +134,31 @@ export const removeMyName = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** Stage 2: a person's own calculations and metrics, their own records only. */
+export const saveMyCalculation = definePublicRoute({
+  name: 'saveMyCalculation', method: 'PUT', path: '/my-model/calculations', session: 'complete', ownRecords: true,
+  body: pm.saveMyCalculation.body, response: pm.saveMyCalculation.response, forwards: pm.saveMyCalculation,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const removeMyCalculation = definePublicRoute({
+  name: 'removeMyCalculation', method: 'DELETE', path: '/my-model/calculations/:calculationId', session: 'complete', ownRecords: true,
+  params: pm.removeMyCalculation.params, response: pm.removeMyCalculation.response, forwards: pm.removeMyCalculation,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const saveMyMetric = definePublicRoute({
+  name: 'saveMyMetric', method: 'PUT', path: '/my-model/metrics', session: 'complete', ownRecords: true,
+  body: pm.saveMyMetric.body, response: pm.saveMyMetric.response, forwards: pm.saveMyMetric,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const removeMyMetric = definePublicRoute({
+  name: 'removeMyMetric', method: 'DELETE', path: '/my-model/metrics/:metricId', session: 'complete', ownRecords: true,
+  params: pm.removeMyMetric.params, response: pm.removeMyMetric.response, forwards: pm.removeMyMetric,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const readMemberModel = definePublicRoute({
   name: 'readMemberModel', method: 'POST', path: '/admin/members/:membershipId/model-reads', session: 'complete',
   decidedByService: 'compile asks policy for member.model_read over the person read (organisation-wide or on a scope they belong to), and records the read',
@@ -141,5 +166,5 @@ export const readMemberModel = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
-export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];

@@ -11,13 +11,19 @@ export interface PersonalName {
   id: string;
   organisationId: string;
   membershipId: string;
-  elementKind: 'object_type' | 'property';
-  /** The id that stays the same across versions: an object type's id, or a property's identity id. */
+  elementKind: 'object_type' | 'property' | 'link_type' | 'metric';
+  /**
+   * The id that stays the same across versions: an object type's, link type's or metric's id, or a
+   * property's identity id.
+   */
   elementId: string;
   /** For a property: the type it is a property of. */
   objectTypeId: string | null;
+  /** For a link type: its name read from its first type (a supplier's "orders"). */
   name: string;
   pluralName: string | null;
+  /** For a link type: its name read from its second type (an order's "supplier"). */
+  reverseName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -27,17 +33,18 @@ export interface NewPersonalName {
   id: string;
   organisationId: string;
   membershipId: string;
-  elementKind: 'object_type' | 'property';
+  elementKind: 'object_type' | 'property' | 'link_type' | 'metric';
   elementId: string;
   objectTypeId?: string | null;
   name: string;
   pluralName?: string | null;
+  reverseName?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type PersonalNameChanges = Partial<Pick<PersonalName, 'name' | 'pluralName'>>;
+export type PersonalNameChanges = Partial<Pick<PersonalName, 'name' | 'pluralName' | 'reverseName'>>;
 
 export type PersonalNamePrimaryKey = Pick<PersonalName, 'id'>;
 
@@ -53,6 +60,7 @@ export const personalNameTable: TableSpec<PersonalName> = {
     objectTypeId: '"object_type_id"',
     name: '"name"',
     pluralName: '"plural_name"',
+    reverseName: '"reverse_name"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -66,6 +74,7 @@ export const personalNameTable: TableSpec<PersonalName> = {
     '"object_type_id" as "objectTypeId"',
     '"name"',
     '"plural_name" as "pluralName"',
+    '"reverse_name" as "reverseName"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

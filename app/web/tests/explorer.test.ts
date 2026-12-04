@@ -306,4 +306,72 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.getByRole('heading', { level: 1, name: 'Suppliers' }).waitFor();
     assert.deepEqual(problems, []);
   });
+
+  test('their own measures: a column of their own added from Explore, a metric of their own made from it, both theirs alone, and removed (stage 2)', async () => {
+    const supplierType = r.type('supplier');
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    await page.getByRole('table', { name: 'Objects' }).waitFor();
+    await page.getByRole('button', { name: 'Add a column of your own' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a calculation of your own' });
+    await dialog.getByLabel('Its name').fill('Doubled rating');
+    await dialog.getByLabel('What it works out').selectOption({ label: 'One number times another' });
+    await dialog.getByLabel('First').selectOption({ label: 'Rating' });
+    await dialog.getByLabel('The number').fill('2');
+    await dialog.getByText('Doubled rating works out Rating times 2.').waitFor();
+    await dialog.getByRole('button', { name: 'Add it' }).click();
+    await page.getByText(/^Doubled rating is a column of yours on Suppliers now: only you see it/).waitFor();
+    // Their column straight after the title, worked out for each supplier from its rating.
+    const table = page.getByRole('table', { name: 'Objects' });
+    await table.getByRole('columnheader', { name: 'Doubled rating' }).waitFor();
+    const headers = await table.getByRole('columnheader').allTextContents();
+    assert.deepEqual(headers.slice(0, 2), ['Name', 'Doubled rating'], headers.join(', '));
+    // Each supplier's: twice its rating (read from the table as shown).
+    const pairs = await table.evaluate((t) => {
+      const heads = [...t.querySelectorAll('thead th')].map((h) => h.textContent ?? '');
+      const at = (name: string) => heads.findIndex((h) => h.startsWith(name));
+      return [...t.querySelectorAll('tbody tr')].map((row) => {
+        const cells = [...row.children].map((c) => (c.textContent ?? '').trim());
+        return [cells[at('Rating')], cells[at('Doubled rating')]];
+      });
+    });
+    assert.ok(pairs.length > 0 && pairs.every(([rating, doubled]) => (rating === '—' ? doubled === '—' : Number(doubled) === 2 * Number(rating))), JSON.stringify(pairs));
+    assert.ok(pairs.some(([rating]) => rating !== '—'), 'some suppliers have a rating');
+    await shot(page, 'own-calculation-explore');
+
+    // A metric of their own over it, from Your model.
+    await page.goto(`${origin}/account/model/`);
+    await page.getByRole('table', { name: 'Your calculations' }).getByRole('row', { name: /Doubled rating.*Suppliers.*Rating times 2/ }).waitFor();
+    await page.getByRole('button', { name: 'Make a metric' }).click();
+    const making = page.getByRole('dialog', { name: 'Make a metric of your own' });
+    await making.getByLabel('Name', { exact: true }).fill('Highly rated share');
+    await making.getByLabel('It is about').selectOption({ label: 'Suppliers' });
+    const counting = making.getByRole('group', { name: 'Counting those where' });
+    await counting.getByLabel('Property').selectOption({ label: 'Doubled rating (yours)' });
+    await counting.getByLabel('Is').selectOption({ label: 'is over' });
+    await counting.getByLabel('Value').fill('22');
+    await making.getByRole('button', { name: 'Make it' }).click();
+    await page.getByText(/^Highly rated share is a metric of yours now/).waitFor();
+    await page.getByRole('table', { name: 'Your metrics' }).getByRole('row', { name: /Highly rated share.*The share of suppliers where Doubled rating is over 22/ }).waitFor();
+    await shot(page, 'own-measures');
+    // Metrics shows it, worked out, as theirs.
+    await page.goto(`${origin}/ontology/metrics/`);
+    const card = page.getByRole('article', { name: 'Highly rated share' });
+    await card.getByText('Yours').waitFor();
+    await card.getByText(/^\d+(\.\d)?%$/).waitFor();
+    // Nobody else's.
+    const viewers = await r.gateway.call(readMyModel, {}, r.cell.as(r.viewer));
+    assert.equal(viewers.calculations.length + viewers.metrics.length, 0);
+
+    // Removed: the column goes; the metric over it says it can no longer be worked out, and is removed too.
+    await page.goto(`${origin}/account/model/`);
+    await page.getByRole('table', { name: 'Your calculations' }).getByRole('button', { name: 'Remove' }).click();
+    await page.getByText(/^Removed Doubled rating/).waitFor();
+    await page.getByRole('table', { name: 'Your metrics' }).getByText('It reads something you can no longer see in full, so it is left out').waitFor();
+    await page.getByRole('table', { name: 'Your metrics' }).getByRole('button', { name: 'Remove' }).click();
+    await page.getByText(/^No metrics of your own yet/).waitFor();
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    await page.getByRole('table', { name: 'Objects' }).waitFor();
+    assert.ok(!(await page.getByRole('table', { name: 'Objects' }).getByRole('columnheader').allTextContents()).includes('Doubled rating'));
+    assert.deepEqual(problems, []);
+  });
 });

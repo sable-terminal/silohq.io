@@ -6,8 +6,9 @@
 import type { z } from 'zod';
 import type { getVocabulary } from '../../contracts/compile/compile.contract.ts';
 import type { vocabulary } from '../../contracts/model-gateway/call.contract.ts';
-import type { LinkAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
+import type { LinkAccess, OwnNames, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
+import { describeRecipe } from '../planner/calculation.service.ts';
 
 /** How a route is named to the model, when a link has more than one. */
 export const routeName = (position: number): string => `route_${position}`;
@@ -15,21 +16,16 @@ export const routeName = (position: number): string => `route_${position}`;
 const describe = (displayName: string, description: string | null): string =>
   (description === null ? displayName : `${displayName}: ${description}`).slice(0, 2_000);
 
-/**
- * A reader's own names (their own model, 4 Dec 2026): for types by type id, for properties by type and identity id
- * (ownKey). Laid over the vocabulary they are shown, and told to the model as the asker's words.
- */
-export interface OwnNames {
-  readonly types: ReadonlyMap<string, { name: string; pluralName: string | null }>;
-  readonly properties: ReadonlyMap<string, string>;
-}
-export const NO_OWN_NAMES: OwnNames = { types: new Map(), properties: new Map() };
+export type { OwnNames };
+export const NO_OWN_NAMES: OwnNames = { types: new Map(), properties: new Map(), links: new Map(), metrics: new Map() };
 export const ownKey = (typeId: string, identityId: string): string => `${typeId}\u0000${identityId}`;
 
-export function ownNamesOf(rows: readonly { elementKind: string; elementId: string; objectTypeId: string | null; name: string; pluralName: string | null }[]): OwnNames {
+export function ownNamesOf(rows: readonly { elementKind: string; elementId: string; objectTypeId: string | null; name: string; pluralName: string | null; reverseName?: string | null }[]): OwnNames {
   return {
     types: new Map(rows.filter((r) => r.elementKind === 'object_type').map((r) => [r.elementId, { name: r.name, pluralName: r.pluralName }])),
     properties: new Map(rows.filter((r) => r.elementKind === 'property' && r.objectTypeId !== null).map((r) => [ownKey(r.objectTypeId!, r.elementId), r.name])),
+    links: new Map(rows.filter((r) => r.elementKind === 'link_type').map((r) => [r.elementId, { name: r.name, reverseName: r.reverseName ?? null }])),
+    metrics: new Map(rows.filter((r) => r.elementKind === 'metric').map((r) => [r.elementId, r.name])),
   };
 }
 
@@ -55,7 +51,8 @@ function aliasesOf(p: { displayName: string; apiName: string; mappings: readonly
  * they may see (the property it measures, one they may read whole).
  */
 export function metricsOf(access: ReaderAccess): MetricView[] {
-  return (access.manifest.metrics ?? []).filter((m) => {
+  // Their own model: the reader's own metrics beside the organisation's, under the same rule.
+  return [...(access.manifest.metrics ?? []), ...(access.own?.metrics ?? [])].filter((m) => {
     if (m.status === 'retired' || m.status === 'proposed') return false;
     const t = access.types.get(m.objectTypeId);
     if (t === undefined) return false;
@@ -74,7 +71,7 @@ function describeMetric(m: MetricView, t: TypeAccess): string {
   return describe(m.displayName, `${m.description === null ? '' : `${m.description} `}It is ${how}; ${m.better} is better.`);
 }
 
-export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map(), own: OwnNames = NO_OWN_NAMES): z.input<typeof vocabulary> {
+export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = new Map(), own: OwnNames = access.own?.names ?? NO_OWN_NAMES): z.input<typeof vocabulary> {
   const types = [...access.types.values()];
   const nameOf = new Map(types.map((t) => [t.type.id, t.type.apiName]));
   return {
@@ -89,6 +86,12 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
       properties: [...t.properties.values()].map((p) => ({
         name: p.property.apiName, type: p.property.dataType,
         description: (() => {
+          // Their own calculation: told as the asker's, with how it is worked out.
+          const calculation = access.own?.calculations.get(p.property.identityId);
+          if (calculation !== undefined) {
+            return describe(`The asker's own calculation, ${quoted(p.property.displayName)}`,
+              describeRecipe(calculation.recipe, (id) => t.properties.get(id)?.property.displayName ?? 'a property', { numbers: false }));
+          }
           const theirs = own.properties.get(ownKey(t.type.id, p.property.identityId));
           return describe(`${theirs === undefined ? '' : `The asker calls this ${quoted(theirs)}. `}${p.property.displayName}`, p.property.description);
         })(),
@@ -108,21 +111,28 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         .map((f) => t.properties.get(f.propertyIdentityId)!.property.apiName),
     })),
     linkTypes: [...access.links.values()].flatMap((l: LinkAccess) => {
+      const theirs = own.links.get(l.link.id);
+      const said = theirs === undefined ? '' : `The asker calls these ${quoted(theirs.name)} / ${quoted(theirs.reverseName ?? l.link.reverseName)}. `;
       const base = { name: l.link.apiName, from: nameOf.get(l.link.fromTypeId)!, to: nameOf.get(l.link.toTypeId)!,
-        description: `${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
+        description: `${said}${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
       // D424: the link's own properties held on a route, by name and type.
-      const own = (routeId: string) => {
+      const linkProperties = (routeId: string) => {
         const properties = (l.link.properties ?? []).filter((p) => p.mappings.some((m) => m.routeId === routeId))
           .map((p) => ({ name: p.apiName, type: p.dataType, ...(p.description === null ? {} : { description: p.description.slice(0, 2_000) }) }));
         return properties.length === 0 ? {} : { properties };
       };
-      return l.routes.length === 1 ? [{ ...base, ...own(l.routes[0]!.id) }] : l.routes.map((r) => ({ ...base, route: routeName(r.position), ...own(r.id) }));
+      return l.routes.length === 1 ? [{ ...base, ...linkProperties(l.routes[0]!.id) }] : l.routes.map((r) => ({ ...base, route: routeName(r.position), ...linkProperties(r.id) }));
     }),
     // D423: the organisation's metrics the reader may use, each on its type.
     ...(() => {
       const metrics = metricsOf(access);
       return metrics.length === 0 ? {} : {
-        metrics: metrics.map((m) => ({ name: m.apiName, objectType: access.types.get(m.objectTypeId)!.type.apiName, description: describeMetric(m, access.types.get(m.objectTypeId)!) })),
+        metrics: metrics.map((m) => {
+          // Their own model: their own metrics, and their names for the organisation's.
+          const theirs = own.metrics.get(m.id);
+          const said = access.own?.metrics.some((x) => x.id === m.id) === true ? 'The asker\'s own metric. ' : theirs === undefined ? '' : `The asker calls this ${quoted(theirs)}. `;
+          return { name: m.apiName, objectType: access.types.get(m.objectTypeId)!.type.apiName, description: `${said}${describeMetric(m, access.types.get(m.objectTypeId)!)}`.slice(0, 2_000) };
+        }),
       };
     })(),
     ...(() => {
@@ -162,7 +172,7 @@ export function interfaceRoots(access: ReaderAccess): { type: TypeAccess; implem
   });
 }
 
-export function vocabularyView(access: ReaderAccess, own: OwnNames = NO_OWN_NAMES): z.output<typeof getVocabulary.response> {
+export function vocabularyView(access: ReaderAccess, own: OwnNames = access.own?.names ?? NO_OWN_NAMES): z.output<typeof getVocabulary.response> {
   const implemented = new Set([...access.types.values()].flatMap((t) => t.type.implements.map((i) => i.interfaceId)));
   return {
     ontologyVersionId: access.manifest.version.id,
@@ -187,6 +197,8 @@ export function vocabularyView(access: ReaderAccess, own: OwnNames = NO_OWN_NAME
             identityId: p.property.identityId, apiName: p.property.apiName,
             ...(own_ === undefined ? { displayName: p.property.displayName } : { displayName: own_, organisationName: p.property.displayName }),
             dataType: p.property.dataType, description: p.property.description ?? null, effect: p.effect, isTimeField: times.has(p.property.identityId),
+            // Their own calculation: theirs alone, worked out from the type's own properties.
+            ...(access.own?.calculations.has(p.property.identityId) === true ? { yours: true } : {}),
           };
         }),
         defaultTimeField: fallback !== null && t.properties.has(fallback) ? fallback : null,
@@ -195,7 +207,15 @@ export function vocabularyView(access: ReaderAccess, own: OwnNames = NO_OWN_NAME
       };
     }),
     linkTypes: [...access.links.values()].map((l) => ({
-      id: l.link.id, apiName: l.link.apiName, forwardName: l.link.forwardName, reverseName: l.link.reverseName,
+      id: l.link.id, apiName: l.link.apiName,
+      // Their own model: their names for the link, the organisation's kept beside them.
+      ...(() => {
+        const theirs = own.links.get(l.link.id);
+        return theirs === undefined ? { forwardName: l.link.forwardName, reverseName: l.link.reverseName } : {
+          forwardName: theirs.name, reverseName: theirs.reverseName ?? l.link.reverseName,
+          organisationForwardName: l.link.forwardName, organisationReverseName: l.link.reverseName,
+        };
+      })(),
       fromTypeId: l.link.fromTypeId, toTypeId: l.link.toTypeId,
       routes: l.routes.map((r) => ({ id: r.id, position: r.position })),
       defaultRouteId: l.routes.some((r) => r.id === l.link.defaultRouteId) ? l.link.defaultRouteId : null,

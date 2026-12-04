@@ -223,6 +223,57 @@ export const planExtract = z.strictObject({
 });
 export type PlanExtract = z.infer<typeof planExtract>;
 
+/**
+ * Each person's own model, stage 2 (docs/siloPersonalModel.doc.md): what a person's own calculated property works out for
+ * each object, from that object's own properties (by identity id) and, for days since or until, the time the plan runs.
+ * - days_between: the days from one date or time to another (late by, took);
+ * - days_since, days_until: the days from a date or time to now, or from now to it (age, time left);
+ * - arithmetic: a number with another property's, or with a number the person gave: add, subtract, multiply, divide, or
+ *   percent (the first as a percentage of the second);
+ * - compare: whether the first is more or less than (or equal to) the second, or a number: yes or no (late, over budget).
+ * The planner turns a recipe into the expression the executor runs (planner/calculation.service.ts).
+ */
+export const CALCULATION_KINDS = ['days_between', 'days_since', 'days_until', 'arithmetic', 'compare'] as const;
+export const ARITHMETIC_OPS = ['add', 'subtract', 'multiply', 'divide', 'percent'] as const;
+export const COMPARE_OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'ne'] as const;
+/** A number a person gives a calculation: within a trillion either way, to at most six places. */
+const calculationNumber = z.number().finite().min(-1e12).max(1e12).refine((n) => Math.abs(n - Number(n.toFixed(6))) < 1e-9, 'at most six decimal places');
+const oneSecond = (r: { b?: string | undefined; number?: number | undefined }) => (r.b === undefined) !== (r.number === undefined);
+const SECOND = 'the second part is another property or a number, not both';
+export const calculationRecipe = z.union([
+  z.strictObject({ kind: z.literal('days_between'), from: z.uuid(), to: z.uuid() }),
+  z.strictObject({ kind: z.literal('days_since'), from: z.uuid() }),
+  z.strictObject({ kind: z.literal('days_until'), to: z.uuid() }),
+  z.strictObject({ kind: z.literal('arithmetic'), op: z.enum(ARITHMETIC_OPS), a: z.uuid(), b: z.uuid().optional(), number: calculationNumber.optional() }).refine(oneSecond, SECOND),
+  z.strictObject({ kind: z.literal('compare'), op: z.enum(COMPARE_OPS), a: z.uuid(), b: z.uuid().optional(), number: calculationNumber.optional() }).refine(oneSecond, SECOND),
+]);
+export type CalculationRecipe = z.infer<typeof calculationRecipe>;
+
+/** The properties a recipe reads, by identity id. */
+export const recipeInputs = (r: CalculationRecipe): string[] => {
+  switch (r.kind) {
+    case 'days_between': return [...new Set([r.from, r.to])];
+    case 'days_since': return [r.from];
+    case 'days_until': return [r.to];
+    default: return [...new Set([r.a, ...(r.b === undefined ? [] : [r.b])])];
+  }
+};
+
+/**
+ * A person's own calculated property, carried in the plan that uses it (stage 2), so the plan means what it meant
+ * whenever it runs and whoever runs it: its id is referred to like a property's by the plan's filters, select, aggregate
+ * and sort, on every node of its type. It is worked out under the runner's access: a runner who may not see each property
+ * it reads in full is refused it.
+ */
+export const planCalculation = z.strictObject({
+  id: z.uuid(),
+  objectTypeId: z.uuid(),
+  apiName: alias,
+  displayName: z.string().min(1).max(200),
+  recipe: calculationRecipe,
+});
+export type PlanCalculation = z.infer<typeof planCalculation>;
+
 export const queryPlan = z.strictObject({
   schemaVersion: z.literal(PLAN_SCHEMA_VERSION),
   ontologyVersionId: z.uuid(),
@@ -249,8 +300,11 @@ export const queryPlan = z.strictObject({
    * first is kept; one with none of them stays, as nothing says it repeats another. Before select, aggregate and sort.
    */
   distinct: z.array(z.uuid()).max(5).default([]),
+  /** Each person's own model: their calculated properties the plan uses. Absent when it uses none, so its hash is as it was. */
+  calculate: z.array(planCalculation).min(1).max(10).optional(),
 }).superRefine((plan, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+  if (plan.calculate !== undefined && new Set(plan.calculate.map((c) => c.id)).size !== plan.calculate.length) issue(['calculate'], 'each calculation once');
   if (plan.distinct.length > 0) {
     if (plan.asOf !== undefined || plan.history !== undefined) issue(['distinct'], 'counting once is over records as they are now');
     if (new Set(plan.distinct).size !== plan.distinct.length) issue(['distinct'], 'each property once');

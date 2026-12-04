@@ -23,6 +23,8 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { hrefWith } from '../../utils/href.util.ts';
 import { metricSentence, metricValue, targetWords, type Metric } from './metricWords.view.ts';
 import { apiNameOf, type Manifest } from './words.view.ts';
+import { NameDialog, type NamePreset } from '../account/model.view.tsx';
+import { OwnMetricDialog, type OwnMetric } from '../account/measures.view.tsx';
 import styles from './ontology.view.module.css';
 
 type Measured = import('../../api/client.api.ts').Output<'measureOntologyMetrics'>['measured'][number];
@@ -33,7 +35,15 @@ export function Metrics() {
   const measured = useQuery('measureOntologyMetrics', { body: {} }, { staleMs: 120_000 });
   const { lookup } = useVocabulary();
   const [making, setMaking] = useState(false);
+  // Their own model (stage 2): their own metrics, and their names for the organisation's.
+  const mine = useQuery('readMyModel', {});
+  const [own, setOwn] = useState<OwnMetric | 'new' | undefined>(undefined);
+  const [naming, setNaming] = useState<NamePreset | undefined>(undefined);
   const [focus] = useParam('metric');
+  const theirNames = {
+    type: (id: string, plural?: boolean) => lookup?.typeName(id, plural) ?? 'records',
+    property: (id: string) => lookup?.propertyName(id) ?? 'a property',
+  };
   const names = {
     // The organisation's metrics, in the organisation's names (never the reader's own, 4 Dec 2026).
     type: (id: string, plural?: boolean) => lookup?.organisationTypeName(id, plural) ?? 'records',
@@ -42,7 +52,12 @@ export function Metrics() {
   const make = useMutation('putOntologyMetric', { refresh: false });
   return (
     <Page title="Metrics" description="How your organisation is doing, each defined once and used the same way by Ask, apps, Home's scan and Crons."
-      actions={<Button variant="primary" icon="plus" blocked={make.blocked} onClick={() => setMaking(true)}>New metric</Button>}>
+      actions={(
+        <>
+          <Button icon="plus" onClick={() => setOwn('new')}>Make one of your own</Button>
+          <Button variant="primary" icon="plus" blocked={make.blocked} onClick={() => setMaking(true)}>New metric</Button>
+        </>
+      )}>
       <QueryView query={ontology} what="The model" isEmpty={(m) => (m.metrics ?? []).length === 0}
         empty={(
           <EmptyState icon="chart" title="No metrics yet"
@@ -55,22 +70,49 @@ export function Metrics() {
           <ul className={styles.metricList}>
             {(m.metrics ?? []).filter((x) => x.status !== 'retired').map((x) => (
               <li key={x.id}><MetricCard metric={x} sentence={metricSentence(x, names)} measured={measured.data?.measured.find((v) => v.metricId === x.id)}
-                computedAt={measured.data?.computedAt} reading={measured.status === 'loading'} focused={focus === x.id} /></li>
+                computedAt={measured.data?.computedAt} reading={measured.status === 'loading'} focused={focus === x.id}
+                onName={x.status === 'active' ? () => {
+                  const theirs = measured.data?.measured.find((v) => v.metricId === x.id);
+                  setNaming({ metric: { id: x.id, name: x.displayName }, ...(theirs?.organisationName !== undefined ? { current: { name: theirs.displayName, pluralName: null } } : {}) });
+                } : undefined} /></li>
             ))}
           </ul>
         )}
       </QueryView>
       {measured.status === 'error' ? <ErrorMessage error={measured.error} onRetry={measured.refetch} /> : null}
+      {(mine.data?.metrics.length ?? 0) > 0 ? (
+        <section aria-label="Your own metrics">
+          <h2 className={styles.metricName}>Your own metrics</h2>
+          <p className={styles.muted}>Yours alone: worked out the same way every time, as you may see it. Change or remove them here or in Your model.</p>
+          <ul className={styles.metricList}>
+            {mine.data!.metrics.map((x) => {
+              const metric = { ...x.definition, id: x.id, apiName: x.apiName, displayName: x.name, objectTypeId: x.objectTypeId, status: 'active' } as unknown as Metric;
+              return (
+                <li key={x.id}><MetricCard metric={metric} sentence={x.usable ? metricSentence(metric, theirNames) : 'It reads something you can no longer see in full.'}
+                  measured={measured.data?.measured.find((v) => v.metricId === x.id)} computedAt={measured.data?.computedAt} reading={measured.status === 'loading'}
+                  focused={focus === x.id} yours onChange={() => setOwn(x)} /></li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       {making && ontology.data !== undefined ? <NewMetric manifest={ontology.data} onClose={() => setMaking(false)} /> : null}
+      {own !== undefined ? <OwnMetricDialog onClose={() => setOwn(undefined)} metric={own === 'new' ? undefined : own} /> : null}
+      {naming !== undefined ? <NameDialog open onClose={() => setNaming(undefined)} preset={naming} /> : null}
     </Page>
   );
 }
 
-function MetricCard({ metric: m, sentence, measured, computedAt, reading, focused }: {
+function MetricCard({ metric: m, sentence, measured, computedAt, reading, focused, yours = false, onName, onChange }: {
   metric: Metric; sentence: string; measured: Measured | undefined; computedAt: string | undefined; reading: boolean; focused: boolean;
+  /** A person's own metric (their own model): theirs alone, changed by them, never watched by a Cron yet. */
+  yours?: boolean;
+  /** The organisation's metric: call it by their own name. */
+  onName?: (() => void) | undefined;
+  onChange?: (() => void) | undefined;
 }) {
   const target = targetWords(m, measured?.meets ?? null);
-  const ask = `What is our ${m.displayName.toLowerCase()}${m.timePropertyIdentityId !== null ? ' each month this year' : ''}?`;
+  const ask = `What is ${yours ? 'my' : 'our'} ${m.displayName.toLowerCase()}${m.timePropertyIdentityId !== null ? ' each month this year' : ''}?`;
   const card = useRef<HTMLElement>(null);
   // Opened from Home's scan: brought into view.
   useEffect(() => { if (focused) card.current?.scrollIntoView({ block: 'center' }); }, [focused]);
@@ -79,7 +121,10 @@ function MetricCard({ metric: m, sentence, measured, computedAt, reading, focuse
       <div className={styles.metricHead}>
         <h2 className={styles.metricName}>{m.displayName}</h2>
         {m.status === 'proposed' ? <Badge tone="info">Proposed</Badge> : m.status === 'deprecated' ? <Badge tone="warn">Deprecated</Badge> : null}
+        {yours ? <Badge tone="neutral">Yours</Badge> : null}
       </div>
+      {/* Every adaptation says why: the name is theirs, and the organisation's is the one shown here. */}
+      {measured?.organisationName !== undefined ? <p className={styles.muted}>You call it {measured.displayName}.</p> : null}
       <p className={styles.metricValue}>
         {measured === undefined ? (reading ? 'Working it out…' : '—') : measured.refused !== null ? <span className={styles.muted}>Not shown to you: {measured.refused}</span> : metricValue(measured.value, m.unit)}
       </p>
@@ -89,7 +134,9 @@ function MetricCard({ metric: m, sentence, measured, computedAt, reading, focuse
       <div className={styles.metricFoot}>
         {computedAt !== undefined && measured !== undefined ? <span className={styles.muted}>Worked out <Time value={computedAt} />, as you may see it.</span> : null}
         <LinkButton size="sm" variant="ghost" icon="ask" href={hrefWith('/ask/threads/', { new: 1, q: ask })}>Ask about it</LinkButton>
-        {m.target !== null && m.status === 'active' ? <Watch metric={m} /> : null}
+        {m.target !== null && m.status === 'active' && !yours ? <Watch metric={m} /> : null}
+        {onName !== undefined ? <Button size="sm" variant="ghost" icon="edit" onClick={onName}>Call it something else</Button> : null}
+        {onChange !== undefined ? <Button size="sm" variant="ghost" icon="edit" onClick={onChange}>Change it</Button> : null}
       </div>
     </article>
   );

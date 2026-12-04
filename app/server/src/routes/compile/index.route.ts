@@ -8,7 +8,9 @@ import {
 } from '../../contracts/compile/compile.contract.ts';
 import { analysisFromPlan, compileAnalysis, getAnalysis, runAnalysis } from '../../contracts/compile/analysis.contract.ts';
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../contracts/compile/calendar.contract.ts';
-import { readMemberModel, readMyModel, removeMyName, setMyName } from '../../contracts/compile/personalModel.contract.ts';
+import {
+  readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, saveMyCalculation, saveMyMetric, setMyName,
+} from '../../contracts/compile/personalModel.contract.ts';
 import { personalModelController } from '../../controllers/compile/personalModel.controller.ts';
 import { analysisController } from '../../controllers/compile/analysis.controller.ts';
 import { calendarController } from '../../controllers/compile/calendar.controller.ts';
@@ -37,6 +39,8 @@ export const service = defineService({
         route(compileAnalysis, a.compileAnalysis), route(runAnalysis, a.runAnalysis), route(getAnalysis, a.getAnalysis), route(analysisFromPlan, a.analysisFromPlan),
         // Each person's own model (4 Dec 2026).
         route(readMyModel, own.readMyModel), route(setMyName, own.setMyName), route(removeMyName, own.removeMyName), route(readMemberModel, own.readMemberModel),
+        route(saveMyCalculation, own.saveMyCalculation), route(removeMyCalculation, own.removeMyCalculation),
+        route(saveMyMetric, own.saveMyMetric), route(removeMyMetric, own.removeMyMetric),
       ],
     };
   },
