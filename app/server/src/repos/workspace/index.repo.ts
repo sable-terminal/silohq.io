@@ -16,6 +16,7 @@ export * from './askArtifact.repo.ts';
 export * from './askArtifactVersion.repo.ts';
 export * from './askCheck.repo.ts';
 export * from './askCheckRun.repo.ts';
+export * from './askPendingTurn.repo.ts';
 export * from './askThread.repo.ts';
 export * from './askTurn.repo.ts';
 export * from './askWebPolicy.repo.ts';

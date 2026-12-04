@@ -9,6 +9,7 @@ import { calledRoutes } from './coverage.helper.ts';
 
 /** Routes a browser reaches without a page calling them by name, and why. */
 const NOT_FETCHED: Record<string, string> = {
+  askQuestion: 'background work (4 Dec 2026): the web client asks through startAskTurn and is told when it is answered; API clients and the SDK keep the answer in the request',
   runNamedPlan: 'D425: plans in the model\'s names come from an API client\'s code and AI agents (the MCP server\'s query tool, the SDK); no page writes one',
 };
 

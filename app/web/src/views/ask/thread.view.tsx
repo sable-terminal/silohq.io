@@ -17,6 +17,7 @@ import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { useToast } from '../../components/toast.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
@@ -42,7 +43,8 @@ import styles from './ask.view.module.css';
 
 type Thread = Output<'readAskThread'>;
 type Turn = Thread['turns'][number];
-type AskBody = Input<'askQuestion'>['body'];
+type AskBody = Input<'startAskTurn'>['body'];
+type Waiting = NonNullable<Output<'readAskThread'>['pending']>;
 
 const REFUSALS: Record<string, string> = {
   no_plan: 'Silo could not turn that into a question over your data.',
@@ -82,6 +84,8 @@ const advice = new Map<string, string>();
 /** The stages an answer took and how long, kept in this session beside its question (D344). */
 type Stage = Output<'readAskProgress'>['stages'][number];
 const worked = new Map<string, { stages: Stage[]; ms: number }>();
+/** Stages seen while a question was being answered in the background, by the id its turn takes: what it took, once answered. */
+const seen = new Map<string, { stages: Stage[]; started: number }>();
 
 /** A question for a thread just made (from Ask's start or the panel): its view asks it, so the work shows there. */
 const queued = new Map<string, AskBody>();
@@ -603,42 +607,74 @@ function AskContext({ turns, about }: { turns: number; about: string | undefined
   );
 }
 
-/** A question on its way (D344): shown at once, with what Ask is doing, stage by stage, as it does it. */
-function Pending({ question, progressId, advanced }: { question: string; progressId: string; advanced: boolean }) {
-  const progress = useQuery('readAskProgress', { params: { progressId } }, { refreshMs: 500, staleMs: 0 });
-  const [started] = useState(() => Date.now());
+/**
+ * A question on its way (D344; background work, 4 Dec 2026): shown at once and after a reload, with what Ask is doing,
+ * stage by stage, as its job does it. The person may leave: Silo carries on, and tells them when it is answered. One
+ * that could not be answered says why, and offers to ask it again or to remove it.
+ */
+function Pending({ threadId, waiting }: { threadId: string; waiting: Waiting }) {
+  const say = useToast();
+  const job = waiting.job;
+  const working = job.status === 'queued' || job.status === 'running';
+  const progress = useQuery('readAskProgress', working ? { params: { progressId: waiting.id } } : null, { refreshMs: 700, staleMs: 0 });
+  const retry = useMutation('retryPendingAskTurn', { invalidates: ['readAskThread', 'listAskThreads', 'listMyBackgroundJobs'] });
+  const discard = useMutation('discardPendingAskTurn', { invalidates: ['readAskThread', 'listAskThreads', 'listMyBackgroundJobs'] });
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    if (!working) return undefined;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [working]);
   const stages = progress.data?.stages ?? [];
-  const seconds = Math.max(0, Math.round((now - started) / 1000));
+  // Kept for the inspector once it is answered: what it took, stage by stage.
+  useEffect(() => {
+    if (stages.length > 0) seen.set(waiting.id, { stages, started: Date.parse(waiting.createdAt) });
+  }, [stages, waiting.id, waiting.createdAt]);
+  const seconds = Math.max(0, Math.round((now - Date.parse(waiting.createdAt)) / 1000));
+  const advanced = job.subject['advanced'] === true;
   // D399: once the plan exists, it is shown in words while the systems (and any text) are read.
   const planId = progress.data?.planId;
   const plan = useQuery('readCompiledPlan', planId === undefined ? null : { params: { planId } }, { staleMs: 30 * 60_000 });
   return (
-    <article className={styles.turn} aria-label="Asking">
-      <div className={styles.asked}><p className={styles.question}>{question}</p></div>
+    <article className={styles.turn} aria-label={working ? 'Asking' : 'Not answered'}>
+      <div className={styles.asked}><p className={styles.question}>{waiting.question ?? 'Your question'}</p></div>
       <div className={styles.reply}>
-        <span className={styles.mark} data-working="" aria-hidden="true"><Icon name="sparkle" size={14} /></span>
+        <span className={styles.mark} data-working={working ? '' : undefined} aria-hidden="true"><Icon name={working ? 'sparkle' : 'warning'} size={14} /></span>
         <div className={styles.replyBody}>
-          <div className={styles.work} role="status" aria-live="polite">
-            <p className={styles.workHead}><span className={styles.dots} aria-hidden="true"><i /><i /><i /></span>Thinking<span className={styles.workTime}>{seconds}s</span></p>
-            <ol className={styles.workSteps}>
-              {stages.length === 0 ? <li className={styles.workStep} data-state="doing"><span className={styles.workMark} aria-hidden="true" />Sending your question</li> : null}
-              {stages.map((st, i) => {
-                const done = i < stages.length - 1;
-                return (
-                  <li key={st.stage} className={styles.workStep} data-state={done ? 'done' : 'doing'}>
-                    <span className={styles.workMark} aria-hidden="true">{done ? <Icon name="check" size={11} /> : null}</span>
-                    {stageText(st.stage, advanced, done)}{done ? '' : '…'}
-                  </li>
-                );
-              })}
-            </ol>
-            {plan.data !== undefined ? <div className={styles.workPlan}><p className={styles.muted}>How it is being answered</p><PlanWords plan={plan.data.plan} /></div> : null}
-          </div>
+          {working ? (
+            <div className={styles.work} role="status" aria-live="polite">
+              <p className={styles.workHead}>
+                <span className={styles.dots} aria-hidden="true"><i /><i /><i /></span>{job.cancelRequested ? 'Stopping' : 'Thinking'}<span className={styles.workTime}>{seconds}s</span>
+              </p>
+              <ol className={styles.workSteps}>
+                {stages.length === 0 ? <li className={styles.workStep} data-state="doing"><span className={styles.workMark} aria-hidden="true" />{job.status === 'queued' ? 'Waiting to start' : 'Starting'}</li> : null}
+                {stages.map((st, i) => {
+                  const done = i < stages.length - 1;
+                  return (
+                    <li key={st.stage} className={styles.workStep} data-state={done ? 'done' : 'doing'}>
+                      <span className={styles.workMark} aria-hidden="true">{done ? <Icon name="check" size={11} /> : null}</span>
+                      {stageText(st.stage, advanced, done)}{done ? '' : '…'}
+                    </li>
+                  );
+                })}
+              </ol>
+              {plan.data !== undefined ? <div className={styles.workPlan}><p className={styles.muted}>How it is being answered</p><PlanWords plan={plan.data.plan} /></div> : null}
+              <p className={styles.workLeave}>You can leave this page or start another thread: Silo carries on, and tells you when it is answered.</p>
+            </div>
+          ) : (
+            <div className={styles.work} role="status">
+              <p className={styles.workHead}>{job.status === 'cancelled' ? 'Cancelled before it was answered' : 'Silo could not answer it'}</p>
+              {job.status !== 'cancelled' ? <p className={styles.muted}>{job.failureMessage ?? 'Something went wrong while Silo worked on it.'}</p> : null}
+              <div className={styles.next} role="group" aria-label="What to do with this question">
+                <Button size="sm" variant="secondary" icon="refresh" pending={retry.pending} blocked={retry.blocked}
+                  onClick={() => void retry.run({ params: { threadId } }).then((r) => { if (r.ok) say('Asked again: Silo is working on it'); })}>Ask again</Button>
+                <Button size="sm" variant="ghost" pending={discard.pending} blocked={discard.blocked}
+                  onClick={() => void discard.run({ params: { threadId } }).then((r) => { if (r.ok) say('Removed'); })}>Remove it</Button>
+              </div>
+              {retry.error !== undefined ? <ErrorMessage error={retry.error} /> : null}
+              {discard.error !== undefined ? <ErrorMessage error={discard.error} /> : null}
+            </div>
+          )}
         </div>
       </div>
     </article>
@@ -670,8 +706,14 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
   /** The inspector beside the conversation, on Ask's page. */
   inspecting?: Inspecting | undefined;
 }) {
-  const thread = useQuery('readAskThread', { params: { threadId } });
-  const ask = useMutation('askQuestion', { invalidates: ['listAskThreads', 'listAskArtifacts', 'readAskArtifact'] });
+  // Background work (4 Dec 2026): a question is asked without waiting, and answered by Ask's worker; while one is, the
+  // thread is read again every moment or two until its turn appears.
+  const [waitingNow, setWaitingNow] = useState(false);
+  const thread = useQuery('readAskThread', { params: { threadId } }, waitingNow ? { refreshMs: 1_500, staleMs: 0 } : {});
+  const ask = useMutation('startAskTurn', { invalidates: ['readAskThread', 'listAskThreads', 'listMyBackgroundJobs'] });
+  const waiting = thread.data?.pending ?? null;
+  const answering = waiting !== null && (waiting.job.status === 'queued' || waiting.job.status === 'running');
+  useEffect(() => setWaitingNow(answering), [answering]);
   const router = useRouter();
   const artifacts = useQuery('listAskArtifacts', { params: { threadId } });
   const pane: WorkPane = {
@@ -689,26 +731,31 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
   const agent = useQuery('getAiAgent', agentId === null ? null : { params: { aiAgentId: agentId } });
   // An agent that does not answer questions is asked with the first thing it may do.
   const tool = agent.data !== undefined && !agent.data.tools.includes('answer') ? agent.data.tools[0] as AskBody['tool'] : undefined;
-  const data = useData();
-  const [pending, setPending] = useState<{ question: string; progressId: string; advanced: boolean } | undefined>();
+  const { cache } = useData();
   // A question asked as the thread was made that did not go through: back in the box, never lost.
   const [unasked, setUnasked] = useState<string | undefined>(undefined);
   const send = async (body: AskBody) => {
-    const progressId = crypto.randomUUID();
-    const started = Date.now();
-    setPending({ question: body.clarification === undefined ? body.question : 'Use this', progressId, advanced: body.advanced === true });
     // D419: with something open beside, the question is asked about it (it may change it) unless the person chose otherwise.
     const about = pane.beside && artifactId !== undefined && aboutOpen ? { artifactId } : {};
-    const r = await ask.run({ params: { threadId }, body: { ...body, progressId, ...about } });
+    const r = await ask.run({ params: { threadId }, body: { ...body, ...about } });
     if (r.ok) {
-      if (body.clarification === undefined) rememberQuestion(r.data.turn.id, body.question);
-      if (r.data.turn.narrowing !== null) advice.set(r.data.turn.id, r.data.turn.narrowing);
-      const stages = await data.api.call('readAskProgress', { params: { progressId } }).then((p) => p.stages).catch(() => []);
-      worked.set(r.data.turn.id, { stages, ms: Date.now() - started });
+      // The turn takes the id the question waits with: what Ask makes for it opens beside once it is answered.
+      if (body.clarification === undefined) rememberQuestion(r.data.pending.id, body.question);
+      setWaitingNow(true);
     }
-    setPending(undefined);
     return r.ok;
   };
+  // Answered: what it took, for the inspector, and what it made or changed beside the conversation.
+  const lastWaiting = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const was = lastWaiting.current;
+    lastWaiting.current = waiting?.id;
+    if (was === undefined || waiting?.id === was) return;
+    const turn = thread.data?.turns.find((x) => x.id === was);
+    const took = seen.get(was);
+    if (turn !== undefined && took !== undefined) worked.set(turn.id, { stages: took.stages, ms: Date.parse(turn.createdAt) - took.started });
+    cache.invalidate((name) => name === 'listAskArtifacts' || name === 'readAskArtifact' || name === 'listAskThreads');
+  }, [waiting?.id, thread.data, cache]);
   // A question queued for this thread when it was made: asked here, once, so its work shows.
   useEffect(() => {
     const body = queued.get(threadId);
@@ -733,19 +780,19 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
               {agent.data.brief !== '' ? <details><summary>Its brief</summary><p className={styles.brief}>{agent.data.brief}</p></details> : null}
             </aside>
           ) : null}
-          {t.turns.length === 0 && pending === undefined ? <p className={styles.firstHint}>Ask your first question below.</p> : null}
-          <AskNext.Provider value={t.thread.archivedAt === null && !ask.pending ? (question) => void send({ question, ...(tool === undefined ? {} : { tool }) }) : undefined}>
-          <AskWith.Provider value={t.thread.archivedAt === null && !ask.pending ? (body) => void send(body) : undefined}>
+          {t.turns.length === 0 && waiting === null ? <p className={styles.firstHint}>Ask your first question below.</p> : null}
+          <AskNext.Provider value={t.thread.archivedAt === null && !ask.pending && !answering ? (question) => void send({ question, ...(tool === undefined ? {} : { tool }) }) : undefined}>
+          <AskWith.Provider value={t.thread.archivedAt === null && !ask.pending && !answering ? (body) => void send(body) : undefined}>
           <PaneContext.Provider value={pane}>
           <InspectContext.Provider value={inspecting}>
           <ol className={styles.turns}>
             {t.turns.map((turn, i) => (
               <li key={turn.id}>
-                <TurnView threadId={threadId} turn={turn} busy={ask.pending} latest={i === t.turns.length - 1}
+                <TurnView threadId={threadId} turn={turn} busy={ask.pending || answering} latest={i === t.turns.length - 1 && waiting === null}
                   onChoose={(optionId) => void send({ question: 'Use this', clarification: { sequence: turn.sequence, optionId } })} />
               </li>
             ))}
-            {pending !== undefined ? <li><Pending question={pending.question} progressId={pending.progressId} advanced={pending.advanced} /></li> : null}
+            {waiting !== null ? <li><Pending threadId={threadId} waiting={waiting} /></li> : null}
           </ol>
           </InspectContext.Provider>
           </PaneContext.Provider>
@@ -761,7 +808,8 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
               </p>
             ) : null}
             {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
-              <Composer key={unasked ?? ''} initial={unasked} onAsk={send} pending={ask.pending} blocked={ask.blocked} error={ask.error} tool={tool} preview={!compact}
+              <Composer key={unasked ?? ''} initial={unasked} onAsk={send} pending={ask.pending} tool={tool} preview={!compact} error={ask.error}
+                blocked={ask.blocked ?? (answering ? 'Silo is still answering your last question here: you can start another thread meanwhile' : undefined)}
                 placeholder={t.turns.length > 0 ? 'Continue your investigation…' : undefined}
                 context={<AskContext turns={t.turns.length} about={pane.beside && aboutOpen ? openTitle : undefined} />} />
             ) : t.thread.archivedAt !== null ? <p className={styles.muted}>This thread is archived: it takes no new question.</p> : null}

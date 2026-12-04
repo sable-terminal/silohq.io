@@ -213,6 +213,7 @@ export const ROUTES = {
   describeUseCase: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/use-cases', keyed: true, session: 'complete', access: 'service', writes: true },
   designateRecognitionOutcome: { method: 'POST', path: '/api/v1/recognition/outcomes', keyed: false, session: 'complete', access: { permission: 'outcome.designate' }, writes: true },
   disableStream: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/disable', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
+  discardPendingAskTurn: { method: 'DELETE', path: '/api/v1/ask/threads/:threadId/pending-turn', keyed: false, session: 'complete', access: 'own', writes: true },
   discoverOAuthProvider: { method: 'POST', path: '/api/v1/connect/oauth-discovery', keyed: false, session: 'complete', access: { permission: 'oauth_client.manage' }, writes: true },
   dispositionRecognitionFinding: { method: 'POST', path: '/api/v1/recognition/findings/:findingId/disposition', keyed: false, session: 'complete', access: { permission: 'finding.disposition' }, writes: true },
   downloadFile: { method: 'GET', path: '/api/v1/files/:fileId/content', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -710,6 +711,7 @@ export const ROUTES = {
   retireSimulationEdge: { method: 'POST', path: '/api/v1/simulation/edges/:edgeId/retirement', keyed: false, session: 'complete', access: { permission: 'graph.confirm' }, writes: true },
   retireStateRule: { method: 'POST', path: '/api/v1/clones/state-rules/:ruleId/retire', keyed: false, session: 'complete', access: { permission: 'state_rule.manage' }, writes: true },
   retireWritablePoint: { method: 'POST', path: '/api/v1/connect/writable-points/:pointId/retire', keyed: false, session: 'complete', access: 'service', writes: true },
+  retryPendingAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/pending-turn/retry', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   retryWarehouseProvisioning: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/retry', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   returnAppVersion: { method: 'POST', path: '/api/v1/studio/apps/:appId/versions/:version/return', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
   revertDeclassification: { method: 'POST', path: '/api/v1/governance/declassifications/:declassificationId/revert', keyed: false, session: 'complete', access: { permission: 'marking.declassify' }, writes: true },
@@ -857,6 +859,7 @@ export const ROUTES = {
   signOutWithProvider: { method: 'POST', path: '/api/v1/session/single-logout', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   stagePipelinePlan: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/staged-plans', keyed: true, session: 'complete', access: 'own', writes: true },
   stageSimulationAction: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/staged-actions', keyed: true, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
+  startAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/pending-turn', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   startChangeStreamClass: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/change-stream-class', keyed: true, session: 'complete', access: 'service', writes: true },
   startCheckout: { method: 'POST', path: '/api/v1/billing/checkout', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   startConformanceRun: { method: 'POST', path: '/api/v1/connect/conformance-runs', keyed: true, session: 'complete', access: 'service', writes: true },
@@ -1085,6 +1088,7 @@ export interface Routes {
   describeUseCase: typeof m12.describeUseCase;
   designateRecognitionOutcome: typeof m23.designateRecognitionOutcome;
   disableStream: typeof m33.disableStream;
+  discardPendingAskTurn: typeof m4.discardPendingAskTurn;
   discoverOAuthProvider: typeof m9.discoverOAuthProvider;
   dispositionRecognitionFinding: typeof m23.dispositionRecognitionFinding;
   downloadFile: typeof m13.downloadFile;
@@ -1582,6 +1586,7 @@ export interface Routes {
   retireSimulationEdge: typeof m31.retireSimulationEdge;
   retireStateRule: typeof m8.retireStateRule;
   retireWritablePoint: typeof m10.retireWritablePoint;
+  retryPendingAskTurn: typeof m4.retryPendingAskTurn;
   retryWarehouseProvisioning: typeof m37.retryWarehouseRoute;
   returnAppVersion: typeof m34.returnAppVersion;
   revertDeclassification: typeof m14.revertDeclassification;
@@ -1729,6 +1734,7 @@ export interface Routes {
   signOutWithProvider: typeof m28.signOutWithProvider;
   stagePipelinePlan: typeof m38.stagePipelinePlan;
   stageSimulationAction: typeof m31.stageSimulationAction;
+  startAskTurn: typeof m4.startAskTurn;
   startChangeStreamClass: typeof m10.startChangeStreamClassRoute;
   startCheckout: typeof m6.startCheckout;
   startConformanceRun: typeof m10.startConformanceRunRoute;

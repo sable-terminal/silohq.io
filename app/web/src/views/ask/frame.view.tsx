@@ -6,11 +6,12 @@
 // Ask made is open beside the conversation.
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
+import { Spinner } from '../../components/spinner.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
 import { useStored } from '../../hooks/storage.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
@@ -19,7 +20,7 @@ import styles from './ask.view.module.css';
 
 export type AskPlace = 'threads' | 'views' | 'dashboard';
 
-type ThreadRow = { id: string; title: string; opening?: string | null | undefined; lastActivityAt: string; turnCount: number; aiAgentId: string | null };
+type ThreadRow = { id: string; title: string; opening?: string | null | undefined; lastActivityAt: string; turnCount: number; aiAgentId: string | null; answering?: boolean | undefined };
 
 /** Threads by how recently they were used, newest first: today, the last seven days, older. */
 export function groupByAge<T extends ThreadRow>(threads: readonly T[]): { label: string; threads: T[] }[] {
@@ -58,7 +59,12 @@ function AskRail({ place, threadId, onHide }: { place: AskPlace; threadId: strin
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState(false);
   const [checking, setChecking] = useState(false);
-  const threads = useQuery('listAskThreads', { query: { ...(search === '' ? {} : { search }), archived: archived ? 'true' : 'false' } }, { keepPrevious: true });
+  const [answering, setAnswering] = useState(false);
+  // Background work (4 Dec 2026): read again every few seconds while a question in one of them is being answered.
+  const threads = useQuery('listAskThreads', { query: { ...(search === '' ? {} : { search }), archived: archived ? 'true' : 'false' } },
+    { keepPrevious: true, ...(answering ? { refreshMs: 3_000 } : {}) });
+  const anyAnswering = (threads.data?.threads ?? []).some((t) => t.answering === true);
+  useEffect(() => setAnswering(anyAnswering), [anyAnswering]);
   const groups = groupByAge(threads.data?.threads ?? []);
   // The page's heading where the page has none of its own (a thread); beside a page with its own, a label.
   const Title = place === 'threads' ? 'h1' : 'p';
@@ -87,6 +93,7 @@ function AskRail({ place, threadId, onHide }: { place: AskPlace; threadId: strin
                         <Link href={threadHref(t.id) as never} className={styles.threadLink} aria-current={t.id === threadId ? 'page' : undefined}
                           title={`${t.opening ?? t.title} · ${t.turnCount === 1 ? '1 turn' : `${t.turnCount} turns`}${t.aiAgentId !== null ? ' · AI agent' : ''}`}>
                           <span className={styles.threadTitle}>{t.opening ?? t.title}</span>
+                          {t.answering === true ? <span className={styles.threadAnswering} title="Silo is answering a question here"><Spinner size={12} /><span className="visually-hidden">Being answered</span></span> : null}
                           {t.aiAgentId !== null ? <Icon name="agent" size={13} /> : null}
                         </Link>
                       </li>

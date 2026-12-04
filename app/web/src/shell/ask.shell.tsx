@@ -75,7 +75,6 @@ function AskBody({ threadId, setThreadId }: { threadId: string | undefined; setT
   const { scope, label } = useAskScope();
   const [first, setFirst] = useState<string | undefined>(undefined);
   const create = useMutation('createAskThread');
-  const ask = useMutation('askQuestion', { invalidates: ['listAskThreads'] });
 
   // A question sent from search's last entry.
   useEffect(() => {
@@ -87,7 +86,7 @@ function AskBody({ threadId, setThreadId }: { threadId: string | undefined; setT
     }
   }, [workspace, setThreadId]);
 
-  const start = async (body: Input<'askQuestion'>['body']) => {
+  const start = async (body: Input<'startAskTurn'>['body']) => {
     const thread = await create.run({ body: { ...(scope === undefined ? {} : { scope }) } });
     if (!thread.ok) return false;
     // The thread's view asks it, so its work shows as it happens (D344).
@@ -110,7 +109,7 @@ function AskBody({ threadId, setThreadId }: { threadId: string | undefined; setT
       <span className={styles.hello} aria-hidden="true"><Icon name="sparkle" size={20} /></span>
       <p className={styles.helloTitle}>Ask about {label}</p>
       <p className={styles.note}>Answers say where every figure came from. Only references to this page cross into the question, never the values shown on it.</p>
-      <Composer key={first ?? 'blank'} onAsk={start} pending={create.pending || ask.pending} blocked={create.blocked} error={create.error ?? ask.error}
+      <Composer key={first ?? 'blank'} onAsk={start} pending={create.pending} blocked={create.blocked} error={create.error}
         initial={first} placeholder={`Ask about ${label}`} />
     </div>
   );

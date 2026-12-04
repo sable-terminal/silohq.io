@@ -2,6 +2,7 @@
 
 import type {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
 } from '../../contracts/ask/thread.contract.ts';
 import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
 import type { editAskArtifact, keepAskArtifact, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
@@ -31,6 +32,17 @@ export function askController(deps: AskDeps) {
     readAskProgress: {
       handle: (input, ctx) => asking.progressOf(deps, ctx, input.params.progressId),
     } satisfies RouteHandlers<typeof readAskProgress>,
+    // Background work (4 Dec 2026): asked without waiting; a retried start replays the question it recorded.
+    startAskTurn: {
+      handle: (input, ctx) => asking.startTurn(deps, ctx, input.params.threadId, input.body),
+      resultRef: (out) => `${out.thread.id}.${out.pending.id}.${out.pending.job.id}`,
+      replay: (ref, ctx) => {
+        const [threadId, turnId, jobId] = ref!.split('.');
+        return asking.replayStart(deps, ctx, threadId!, turnId!, jobId!);
+      },
+    } satisfies RouteHandlers<typeof startAskTurn>,
+    retryPendingAskTurn: { handle: (input, ctx) => asking.retryTurn(deps, ctx, input.params.threadId) } satisfies RouteHandlers<typeof retryPendingAskTurn>,
+    discardPendingAskTurn: { handle: (input, ctx) => asking.discardTurn(deps, ctx, input.params.threadId) } satisfies RouteHandlers<typeof discardPendingAskTurn>,
     askQuestion: {
       handle: (input, ctx) => asking.ask(deps, ctx, input.params.threadId, input.body),
       resultRef: (out) => `${out.thread.id}.${out.turn.sequence}`,

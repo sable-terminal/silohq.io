@@ -21,6 +21,7 @@ import { inTransaction, type Databases, type Queryable, type RequestContext } fr
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { Worker } from '../../infra/service.infra.ts';
 import type { BackgroundJob } from '../../models/platform/backgroundJob.model.ts';
+import { membershipRepo } from '../../repos/iam/index.repo.ts';
 import { backgroundJobRepo } from '../../repos/platform/backgroundJob.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -40,11 +41,11 @@ export function jobView(j: BackgroundJob) {
 export type JobView = ReturnType<typeof jobView>;
 
 /** Who asked, from the request: a member of an organisation, in a session where they asked in one. */
-function askerOf(request: RequestContext): { organisationId: string; membershipId: string; userId: string; sessionId: string | null } {
-  if (request.organisationId === undefined || request.membershipId === undefined || request.userId === undefined) {
+function askerOf(request: RequestContext): { organisationId: string; membershipId: string; sessionId: string | null } {
+  if (request.organisationId === undefined || request.membershipId === undefined) {
     throw new AppError('forbidden', 'background work is asked for by a member of an organisation', { code: 'jobs.member_required' });
   }
-  return { organisationId: request.organisationId, membershipId: request.membershipId, userId: request.userId, sessionId: request.sessionId ?? null };
+  return { organisationId: request.organisationId, membershipId: request.membershipId, sessionId: request.sessionId ?? null };
 }
 
 /**
@@ -54,8 +55,11 @@ function askerOf(request: RequestContext): { organisationId: string; membershipI
 export async function enqueueJob(db: Queryable, request: RequestContext, job: { kind: string; service: ServiceName; subject: JobReferences })
   : Promise<BackgroundJob> {
   const asker = askerOf(request);
+  // The person behind the membership, as the gateway names them; read from the membership where a caller did not.
+  const userId = request.userId ?? (await membershipRepo.findById(db, asker.membershipId))?.userId;
+  if (userId === undefined) throw new AppError('forbidden', 'background work is asked for by a member of an organisation', { code: 'jobs.member_required' });
   return backgroundJobRepo.insert(db, {
-    id: uuidv7(), organisationId: asker.organisationId, kind: job.kind, service: job.service, requestedBy: asker.membershipId, userId: asker.userId,
+    id: uuidv7(), organisationId: asker.organisationId, kind: job.kind, service: job.service, requestedBy: asker.membershipId, userId,
     sessionId: asker.sessionId, subject: job.subject as never,
   });
 }

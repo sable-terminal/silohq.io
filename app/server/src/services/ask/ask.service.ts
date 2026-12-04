@@ -25,10 +25,11 @@ import { authorise, listPermittedScopes, resolveAccess } from '../../contracts/p
 import { getLineage } from '../../contracts/lineage/lineage.contract.ts';
 import { getFinding } from '../../contracts/recognition/finding.contract.ts';
 import { saveScenario } from '../../contracts/simulation/scenario.contract.ts';
-import type { ToolSubject } from '../../contracts/ask/thread.contract.ts';
+import type { PendingTurnView, ToolSubject } from '../../contracts/ask/thread.contract.ts';
 import { listPipelines } from '../../contracts/workspace/pipeline.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import { askProgressKeys, type ASK_STAGES } from '../../infra/keyspaces.infra.ts';
+import { askProgressKeys, askReplyKeys, type ASK_STAGES } from '../../infra/keyspaces.infra.ts';
+import { LIMITS } from '../../config/limits.config.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import type { RedisStore } from '../../infra/redis.infra.ts';
 import { inTransaction, type Databases, type Queryable, type RequestContext } from '../../infra/postgres.infra.ts';
@@ -37,7 +38,11 @@ import type { AskThread } from '../../models/workspace/askThread.model.ts';
 import type { AskTurn } from '../../models/workspace/askTurn.model.ts';
 import { compiledManifestRepo, objectSetRepo } from '../../repos/ontology/index.repo.ts';
 import { outboxRepo } from '../../repos/platform/index.repo.ts';
-import { aiAgentRepo, analysisStepRepo, askCheckRepo, askCheckRunRepo, askThreadRepo, askTurnRepo, askWebPolicyRepo } from '../../repos/workspace/index.repo.ts';
+import { aiAgentRepo, analysisStepRepo, askCheckRepo, askCheckRunRepo, askPendingTurnRepo, askThreadRepo, askTurnRepo, askWebPolicyRepo } from '../../repos/workspace/index.repo.ts';
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import type { AskPendingTurn } from '../../models/workspace/askPendingTurn.model.ts';
+import type { BackgroundJob } from '../../models/platform/backgroundJob.model.ts';
+import { enqueueJob, jobView, type JobHandler, type JobReferences } from '../jobs/jobs.service.ts';
 import type { AskCheck } from '../../models/workspace/askCheck.model.ts';
 import type { AskCheckRun } from '../../models/workspace/askCheckRun.model.ts';
 import { CHECK_RUN_STALE_MS, MAX_ASK_CHECKS } from '../../contracts/ask/check.contract.ts';
@@ -69,6 +74,23 @@ export interface AskDeps {
   documents?: DocumentSearch | undefined;
   /** Where a question's stages are kept while it runs (D344); absent, none are. */
   progress?: RedisStore | undefined;
+  /**
+   * Background work (4 Dec 2026): where what an answer worked out after its request returned says once is kept while its
+   * result is (askReplyKeys); absent, it is said only to whoever waited.
+   */
+  kept?: RedisStore | undefined;
+  /** Background work: looks for waiting questions now (Ask's worker), after one is recorded. */
+  wake?: (() => void) | undefined;
+}
+
+/** Background work (4 Dec 2026): a question answered by its job, under the id and with the sealed question it waited with. */
+export interface Reserved {
+  turnId: string;
+  sealed: Buffer | null;
+  /** How far it has got, as the job records it. */
+  stage(stage: string): Promise<void>;
+  /** Aborts when the asker cancels or the job stops: checked at each stage. */
+  signal: AbortSignal;
 }
 
 type AskStage = (typeof ASK_STAGES)[number];
@@ -371,31 +393,41 @@ export async function readThread(deps: AskDeps, ctx: Context, threadId: string):
 export async function listThreads(deps: AskDeps, ctx: Context, input: { search?: string | undefined; archived: boolean; limit: number })
   : Promise<ThreadView[]> {
   const me = member(ctx);
-  const { threads, firsts } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+  const { threads, firsts, answering } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const owned = await askThreadRepo.listOwned(db, me.membershipId, input);
     // A thread no answer named is listed by its first question, opened for its owner here and never kept opened.
     const unnamed = owned.filter((t) => t.title === NEW_THREAD && t.lastSequence > 0);
     const found = await Promise.all(unnamed.map((t) => askTurnRepo.findBySequence(db, t.id, 1)));
-    return { threads: owned, firsts: found.filter((t): t is AskTurn => t !== undefined) };
+    return { threads: owned, firsts: found.filter((t): t is AskTurn => t !== undefined), answering: await askPendingTurnRepo.answering(db, owned.map((t) => t.id)) };
   }, { readOnly: true });
   const opened = firsts.length === 0 ? new Map<string, { question: string | null }>() : await said(deps, me.organisationId, firsts);
   const openingOf = new Map(firsts.map((t) => [t.threadId, opened.get(t.id)?.question ?? null]));
   return threads.map((t) => {
     const opening = openingOf.get(t.id);
-    return { ...threadViewOf(t), ...(opening == null ? {} : { opening: opening.length > 80 ? `${opening.slice(0, 79).trimEnd()}…` : opening }) };
+    return {
+      ...threadViewOf(t), ...(answering.has(t.id) ? { answering: true } : {}),
+      ...(opening == null ? {} : { opening: opening.length > 80 ? `${opening.slice(0, 79).trimEnd()}…` : opening }),
+    };
   });
 }
 
-export async function getThread(deps: AskDeps, ctx: Context, threadId: string): Promise<{ thread: ThreadView; turns: TurnView[] }> {
+export async function getThread(deps: AskDeps, ctx: Context, threadId: string): Promise<{ thread: ThreadView; turns: TurnView[]; pending: PendingTurnView | null }> {
   const me = member(ctx);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, false);
     const turns = await askTurnRepo.listForThread(db, thread.id);
     const chains = await chainsOf(db, turns);
-    return { thread, turns, chains, made: await madeAt(db, thread.id) };
-  }, { readOnly: true }).then(async ({ thread, turns, chains, made }) => {
+    return { thread, turns, chains, made: await madeAt(db, thread.id), waiting: await waitingIn(deps, db, me, thread.id) };
+  }, { readOnly: true }).then(async ({ thread, turns, chains, made, waiting }) => {
     const opened = await said(deps, me.organisationId, turns);
-    return { thread: threadViewOf(thread), turns: turns.map((t) => turnViewOf(t, { chains, said: opened.get(t.id), made })) };
+    // Background work: what each recent answer said once, and the question still waiting, opened for its asker.
+    const kept = await keptReplies(deps, me.organisationId, turns);
+    const [question] = waiting === null ? [null] : await deps.vault.open(me.organisationId, [{ turnId: waiting.pending.id, column: 'question', sealed: waiting.pending.question }]);
+    return {
+      thread: { ...threadViewOf(thread), ...(waiting !== null && active(waiting.job) ? { answering: true } : {}) },
+      turns: turns.map((t) => ({ ...turnViewOf(t, { chains, said: opened.get(t.id), made }), ...kept.get(t.id) })),
+      pending: waiting === null ? null : pendingViewOf(waiting.pending, question ?? null, waiting.job),
+    };
   });
 }
 
@@ -455,14 +487,20 @@ export interface AskInput {
 // A run refused for a reason the asker can act on is a refusal, never an answer without a result (D400: a system unreachable).
 const RUN_REFUSALS = { bound_exceeded: 'bound_exceeded', capability_missing: 'capability_missing', unsupported: 'unsupported', unavailable: 'source_unavailable' } as const;
 
-export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: AskInput): Promise<{ thread: ThreadView; turn: TurnView }> {
-  if (input.tool === 'start_scenario') return startScenario(deps, ctx, threadId, input as AskInput & { subject: ToolSubject });
-  if (input.subject !== undefined) return explainOrOpen(deps, ctx, threadId, input as AskInput & { subject: ToolSubject });
+export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: AskInput, reserved?: Reserved): Promise<{ thread: ThreadView; turn: TurnView }> {
+  if (input.tool === 'start_scenario') return startScenario(deps, ctx, threadId, input as AskInput & { subject: ToolSubject }, reserved);
+  if (input.subject !== undefined) return explainOrOpen(deps, ctx, threadId, input as AskInput & { subject: ToolSubject }, reserved);
   const me = member(ctx);
+  // Each stage reached: for the asker's page (D344), and for a job, its own record; a job cancelled stops here.
+  const at = async (stage: AskStage, planId?: string) => {
+    if (reserved?.signal.aborted === true) throw reserved.signal.reason;
+    await reached(deps, me, input.progressId, stage, planId);
+    await reserved?.stage(stage);
+  };
   await demand(deps, ctx, 'query.compile');
   if (input.advanced) await demand(deps, ctx, 'query.advanced');
   const pool = deps.databases.pool('control');
-  await reached(deps, me, input.progressId, 'context');
+  await at('context');
 
   // The thread's context, read before the model is called (no lock held across it).
   const context = await inTransaction(pool, me.request, async (db) => {
@@ -510,12 +548,12 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // D386: the conversation so far, for the model: the person's words and Silo's replies.
   const conversation = conversationOf(context.recent, await said(deps, me.organisationId, context.recent));
 
-  const turnId = uuidv7();
+  const turnId = reserved?.turnId ?? uuidv7();
   const caller = { request: me.request, correlationId: ctx.correlationId };
   // The question's retry key (the gateway scopes it to the member) makes the charge's key,
   // so a retried question is compiled and charged once.
   const chargeKey = `ask.${sha256(`${threadId}:${ctx.idempotencyKey ?? turnId}`).toString('hex').slice(0, 48)}`;
-  await reached(deps, me, input.progressId, 'planning');
+  await at('planning');
   // D393: the asker's own pipelines, by name, where the message may ask to run one (any trouble reading them leaves none).
   const mayRun = input.tool !== 'find_objects' && (context.aiAgent === undefined || context.aiAgent.tools.includes('run_pipeline'));
   const pipelines = !mayRun ? [] : await deps.services.call(listPipelines, { query: { archived: false, limit: 100 } }, caller)
@@ -541,19 +579,19 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   let run: Awaited<ReturnType<QueryEngine['run']>> | undefined;
   // The values bound at compile are kept under the turn's id (a binding), so the plan replays with them.
   if (compiled.outcome === 'plan') {
-    await reached(deps, me, input.progressId, 'reading', compiled.manifestId);
+    await at('reading', compiled.manifestId);
     run = compiled.ran ?? await deps.engine.run({ manifestId: compiled.manifestId, bindingId: turnId, trigger: 'authored' }, caller);
   }
 
   // Outside context runs only after an answer exists (36.7): never on a refusal or a clarification.
   const answered = compiled.outcome === 'plan' && !(run?.outcome === 'refused' && run.reason in RUN_REFUSALS);
-  if (answered && context.web.enabled && deps.webSearch !== undefined) await reached(deps, me, input.progressId, 'web');
+  if (answered && context.web.enabled && deps.webSearch !== undefined) await at('web');
   const outside = answered ? await outsideContextFor(deps, input.question, context.web) : null;
   // D313: the asker's own documents, beside an answer, or where no figure answers the question.
-  if ((answered || compiled.outcome === 'refusal') && deps.documents !== undefined) await reached(deps, me, input.progressId, 'documents');
+  if ((answered || compiled.outcome === 'refusal') && deps.documents !== undefined) await at('documents');
   const documents = answered || compiled.outcome === 'refusal' ? await documentContextFor(deps, input.question, caller) : null;
-  await reached(deps, me, input.progressId, 'recording');
-  const sealed = await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
+  await at('recording');
+  const sealed = reserved !== undefined ? reserved.sealed : await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
   // D386: a reply is kept sealed as the question is; a build that keeps no questions keeps no replies, and says the reply once.
   const sealedReply = compiled.outcome === 'reply' && sealed !== null
     ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: compiled.text, column: 'reply' }) : null;
@@ -570,6 +608,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   const artifact = answered && replacing === undefined ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
+    await withdrawn(db, reserved);
     const sequence = thread.lastSequence + 1;
     const now = new Date().toISOString();
     const base = {
@@ -731,7 +770,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
  * destination reads under its own checks. The turn keeps the subject; the reply carries the
  * explanation once.
  */
-async function explainOrOpen(deps: AskDeps, ctx: Context, threadId: string, input: AskInput & { subject: ToolSubject })
+async function explainOrOpen(deps: AskDeps, ctx: Context, threadId: string, input: AskInput & { subject: ToolSubject }, reserved?: Reserved)
   : Promise<{ thread: ThreadView; turn: TurnView }> {
   const me = member(ctx);
   await demand(deps, ctx, 'query.compile');
@@ -766,10 +805,11 @@ async function explainOrOpen(deps: AskDeps, ctx: Context, threadId: string, inpu
     };
   }
 
-  const turnId = uuidv7();
-  const sealed = await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
+  const turnId = reserved?.turnId ?? uuidv7();
+  const sealed = reserved !== undefined ? reserved.sealed : await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
+    await withdrawn(db, reserved);
     const sequence = thread.lastSequence + 1;
     const now = new Date().toISOString();
     const turn = await askTurnRepo.insert(db, {
@@ -787,7 +827,7 @@ async function explainOrOpen(deps: AskDeps, ctx: Context, threadId: string, inpu
  * failure scenario (simulation.run), private and ready to run. Creating a scenario writes
  * nothing to a source: running it is the asker's next step, charged as a simulation then.
  */
-async function startScenario(deps: AskDeps, ctx: Context, threadId: string, input: AskInput & { subject: ToolSubject })
+async function startScenario(deps: AskDeps, ctx: Context, threadId: string, input: AskInput & { subject: ToolSubject }, reserved?: Reserved)
   : Promise<{ thread: ThreadView; turn: TurnView }> {
   const me = member(ctx);
   await demand(deps, ctx, 'query.compile');
@@ -798,7 +838,7 @@ async function startScenario(deps: AskDeps, ctx: Context, threadId: string, inpu
     const thread = await ownThread(db, me, threadId, false);
     if (thread.archivedAt !== null) throw new AppError('conflict', 'this thread is archived', { code: 'ask.thread_archived' });
   }, { readOnly: true });
-  const turnId = uuidv7();
+  const turnId = reserved?.turnId ?? uuidv7();
   const chargeKey = `ask.${sha256(`${threadId}:${ctx.idempotencyKey ?? turnId}`).toString('hex').slice(0, 48)}`;
   const stated = await deps.engine.failure({ question: input.question, objectTypeId: subject.objectTypeId, chargeKey }, caller);
   let scenarioId: string | null = null;
@@ -809,9 +849,10 @@ async function startScenario(deps: AskDeps, ctx: Context, threadId: string, inpu
     }, caller);
     scenarioId = scenario.id;
   }
-  const sealed = await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
+  const sealed = reserved !== undefined ? reserved.sealed : await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
   return inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
+    await withdrawn(db, reserved);
     const sequence = thread.lastSequence + 1;
     const now = new Date().toISOString();
     const base = { id: turnId, organisationId: me.organisationId, threadId: thread.id, sequence, question: sealed, questionPurgedAt: sealed === null ? now : null,
@@ -831,6 +872,213 @@ async function startScenario(deps: AskDeps, ctx: Context, threadId: string, inpu
     const updated = (await askThreadRepo.update(db, thread.id, { lastSequence: sequence, lastActivityAt: now }))!;
     return { thread: threadViewOf(updated), turn: turnViewOf(turn, { narrowing: stated.outcome === 'refusal' ? stated.narrowing : null }) };
   });
+}
+
+// ----------------------------------------------------------------------------- background work (4 Dec 2026)
+// A question asked in the web client is answered after its request returns (docs/siloBackgroundWork.doc.md): it is
+// checked, sealed and recorded as waiting (workspace.ask_pending_turns) with a job, and Ask's worker answers it as the
+// asker, through ask() under the id it waited with; the turn is written and the waiting row removed in one
+// transaction. What the answer says once is kept while its result is, for the asker to read when they come back.
+
+export const ASK_TURN = 'ask_turn';
+
+/** A question waiting in a thread, its job finished or not: the turn's write removes it, once, in the same transaction. */
+async function withdrawn(db: Queryable, reserved: Reserved | undefined): Promise<void> {
+  if (reserved === undefined) return;
+  if (!await askPendingTurnRepo.remove(db, reserved.turnId)) {
+    throw new AppError('conflict', 'the question was withdrawn before it was answered', { code: 'ask.pending_withdrawn' });
+  }
+}
+
+export type StartInput = Omit<AskInput, 'progressId'>;
+
+/** What a waiting question's job names: references only. The question stays sealed on its waiting row. */
+function referencesOf(threadId: string, turnId: string, input: StartInput): JobReferences {
+  return {
+    threadId, turnId, tool: input.tool, advanced: input.advanced,
+    ...(input.subject === undefined ? {} : { subject: JSON.stringify(input.subject) }),
+    ...(input.clarification === undefined ? {} : { clarificationSequence: input.clarification.sequence, clarificationOptionId: input.clarification.optionId }),
+    ...(input.rephrases === undefined ? {} : { rephrasesSequence: input.rephrases.sequence }),
+    ...(input.artifactId === undefined ? {} : { artifactId: input.artifactId }),
+  };
+}
+
+/** The question as ask() takes it, from its job's references and its opened words. */
+function inputOf(refs: JobReferences, question: string): AskInput {
+  return {
+    question, tool: refs['tool'] as AskInput['tool'], advanced: refs['advanced'] === true,
+    ...(typeof refs['subject'] === 'string' ? { subject: JSON.parse(refs['subject']) as ToolSubject } : {}),
+    ...(typeof refs['clarificationSequence'] === 'number'
+      ? { clarification: { sequence: refs['clarificationSequence'], optionId: String(refs['clarificationOptionId']) } } : {}),
+    ...(typeof refs['rephrasesSequence'] === 'number' ? { rephrases: { sequence: refs['rephrasesSequence'] } } : {}),
+    ...(typeof refs['artifactId'] === 'string' ? { artifactId: refs['artifactId'] } : {}),
+  };
+}
+
+function pendingViewOf(p: AskPendingTurn, question: string | null, job: BackgroundJob): PendingTurnView {
+  return { id: p.id, question, tool: p.tool, createdAt: p.createdAt, job: jobView(job) };
+}
+
+const active = (job: BackgroundJob | undefined): boolean => job !== undefined && (job.status === 'queued' || job.status === 'running');
+
+/**
+ * Asks without waiting: checks what can be checked now (the permission, the thread, an AI agent's tools), seals the
+ * question under the id its turn will take, and records it as waiting with its job. One question waits in a thread at a
+ * time: one still being answered refuses another; one that failed, was interrupted or was cancelled is replaced.
+ */
+export async function startTurn(deps: AskDeps, ctx: Context, threadId: string, input: StartInput): Promise<{ thread: ThreadView; pending: PendingTurnView }> {
+  const me = member(ctx);
+  await demand(deps, ctx, 'query.compile');
+  if (input.advanced) await demand(deps, ctx, 'query.advanced');
+  const pool = deps.databases.pool('control');
+  await inTransaction(pool, me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, false);
+    if (thread.archivedAt !== null) throw new AppError('conflict', 'this thread is archived', { code: 'ask.thread_archived' });
+    const aiAgent = thread.aiAgentId === null ? undefined : await askableAiAgent(db, me, thread.aiAgentId, true);
+    if (aiAgent !== undefined && !(aiAgent.tools as string[]).includes(input.tool)) {
+      throw new AppError('validation', `this AI agent may not ${TOOL_WORDS[input.tool as keyof typeof TOOL_WORDS] ?? input.tool}`, {
+        code: 'ask.ai_agent_tool', details: { tool: input.tool },
+      });
+    }
+  }, { readOnly: true });
+  const turnId = uuidv7();
+  const sealed = await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: input.question });
+  if (sealed === null) {
+    throw new AppError('configuration', 'this Silo keeps no questions, so it cannot answer one after you leave', { code: 'ask.background_needs_vault' });
+  }
+  const out = await inTransaction(pool, me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, true);
+    const waiting = await askPendingTurnRepo.findByThreadId(db, { organisationId: me.organisationId, threadId: thread.id });
+    if (waiting !== undefined) {
+      if (active(await backgroundJobRepo.findById(db, waiting.backgroundJobId))) {
+        throw new AppError('conflict', 'Silo is still answering the last question in this thread: wait for it, or start another thread', { code: 'ask.turn_waiting' });
+      }
+      await askPendingTurnRepo.remove(db, waiting.id);
+    }
+    const job = await enqueueJob(db, me.request, { kind: ASK_TURN, service: 'ask', subject: referencesOf(thread.id, turnId, input) });
+    const pending = await askPendingTurnRepo.insert(db, {
+      id: turnId, organisationId: me.organisationId, threadId: thread.id, question: sealed, questionPurgedAt: null, tool: input.tool, backgroundJobId: job.id,
+    });
+    const updated = (await askThreadRepo.update(db, thread.id, { lastActivityAt: new Date().toISOString() }))!;
+    return { thread: { ...threadViewOf(updated), answering: true }, pending: pendingViewOf(pending, input.question, job) };
+  });
+  deps.wake?.();
+  return out;
+}
+
+/** Asks a waiting question again, after its job failed, was interrupted or was cancelled: charged once, as the same question. */
+export async function retryTurn(deps: AskDeps, ctx: Context, threadId: string): Promise<{ thread: ThreadView; pending: PendingTurnView }> {
+  const me = member(ctx);
+  await demand(deps, ctx, 'query.compile');
+  const out = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, true);
+    const waiting = await askPendingTurnRepo.findByThreadId(db, { organisationId: me.organisationId, threadId: thread.id });
+    if (waiting === undefined) throw new AppError('not_found', 'no question is waiting in this thread', { code: 'ask.pending_not_found' });
+    const earlier = await backgroundJobRepo.findById(db, waiting.backgroundJobId);
+    if (active(earlier)) throw new AppError('conflict', 'Silo is still answering it', { code: 'ask.turn_waiting' });
+    const job = await enqueueJob(db, me.request, { kind: ASK_TURN, service: 'ask', subject: earlier!.subject as JobReferences });
+    const pending = (await askPendingTurnRepo.update(db, waiting.id, { backgroundJobId: job.id }))!;
+    return { thread: { ...threadViewOf(thread), answering: true }, pending, job };
+  });
+  const [question] = await deps.vault.open(me.organisationId, [{ turnId: out.pending.id, column: 'question', sealed: out.pending.question }]);
+  deps.wake?.();
+  return { thread: out.thread, pending: pendingViewOf(out.pending, question ?? null, out.job) };
+}
+
+/** Removes a waiting question; one still being answered is cancelled first, and its answer, if it comes, is not written. */
+export async function discardTurn(deps: AskDeps, ctx: Context, threadId: string): Promise<{ thread: ThreadView }> {
+  const me = member(ctx);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, true);
+    const waiting = await askPendingTurnRepo.findByThreadId(db, { organisationId: me.organisationId, threadId: thread.id });
+    if (waiting !== undefined) {
+      if (active(await backgroundJobRepo.findById(db, waiting.backgroundJobId))) await backgroundJobRepo.requestCancel(db, waiting.backgroundJobId, me.membershipId);
+      await askPendingTurnRepo.remove(db, waiting.id);
+    }
+    return { thread: threadViewOf(thread) };
+  });
+}
+
+/** What a turn says once (why it narrowed, systems not heard from, a drafted change, an explanation, passages), kept while its result is. */
+async function keepReply(deps: AskDeps, organisationId: string, turn: TurnView): Promise<void> {
+  if (deps.kept === undefined) return;
+  const once = {
+    ...(turn.narrowing !== null ? { narrowing: turn.narrowing } : {}),
+    ...(turn.incompleteSources.length > 0 ? { incompleteSources: turn.incompleteSources } : {}),
+    ...(turn.draft !== undefined ? { draft: turn.draft } : {}),
+    ...(turn.explanation !== undefined ? { explanation: turn.explanation } : {}),
+    ...(turn.documentContext !== null ? { documentContext: turn.documentContext } : {}),
+  };
+  if (Object.keys(once).length === 0) return;
+  try {
+    await deps.kept.put(askReplyKeys, askReplyKeys.key(organisationId, { turnId: turn.id }), once as never);
+  } catch {
+    deps.logger.warn('what an answer said once was not kept', { event: 'ask.reply_unkept', organisationId });
+  }
+}
+
+/** What these turns said once, where it is still kept (their results' lifetime): by turn. */
+async function keptReplies(deps: AskDeps, organisationId: string, turns: readonly AskTurn[]): Promise<Map<string, Partial<TurnView>>> {
+  const out = new Map<string, Partial<TurnView>>();
+  if (deps.kept === undefined) return out;
+  const recent = turns.filter((t) => Date.now() - Date.parse(t.createdAt) < LIMITS.redisData.resultPageTtl * 1000);
+  await Promise.all(recent.map(async (t) => {
+    try {
+      const held = await deps.kept!.read(askReplyKeys, askReplyKeys.key(organisationId, { turnId: t.id }));
+      if (held !== undefined) out.set(t.id, held as Partial<TurnView>);
+    } catch {
+      // Kept replies are a convenience: unreadable, the turn shows what it keeps.
+    }
+  }));
+  return out;
+}
+
+/** The waiting question in a thread, opened for its asker, with its job; null where none waits. */
+async function waitingIn(deps: AskDeps, db: Queryable, me: Member, threadId: string): Promise<{ pending: AskPendingTurn; job: BackgroundJob } | null> {
+  const pending = await askPendingTurnRepo.findByThreadId(db, { organisationId: me.organisationId, threadId });
+  if (pending === undefined) return null;
+  const job = await backgroundJobRepo.findById(db, pending.backgroundJobId);
+  return job === undefined ? null : { pending, job };
+}
+
+/** A retried start (its key) replays what it answered: the question as it now waits, or, answered since, as its job left it. */
+export async function replayStart(deps: AskDeps, ctx: Context, threadId: string, turnId: string, jobId: string): Promise<{ thread: ThreadView; pending: PendingTurnView }> {
+  const me = member(ctx);
+  const { thread, waiting, job } = await inTransaction(deps.databases.pool('control'), me.request, async (db) => ({
+    thread: await ownThread(db, me, threadId, false), waiting: await askPendingTurnRepo.findById(db, turnId), job: await backgroundJobRepo.findById(db, jobId),
+  }), { readOnly: true });
+  if (job === undefined || job.requestedBy !== me.membershipId) throw new AppError('not_found', 'no such question of yours', { code: 'ask.pending_not_found' });
+  const [question] = waiting === undefined ? [null] : await deps.vault.open(me.organisationId, [{ turnId, column: 'question', sealed: waiting.question }]);
+  return {
+    thread: threadViewOf(thread),
+    pending: { id: turnId, question: question ?? null, tool: waiting?.tool ?? String((job.subject as JobReferences)['tool']), createdAt: waiting?.createdAt ?? job.queuedAt, job: jobView(job) },
+  };
+}
+
+/** Ask's job: answers a waiting question as its asker, through ask(), under the id it waited with. */
+export function askTurnJob(deps: AskDeps): JobHandler {
+  return {
+    kind: ASK_TURN,
+    async run(run) {
+      const refs = run.job.subject as JobReferences;
+      const threadId = String(refs['threadId']);
+      const turnId = String(refs['turnId']);
+      // The waiting question's id keys its charge: asked again after a failure, it is still charged once.
+      const ctx: Context = { request: run.ctx.request, correlationId: run.ctx.correlationId, idempotencyKey: turnId };
+      const me = member(ctx);
+      const waiting = await inTransaction(deps.databases.pool('control'), me.request, (db) => askPendingTurnRepo.findById(db, turnId), { readOnly: true });
+      if (waiting === undefined || waiting.backgroundJobId !== run.job.id) {
+        throw new AppError('conflict', 'the question was withdrawn before it was answered', { code: 'ask.pending_withdrawn' });
+      }
+      const [question] = await deps.vault.open(me.organisationId, [{ turnId, column: 'question', sealed: waiting.question }]);
+      if (question == null) throw new AppError('conflict', 'the question is no longer kept, so it cannot be answered', { code: 'ask.pending_purged' });
+      // Its stages are kept under its own id (D344), for the asker's page to show while it works, after a reload too.
+      const out = await ask(deps, ctx, threadId, { ...inputOf(refs, question), progressId: turnId },
+        { turnId, sealed: waiting.question, stage: run.stage, signal: run.signal });
+      await keepReply(deps, me.organisationId, out.turn);
+      return { threadId, turnId, sequence: out.turn.sequence };
+    },
+  };
 }
 
 export async function readTurn(deps: AskDeps, ctx: Context, threadId: string, sequence: number): Promise<{ thread: ThreadView; turn: TurnView }> {

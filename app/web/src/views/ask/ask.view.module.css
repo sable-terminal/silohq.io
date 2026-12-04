@@ -938,6 +938,13 @@
 .compare h4 { margin: 0 0 4px; font-size: var(--text-sm); }
 
 /* D399: the plan in words, shown while its answer is read. */
+/* Background work (4 Dec 2026): the person may leave while a question is answered. */
+.workLeave {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
 .workPlan {
   margin-top: var(--space-2);
   padding-top: var(--space-2);
@@ -1487,4 +1494,11 @@
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* A thread with a question being answered (background work, 4 Dec 2026). */
+.threadAnswering {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent);
 }

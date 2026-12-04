@@ -18,6 +18,7 @@ import { ErrorMessage } from '../components/states.component.tsx';
 import { Time } from '../components/time.component.tsx';
 import { useToast } from '../components/toast.component.tsx';
 import { useMutation, useQuery } from '../data/query.data.ts';
+import { threadHref } from '../navigation/links.navigation.ts';
 import styles from './jobs.shell.module.css';
 
 export type Job = Output<'listMyBackgroundJobs'>['jobs'][number];
@@ -26,7 +27,10 @@ export type Job = Output<'listMyBackgroundJobs'>['jobs'][number];
  * Each kind of job: what it is, in words, and where its result appears. A kind joins as its operation moves onto
  * background work.
  */
-const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefined }> = {};
+const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefined }> = {
+  // Ask (4 Dec 2026): a question answered after its request returned; it opens in its thread.
+  ask_turn: { what: 'An answer to your question', place: (j) => (typeof j.subject['threadId'] === 'string' ? threadHref(j.subject['threadId']) : undefined) },
+};
 
 /** What a job is, in words. */
 export const jobWhat = (j: Job): string => KINDS[j.kind]?.what ?? 'Work you asked for';

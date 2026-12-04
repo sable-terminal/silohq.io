@@ -17,7 +17,9 @@ import { documents, startWorkspaceCell, web, type Signed, type WorkspaceCell } f
 import { readAskWebPolicy, setAskWebPolicy } from '../../src/contracts/ask/thread.contract.ts';
 import { webQueryOf } from '../../src/services/ask/webQuery.service.ts';
 import { withinDomains } from '../../src/services/ask/webPolicy.service.ts';
-import { setAskWebScopePolicy } from '../../src/contracts/ask/thread.contract.ts';
+import { discardPendingAskTurn, retryPendingAskTurn, setAskWebScopePolicy, startAskTurn } from '../../src/contracts/ask/thread.contract.ts';
+import { readBackgroundJob } from '../../src/contracts/workspace/backgroundJob.contract.ts';
+import { AppError } from '../../src/utils/errors.util.ts';
 import {
   archiveAiAgent, copyAiAgent, createAiAgent, getAiAgent, revokeAiAgentShare, shareAiAgent,
 } from '../../src/contracts/workspace/aiAgent.contract.ts';
@@ -231,6 +233,126 @@ describe('turns (spec 36.2, 36.3, 36.10)', () => {
     assert.equal(done.turn.tokensCharged, 3);
     assert.equal(cell.engine.compiles.at(-1)!.request.advanced, true);
     cell.engine.next = () => 'plan';
+  });
+});
+
+describe('answered in the background (background work, 4 Dec 2026)', () => {
+  const start = (who: Signed, threadId: string, question: string, key = keyed()) =>
+    cell.call(startAskTurn, { params: { threadId }, body: { question } }, who, key);
+  const read = (threadId: string, who: Signed = alice) => cell.call(getThread, { params: { threadId } }, who);
+  async function until<T>(what: string, probe: () => Promise<T | undefined>, timeoutMs = 15_000): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const value = await probe();
+      if (value !== undefined) return value;
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  const answered = (threadId: string, turns: number) => until('the answer', async () => {
+    const t = await read(threadId);
+    return t.pending === null && t.turns.length === turns ? t : undefined;
+  });
+
+  test('a question asked without waiting is recorded as waiting, answered by Ask\'s worker as its asker under the id it waited with; a retried start replays it', async () => {
+    const thread = await newThread(alice);
+    const key = keyed();
+    const started = await start(alice, thread.id, 'How many open deals by region?', key);
+    assert.equal(started.pending.question, 'How many open deals by region?', 'opened for its asker');
+    assert.equal(started.thread.answering, true);
+    assert.ok(['queued', 'running', 'succeeded'].includes(started.pending.job.status));
+    const again = await start(alice, thread.id, 'How many open deals by region?', key);
+    assert.equal(again.pending.id, started.pending.id, 'a retried start replays the question it recorded');
+    const done = await answered(thread.id, 1);
+    const turn = done.turns[0]!;
+    assert.equal(turn.id, started.pending.id, 'the turn takes the id it waited with');
+    assert.equal(turn.outcome, 'answer');
+    assert.equal(turn.question, 'How many open deals by region?');
+    assert.equal(turn.tokensCharged, 1);
+    assert.equal(cell.engine.compiles.at(-1)!.caller.request.membershipId, alice.membershipId, 'compiled as its asker');
+    const job = await cell.call(readBackgroundJob, { params: { jobId: started.pending.job.id } }, alice);
+    assert.equal(job.status, 'succeeded');
+    assert.deepEqual(job.result, { threadId: thread.id, turnId: turn.id, sequence: 1 });
+    const { rows } = await cell.migrate.query('select count(*)::int as n from workspace.ask_pending_turns where thread_id = $1', [thread.id]);
+    assert.equal(rows[0].n, 0, 'the waiting row went when the turn was written');
+    await assert.rejects(cell.call(readBackgroundJob, { params: { jobId: job.id } }, bob), { code: 'jobs.not_found' });
+  });
+
+  test('what an answer says once is kept while its result is: a refusal answered in the background still says what to do when the thread is read', async () => {
+    cell.engine.next = () => ({ outcome: 'refusal', reason: 'no_plan', narrowing: 'Name the period you mean, such as last month' });
+    try {
+      const thread = await newThread(alice);
+      await start(alice, thread.id, 'How did we do?');
+      const done = await answered(thread.id, 1);
+      assert.equal(done.turns[0]!.outcome, 'refusal');
+      assert.equal(done.turns[0]!.narrowing, 'Name the period you mean, such as last month', 'kept for the asker to read when they come back');
+      const other = await read(thread.id);
+      assert.equal(other.turns[0]!.narrowing, 'Name the period you mean, such as last month', 'and again on the next read');
+    } finally {
+      cell.engine.next = () => 'plan';
+    }
+  });
+
+  test('one question waits in a thread at a time; another thread is free; the thread list says which are being answered', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let first = true;
+    cell.engine.next = async () => {
+      if (first) {
+        first = false;
+        await held;
+      }
+      return 'plan' as const;
+    };
+    try {
+      const thread = await newThread(alice);
+      const other = await newThread(alice);
+      const waiting = await start(alice, thread.id, 'Which suppliers are late?');
+      await until('it to start', async () => ((await read(thread.id)).pending?.job.status === 'running' ? true : undefined));
+      await assert.rejects(start(alice, thread.id, 'And by region?'), { code: 'ask.turn_waiting' });
+      const listed = await cell.call(listThreads, { query: {} }, alice);
+      assert.equal(listed.threads.find((t) => t.id === thread.id)?.answering, true);
+      await start(alice, other.id, 'How many open deals?');
+      await answered(other.id, 1);
+      release();
+      const done = await answered(thread.id, 1);
+      assert.equal(done.turns[0]!.id, waiting.pending.id);
+    } finally {
+      cell.engine.next = () => 'plan';
+    }
+  });
+
+  test('a question whose job failed shows why and waits: asked again it is answered and charged once; removed, it is gone', async () => {
+    cell.engine.next = () => { throw new AppError('unavailable', 'Silo\'s AI is unavailable just now', { code: 'compile.model_unavailable' }); };
+    try {
+      const thread = await newThread(alice);
+      const started = await start(alice, thread.id, 'What changed this week?');
+      const failed = await until('the failure', async () => {
+        const t = await read(thread.id);
+        return t.pending?.job.status === 'failed' ? t : undefined;
+      });
+      assert.equal(failed.pending!.question, 'What changed this week?', 'still waiting, with its words');
+      assert.equal(failed.pending!.job.failureMessage, 'Silo\'s AI is unavailable just now');
+      assert.equal(failed.thread.answering, undefined);
+      cell.engine.next = () => 'plan';
+      const retried = await cell.call(retryPendingAskTurn, { params: { threadId: thread.id } }, alice);
+      assert.equal(retried.pending.id, started.pending.id);
+      assert.notEqual(retried.pending.job.id, started.pending.job.id, 'a job of its own');
+      const done = await answered(thread.id, 1);
+      assert.equal(done.turns[0]!.id, started.pending.id);
+      assert.equal(done.turns[0]!.tokensCharged, 1);
+
+      cell.engine.next = () => { throw new AppError('unavailable', 'Silo\'s AI is unavailable just now', { code: 'compile.model_unavailable' }); };
+      await start(alice, thread.id, 'And last week?');
+      await until('the failure', async () => ((await read(thread.id)).pending?.job.status === 'failed' ? true : undefined));
+      const discarded = await cell.call(discardPendingAskTurn, { params: { threadId: thread.id } }, alice);
+      assert.equal(discarded.thread.id, thread.id);
+      const after = await read(thread.id);
+      assert.equal(after.pending, null);
+      assert.equal(after.turns.length, 1);
+    } finally {
+      cell.engine.next = () => 'plan';
+    }
   });
 });
 

@@ -62,7 +62,6 @@ export function Threads() {
   const agentsShared = useQuery('listAiAgents', blockedOf('listAiAgents') === undefined ? { query: { filter: 'shared' } } : null);
   const agents = [...(agentsMine.data?.aiAgents ?? []), ...(agentsShared.data?.aiAgents ?? [])];
   const create = useMutation('createAskThread', { invalidates: ['listAskThreads'] });
-  const askFirst = useMutation('askQuestion', { invalidates: ['listAskThreads'] });
   const opened = useQuery('readAskThread', threadId === undefined ? null : { params: { threadId } });
   const current = opened.data?.thread;
   usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Ask' });
@@ -98,14 +97,14 @@ export function Threads() {
             <span className={styles.helloMark} aria-hidden="true"><Icon name="sparkle" size={26} /></span>
             <h2 className={styles.helloTitle}>What would you like to know?</h2>
             <p className={styles.helloLead}>Ask in plain words. Silo answers from the systems you are connected to, says where every figure came from, and reads only what you may see.</p>
-            <Composer large onAsk={async (body) => start({}, body.question, body.advanced === true)} pending={create.pending || askFirst.pending} blocked={create.blocked} error={create.error ?? askFirst.error} />
+            <Composer large onAsk={async (body) => start({}, body.question, body.advanced === true)} pending={create.pending} blocked={create.blocked} error={create.error} />
             {suggestions.length > 0 ? (
               <div className={styles.starters}>
                 <h3 className={styles.startersTitle}>Try asking</h3>
                 <ul className={styles.suggestions} aria-label="Try asking">
                   {suggestions.map((q) => (
                     <li key={q}>
-                      <button type="button" className={styles.suggestion} disabled={create.pending || askFirst.pending} onClick={() => void start({}, q)}>
+                      <button type="button" className={styles.suggestion} disabled={create.pending} onClick={() => void start({}, q)}>
                         <Icon name="ask" size={14} />{q}
                       </button>
                     </li>

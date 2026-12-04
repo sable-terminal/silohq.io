@@ -535,6 +535,23 @@ export const askProgressKeys = defineKeyspace({
 });
 
 /**
+ * Background work (4 Dec 2026): what an answer worked out after its request returned says once, kept for the asker to
+ * read when they come back to the thread: why it was narrowed, which systems did not answer in time, the change it
+ * drafted, an explanation, and the passages from their documents. Values (a drafted change's values, a document's
+ * passages), kept as briefly as a result's pages, and read only by the turn's asker (the thread is theirs).
+ */
+export const askReplyKeys = defineKeyspace({
+  // Under the result class, the one redis-data may hold record values in (spec 8.5): kept as a result's pages are.
+  pattern: 'res:{org}:askr:<turnId>',
+  instance: 'data',
+  kind: 'value',
+  values: true,
+  schema: recordValue(z.record(z.string(), z.json())),
+  ttlSeconds: { max: LIMITS.redisData.resultPageTtl, default: LIMITS.redisData.resultPageTtl },
+  maxBytes: 256 * KB,
+});
+
+/**
  * One notice per membership, kind and day, so a refused charge raises allowance_exhausted
  * or daily_limit_reached once rather than on every retry (spec 73.9). Not in the design
  * doc's tables.

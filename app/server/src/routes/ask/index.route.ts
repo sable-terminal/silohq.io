@@ -4,7 +4,10 @@
 
 import {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
 } from '../../contracts/ask/thread.contract.ts';
+import { askTurnJob } from '../../services/ask/ask.service.ts';
+import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
 import { editAskArtifact, keepAskArtifact, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
 import { createWebSearch, type WebSearch } from '../../infra/webSearch.infra.ts';
@@ -16,13 +19,19 @@ import { sealedQuestions, type QuestionVault } from '../../services/ask/question
 import { createContractEngine } from '../../services/workspace/contractEngine.service.ts';
 import type { QueryEngine } from '../../services/workspace/queryEngine.service.ts';
 
-export function createAskService(options: { engine?: QueryEngine; vault?: QuestionVault; webSearch?: WebSearch; documents?: DocumentSearch | null } = {}) {
+export function createAskService(options: {
+  engine?: QueryEngine; vault?: QuestionVault; webSearch?: WebSearch; documents?: DocumentSearch | null;
+  /** Background work: questions answered at once by this service's worker; default 8. */
+  jobConcurrency?: number;
+} = {}) {
   return defineService({
     name: 'ask',
     // redis-data holds the idempotency keys (a retried question replays its turn) and each question's progress.
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
-      const c = askController({
+      // Background work (4 Dec 2026): questions asked without waiting, answered by this worker as their askers.
+      let worker: JobWorker | undefined;
+      const askDeps = {
         databases: deps.databases, services: deps.services, logger: deps.logger,
         engine: options.engine ?? createContractEngine(deps.services), vault: options.vault ?? sealedQuestions(deps.services),
         webSearch: options.webSearch ?? (deps.config.webSearch === undefined ? undefined : createWebSearch(deps.config.webSearch)),
@@ -30,11 +39,19 @@ export function createAskService(options: { engine?: QueryEngine; vault?: Questi
         documents: options.documents === null ? undefined : options.documents ?? filesDocuments(deps.services),
         // D344: how far a question has got, read by the asker's page while it waits.
         progress: deps.redis.data,
+        // What an answer worked out in the background says once, kept while its result is.
+        kept: deps.redis.data,
+        wake: () => worker?.wake(),
+      };
+      worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
+        service: 'ask', handlers: [askTurnJob(askDeps)], concurrency: options.jobConcurrency ?? 8, pollMs: 1_000,
       });
+      const c = askController(askDeps);
       return {
         routes: [
           route(createThread, c.createThread), route(listThreads, c.listThreads), route(getThread, c.getThread),
           route(renameThread, c.renameThread), route(archiveThread, c.archiveThread), route(widenThreadScope, c.widenThreadScope),
+          route(startAskTurn, c.startAskTurn), route(retryPendingAskTurn, c.retryPendingAskTurn), route(discardPendingAskTurn, c.discardPendingAskTurn),
           route(askQuestion, c.askQuestion), route(readAskProgress, c.readAskProgress), route(rerunTurn, c.rerunTurn), route(draftTurnTable, c.draftTurnTable), route(listTurnBehind, c.listTurnBehind),
           route(keepAskCheck, c.keepAskCheck), route(listAskChecks, c.listAskChecks), route(removeAskCheck, c.removeAskCheck), route(runAskChecks, c.runAskChecks), route(setAskWebPolicy, c.setAskWebPolicy),
           route(setAskWebScopePolicy, c.setAskWebScopePolicy), route(readAskWebPolicy, c.readAskWebPolicy),
@@ -42,6 +59,7 @@ export function createAskService(options: { engine?: QueryEngine; vault?: Questi
           route(editAskArtifact, c.editAskArtifact), route(showAskArtifactVersion, c.showAskArtifactVersion), route(keepAskArtifact, c.keepAskArtifact),
           route(readAskReplayMarkings, c.readAskReplayMarkings), route(keepAskReplay, c.keepAskReplay),
         ],
+        workers: [worker],
       };
     },
   });

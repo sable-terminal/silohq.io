@@ -24,6 +24,7 @@ import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { graphView } from '../lineage/lineage.contract.ts';
 import { findingView } from '../recognition/finding.contract.ts';
+import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
 
 export const RAIL_PAGES = [
   'home', 'explorer', 'clones', 'studio', 'ask', 'scenarios', 'governance', 'connect', 'ontology', 'files', 'siloes',
@@ -54,6 +55,8 @@ export const threadView = z.object({
   createdAt: z.string(),
   lastActivityAt: z.string(),
   archivedAt: z.string().nullable(),
+  /** Background work (4 Dec 2026): in the owner's list, a question in it is still being answered. */
+  answering: z.boolean().optional(),
   /**
    * In the owner's list, where nobody named the thread and no answer named it (a greeting, a question Silo could not
    * answer): its first question, opened for its owner and cut short. Never stored opened.
@@ -296,10 +299,25 @@ export const listThreads = defineContract({
   response: z.object({ threads: z.array(threadView) }),
 });
 
+/**
+ * Background work (4 Dec 2026): a question waiting for its answer, worked out after its request returned. Its question,
+ * opened for its asker; the job working it out, with how far it has got, or what became of it.
+ */
+export const pendingTurnView = z.object({
+  /** The id its turn will take once answered. */
+  id: z.uuid(),
+  question: z.string().nullable(),
+  tool: z.string(),
+  createdAt: z.string(),
+  job: backgroundJobView,
+});
+export type PendingTurnView = z.infer<typeof pendingTurnView>;
+
 export const getThread = defineContract({
   service: 'ask', name: 'getThread', method: 'GET', path: '/v1/ask/threads/:threadId', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: threadParams,
-  response: z.object({ thread: threadView, turns: z.array(turnView) }),
+  // Background work (4 Dec 2026): the question waiting for its answer, if one is.
+  response: z.object({ thread: threadView, turns: z.array(turnView), pending: pendingTurnView.nullable() }),
 });
 
 export const renameThread = defineContract({
@@ -322,41 +340,76 @@ export const widenThreadScope = defineContract({
   response: threadView,
 });
 
+/** What a question is asked with (36.4). */
+const askFields = z.strictObject({
+  /** As typed. A record value: it goes to compile, which runs the literal pass, and is sealed if kept. */
+  question: z.string().trim().min(1).max(2_000),
+  /** propose_action: the question asks for a change (42.9); answer may also come back as one. */
+  tool: z.enum(['answer', 'find_objects', 'propose_action', 'propose_cron', ...SUBJECT_TOOLS]).default('answer'),
+  /** The explanation or navigation tools' subject (36.4): given with them, and only with them. */
+  subject: toolSubject.optional(),
+  /** Answering a clarification: the turn that offered it and the candidate chosen. */
+  clarification: z.strictObject({ sequence: z.number().int().min(1), optionId: clarificationOption.shape.id }).optional(),
+  /**
+   * This question rephrases an earlier turn's (the person edited and asked again): within
+   * metering's window it is charged once across both (spec 36.10, 73.2). The similarity test
+   * is an open decision, so a rephrase is what the person marks, never a guess.
+   */
+  rephrases: z.strictObject({ sequence: z.number().int().min(1) }).optional(),
+  /** Ask for an advanced compile (weight 3, query.advanced). */
+  advanced: z.boolean().default(false),
+  /** The asker's page's own id for this question, to read how far it has got while it waits (D344). */
+  progressId: z.uuid().optional(),
+  /** D419: what Ask made that is open beside the conversation: the question may change it (a version of it), or ask anew. */
+  artifactId: z.uuid().optional(),
+});
+
+/** A subject is given with an explanation or navigation tool, and only with one, of the kind it is about. */
+function askRefine(b: { tool: string; subject?: { kind: string } | undefined }, ctx: z.RefinementCtx): void {
+  const wanted = (SUBJECTS_OF as Record<string, readonly string[] | undefined>)[b.tool];
+  if (wanted === undefined && b.subject !== undefined) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'only an explanation or navigation tool takes a subject' });
+  if (wanted !== undefined && (b.subject === undefined || !wanted.includes(b.subject.kind))) {
+    ctx.addIssue({ code: 'custom', path: ['subject'], message: `${b.tool} is about ${wanted.join(' or ')}` });
+  }
+}
+
 export const askQuestion = defineContract({
   service: 'ask', name: 'askQuestion', method: 'POST', path: '/v1/ask/threads/:threadId/turns', callers: CALLERS,
   shed: 'compile', context: 'organisation', idempotency: 'keyed', params: threadParams,
   // A question whose values are read from records' text (D381) asks the model to read them after compiling: a minute and more.
   timeoutMs: 270_000,
-  body: z.strictObject({
-    /** As typed. A record value: it goes to compile, which runs the literal pass, and is sealed if kept. */
-    question: z.string().trim().min(1).max(2_000),
-    /** propose_action: the question asks for a change (42.9); answer may also come back as one. */
-    tool: z.enum(['answer', 'find_objects', 'propose_action', 'propose_cron', ...SUBJECT_TOOLS]).default('answer'),
-    /** The explanation or navigation tools' subject (36.4): given with them, and only with them. */
-    subject: toolSubject.optional(),
-    /** Answering a clarification: the turn that offered it and the candidate chosen. */
-    clarification: z.strictObject({ sequence: z.number().int().min(1), optionId: clarificationOption.shape.id }).optional(),
-    /**
-     * This question rephrases an earlier turn's (the person edited and asked again): within
-     * metering's window it is charged once across both (spec 36.10, 73.2). The similarity test
-     * is an open decision, so a rephrase is what the person marks, never a guess.
-     */
-    rephrases: z.strictObject({ sequence: z.number().int().min(1) }).optional(),
-    /** Ask for an advanced compile (weight 3, query.advanced). */
-    advanced: z.boolean().default(false),
-    /** The asker's page's own id for this question, to read how far it has got while it waits (D344). */
-    progressId: z.uuid().optional(),
-    /** D419: what Ask made that is open beside the conversation: the question may change it (a version of it), or ask anew. */
-    artifactId: z.uuid().optional(),
-  }).superRefine((b, ctx) => {
-    const wanted = (SUBJECTS_OF as Record<string, readonly string[] | undefined>)[b.tool];
-    if (wanted === undefined && b.subject !== undefined) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'only an explanation or navigation tool takes a subject' });
-    if (wanted !== undefined && (b.subject === undefined || !wanted.includes(b.subject.kind))) {
-      ctx.addIssue({ code: 'custom', path: ['subject'], message: `${b.tool} is about ${wanted.join(' or ')}` });
-    }
-  }),
+  body: askFields.superRefine(askRefine),
   response: z.object({ thread: threadView, turn: turnView }),
   status: 201, maxBodyBytes: 16 * 1024,
+});
+
+/**
+ * Asks a question without waiting for its answer (background work, 4 Dec 2026): it is checked and recorded as waiting,
+ * and the request returns at once; Ask's worker answers it as the asker, and the turn appears in the thread. One
+ * question waits in a thread at a time: one still being answered refuses another; one that failed, was interrupted or
+ * was cancelled is replaced.
+ */
+export const startAskTurn = defineContract({
+  service: 'ask', name: 'startAskTurn', method: 'POST', path: '/v1/ask/threads/:threadId/pending-turn', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed', params: threadParams,
+  body: askFields.omit({ progressId: true }).superRefine(askRefine),
+  response: z.object({ thread: threadView, pending: pendingTurnView }),
+  status: 202, maxBodyBytes: 16 * 1024,
+});
+
+/** Asks a waiting question again, after its job failed, was interrupted or was cancelled. */
+export const retryPendingAskTurn = defineContract({
+  service: 'ask', name: 'retryPendingAskTurn', method: 'POST', path: '/v1/ask/threads/:threadId/pending-turn/retry', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: threadParams,
+  response: z.object({ thread: threadView, pending: pendingTurnView }),
+  status: 202,
+});
+
+/** Removes a waiting question: one still being answered is cancelled first. */
+export const discardPendingAskTurn = defineContract({
+  service: 'ask', name: 'discardPendingAskTurn', method: 'DELETE', path: '/v1/ask/threads/:threadId/pending-turn', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params: threadParams,
+  response: z.object({ thread: threadView }),
 });
 
 /** Re-runs an answered turn's manifest against live data, unmetered (36.8, 36.10). */

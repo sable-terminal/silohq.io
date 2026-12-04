@@ -139,7 +139,7 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
  * and the thread shows the scenario, ready to run. Offered to whoever may run simulations, on the answer's first page of
  * records, each by its title.
  */
-export function WhatIf({ queryId, ask }: { queryId: string; ask: (body: Input<'askQuestion'>['body']) => void }) {
+export function WhatIf({ queryId, ask }: { queryId: string; ask: (body: Input<'startAskTurn'>['body']) => void }) {
   const permit = usePermit('saveSimulationScenario');
   const result = useQuery('readResult', { params: { queryId } }, { staleMs: 10 * 60_000 });
   const { lookup } = useVocabulary();

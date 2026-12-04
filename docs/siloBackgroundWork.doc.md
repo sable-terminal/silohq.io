@@ -92,3 +92,74 @@ answering in the request by default, as their callers expect. They gain a way to
 
 Each step ships with its browser tests updated: the work is asked for, the page shows it working, the person leaves,
 comes back and finds the result, and a notification says it finished.
+
+## Done
+
+### 1. The foundation (4 December 2026)
+
+**What a job is.**
+- Jobs are rows in `platform.background_jobs`, under row-level security by organisation.
+- The model, schema and repo are generated as for every table; the runtime is `src/services/jobs/jobs.service.ts`.
+
+**How a job runs.**
+- Each owning service runs a worker (`jobWorker`).
+- The worker claims jobs through `platform.claim_background_jobs`, which returns identifiers only. It then loads and
+  runs each job under that job's organisation.
+- While it works, it reports in every few seconds. A route that enqueues can wake the worker, so a job starts at once.
+
+**As whom it runs.**
+- A job runs with its asker's organisation, membership, user and session, and every permission is checked again when
+  it runs.
+- `iam.session_live` answers only yes or no. It is checked when a job starts and each time the job reports in; once the
+  session has been revoked or has expired, the job stops and says so.
+
+**How a job ends.**
+- A job cancelled before it starts never runs. One cancelled while running stops at its next safe point.
+- A job whose worker goes quiet is claimed again once. Lost twice, it is interrupted with "Silo stopped while working on
+  it. Ask for it again."
+- A failure shows Silo's own words where the asker can act on them, and "Something went wrong while Silo worked on it"
+  otherwise. It never shows an internal error's text.
+- The asker is told when a job ends: a `job_finished` notification, which opens where the result is.
+
+**In the web client.**
+- "Working on" in the header lists what Silo is working on for the person, with a Cancel button for each.
+- When a job finishes while the person is in Silo, a toast says so, with an Open button.
+
+**Tests:** `tests/services/backgroundJobs.test.ts` covers running as the asker, stages, a single ending, cancelling
+before and during, an ended session, failures, a lost worker and another member's job.
+
+### 2. Ask (4 December 2026)
+
+**Asking.**
+- In the web client a question is asked with `startAskTurn`. The question is checked, sealed under the id its turn will
+  take, and recorded in `workspace.ask_pending_turns` with its job. The request returns at once.
+- Ask's worker answers the question as its asker, through the same code as before. The turn is written, and the waiting
+  row removed, in one transaction.
+- Turns stay as they always were: never changed once written.
+
+**While it works.**
+- The question shows at once, and after a reload, with Ask's stages as they happen and the plan in words. The job keeps
+  its stages under the waiting question's id.
+- The page says the person can leave or start another thread.
+- The thread rail marks threads with a question being answered.
+
+**One question at a time.**
+- One question waits in a thread at a time; another thread is free meanwhile.
+- A question that failed, was interrupted or was cancelled stays, saying why, with "Ask again" and "Remove it". Asked
+  again, it is charged once, because its charge is keyed on the waiting question.
+
+**What an answer says only once** (why it was narrowed, which systems did not answer in time, a drafted change, an
+explanation, the passages from the person's documents) is kept with the result, under the result keys, for as long as
+the result is: 15 minutes. That is longer than before: until now these parts were lost when the page reloaded.
+
+**Unchanged routes.**
+- `askQuestion` still answers in the request, for API clients and the SDK. The web client no longer calls it.
+- `readAskProgress` is how the page reads a question's stages.
+
+**Tests:** three tests in `tests/services/ask.test.ts`:
+- answered in the background as the asker, under the id the question waited with, and a retried start replays the
+  question;
+- one question at a time in a thread;
+- a failure: asked again and charged once, or removed.
+
+The browser tests for Ask pass through the new path.

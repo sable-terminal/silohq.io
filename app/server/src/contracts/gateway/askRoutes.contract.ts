@@ -56,6 +56,26 @@ export const askQuestion = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+// Background work (4 Dec 2026): a question asked without waiting; the page shows it working, and the person may leave.
+export const startAskTurn = definePublicRoute({
+  name: 'startAskTurn', method: 'POST', path: '/ask/threads/:threadId/pending-turn', session: 'complete', permission: compile,
+  params: th.startAskTurn.params, body: th.startAskTurn.body, response: th.startAskTurn.response, status: 202, forwards: th.startAskTurn,
+  maxBodyBytes: 16 * 1024,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
+export const retryPendingAskTurn = definePublicRoute({
+  name: 'retryPendingAskTurn', method: 'POST', path: '/ask/threads/:threadId/pending-turn/retry', session: 'complete', permission: compile,
+  params: th.retryPendingAskTurn.params, response: th.retryPendingAskTurn.response, status: 202, forwards: th.retryPendingAskTurn,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const discardPendingAskTurn = definePublicRoute({
+  name: 'discardPendingAskTurn', method: 'DELETE', path: '/ask/threads/:threadId/pending-turn', session: 'complete', ownRecords: true,
+  params: th.discardPendingAskTurn.params, response: th.discardPendingAskTurn.response, forwards: th.discardPendingAskTurn,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const readAskProgress = definePublicRoute({
   name: 'readAskProgress', method: 'GET', path: '/ask/progress/:progressId', session: 'complete', ownRecords: true,
   params: th.readAskProgress.params, response: th.readAskProgress.response, forwards: th.readAskProgress,
@@ -171,7 +191,7 @@ export const keepAskReplay = definePublicRoute({
 });
 
 export const ASK_ROUTES = [
-  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
+  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
   listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay,
 ];

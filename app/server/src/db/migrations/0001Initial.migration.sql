@@ -10833,6 +10833,38 @@ grant select (id, organisation_id, thread_id, sequence, question_purged_at, outc
   on workspace.ask_turns to silo_report;
 
 -- ---------------------------------------------------------------------------
+-- workspace.ask_pending_turns (background work, 4 Dec 2026)
+-- A question asked and not yet answered: its answer is worked out by a background job after the
+-- request returns, so the person may leave and come back. Turns are never changed once written,
+-- so the question waits here, sealed as its turn's will be, under the id its turn will take; the
+-- turn is written and this row removed in one transaction. One per thread. A job that failed,
+-- was interrupted or was cancelled leaves its row, so the thread shows what became of it and the
+-- person can ask again, or ask something else, which replaces it.
+create table workspace.ask_pending_turns (
+  id                 uuid primary key,
+  organisation_id    uuid not null references iam.organisations (id),
+  thread_id          uuid not null,
+  question           bytea,
+  question_purged_at timestamptz,
+  tool               text not null check (tool ~ '^[a-z][a-z_]{2,40}$'),
+  background_job_id  uuid not null,
+  created_at         timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, thread_id),
+  foreign key (organisation_id, thread_id) references workspace.ask_threads (organisation_id, id),
+  foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  check ((question is null) = (question_purged_at is not null))
+);
+comment on table workspace.ask_pending_turns is
+  'A question waiting for its answer (background work): sealed as its turn will be, removed when the turn is written.';
+comment on column workspace.ask_pending_turns.question is
+  'Record value: AES-256-GCM under the organisation data key, as a turn''s. Never indexed or logged.';
+create index ask_pending_turns_job on workspace.ask_pending_turns (organisation_id, background_job_id);
+select platform.enable_tenant_rls('workspace.ask_pending_turns');
+grant select, insert, delete on workspace.ask_pending_turns to silo_app;
+grant update (background_job_id) on workspace.ask_pending_turns to silo_app;
+
+-- ---------------------------------------------------------------------------
 -- workspace.ask_checks, workspace.ask_check_runs (D396)
 -- A person's own Ask answers kept as checks: each run compiles their questions again (plan only, nothing read, each
 -- charged as a question) and compile compares each new plan with the one the answer had, values included, so a

@@ -39,7 +39,7 @@ export class FakeEngine implements QueryEngine {
   readonly compiles: { request: CompileRequest; caller: EngineCaller }[] = [];
   readonly runs: { target: RunTarget; membershipId: string | undefined }[] = [];
   /** The next compile's outcome; a plan is written as a manifest row created by the caller. */
-  next: ((request: CompileRequest) => CompileOutcome | 'plan' | 'advanced') = () => 'plan';
+  next: ((request: CompileRequest) => CompileOutcome | 'plan' | 'advanced' | Promise<CompileOutcome | 'plan' | 'advanced'>) = () => 'plan';
   /** Members whose runs drop part of the plan (spec 37.5). */
   readonly reducedFor = new Set<string>();
   runOutcome: ((target: RunTarget) => RunOutcomeView | undefined) = () => undefined;
@@ -86,7 +86,7 @@ export class FakeEngine implements QueryEngine {
 
   async compile(request: CompileRequest, caller: EngineCaller): Promise<CompileOutcome> {
     this.compiles.push({ request, caller });
-    const next = this.next(request);
+    const next = await this.next(request);
     if (next !== 'plan' && next !== 'advanced') return next;
     const manifestId = await this.manifest(caller.request.membershipId!);
     this.bound.set(request.turnId, manifestId);
