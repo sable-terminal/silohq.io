@@ -18,7 +18,7 @@ import { ErrorMessage } from '../components/states.component.tsx';
 import { Time } from '../components/time.component.tsx';
 import { useToast } from '../components/toast.component.tsx';
 import { useMutation, useQuery } from '../data/query.data.ts';
-import { threadHref } from '../navigation/links.navigation.ts';
+import { scenarioHref, threadHref } from '../navigation/links.navigation.ts';
 import { hrefWith } from '../utils/href.util.ts';
 import styles from './jobs.shell.module.css';
 
@@ -39,6 +39,10 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   text_findings: { what: 'Reading what a system\u2019s text holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   text_finding_keep: { what: 'Keeping a table found in a system\u2019s text', place: (j) => connectionPlace(j.subject['connectionId']) },
   schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },
+  // Analysis (4 Dec 2026).
+  simulation_run: { what: 'A scenario run', place: (j) => (typeof j.subject['scenarioId'] === 'string' ? scenarioHref(j.subject['scenarioId']) : undefined) },
+  recognition_scan: { what: 'Silo\u2019s scan for what is going wrong', place: () => '/explorer/findings/' },
+  recognition_associations: { what: 'Working out which findings occur together', place: () => hrefWith('/explorer/findings/', { tab: 'associations' }) },
 };
 
 /** A connection's own page, where a job names one. */
@@ -75,23 +79,26 @@ export function jobState(j: Job): string {
  * The person's latest job of a kind for one record (by a reference its subject names), for the record's page to show
  * while it works and how it ended; read often while it works. Shares the header's list.
  */
-export function useJobFor(kind: string, key: string, value: string | undefined): Job | undefined {
+export function useJobFor(kind: string, key?: string, value?: string): Job | undefined {
   const jobs = useQuery('listMyBackgroundJobs', {}, { refreshMs: 30_000, staleMs: 5_000 });
-  const latest = value === undefined ? undefined : (jobs.data?.jobs ?? []).find((j) => j.kind === kind && j.subject[key] === value);
+  const latest = key !== undefined && value === undefined ? undefined
+    : (jobs.data?.jobs ?? []).find((j) => j.kind === kind && (key === undefined || j.subject[key] === value));
   useQuery('listMyBackgroundJobs', latest !== undefined && isActive(latest) ? {} : null, { refreshMs: 1_500 });
   return latest;
 }
 
-/** Calls back once when a job seen working here has ended (to read again what it changed). */
+/**
+ * Calls back once when a job has ended while this page was open, whether it was seen working or ended before the list was
+ * read again (a quick one): to read again what it changed.
+ */
 export function useWhenDone(job: Job | undefined, then: (job: Job) => void): void {
-  const was = useRef<string | undefined>(undefined);
+  const opened = useRef(Date.now());
+  const told = useRef(new Set<string>());
   useEffect(() => {
-    if (job === undefined) return;
-    if (isActive(job)) was.current = job.id;
-    else if (was.current === job.id) {
-      was.current = undefined;
-      then(job);
-    }
+    if (job === undefined || isActive(job) || told.current.has(job.id)) return;
+    if (job.finishedAt === null || Date.parse(job.finishedAt) < opened.current) return;
+    told.current.add(job.id);
+    then(job);
   }, [job, then]);
 }
 

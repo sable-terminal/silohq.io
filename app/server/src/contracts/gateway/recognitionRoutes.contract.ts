@@ -46,6 +46,13 @@ export const runRecognitionScan = definePublicRoute({
   call: () => ({}), reply: (output) => output,
 });
 
+// Background work (4 Dec 2026): the scan asked for and followed as a job; what it finds is listed as before.
+export const startRecognitionScan = definePublicRoute({
+  name: 'startRecognitionScan', method: 'POST', path: '/recognition/scan-jobs', session: 'complete', permission: run,
+  response: d.startScan.response, status: 202, forwards: d.startScan,
+  call: () => ({}), reply: (output) => output,
+});
+
 export const readRecognitionRun = definePublicRoute({
   name: 'readRecognitionRun', method: 'GET', path: '/recognition/runs/:runId', session: 'complete', permission: view,
   params: d.getRun.params, response: d.getRun.response, forwards: d.getRun, call: (input) => ({ params: input.params }), reply: (output) => output,
@@ -179,6 +186,12 @@ export const computeRecognitionAssociations = definePublicRoute({
   response: a.computeAssociations.response, status: 201, forwards: a.computeAssociations, call: () => ({}), reply: (output) => output,
 });
 
+// Background work (4 Dec 2026): the associations computed as a job; listed as before once done.
+export const startRecognitionAssociations = definePublicRoute({
+  name: 'startRecognitionAssociations', method: 'POST', path: '/recognition/association-jobs', session: 'complete', permission: run,
+  response: a.startAssociations.response, status: 202, forwards: a.startAssociations, call: () => ({}), reply: (output) => output,
+});
+
 export const listRecognitionAssociations = definePublicRoute({
   name: 'listRecognitionAssociations', method: 'GET', path: '/recognition/associations', session: 'complete', permission: view,
   query: a.listAssociations.query, response: a.listAssociations.response, forwards: a.listAssociations,
@@ -225,11 +238,11 @@ export const explainClauseFinding = definePublicRoute({
 });
 
 export const RECOGNITION_ROUTES = [
-  listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, runRecognitionScan, readRecognitionRun,
+  listRecognitionDetectors, configureRecognitionDetector, listRecognitionConfigurations, runRecognitionDetectors, runRecognitionScan, startRecognitionScan, readRecognitionRun,
   listRecognitionFindings, listScanFindings, readRecognitionFinding, explainScreeningFinding, listObjectFindings, dispositionRecognitionFinding, rankRecognitionFindings,
   createRecognitionLens, listRecognitionLenses, updateRecognitionLens, recordRecognitionLensDisposition,
   shareRecognitionLens, listRecognitionLensShares, revokeRecognitionLensShare, openRecognitionLens, listSharedRecognitionLenses, copyRecognitionLens,
-  designateRecognitionOutcome, revokeRecognitionOutcome, listRecognitionOutcomes, computeRecognitionAssociations, listRecognitionAssociations,
+  designateRecognitionOutcome, revokeRecognitionOutcome, listRecognitionOutcomes, computeRecognitionAssociations, startRecognitionAssociations, listRecognitionAssociations,
   investigateRecognition,
   listClauseLibraries, getClauseLibrary, createClauseLibrary, saveClauseLibrary, archiveClauseLibrary, explainClauseFinding,
 ] as const;

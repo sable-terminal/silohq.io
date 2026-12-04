@@ -218,3 +218,44 @@ No browser test yet clicks through these two pages; they are to be checked by ha
 **Not moved yet: setup questions.** Their AI suggestions are cached in one process's memory for an hour, and they carry
 a column's codes, which are record values. Moving them needs those suggestions kept where values may be kept (the
 result keys), so that any replica can read them. That is its own step.
+
+### 4. Analysis (4 December 2026)
+
+- **A scenario run.**
+  - The run is recorded and charged in the request. A run past the allowance is still refused at once, and recorded as
+    failed, as before.
+  - The walk (what is reached, and how) is done after the request returns, as a job, and its runner is told as before
+    (`scenario_run_complete`).
+  - A run the job could not finish is recorded as failed.
+- **Silo's scan** (`startRecognitionScan`) and **the associations** (`startRecognitionAssociations`):
+  - Each is checked when it is asked for (the permissions it needs) and run as a job.
+  - What each finds is listed as before.
+  - One already under way for the organisation is returned to its asker, and refused to anyone else until it is done.
+- **In the web client**, the scenario page, a scenario in an Ask thread, and the canvas's scenario overlay follow the
+  run's job, and read the run again once it has ended. The scan and association buttons follow theirs. Each says the
+  person can leave.
+
+**A fault found and fixed.** "When done" first fired only for a job its page had seen working. A quick job ended
+before the page read the job list again, so its page never updated. Now:
+- anything that starts a job reloads the job list;
+- "when done" fires for any job that ended while the page was open.
+
+**Stays in the request:**
+- **Investigating a type and measuring metrics** are reads: they feed what is on the screen, as opening an object does.
+- **Opening a simulation branch** answers with each staged change checked against the records' current values. Those
+  are record values, never kept. Opening it in the background would need them kept as a result's pages are, for as long
+  as a result is kept.
+
+**Tests:**
+- The simulation tests read a run until it has ended. Charging at the re-run rate, and refusal past the allowance, are
+  unchanged.
+- A background scan and background associations each run as their asker.
+- The scenario browser tests run, run again and compare through the new path.
+
+**Found while doing this: more work left running loose in a process.** The audit above listed routes that hold the
+browser. A search for work started and left running inside one process (`void (async () => …)()`, or a map of what is
+running) finds four more. Each is lost on a restart, and each will move onto jobs:
+- Ask's checks (`runChecks`), whose results arrive one by one; a run not finished in an hour is said to have stopped;
+- conformance test runs (`conformance.service.ts`);
+- a connector's re-checks (`connector-maintenance/recheck.service.ts`);
+- discovery scans through an on-site agent (`connect-runtime/agentScans.service.ts`).

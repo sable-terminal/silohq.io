@@ -28,6 +28,7 @@ import {
 } from '../../repos/simulation/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
+import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { reportLineageWriteFailure, writeLineage } from '../lineage/writer.service.ts';
 import { demand, member, readManifest, recordEvent, secondsOf, visibility, type Actor, type Context, type SimulationDeps } from './deps.service.ts';
 import { walk, walkEdge, type LinkReader, type Origin, type Walk } from './propagation.service.ts';
@@ -315,6 +316,11 @@ export function linkReader(deps: SimulationDeps, ctx: Context, manifest: Ontolog
 const iso8601 = (seconds: number | null): string | null => (seconds === null ? null : `PT${Math.round(seconds)}S`);
 
 /** simulation.run: run or re-run a scenario on current data and the current graph. */
+/**
+ * Runs a failure scenario (spec 39.4). Background work (4 Dec 2026): the run is recorded as running, with its job, and the
+ * request returns at once; the simulation service's worker charges it, walks it and records what it reached, as whoever
+ * asked, and tells them when it is done. A run the job could not finish is recorded as failed.
+ */
 export async function runScenario(deps: SimulationDeps, ctx: Context, scenarioId: string): Promise<{ view: RunView; runId: string }> {
   const who = member(ctx);
   await demand(deps, ctx, 'simulation.run');
@@ -323,13 +329,10 @@ export async function runScenario(deps: SimulationDeps, ctx: Context, scenarioId
   if (scenario.kind === 'branch') {
     throw new AppError('validation', 'a branch scenario runs by opening its branches', { code: 'simulation.branch_scenario' });
   }
-  const failure = scenario.statedFailure as StatedFailure;
   const bounds = scenario.bounds as { hops: number; fanOut: number; iterations?: number };
   const probabilistic = scenario.mode === 'probabilistic';
   const iterations = probabilistic ? Math.min(bounds.iterations ?? DEFAULT_ITERATIONS, MAX_ITERATIONS) : null;
-  const manifest = await readManifest(deps, ctx);
   const control = deps.databases.pool('control');
-
   const run = await inTransaction(control, who.request, async (db) => {
     const graphVersion = await graphStateRepo.current(db, who.organisationId);
     return simulationRunRepo.insert(db, {
@@ -341,7 +344,8 @@ export async function runScenario(deps: SimulationDeps, ctx: Context, scenarioId
   });
   const failRun = () => inTransaction(control, who.request, (db) => simulationRunRepo.update(db, run.id, { status: 'failed', completedAt: new Date().toISOString() }));
 
-  // The charge (spec 39.9, 73): a first run is a simulation, a later one a re-run.
+  // The charge (spec 39.9, 73), in the request, so a run past the allowance is refused at once: a first run is a simulation,
+  // a later one a re-run. The walk is the slow part, done after the request returns.
   let charged: RunView['charge'] = null;
   try {
     const earlier = await inTransaction(control, who.request, (db) => simulationRunRepo.countEarlier(db, scenarioId, run.id), { readOnly: true });
@@ -353,22 +357,62 @@ export async function runScenario(deps: SimulationDeps, ctx: Context, scenarioId
     await failRun();
     throw error;
   }
-
-  const origins: Origin[] = failure.objectIds.map((objectId) => ({
-    objectTypeId: failure.objectTypeId, objectId, delaySeconds: failure.form === 'delayed' ? secondsOf(failure.delay) : null,
-    unavailableSeconds: failure.form === 'unavailable_for_period' ? secondsOf(failure.period) : null,
+  await inTransaction(control, who.request, (db) => enqueueJob(db, who.request, {
+    kind: SIMULATION_RUN, service: 'simulation',
+    subject: { runId: run.id, scenarioId, ...(charged === null ? {} : { chargeOperation: charged.operation, chargeWeight: charged.weight }) },
   }));
-  await walkAndRecord(deps, ctx, who, {
-    scenario, run, origins, manifest, charged, failRun,
-    capacityRemaining: failure.form === 'reduced_capacity' ? failure.capacityRemaining! : failure.form === 'delayed' ? null : 0,
-  });
-
-  await deps.services.call(raiseNotification, {
-    body: { recipientMembershipId: who.membershipId, kind: 'scenario_run_complete', source: { simulationRunId: run.id } },
-  }, { request: who.request, correlationId: ctx.correlationId }).catch((error: unknown) => deps.logger.failure('raising the run notification failed', error, {
-    event: 'simulation.notify_failed', resourceId: run.id,
-  }));
+  deps.wake?.();
   return { view: await readRun(deps, ctx, run.id, charged), runId: run.id };
+}
+
+export const SIMULATION_RUN = 'simulation_run';
+
+/** The run's job: walked and recorded as whoever asked (charged already, in the request); they are told when it is done. */
+export function simulationRunJob(deps: SimulationDeps): JobHandler {
+  const control = deps.databases.pool('control');
+  const failed = (request: Actor['request'], runId: string) => inTransaction(control, request, async (db) => {
+    const run = await simulationRunRepo.findById(db, runId);
+    if (run?.status === 'running') await simulationRunRepo.update(db, runId, { status: 'failed', completedAt: new Date().toISOString() });
+  });
+  return {
+    kind: SIMULATION_RUN,
+    // The run tells its runner itself (scenario_run_complete), as it always has.
+    notify: false,
+    async run(job) {
+      const { runId, scenarioId, chargeOperation, chargeWeight } = job.job.subject as {
+        runId: string; scenarioId: string; chargeOperation?: 'simulation' | 'simulation_rerun'; chargeWeight?: string;
+      };
+      const ctx: Context = { request: job.ctx.request, correlationId: job.ctx.correlationId, idempotencyKey: runId };
+      const who = member(ctx);
+      const run = await inTransaction(control, who.request, (db) => simulationRunRepo.findById(db, runId), { readOnly: true });
+      if (run === undefined || run.status !== 'running') return { runId, scenarioId };
+      // Checked again as it runs: the scenario still held, with run.
+      const { scenario } = await heldScenario(deps, who, scenarioId, 'run');
+      const failure = scenario.statedFailure as StatedFailure;
+      const manifest = await readManifest(deps, ctx);
+      const failRun = () => failed(who.request, run.id);
+
+      const charged: RunView['charge'] = chargeOperation === undefined ? null : { operation: chargeOperation, weight: chargeWeight ?? '1' };
+      const origins: Origin[] = failure.objectIds.map((objectId) => ({
+        objectTypeId: failure.objectTypeId, objectId, delaySeconds: failure.form === 'delayed' ? secondsOf(failure.delay) : null,
+        unavailableSeconds: failure.form === 'unavailable_for_period' ? secondsOf(failure.period) : null,
+      }));
+      await walkAndRecord(deps, ctx, who, {
+        scenario, run, origins, manifest, charged, failRun,
+        capacityRemaining: failure.form === 'reduced_capacity' ? failure.capacityRemaining! : failure.form === 'delayed' ? null : 0,
+      });
+
+      await deps.services.call(raiseNotification, {
+        body: { recipientMembershipId: who.membershipId, kind: 'scenario_run_complete', source: { simulationRunId: run.id } },
+      }, { request: who.request, correlationId: ctx.correlationId }).catch((error: unknown) => deps.logger.failure('raising the run notification failed', error, {
+        event: 'simulation.notify_failed', resourceId: run.id,
+      }));
+      return { runId, scenarioId };
+    },
+    async ended(job, _end, ctx) {
+      await failed(ctx.request, String((job.subject as Record<string, unknown>)['runId']));
+    },
+  };
 }
 
 export interface WalkRecordInput {

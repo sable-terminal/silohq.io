@@ -13,6 +13,8 @@ const NOT_FETCHED: Record<string, string> = {
   findTextTables: 'background work (4 Dec 2026): the web client asks through startTextFindings and follows the job; the builder and API clients keep the answer in the request',
   keepTextFinding: 'background work (4 Dec 2026): the web client asks through startKeepTextFinding and follows the job; API clients keep the answer in the request',
   inferConnection: 'background work (4 Dec 2026): the web client asks through startConnectionInference and reads the probe once done; the builder and API clients keep the answer in the request',
+  runRecognitionScan: 'background work (4 Dec 2026): the web client asks through startRecognitionScan and follows the job; API clients keep the answer in the request',
+  computeRecognitionAssociations: 'background work (4 Dec 2026): the web client asks through startRecognitionAssociations and follows the job; API clients keep the answer in the request',
   runNamedPlan: 'D425: plans in the model\'s names come from an API client\'s code and AI agents (the MCP server\'s query tool, the SDK); no page writes one',
 };
 

@@ -872,6 +872,8 @@ export const ROUTES = {
   startOAuthFlow: { method: 'POST', path: '/api/v1/connect/oauth/flows', keyed: false, session: 'complete', access: 'service', writes: true },
   startOntologyDerivation: { method: 'POST', path: '/api/v1/ontology/derivations', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   startPilot: { method: 'POST', path: '/api/v1/billing/pilot', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
+  startRecognitionAssociations: { method: 'POST', path: '/api/v1/recognition/association-jobs', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true },
+  startRecognitionScan: { method: 'POST', path: '/api/v1/recognition/scan-jobs', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true },
   startResolutionRun: { method: 'POST', path: '/api/v1/resolution/runs', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   startScan: { method: 'POST', path: '/api/v1/discovery/authorisations/:authorisationId/runs', keyed: true, session: 'complete', access: { permission: 'discovery.authorise' }, writes: true },
   startSecurityKeyAssertion: { method: 'POST', path: '/api/v1/session/mfa/webauthn', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
@@ -1751,6 +1753,8 @@ export interface Routes {
   startOAuthFlow: typeof m10.startOAuthFlowRoute;
   startOntologyDerivation: typeof m20.startOntologyDerivation;
   startPilot: typeof m6.startPilot;
+  startRecognitionAssociations: typeof m23.startRecognitionAssociations;
+  startRecognitionScan: typeof m23.startRecognitionScan;
   startResolutionRun: typeof m24.startResolutionRun;
   startScan: typeof m11.startScan;
   startSecurityKeyAssertion: typeof m32.startSecurityKeyAssertion;

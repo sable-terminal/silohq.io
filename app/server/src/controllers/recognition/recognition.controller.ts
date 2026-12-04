@@ -1,10 +1,10 @@
 // The recognition service's endpoints: contracts to the services that do the work.
 
 import type {
-  computeAssociations, designateOutcome, investigate, listAssociations, listOutcomes, revokeOutcome,
+  computeAssociations, startAssociations, designateOutcome, investigate, listAssociations, listOutcomes, revokeOutcome,
 } from '../../contracts/recognition/association.contract.ts';
 import type {
-  configureDetector, getRun, listConfigurations, listDetectors, runDetectors, runScan,
+  configureDetector, getRun, listConfigurations, listDetectors, runDetectors, runScan, startScan,
 } from '../../contracts/recognition/detector.contract.ts';
 import type {
   dispositionFinding, explainScreeningFinding, getFinding, listFindings, listFindingsRaisedSince, listObjectFindings, listScanFindings, rankFindings,
@@ -16,6 +16,7 @@ import { explainScreening } from '../../services/recognition/screening.service.t
 import { runTheScan } from '../../services/recognition/scanSetup.service.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import * as associations from '../../services/recognition/associations.service.ts';
+import * as jobs from '../../services/recognition/jobs.service.ts';
 import * as configuration from '../../services/recognition/configuration.service.ts';
 import type { RecognitionDeps } from '../../services/recognition/deps.service.ts';
 import * as findings from '../../services/recognition/findings.service.ts';
@@ -30,6 +31,7 @@ export function recognitionController(deps: RecognitionDeps): {
   listConfigurations: RouteHandlers<typeof listConfigurations>;
   runDetectors: RouteHandlers<typeof runDetectors>;
   runScan: RouteHandlers<typeof runScan>;
+  startScan: RouteHandlers<typeof startScan>;
   getRun: RouteHandlers<typeof getRun>;
   listFindings: RouteHandlers<typeof listFindings>;
   listFindingsRaisedSince: RouteHandlers<typeof listFindingsRaisedSince>;
@@ -43,6 +45,7 @@ export function recognitionController(deps: RecognitionDeps): {
   revokeOutcome: RouteHandlers<typeof revokeOutcome>;
   listOutcomes: RouteHandlers<typeof listOutcomes>;
   computeAssociations: RouteHandlers<typeof computeAssociations>;
+  startAssociations: RouteHandlers<typeof startAssociations>;
   listAssociations: RouteHandlers<typeof listAssociations>;
   investigate: RouteHandlers<typeof investigate>;
   createLens: RouteHandlers<typeof createLens>;
@@ -66,6 +69,8 @@ export function recognitionController(deps: RecognitionDeps): {
     },
     runDetectors: { handle: (input, ctx) => runs.runDetectorsOn(deps, ctx, input.body) },
     runScan: { handle: (_input, ctx) => runTheScan(deps, ctx) },
+    // Background work (4 Dec 2026): asked for, and followed as a job.
+    startScan: { handle: (_input, ctx) => jobs.startScan(deps, ctx) },
     getRun: { handle: (input, ctx) => configuration.getRun(deps, ctx, input.params.runId) },
     listFindingsRaisedSince: { handle: ({ body }, ctx) => findings.listFindingsRaisedSince(deps, ctx, body) },
     listScanFindings: { handle: ({ query }, ctx) => findings.listScanFindings(deps, ctx, query.limit) },
@@ -87,6 +92,7 @@ export function recognitionController(deps: RecognitionDeps): {
     revokeOutcome: { handle: (input, ctx) => associations.revokeOutcome(deps, ctx, input.params.outcomeId) },
     listOutcomes: { handle: (input, ctx) => associations.listOutcomes(deps, ctx, input.query.objectTypeId) },
     computeAssociations: { handle: (_input, ctx) => associations.computeAssociations(deps, ctx) },
+    startAssociations: { handle: (_input, ctx) => jobs.startAssociations(deps, ctx) },
     listAssociations: { handle: (input, ctx) => associations.listAssociations(deps, ctx, input.query) },
     investigate: { handle: (input, ctx) => investigation.investigate(deps, ctx, input.body) },
     createLens: { handle: (input, ctx) => lenses.createLens(deps, ctx, input.body) },

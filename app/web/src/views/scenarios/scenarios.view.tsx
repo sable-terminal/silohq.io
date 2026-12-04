@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -25,7 +25,8 @@ import { DataTable } from '../../components/table.component.tsx';
 import { type TabDef, TabPanel, Tabs, useTab } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
@@ -226,7 +227,14 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
   const read = useQuery('readSimulationScenario', { params: { scenarioId } });
   const latest = useQuery('readLatestSimulationRun', { params: { scenarioId } });
   const runs = useQuery('listSimulationRuns', { params: { scenarioId }, query: {} });
-  const run = useMutation('runSimulationScenario', { invalidates: ['readLatestSimulationRun', 'listSimulationRuns'] });
+  const run = useMutation('runSimulationScenario', { invalidates: ['readLatestSimulationRun', 'listSimulationRuns', 'listMyBackgroundJobs'] });
+  // Background work (4 Dec 2026): a run is walked after it is asked for, as a job; once it has ended, the latest run and the
+  // runs are read again.
+  const runJob = useJobFor('simulation_run', 'scenarioId', scenarioId);
+  const running = runJob !== undefined && isActive(runJob);
+  const { cache } = useData();
+  const afterRun = useCallback(() => cache.invalidate((n) => n === 'readLatestSimulationRun' || n === 'listSimulationRuns'), [cache]);
+  useWhenDone(runJob, afterRun);
   const copy = useMutation('copySimulationScenario', { invalidates: ['listSimulationScenarios'] });
   const shares = useQuery('listSimulationScenarioShares', read.data?.access === 'owner' ? { params: { scenarioId } } : null);
   const share = useMutation('shareSimulationScenario', { invalidates: ['listSimulationScenarioShares'] });
@@ -253,10 +261,10 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
       actions={
         <div className={styles.row}>
           {canRun ? (
-            <Button variant="primary" icon="play" pending={run.pending} blocked={run.blocked} onClick={() => void run.run({ params: { scenarioId } }).then((r) => {
+            <Button variant="primary" icon="play" pending={run.pending || running} blocked={run.blocked} onClick={() => void run.run({ params: { scenarioId } }).then((r) => {
               if (!r.ok) return;
               set({ run: undefined });
-              say(r.data.status === 'failed' ? 'The run failed' : `Reached ${plural(r.data.reached.length, 'object')}`);
+              say('Running it: Silo walks what depends on it and tells you when it is done');
             })}>{latest.data?.run == null ? 'Run it' : 'Run it again'}</Button>
           ) : null}
           {s.access === 'owner' ? <Button icon="share" blocked={share.blocked} onClick={() => setDialog('share')}>Share</Button> : null}

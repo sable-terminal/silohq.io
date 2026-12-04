@@ -9,13 +9,14 @@
 // (metered as a re-run); promoting one enters approval. Nothing here writes, and nothing of the
 // scenario is drawn as current: every overlaid element carries the scenario's label.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { SelectField } from '../../components/field.component.tsx';
 import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
+import { useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import styles from './clones.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
@@ -59,7 +60,12 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
   const latest = useQuery('readLatestSimulationRun', chosen === '' ? null : { params: { scenarioId: chosen } });
   const branchesRead = useQuery('listSimulationBranches', chosen === '' ? null : { params: { scenarioId: chosen } });
   const branches = (branchesRead.data?.branches ?? []).filter((b) => b.status === 'open');
-  const rerun = useAction('runSimulationScenario', { failures: 'toast', said: 'Running it again: the result shows here when it is done',  invalidates: ['readLatestSimulationRun'] });
+  const rerun = useAction('runSimulationScenario', { failures: 'toast', said: 'Running it again: the result shows here when it is done', invalidates: ['readLatestSimulationRun', 'listMyBackgroundJobs'] });
+  // Background work (4 Dec 2026): a run is walked after it is asked for, as a job; the latest run is read again once it has ended.
+  const runJob = useJobFor('simulation_run', 'scenarioId', chosen === '' ? undefined : chosen);
+  const { cache } = useData();
+  const afterRun = useCallback(() => cache.invalidate((n) => n === 'readLatestSimulationRun'), [cache]);
+  useWhenDone(runJob, afterRun);
   const openBranch = useMutation('openSimulationBranch');
   const promote = useMutation('promoteSimulationBranch', { invalidates: ['listMutations'] });
   const opened = openBranch.data;

@@ -8,7 +8,7 @@
 // is written) are on the scenario's own page.
 
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import type { Input } from '../../api/client.api.ts';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { SelectField, TextField } from '../../components/field.component.tsx';
@@ -16,7 +16,8 @@ import { Icon } from '../../components/icon.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, usePermit, useQuery } from '../../data/query.data.ts';
+import { useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { scenarioHref } from '../../navigation/links.navigation.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -37,12 +38,17 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
   const { lookup } = useVocabulary();
   const read = useQuery('readSimulationScenario', { params: { scenarioId } });
   const latest = useQuery('readLatestSimulationRun', { params: { scenarioId } });
-  const run = useMutation('runSimulationScenario', { invalidates: ['readLatestSimulationRun', 'listSimulationRuns'] });
+  const run = useMutation('runSimulationScenario', { invalidates: ['readLatestSimulationRun', 'listSimulationRuns', 'listMyBackgroundJobs'] });
   const say = useToast();
-  // Run as the scenario's page runs it, saying how it went; what it reached is drawn here from the run as stored.
+  // Run as the scenario's page runs it: walked after it is asked for (background work, 4 Dec 2026), and drawn here from the
+  // run as stored once it has ended; read again until it has.
   const runIt = () => void run.run({ params: { scenarioId } }).then((r) => {
-    if (r.ok) say(r.data.status === 'failed' ? 'The run failed' : `Ran it: reached ${plural(r.data.reached.length, 'object')}`);
+    if (r.ok) say('Running it: what it reaches shows here when it is done');
   });
+  const runJob = useJobFor('simulation_run', 'scenarioId', scenarioId);
+  const { cache } = useData();
+  const afterRun = useCallback(() => cache.invalidate((n) => n === 'readLatestSimulationRun' || n === 'listSimulationRuns'), [cache]);
+  useWhenDone(runJob, afterRun);
   const s = read.data;
   if (s === undefined) {
     return read.status === 'error'

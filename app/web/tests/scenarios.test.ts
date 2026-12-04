@@ -92,9 +92,11 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
 
   test('run again, the two runs compare; a branch opens with the label every overlay and export carries, nothing staged until an Action is', async () => {
     await page.getByRole('button', { name: 'Run it again' }).click();
-    await toast(/^Reached \d+ objects?$/).waitFor();
+    // Background work (4 Dec 2026): charged as it is asked for, walked after; the runs are read again once it has ended.
+    await toast(/^Running it/).waitFor();
     const runs = page.getByRole('table', { name: 'Runs' });
     await runs.getByRole('row').nth(2).waitFor();
+    await runs.getByText('Running', { exact: true }).waitFor({ state: 'detached' });
     const options = await page.getByLabel('Compare', { exact: true }).locator('option').allInnerTexts();
     assert.equal(options.length, 3, 'a placeholder and both runs');
     await page.getByLabel('Compare', { exact: true }).selectOption({ index: 2 });

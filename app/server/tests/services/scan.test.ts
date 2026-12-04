@@ -12,7 +12,8 @@ import { changeConnectionStatus, createConnection, setConnectionSecrets } from '
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
-import { runScan } from '../../src/contracts/recognition/detector.contract.ts';
+import { runScan, startScan } from '../../src/contracts/recognition/detector.contract.ts';
+import { inTx } from '../db/harness.helper.ts';
 import { listFindings, listScanFindings } from '../../src/contracts/recognition/finding.contract.ts';
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
 import { reach, reachPlan, type Step } from '../../src/services/recognition/reach.service.ts';
@@ -146,6 +147,23 @@ describe('the scan (D414)', () => {
     assert.equal(shown.about?.title, title === 'number' ? 'NCR-1' : (NCRS[0] as Record<string, string>)[title]);
     assert.deepEqual(Object.fromEntries(shown.reached.map((x) => [x.name, x.count])), { 'Build Parts': 6, Builds: 6, Returns: 2 });
     assert.deepEqual(shown.parties, [{ name: 'Customer', count: 4 }]);
+  });
+
+  test('background work (4 Dec 2026): asked for from a page, the scan is a job run as its asker; asked again while it runs, the same job', async () => {
+    const { job } = await r.gateway.call(startScan, {}, r.cell.as(r.root));
+    assert.equal(job.kind, 'recognition_scan');
+    const again = await r.gateway.call(startScan, {}, r.cell.as(r.root));
+    if (again.job.status === 'queued' || again.job.status === 'running') assert.equal(again.job.id, job.id, 'not started twice');
+    let row: { status: string; result: Record<string, unknown> | null; requested_by: string } | undefined;
+    for (let i = 0; i < 600; i++) {
+      row = (await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query('select status, result, requested_by from platform.background_jobs where id = $1', [job.id]))).rows[0];
+      if (row!.status === 'succeeded' || row!.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(row?.status, 'succeeded', JSON.stringify(row));
+    assert.equal(row!.requested_by, r.root.membershipId);
+    assert.ok(Number(row!.result!['runs']) > 0, 'its detectors ran');
+    await assert.rejects(r.gateway.call(startScan, {}, r.cell.as(r.viewer)), { category: 'forbidden' });
   });
 });
 

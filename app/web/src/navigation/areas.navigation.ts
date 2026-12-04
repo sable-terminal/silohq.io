@@ -97,7 +97,7 @@ export const AREAS: readonly Area[] = [
           'Dismiss it for yourself or the organisation', 'Designate outcomes; see findings that occur together'],
         keywords: ['recognition', 'anomalies', 'insights', 'alerts', 'outcomes', 'sanctions', 'screening', 'kyc', 'watch list'],
         routes: ['listRecognitionFindings', 'listScanFindings', 'rankRecognitionFindings', 'readRecognitionFinding', 'explainScreeningFinding', 'explainClauseFinding', 'investigateRecognition', 'dispositionRecognitionFinding',
-          'designateRecognitionOutcome', 'listRecognitionOutcomes', 'revokeRecognitionOutcome', 'computeRecognitionAssociations', 'listRecognitionAssociations', 'readRecognitionRun'],
+          'designateRecognitionOutcome', 'listRecognitionOutcomes', 'revokeRecognitionOutcome', 'computeRecognitionAssociations', 'startRecognitionAssociations', 'listRecognitionAssociations', 'readRecognitionRun'],
       },
     ],
   },
@@ -321,7 +321,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'What Recognition looks for.',
         does: ['Configure detectors', 'Run them now'],
         keywords: ['recognition', 'rules', 'anomaly detection'],
-        routes: ['listRecognitionDetectors', 'listRecognitionConfigurations', 'configureRecognitionDetector', 'runRecognitionDetectors', 'runRecognitionScan'],
+        routes: ['listRecognitionDetectors', 'listRecognitionConfigurations', 'configureRecognitionDetector', 'runRecognitionDetectors', 'runRecognitionScan', 'startRecognitionScan'],
       },
       {
         id: 'clauses', label: 'Clause libraries', href: '/ontology/clauses/', icon: 'document', more: true,

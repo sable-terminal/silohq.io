@@ -27,8 +27,16 @@ const outboxEvents = async (event: string) => (await inTx(r.cell.app, { orgId: r
   [r.cell.org, event]))).rows.map((row) => row.payload);
 const save = (name: string, failure: object, bounds = { hops: 4, fanOut: 1000 }) =>
   r.gateway.call(saveScenario, { body: { name, statedFailure: failure as never, bounds } }, r.cell.as(r.root));
-const runIt = (scenarioId: string, idempotencyKey = uuidv7()) =>
-  r.gateway.call(runScenario, { params: { scenarioId } }, { ...r.cell.as(r.root), idempotencyKey });
+/** Background work (4 Dec 2026): the run is charged in the request and walked after it returns; read until it has ended. */
+const runIt = async (scenarioId: string, idempotencyKey = uuidv7()): Promise<RunView> => {
+  const started = await r.gateway.call(runScenario, { params: { scenarioId } }, { ...r.cell.as(r.root), idempotencyKey });
+  let read = started;
+  for (let i = 0; i < 600 && read.status === 'running'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    read = await r.gateway.call(getSimulationRun, { params: { runId: started.runId } }, r.cell.as(r.root));
+  }
+  return { ...read, charge: started.charge };
+};
 const reachedIds = (v: RunView, soft: boolean) => v.reached.filter((x) => x.viaSoftEdge === soft).map((x) => x.objectId).sort();
 
 before(async () => {

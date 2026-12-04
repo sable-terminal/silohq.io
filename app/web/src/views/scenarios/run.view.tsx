@@ -37,6 +37,7 @@ export function RunView({ run }: { run: Run }) {
         <span className={styles.muted}>{run.mode}{run.iterations !== null ? `, ${formatNumber(run.iterations)} iterations` : ''} · graph version {run.graphVersion} · <Time value={run.startedAt} exact /></span>
         {run.charge !== null ? <Badge>{run.charge.operation === 'simulation_rerun' ? 'Charged as a re-run' : 'Charged as a run'}</Badge> : null}
       </p>
+      {run.status === 'running' ? <p className={styles.muted} role="status">Silo is walking what depends on it. You can leave this page: it carries on, and tells you when it is done.</p> : null}
       {run.boundedAtHop !== null ? <Banner tone="warn" title="Incomplete">The walk reached its bound at hop {run.boundedAtHop}: objects beyond it are not shown.</Banner> : null}
       {run.statement !== null ? <p className={styles.muted} role="note">{run.statement}</p> : null}
       {run.inferred && run.inferenceStatement !== null ? <p className={styles.muted} role="note">{run.inferenceStatement}</p> : null}

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
-  computeAssociations, designateOutcome, investigate, listAssociations, listOutcomes, revokeOutcome,
+  computeAssociations, startAssociations, designateOutcome, investigate, listAssociations, listOutcomes, revokeOutcome,
 } from '../../src/contracts/recognition/association.contract.ts';
 import { configureDetector, runDetectors } from '../../src/contracts/recognition/detector.contract.ts';
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
@@ -240,5 +240,23 @@ describe('investigation (spec 38.8)', () => {
       const answer = await ask(question);
       for (const s of [...statements(answer), ...answer.requiresCapture]) assert.doesNotMatch(s, FORBIDDEN, s);
     }
+  });
+});
+
+describe('associations in the background (background work, 4 Dec 2026)', () => {
+  test('background work (4 Dec 2026): asked for from a page, they are computed as a job run as its asker, and listed as before', async () => {
+    const { job } = await r.gateway.call(startAssociations, {}, r.cell.as(r.root));
+    assert.equal(job.kind, 'recognition_associations');
+    let row: { status: string; result: Record<string, unknown> | null; requested_by: string } | undefined;
+    for (let i = 0; i < 400; i++) {
+      row = (await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query('select status, result, requested_by from platform.background_jobs where id = $1', [job.id]))).rows[0];
+      if (row!.status === 'succeeded' || row!.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(row?.status, 'succeeded', JSON.stringify(row));
+    assert.equal(row!.requested_by, r.root.membershipId);
+    const { computation } = await r.gateway.call(listAssociations, { query: { objectTypeId: r.type('supplier').id } }, r.cell.as(r.root));
+    assert.equal(computation?.id, row!.result!['computationId'], 'the newest set is the job\'s');
+    assert.notEqual(computation?.supersedes, null, 'it supersedes the last set');
   });
 });

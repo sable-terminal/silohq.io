@@ -17,6 +17,7 @@
 // answer from current state. It never asserts fraud: it reports clusters and repetition in
 // the fixed language, and a person decides what they mean.
 
+import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
 import { z } from 'zod';
 import { apiName } from '../ontology/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
@@ -133,6 +134,14 @@ export const computeAssociations = defineContract({
   }),
   status: 201,
   timeoutMs: 270_000,
+});
+
+/** Background work (4 Dec 2026): the associations computed afresh after the request returns; listed as before once done. */
+export const startAssociations = defineContract({
+  service: 'recognition', name: 'startAssociations', method: 'POST', path: '/v1/recognition/association-jobs', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
 });
 
 export const listAssociations = defineContract({

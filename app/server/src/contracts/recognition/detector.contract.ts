@@ -10,6 +10,7 @@
 // A run reads the population through the executor under the runner's own access: a
 // property the runner cannot see, or sees masked or redacted, is not examined.
 
+import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
@@ -184,6 +185,14 @@ export const runScan = defineContract({
   callers: CALLERS, shed: 'recognition_run', context: 'organisation', idempotency: 'none',
   timeoutMs: 270_000,
   response: z.object({ configured: z.int(), runs: z.array(runView) }),
+});
+
+/** Background work (4 Dec 2026): the scan set up and run after the request returns, as the person who asks; what it finds is listed as before. */
+export const startScan = defineContract({
+  service: 'recognition', name: 'startScan', method: 'POST', path: '/v1/recognition/scan-jobs',
+  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
 });
 
 export const runDetectors = defineContract({

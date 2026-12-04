@@ -6,14 +6,17 @@
 // (D417) whether a column holds another type's keys, where Silo found it from the values but would not link them alone.
 // Nothing changes until the person confirms; each answer is their own change to the model, undoable from Model history.
 
-import { useState } from 'react';
+import NextLink from 'next/link';
+import { useCallback, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button } from '../../components/button.component.tsx';
 import { TextField } from '../../components/field.component.tsx';
 import { Panel } from '../../components/page.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, usePermit, useQuery } from '../../data/query.data.ts';
+import { Time } from '../../components/time.component.tsx';
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import styles from './connect.view.module.css';
 
 type Question = Output<'listConnectionSetupQuestions'>['questions'][number];
@@ -115,8 +118,14 @@ function Names({ question, onAnswer, onSkip, pending }: {
 /** D414: with nothing left to ask, the next step: Silo looks for what is going wrong across the systems it understands. */
 function LookForProblems({ name, answered }: { name: string; answered: number }) {
   const say = useToast();
-  const scan = useMutation('runRecognitionScan', { invalidates: ['listScanFindings', 'listRecognitionFindings'] });
-  const can = usePermit('runRecognitionScan').allowed;
+  // Background work (4 Dec 2026): the scan takes minutes; asked for here, Silo does it and says when it is done.
+  const scan = useMutation('startRecognitionScan', { invalidates: ['listMyBackgroundJobs'] });
+  const can = usePermit('startRecognitionScan').allowed;
+  const job = useJobFor('recognition_scan');
+  const { cache } = useData();
+  const refresh = useCallback(() => cache.invalidate((n) => n === 'listScanFindings' || n === 'listRecognitionFindings'), [cache]);
+  useWhenDone(job, refresh);
+  const looking = job !== undefined && isActive(job);
   return (
     <Panel>
       <div className={styles.next}>
@@ -128,14 +137,15 @@ function LookForProblems({ name, answered }: { name: string; answered: number })
           </p>
         </div>
         {can === false ? null : (
-          <Button variant="primary" pending={scan.pending} blocked={scan.blocked} onClick={async () => {
+          <Button variant="primary" pending={scan.pending || looking} blocked={scan.blocked} onClick={async () => {
             const out = await scan.run({});
-            if (!out.ok) return;
-            const found = out.data.runs.reduce((a, r) => a + r.findingsCount, 0);
-            say(found === 0 ? 'Silo looked across your systems and found nothing going wrong' : `Silo found ${found} thing${found === 1 ? '' : 's'} to look at: they are on Home`);
+            if (out.ok) say('Silo is looking across your systems: what it finds is on Home and in Findings, and it tells you when it is done');
           }}>Look for problems</Button>
         )}
       </div>
+      {looking ? <p className={styles.muted} role="status">Silo is looking across your systems. You can leave this page: it carries on, and tells you when it is done.</p> : null}
+      {job?.status === 'succeeded' ? <p className={styles.muted} role="status">Looked <Time value={job.finishedAt} />: what it found is on Home and in <NextLink href="/explorer/findings/">Findings</NextLink>.</p> : null}
+      {job?.status === 'failed' || job?.status === 'interrupted' ? <p className={styles.muted} role="status">It could not look: {job.failureMessage ?? 'something went wrong'}.</p> : null}
       {scan.error !== undefined ? <ErrorMessage error={scan.error} /> : null}
     </Panel>
   );

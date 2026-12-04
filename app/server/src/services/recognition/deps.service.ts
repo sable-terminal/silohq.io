@@ -17,6 +17,8 @@ export interface RecognitionDeps {
   databases: Databases;
   services: ServiceClient;
   logger: Logger;
+  /** Background work (4 Dec 2026): looks for this service's jobs now, after one is recorded. */
+  wake?: (() => void) | undefined;
 }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId'>;

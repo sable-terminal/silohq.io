@@ -13,7 +13,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -27,7 +27,8 @@ import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, usePermits, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { scanFixDescription, scanQuestion, scanSentence, scanStake, scanSubject } from '../home/scan.view.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
@@ -410,12 +411,19 @@ function Associations() {
   const { lookup } = useVocabulary();
   const [type, setType] = useState('');
   const associations = useQuery('listRecognitionAssociations', { query: type === '' ? {} : { objectTypeId: type } });
-  const compute = useMutation('computeRecognitionAssociations', { invalidates: ['listRecognitionAssociations'] });
+  // Background work (4 Dec 2026): computed after the request returns; the list is read again once it is done.
+  const compute = useMutation('startRecognitionAssociations', { invalidates: ['listMyBackgroundJobs'] });
+  const job = useJobFor('recognition_associations');
+  const { cache } = useData();
+  const refresh = useCallback(() => cache.invalidate((n) => n === 'listRecognitionAssociations'), [cache]);
+  useWhenDone(job, refresh);
+  const working = job !== undefined && isActive(job);
   const say = useToast();
   return (
     <div className={styles.stack} data-grow-host="">
       <Toolbar end={(
-        <Button icon="refresh" pending={compute.pending} blocked={compute.blocked} onClick={() => void compute.run({}).then((r) => r.ok && say(`${plural(r.data.associations, 'association')} computed${r.data.skipped.length > 0 ? `, ${r.data.skipped.length} skipped` : ''}`))}>Compute again</Button>
+        <Button icon="refresh" pending={compute.pending || working} blocked={compute.blocked}
+          onClick={() => void compute.run({}).then((r) => r.ok && say('Computing them again: the list updates when it is done'))}>Compute again</Button>
       )}>
         <div className={styles.filters}>
           <SelectField label="Object type" value={type} onChange={(e) => setType(e.target.value)} placeholder="Every type"
@@ -423,6 +431,8 @@ function Associations() {
         </div>
       </Toolbar>
       {compute.error !== undefined ? <ErrorMessage error={compute.error} /> : null}
+      {working ? <p className={styles.muted} role="status">Computing them again. You can leave this page: Silo carries on, and tells you when it is done.</p> : null}
+      {job?.status === 'failed' || job?.status === 'interrupted' ? <p className={styles.muted} role="status">They could not be computed: {job.failureMessage ?? 'something went wrong'}.</p> : null}
       <QueryView query={associations} what="Associations" isEmpty={(d) => d.associations.length === 0}
         empty={<EmptyState icon="link" title="No associations yet">Designate outcomes, then compute: Silo states which findings occur with them, how often, and in which order.</EmptyState>}>
         {(d) => (
