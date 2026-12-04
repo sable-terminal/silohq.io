@@ -215,6 +215,11 @@ These answered in the request before; each is now a job the page asks for and fo
 
 No browser test yet clicks through these two pages; they are to be checked by hand on the test Silo.
 
+Checked by hand on the test Silo (port 4100, Benchmark 33) on 4 December: "Look at what its text holds" said it was
+reading and that the person could leave, showed "Working on 1" in the header, told them when it had finished, and listed what
+it found per type; "Work it out" in the connector builder told them when it was done, and its fields, identifiers and
+confidence were there when the page was opened again.
+
 **Not moved yet: setup questions.** Their AI suggestions are cached in one process's memory for an hour, and they carry
 a column's codes, which are record values. Moving them needs those suggestions kept where values may be kept (the
 result keys), so that any replica can read them. That is its own step.
