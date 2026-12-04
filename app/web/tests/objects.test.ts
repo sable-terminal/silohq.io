@@ -51,8 +51,8 @@ describe('the object view in a browser (spec 34)', { skip }, () => {
   });
 
   test('opened from Explorer: read from each system, a disagreement shown with every system\'s value, never resolved; its links', async () => {
-    await page.getByRole('main').getByRole('link', { name: /^Suppliers\b/ }).click();
-    const table = page.getByRole('table');
+    await page.getByRole('navigation', { name: 'Your data' }).getByRole('link', { name: /^Suppliers\b/ }).click();
+    const table = page.getByRole('table', { name: 'Objects' });
     await table.waitFor();
     // A supplier whose name the two systems hold differently: previewed, then opened.
     const disputedRow = table.getByRole('row').filter({ hasText: 'Systems disagree' }).first();

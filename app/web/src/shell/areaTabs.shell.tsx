@@ -48,7 +48,7 @@ export function AreaTabs() {
         {more.length > 0 ? (
           <li>
             <Menu label={`More of ${where.area.label}`} items={items} align="start" renderTrigger={(props) => (
-              <Button {...props} variant="ghost" size="sm" iconEnd="chevronDown" className={styles.more}>More</Button>
+              <Button {...props} variant="ghost" size="sm" iconEnd="chevronDown" className={styles.more} aria-label="More sections">More</Button>
             )} />
           </li>
         ) : null}

@@ -22,7 +22,8 @@ export const PLACES: readonly Where[] = [
 /** A place's trail, for search results and breadcrumbs: "Connect › Agents", "Settings › People › Seats". */
 export function trailOf(where: Where): string[] {
   switch (where.kind) {
-    case 'section': return where.area.sections.length === 1 ? [where.area.label] : [where.area.label, where.place.label];
+    // An area's own first section shares its name (Connections › Connections): said once.
+    case 'section': return where.area.sections.length === 1 || where.place.label === where.area.label ? [where.area.label] : [where.area.label, where.place.label];
     case 'settings': return ['Settings', where.group, where.place.label];
     case 'account': return ['Account', where.place.label];
   }

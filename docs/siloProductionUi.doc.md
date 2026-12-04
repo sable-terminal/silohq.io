@@ -101,12 +101,83 @@ The start screen offers questions to begin with and the AI agents you may ask. S
 **Findings speak plainly.** The first tab, "What Silo found", gives each finding as a sentence, with what is at stake
 and a link to ask about it. The table of every detector's findings is the next tab, for those who analyse them.
 
+## Stage 2: the Ask workspace (4 December 2026)
+
+Tommy's brief: Ask becomes Silo's signature workspace, "as simple to enter as ChatGPT, as deep to explore as Palantir,
+as polished to use as Linear", without taking away any depth. The shell stays as it is. The layout changes with what
+the answer needs, never by a mode the person must choose.
+
+**Answers are composed in the conversation.**
+- The conversation column is as wide as the answer needs, up to 1,120 pixels. Words keep a reading width inside it.
+- Before, every answer opened a pane beside the conversation, which squeezed the conversation to 44% of the page.
+  Now a table, chart or figure is drawn where it was asked.
+- The type is larger, with more space between turns and a quieter mark beside each reply.
+
+**One row of next steps under each answer**, all alike:
+- Work on it: opens the answer beside the conversation, for versions, words and reports. While it is open there, the
+  conversation shows the answer in brief: its sentence and where it came from.
+- Inspect.
+- Analyse further.
+- Keep as a check.
+- What if one failed? (below).
+
+**The inspector.** Inspect opens a panel beside the conversation about that one answer. It holds what a person checks
+before trusting the answer, kept out of the way until wanted:
+- where it came from: each system read, and when;
+- what shaped it;
+- what it connects: the types it read and the links it followed, as a path;
+- how Silo worked it out, in words;
+- the details: when it was asked, what it was charged, how long it took, and its steps.
+
+The "Worked for 4s · 6 steps" line and the token count are no longer on every answer; they are in the inspector.
+
+**The box.**
+- It is larger and rounded, with a soft shadow.
+- In a thread with answers it says "Continue your investigation…".
+- A chip says what the next question is read with: "Everything you may see" for a first question, "With this thread"
+  after it. Ask applies no Lens, so the chip never claims one.
+
+**What if, inside the thread.**
+- Under an answer that lists records, "What if one failed?" asks which record and how it fails ("unavailable for two
+  weeks"). Ask saves that as a failure scenario on the record, private to the person and charged as a question.
+- The scenario then shows in the thread:
+  - what it states;
+  - "Run it" (charged as a simulation);
+  - once run, what was reached, as figures (reached, fail, delayed, constrained, the longest delay), and by type,
+    counted from the stored run;
+  - where the walk stopped, what was withheld, the run's own statement, and whether the graph has changed since.
+- From the scenario, "See every path" opens it in Scenarios, and "Try a response in a branch" leads to its branches.
+- With no dependency confirmed yet, the card says so and links to the dependency graph.
+- Only people who may run simulations are offered it.
+
+**Guidance for an organisation with nothing to ask about yet** now depends on what the person may do. Someone who may
+connect systems is told to connect one. Someone who may only turn a connected system into object types is told that.
+Anyone else is told that an administrator connects the organisation's systems.
+
+**Ask's written replies use display names.** Asked something it could not answer, Ask suggested questions in the
+model's API names (approved_suppliers, promised_on). Its instructions now say to use display names as a person reads
+them. The examples in those instructions are neutral; they come from no benchmark company.
+
+### What Ask still cannot do, and why
+
+These need backend work. None is faked in the interface.
+- **Comparing possible responses by cost and disruption.** A branch stages Actions as a possible response and
+  simulates them over the graph. Nothing yet prices a response or measures its disruption, so the thread cannot
+  compare responses side by side.
+- **Proposing a change from the thread.** Ask can draft a change (which Action fits, with the values asked for), but
+  the draft comes back only once, in the reply, and is not kept on the turn. Proposing from the thread after a reload
+  needs the draft kept, sealed as the question is.
+- **Working a question out in steps when it needs it.** "Work it out in steps" is still the person's choice, because
+  it is charged at 3 tokens rather than 1. Choosing it automatically needs the compiler to say a question needs steps
+  before it is charged, and a decision on what that costs.
+- **"What if" from an answer of totals.** An answer of groups ("orders by supplier") holds no records to fail. The
+  person asks for the list, then chooses one.
+
 ## Next
 
 1. Approvals as a queue a person can work through.
 2. Findings: what to do next on each one, and fixing it from there.
-3. The investigation path inside Ask: from an answer to "what if" (Scenarios) and to an Action, without leaving the
-   thread.
+3. Proposing from the thread (the draft kept on the turn), then comparing responses once the backend can price them.
 4. Fewer, plainer pages in Manage Silo:
    - the model's proposals, branches and versions as one history;
    - Apps and tools as one library with filters;

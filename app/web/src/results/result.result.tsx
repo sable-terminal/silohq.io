@@ -172,6 +172,8 @@ export interface ResultViewProps {
   rowAction?: ((object: { objectTypeId: string; id: string }) => React.ReactNode) | undefined;
   /** D420: its table's columns and sort, worked on by hand where the page keeps them. */
   table?: Pick<TableChoice, 'columns' | 'sort' | 'onColumns' | 'onSort'> | undefined;
+  /** The answer in brief, in words with where it came from: it is shown in full elsewhere (Ask's work pane beside it). */
+  brief?: boolean | undefined;
 }
 
 /**
@@ -194,7 +196,7 @@ function flattenLinked<P extends { objects: Result['page']['objects'] }>(page: P
   return { ...page, objects };
 }
 
-export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question, onArchetype, onRepresentation, rowAction, table }: ResultViewProps) {
+export function ResultView({ result, label, savedViewId, tile, onTileFallback, openHref, selectionActions, archetype, representation: first, onSelect, behind, question, onArchetype, onRepresentation, rowAction, table, brief = false }: ResultViewProps) {
   const { api } = useData();
   const names = useResultNames();
   const group = `r${useId().replace(/[^a-zA-Z0-9]/g, '')}-`;
@@ -298,6 +300,14 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
     );
   }
   const said = sentences.slice(0, sentences.length - context.length);
+  if (brief) {
+    return (
+      <div className={styles.result}>
+        {said[0] !== undefined ? <p className={styles.lead}>{said[0]}</p> : null}
+        {readFrom(result, names) !== undefined ? <p className={styles.muted}>{readFrom(result, names)}</p> : null}
+      </div>
+    );
+  }
   return (
     <div className={styles.result}>
       {/* The answer in words leads, whichever representation is shown below it. */}

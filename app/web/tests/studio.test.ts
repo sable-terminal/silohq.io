@@ -685,14 +685,23 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await working.getByText('Worked out the steps to answer it').waitFor();
     await working.getByText(/Writing up the answer…|Wrote up the answer/).waitFor();
     await shot(page, 'ask-thinking');
-    // D418: the answer opens beside the conversation as a thing of its own; the conversation keeps a card of it.
+    // The Ask workspace (4 Dec): the answer is composed in the conversation, at the width it needs.
+    const turn1 = page.getByRole('article', { name: 'Turn 1' });
+    await turn1.getByText('Answered in 2 steps: filter, then group.').waitFor();
+    // What it took and what it was charged are the inspector's, beside the conversation, until closed.
+    await turn1.getByRole('button', { name: 'Inspect' }).click();
+    const inspector = page.getByRole('complementary', { name: 'Inspector' });
+    await inspector.getByText('3 tokens', { exact: true }).waitFor();
+    await inspector.getByText(/^\d+s, \d+ steps$/).waitFor();
+    await inspector.getByRole('heading', { name: 'How Silo worked it out' }).waitFor();
+    await inspector.getByRole('button', { name: 'Close the inspector' }).click();
+    // D418: Work on it opens it beside the conversation as a thing of its own; the conversation then says it in brief.
     // Named by what it is (an answer; a chart once shown as one) and what it is about.
+    await turn1.getByRole('button', { name: 'Work on it' }).click();
     await page.getByRole('complementary', { name: /^Answer: How many suppliers are in each region/ }).waitFor();
     const pane = page.getByRole('complementary', { name: /How many suppliers are in each region/ });
     await pane.getByText('Answered in 2 steps: filter, then group.').waitFor();
-    await page.getByText(/^Worked for \d+s · \d+ steps$/).waitFor();
-    await page.getByRole('button', { name: 'Open beside' }).or(page.getByText('Open beside', { exact: true })).first().waitFor();
-    await page.getByText('3 tokens', { exact: true }).waitFor();
+    await turn1.getByRole('button', { name: 'Open beside', pressed: true }).waitFor();
     // D339: the question just asked shows above its answer, in this session.
     await page.getByRole('article', { name: 'Turn 1' }).getByText('How many suppliers are in each region, step by step?', { exact: true }).first().waitFor();
     assert.equal(asked.at(-1)!.advanced, true, 'asked as a harder question');

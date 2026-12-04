@@ -87,7 +87,9 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     // Approving applies it in the same step, as the admin may change the model.
     await page.getByRole('button', { name: 'Approve and apply', exact: true }).click();
     await page.getByText(/^Approved and applied: the model is now version \d+/).waitFor();
-    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'Versions', exact: true }).click();
+    // Versions is used now and then: under More (the production UI, 3 Dec).
+    await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('button', { name: 'More sections' }).click();
+    await page.getByRole('menuitem', { name: /^Versions/ }).click();
     await page.getByRole('table', { name: 'Versions' }).getByRole('row').filter({ hasText: 'Current' }).filter({ hasText: 'A merged proposal' }).waitFor();
     assert.deepEqual(problems, []);
   });

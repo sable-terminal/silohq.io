@@ -24,6 +24,7 @@ import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
 import { ArtifactPane } from './artifact.view.tsx';
 import { AskReadiness } from './readiness.view.tsx';
 import { AskFrame } from './frame.view.tsx';
+import { AskInspector } from './inspector.view.tsx';
 import styles from './ask.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
 
@@ -50,6 +51,12 @@ export function Threads() {
   const threadId = params.get('thread') ?? undefined;
   // D418: what Ask made, open beside the conversation (in the address, so it can be shared and reopened).
   const artifactId = threadId === undefined ? undefined : params.get('artifact') ?? undefined;
+  // The inspector beside the conversation (the Ask workspace): the answer it shows, by its turn, in the address too.
+  const inspectText = threadId === undefined ? null : params.get('inspect');
+  const inspected = inspectText === null || !/^\d+$/.test(inspectText) ? undefined : Number(inspectText);
+  const inspecting = { inspected, inspect: (sequence: number | undefined) => setParams({ inspect: sequence === undefined ? undefined : String(sequence) }) };
+  // One panel beside the conversation at a time: the inspector while it is open, otherwise what Ask made.
+  const beside = inspected !== undefined ? 'inspector' : artifactId !== undefined ? 'pane' : undefined;
   const blockedOf = usePermits();
   const agentsMine = useQuery('listAiAgents', blockedOf('listAiAgents') === undefined ? { query: { filter: 'mine' } } : null);
   const agentsShared = useQuery('listAiAgents', blockedOf('listAiAgents') === undefined ? { query: { filter: 'shared' } } : null);
@@ -84,7 +91,7 @@ export function Threads() {
   }, []);
 
   return (
-    <AskFrame place="threads" threadId={threadId} working={artifactId !== undefined}>
+    <AskFrame place="threads" threadId={threadId} beside={beside}>
       <section className={styles.main} aria-label="Thread">
         {threadId === undefined ? (
           <div className={styles.hello}>
@@ -130,12 +137,16 @@ export function Threads() {
                 say('Thread archived');
                 router.push('/ask/threads/' as never);
               }} />
-            <ThreadView key={threadId} threadId={threadId} artifactId={artifactId} onOpenArtifact={(id) => setParams({ artifact: id }, { push: true })} />
+            <ThreadView key={threadId} threadId={threadId} artifactId={artifactId} inspecting={inspecting}
+              onOpenArtifact={(id) => setParams({ artifact: id, inspect: undefined }, { push: true })} />
           </>
         )}
       </section>
-      {threadId !== undefined && artifactId !== undefined ? (
+      {threadId !== undefined && beside === 'pane' && artifactId !== undefined ? (
         <ArtifactPane key={artifactId} threadId={threadId} artifactId={artifactId} onClose={() => setParams({ artifact: undefined }, { push: true })} />
+      ) : null}
+      {threadId !== undefined && beside === 'inspector' && inspected !== undefined ? (
+        <AskInspector key={inspected} threadId={threadId} sequence={inspected} onClose={() => setParams({ inspect: undefined })} />
       ) : null}
     </AskFrame>
   );

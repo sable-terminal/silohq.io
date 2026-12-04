@@ -2,8 +2,8 @@
 
 // What the person is viewing (spec 38.9's Lens chip; the production UI, 3 Dec: nobody has to understand a Lens to use
 // Silo): everything they may see, as the organisation shares it, unless they choose one of their Lenses, which applies
-// across Explore, object views, the canvas, Ask and Findings. A Lens belongs to the membership; the one chosen is kept in
-// this browser for that membership.
+// across Explore, object views, the canvas and Findings (Ask reads everything the person may see, and says so in its
+// box). A Lens belongs to the membership; the one chosen is kept in this browser for that membership.
 
 import Link from 'next/link';
 import { Button } from '../components/button.component.tsx';

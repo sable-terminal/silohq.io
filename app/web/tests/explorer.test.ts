@@ -53,16 +53,21 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await r?.close();
   });
 
-  test('the types the person may see as cards, each counted; a type\'s objects, its disagreements shown and never resolved', async () => {
-    const card = (name: string) => page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}\\b`) });
+  test('the types the person may see down the rail, each counted, and in one table; a type\'s objects, its disagreements shown and never resolved', async () => {
+    // The production UI (3 Dec): Explore is one screen, every type down its rail with how many objects it holds now.
+    const rail = page.getByRole('navigation', { name: 'Your data' });
+    const card = (name: string) => rail.getByRole('link', { name: new RegExp(`^${name}\\b`) });
     await card('Suppliers').waitFor();
     assert.equal(await card('Events').count(), 1);
     await card('Suppliers').getByText(/^1[23]$/).waitFor();
-    await page.getByRole('searchbox', { name: 'Find a type' }).fill('suppl');
-    await page.waitForFunction(() => document.querySelectorAll('main a[href*="?type="]').length === 1);
+    // With none chosen, every type in one table.
+    await page.getByRole('table', { name: 'Object types' }).getByRole('link', { name: 'Suppliers' }).waitFor();
+    // The rail's box filters the rail, and says so.
+    await rail.getByRole('searchbox', { name: 'Filter the list of types and saved sets' }).fill('suppl');
+    await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Your data"] a[href*="?type="]').length === 1);
     await shot(page, 'explorer-types');
     await card('Suppliers').click();
-    const table = page.getByRole('table');
+    const table = page.getByRole('table', { name: 'Objects' });
     await table.waitFor();
     const headers = await table.getByRole('columnheader').allTextContents();
     assert.equal(headers[0], 'Name', 'the title first');
@@ -141,11 +146,14 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
   });
 
   test('a type larger than the bounds is refused with the bound stated, never shown by its first members', async () => {
-    await page.getByRole('link', { name: 'Object types', exact: true }).first().click();
-    await page.getByRole('main').getByRole('link', { name: /^Events\b/ }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Explore', exact: true }).click();
+    // The rail keeps what it was filtered by while the person moves about; cleared, it lists every type again.
+    const rail = page.getByRole('navigation', { name: 'Your data' });
+    await rail.getByRole('searchbox', { name: 'Filter the list of types and saved sets' }).fill('');
+    await rail.getByRole('link', { name: /^Events\b/ }).click();
     await page.getByText('Not shown', { exact: true }).waitFor();
     await page.getByText(/The bound is 50/).waitFor();
-    assert.equal(await page.getByRole('table').count(), 0);
+    assert.equal(await page.getByRole('table', { name: 'Objects' }).count(), 0, 'never shown by its first members');
     await shot(page, 'explorer-bound');
     assert.deepEqual(problems, []);
   });
@@ -173,7 +181,7 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     assert.match(await steps.nth(0).innerText(), /\(done\)/);
     await steps.nth(1).getByRole('link', { name: 'Derive the ontology' }).waitFor();
     assert.equal(await start.getByRole('link', { name: 'Open the ontology' }).count(), 0, 'only the next step offers its button');
-    assert.equal(await page.getByRole('searchbox', { name: 'Find a type' }).count(), 0, 'no search over nothing');
+    assert.equal(await page.getByRole('searchbox', { name: 'Filter the list of types and saved sets' }).count(), 0, 'no filter over nothing');
     await shot(page, 'explorer-types-start');
     await page.unrouteAll({ behavior: 'wait' });
     await page.route('**/api/v1/vocabulary', async (route) => {
@@ -189,7 +197,7 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.unroute('**/api/v1/vocabulary');
     // The emptied answer is held by the page's cache: read the real one again.
     await page.goto(`${origin}/explorer/types/`);
-    await page.getByRole('main').getByRole('link', { name: /^Suppliers\b/ }).waitFor();
+    await page.getByRole('navigation', { name: 'Your data' }).getByRole('link', { name: /^Suppliers\b/ }).waitFor();
     assert.deepEqual(problems, []);
   });
 

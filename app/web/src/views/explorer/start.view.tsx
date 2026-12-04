@@ -20,8 +20,10 @@ export type Started = Output<'createWorkspaceAnalysisFromTurn'> | Output<'create
 
 const analysisHref = (s: { manifestId: string; analysisId: string }) => hrefWith('/explorer/analyses/', { manifest: s.manifestId, analysis: s.analysisId });
 
-export function StartAnalysis({ label, pending, blocked, error, start }: {
+export function StartAnalysis({ label, pending, blocked, error, start, variant }: {
   label: string;
+  /** How the button looks: quiet in a row of an answer's next steps. */
+  variant?: 'ghost' | undefined;
   pending: boolean;
   blocked: Blocked | undefined;
   error: unknown;
@@ -39,7 +41,7 @@ export function StartAnalysis({ label, pending, blocked, error, start }: {
   };
   return (
     <div className={styles.start}>
-      <Button size="sm" icon="chart" pending={pending} blocked={blocked} onClick={() => void begin()}>{label}</Button>
+      <Button size="sm" icon="chart" variant={variant ?? 'secondary'} pending={pending} blocked={blocked} onClick={() => void begin()}>{label}</Button>
       {started?.outcome === 'analysis' ? (
         <Banner tone="info" title="The analysis is ready, with these differences">
           <ul className={styles.notes}>{started.notes.map((n) => <li key={n}>{n}</li>)}</ul>

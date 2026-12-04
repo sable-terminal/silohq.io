@@ -19,6 +19,8 @@ import { createConnectCell, type ConnectCell } from '../../server/tests/services
 import { service as ontologyService } from '../../server/src/routes/ontology/index.route.ts';
 import { service as recognitionService } from '../../server/src/routes/recognition/index.route.ts';
 import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
+import { createAskService } from '../../server/src/routes/ask/index.route.ts';
+import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { randomBytes } from 'node:crypto';
 import { link } from '../../server/src/services/notify/templates.service.ts';
@@ -52,6 +54,8 @@ describe('the web client in a browser', { skip }, () => {
     await cell.start(recognitionService, 'recognition', 'test_app');
     // D423: the organisation's metrics off target, on Home's inbox (compile works them out).
     await cell.start(compileService, 'compile', 'test_app');
+    // Home's "Continue where you left off" reads the person's threads.
+    await cell.start(createAskService({ engine: unavailableEngine, webSearch: { search: async () => [] } }), 'ask', 'test_app');
     await cell.start(createNotifyService({ sweep: false }), 'notify', 'test_app', {
       SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', SMTP_TLS: 'none', NOTIFY_LINK_BASE_URL: 'http://localhost/',
     });
@@ -236,7 +240,7 @@ describe('the web client in a browser', { skip }, () => {
     await panel.getByText(/This looks like it holds an email address/).waitFor();
     assert.equal(await panel.getByRole('button', { name: 'Send to Silo support' }).getAttribute('aria-disabled'), 'true', 'nothing that looks like a value is sent');
     await body.fill('Testing the CRM connection fails each time since this morning; I expected it to pass as it did yesterday.');
-    await panel.getByText('Say it was raised from Connect › Connections').waitFor();
+    await panel.getByText('Say it was raised from Connections').waitFor();
     await shot(page, 'ticket-new');
     await panel.getByRole('button', { name: 'Send to Silo support' }).click();
     await panel.getByRole('heading', { name: 'The CRM connection will not test' }).waitFor();

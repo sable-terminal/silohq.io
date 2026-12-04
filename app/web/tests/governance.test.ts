@@ -126,7 +126,8 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
   });
 
   test('the change, verified, with its receipt; a revert is prepared as its own change', async () => {
-    await page.getByRole('navigation', { name: 'Governance sections' }).getByRole('link', { name: 'Changes', exact: true }).click();
+    // Approvals is an area of its own (the production UI, 3 Dec): back to Governance from the sidebar.
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Governance', exact: true }).click();
     await page.waitForURL(/\/governance\/changes\//);
     const done = page.getByRole('table', { name: 'Changes' }).getByRole('row').filter({ hasText: 'Done and verified' });
     await done.waitFor();

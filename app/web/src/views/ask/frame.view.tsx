@@ -34,10 +34,15 @@ export function groupByAge<T extends ThreadRow>(threads: readonly T[]): { label:
   return groups.filter((g) => g.threads.length > 0);
 }
 
-export function AskFrame({ place, threadId, working = false, children }: { place: AskPlace; threadId?: string | undefined; working?: boolean; children: ReactNode }) {
+export function AskFrame({ place, threadId, beside, children }: {
+  place: AskPlace; threadId?: string | undefined;
+  /** What is open beside the conversation: what Ask made (the work pane), or the inspector. The rail steps aside for either. */
+  beside?: 'pane' | 'inspector' | undefined;
+  children: ReactNode;
+}) {
   const [shown, setShown] = useStored<boolean>('silo.ask.rail', true);
   return (
-    <div className={styles.layout} data-working={working} data-rail={shown ? 'shown' : 'hidden'}>
+    <div className={styles.layout} data-working={beside !== undefined} data-beside={beside} data-rail={shown ? 'shown' : 'hidden'}>
       {shown ? <AskRail place={place} threadId={threadId} onHide={() => setShown(false)} /> : (
         <div className={styles.railStrip}>
           <IconButton icon="sidebarExpand" label="Show your threads" onClick={() => setShown(true)} />
@@ -55,12 +60,14 @@ function AskRail({ place, threadId, onHide }: { place: AskPlace; threadId: strin
   const [checking, setChecking] = useState(false);
   const threads = useQuery('listAskThreads', { query: { ...(search === '' ? {} : { search }), archived: archived ? 'true' : 'false' } }, { keepPrevious: true });
   const groups = groupByAge(threads.data?.threads ?? []);
+  // The page's heading where the page has none of its own (a thread); beside a page with its own, a label.
+  const Title = place === 'threads' ? 'h1' : 'p';
   return (
     <nav className={styles.side} aria-label="Your threads">
       {checking ? <ChecksDialog onClose={() => setChecking(false)} /> : null}
       <div className={styles.sideTop}>
         <div className={styles.sideHead}>
-          <h1 className={styles.sideTitle}><Icon name="ask" size={18} />Ask</h1>
+          <Title className={styles.sideTitle}><Icon name="ask" size={18} />Ask</Title>
           <IconButton size="sm" icon="sidebarCollapse" label="Hide your threads" onClick={onHide} />
         </div>
         <LinkButton href="/ask/threads/" icon="plus" variant={place === 'threads' && threadId === undefined ? 'secondary' : 'primary'} className={styles.newThread}>New question</LinkButton>

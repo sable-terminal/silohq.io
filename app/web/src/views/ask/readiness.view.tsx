@@ -23,6 +23,9 @@ export function AskReadiness() {
   // With nothing in the model, object types waiting in a proposal are the one thing to finish (the UI walkthrough:
   // Gmail's were approved and never applied, and Ask only said to connect a system).
   const proposalsPermit = usePermit('listOntologyProposals');
+  // Each next step is offered to whoever may take it; anyone else is told who can (the Ask workspace, 4 Dec).
+  const mayConnect = usePermit('createConnection').allowed !== false;
+  const mayDerive = usePermit('startOntologyDerivation').allowed !== false;
   const empty = vocabulary !== undefined && vocabulary.objectTypes.length === 0;
   const proposals = useQuery('listOntologyProposals', empty && proposalsPermit.allowed === true ? { query: { status: 'open', limit: 20 } } : null);
   if (vocabulary === undefined) return null;
@@ -44,10 +47,15 @@ export function AskReadiness() {
     );
   }
   if (vocabulary.objectTypes.length === 0) {
+    const anyActive = all.some((c) => c.status === 'active');
     return (
       <Banner tone="info" title="Nothing to ask about yet">
-        Ask answers about object types (customers, orders, messages), and there are none yet. <Link href="/connect/connections/?new=1">Connect a system</Link>
-        {all.some((c) => c.status === 'active') ? <>, or <Link href="/ontology/derive/">turn a connected one into object types</Link></> : ', then turn it into object types'}.
+        Ask answers about object types (customers, orders, messages), and there are none yet.{' '}
+        {mayConnect ? (
+          <><Link href="/connect/connections/?new=1">Connect a system</Link>{anyActive && mayDerive ? <>, or <Link href="/ontology/derive/">turn a connected one into object types</Link></> : ', then turn it into object types'}.</>
+        ) : anyActive && mayDerive ? (
+          <><Link href="/ontology/derive/">Turn a connected system into object types</Link>, and Ask can answer about it.</>
+        ) : 'An administrator of your organisation connects its systems; once they have, Ask can answer about them.'}
       </Banner>
     );
   }
@@ -59,7 +67,8 @@ export function AskReadiness() {
     <Banner tone="info" title="What Ask cannot answer about yet">
       <ul className={styles.readiness}>
         {unread.map((c) => (
-          <li key={c.id}>{c.name} is connected, but nothing reads it yet. <Link href={`/ontology/derive/?connection=${c.id}`}>Turn it into object types</Link> and Ask can answer about it.</li>
+          <li key={c.id}>{c.name} is connected, but nothing reads it yet.{' '}
+            {mayDerive ? <><Link href={`/ontology/derive/?connection=${c.id}`}>Turn it into object types</Link> and Ask can answer about it.</> : 'Once someone who looks after your organisation model turns it into object types, Ask can answer about it.'}</li>
         ))}
         {settingUp.map((c) => (
           <li key={c.id}>{c.name} is still being connected. <Link href={connectionHref(c.id)}>Finish connecting it</Link>.</li>
