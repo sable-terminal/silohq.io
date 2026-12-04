@@ -173,14 +173,50 @@ These need backend work. None is faked in the interface.
 - **"What if" from an answer of totals.** An answer of groups ("orders by supplier") holds no records to fail. The
   person asks for the list, then chooses one.
 
+## Stage 3: Approvals as a queue (4 December 2026)
+
+Approvals was a table, and each approval opened in a drawer over it. Deciding three meant opening, reading, deciding and
+closing three times. Now it is one screen a person works through, as they would an inbox.
+
+**The rail lists what waits, soonest to expire first**, because an approval that expires discards its change. Each
+entry says:
+- what it is, in words: the Action and what it writes ("Set score: 1 record of Contacts");
+- who asked;
+- how many approvals it has, of how many it needs;
+- when it expires, marked once it is within four hours.
+
+Three tabs sit over the list:
+- **For you**: what waits for your decision now;
+- **All waiting**: everything waiting that you may see;
+- **Asked by you**: what you proposed, while it waits.
+
+**The first opens beside the list without a click.** It reads as it did:
+- what is approved: each field before and after, and the findings on the records it writes;
+- who may approve, and every step.
+
+**The decision stays in view** at the foot of the pane: a comment, Reject, and Approve what you read. You still approve
+exactly what you read: the decision quotes the hash of what was shown (D264).
+
+**Once you decide, the next opens**, until "Nothing waits for you". J and K move to the next and the previous.
+
+Where an approval is not yours to decide (it is someone else's turn, or you asked for it), the pane says so instead of
+offering buttons. An approval opened from a notification opens in the pane, whether or not it still waits. Apps keep
+their approvals widget: a table, each approval opening in a drawer.
+
+Not done, on purpose or for want of backend work:
+- **No approving several at once.** Each decision quotes the hash of the one change read; a decision on many would
+  approve changes unread.
+- **Decided approvals are not listed.** The approvals service lists only what waits. Governance › Changes holds every
+  change and its outcome.
+- **"Asked by you" reads the first 100 waiting.** The service has no "asked by" filter.
+
 ## Next
 
-1. Approvals as a queue a person can work through.
-2. Findings: what to do next on each one, and fixing it from there.
-3. Proposing from the thread (the draft kept on the turn), then comparing responses once the backend can price them.
-4. Fewer, plainer pages in Manage Silo:
+1. Findings: what to do next on each one, and fixing it from there.
+2. Proposing from the thread (the draft kept on the turn), then comparing responses once the backend can price them.
+3. Fewer, plainer pages in Manage Silo:
    - the model's proposals, branches and versions as one history;
    - Apps and tools as one library with filters;
    - Files as one list with filters.
-5. A pass through every screen as a non-technical person would use it, with screenshots, fixing wording and empty
+4. A pass through every screen as a non-technical person would use it, with screenshots, fixing wording and empty
    states.

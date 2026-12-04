@@ -8,20 +8,23 @@
 // step: who may approve, who did, in order where it is sequential.
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, FormActions, TextArea } from '../../components/field.component.tsx';
-import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
+import { FormActions, TextArea, TextField } from '../../components/field.component.tsx';
+import { Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { Icon } from '../../components/icon.component.tsx';
+import { TabPanel, Tabs, type TabDef } from '../../components/tabs.component.tsx';
+import { typing } from '../../shell/shortcuts.shell.ts';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useMutation, usePermit, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useConnectionNames } from '../../hooks/connections.hook.ts';
@@ -34,6 +37,7 @@ import { UndoConfirm } from './undo.view.tsx';
 import { ClauseExplanation, statementOf } from '../explorer/findings.view.tsx';
 import { findingHref } from '../../navigation/links.navigation.ts';
 import styles from './governance.view.module.css';
+import q from './approvals.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 
 type Chain = Output<'getApprovalChain'>;
@@ -165,6 +169,44 @@ function useSubject(chain: Chain): { hash: string | null | undefined; body: Reac
   ) };
 }
 
+/** A value as the queue says it, short: "empty", the figure or the words, cut at 28 characters. */
+function brief(value: unknown): string {
+  if (value === null || value === undefined || value === '') return 'empty';
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return text.length > 28 ? `${text.slice(0, 27)}…` : text;
+}
+
+/**
+ * A chain in a few words, as its row in the queue and its heading say it: for a change, the Action and what it writes
+ * ("Set score: 1 record of Contacts") and, for one record, what changes on it ("Score 20 → 77"), read from the preview the
+ * proposer and approvers are shown.
+ */
+function useChainSummary(c: Chain): { title: string; change?: string | undefined } {
+  const { lookup } = useVocabulary();
+  const isChange = c.subject.kind === 'mutation';
+  const mutation = useQuery('getMutation', isChange ? { params: { mutationId: c.subject.id } } : null, { staleMs: 60_000 });
+  const permit = usePermit('listActionTypes');
+  const types = useQuery('listActionTypes', isChange && permit.allowed === true ? { query: { status: 'confirmed', limit: 500 } } : null, { staleMs: 5 * 60_000 });
+  const m = mutation.data;
+  if (m === undefined) return { title: SUBJECT[c.subjectKind] };
+  const what = `${plural(m.rowCount, 'record')} of ${lookup?.typeName(m.objectTypeId, true) ?? 'objects'}`;
+  const action = m.genericEdit ? undefined : types.data?.actionTypes.find((t) => t.current?.id === m.actionTypeVersionId)?.displayName;
+  const title = action !== undefined ? `${action}: ${what}` : `${m.genericEdit ? 'An edit to' : 'A change to'} ${what}`;
+  const rows = m.preview?.rows ?? [];
+  if (m.rowCount !== 1 || rows.length === 0) return { title };
+  const fields = rows.filter((r) => r.field !== null);
+  const first = fields[0];
+  if (first === undefined) {
+    const op = rows[0]!;
+    return { title, change: op.operation === 'delete' ? 'Removes the record' : op.operation === 'create' ? 'A new record' : op.customAction !== undefined ? humanise(op.customAction) : undefined };
+  }
+  const value = first.proposedUnknown === true ? 'set by the system' : first.proposedAbsent ? 'removed' : brief(first.proposed);
+  const change = `${humanise(first.field!)} ${first.priorAbsent ? 'empty' : brief(first.prior)} → ${value}`;
+  return { title, change: fields.length > 1 ? `${change}, and ${plural(fields.length - 1, 'other field')}` : change };
+}
+
+const RISK_TONE = { data: 'neutral', bulk: 'neutral', external: 'warn', physical: 'danger' } as const;
+
 function ChainDetail({ chainId, onClose }: { chainId: string; onClose: () => void }) {
   const read = useQuery('getApprovalChain', { params: { chainId } });
   const c = read.data;
@@ -172,11 +214,22 @@ function ChainDetail({ chainId, onClose }: { chainId: string; onClose: () => voi
   return <ChainBody key={c.id} chain={c} onClose={onClose} />;
 }
 
-function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void }) {
+function ChainBody({ chain: c, onClose, pane = false, forYou, onDecided }: {
+  chain: Chain;
+  /** The drawer's close; the queue's pane has none. */
+  onClose?: () => void;
+  /** Shown in the queue, beside the list, rather than in a drawer. */
+  pane?: boolean;
+  /** Whether a step waits for this person now, where the queue knows it; undefined where it is not known. */
+  forYou?: boolean | undefined;
+  /** After a decision is recorded: the queue opens the next. */
+  onDecided?: ((chainId: string) => void) | undefined;
+}) {
   const say = useToast();
   const people = useDirectory();
   const connectionName = useConnectionNames();
   const workspace = useWorkspace();
+  const { title, change } = useChainSummary(c);
   const decide = useMutation('decideApproval', { invalidates: ['listApprovalInbox', 'getMutation', 'getApprovalChain'] });
   const [comment, setComment] = useState('');
   const [rejecting, setRejecting] = useState(false);
@@ -196,44 +249,119 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
     if (r.ok) {
       say(decision === 'approved' ? (r.data.status === 'approved' ? 'Approved: it goes ahead' : 'Approved; it waits for the others') : 'Rejected');
       setRejecting(false);
+      onDecided?.(c.id);
     }
   };
+
+  const what = (
+    <Section title="What you are approving">
+      {subject.error !== undefined ? <ErrorMessage error={subject.error} /> : subject.body}
+    </Section>
+  );
+  const who = (
+    <Section title="Who may approve">
+      <ul className={styles.plainList}>
+        {c.conditions.map((x) => (
+          <li key={x.id}>{plural(x.count, 'approval')} from {QUALIFICATION[x.qualification]}{x.requiresAdmin ? ', an admin' : ''}{x.selfApprovalPermitted ? '' : '; never the requester'}</li>
+        ))}
+        {pane && c.approvalsRequired > 1 ? <li>{c.sequential ? 'One after another, in order' : 'In any order'}</li> : null}
+      </ul>
+      {c.standingApproverMembershipId !== null ? (
+        <Banner tone="info">Approved in advance by {people.nameOf(c.standingApproverMembershipId)}'s standing approval for a Cron, within its bounds.</Banner>
+      ) : null}
+      {c.standingFallback !== null ? (
+        <Banner tone="info">A Cron's standing approval could not cover this change: {STANDING_FALLBACK[c.standingFallback]}. It waits for people.</Banner>
+      ) : null}
+      {c.valueConditions.length > 0 ? (
+        <ul className={styles.plainList} aria-label="Why a policy applies">{c.valueConditions.map((v) => (
+          <li key={v.policyId}>
+            {v.evaluated ? 'Asked for because its values meet ' : 'Asked for because a policy changed after the preview, so its condition was not checked: '}
+            <code className={styles.mono}>{v.condition}</code>
+          </li>
+        ))}</ul>
+      ) : null}
+      <DataTable label="Steps" rows={c.steps} rowKey={(s) => s.id} dense columns={[
+        { id: 'rule', header: 'Step', primary: true, cell: (s) => `${s.sequence !== null ? `${s.sequence}. ` : ''}${ruleText(s.qualifyingRule, c.conditions, connectionName)}` },
+        { id: 'who', header: 'Approver', width: 'md', cell: (s) => (s.approverMembershipId === null ? (s.offered ? 'Open' : 'Not yet offered') : people.nameOf(s.approverMembershipId)) },
+        { id: 'decision', header: 'Decision', width: 'md', cell: (s) => (s.decision === null ? '—' : <Status tone={s.decision === 'approved' ? 'ok' : 'danger'}>{s.decision}{s.decidedAt !== null ? ', ' : ''}{s.decidedAt !== null ? <Time value={s.decidedAt} /> : null}</Status>) },
+      ]} />
+    </Section>
+  );
+  const floor = c.floorOverrodePolicy ? <Banner tone="info">Silo's minimum for this kind of change asks for more than your policy does.</Banner> : null;
+  const buttons = (
+    <FormActions>
+      <Button variant="ghost" blocked={decide.blocked} disabled={subject.hash == null} onClick={() => setRejecting(true)}>Reject</Button>
+      <Button variant="primary" pending={decide.pending} disabled={ticking && !understood}
+        blocked={decide.blocked ?? (subject.hash == null ? 'Read what is being approved first' : undefined)} onClick={() => void run('approved')}>Approve what you read</Button>
+    </FormActions>
+  );
+  const rejectDialog = (
+    <Dialog open={rejecting} onClose={() => setRejecting(false)} title="Reject it?" size="sm" busy={decide.pending}>
+      <div className={styles.form}>
+        <p>It does not go ahead. The person who asked is told, with your comment.</p>
+        <FormActions><Button onClick={() => setRejecting(false)}>Cancel</Button><Button variant="danger" pending={decide.pending} onClick={() => void run('rejected')}>Reject</Button></FormActions>
+      </div>
+    </Dialog>
+  );
+
+  if (pane) {
+    // The queue: what it is and how long it has, then what is approved, then who may approve; the decision stays in view.
+    return (
+      <article className={q.pane} aria-label="Approval">
+        <div className={q.paneScroll}>
+          <div className={q.paneInner}>
+            <header className={q.paneHead}>
+              <p className={q.kicker}>
+                {SUBJECT[c.subjectKind]}
+                {c.riskClass !== null && c.riskClass !== 'data' ? <Badge tone={RISK_TONE[c.riskClass]}>{`${humanise(c.riskClass)} risk`}</Badge> : null}
+              </p>
+              <h2 className={q.paneTitle}>{title}</h2>
+              {change !== undefined ? <p className={q.paneChange}>{change}</p> : null}
+              <p className={q.paneFacts}>
+                <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge>
+                <span>{c.approvalsReceived} of {c.approvalsRequired} approvals</span>
+                <span>Asked by {people.nameOf(c.requesterMembershipId)}, <Time value={c.createdAt} /></span>
+                {pending ? <span>Expires <Time value={c.expiresAt} /></span> : null}
+              </p>
+            </header>
+            {floor}
+            {what}
+            {who}
+          </div>
+        </div>
+        {pending ? (
+          <div className={q.decide} role="group" aria-label="Your decision">
+            {forYou === false ? (
+              <p className={q.notYours}><Icon name="info" size={14} />{mine ? 'You asked for this. It waits for the approvers it needs.' : 'This waits for someone else: you may read it, and they decide.'}</p>
+            ) : (
+              <div className={q.decideRow}>
+                <div className={q.decideNote}>
+                  {mine ? <p className={q.notYours}><Icon name="info" size={14} />You asked for this; someone else approves it unless self-approval is permitted.</p> : null}
+                  {ticking && subject.undo !== undefined ? <UndoConfirm undo={subject.undo} checked={understood} onChange={setUnderstood} doing="approve" /> : null}
+                  <TextField label="Comment (optional)" value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} hint="Recorded with your decision, and told to the person who asked." />
+                  {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
+                </div>
+                {buttons}
+              </div>
+            )}
+          </div>
+        ) : null}
+        {rejectDialog}
+      </article>
+    );
+  }
+
   return (
-    <Dialog open onClose={onClose} drawer title={SUBJECT[c.subjectKind]} busy={decide.pending}
+    <Dialog open onClose={onClose ?? (() => undefined)} drawer title={SUBJECT[c.subjectKind]} busy={decide.pending}
       description={<span className={styles.row}><Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge><span>{c.approvalsReceived} of {c.approvalsRequired} approvals</span></span>}>
       <div className={styles.stack} data-grow-host="">
         <Properties items={[
           ['Asked by', people.nameOf(c.requesterMembershipId)], ['Asked', <Time key="a" value={c.createdAt} />],
           ['Expires', <Time key="e" value={c.expiresAt} exact />], ['Order', c.sequential ? 'One after another' : 'Any order'],
         ]} />
-        {c.floorOverrodePolicy ? <Banner tone="info">Silo's minimum for this kind of change asks for more than your policy does.</Banner> : null}
-        <Section title="What you are approving">
-          {subject.error !== undefined ? <ErrorMessage error={subject.error} /> : subject.body}
-        </Section>
-        <Section title="Who may approve">
-          <ul className={styles.plainList}>{c.conditions.map((x) => (
-            <li key={x.id}>{plural(x.count, 'approval')} from {QUALIFICATION[x.qualification]}{x.requiresAdmin ? ', an admin' : ''}{x.selfApprovalPermitted ? '' : '; never the requester'}</li>
-          ))}</ul>
-          {c.standingApproverMembershipId !== null ? (
-            <Banner tone="info">Approved in advance by {people.nameOf(c.standingApproverMembershipId)}'s standing approval for a Cron, within its bounds.</Banner>
-          ) : null}
-          {c.standingFallback !== null ? (
-            <Banner tone="info">A Cron's standing approval could not cover this change: {STANDING_FALLBACK[c.standingFallback]}. It waits for people.</Banner>
-          ) : null}
-          {c.valueConditions.length > 0 ? (
-            <ul className={styles.plainList} aria-label="Why a policy applies">{c.valueConditions.map((v) => (
-              <li key={v.policyId}>
-                {v.evaluated ? 'Asked for because its values meet ' : 'Asked for because a policy changed after the preview, so its condition was not checked: '}
-                <code className={styles.mono}>{v.condition}</code>
-              </li>
-            ))}</ul>
-          ) : null}
-          <DataTable label="Steps" rows={c.steps} rowKey={(s) => s.id} dense columns={[
-            { id: 'rule', header: 'Step', primary: true, cell: (s) => `${s.sequence !== null ? `${s.sequence}. ` : ''}${ruleText(s.qualifyingRule, c.conditions, connectionName)}` },
-            { id: 'who', header: 'Approver', width: 'md', cell: (s) => (s.approverMembershipId === null ? (s.offered ? 'Open' : 'Not yet offered') : people.nameOf(s.approverMembershipId)) },
-            { id: 'decision', header: 'Decision', width: 'md', cell: (s) => (s.decision === null ? '—' : <Status tone={s.decision === 'approved' ? 'ok' : 'danger'}>{s.decision}{s.decidedAt !== null ? ', ' : ''}{s.decidedAt !== null ? <Time value={s.decidedAt} /> : null}</Status>) },
-          ]} />
-        </Section>
+        {floor}
+        {what}
+        {who}
         {pending ? (
           <Panel>
             <div className={styles.form}>
@@ -242,21 +370,12 @@ function ChainBody({ chain: c, onClose }: { chain: Chain; onClose: () => void })
               <TextArea label="Comment (optional)" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} hint="Recorded with your decision." />
               {ticking && subject.undo !== undefined ? <UndoConfirm undo={subject.undo} checked={understood} onChange={setUnderstood} doing="approve" /> : null}
               {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
-              <FormActions>
-                <Button variant="ghost" blocked={decide.blocked} disabled={subject.hash == null} onClick={() => setRejecting(true)}>Reject</Button>
-                <Button variant="primary" pending={decide.pending} disabled={ticking && !understood}
-                  blocked={decide.blocked ?? (subject.hash == null ? 'Read what is being approved first' : undefined)} onClick={() => void run('approved')}>Approve what you read</Button>
-              </FormActions>
+              {buttons}
             </div>
           </Panel>
         ) : null}
       </div>
-      <Dialog open={rejecting} onClose={() => setRejecting(false)} title="Reject it?" size="sm" busy={decide.pending}>
-        <div className={styles.form}>
-          <p>It does not go ahead. The person who asked is told, with your comment.</p>
-          <FormActions><Button onClick={() => setRejecting(false)}>Cancel</Button><Button variant="danger" pending={decide.pending} onClick={() => void run('rejected')}>Reject</Button></FormActions>
-        </div>
-      </Dialog>
+      {rejectDialog}
     </Dialog>
   );
 }
@@ -272,7 +391,7 @@ export function ApprovalInbox({ forMe, chainParam = 'chain' }: { forMe: boolean;
       <QueryView query={inbox} what="Approvals" isEmpty={(d) => d.chains.length === 0} empty={<Tutorial of="governance.approvals" icon="check" title="Nothing waits for you">When a change, purge, scan or declassification needs your approval, it is here.</Tutorial>}>
         {(d) => (
           <DataTable label="Approvals" rows={d.chains} rowKey={(c) => c.id} rowHref={(c) => `?${new URLSearchParams({ ...Object.fromEntries(params), [chainParam]: c.id }).toString()}`} columns={[
-            { id: 'what', header: 'What', primary: true, cell: (c) => <span className={styles.row}>{SUBJECT[c.subjectKind]}{c.riskClass !== null ? <Badge tone={c.riskClass === 'physical' ? 'danger' : c.riskClass === 'external' ? 'warn' : 'neutral'}>{c.riskClass}</Badge> : null}</span> },
+            { id: 'what', header: 'What', primary: true, cell: (c) => <span className={styles.row}>{SUBJECT[c.subjectKind]}{c.riskClass !== null ? <Badge tone={RISK_TONE[c.riskClass]}>{c.riskClass}</Badge> : null}</span> },
             { id: 'by', header: 'Asked by', width: 'md', cell: (c) => people.nameOf(c.requesterMembershipId) },
             { id: 'progress', header: 'Approvals', width: 'sm', cell: (c) => `${c.approvalsReceived} of ${c.approvalsRequired}` },
             { id: 'state', header: 'State', width: 'sm', cell: (c) => <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge> },
@@ -285,14 +404,163 @@ export function ApprovalInbox({ forMe, chainParam = 'chain' }: { forMe: boolean;
   );
 }
 
+// ----------------------------------------------------------------------------- the queue (the production UI, 4 Dec 2026)
+// Approvals as a queue a person works through: what waits down a rail, soonest to expire first; the one chosen open beside
+// it, read and decided there; and after each decision the next opens, until nothing waits. J and K move through the list.
+
+type QueueView = 'mine' | 'all' | 'asked';
+
+/** Soonest to expire first: what must be decided before it lapses comes first. */
+const byDue = (a: Chain, b: Chain) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt);
+
+const EMPTY: Record<QueueView, string> = {
+  mine: 'Nothing waits for you.', all: 'Nothing waits for anyone you can see.', asked: 'Nothing you asked for is waiting.',
+};
+
+/** Within four hours of expiring: said so in the queue. An expired chain discards its change. */
+const SOON_MS = 4 * 3_600_000;
+
+function QueueItem({ chain: c, current, href }: { chain: Chain; current: boolean; href: string }) {
+  const people = useDirectory();
+  const { title, change } = useChainSummary(c);
+  const soon = Date.parse(c.expiresAt) - Date.now() < SOON_MS;
+  return (
+    <li>
+      <Link href={href as never} scroll={false} className={q.item} aria-current={current ? 'true' : undefined} data-chain={c.id}>
+        <span className={q.itemTitle}>{title}</span>
+        {change !== undefined ? <span className={q.itemChange}>{change}</span> : null}
+        <span className={q.itemMeta}>
+          <span>{people.nameOf(c.requesterMembershipId)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{c.approvalsReceived} of {c.approvalsRequired} approvals</span>
+          {c.riskClass === 'external' || c.riskClass === 'physical' ? <Badge tone={RISK_TONE[c.riskClass]}>{c.riskClass}</Badge> : null}
+        </span>
+        <span className={q.itemDue} data-soon={soon ? '' : undefined}>Expires <Time value={c.expiresAt} /></span>
+      </Link>
+    </li>
+  );
+}
+
+function ChainPane({ chainId, forYou, onDecided }: { chainId: string; forYou: boolean | undefined; onDecided: (chainId: string) => void }) {
+  const read = useQuery('getApprovalChain', { params: { chainId } });
+  const c = read.data;
+  if (c === undefined) {
+    return <div className={q.paneWait}>{read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading it" />}</div>;
+  }
+  return <ChainBody key={c.id} chain={c} pane forYou={forYou} onDecided={onDecided} />;
+}
+
 export function Approvals() {
   const [params, set] = useParams();
-  const forMe = params.get('all') !== '1';
+  const workspace = useWorkspace();
   usePageContext({ scope: { kind: 'page', page: 'governance' }, scopeLabel: 'Approvals' });
+  useEffect(() => {
+    document.title = 'Approvals · Silo';
+  }, []);
+  // ?all=1 is the address the page had before the queue.
+  const view: QueueView = params.get('view') === 'asked' ? 'asked' : params.get('view') === 'all' || params.get('all') === '1' ? 'all' : 'mine';
+  const forMe = useQuery('listApprovalInbox', { query: { limit: 100, forMe: 'true' as const } }, { refreshMs: 60_000 });
+  const every = useQuery('listApprovalInbox', { query: { limit: 100 } }, { refreshMs: 60_000 });
+  // Decided here, and gone from "For you" at once, before the list is read again.
+  const [decided, setDecided] = useState<ReadonlySet<string>>(() => new Set());
+  const me = workspace.session.membershipId;
+  const lists: Record<QueueView, Chain[] | undefined> = {
+    mine: forMe.data?.chains.filter((c) => !decided.has(c.id)).sort(byDue),
+    all: every.data?.chains.slice().sort(byDue),
+    asked: every.data?.chains.filter((c) => c.requesterMembershipId === me).sort(byDue),
+  };
+  const shown = lists[view];
+  const query = view === 'mine' ? forMe : every;
+  const chosen = params.get('chain') ?? shown?.[0]?.id;
+  const order = (shown ?? []).map((c) => c.id).join(' ');
+
+  const pick = useCallback((id: string | undefined) => {
+    set({ chain: id });
+    if (id !== undefined) requestAnimationFrame(() => document.querySelector(`[data-chain="${id}"]`)?.scrollIntoView({ block: 'nearest' }));
+  }, [set]);
+  const onDecided = (id: string) => {
+    const list = shown ?? [];
+    const at = list.findIndex((c) => c.id === id);
+    if (view === 'mine') {
+      const rest = list.filter((c) => c.id !== id);
+      setDecided((d) => new Set(d).add(id));
+      pick((rest[Math.max(0, at)] ?? rest[at - 1])?.id);
+    } else {
+      pick(list[at + 1]?.id ?? id);
+    }
+  };
+
+  // J and K: the next and the previous in the list, as in a mail client; never while typing or in a dialog.
+  useEffect(() => {
+    const ids = order === '' ? [] : order.split(' ');
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || document.querySelector('dialog[open]') !== null) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'j' && key !== 'k') return;
+      const at = chosen === undefined ? -1 : ids.indexOf(chosen);
+      const next = ids[key === 'j' ? at + 1 : at - 1];
+      if (next === undefined) return;
+      event.preventDefault();
+      pick(next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [order, chosen, pick]);
+
+  const tabs: TabDef<QueueView>[] = [
+    { id: 'mine', label: 'For you', count: lists.mine?.length },
+    { id: 'all', label: 'All waiting', count: lists.all?.length },
+    { id: 'asked', label: 'You asked', count: lists.asked?.length },
+  ];
+  const hrefOf = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set('chain', id);
+    return `?${next.toString()}`;
+  };
+  const waitsForYou = forMe.data === undefined ? undefined : new Set(lists.mine?.map((c) => c.id));
+
   return (
-    <Page title="Approvals" description="What waits for a person's decision. You approve exactly what you read: if it changes after you looked, your decision is refused." crumbs={[{ label: 'Governance' }]}>
-      <Toolbar><Checkbox label="Show every approval, not only those waiting for me" checked={!forMe} onChange={() => set({ all: forMe ? '1' : undefined })} /></Toolbar>
-      <ApprovalInbox forMe={forMe} />
-    </Page>
+    <div className={q.queue}>
+      <div className={q.rail}>
+        <div className={q.railTop}>
+          <h1 className={q.railTitle}><Icon name="check" size={18} />Approvals</h1>
+          <p className={q.railLead}>Nothing is written until it is approved. You approve exactly what you read: if it changes after you looked, your decision is refused.</p>
+          <Tabs tabs={tabs} current={view} label="Which approvals" onChange={(v) => set({ view: v === 'mine' ? undefined : v, all: undefined, chain: undefined })} />
+        </div>
+        <TabPanel id={view}>
+          <div className={q.railList}>
+            {shown === undefined ? (query.status === 'error' ? <ErrorMessage error={query.error} onRetry={query.refetch} /> : <Loading label="Reading the approvals" block={false} />) : shown.length === 0 ? (
+              <p className={q.railEmpty}>{EMPTY[view]}</p>
+            ) : (
+              <ul className={q.items} aria-label="Waiting, soonest to expire first">
+                {shown.map((c) => <QueueItem key={c.id} chain={c} current={c.id === chosen} href={hrefOf(c.id)} />)}
+              </ul>
+            )}
+          </div>
+        </TabPanel>
+        {shown !== undefined && shown.length > 1 ? <p className={q.railFoot}><kbd>J</kbd> and <kbd>K</kbd> move to the next and the previous</p> : null}
+      </div>
+      <div className={q.main}>
+        {chosen !== undefined ? (
+          <ChainPane key={chosen} chainId={chosen} forYou={waitsForYou?.has(chosen)} onDecided={onDecided} />
+        ) : shown === undefined ? null : view === 'mine' && decided.size > 0 ? (
+          <div className={q.clear}>
+            <EmptyState icon="check" kind="none" title="Nothing else waits for you">
+              You decided {plural(decided.size, 'approval')} here. When another needs you, it is here, and you are told.
+            </EmptyState>
+          </div>
+        ) : view === 'mine' ? (
+          <div className={q.clear}>
+            <Tutorial of="governance.approvals" icon="check" title="Nothing waits for you">When a change, purge, scan or declassification needs your approval, it is here, soonest to expire first.</Tutorial>
+          </div>
+        ) : (
+          <div className={q.clear}>
+            <EmptyState icon="check" kind="none" title={view === 'all' ? 'Nothing is waiting' : 'Nothing you asked for is waiting'}>
+              {view === 'all' ? 'Every change, purge, scan and declassification you can see has been decided.' : 'What you propose waits here until its approvers decide.'}
+            </EmptyState>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

@@ -69,6 +69,11 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     }, keyed());
     assert.equal(proposed.status, 'awaiting_approval');
     mutationId = proposed.id;
+    // A second, behind it in the queue (the production UI, 4 Dec): it opens once the first is decided, and is rejected.
+    const second = await wb.gateway.call(proposeMutation, {
+      body: { actionTypeId: type.id, parameters: { score: 88 }, objects: [{ connectionId: wb.restConnection, reference: 'c3' }] } as never,
+    }, keyed());
+    assert.equal(second.status, 'awaiting_approval');
     const remove = await wb.gateway.call(proposeActionType, { body: { apiName: 'remove_contact', displayName: 'Remove contact', owningScopeId: wb.cell.scopes['engineering']! } }, keyed());
     await wb.gateway.call(publishActionTypeVersion, {
       params: { actionTypeId: remove.id },
@@ -98,30 +103,57 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     await wb?.close();
   });
 
-  test('a change waits for this admin: each field before and after, and approving approves exactly what was read', async () => {
+  test('approvals are a queue: the first open, each field before and after; approving approves exactly what was read, and the next opens', async () => {
     await page.waitForURL(`${origin}/governance/approvals/`);
-    const inbox = page.getByRole('table', { name: 'Approvals' });
-    const waiting = inbox.getByRole('row').filter({ hasText: 'A change' });
-    await waiting.waitFor();
-    assert.match(await waiting.innerText(), /0 of 1/);
-    await waiting.getByRole('link').first().click();
-    const drawer = page.getByRole('dialog', { name: 'A change' });
-    const diff = drawer.getByRole('table', { name: 'What it writes' });
+    const queue = page.getByRole('list', { name: 'Waiting, soonest to expire first' });
+    const items = queue.getByRole('link');
+    await items.nth(1).waitFor();
+    assert.equal(await items.count(), 2);
+    await queue.getByText(/^Set score: 1 record of /).first().waitFor();
+    await queue.getByText('Score 20 → 77').waitFor();
+    assert.match(await items.first().innerText(), /0 of 1 approvals/);
+    assert.equal(await page.getByRole('tab', { name: /^For you/ }).getAttribute('aria-selected'), 'true');
+    // The soonest to expire is open already, beside the list.
+    const pane = page.getByRole('article', { name: 'Approval' });
+    const diff = pane.getByRole('table', { name: 'What it writes' });
     await diff.waitFor();
     const row = diff.getByRole('row').filter({ hasText: 'c2' });
     const cells = await row.getByRole('cell').allInnerTexts();
     assert.deepEqual(cells.slice(-3), ['score', '20', '77'], cells.join(' | '));
     await shot(page, 'governance-approval');
-    await drawer.getByRole('button', { name: 'Approve what you read' }).click();
+    if (process.env['SCREENSHOTS_DIR'] !== undefined) {
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: 760, height: 900 });
+      await page.waitForTimeout(1000);
+      await shot(page, 'governance-approval-narrow');
+      await page.setViewportSize(size);
+      await page.waitForTimeout(500);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(500);
+      await shot(page, 'governance-approval-1440');
+      await page.setViewportSize(size);
+      await page.waitForTimeout(500);
+    }
+    await pane.getByRole('button', { name: 'Approve what you read' }).click();
     await page.getByText(/^Approved/).first().waitFor();
-    await drawer.getByRole('button', { name: 'Close' }).click();
-    await page.getByText('Nothing waits for you').waitFor();
+    // The next opens on its own; it is rejected, with a comment, and nothing waits.
+    await pane.getByRole('table', { name: 'What it writes' }).getByRole('row').filter({ hasText: 'c3' }).waitFor();
+    assert.equal(await items.count(), 1, 'the one decided has left the queue');
+    await queue.getByText('Score 30 → 88').waitFor();
+    await shot(page, 'governance-approval-next');
+    await pane.getByLabel('Comment (optional)').fill('Not this quarter');
+    await pane.getByRole('button', { name: 'Reject', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Reject it?' }).getByRole('button', { name: 'Reject', exact: true }).click();
+    await page.getByText('Nothing else waits for you').waitFor();
+    await page.getByText('Nothing waits for you.').waitFor();
+    await shot(page, 'governance-approval-clear');
     for (let i = 0; i < 100; i++) {
       const m = await wb.gateway.call(getMutation, { params: { mutationId } }, wb.cell.as(wb.root));
       if (m.completedAt !== null) { assert.equal(m.status, 'completed'); break; }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.equal(wb.contacts.get('c2')!.properties.score, 77, 'the CRM holds the approved value');
+    assert.equal(wb.contacts.get('c3')!.properties.score, 30, 'the rejected change wrote nothing');
     assert.deepEqual(problems, []);
   });
 
