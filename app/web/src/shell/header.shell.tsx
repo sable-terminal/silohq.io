@@ -1,7 +1,8 @@
 'use client';
 
 // The header. From the left: search (/ or Cmd-K), the + menu, the Lens chip (spec 38.9). On the
-// right, from the outside in: Profile at the edge, then Tickets, Help, Notifications and Settings.
+// right, from the outside in: Profile at the edge, then Tickets, Help, Notifications and Settings, and, while Silo works
+// on something for the person, Working on (background work, 4 Dec 2026).
 // Below 900 px wide the sidebar becomes a drawer, opened from the menu button at the far left.
 
 import { IconButton, LinkButton } from '../components/button.component.tsx';
@@ -11,6 +12,7 @@ import { useQuery } from '../data/query.data.ts';
 import { CreateMenu } from './create.shell.tsx';
 import { useWorkspace, type PanelName } from './context.shell.tsx';
 import { HelpPanel } from './help.shell.tsx';
+import { WorkingOn } from './jobs.shell.tsx';
 import { LensChip } from './lens.shell.tsx';
 import { NotificationsPanel } from './notifications.shell.tsx';
 import { ProfileMenu } from './profile.shell.tsx';
@@ -61,6 +63,7 @@ export function Header({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         <LensChip />
       </div>
       <div className={styles.end}>
+        <WorkingOn />
         <SplitButton />
         <LinkButton href="/settings/" variant="ghost" icon="settings" label="Settings" />
         <HeaderPanel name="notifications" label="Notifications" icon="bell" badge={unreadCount}>

@@ -64,7 +64,7 @@ const lastFor = (contract: AnyContract): Received | undefined => received.findLa
 
 const notification = (membershipId: string) => ({
   id: uuidv7(), organisationId: org, recipientMembershipId: membershipId, automationRunActionId: null, approvalChainId: uuidv7(),
-  findingId: null, simulationRunId: null, operatorAccessSessionId: null, receiptId: null, actionEventSubscriptionId: null, objectViewLayoutId: null, ontologyElementId: null, pipelineRunId: null, supportTicketMessageId: null, supportTicketId: null, useCaseQuestionId: null, kind: 'approval_waiting' as const, channel: 'in_app' as const,
+  findingId: null, simulationRunId: null, operatorAccessSessionId: null, receiptId: null, actionEventSubscriptionId: null, objectViewLayoutId: null, ontologyElementId: null, pipelineRunId: null, supportTicketMessageId: null, supportTicketId: null, useCaseQuestionId: null, backgroundJobId: null, kind: 'approval_waiting' as const, channel: 'in_app' as const,
   createdAt: new Date().toISOString(), deliveredAt: null, readAt: new Date().toISOString(), acknowledgeDueAt: null, acknowledgedAt: null,
 });
 

@@ -1,0 +1,152 @@
+'use client';
+
+// Background work (docs/siloBackgroundWork.doc.md; Tommy, 4 Dec 2026: "so long waiting times dont hold up a users day"):
+// what Silo is working on for the person, in the header of every page. It shows only while something is waiting or
+// working, or has just finished: each job in words, how far it has got, where its result appears, and a way to cancel
+// it. When one finishes while the person is in Silo, a toast says so and opens it; otherwise the bell does
+// (job_finished), and the notification opens where the result is.
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef } from 'react';
+import type { Output } from '../api/client.api.ts';
+import { Button } from '../components/button.component.tsx';
+import { Icon } from '../components/icon.component.tsx';
+import { Popover } from '../components/popover.component.tsx';
+import { Spinner } from '../components/spinner.component.tsx';
+import { ErrorMessage } from '../components/states.component.tsx';
+import { Time } from '../components/time.component.tsx';
+import { useToast } from '../components/toast.component.tsx';
+import { useMutation, useQuery } from '../data/query.data.ts';
+import styles from './jobs.shell.module.css';
+
+export type Job = Output<'listMyBackgroundJobs'>['jobs'][number];
+
+/**
+ * Each kind of job: what it is, in words, and where its result appears. A kind joins as its operation moves onto
+ * background work.
+ */
+const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefined }> = {};
+
+/** What a job is, in words. */
+export const jobWhat = (j: Job): string => KINDS[j.kind]?.what ?? 'Work you asked for';
+/** Where a job's result appears, where its kind says. */
+export const jobPlace = (j: Job): string | undefined => KINDS[j.kind]?.place?.(j);
+
+/** How far a job has got, as its stages say it. */
+const STAGES: Record<string, string> = {
+  context: 'Reading the conversation', planning: 'Working out how to answer', reading: 'Reading your systems', web: 'Searching the web',
+  documents: 'Reading your documents', recording: 'Writing it up',
+};
+
+export const isActive = (j: Job): boolean => j.status === 'queued' || j.status === 'running';
+
+/** A job's state, in words. */
+export function jobState(j: Job): string {
+  switch (j.status) {
+    case 'queued': return j.cancelRequested ? 'Cancelled' : 'Waiting to start';
+    case 'running': return j.cancelRequested ? 'Stopping' : (j.stage !== null ? STAGES[j.stage] : undefined) ?? 'Working';
+    case 'succeeded': return 'Finished';
+    case 'failed': return j.failureMessage ?? 'It could not be finished';
+    case 'cancelled': return 'Cancelled';
+    case 'interrupted': return j.failureMessage ?? 'Interrupted: ask for it again';
+  }
+}
+
+/** Finished jobs stay in the header for a few minutes; the bell keeps them after. */
+const RECENT_MS = 10 * 60_000;
+
+/** The person's jobs, read often while one is working and rarely otherwise; a toast when one finishes while they are here. */
+function useMyJobs() {
+  const say = useToast();
+  const router = useRouter();
+  const first = useQuery('listMyBackgroundJobs', {}, { refreshMs: 30_000, staleMs: 10_000 });
+  const active = (first.data?.jobs ?? []).some(isActive);
+  const fast = useQuery('listMyBackgroundJobs', active ? {} : null, { refreshMs: 2_000 });
+  const jobs = (active ? fast.data : undefined)?.jobs ?? first.data?.jobs ?? [];
+  // Jobs seen working in this page's life: when one of them finishes, the person is told here.
+  const working = useRef(new Set<string>());
+  useEffect(() => {
+    for (const j of jobs) {
+      if (isActive(j)) working.current.add(j.id);
+      else if (working.current.delete(j.id) && (j.status === 'succeeded' || j.status === 'failed' || j.status === 'interrupted')) {
+        const place = jobPlace(j);
+        say(j.status === 'succeeded' ? `${jobWhat(j)}: finished` : `${jobWhat(j)}: ${jobState(j)}`, {
+          tone: j.status === 'succeeded' ? 'ok' : 'danger',
+          ...(place === undefined ? {} : { action: { label: 'Open', onSelect: () => router.push(place as never) } }),
+        });
+      }
+    }
+  }, [jobs, say, router]);
+  return jobs;
+}
+
+function JobRow({ job }: { job: Job }) {
+  const say = useToast();
+  const cancel = useMutation('cancelBackgroundJob', { invalidates: ['listMyBackgroundJobs', 'readBackgroundJob'] });
+  const place = jobPlace(job);
+  const active = isActive(job);
+  return (
+    <li className={styles.row} data-status={job.status}>
+      <span className={styles.icon} aria-hidden="true">
+        {active ? <Spinner size={14} /> : <Icon name={job.status === 'succeeded' ? 'success' : job.status === 'cancelled' ? 'close' : 'warning'} size={14} />}
+      </span>
+      <span className={styles.text}>
+        {place !== undefined ? <Link href={place as never} className={styles.what}>{jobWhat(job)}</Link> : <span className={styles.what}>{jobWhat(job)}</span>}
+        <span className={styles.state}>{jobState(job)} · <Time value={job.finishedAt ?? job.queuedAt} /></span>
+        {cancel.error !== undefined ? <ErrorMessage error={cancel.error} /> : null}
+      </span>
+      {active && !job.cancelRequested ? (
+        <Button size="sm" variant="ghost" pending={cancel.pending} blocked={cancel.blocked}
+          onClick={() => void cancel.run({ params: { jobId: job.id } }).then((r) => {
+            if (r.ok) say(r.data.status === 'cancelled' ? 'Cancelled' : 'Stopping: it stops at its next safe point');
+          })}>Cancel</Button>
+      ) : null}
+    </li>
+  );
+}
+
+/** "Working on" in the header: shown while something is waiting or working, or has just finished. */
+export function WorkingOn() {
+  const jobs = useMyJobs();
+  const now = Date.now();
+  const shown = jobs.filter((j) => isActive(j) || (j.finishedAt !== null && now - Date.parse(j.finishedAt) < RECENT_MS));
+  const active = shown.filter(isActive).length;
+  if (shown.length === 0) return null;
+  const label = active > 0 ? `Working on ${active === 1 ? 'one thing' : `${active} things`} for you` : 'What Silo just finished for you';
+  return (
+    <Popover label={label} side="bottom" align="end" className={styles.panel}
+      renderTrigger={(props) => (
+        <button type="button" {...props} className={styles.trigger} data-active={active > 0 ? '' : undefined} aria-label={label} title={label}>
+          {active > 0 ? <Spinner size={14} /> : <Icon name="success" size={15} />}
+          <span className={styles.triggerText}>{active > 0 ? `Working on ${active}` : 'Done'}</span>
+        </button>
+      )}>
+      <div className={styles.body}>
+        <p className={styles.heading}>{active > 0 ? 'Silo is working on these: you can carry on, and you will be told when each is done.' : 'Finished in the last few minutes.'}</p>
+        <ul className={styles.list} aria-label="What Silo is working on for you">
+          {shown.map((j) => <JobRow key={j.id} job={j} />)}
+        </ul>
+      </div>
+    </Popover>
+  );
+}
+
+/** A finished job's notification, opened: where its result is, or what became of it. */
+export function JobOpening({ jobId }: { jobId: string }) {
+  const router = useRouter();
+  const job = useQuery('readBackgroundJob', { params: { jobId } });
+  const place = job.data === undefined ? undefined : jobPlace(job.data);
+  useEffect(() => {
+    if (place !== undefined) router.replace(place as never);
+  }, [place, router]);
+  if (job.error !== undefined) return <ErrorMessage error={job.error} onRetry={job.refetch} />;
+  if (job.data === undefined || place !== undefined) return null;
+  return (
+    <div className={styles.opening}>
+      <p className={styles.what}>{jobWhat(job.data)}</p>
+      <p className={styles.state}>{jobState(job.data)} · <Time value={job.data.finishedAt ?? job.data.queuedAt} /></p>
+    </div>
+  );
+}
+

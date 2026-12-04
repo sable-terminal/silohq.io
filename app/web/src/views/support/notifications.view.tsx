@@ -5,6 +5,7 @@
 // read and goes on to where it is dealt with; an item of another organisation says so and offers
 // to switch.
 
+import { JobOpening } from '../../shell/jobs.shell.tsx';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
@@ -57,6 +58,9 @@ export function NotificationsPage() {
     );
   }
   if (id !== undefined) return <Opening id={id} />;
+  // A finished job's notification (background work, 4 Dec 2026): where its result is, or what became of it.
+  const job = params.get('job');
+  if (job !== null) return <Page title="Your background work"><JobOpening jobId={job} /></Page>;
   return (
     <Page title="Notifications" description="What Silo has told you, newest first. Opening one marks it read."
       actions={<LinkButton href="/account/devices/" icon="settings">Where notifications go</LinkButton>}>

@@ -40,6 +40,8 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'pipeline_run_failed': return { text: 'A scheduled run of a pipeline you own failed', href: hrefWith('/studio/pipelines/', { run: n.pipelineRunId }), icon: 'error' };
     case 'support_replied': return { text: 'Silo support replied to your ticket', href: hrefWith('/support/', { ticket: n.supportTicketId }), icon: 'ticket' };
     case 'use_case_question': return { text: 'The AI FDE has a question for you about a use case', href: hrefWith('/connect/fde/', { question: n.useCaseQuestionId }), icon: 'sparkle' };
+    // Background work (4 Dec 2026): it opens where the result is.
+    case 'job_finished': return { text: 'Something you asked Silo to work on has finished', href: hrefWith('/notifications/', { job: n.backgroundJobId }), icon: 'success' };
   }
 }
 

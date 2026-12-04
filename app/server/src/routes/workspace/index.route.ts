@@ -3,6 +3,7 @@
 // sharing policy, re-run under the opener's own access, favourited onto a dashboard, and
 // transferred to the admin above a removed member.
 
+import { cancelBackgroundJob, listMyBackgroundJobs, readBackgroundJob } from '../../contracts/workspace/backgroundJob.contract.ts';
 import { recordWorkspaceInteraction } from '../../contracts/workspace/interaction.contract.ts';
 import {
   addFavourite, followResource, getPreferences, listFollows, readBriefing, readRail, unfollowResource, listFavourites, listTerminologySkins, markHomeSeen, removeFavourite, setTerminologySkin,
@@ -113,7 +114,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(setScopeSharingPolicy, c.setScopeSharingPolicy),
           route(transferViews, c.transferViews), route(listInheritedViews, c.listInheritedViews), route(reviewInheritedView, c.reviewInheritedView),
           route(getPreferences, c.getPreferences), route(readRail, c.readRail), route(readBriefing, c.readBriefing),
-          route(followResource, c.followResource), route(unfollowResource, c.unfollowResource), route(listFollows, c.listFollows), route(updatePreferences, c.updatePreferences), route(markHomeSeen, c.markHomeSeen),
+          route(followResource, c.followResource), route(unfollowResource, c.unfollowResource), route(listFollows, c.listFollows), route(listMyBackgroundJobs, c.listMyBackgroundJobs), route(readBackgroundJob, c.readBackgroundJob), route(cancelBackgroundJob, c.cancelBackgroundJob), route(updatePreferences, c.updatePreferences), route(markHomeSeen, c.markHomeSeen),
           route(listFavourites, c.listFavourites), route(addFavourite, c.addFavourite), route(removeFavourite, c.removeFavourite),
           route(listShortcuts, c.listShortcuts), route(addShortcut, c.addShortcut), route(updateShortcut, c.updateShortcut), route(removeShortcut, c.removeShortcut),
           route(listTerminologySkins, c.listTerminologySkins), route(setTerminologySkin, c.setTerminologySkin),

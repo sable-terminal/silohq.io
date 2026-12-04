@@ -1878,6 +1878,18 @@ create policy session_owner on iam.sessions
 revoke all on iam.sessions from public;
 grant select, insert, update on iam.sessions to silo_auth;
 
+-- Background work (4 Dec 2026) runs as the person who asked, and stops once the session it was
+-- asked in has ended: revoked (signed out, or by an administrator or a security response) or
+-- past its expiry. Not idleness: the person may have left while it works. A yes or no only;
+-- nothing of the session is shown.
+create function iam.session_live(p_session_id uuid) returns boolean
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select exists (select 1 from iam.sessions s where s.id = p_session_id and s.revoked_at is null and s.expires_at > now())
+$$;
+grant execute on function iam.session_live(uuid) to silo_app;
+
 -- ===========================================================================
 -- SSO configuration, SSO identity links, SCIM tokens
 -- ===========================================================================
@@ -2720,6 +2732,101 @@ as $$
   select t.organisation_id, t.id from platform.support_tickets t where t.reference = p_reference
 $$;
 grant execute on function platform.support_tickets_waiting(integer), platform.support_ticket_by_reference(text) to silo_app;
+
+-- ===========================================================================
+-- platform.background_jobs: slow work done after the request returns (4 Dec 2026)
+-- ===========================================================================
+-- What takes time (an Ask answer, a connector drafted, a scan) is recorded as a job and the
+-- request returns at once (docs/siloBackgroundWork.doc.md). The service that owns the kind
+-- runs it as the person who asked: their organisation, membership, user and session, with
+-- every permission checked again when it runs. A job holds references only, never a value:
+-- the record it fills (subject) and what it made (result). A worker claims it, reports in
+-- while it works, and finishes it; one whose worker stops reporting is claimed again once,
+-- then interrupted.
+create table platform.background_jobs (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  kind              text not null check (kind ~ '^[a-z][a-z0-9_]{2,62}$'),
+  -- The service that runs it (src/services/<service>).
+  service           text not null check (service ~ '^[a-z][a-z0-9-]{1,62}$'),
+  requested_by      uuid not null,
+  user_id           uuid not null,
+  -- The session it was asked in; it stops if that session ends. Null for work asked for outside one.
+  session_id        uuid,
+  subject           jsonb not null default '{}'::jsonb check (jsonb_typeof(subject) = 'object' and length(subject::text) <= 2000),
+  status            text not null default 'queued'
+                    check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted')),
+  -- How far it has got, as the page says it (planning, reading...).
+  stage             text check (stage is null or stage ~ '^[a-z][a-z0-9_]{1,40}$'),
+  attempts          integer not null default 0 check (attempts between 0 and 10),
+  claimed_by        text check (claimed_by is null or length(claimed_by) <= 200),
+  cancel_requested  boolean not null default false,
+  result            jsonb check (result is null or (jsonb_typeof(result) = 'object' and length(result::text) <= 2000)),
+  failure_code      text check (failure_code is null or failure_code ~ '^[a-z][a-z0-9_.]{2,80}$'),
+  -- Silo's own words for why it failed, never a value read from a system.
+  failure_message   text check (failure_message is null or length(failure_message) <= 500),
+  queued_at         timestamptz not null default now(),
+  started_at        timestamptz,
+  heartbeat_at      timestamptz,
+  finished_at       timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  check ((status in ('succeeded', 'failed', 'cancelled', 'interrupted')) = (finished_at is not null)),
+  check ((status in ('failed', 'interrupted')) = (failure_code is not null)),
+  check (status = 'queued' or started_at is not null or status = 'cancelled'),
+  check (status <> 'succeeded' or result is not null)
+);
+comment on table platform.background_jobs is
+  'Slow work done after its request returned, run by its owning service as the person who asked. References only.';
+create index background_jobs_queued on platform.background_jobs (service, queued_at) where status = 'queued';
+create index background_jobs_running on platform.background_jobs (service, heartbeat_at) where status = 'running';
+create index background_jobs_member on platform.background_jobs (organisation_id, requested_by, queued_at desc);
+create index background_jobs_finished on platform.background_jobs (finished_at) where finished_at is not null;
+select platform.enable_tenant_rls('platform.background_jobs');
+grant select, insert, update on platform.background_jobs to silo_app;
+create trigger background_jobs_frozen before update on platform.background_jobs
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'service', 'requested_by', 'user_id',
+    'session_id', 'subject', 'queued_at');
+
+-- A worker claims across organisations (the rows stay under RLS, as support's queue does): the
+-- queued jobs of its service, oldest first, and the running ones whose worker stopped reporting
+-- before p_lost_before and that have been tried fewer than twice. Identifiers only: the worker
+-- loads and runs each under its organisation's context.
+create function platform.claim_background_jobs(p_service text, p_worker text, p_lost_before timestamptz, p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql volatile security definer
+set search_path = pg_catalog
+as $$
+  update platform.background_jobs j
+     set status = 'running', attempts = j.attempts + 1, claimed_by = p_worker, started_at = coalesce(j.started_at, now()), heartbeat_at = now()
+   where j.id in (
+     select c.id from platform.background_jobs c
+      where c.service = p_service and not c.cancel_requested
+        and (c.status = 'queued' or (c.status = 'running' and c.heartbeat_at < p_lost_before and c.attempts < 2))
+      order by c.queued_at, c.id
+      limit p_limit
+      for update skip locked)
+  returning j.organisation_id, j.id
+$$;
+-- Running jobs lost twice (or lost with a cancellation asked for), finished as interrupted.
+create function platform.interrupt_lost_background_jobs(p_service text, p_lost_before timestamptz, p_limit integer)
+  returns table (organisation_id uuid, id uuid)
+language sql volatile security definer
+set search_path = pg_catalog
+as $$
+  update platform.background_jobs j
+     set status = 'interrupted', finished_at = now(), failure_code = 'jobs.interrupted',
+         failure_message = 'Silo stopped while working on it. Ask for it again.'
+   where j.id in (
+     select c.id from platform.background_jobs c
+      where c.service = p_service and c.status = 'running' and c.heartbeat_at < p_lost_before
+        and (c.attempts >= 2 or c.cancel_requested)
+      limit p_limit
+      for update skip locked)
+  returning j.organisation_id, j.id
+$$;
+grant execute on function platform.claim_background_jobs(text, text, timestamptz, integer),
+  platform.interrupt_lost_background_jobs(text, timestamptz, integer) to silo_app;
 
 -- Staff name an organisation by its slug (admin-portal). Identity and standing only: no
 -- member, no content.
@@ -11852,13 +11959,15 @@ create table workspace.notifications (
   -- A question the AI FDE asks about a use case, passed to this person (D325). Its foreign key is
   -- added after fde.fde_use_case_questions exists.
   use_case_question_id     uuid,
+  -- Slow work done after its request returned (4 Dec 2026): the person who asked is told it finished.
+  background_job_id        uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
                                                          'action_completed', 'action_event_dead_lettered',
                                                          'object_view_layout_invalidated', 'element_deprecated',
                                                          'element_retiring', 'pipeline_run_failed', 'support_replied',
-                                                         'use_case_question')),
+                                                         'use_case_question', 'job_finished')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -11871,9 +11980,10 @@ create table workspace.notifications (
   foreign key (organisation_id, pipeline_run_id) references workspace.pipeline_runs (organisation_id, id),
   foreign key (organisation_id, support_ticket_message_id) references platform.support_ticket_messages (organisation_id, id),
   foreign key (organisation_id, support_ticket_id) references platform.support_tickets (organisation_id, id),
+  foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
-                      support_ticket_message_id, use_case_question_id) = 1),
+                      support_ticket_message_id, use_case_question_id, background_job_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -11891,6 +12001,7 @@ create table workspace.notifications (
            when 'pipeline_run_failed'       then pipeline_run_id is not null
            when 'support_replied'           then support_ticket_message_id is not null
            when 'use_case_question'         then use_case_question_id is not null
+           when 'job_finished'              then background_job_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -11918,6 +12029,10 @@ create unique index notifications_once_pipeline_run
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, pipeline_run_id)
   where pipeline_run_id is not null;
 create index notifications_pipeline_run on workspace.notifications (organisation_id, pipeline_run_id) where pipeline_run_id is not null;
+create unique index notifications_once_background_job
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, background_job_id)
+  where background_job_id is not null;
+create index notifications_background_job on workspace.notifications (organisation_id, background_job_id) where background_job_id is not null;
 create unique index notifications_once_use_case_question
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, use_case_question_id)
   where use_case_question_id is not null;

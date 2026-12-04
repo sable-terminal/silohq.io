@@ -16,6 +16,7 @@ import { BUILDER_ROUTES } from './builderRoutes.contract.ts';
 import { CONNECT_ROUTES } from './connectRoutes.contract.ts';
 import { DISCOVERY_ROUTES } from './discoveryRoutes.contract.ts';
 import { MAINTENANCE_ROUTES } from './maintenanceRoutes.contract.ts';
+import { cancelBackgroundJob, listMyBackgroundJobs, readBackgroundJob } from './jobRoutes.contract.ts';
 import { LINEAGE_ROUTES } from './lineageRoutes.contract.ts';
 import {
   acknowledgeNotification, listNotifications, listPushDevices, markNotificationRead, readNotification, readWebPushKey, registerPushDevice, removePushDevice,
@@ -52,6 +53,8 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   requestPasswordReset, resetPassword, createInvitation, acceptInvitation, listInvitations, revokeInvitation, resendInvitation,
   listAuditEvents, listAuthEvents, listCredentialUnwraps, listChainHeads, readAuditChain, listPartitionSeals,
   listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice, readWebPushKey,
+  // Background work (4 Dec 2026): the member's own jobs.
+  listMyBackgroundJobs, readBackgroundJob, cancelBackgroundJob,
   readBilling, listSiloCharges, buySeats, setAutoTopup, startCheckout, changeSubscription, startPilot, openBillingPortal, purchase, readOwnAllowance, readMemberAllowance, listTokenLedger, readEngagementCost,
   readContracts, readContractUsage,
   paymentWebhook,

@@ -24,6 +24,7 @@ export interface Notification {
   supportTicketMessageId: string | null;
   supportTicketId: string | null;
   useCaseQuestionId: string | null;
+  backgroundJobId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -39,7 +40,8 @@ export interface Notification {
     | 'element_retiring'
     | 'pipeline_run_failed'
     | 'support_replied'
-    | 'use_case_question';
+    | 'use_case_question'
+    | 'job_finished';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -69,6 +71,7 @@ export interface NewNotification {
   supportTicketMessageId?: string | null;
   supportTicketId?: string | null;
   useCaseQuestionId?: string | null;
+  backgroundJobId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -84,7 +87,8 @@ export interface NewNotification {
     | 'element_retiring'
     | 'pipeline_run_failed'
     | 'support_replied'
-    | 'use_case_question';
+    | 'use_case_question'
+    | 'job_finished';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -118,6 +122,7 @@ export const notificationTable: TableSpec<Notification> = {
     supportTicketMessageId: '"support_ticket_message_id"',
     supportTicketId: '"support_ticket_id"',
     useCaseQuestionId: '"use_case_question_id"',
+    backgroundJobId: '"background_job_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -144,6 +149,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"support_ticket_message_id" as "supportTicketMessageId"',
     '"support_ticket_id" as "supportTicketId"',
     '"use_case_question_id" as "useCaseQuestionId"',
+    '"background_job_id" as "backgroundJobId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

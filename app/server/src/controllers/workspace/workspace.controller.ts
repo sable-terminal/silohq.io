@@ -4,6 +4,8 @@ import * as dashboardExport from '../../services/workspace/dashboardExport.servi
 import type { recordWorkspaceInteraction } from '../../contracts/workspace/interaction.contract.ts';
 import * as interactions from '../../services/workspace/interaction.service.ts';
 
+import type { cancelBackgroundJob, listMyBackgroundJobs, readBackgroundJob } from '../../contracts/workspace/backgroundJob.contract.ts';
+import { cancelMyJob, listMyJobs, readMyJob } from '../../services/jobs/jobs.service.ts';
 import type {
   addFavourite, addShortcut, followResource, getPreferences, listFollows, listShortcuts, readBriefing, readRail, removeShortcut, unfollowResource, listFavourites, listTerminologySkins, markHomeSeen, removeFavourite, setTerminologySkin, updateShortcut,
   supersedeTerminologySkin, updatePreferences,
@@ -285,6 +287,10 @@ export function workspaceController(deps: WorkspaceDeps) {
     followResource: { handle: ({ body }, ctx) => follows.follow(deps, ctx, body) } satisfies RouteHandlers<typeof followResource>,
     unfollowResource: { handle: ({ params }, ctx) => follows.unfollow(deps, ctx, params.followId) } satisfies RouteHandlers<typeof unfollowResource>,
     listFollows: { handle: async (_input, ctx) => ({ follows: await follows.follows(deps, ctx) }) } satisfies RouteHandlers<typeof listFollows>,
+    // Background work (4 Dec 2026): the member's own jobs.
+    listMyBackgroundJobs: { handle: async (_input, ctx) => ({ jobs: await listMyJobs(deps, ctx) }) } satisfies RouteHandlers<typeof listMyBackgroundJobs>,
+    readBackgroundJob: { handle: ({ params }, ctx) => readMyJob(deps, ctx, params.jobId) } satisfies RouteHandlers<typeof readBackgroundJob>,
+    cancelBackgroundJob: { handle: ({ params }, ctx) => cancelMyJob(deps, ctx, params.jobId) } satisfies RouteHandlers<typeof cancelBackgroundJob>,
     updatePreferences: { handle: (input, ctx) => shell.updatePreferences(deps, ctx, input.body) } satisfies RouteHandlers<typeof updatePreferences>,
     markHomeSeen: { handle: (_input, ctx) => shell.markHomeSeen(deps, ctx) } satisfies RouteHandlers<typeof markHomeSeen>,
     listFavourites: {

@@ -78,6 +78,7 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   pipeline_run_failed: 'A scheduled run of a pipeline you own failed',
   use_case_question: 'The AI FDE has a question for you about a use case',
   support_replied: 'Silo support replied to your ticket',
+  job_finished: 'Something you asked Silo to work on has finished',
 };
 
 /** A notification by email: what it is about and a link to it in the product, nothing more. */

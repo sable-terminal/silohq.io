@@ -29,6 +29,8 @@ export const NOTIFICATION_KINDS = [
   'support_replied',
   // The AI FDE's question about a use case passed to someone who knows (D325); they are told, by fde-orchestrator.
   'use_case_question',
+  // Slow work done after its request returned (4 Dec 2026) has finished; its asker is told, by the service that ran it.
+  'job_finished',
 ] as const;
 
 export const notificationView = notificationSchema;
@@ -49,11 +51,13 @@ const source = z.union([
   // The reply is the source (each reply told once); its ticket rides beside it for the link.
   z.strictObject({ supportTicketMessageId: z.uuid(), supportTicketId: z.uuid() }),
   z.strictObject({ useCaseQuestionId: z.uuid() }),
+  z.strictObject({ backgroundJobId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({
   service: 'notify', name: 'raiseNotification', method: 'POST', path: '/v1/notifications',
-  callers: ['scheduler', 'approvals', 'recognition', 'simulation', 'actions', 'admin-portal', 'studio', 'ontology', 'workspace', 'fde-orchestrator'],
+  // ask: an answer worked out after its request returned (background work, 4 Dec 2026).
+  callers: ['scheduler', 'approvals', 'recognition', 'simulation', 'actions', 'admin-portal', 'studio', 'ontology', 'workspace', 'fde-orchestrator', 'ask'],
   // One item per recipient, kind, channel and source (unique in the table): a repeat returns it.
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({
