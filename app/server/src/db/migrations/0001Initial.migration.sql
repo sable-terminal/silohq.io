@@ -2750,7 +2750,8 @@ create table platform.background_jobs (
   kind              text not null check (kind ~ '^[a-z][a-z0-9_]{2,62}$'),
   -- The service that runs it (src/services/<service>).
   service           text not null check (service ~ '^[a-z][a-z0-9-]{1,62}$'),
-  -- A member who asked, with the person behind the membership; or a service principal.
+  -- A member who asked, with the person behind the membership; or a service principal; or neither, where the service
+  -- itself asked (connector maintenance's weekly tests), having checked what it may do as it does for its own work.
   requested_by      uuid,
   user_id           uuid,
   service_principal_id uuid,
@@ -2775,7 +2776,7 @@ create table platform.background_jobs (
   unique (organisation_id, id),
   foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
-  check (num_nonnulls(requested_by, service_principal_id) = 1),
+  check (num_nonnulls(requested_by, service_principal_id) <= 1),
   check ((requested_by is null) = (user_id is null)),
   check (session_id is null or requested_by is not null),
   check ((status in ('succeeded', 'failed', 'cancelled', 'interrupted')) = (finished_at is not null)),

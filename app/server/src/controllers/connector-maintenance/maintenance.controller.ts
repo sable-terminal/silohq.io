@@ -9,7 +9,7 @@ import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { Heals } from '../../services/connector-maintenance/heals.service.ts';
 import type { Rechecks } from '../../services/connector-maintenance/recheck.service.ts';
 
-export function maintenanceController(rechecks: Rechecks, heals: Heals, background: (work: Promise<unknown>) => void) {
+export function maintenanceController(rechecks: Rechecks, heals: Heals, wake?: () => void) {
   return {
     requestRecheck: {
       handle: async ({ params }, ctx) => (await rechecks.start(ctx, params.connectionId, 'manual')).view,
@@ -32,7 +32,7 @@ export function maintenanceController(rechecks: Rechecks, heals: Heals, backgrou
       handle: ({ params }, ctx) => heals.get(ctx, params.proposalId),
     } satisfies RouteHandlers<typeof getHealProposal>,
     decideHealProposal: {
-      handle: ({ params, body }, ctx) => heals.decide(ctx, params.proposalId, body.decision, background),
+      handle: ({ params, body }, ctx) => heals.decide(ctx, params.proposalId, body.decision, wake),
     } satisfies RouteHandlers<typeof decideHealProposal>,
   };
 }

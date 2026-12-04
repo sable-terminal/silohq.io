@@ -39,6 +39,13 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   text_findings: { what: 'Reading what a system\u2019s text holds', place: (j) => connectionPlace(j.subject['connectionId']) },
   text_finding_keep: { what: 'Keeping a table found in a system\u2019s text', place: (j) => connectionPlace(j.subject['connectionId']) },
   schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },
+  conformance_run: { what: 'Testing a connection', place: (j) => (typeof j.subject['connectionId'] === 'string'
+    ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'tests', run: typeof j.subject['runId'] === 'string' ? j.subject['runId'] : undefined }) : undefined) },
+  ask_checks: { what: 'Checking your kept answers', place: () => '/ask/threads/' },
+  connector_recheck: { what: 'Re-checking a connection', place: (j) => (typeof j.subject['connectionId'] === 'string'
+    ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'health' }) : undefined) },
+  connector_heal_apply: { what: 'Testing and applying a repair', place: (j) => (typeof j.subject['connectionId'] === 'string'
+    ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'health' }) : undefined) },
   // Analysis (4 Dec 2026).
   simulation_run: { what: 'A scenario run', place: (j) => (typeof j.subject['scenarioId'] === 'string' ? scenarioHref(j.subject['scenarioId']) : undefined) },
   recognition_scan: { what: 'Silo\u2019s scan for what is going wrong', place: () => '/explorer/findings/' },

@@ -39,8 +39,8 @@ export function weeklyRecheckWorker(databases: Databases, rechecks: Rechecks, lo
             for (let next = queue.shift(); next !== undefined && !signal.aborted; next = queue.shift()) {
               const ctx = { request: { organisationId: next.organisationId }, correlationId: uuidv7() };
               try {
-                const { done } = await rechecks.start(ctx, next.connectionId, 'weekly');
-                await done;
+                // A job (background work, 4 Dec 2026): run by this service's worker, a few at a time.
+                await rechecks.start(ctx, next.connectionId, 'weekly');
               } catch (error) {
                 if (isAppError(error) && (error.code === 'maintenance.recheck_in_progress' || error.code === 'maintenance.connection_not_checkable')) continue;
                 logger.failure('a weekly re-check could not start', error, {

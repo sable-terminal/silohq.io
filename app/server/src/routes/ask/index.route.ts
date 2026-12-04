@@ -6,7 +6,7 @@ import {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
 } from '../../contracts/ask/thread.contract.ts';
-import { askTurnJob } from '../../services/ask/ask.service.ts';
+import { askChecksJob, askTurnJob } from '../../services/ask/ask.service.ts';
 import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
 import { editAskArtifact, keepAskArtifact, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
@@ -44,7 +44,7 @@ export function createAskService(options: {
         wake: () => worker?.wake(),
       };
       worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
-        service: 'ask', handlers: [askTurnJob(askDeps)], concurrency: options.jobConcurrency ?? 8, pollMs: 1_000,
+        service: 'ask', handlers: [askTurnJob(askDeps), askChecksJob(askDeps)], concurrency: options.jobConcurrency ?? 8, pollMs: 1_000,
       });
       const c = askController(askDeps);
       return {

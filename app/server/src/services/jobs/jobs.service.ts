@@ -60,6 +60,11 @@ export async function enqueueJob(db: Queryable, request: RequestContext, job: { 
   if (request.organisationId !== undefined && request.servicePrincipalId !== undefined && request.membershipId === undefined) {
     return backgroundJobRepo.insert(db, { ...base, organisationId: request.organisationId, servicePrincipalId: request.servicePrincipalId });
   }
+  // The service itself, in an organisation (connector maintenance's weekly tests): it has checked what it may do, as it
+  // does for its own work; the job runs in the organisation as the service, and nobody is told.
+  if (request.organisationId !== undefined && request.membershipId === undefined && request.servicePrincipalId === undefined) {
+    return backgroundJobRepo.insert(db, { ...base, organisationId: request.organisationId });
+  }
   const asker = askerOf(request);
   // The person behind the membership, as the gateway names them; read from the membership where a caller did not.
   const userId = request.userId ?? (await membershipRepo.findById(db, asker.membershipId))?.userId;
@@ -122,8 +127,8 @@ export interface JobHandler {
   run(run: JobRun): Promise<JobReferences>;
   /** After it failed, was interrupted or was cancelled: the record it fills says so (a turn that will not be answered). */
   ended?(job: BackgroundJob, end: JobEnd, ctx: { request: RequestContext; correlationId: string }): Promise<void>;
-  /** Whether its end tells the asker (default yes). */
-  readonly notify?: boolean;
+  /** Whether its end tells the asker (default yes), or, for one job, as its subject says (a run started by hand). */
+  readonly notify?: boolean | ((job: BackgroundJob) => boolean);
 }
 
 export interface JobWorkerOptions {
@@ -175,12 +180,14 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
 
   const asker = (job: BackgroundJob): RequestContext => (job.servicePrincipalId !== null
     ? { organisationId: job.organisationId, servicePrincipalId: job.servicePrincipalId }
-    : { organisationId: job.organisationId, membershipId: job.requestedBy!, userId: job.userId!, ...(job.sessionId === null ? {} : { sessionId: job.sessionId }) });
+    : job.requestedBy === null ? { organisationId: job.organisationId }
+      : { organisationId: job.organisationId, membershipId: job.requestedBy, userId: job.userId!, ...(job.sessionId === null ? {} : { sessionId: job.sessionId }) });
   const own = (organisationId: string) => ({ organisationId });
 
   /** Tells the asker their job ended, unless its handler says not to; a notification that cannot be raised is logged, never fatal. */
   const tell = async (job: BackgroundJob, handler: JobHandler | undefined) => {
-    if (handler?.notify === false || job.requestedBy === null) return;
+    const notify = typeof handler?.notify === 'function' ? handler.notify(job) : handler?.notify !== false;
+    if (!notify || job.requestedBy === null) return;
     await deps.services.call(raiseNotification, { body: { recipientMembershipId: job.requestedBy, kind: 'job_finished', source: { backgroundJobId: job.id } } },
       { request: own(job.organisationId), correlationId: job.id })
       .catch((error: unknown) => deps.logger.failure('the asker could not be told a job ended', error, { event: 'jobs.notify_failed' }));

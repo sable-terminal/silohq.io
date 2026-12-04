@@ -1806,6 +1806,9 @@ describe('checks of Ask (D396)', () => {
     const same = await finished(await client.call(runAskChecks, {}, keyed(root)));
     assert.deepEqual([same.state, same.total, same.same, same.results[0]!.outcome], ['finished', 1, 1, 'same'], JSON.stringify(same.results));
     assert.ok(same.tokensCharged > 0, 'each question charged as a question');
+    // Background work (4 Dec 2026): the run is a job of its asker's, never work left running in one process.
+    const { rows: [checkJob] } = await cell.migrate.query(`select status, requested_by from platform.background_jobs where kind = 'ask_checks' and subject ->> 'runId' = $1`, [same.id]);
+    assert.deepEqual(checkJob, { status: 'succeeded', requested_by: root.membershipId });
     // A different value: the plans differ in their filters, by name only.
     const paid = invoicePlanReply();
     paid.plan.nodes[0]!.filters[0]!.value = 'paid';

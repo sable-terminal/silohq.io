@@ -33,6 +33,8 @@ export interface MaintenanceDeps {
   pollMs: number;
   /** Aborted when the process stops: work in flight ends, recorded as stopped. */
   signal: AbortSignal;
+  /** Background work (4 Dec 2026): looks for this service's jobs now, after one is recorded. */
+  wake?: (() => void) | undefined;
 }
 
 export interface Context {

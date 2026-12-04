@@ -16,6 +16,8 @@
 // object and one test record per run, on an active connection: it makes that object's stream
 // subscribable or not. It verifies nothing for reads.
 
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { runStreamClass, type StreamClassInput, type StreamClassTiming } from './streamClass.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import {
@@ -46,7 +48,12 @@ export interface ConformanceDeps {
   readTimeoutMs?: number;
   /** The change-stream class's waits for a change to arrive. */
   stream?: StreamClassTiming;
+  /** Background work (4 Dec 2026): looks for this service's jobs now, after one is recorded. */
+  wake?: (() => void) | undefined;
 }
+
+/** Background work (4 Dec 2026): a suite run after its request returns, by this service's worker, as whoever asked. */
+export const CONFORMANCE_RUN = 'conformance_run';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'> & { caller?: HandlerContext['caller'] };
 
@@ -124,7 +131,7 @@ export function createConformance(deps: ConformanceDeps) {
     return inTransaction(control, ctx.request, async (db) => {
       let live = false;
       for (const run of await conformanceRunRepo.listOpen(db, connectionId)) {
-        if (running.has(run.id) || Date.now() - Date.parse(run.startedAt) < staleMs) {
+        if (running.has(run.id) || await backgroundJobRepo.activeFor(db, [CONFORMANCE_RUN], 'runId', run.id) || Date.now() - Date.parse(run.startedAt) < staleMs) {
           live = true;
           continue;
         }
@@ -184,8 +191,10 @@ export function createConformance(deps: ConformanceDeps) {
     running.set(run.id, { abort, done });
   }
 
-  function execute(ctx: Context, run: ConformanceRun, manifest: Manifest, classes: readonly RunnableClass[], sandboxed: boolean): void {
+  /** The suite, run and recorded (the job's work); a cancelled job stops it at its next read and records it abandoned. */
+  async function perform(ctx: Context, run: ConformanceRun, manifest: Manifest, classes: readonly RunnableClass[], sandboxed: boolean, signal: AbortSignal): Promise<void> {
     const abort = new AbortController();
+    signal.addEventListener('abort', () => abort.abort(signal.reason), { once: true });
     const read: Reader = async (step, options = {}) => {
       const out = await deps.services.call(readObject, {
         body: {
@@ -202,7 +211,15 @@ export function createConformance(deps: ConformanceDeps) {
         results: tests as never, passedCount: tests.filter((t) => t.outcome === 'passed').length, failedCount: tests.filter((t) => t.outcome === 'failed').length,
       }));
     };
-    executeWith(ctx, run, abort, async () => ({ tests: await runSuite(manifest, classes, read, abort.signal, progress) }));
+    let tests: ConformanceTest[];
+    try {
+      tests = abort.signal.aborted ? [ABANDONED] : await runSuite(manifest, classes, read, abort.signal, progress);
+      if (abort.signal.aborted) tests = [ABANDONED];
+    } catch (error) {
+      deps.logger.failure('a conformance run stopped', error, { event: 'conformance.run_failed', resourceId: run.id });
+      tests = [ABANDONED];
+    }
+    await complete(ctx, run, tests, null);
   }
 
   return {
@@ -231,7 +248,7 @@ export function createConformance(deps: ConformanceDeps) {
       if (await settleOpen(ctx, connection.id)) {
         throw new AppError('conflict', 'a conformance run is already in progress for this connection', { code: 'conformance.run_in_progress', retryAfterSeconds: 30 });
       }
-      const { manifest, run } = await inTransaction(control, ctx.request, async (db) => {
+      const { run } = await inTransaction(control, ctx.request, async (db) => {
         const manifestRow = await connectorManifestRepo.findById(db, input.manifestId ?? connection.manifestId);
         if (manifestRow !== undefined && manifestRow.connectorId !== connection.connectorId) {
           throw new AppError('validation', 'a sandbox run tests a version of the connection\'s own connector', { code: 'conformance.sandbox_manifest_foreign' });
@@ -248,9 +265,11 @@ export function createConformance(deps: ConformanceDeps) {
           event: 'conformance_run_started', resourceType: 'conformance_run', resourceId: row.id,
           detail: { connection_id: connection.id, manifest_id: manifestRow.id, classes: input.classes.join(','), trigger: input.trigger },
         });
-        return { manifest: manifestSchema.parse(manifestRow.document), run: row };
+        // A job (4 Dec 2026), asked for by whoever started it: a person, the builder's principal, or maintenance itself.
+        await enqueueJob(db, ctx.request, { kind: CONFORMANCE_RUN, service: 'conformance', subject: { runId: row.id, connectionId: connection.id, sandboxed: row.manifestId !== connection.manifestId, trigger: input.trigger } });
+        return { run: row };
       });
-      execute({ request: { ...ctx.request }, correlationId: ctx.correlationId }, run, manifest, input.classes, run.manifestId !== connection.manifestId);
+      deps.wake?.();
       return viewOf(run);
     },
 
@@ -315,6 +334,36 @@ export function createConformance(deps: ConformanceDeps) {
         const { tests: _tests, ...view } = viewOf(run);
         return view;
       });
+    },
+
+    /** The suite's job: the run, as recorded when it was asked for, run and recorded as whoever asked. */
+    job(): JobHandler {
+      return {
+        kind: CONFORMANCE_RUN,
+        async run(job) {
+          const { runId, sandboxed } = job.job.subject as { runId: string; sandboxed: boolean };
+          const ctx: Context = { request: job.ctx.request, correlationId: job.ctx.correlationId };
+          const found = await inTransaction(control, ctx.request, async (db) => {
+            const run = await conformanceRunRepo.findById(db, runId);
+            return run === undefined || run.completedAt !== null ? undefined : { run, manifestRow: await connectorManifestRepo.findById(db, run.manifestId) };
+          }, { readOnly: true });
+          if (found === undefined) return { runId };
+          if (found.manifestRow === undefined) throw new AppError('integrity', 'the run names a missing manifest', { code: 'connection.manifest_missing' });
+          await perform(ctx, found.run, manifestSchema.parse(found.manifestRow.document), found.run.classesRun as RunnableClass[], sandboxed, job.signal);
+          return { runId };
+        },
+        async ended(job, _end, ctx) {
+          const runId = String((job.subject as Record<string, unknown>)['runId']);
+          await inTransaction(control, ctx.request, async (db) => {
+            const run = await conformanceRunRepo.findById(db, runId);
+            if (run !== undefined && run.completedAt === null) {
+              await conformanceRunRepo.update(db, runId, { results: [ABANDONED] as never, failedCount: 1, completedAt: new Date().toISOString() });
+            }
+          });
+        },
+        // A person who started it by hand is told; a build's or maintenance's run is followed where it was started.
+        notify: (job) => (job.subject as Record<string, unknown>)['trigger'] === 'manual',
+      };
     },
 
     /** Runs in flight stop; each is recorded as abandoned if it can still be written. */

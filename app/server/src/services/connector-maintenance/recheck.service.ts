@@ -17,6 +17,8 @@
 // A person's re-check (manual) runs with their request; the weekly re-check and a runtime
 // self-heal run as the service, never metered.
 
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { getConformanceRun, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
 import { observeObject } from '../../contracts/connect-runtime/observe.contract.ts';
 import type { Drift, RecheckTrigger, RecheckView } from '../../contracts/connector-maintenance/maintenance.contract.ts';
@@ -72,9 +74,10 @@ export function recheckView(run: ProbeRun): RecheckView {
   };
 }
 
+export const RECHECK = 'connector_recheck';
+
 export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
   const control = deps.databases.pool('control');
-  const running = new Map<string, Promise<void>>();
 
   const lockKey = (organisationId: string, connectionId: string) => lockKeys.key(organisationId, { purpose: 'recheck', resourceId: connectionId });
 
@@ -202,10 +205,11 @@ export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
   }
 
   /**
-   * Starts a re-check and answers with its run; the work continues in this process.
-   * `done` resolves when it has ended (the weekly worker waits on it).
+   * Starts a re-check and answers with its run (background work, 4 Dec 2026): recorded with its job, which this service's
+   * worker runs after the reply, as whoever asked (a person, or the service for the weekly re-check and a self-heal).
+   * One at a time per connection: one still to finish refuses another.
    */
-  async function start(ctx: Context, connectionId: string, trigger: RecheckTrigger): Promise<{ view: RecheckView; done: Promise<void> }> {
+  async function start(ctx: Context, connectionId: string, trigger: RecheckTrigger): Promise<{ view: RecheckView }> {
     const connection = await loadConnection(deps, ctx, connectionId);
     if (trigger === 'manual') await demandOn(deps, ctx, connection, ['connector.verify']);
     if (connection.status !== 'active' && connection.status !== 'verified') {
@@ -213,37 +217,65 @@ export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
         code: 'maintenance.connection_not_checkable', details: { status: connection.status },
       });
     }
-    const organisationId = connection.organisationId;
-    const token = await deps.data.acquireLock(lockKeys, lockKey(organisationId, connection.id), LOCK_TTL_SECONDS);
-    if (token === undefined) {
-      throw new AppError('conflict', 'a re-check of this connection is already running', { code: 'maintenance.recheck_in_progress', retryAfterSeconds: 30 });
-    }
-    let run: ProbeRun;
-    try {
-      run = await inTransaction(control, ctx.request, (db) => probeRunRepo.insert(db, {
-        id: uuidv7(), organisationId, connectionId: connection.id, manifestId: connection.manifestId, stage: 'recheck',
+    // A person's re-check is theirs; the service's runs as the service.
+    const as = trigger === 'manual' ? ctx : asService(ctx);
+    const run = await inTransaction(control, as.request, async (db) => {
+      if (await backgroundJobRepo.activeFor(db, [RECHECK], 'connectionId', connection.id)) {
+        throw new AppError('conflict', 'a re-check of this connection is already running', { code: 'maintenance.recheck_in_progress', retryAfterSeconds: 30 });
+      }
+      const recorded = await probeRunRepo.insert(db, {
+        id: uuidv7(), organisationId: connection.organisationId, connectionId: connection.id, manifestId: connection.manifestId, stage: 'recheck',
         findings: { trigger, conformanceRunId: null, verified: null, objects: [], drift: [], halted: false, healthy: false, healProposalIds: [] } as never,
-      }));
-    } catch (error) {
-      await deps.data.releaseLock(lockKeys, lockKey(organisationId, connection.id), token).catch(() => false);
-      throw error;
-    }
-    // The person's request outlives the reply: keep its context, not the handler's.
-    const context: Context = { request: { ...ctx.request }, correlationId: ctx.correlationId };
-    const renew = setInterval(() => {
-      void deps.data.renewLock(lockKeys, lockKey(organisationId, connection.id), token, LOCK_TTL_SECONDS).catch(() => false);
-    }, LOCK_RENEW_MS);
-    const done = work(context, connection, run, trigger).finally(async () => {
-      clearInterval(renew);
-      running.delete(run.id);
-      await deps.data.releaseLock(lockKeys, lockKey(organisationId, connection.id), token).catch(() => false);
+      });
+      await enqueueJob(db, as.request, { kind: RECHECK, service: 'connector-maintenance', subject: { recheckId: recorded.id, connectionId: connection.id, trigger } });
+      return recorded;
     });
-    running.set(run.id, done);
-    return { view: recheckView(run), done };
+    deps.wake?.();
+    return { view: recheckView(run) };
+  }
+
+  /** The re-check's job: one at a time per connection (the lock, renewed while it runs), the work recorded as it ends. */
+  function job(): JobHandler {
+    return {
+      kind: RECHECK,
+      // A person who asked is told; the weekly re-check and a self-heal show on the connection's Health.
+      notify: (j) => (j.subject as Record<string, unknown>)['trigger'] === 'manual',
+      async run(j) {
+        const { recheckId, connectionId, trigger } = j.job.subject as { recheckId: string; connectionId: string; trigger: RecheckTrigger };
+        const context: Context = { request: j.ctx.request, correlationId: j.ctx.correlationId };
+        const run = await inTransaction(control, context.request, (db) => probeRunRepo.findById(db, recheckId), { readOnly: true });
+        if (run === undefined || run.status !== 'running') return { recheckId };
+        const connection = await loadConnection(deps, context, connectionId);
+        const organisationId = connection.organisationId;
+        const token = await deps.data.acquireLock(lockKeys, lockKey(organisationId, connection.id), LOCK_TTL_SECONDS);
+        if (token === undefined) {
+          throw new AppError('conflict', 'a re-check of this connection is already running', { code: 'maintenance.recheck_in_progress' });
+        }
+        const renew = setInterval(() => {
+          void deps.data.renewLock(lockKeys, lockKey(organisationId, connection.id), token, LOCK_TTL_SECONDS).catch(() => false);
+        }, LOCK_RENEW_MS);
+        try {
+          await work(context, connection, run, trigger);
+        } finally {
+          clearInterval(renew);
+          await deps.data.releaseLock(lockKeys, lockKey(organisationId, connection.id), token).catch(() => false);
+        }
+        return { recheckId };
+      },
+      async ended(j, _end, ctx) {
+        const recheckId = String((j.subject as Record<string, unknown>)['recheckId']);
+        const run = await inTransaction(control, ctx.request, (db) => probeRunRepo.findById(db, recheckId), { readOnly: true });
+        if (run !== undefined && run.status === 'running') {
+          await record({ request: ctx.request, correlationId: ctx.correlationId }, recheckId, { status: 'failed', findings: findingsOf(run), errors: ['recheck:jobs.stopped'] })
+            .catch(() => undefined);
+        }
+      },
+    };
   }
 
   return {
     start,
+    job,
 
     async get(ctx: Context, recheckId: string): Promise<RecheckView> {
       const run = await inTransaction(control, ctx.request, (db) => probeRunRepo.findById(db, recheckId), { readOnly: true });
@@ -281,7 +313,7 @@ export function createRechecks(deps: MaintenanceDeps, heals: Heals) {
 
     /** Re-checks in progress end (each is recorded however it ended) before the process stops. */
     async close(): Promise<void> {
-      await Promise.allSettled([...running.values()]);
+      // Re-checks are jobs now: this service's worker lets them finish within its drain time.
     },
   };
 }

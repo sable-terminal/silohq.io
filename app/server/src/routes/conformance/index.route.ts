@@ -9,6 +9,7 @@ import { conformanceController } from '../../controllers/conformance/conformance
 import { writeClassController } from '../../controllers/conformance/writeClass.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
+import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { createConformance } from '../../services/conformance/conformance.service.ts';
 import { createWriteClass } from '../../services/conformance/writeClass.service.ts';
 
@@ -17,15 +18,20 @@ export const service = defineService({
   // redis-data holds the idempotency keys of started runs.
   needs: { postgres: ['control'], redis: ['data'] },
   create(deps) {
+    // Background work (4 Dec 2026): suites run by this service's worker as whoever asked.
+    let worker: JobWorker | undefined;
     const conformance = createConformance({
       databases: deps.databases, services: deps.services, logger: deps.logger,
       readTimeoutMs: deps.config.executorBounds.wallTimeMs + 15_000,
       stream: { waitMs: deps.config.conformance.streamWaitMs, pollMs: deps.config.conformance.streamPollMs },
+      wake: () => worker?.wake(),
     });
+    worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, { service: 'conformance', handlers: [conformance.job()], concurrency: 4 });
     const c = conformanceController(conformance);
     // The write-verify-undo class and writes_enabled (spec 17.1), through connect-runtime's sandbox.
     const w = writeClassController(createWriteClass({ databases: deps.databases, services: deps.services }));
     return {
+      workers: [worker],
       routes: [
         route(startConformanceRun, c.start), route(getConformanceRun, c.get), route(listConformanceRuns, c.list),
         // The change-stream class: what makes a stream subscribable (decision 2026-11-15).

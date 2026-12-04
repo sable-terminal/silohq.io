@@ -1159,7 +1159,9 @@ async function checkViews(deps: AskDeps, me: Member, checks: readonly AskCheck[]
 
 const runViewOf = (r: AskCheckRun) => ({
   id: r.id, total: r.total, same: r.same, tokensCharged: r.tokensCharged, startedAt: r.startedAt, finishedAt: r.finishedAt,
-  state: r.finishedAt !== null ? 'finished' as const : Date.now() - Date.parse(r.startedAt) > CHECK_RUN_STALE_MS ? 'stopped' as const : 'running' as const,
+  // Ended with fewer results than checks (its job interrupted or cancelled), or not heard from in an hour: stopped.
+  state: r.finishedAt !== null ? ((r.results as unknown[]).length < r.total ? 'stopped' as const : 'finished' as const)
+    : Date.now() - Date.parse(r.startedAt) > CHECK_RUN_STALE_MS ? 'stopped' as const : 'running' as const,
   results: r.results as { checkId: string; outcome: 'same' | 'different' | 'refused' | 'gone'; planId: string | null; differences: string[]; reason: string | null }[],
 });
 
@@ -1217,58 +1219,87 @@ export async function runChecks(deps: AskDeps, ctx: Context) {
   if (runs[0] !== undefined && runViewOf(runs[0]).state === 'running') {
     throw new AppError('conflict', 'your checks are being run already: their results appear as each is checked', { code: 'ask.checks_running' });
   }
-  const views = await checkViews(deps, me, checks);
   const runId = uuidv7();
-  // Started now, run after this request: each question is compiled in turn (minutes each with a large model), its result
-  // written as it is checked, so the person sees them arrive and nothing waits on one request.
-  const run = await inTransaction(pool, me.request, (db) => askCheckRunRepo.insert(db, {
-    id: runId, organisationId: me.organisationId, ownerMembershipId: me.membershipId, total: checks.length, same: 0, results: [] as never, tokensCharged: 0,
-  }));
-  const correlationId = ctx.correlationId;
-  void (async () => {
-    const options = { request: me.request, correlationId };
-    const compileOnce = (question: string, bindingId: string, key: string) => deps.services.call(compileQuestion, {
-      body: { question, priorPlanIds: [], execute: false, bindingId, intents: false },
-    }, { ...options, idempotencyKey: key });
-    let tokens = 0;
-    const results: { checkId: string; outcome: 'same' | 'different' | 'refused' | 'gone'; planId: string | null; differences: string[]; reason: string | null }[] = [];
-    const checkOne = async (n: number, check: AskCheck) => {
-      const question = views[n]!.question;
-      if (question === null) return results.push({ checkId: check.id, outcome: 'gone', planId: null, differences: [], reason: 'its question is no longer kept' });
-      const bindingId = uuidv7();
-      let out: Awaited<ReturnType<typeof compileOnce>>;
-      try {
-        out = await compileOnce(question, bindingId, `askcheck.${runId}.${check.id}`);
-      } catch (error) {
-        return results.push({ checkId: check.id, outcome: 'refused', planId: null, differences: [], reason: isAppError(error) ? error.message.slice(0, 300) : 'it could not be compiled' });
-      }
-      if ('charge' in out && out.charge.charged) tokens += Number(out.charge.weight);
-      if (out.outcome === 'refusal') return results.push({ checkId: check.id, outcome: 'refused', planId: null, differences: [], reason: out.refusal.reason.slice(0, 300) });
-      if (out.outcome === 'clarification') return results.push({ checkId: check.id, outcome: 'different', planId: null, differences: [], reason: 'it now asks which of several things you meant' });
-      if (out.outcome !== 'plan' && out.outcome !== 'answer') return results.push({ checkId: check.id, outcome: 'different', planId: null, differences: [], reason: `it now compiles to ${out.outcome === 'analysis' ? 'a chain of steps' : 'something else'}` });
-      try {
-        const compared = await deps.services.call(comparePlans, {
-          body: { expected: { planId: check.manifestId, bindingId: check.turnId }, actual: { planId: out.planId, bindingId } },
-        }, options);
-        return results.push({ checkId: check.id, outcome: compared.same ? 'same' : 'different', planId: out.planId, differences: compared.differences, reason: null });
-      } catch (error) {
-        return results.push({ checkId: check.id, outcome: 'different', planId: out.planId, differences: [], reason: isAppError(error) ? error.message.slice(0, 300) : 'the plans could not be compared' });
-      }
-    };
-    const save = (finished: boolean) => inTransaction(pool, me.request, async (db) => {
-      const same = results.filter((r) => r.outcome === 'same').length;
-      await askCheckRunRepo.update(db, runId, { same, results: results as never, tokensCharged: tokens, ...(finished ? { finishedAt: new Date().toISOString() } : {}) });
-      if (finished) await recordEvent(db, me, correlationId, 'ask_checks_run', { type: 'ask_check_run', id: runId }, { total: results.length, same, tokens_charged: tokens });
+  // Background work (4 Dec 2026): started now and run as a job, each question compiled in turn (minutes each with a large
+  // model), its result written as it is checked, so the person sees them arrive and nothing waits on one request.
+  const run = await inTransaction(pool, me.request, async (db) => {
+    const recorded = await askCheckRunRepo.insert(db, {
+      id: runId, organisationId: me.organisationId, ownerMembershipId: me.membershipId, total: checks.length, same: 0, results: [] as never, tokensCharged: 0,
     });
-    try {
+    await enqueueJob(db, me.request, { kind: ASK_CHECKS, service: 'ask', subject: { runId } });
+    return recorded;
+  });
+  deps.wake?.();
+  return runViewOf(run);
+}
+
+export const ASK_CHECKS = 'ask_checks';
+
+/**
+ * Ask's checks job: each check's question compiled again (plan only) and compared with the plan its answer had, its
+ * result written as it is checked. Each compile is keyed on the run and the check, so a run picked up again is charged
+ * once. A run its job could not finish is ended with what it had, and so said to have stopped.
+ */
+export function askChecksJob(deps: AskDeps): JobHandler {
+  const pool = deps.databases.pool('control');
+  return {
+    kind: ASK_CHECKS,
+    async run(job) {
+      const runId = String((job.job.subject as Record<string, unknown>)['runId']);
+      const ctx: Context = { request: job.ctx.request, correlationId: job.ctx.correlationId };
+      const me = member(ctx);
+      const checks = await inTransaction(pool, me.request, (db) => askCheckRepo.listMine(db, me.membershipId), { readOnly: true });
+      const views = await checkViews(deps, me, checks);
+      const correlationId = ctx.correlationId;
+      const options = { request: me.request, correlationId };
+      const compileOnce = (question: string, bindingId: string, key: string) => deps.services.call(compileQuestion, {
+        body: { question, priorPlanIds: [], execute: false, bindingId, intents: false },
+      }, { ...options, idempotencyKey: key });
+      let tokens = 0;
+      const results: { checkId: string; outcome: 'same' | 'different' | 'refused' | 'gone'; planId: string | null; differences: string[]; reason: string | null }[] = [];
+      const checkOne = async (n: number, check: AskCheck) => {
+        const question = views[n]!.question;
+        if (question === null) return results.push({ checkId: check.id, outcome: 'gone', planId: null, differences: [], reason: 'its question is no longer kept' });
+        const bindingId = uuidv7();
+        let out: Awaited<ReturnType<typeof compileOnce>>;
+        try {
+          out = await compileOnce(question, bindingId, `askcheck.${runId}.${check.id}`);
+        } catch (error) {
+          return results.push({ checkId: check.id, outcome: 'refused', planId: null, differences: [], reason: isAppError(error) ? error.message.slice(0, 300) : 'it could not be compiled' });
+        }
+        if ('charge' in out && out.charge.charged) tokens += Number(out.charge.weight);
+        if (out.outcome === 'refusal') return results.push({ checkId: check.id, outcome: 'refused', planId: null, differences: [], reason: out.refusal.reason.slice(0, 300) });
+        if (out.outcome === 'clarification') return results.push({ checkId: check.id, outcome: 'different', planId: null, differences: [], reason: 'it now asks which of several things you meant' });
+        if (out.outcome !== 'plan' && out.outcome !== 'answer') return results.push({ checkId: check.id, outcome: 'different', planId: null, differences: [], reason: `it now compiles to ${out.outcome === 'analysis' ? 'a chain of steps' : 'something else'}` });
+        try {
+          const compared = await deps.services.call(comparePlans, {
+            body: { expected: { planId: check.manifestId, bindingId: check.turnId }, actual: { planId: out.planId, bindingId } },
+          }, options);
+          return results.push({ checkId: check.id, outcome: compared.same ? 'same' : 'different', planId: out.planId, differences: compared.differences, reason: null });
+        } catch (error) {
+          return results.push({ checkId: check.id, outcome: 'different', planId: out.planId, differences: [], reason: isAppError(error) ? error.message.slice(0, 300) : 'the plans could not be compared' });
+        }
+      };
+      const save = (finished: boolean) => inTransaction(pool, me.request, async (db) => {
+        const same = results.filter((r) => r.outcome === 'same').length;
+        await askCheckRunRepo.update(db, runId, { same, results: results as never, tokensCharged: tokens, ...(finished ? { finishedAt: new Date().toISOString() } : {}) });
+        if (finished) await recordEvent(db, me, correlationId, 'ask_checks_run', { type: 'ask_check_run', id: runId }, { total: results.length, same, tokens_charged: tokens });
+      });
+      // A failure fails the job, and the run is ended with what it had (ended, below); a cancellation stops between checks.
       for (const [n, check] of checks.entries()) {
+        if (job.signal.aborted) throw job.signal.reason;
         await checkOne(n, check);
         if (n < checks.length - 1) await save(false);
       }
       await save(true);
-    } catch (error) {
-      deps.logger.failure('a run of Ask checks stopped', error, { event: 'ask.checks_failed', organisationId: me.organisationId });
-    }
-  })();
-  return runViewOf(run);
+      return { runId };
+    },
+    async ended(job, _end, ctx) {
+      const runId = String((job.subject as Record<string, unknown>)['runId']);
+      await inTransaction(pool, ctx.request, async (db) => {
+        const run = await askCheckRunRepo.findById(db, runId);
+        if (run !== undefined && run.finishedAt === null) await askCheckRunRepo.update(db, runId, { finishedAt: new Date().toISOString() });
+      });
+    },
+  };
 }

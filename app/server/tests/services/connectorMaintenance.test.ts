@@ -243,6 +243,10 @@ describe('the re-check (spec 17.3)', () => {
     const first = await gateway.call(requestRecheck, { params: { connectionId: id } }, keyed(root));
     await assert.rejects(gateway.call(requestRecheck, { params: { connectionId: id } }, keyed(root)), { code: 'maintenance.recheck_in_progress' });
     await finished(first.id);
+    // Background work (4 Dec 2026): a person's re-check is their job, never work left running in one process.
+    const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `select status, requested_by from platform.background_jobs where kind = 'connector_recheck' and subject ->> 'recheckId' = $1`, [first.id]));
+    assert.deepEqual(rows, [{ status: 'succeeded', requested_by: root.membershipId }]);
   });
 
   test('without connector.verify a member may not ask for one', async () => {

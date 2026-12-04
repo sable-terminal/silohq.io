@@ -235,6 +235,21 @@ describe('background work (4 Dec 2026)', () => {
     assert.equal(notified.length, 2);
   });
 
+  test('the service itself may ask, in an organisation: the job runs there as the service, and nobody is told', async () => {
+    let seen: RequestContext | undefined;
+    start([{ kind: 'weekly', async run(run) { seen = run.ctx.request; return {}; } }]).wake();
+    const service = { organisationId: org };
+    const job = await inTransaction(databases.pool('control'), service, (db) => enqueueJob(db, service, { kind: 'weekly', service: 'workspace', subject: { connectionId: 'c1' } }));
+    assert.equal(job.requestedBy, null);
+    await until('it to run', async () => (seen === undefined ? undefined : true));
+    assert.deepEqual(seen, { organisationId: org });
+    await until('it to finish', async () => {
+      const [row] = (await migrate.query('select status from platform.background_jobs where id = $1', [job.id])).rows;
+      return row.status === 'succeeded' ? true : undefined;
+    });
+    assert.deepEqual(notified, [], 'nobody to tell');
+  });
+
   test('another member\'s job is not found, read or cancelled', async () => {
     const job = await enqueue('count');
     await assert.rejects(statusOf(job.id, other), (error: unknown) => error instanceof AppError && error.code === 'jobs.not_found');

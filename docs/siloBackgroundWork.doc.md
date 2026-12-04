@@ -259,3 +259,37 @@ running) finds four more. Each is lost on a restart, and each will move onto job
 - conformance test runs (`conformance.service.ts`);
 - a connector's re-checks (`connector-maintenance/recheck.service.ts`);
 - discovery scans through an on-site agent (`connect-runtime/agentScans.service.ts`).
+
+Of these, an agent's discovery scan stays as it is, and that is right. It streams from the agent through the tunnel one
+replica holds, so no other replica could pick it up. It is never queued: an agent not connected now is refused at once.
+When its replica stops, the scan stops and discovery is told, so nothing is left looking busy.
+
+### 5. Work left running loose, part one (4 December 2026)
+
+- **Ask's checks.**
+  - A run is recorded with its job, and its results still arrive one by one.
+  - Each question's compile is keyed on the run and the check, so a run picked up again is charged once.
+  - A run its job could not finish ends with what it had. One ended with fewer results than checks is said to have
+    stopped, and no longer looks busy for an hour.
+- **Conformance test runs.**
+  - The suite is recorded with its job, and the job runs it as whoever started it: a person, the builder's principal,
+    or connector maintenance itself.
+  - A person who started it by hand is told when it finishes. A build's or maintenance's run is followed where it was
+    started.
+  - Unfinished, the run is closed as abandoned.
+  - The change-stream test stays in its process: it writes test records whose values cannot be kept as a job's
+    references.
+- **A connector's re-checks** (by a person, weekly, or a self-heal) and **an accepted repair's test and apply**.
+  - One re-check at a time per connection: one still to finish refuses another, and the per-connection lock is now
+    taken inside the job.
+  - The weekly pass queues them, and this service's worker runs a few at a time.
+  - A repair not finished goes back to the review queue for a person to decide again.
+- **Work the service itself asks for.** A job may now be asked for by the service itself, in an organisation. Connector
+  maintenance's weekly runs are the first. The service has checked what it may do, as it does for its own work. The job
+  runs in the organisation as the service, and nobody is told.
+
+**Tests:**
+- every test file that runs a suite (212 tests), with no changes;
+- connector maintenance (a person's re-check is their job);
+- Ask's checks (a check run is its asker's job);
+- the jobs runtime (a job the service asks for runs as the service, and tells nobody).

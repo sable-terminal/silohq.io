@@ -18,6 +18,7 @@
 // paths, types, operators) and the repaired version once created; sandbox_result the test's
 // status, the charge and codes.
 
+import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { getConformanceRun, startConformanceRun, type ConformanceRunView } from '../../contracts/conformance/conformance.contract.ts';
 import {
   drift as driftSchema, manifestChange, type Disposition, type Drift, type HealProposalView, type ManifestChange,
@@ -308,7 +309,7 @@ export function createHeals(deps: MaintenanceDeps) {
      * charges the repair if it was not charged when proposed, then creates, tests and applies
      * it in the background; the answer is the proposal as accepted.
      */
-    async decide(ctx: Context, proposalId: string, decision: 'accept' | 'reject', background: (work: Promise<unknown>) => void)
+    async decide(ctx: Context, proposalId: string, decision: 'accept' | 'reject', background?: () => void)
       : Promise<HealProposalView> {
       if (!isPerson(ctx)) throw new AppError('forbidden', 'a heal proposal is decided by a person', { code: 'heal.person_required' });
       const p = await load(ctx, proposalId);
@@ -346,17 +347,41 @@ export function createHeals(deps: MaintenanceDeps) {
         }
         return (await healProposalRepo.update(db, p.id, { reviewedBy: ctx.request.membershipId!, reviewedAt: now }))!;
       });
-      background((async () => {
-        const outcome = await repair(ctx, accepted, APPLIED, ctx.request.membershipId);
-        if (!outcome.applied) {
-          // Back in the review queue, with the sandbox's reason: a person decides again.
-          await update(ctx, p.id, { reviewedBy: null, reviewedAt: null });
-          deps.logger.info('an accepted repair was not applied', { event: 'maintenance.repair_not_applied', resourceId: p.id, outcome: outcome.reason ?? 'unknown' });
-        }
-      })().catch((error: unknown) => deps.logger.failure('applying an accepted repair failed', error, { event: 'maintenance.repair_failed', resourceId: p.id })));
+      // Background work (4 Dec 2026): tested in a sandbox and applied as a job, as the person who accepted it.
+      await inTransaction(control, ctx.request, (db) => enqueueJob(db, ctx.request, {
+        kind: HEAL_APPLY, service: 'connector-maintenance', subject: { proposalId: p.id, connectionId: accepted.connectionId },
+      }));
+      background?.();
       return proposalView(accepted);
+    },
+
+    /** The accepted repair's job: tested and applied; one not applied goes back to the review queue with why. */
+    job(): JobHandler {
+      return {
+        kind: HEAL_APPLY,
+        async run(job) {
+          const proposalId = String((job.job.subject as Record<string, unknown>)['proposalId']);
+          const ctx: Context = { request: job.ctx.request, correlationId: job.ctx.correlationId };
+          const accepted = await inTransaction(control, ctx.request, (db) => healProposalRepo.findById(db, proposalId), { readOnly: true });
+          if (accepted === undefined || accepted.reviewedBy === null || accepted.disposition !== 'awaiting_review') return { proposalId };
+          const outcome = await repair(ctx, accepted, APPLIED, ctx.request.membershipId);
+          if (!outcome.applied) {
+            // Back in the review queue, with the sandbox's reason: a person decides again.
+            await update(ctx, proposalId, { reviewedBy: null, reviewedAt: null });
+            deps.logger.info('an accepted repair was not applied', { event: 'maintenance.repair_not_applied', resourceId: proposalId, outcome: outcome.reason ?? 'unknown' });
+          }
+          return { proposalId, applied: outcome.applied };
+        },
+        async ended(job, _end, ctx) {
+          // Not finished: back in the review queue, for a person to decide again.
+          await update({ request: ctx.request, correlationId: ctx.correlationId }, String((job.subject as Record<string, unknown>)['proposalId']), { reviewedBy: null, reviewedAt: null })
+            .catch(() => undefined);
+        },
+      };
     },
   };
 }
+
+export const HEAL_APPLY = 'connector_heal_apply';
 
 export type Heals = ReturnType<typeof createHeals>;

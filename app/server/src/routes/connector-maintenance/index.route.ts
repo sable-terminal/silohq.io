@@ -12,6 +12,7 @@ import { defineService, type ServiceDefinition } from '../../infra/service.infra
 import type { MaintenanceDeps } from '../../services/connector-maintenance/deps.service.ts';
 import { createHeals } from '../../services/connector-maintenance/heals.service.ts';
 import { createRechecks } from '../../services/connector-maintenance/recheck.service.ts';
+import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { WEEKLY_DEFAULTS, weeklyRecheckWorker, type WeeklySettings } from '../../workers/connector-maintenance/weekly.worker.ts';
 
 export interface MaintenanceOptions {
@@ -28,29 +29,29 @@ export function createConnectorMaintenanceService(options: MaintenanceOptions = 
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
       const stopping = new AbortController();
+      // Background work (4 Dec 2026): re-checks and accepted repairs run by this service's worker, a few at a time.
+      let worker: JobWorker | undefined;
       const maintenance: MaintenanceDeps = {
         databases: deps.databases, services: deps.services, data: deps.redis.data!, logger: deps.logger,
         runTimeoutMs: options.runTimeoutMs ?? 20 * 60_000, pollMs: options.pollMs ?? 1_000, signal: stopping.signal,
+        wake: () => worker?.wake(),
       };
       const heals = createHeals(maintenance);
       const rechecks = createRechecks(maintenance, heals);
-      const pending = new Set<Promise<unknown>>();
-      const background = (work: Promise<unknown>): void => {
-        pending.add(work);
-        void work.finally(() => pending.delete(work));
-      };
-      const c = maintenanceController(rechecks, heals, background);
+      worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
+        service: 'connector-maintenance', handlers: [rechecks.job(), heals.job()], concurrency: options.weekly?.concurrency ?? WEEKLY_DEFAULTS.concurrency,
+      });
+      const c = maintenanceController(rechecks, heals, maintenance.wake);
       return {
         routes: [
           route(requestRecheck, c.requestRecheck), route(reportSourceDrift, c.reportSourceDrift), route(getRecheck, c.getRecheck),
           route(listRechecks, c.listRechecks), route(listHealProposals, c.listHealProposals), route(getHealProposal, c.getHealProposal),
           route(decideHealProposal, c.decideHealProposal),
         ],
-        workers: [weeklyRecheckWorker(deps.databases, rechecks, deps.logger, { ...WEEKLY_DEFAULTS, ...options.weekly })],
+        workers: [worker, weeklyRecheckWorker(deps.databases, rechecks, deps.logger, { ...WEEKLY_DEFAULTS, ...options.weekly })],
         close: async () => {
           stopping.abort();
           await rechecks.close();
-          await Promise.allSettled([...pending]);
         },
       };
     },
