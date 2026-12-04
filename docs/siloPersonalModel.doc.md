@@ -46,7 +46,119 @@ This document is the programme's record. It follows the background work programm
 - The company's privacy notice to staff needs to say so. This is employee monitoring under UK GDPR, and needs a
   stated purpose and a legitimate interests assessment. That is for the company and its counsel, not the product.
 
-## Next
+## Design (4 December 2026)
 
-The design (storage, how a person's layer is compiled into their vocabulary, how Lenses and saved sets fold into it so
-nobody has to learn what a Lens is, and the personal data sources' governance) is written here before it is built.
+Figures marked *(chosen)* are Claude's defaults, open to change.
+
+### A layer over the organisation's model, not a branch
+
+A person's own model is stored as their own rows laid over the organisation's model, not as a branch of it.
+
+- A branch is a draft of the organisation's model: frozen per version, merged by proposal. A person's layer has to
+  follow main as main changes, without anyone rebasing it, and a branch per person would make a new version of the whole
+  model for every rename.
+- Each of a person's elements names the organisation's elements by identity (the id that stays the same across
+  versions), so it follows renames and new versions. When the organisation retires something a person's element rests
+  on, the element is kept and marked "no longer in the organisation's model". Ask, Explore and Home leave it out and say
+  why.
+- Tables, all owned by a membership:
+  - `ontology.personal_names`: a person's name for a type, property, link, metric or set. A person can't give two
+    things the same name.
+  - `ontology.personal_metrics`: a metric defined as the organisation's are (D423), over one type.
+  - `ontology.personal_properties`: a calculated property: a CEL expression over one type's properties, run like the
+    organisation's computed properties.
+  - `ontology.object_sets` (exists): private to their owner already. A set marked as part of the person's model is a
+    kind of thing in it.
+  - `ontology.personal_sources`: a person's own data: the file or connection, and the types it made.
+  - `ontology.personal_model_revisions`: one counter per person, raised by every change. Compiled plans, saved views
+    and dashboards bind to the organisation's version and the person's revision, so a rerun means what it meant.
+- Learning: `workspace.usage_counts`: membership, what was used (type, property, metric, set, page, question shape),
+  its reference, the day and a count. No value, no question text, no filter value. Kept 180 days *(chosen)*.
+  `workspace.workspace_preferences` gains whether learning is on and when it was last reset.
+
+### How a person's layer reaches Ask, Explore and Home
+
+- Reader access (planner/access.service.ts) is built as now, from main's head under the reader's markings, and then
+  their layer is laid over it:
+  - their names come first. The model is told "they call suppliers vendors", and the organisation's names stay as
+    aliases;
+  - their metrics are listed with the organisation's;
+  - their calculated properties are added to their types as computed properties, so the planner and executor run them
+    as they run the organisation's;
+  - their sets are listed as kinds of thing over their base type. A set whose condition is plain filters (equals, a
+    range, one of, all of these) folds into a question as that type with those filters. Any other set is answered
+    through its members, run as a saved set is run, within the same bounds as an analysis step.
+- Names never collide in what the model is told: a person's element named like an organisation's is told under a
+  suffixed name and mapped back.
+- Their own words win in their own questions, and the answer says which thing it used ("Vendors: your name for
+  Suppliers"). The same words from a colleague mean the organisation's thing.
+- Manifests stay cached per version. A person's layer is cached per person and revision.
+
+### It never widens access
+
+- A calculated property or metric carries the markings of every property it reads. A person who can't read an input
+  can't make or use it, and someone it is shared with sees it only if they may read its inputs.
+- A set shows its viewer only the objects they may see.
+- A person's own data is held under the organisation's residency and plan limits (it counts towards the
+  organisation's), and under a personal marking that only its owner holds until they share it.
+
+### Their own data
+
+- Files: a spreadsheet or document added to their own model becomes types through D400's kept tables, in their model
+  only.
+- Systems: a person may connect a system for themselves only if an administrator allows that provider for personal use
+  (Manage Silo). Only files are allowed by default *(chosen)*. They sign in with their own credentials, which are held as
+  any connection's are.
+- Administrators see which sources a person has, how large they are and when they last synced, but not their rows unless
+  the person shares them *(chosen: least exposure; change it if the company wants rows visible too)*.
+
+### Learning from use
+
+- What is counted: opening a type, an object, a set or a page; showing or sorting by a property; reading a metric; and
+  the shape of each question (the types and measures it used, never its words).
+- What adapts, each with a reason it shows: Home's order ("first because you open Suppliers most"), Explore's list,
+  Ask's suggestions, a type's default columns, and findings (those on the types and measures they use rank first).
+- Recent use counts most: a 30-day half-life *(chosen)*, so the adaptation follows a change of job.
+- On the "Your model" page a person can switch learning off, or reset it, which deletes their counts.
+- It changes the order of things and never hides anything: everything stays where it was, a scroll further down.
+
+### Sharing and proposing
+
+- Any element can be shared with people or groups, as sets are now. Someone it is shared with can use it, or copy it
+  into their own model and change the copy.
+- "Propose to the organisation" opens a working branch with the element made an organisation element and starts the
+  usual proposal, which someone other than its author approves. Once it is merged, the person's element gives way to the
+  organisation's, and the person keeps their own name for it.
+
+### Lenses fold in
+
+- A Lens's working sets become sets in the person's model, and its decisions on findings become theirs. The word Lens
+  leaves the interface, and existing Lenses are carried over the first time they are read.
+
+### Administrators
+
+- A new permission, `member.model_read` (authorising, scopeable), held by the Administrator role, lets an admin read
+  the model, sources and usage counts of anyone in their part of the organisation.
+- Every read is recorded in the audit log (`personal_model_read`), and on their "Your model" page a person sees who
+  looked and when.
+- "Your model" says plainly that administrators can see it and that every look is recorded.
+
+### Where people meet it
+
+- "Your model", from the person's menu: their names, measures, sets and sources, what Silo has learned (with reset and
+  off), and who has looked.
+- Wherever a type, property or metric is shown: "Call it something else", "Make a measure" from a column, "Save as a
+  set". Each says it is for this person alone until they share it.
+- Ask: "remember that I call these vendors" in a thread makes a name once the person confirms it.
+
+### Stages
+
+1. **Names**, the "Your model" page, revision binding, and the administrator's audited read with the notice. Admin reads
+   come first so the page can say they exist from the start.
+2. **Measures**: calculated properties and metrics.
+3. **Sets** in the model; Lenses fold in.
+4. **Learning** from use.
+5. **Their own data**: files first, then systems allowed for personal use.
+6. **Sharing and proposing**.
+
+Each stage is built and tested whole (database, server, web, browser) before the next.
