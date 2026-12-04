@@ -78,5 +78,5 @@ export const backgroundJobChangesSchema = z.strictObject({
 }) satisfies z.ZodType<BackgroundJobChanges>;
 
 // Checked by the database only (no Zod translation):
-// - subject: CHECK (((jsonb_typeof(subject) = 'object'::text) AND (length((subject)::text) <= 2000)))
+// - subject: CHECK (((jsonb_typeof(subject) = 'object'::text) AND (length((subject)::text) <= 8000)))
 // - result: CHECK (((result IS NULL) OR ((jsonb_typeof(result) = 'object'::text) AND (length((result)::text) <= 2000))))
