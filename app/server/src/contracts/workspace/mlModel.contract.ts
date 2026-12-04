@@ -12,6 +12,7 @@
 // and predict with (view), never to copy; only the owner trains, publishes and edits. The
 // arithmetic is services/workspace/mlEngine.service.ts: no library, nothing run but it.
 
+import { backgroundJobView } from './backgroundJob.contract.ts';
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
@@ -102,6 +103,12 @@ export const saveMlModel = defineContract({
 export const trainMlModel = defineContract({
   service: 'workspace', name: 'trainMlModel', method: 'POST', path: '/v1/ml-models/:mlModelId/versions', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params, response: mlModelVersionView, status: 201, timeoutMs: 180_000,
+});
+
+/** Background work (4 Dec 2026): trained after the request returns, as the owner; the version appears once it is done. */
+export const startMlTraining = defineContract({
+  service: 'workspace', name: 'startMlTraining', method: 'POST', path: '/v1/ml-models/:mlModelId/training-jobs', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params, response: z.object({ job: backgroundJobView }), status: 202,
 });
 
 export const listMlModelVersions = defineContract({

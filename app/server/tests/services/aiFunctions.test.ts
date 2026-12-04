@@ -20,8 +20,7 @@ import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.t
 import { createPipeline, previewPipeline, type PipelineDocument } from '../../src/contracts/workspace/pipeline.contract.ts';
 import { getConnection, setConnectionAiText } from '../../src/contracts/connect-registry/connection.contract.ts';
 import {
-  addFunctionEvalCase, createFunctionEval, getFunctionEval, getFunctionEvalRun, listFunctionEvals, runFunctionEval,
-} from '../../src/contracts/workspace/functionEval.contract.ts';
+  addFunctionEvalCase, createFunctionEval, getFunctionEval, getFunctionEvalRun, listFunctionEvals, runFunctionEval, startFunctionEvalRun } from '../../src/contracts/workspace/functionEval.contract.ts';
 import { inTx } from '../db/harness.helper.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
@@ -280,6 +279,22 @@ describe('evaluations of AI functions (D391)', () => {
     const listed = await r.gateway.call(listFunctionEvals, { query: { functionId: manifest.functions.find((f) => f.apiName === 'email_initial')!.id } }, r.cell.as(r.root));
     assert.deepEqual(listed.evals.map((e) => [e.id, e.cases, e.latest?.functionVersion]), [[evalId, 3, 2]]);
     await assert.rejects(r.gateway.call(getFunctionEval, { params: { evalId } }, r.cell.as(r.viewer)), { code: 'workspace.eval_not_found' }, 'the owner\'s alone');
+  });
+
+  test('background work (4 Dec 2026): asked for from a page, the run is a job of its asker, kept as any run is', async () => {
+    readsFirstLetters('Email', 'email_initial');
+    const { job } = await r.gateway.call(startFunctionEvalRun, { params: { evalId }, body: {} }, r.cell.as(r.root));
+    assert.equal(job.kind, 'function_eval_run');
+    let row: { status: string; result: Record<string, unknown> | null; requested_by: string } | undefined;
+    for (let i = 0; i < 600; i++) {
+      row = (await inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query('select status, result, requested_by from platform.background_jobs where id = $1', [job.id]))).rows[0];
+      if (row!.status === 'succeeded' || row!.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(row?.status, 'succeeded', JSON.stringify(row));
+    assert.equal(row!.requested_by, r.root.membershipId);
+    const ran = await r.gateway.call(getFunctionEvalRun, { params: { evalId, runId: String(row!.result!['runId']) } }, r.cell.as(r.root));
+    assert.deepEqual([ran.status, ran.total, ran.passed], ['completed', 3, 2]);
   });
 
   test('a system whose super admin switched Silo\'s AI reading off: nothing sent, the run failed and saying why', async () => {

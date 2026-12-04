@@ -4,6 +4,7 @@
 // file for the membership the gateway puts in the context, with the marking check at every
 // open. Downloads come back as base64 in JSON: the object store is never exposed.
 
+import { startExport as startExportJob } from '../workspace/exportJob.contract.ts';
 import * as fl from '../files/file.contract.ts';
 import * as lg from '../files/logo.contract.ts';
 import * as md from '../files/media.contract.ts';
@@ -20,6 +21,13 @@ import * as mc from '../files/mediaConvert.contract.ts';
 export const exportToFiles = definePublicRoute({
   name: 'exportToFiles', method: 'POST', path: '/exports', session: 'complete', permission: { permission: 'file.export' },
   body: renderExport.body, response: renderExport.response, status: 201, forwards: renderExport,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+// Background work (4 Dec 2026): made as a job; the file appears in Files once it is done.
+export const startExportToFiles = definePublicRoute({
+  name: 'startExportToFiles', method: 'POST', path: '/export-jobs', session: 'complete', permission: { permission: 'file.export' },
+  body: startExportJob.body, response: startExportJob.response, status: 202, forwards: startExportJob,
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
@@ -261,6 +269,13 @@ export const runMediaSyncNow = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+// Background work (4 Dec 2026): run as a job; its outcome shows on the sync once it is done.
+export const startMediaSyncRun = definePublicRoute({
+  name: 'startMediaSyncRun', method: 'POST', path: '/media-sets/:mediaSetId/syncs/:syncId/run-jobs', session: 'complete', ownRecords: true,
+  params: sy.startMediaSyncRun.params, response: sy.startMediaSyncRun.response, status: 202, forwards: sy.startMediaSyncRun,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 /** D312: a virtual media set's listing and one of its files, under the caller's own access to the source. */
 export const listVirtualMediaItems = definePublicRoute({
   name: 'listVirtualMediaItems', method: 'GET', path: '/media-sets/:mediaSetId/listing', session: 'complete', ownRecords: true,
@@ -337,11 +352,11 @@ export const getMediaItemPoints = definePublicRoute({
 export const FILE_ROUTES = [
   setOrganisationLogo, readOrganisationLogo,
   mapTilesSource, readMapTile,
-  exportToFiles, uploadToFiles, beginUploadToFiles, completeUploadToFiles, fileDownloadLink, listFiles, readFile, downloadFile, updateFile, deleteFile, shareFile, revokeFileShare, listFileShares, createFolder,
+  exportToFiles, startExportToFiles, uploadToFiles, beginUploadToFiles, completeUploadToFiles, fileDownloadLink, listFiles, readFile, downloadFile, updateFile, deleteFile, shareFile, revokeFileShare, listFileShares, createFolder,
   listFolders, updateFolder,
   createMediaSet, listMediaSets, getMediaSet, saveMediaSet, archiveMediaSet, listMediaItems, addMediaItem, beginMediaUpload, completeMediaUpload,
   openMediaItem, removeMediaItem, shareMediaSet, revokeMediaSetShare, listMediaSetShares,
-  setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, listVirtualMediaItems, openVirtualMediaItem,
+  setMediaSync, listMediaSyncs, removeMediaSync, runMediaSyncNow, startMediaSyncRun, listVirtualMediaItems, openVirtualMediaItem,
   setMediaLinkRule, applyMediaLinkRule, linkMediaItem, unlinkMediaItem, listObjectMedia,
   searchFileText, getFileText, getMediaItemText,
   getMediaItemRaster, readMediaItemTile, readMediaItemElevation, getMediaItemPoints, exportMediaItem, getMediaItemDicom, readMediaItemFrame,

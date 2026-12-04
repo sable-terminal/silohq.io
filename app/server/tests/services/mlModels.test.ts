@@ -11,7 +11,7 @@ import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.t
 import { applyMarking, createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import { createNotebook, runNotebook, saveNotebook } from '../../src/contracts/workspace/notebook.contract.ts';
 import {
-  createMlModel, getMlModelVersion, listMlModels, listMlModelVersions, predictMlModel, publishMlModelVersion, shareMlModel, trainMlModel,
+  createMlModel, getMlModelVersion, listMlModels, listMlModelVersions, predictMlModel, publishMlModelVersion, shareMlModel, startMlTraining, trainMlModel,
 } from '../../src/contracts/workspace/mlModel.contract.ts';
 import { INVOICES, createFilesCell, invoiceType, type FilesCell } from './scheduler.helper.ts';
 
@@ -133,5 +133,23 @@ describe('machine learning models (D240)', () => {
     assert.equal((await f.gateway.call(getMlModelVersion, { params: { mlModelId: modelId, versionId: marked.id } }, f.cell.as(f.member))).version, 2);
     const versions = (await f.gateway.call(listMlModelVersions, { params: { mlModelId: modelId } }, f.cell.as(f.member))).versions;
     assert.deepEqual(versions.map((v) => [v.version, v.published]), [[2, false], [1, true]]);
+  });
+});
+
+describe('trained in the background (background work, 4 Dec 2026)', () => {
+  test('asked for from a page, it is trained as a job of its owner, and the version appears once it is done; one at a time', async () => {
+    const { job } = await f.gateway.call(startMlTraining, { params: { mlModelId: modelId } }, f.cell.as(f.member));
+    assert.equal(job.kind, 'ml_training');
+    let row: { status: string; result: Record<string, unknown> | null; requested_by: string } | undefined;
+    for (let i = 0; i < 600; i++) {
+      row = (await f.cell.migrate.query('select status, result, requested_by from platform.background_jobs where id = $1', [job.id])).rows[0];
+      if (row!.status === 'succeeded' || row!.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(row?.status, 'succeeded', JSON.stringify(row));
+    assert.equal(row!.requested_by, f.member.membershipId);
+    const versions = (await f.gateway.call(listMlModelVersions, { params: { mlModelId: modelId } }, f.cell.as(f.member))).versions;
+    assert.equal(versions[0]!.id, row!.result!['versionId'], 'the newest version is the job\'s');
+    assert.equal(versions[0]!.version, 3);
   });
 });

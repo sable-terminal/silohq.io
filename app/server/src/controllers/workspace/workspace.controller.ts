@@ -5,6 +5,8 @@ import type { recordWorkspaceInteraction } from '../../contracts/workspace/inter
 import * as interactions from '../../services/workspace/interaction.service.ts';
 
 import type { cancelBackgroundJob, listMyBackgroundJobs, readBackgroundJob } from '../../contracts/workspace/backgroundJob.contract.ts';
+import type { startExport } from '../../contracts/workspace/exportJob.contract.ts';
+import * as exportsJobs from '../../services/workspace/exports.service.ts';
 import { cancelMyJob, listMyJobs, readMyJob } from '../../services/jobs/jobs.service.ts';
 import type {
   addFavourite, addShortcut, followResource, getPreferences, listFollows, listShortcuts, readBriefing, readRail, removeShortcut, unfollowResource, listFavourites, listTerminologySkins, markHomeSeen, removeFavourite, setTerminologySkin, updateShortcut,
@@ -59,6 +61,7 @@ export function workspaceController(deps: WorkspaceDeps) {
       // A retry: the version the first request trained, as it stands.
       replay: async (ref, ctx) => { const [modelId, versionId] = ref!.split('.'); return (await ml.versions(deps, ctx, modelId!)).versions.find((v) => v.id === versionId)!; },
     } satisfies RouteHandlers<typeof mlc.trainMlModel>,
+    startMlTraining: { handle: (input, ctx) => ml.startTraining(deps, ctx, input.params.mlModelId) } satisfies RouteHandlers<typeof mlc.startMlTraining>,
     listMlModelVersions: { handle: (input, ctx) => ml.versions(deps, ctx, input.params.mlModelId) } satisfies RouteHandlers<typeof mlc.listMlModelVersions>,
     getMlModelVersion: { handle: (input, ctx) => ml.version(deps, ctx, input.params.mlModelId, input.params.versionId) } satisfies RouteHandlers<typeof mlc.getMlModelVersion>,
     publishMlModelVersion: { handle: (input, ctx) => ml.publish(deps, ctx, input.params.mlModelId, input.params.versionId) } satisfies RouteHandlers<typeof mlc.publishMlModelVersion>,
@@ -114,6 +117,7 @@ export function workspaceController(deps: WorkspaceDeps) {
     addFunctionEvalCase: { handle: (input, ctx) => functionEvals.addCase(deps, ctx, input.params.evalId, input.body) } satisfies RouteHandlers<typeof fe.addFunctionEvalCase>,
     removeFunctionEvalCase: { handle: (input, ctx) => functionEvals.removeCase(deps, ctx, input.params.evalId, input.params.caseId) } satisfies RouteHandlers<typeof fe.removeFunctionEvalCase>,
     runFunctionEval: { handle: (input, ctx) => functionEvals.run(deps, ctx, input.params.evalId, input.body) } satisfies RouteHandlers<typeof fe.runFunctionEval>,
+    startFunctionEvalRun: { handle: (input, ctx) => functionEvals.startRun(deps, ctx, input.params.evalId, input.body) } satisfies RouteHandlers<typeof fe.startFunctionEvalRun>,
     getFunctionEvalRun: { handle: (input, ctx) => functionEvals.getRun(deps, ctx, input.params.evalId, input.params.runId) } satisfies RouteHandlers<typeof fe.getFunctionEvalRun>,
     archiveFunctionEval: { handle: (input, ctx) => functionEvals.archive(deps, ctx, input.params.evalId) } satisfies RouteHandlers<typeof fe.archiveFunctionEval>,
     // D400: what a system's text holds, kept as a table.
@@ -292,6 +296,8 @@ export function workspaceController(deps: WorkspaceDeps) {
     followResource: { handle: ({ body }, ctx) => follows.follow(deps, ctx, body) } satisfies RouteHandlers<typeof followResource>,
     unfollowResource: { handle: ({ params }, ctx) => follows.unfollow(deps, ctx, params.followId) } satisfies RouteHandlers<typeof unfollowResource>,
     listFollows: { handle: async (_input, ctx) => ({ follows: await follows.follows(deps, ctx) }) } satisfies RouteHandlers<typeof listFollows>,
+    // Background work (4 Dec 2026): an export made as a job.
+    startExport: { handle: (input, ctx) => exportsJobs.startExport(deps, ctx, input.body) } satisfies RouteHandlers<typeof startExport>,
     // Background work (4 Dec 2026): the member's own jobs.
     listMyBackgroundJobs: { handle: async (_input, ctx) => ({ jobs: await listMyJobs(deps, ctx) }) } satisfies RouteHandlers<typeof listMyBackgroundJobs>,
     readBackgroundJob: { handle: ({ params }, ctx) => readMyJob(deps, ctx, params.jobId) } satisfies RouteHandlers<typeof readBackgroundJob>,

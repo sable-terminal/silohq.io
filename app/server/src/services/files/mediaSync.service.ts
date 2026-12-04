@@ -6,6 +6,8 @@
 // replacing its item), or, where the hash did not change, notes the new size and time only. The
 // entries keep what each file was; a run's counts are kept on the sync, never a name.
 
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import { enqueueJob, jobView, type JobHandler, type JobView } from '../jobs/jobs.service.ts';
 import { createHash } from 'node:crypto';
 import { readConnectionFiles } from '../../contracts/connect-runtime/files.contract.ts';
 import {
@@ -119,6 +121,32 @@ export async function runMediaSyncNow(deps: FilesDeps, ctx: Context, mediaSetId:
   const actor = await memberOf(deps, ctx);
   const sync = await mine(deps, actor, mediaSetId, syncId);
   return runSync(deps, sync.organisationId, sync.id, ctx.correlationId);
+}
+
+export const MEDIA_SYNC_RUN = 'media_sync_run';
+
+/** Background work (4 Dec 2026): checked now (the sync is the caller's), run as a job; its outcome is kept on the sync. */
+export async function startMediaSyncRun(deps: FilesDeps, ctx: Context, mediaSetId: string, syncId: string): Promise<{ job: JobView }> {
+  const actor = await memberOf(deps, ctx);
+  const sync = await mine(deps, actor, mediaSetId, syncId);
+  const job = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    if (await backgroundJobRepo.activeFor(db, [MEDIA_SYNC_RUN], 'syncId', sync.id)) throw new AppError('conflict', 'it is running already', { code: 'files.media_sync_running' });
+    return enqueueJob(db, ctx.request, { kind: MEDIA_SYNC_RUN, service: 'files', subject: { mediaSetId, syncId: sync.id } });
+  });
+  deps.wake?.();
+  return { job: jobView(job) };
+}
+
+/** The run's job: as its schedule runs it (its principal), the outcome kept on the sync. */
+export function mediaSyncJob(deps: FilesDeps): JobHandler {
+  return {
+    kind: MEDIA_SYNC_RUN,
+    async run(job) {
+      const { syncId } = job.job.subject as { syncId: string };
+      const outcome = await runSync(deps, job.job.organisationId, syncId, job.ctx.correlationId);
+      return { syncId, added: outcome.added, failed: outcome.failure !== null };
+    },
+  };
 }
 
 const codeOf = (error: unknown): string => (isAppError(error) ? error.code ?? error.category : 'internal');

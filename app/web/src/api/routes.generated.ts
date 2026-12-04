@@ -861,14 +861,19 @@ export const ROUTES = {
   stagePipelinePlan: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/staged-plans', keyed: true, session: 'complete', access: 'own', writes: true },
   stageSimulationAction: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/staged-actions', keyed: true, session: 'complete', access: { permission: 'scenario.stage' }, writes: true },
   startAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/pending-turn', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
+  startAssetModelRegistration: { method: 'POST', path: '/api/v1/canvas/asset-model-jobs', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   startChangeStreamClass: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/change-stream-class', keyed: true, session: 'complete', access: 'service', writes: true },
   startCheckout: { method: 'POST', path: '/api/v1/billing/checkout', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
   startConformanceRun: { method: 'POST', path: '/api/v1/connect/conformance-runs', keyed: true, session: 'complete', access: 'service', writes: true },
   startConnectionInference: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/inference-jobs', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startConnectorDraft: { method: 'POST', path: '/api/v1/connect/drafts', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   startEngagement: { method: 'POST', path: '/api/v1/fde/engagements', keyed: true, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
+  startExportToFiles: { method: 'POST', path: '/api/v1/export-jobs', keyed: false, session: 'complete', access: { permission: 'file.export' }, writes: true },
   startFdeSession: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/sessions', keyed: false, session: 'complete', access: 'service', writes: true },
+  startFunctionEvalRun: { method: 'POST', path: '/api/v1/function-evals/:evalId/run-jobs', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   startKeepTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/keep-jobs', keyed: false, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
+  startMediaSyncRun: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs/:syncId/run-jobs', keyed: false, session: 'complete', access: 'own', writes: true },
+  startMlTraining: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/training-jobs', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
   startOAuthFlow: { method: 'POST', path: '/api/v1/connect/oauth/flows', keyed: false, session: 'complete', access: 'service', writes: true },
   startOntologyDerivation: { method: 'POST', path: '/api/v1/ontology/derivations', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   startPilot: { method: 'POST', path: '/api/v1/billing/pilot', keyed: true, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
@@ -880,6 +885,7 @@ export const ROUTES = {
   startSecurityKeyRegistration: { method: 'POST', path: '/api/v1/mfa/webauthn', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   startSignInBySso: { method: 'POST', path: '/api/v1/sso/start', keyed: false, session: 'none', access: 'open', writes: false },
   startSignup: { method: 'POST', path: '/api/v1/signups', keyed: false, session: 'none', access: 'open', writes: false },
+  startSpatialPlanRegistration: { method: 'POST', path: '/api/v1/canvas/spatial-plan-jobs', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   startSsoLink: { method: 'POST', path: '/api/v1/sso/link', keyed: false, session: 'complete', access: 'own', writes: true },
   startTextFindings: { method: 'POST', path: '/api/v1/connections/:connectionId/text-finding-jobs', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   startTotpEnrolment: { method: 'POST', path: '/api/v1/mfa/totp', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
@@ -1742,14 +1748,19 @@ export interface Routes {
   stagePipelinePlan: typeof m38.stagePipelinePlan;
   stageSimulationAction: typeof m31.stageSimulationAction;
   startAskTurn: typeof m4.startAskTurn;
+  startAssetModelRegistration: typeof m8.startAssetModelRegistration;
   startChangeStreamClass: typeof m10.startChangeStreamClassRoute;
   startCheckout: typeof m6.startCheckout;
   startConformanceRun: typeof m10.startConformanceRunRoute;
   startConnectionInference: typeof m7.startConnectionInference;
   startConnectorDraft: typeof m7.startConnectorDraft;
   startEngagement: typeof m12.startEngagement;
+  startExportToFiles: typeof m13.startExportToFiles;
   startFdeSession: typeof m12.startFdeSession;
+  startFunctionEvalRun: typeof m38.startFunctionEvalRun;
   startKeepTextFinding: typeof m38.startKeepTextFinding;
+  startMediaSyncRun: typeof m13.startMediaSyncRun;
+  startMlTraining: typeof m38.startMlTraining;
   startOAuthFlow: typeof m10.startOAuthFlowRoute;
   startOntologyDerivation: typeof m20.startOntologyDerivation;
   startPilot: typeof m6.startPilot;
@@ -1761,6 +1772,7 @@ export interface Routes {
   startSecurityKeyRegistration: typeof m32.startSecurityKeyRegistration;
   startSignInBySso: typeof m32.startSignInBySso;
   startSignup: typeof m29.startSignup;
+  startSpatialPlanRegistration: typeof m8.startSpatialPlanRegistration;
   startSsoLink: typeof m32.startSsoLink;
   startTextFindings: typeof m38.startTextFindings;
   startTotpEnrolment: typeof m28.startTotpEnrolment;

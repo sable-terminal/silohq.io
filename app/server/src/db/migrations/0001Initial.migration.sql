@@ -2757,7 +2757,7 @@ create table platform.background_jobs (
   service_principal_id uuid,
   -- The session it was asked in; it stops if that session ends. Null for work asked for outside one.
   session_id        uuid,
-  subject           jsonb not null default '{}'::jsonb check (jsonb_typeof(subject) = 'object' and length(subject::text) <= 2000),
+  subject           jsonb not null default '{}'::jsonb check (jsonb_typeof(subject) = 'object' and length(subject::text) <= 8000),
   status            text not null default 'queued'
                     check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted')),
   -- How far it has got, as the page says it (planning, reading...).

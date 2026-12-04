@@ -9,8 +9,9 @@
 // puts it; on a model drawn from IFC (D356), every object whose property names a part's GlobalId,
 // tag or name, on that part. A plan or model is purged from the Silo for good.
 
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
@@ -55,8 +56,9 @@ function useSiloFiles(contentClass: 'site_plan' | 'asset_model') {
 function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open: boolean; onClose: () => void }) {
   const say = useToast();
   const siloFiles = useSiloFiles(kind === 'plan' ? 'site_plan' : 'asset_model');
-  const plan = useMutation('registerSpatialPlan', { invalidates: ['listSpatialAssets'] });
-  const model = useMutation('registerAssetModel', { invalidates: ['listSpatialAssets'] });
+  // Background work (4 Dec 2026): checked now, read and drawn as a job; listed among the assets once it is done.
+  const plan = useMutation('startSpatialPlanRegistration', { invalidates: ['listMyBackgroundJobs'] });
+  const model = useMutation('startAssetModelRegistration', { invalidates: ['listMyBackgroundJobs'] });
   const [fileId, setFileId] = useState('');
   const [name, setName] = useState('');
   const [points, setPoints] = useState('');
@@ -69,7 +71,8 @@ function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open:
       ? await plan.run({ body: { siloFileId: fileId, name: name.trim(), ...(parsePoints().length >= 3 ? { controlPoints: parsePoints() } : {}) } })
       : await model.run({ body: { siloFileId: fileId, name: name.trim() } });
     if (r.ok) {
-      say(kind === 'plan' ? 'Plan registered: anchor objects to it next' : 'Model registered: anchor objects to its parts next');
+      say(kind === 'plan' ? 'Reading and drawing the plan: it is listed here, ready to anchor objects to, when it is done'
+        : 'Checking and preparing the model: it is listed here, ready to anchor objects to its parts, when it is done');
       onClose();
     }
   };
@@ -260,10 +263,18 @@ export function Spatial() {
   const { lookup } = useVocabulary();
   const [params, set] = useParams();
   const assets = useQuery('listSpatialAssets', {});
+  // Background work (4 Dec 2026): a plan or a model registered as a job is listed once it is done.
+  const planJob = useJobFor('spatial_plan_register');
+  const modelJob = useJobFor('asset_model_register');
+  const refetchAssets = assets.refetch;
+  const registered = useCallback(() => refetchAssets(), [refetchAssets]);
+  useWhenDone(planJob, registered);
+  useWhenDone(modelJob, registered);
+  const preparing = [planJob, modelJob].some((j) => j !== undefined && isActive(j));
   const removeAnchor = useAction('removeSpatialAnchor', { failures: 'toast',  invalidates: ['listSpatialAssets'] });
   const purgePlan = useMutation('purgeSpatialPlan', { invalidates: ['listSpatialAssets'] });
   const purgeModel = useMutation('purgeAssetModel', { invalidates: ['listSpatialAssets'] });
-  const planBlocked = useBlocked('registerSpatialPlan');
+  const planBlocked = useBlocked('startSpatialPlanRegistration');
   const [purging, setPurging] = useState<{ kind: 'plan' | 'model'; id: string; name: string } | undefined>(undefined);
   const [fromDrawing, setFromDrawing] = useState<Plan | undefined>(undefined);
   const [onModel, setOnModel] = useState<Model | undefined>(undefined);
@@ -274,9 +285,10 @@ export function Spatial() {
     <Page title="Site plans and models" description="Drawings and 3D models of where things stand, that canvases lay clones on." crumbs={[{ label: 'Clones' }]}
       actions={<>
         <Button icon="plus" blocked={planBlocked} onClick={() => set({ new: 'plan' })}>Register a plan</Button>
-        <Button icon="plus" blocked={permits('registerAssetModel')} onClick={() => set({ new: 'model' })}>Register a model</Button>
+        <Button icon="plus" blocked={permits('startAssetModelRegistration')} onClick={() => set({ new: 'model' })}>Register a model</Button>
         <Button variant="primary" blocked={permits('setSpatialAnchor')} onClick={() => set({ anchor: '1' })}>Anchor objects</Button>
       </>}>
+      {preparing ? <p className={styles.muted} role="status">Reading and preparing what you registered. You can leave this page: Silo carries on, and lists it here when it is done.</p> : null}
       <QueryView query={assets} what="Plans and models" isEmpty={(d) => d.plans.length === 0 && d.models.length === 0}
         empty={<Tutorial of="clones.spatial" icon="cube" title="No plan or model yet" action={<Button variant="primary" blocked={planBlocked} onClick={() => set({ new: 'plan' })}>Register a plan</Button>}>Upload a plan image or a .glb model to an Import Silo, then register it here.</Tutorial>}>
         {(d) => (

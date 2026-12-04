@@ -31,6 +31,7 @@ import * as rules from '../../services/canvas-layout/stateRules.service.ts';
 import { clonesAt } from '../../services/canvas-layout/time.service.ts';
 import type {
   anchorAssetModelNodes, anchorSpatialPlanEntities, listSpatialAssets, listSpatialPlanEntities, placeOnAssetModel, placeOnSpatialPlan, purgeAssetModel, readAssetModel, purgeSpatialPlan, readSpatialPlanImage, registerAssetModel, registerSpatialPlan, removeSpatialAnchor, setSpatialAnchor,
+  startAssetModelRegistration, startSpatialPlanRegistration,
 } from '../../contracts/canvas-layout/spatial.contract.ts';
 import * as spatial from '../../services/canvas-layout/spatial.service.ts';
 import type { recordCanvasInteraction } from '../../contracts/canvas-layout/interaction.contract.ts';
@@ -49,6 +50,9 @@ export function canvasLayoutController(deps: spatial.SpatialDeps) {
       resultRef: (out) => out.id,
       replay: async (ref, ctx) => spatial.modelView((await inTransaction(deps.databases.pool('control'), ctx.request, (db) => assetModelRepo.findById(db, ref!), { readOnly: true }))!),
     } satisfies RouteHandlers<typeof registerAssetModel>,
+    // Background work (4 Dec 2026): checked now, read and drawn as a job.
+    startSpatialPlanRegistration: { handle: (input, ctx) => spatial.startPlan(deps, ctx, input.body) } satisfies RouteHandlers<typeof startSpatialPlanRegistration>,
+    startAssetModelRegistration: { handle: (input, ctx) => spatial.startModel(deps, ctx, input.body) } satisfies RouteHandlers<typeof startAssetModelRegistration>,
     setSpatialAnchor: {
       handle: (input, ctx) => spatial.setAnchor(deps, ctx, input.body),
       resultRef: (out) => out.id,

@@ -5,6 +5,7 @@
 // version (the model changing under it: drift), are shown. The text goes to the model through the gateway as a pipeline's
 // AI step does, only while each system it came from lets Silo's AI read its text.
 
+import { backgroundJobView } from './backgroundJob.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
@@ -102,6 +103,14 @@ export const runFunctionEval = defineContract({
   body: z.strictObject({ branchId: z.uuid().optional() }),
   response: functionEvalRunView, status: 201,
   timeoutMs: 270_000,
+});
+
+/** Background work (4 Dec 2026): every case run after the request returns; the run appears once it is done. */
+export const startFunctionEvalRun = defineContract({
+  service: 'workspace', name: 'startFunctionEvalRun', method: 'POST', path: '/v1/function-evals/:evalId/run-jobs', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params,
+  body: z.strictObject({ branchId: z.uuid().optional() }),
+  response: z.object({ job: backgroundJobView }), status: 202,
 });
 
 export const getFunctionEvalRun = defineContract({

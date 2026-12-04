@@ -2,6 +2,9 @@
 // Silo, folders, sharing, opening under the access and marking checks of 41.3, deletion with
 // its receipt, and the export retention sweep.
 
+import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
+import { mediaSyncJob } from '../../services/files/mediaSync.service.ts';
+import type { FilesDeps } from '../../services/files/deps.service.ts';
 import { replayFilePurges } from '../../contracts/platform/purgeLedger.contract.ts';
 import { replayFileDeletions } from '../../services/files/files.service.ts';
 import { getOrganisationLogo, setOrganisationLogo } from '../../contracts/files/logo.contract.ts';
@@ -41,10 +44,13 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
         throw new AppError('configuration', 'files needs object storage (OBJECT_STORE)', { code: 'config.files.storage' });
       }
       const store = options.store ?? await createObjectStore(storage!);
-      const files = {
+      // Background work (4 Dec 2026): a sync run asked for by a person, run by this service's worker.
+      let jobs: JobWorker | undefined;
+      const files: FilesDeps = {
         databases: deps.databases, services: deps.services, logger: deps.logger, store, config: deps.config.files, now: options.now ?? Date.now,
-        tilesConfigured: options.store !== undefined || storage?.tilesBucket !== undefined,
+        tilesConfigured: options.store !== undefined || storage?.tilesBucket !== undefined, wake: () => jobs?.wake(),
       };
+      jobs = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, { service: 'files', handlers: [mediaSyncJob(files)], concurrency: 2 });
       const c = fileController(files);
       const logo = logoController(files);
       const media = mediaController(files);
@@ -74,7 +80,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           route(m.unlinkMediaItem, media.unlinkMediaItem), route(m.listObjectMedia, media.listObjectMedia),
           // Folders kept in step with media sets (D312).
           route(ms.setMediaSync, syncs.setMediaSync), route(ms.listMediaSyncs, syncs.listMediaSyncs), route(ms.removeMediaSync, syncs.removeMediaSync),
-          route(ms.runMediaSyncNow, syncs.runMediaSyncNow),
+          route(ms.runMediaSyncNow, syncs.runMediaSyncNow), route(ms.startMediaSyncRun, syncs.startMediaSyncRun),
           // D313: files by their text.
           route(ft.searchFileText, texts.searchFileText), route(ft.getFileText, texts.getFileText), route(ft.getMediaItemText, texts.getMediaItemText),
           // D316: rasters' map tiles and elevation.
@@ -84,7 +90,7 @@ export function createFilesService(options: { store?: ObjectStore; now?: () => n
           route(getMediaItemPoints, rasters.getMediaItemPoints),
           route(m.listVirtualMediaItems, syncs.listVirtualMediaItems), route(m.openVirtualMediaItem, syncs.openVirtualMediaItem),
         ],
-        workers: [retentionWorker(files), ...(options.mediaSyncs === false ? [] : [mediaSyncWorker(files)])],
+        workers: [jobs, retentionWorker(files), ...(options.mediaSyncs === false ? [] : [mediaSyncWorker(files)])],
       };
     },
   });

@@ -9,6 +9,8 @@
 // caller and stores nothing. A training that cannot fit (too few objects with a label, a label of
 // the wrong kind) is a failed version saying why.
 
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import { enqueueJob, jobView, type JobHandler, type JobView } from '../jobs/jobs.service.ts';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { previewExportMarkings } from '../../contracts/files/file.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
@@ -397,4 +399,35 @@ export async function shares(deps: WorkspaceDeps, ctx: Context, id: string) {
   const me = member(ctx);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) =>
     ({ shares: (await documentShares(db, me, ML_MODEL as DocumentKind<SharedDocument>, await mlModelRepo.findById(db, id))).map(asShare) }), { readOnly: true });
+}
+
+// ----------------------------------------------------------------------------- background work (4 Dec 2026)
+
+export const ML_TRAINING = 'ml_training';
+
+/** Checked now (as train checks), trained after the request returns: the version appears once the job is done. */
+export async function startTraining(deps: WorkspaceDeps, ctx: Keyed, id: string): Promise<{ job: JobView }> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'model.save' });
+  const { m } = await readable(deps, me, id);
+  if (m.ownerMembershipId !== me.membershipId) throw notFound();
+  if (m.archivedAt !== null) throw new AppError('conflict', 'an archived model is not trained', { code: 'workspace.ml_model_archived' });
+  const job = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    if (await backgroundJobRepo.activeFor(db, [ML_TRAINING], 'modelId', id)) throw new AppError('conflict', 'it is being trained already', { code: 'workspace.ml_training_running' });
+    return enqueueJob(db, me.request, { kind: ML_TRAINING, service: 'workspace', subject: { modelId: id } });
+  });
+  deps.wake?.();
+  return { job: jobView(job) };
+}
+
+/** The training job: train as the owner, the version written as it always is. */
+export function trainingJob(deps: WorkspaceDeps): JobHandler {
+  return {
+    kind: ML_TRAINING,
+    async run(run) {
+      const modelId = String((run.job.subject as Record<string, unknown>)['modelId']);
+      const version = await train(deps, { request: run.ctx.request, correlationId: run.ctx.correlationId, idempotencyKey: run.job.id, caller: 'workspace' }, modelId);
+      return { modelId, versionId: version.id };
+    },
+  };
 }

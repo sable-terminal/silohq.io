@@ -50,7 +50,8 @@ export const FORMAT_FILES: Readonly<Record<RenderFormat, { extension: string; co
 };
 
 export const renderExport = defineContract({
-  service: 'render', name: 'renderExport', method: 'POST', path: '/v1/exports', callers: ['gateway', 'scheduler'],
+  // workspace: an export asked for from a page, made by its background job (4 Dec 2026).
+  service: 'render', name: 'renderExport', method: 'POST', path: '/v1/exports', callers: ['gateway', 'scheduler', 'workspace'],
   // A retry under the same key returns the file it made, never a second one.
   shed: 'export_render', context: 'organisation', idempotency: 'keyed',
   // Callers wait this long for it (the UI walkthrough: a route's listener otherwise cuts it off at 30 seconds).

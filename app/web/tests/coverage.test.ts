@@ -15,6 +15,12 @@ const NOT_FETCHED: Record<string, string> = {
   inferConnection: 'background work (4 Dec 2026): the web client asks through startConnectionInference and reads the probe once done; the builder and API clients keep the answer in the request',
   runRecognitionScan: 'background work (4 Dec 2026): the web client asks through startRecognitionScan and follows the job; API clients keep the answer in the request',
   computeRecognitionAssociations: 'background work (4 Dec 2026): the web client asks through startRecognitionAssociations and follows the job; API clients keep the answer in the request',
+  trainMlModel: 'background work (4 Dec 2026): the web client asks through startMlTraining and follows the job; API clients keep the answer in the request',
+  runFunctionEval: 'background work (4 Dec 2026): the web client asks through startFunctionEvalRun and follows the job; API clients keep the answer in the request',
+  runMediaSyncNow: 'background work (4 Dec 2026): the web client asks through startMediaSyncRun and follows the job; API clients keep the answer in the request',
+  registerSpatialPlan: 'background work (4 Dec 2026): the web client asks through startSpatialPlanRegistration and follows the job; API clients keep the answer in the request',
+  registerAssetModel: 'background work (4 Dec 2026): the web client asks through startAssetModelRegistration and follows the job; API clients keep the answer in the request',
+  exportToFiles: 'background work (4 Dec 2026): the web client asks through startExportToFiles and follows the job; API clients keep the answer in the request',
   runNamedPlan: 'D425: plans in the model\'s names come from an API client\'s code and AI agents (the MCP server\'s query tool, the SDK); no page writes one',
 };
 

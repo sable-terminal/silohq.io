@@ -33,6 +33,10 @@ import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { textFindingJobs } from '../../services/workspace/textFindings.service.ts';
+import { trainingJob } from '../../services/workspace/mlModels.service.ts';
+import { evalRunJob } from '../../services/workspace/functionEvals.service.ts';
+import { exportJob } from '../../services/workspace/exports.service.ts';
+import { startExport } from '../../contracts/workspace/exportJob.contract.ts';
 import type { WorkspaceDeps } from '../../services/workspace/deps.service.ts';
 import { pipelineDueWorker } from '../../workers/workspace/pipelineDue.worker.ts';
 import { createContractEngine } from '../../services/workspace/contractEngine.service.ts';
@@ -66,7 +70,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
       };
       // Background work (4 Dec 2026): what a system's text holds found and kept after the request returns, as whoever asked.
       const jobs = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
-        service: 'workspace', handlers: textFindingJobs(workspace), concurrency: 4,
+        service: 'workspace', handlers: [...textFindingJobs(workspace), trainingJob(workspace), evalRunJob(workspace), exportJob(workspace)], concurrency: 4,
       });
       workspace.wake = () => jobs.wake();
       const c = workspaceController(workspace);
@@ -99,7 +103,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(pl.setPipelineSchedule, c.setPipelineSchedule), route(pl.removePipelineSchedule, c.removePipelineSchedule), route(pl.resumePipelineSchedule, c.resumePipelineSchedule),
           // D391: evaluations of AI functions.
           route(fe.createFunctionEval, c.createFunctionEval), route(fe.listFunctionEvals, c.listFunctionEvals), route(fe.getFunctionEval, c.getFunctionEval),
-          route(fe.addFunctionEvalCase, c.addFunctionEvalCase), route(fe.removeFunctionEvalCase, c.removeFunctionEvalCase), route(fe.runFunctionEval, c.runFunctionEval),
+          route(fe.addFunctionEvalCase, c.addFunctionEvalCase), route(fe.removeFunctionEvalCase, c.removeFunctionEvalCase), route(fe.runFunctionEval, c.runFunctionEval), route(fe.startFunctionEvalRun, c.startFunctionEvalRun),
           route(tf.findTextTables, c.findTextTables), route(tf.listTextFindings, c.listTextFindings), route(tf.keepTextFinding, c.keepTextFinding), route(tf.declineTextFinding, c.declineTextFinding),
           route(tf.startTextFindings, c.startTextFindings), route(tf.startKeepTextFinding, c.startKeepTextFinding),
           route(fe.getFunctionEvalRun, c.getFunctionEvalRun), route(fe.archiveFunctionEval, c.archiveFunctionEval),
@@ -111,7 +115,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(nbc.archiveNotebook, c.archiveNotebook), route(nbc.shareNotebook, c.shareNotebook), route(nbc.revokeNotebookShare, c.revokeNotebookShare),
           route(nbc.listNotebookShares, c.listNotebookShares), route(nbc.exportNotebook, c.exportNotebook),
           route(mlc.createMlModel, c.createMlModel), route(mlc.listMlModels, c.listMlModels), route(mlc.getMlModel, c.getMlModel), route(mlc.saveMlModel, c.saveMlModel),
-          route(mlc.trainMlModel, c.trainMlModel), route(mlc.listMlModelVersions, c.listMlModelVersions), route(mlc.getMlModelVersion, c.getMlModelVersion),
+          route(mlc.trainMlModel, c.trainMlModel), route(mlc.startMlTraining, c.startMlTraining), route(mlc.listMlModelVersions, c.listMlModelVersions), route(mlc.getMlModelVersion, c.getMlModelVersion),
           route(mlc.publishMlModelVersion, c.publishMlModelVersion), route(mlc.predictMlModel, c.predictMlModel), route(mlc.predictMlModelForCron, c.predictMlModelForCron), route(mlc.archiveMlModel, c.archiveMlModel),
           route(mlc.shareMlModel, c.shareMlModel), route(mlc.revokeMlModelShare, c.revokeMlModelShare), route(mlc.listMlModelShares, c.listMlModelShares),
           route(saveView, c.saveView), route(listViews, c.listViews), route(openView, c.openView), route(renameView, c.renameView),
@@ -123,7 +127,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(setScopeSharingPolicy, c.setScopeSharingPolicy),
           route(transferViews, c.transferViews), route(listInheritedViews, c.listInheritedViews), route(reviewInheritedView, c.reviewInheritedView),
           route(getPreferences, c.getPreferences), route(readRail, c.readRail), route(readBriefing, c.readBriefing),
-          route(followResource, c.followResource), route(unfollowResource, c.unfollowResource), route(listFollows, c.listFollows), route(listMyBackgroundJobs, c.listMyBackgroundJobs), route(readBackgroundJob, c.readBackgroundJob), route(cancelBackgroundJob, c.cancelBackgroundJob), route(updatePreferences, c.updatePreferences), route(markHomeSeen, c.markHomeSeen),
+          route(followResource, c.followResource), route(unfollowResource, c.unfollowResource), route(listFollows, c.listFollows), route(listMyBackgroundJobs, c.listMyBackgroundJobs), route(startExport, c.startExport), route(readBackgroundJob, c.readBackgroundJob), route(cancelBackgroundJob, c.cancelBackgroundJob), route(updatePreferences, c.updatePreferences), route(markHomeSeen, c.markHomeSeen),
           route(listFavourites, c.listFavourites), route(addFavourite, c.addFavourite), route(removeFavourite, c.removeFavourite),
           route(listShortcuts, c.listShortcuts), route(addShortcut, c.addShortcut), route(updateShortcut, c.updateShortcut), route(removeShortcut, c.removeShortcut),
           route(listTerminologySkins, c.listTerminologySkins), route(setTerminologySkin, c.setTerminologySkin),

@@ -5,8 +5,9 @@
 // files (with upload, and a saved view exported as CSV, Excel or PDF), folders to keep them in, and
 // what is shared with the person. A file opens in a drawer (?file=) on any of these pages.
 
+import { useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, Marking } from '../../components/badge.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
@@ -74,6 +75,11 @@ export function AllFiles() {
   const folderId = idFrom(params.get('folder'));
   const folders = useQuery('listFolders', { query: {} });
   const list = useQuery('listFiles', { query: { which, ...(folderId === undefined ? {} : { folderId }) } }, { keepPrevious: true });
+  // Background work (4 Dec 2026): an export made as a job appears here once it is done.
+  const exporting = useJobFor('export_render');
+  const refetchFiles = list.refetch;
+  const exported = useCallback(() => refetchFiles(), [refetchFiles]);
+  useWhenDone(exporting, exported);
   const columns = useFileColumns();
   const [dialog, setDialog] = useState<'upload' | 'export' | undefined>(params.get('upload') !== null ? 'upload' : undefined);
   usePageContext({ scope: { kind: 'page', page: 'files' }, scopeLabel: 'Files' });
@@ -175,21 +181,21 @@ export type ExportFormat = (typeof EXPORT_FORMATS)[number]['value'];
 function ExportDialog({ folderId, onClose }: { folderId: string | undefined; onClose: () => void }) {
   const say = useToast();
   const views = useQuery('listWorkspaceViews', { query: {} });
-  const exportIt = useMutation('exportToFiles', { invalidates: ['listFiles'] });
+  // Background work (4 Dec 2026): made as a job; the file appears in Files, and the person is told, once it is done.
+  const exportIt = useMutation('startExportToFiles', { invalidates: ['listMyBackgroundJobs'] });
   const [viewId, setViewId] = useState('');
   const [format, setFormat] = useState<ExportFormat>('csv');
   const [name, setName] = useState('');
   const exportable = (views.data?.views ?? []).filter((v) => v.manifestId !== null && v.archivedAt === null);
   const chosen = exportable.find((v) => v.id === viewId);
-  const refused = exportIt.data?.outcome === 'refused' ? exportIt.data : undefined;
   return (
     <Dialog open onClose={onClose} title="Export a saved view" size="md" busy={exportIt.pending} description="Its answer is read for you now and kept as a file; what you may not see is not in it.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         if (chosen === undefined || chosen.manifestId === null) return;
         const r = await exportIt.run({ body: { planId: chosen.manifestId, format, name: name.trim() || chosen.name, source: { kind: 'view', savedViewId: chosen.id }, ...(folderId === undefined ? {} : { folderId }) } });
-        if (r.ok && r.data.outcome === 'exported') {
-          say(`Saved as ${r.data.file.name}: ${r.data.rows} rows`);
+        if (r.ok) {
+          say('Exporting it: the file appears here, and Silo tells you, when it is done');
           onClose();
         }
       }}>
@@ -202,7 +208,6 @@ function ExportDialog({ folderId, onClose }: { folderId: string | undefined; onC
           <SelectField label="As" value={format} onChange={(e) => setFormat(e.target.value as typeof format)} options={[...EXPORT_FORMATS]} />
           <TextField label="Name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
         </div>
-        {refused !== undefined ? <ErrorMessage error={new Error(refused.reason)} /> : null}
         {exportIt.error !== undefined ? <ErrorMessage error={exportIt.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>

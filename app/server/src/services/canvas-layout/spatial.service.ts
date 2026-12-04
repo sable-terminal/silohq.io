@@ -26,6 +26,7 @@
 // its file, and go when the plan is purged. Objects are anchored where the drawing places them by
 // a predicate an anchor already holds (property == "value"), which placing reads by value.
 
+import { enqueueJob, jobView, type JobHandler, type JobView } from '../jobs/jobs.service.ts';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
   ENTITY_ANCHOR_LIMIT, MODEL_PART_BYTES, PLAN_ENTITY_PAGE, type AssetModelView, type DrawingSummary, type PlanEntityView, type SpatialAnchorView, type SpatialPlanView,
@@ -53,7 +54,11 @@ import { annotatedModel, modelLevels, modelTriangles, type ModelLevels } from '.
 import { compileCel } from '../expression-evaluator/cel.service.ts';
 import { access, demand, mainManifest, member, notFound, recordEvent, type Actor, type CanvasDeps, type Context } from './deps.service.ts';
 
-export type SpatialDeps = CanvasDeps & { store?: ObjectStore | undefined };
+export type SpatialDeps = CanvasDeps & {
+  store?: ObjectStore | undefined;
+  /** Background work (4 Dec 2026): looks for this service's jobs now, after one is recorded. */
+  wake?: (() => void) | undefined;
+};
 
 const refused = (message: string, code: string, details: Record<string, string | number | boolean> = {}) => new AppError('validation', message, { code, details });
 const asNumber = (v: string | null): number | null => (v === null ? null : Number(v));
@@ -901,4 +906,66 @@ export async function modelGlb(deps: SpatialDeps, model: AssetModel, stamp: read
   const served = model.lodRefs[0];
   if (served === undefined) throw new AppError('conflict', 'the model has nothing to serve', { code: 'asset_model.unavailable' });
   return annotatedModel(await storeOf(deps).get('siloes', served as ObjectKey), { stamp, parts });
+}
+
+// ----------------------------------------------------------------------------- background work (4 Dec 2026)
+// A plan's drawing and a model's conversion take a while (D355, D356): checked now, read and drawn as a job, as the person
+// who registered it, and listed among the spatial assets once done.
+
+export const SPATIAL_JOBS = { plan: 'spatial_plan_register', model: 'asset_model_register' } as const;
+
+type PlanInput = { siloFileId: string; name: string; controlPoints?: { x: number; y: number; lat: number; lon: number }[] | undefined; markingIds: string[] };
+type ModelInput = { siloFileId: string; name: string; markingIds: string[] };
+
+export async function startPlan(deps: SpatialDeps, ctx: Context, input: PlanInput): Promise<{ job: JobView }> {
+  const who = member(ctx);
+  const { markings } = await importedFile(deps, ctx, input.siloFileId, 'site_plan');
+  await mayUpload(deps, ctx, markings, input.markingIds);
+  const job = await inTransaction(deps.databases.pool('control'), who.request, (db) => enqueueJob(db, who.request, {
+    kind: SPATIAL_JOBS.plan, service: 'canvas-layout',
+    subject: {
+      siloFileId: input.siloFileId, name: input.name, markingIds: JSON.stringify(input.markingIds),
+      ...(input.controlPoints === undefined ? {} : { controlPoints: JSON.stringify(input.controlPoints) }),
+    },
+  }));
+  deps.wake?.();
+  return { job: jobView(job) };
+}
+
+export async function startModel(deps: SpatialDeps, ctx: Context, input: ModelInput): Promise<{ job: JobView }> {
+  const who = member(ctx);
+  const { markings } = await importedFile(deps, ctx, input.siloFileId, 'asset_model');
+  await mayUpload(deps, ctx, markings, input.markingIds);
+  const job = await inTransaction(deps.databases.pool('control'), who.request, (db) => enqueueJob(db, who.request, {
+    kind: SPATIAL_JOBS.model, service: 'canvas-layout', subject: { siloFileId: input.siloFileId, name: input.name, markingIds: JSON.stringify(input.markingIds) },
+  }));
+  deps.wake?.();
+  return { job: jobView(job) };
+}
+
+/** The plan's and the model's jobs: registered as they always are, as the person who asked. */
+export function spatialJobs(deps: SpatialDeps): JobHandler[] {
+  const asked = (run: Parameters<JobHandler['run']>[0]): Context => ({ request: run.ctx.request, correlationId: run.ctx.correlationId, caller: 'canvas-layout' });
+  const refs = (run: Parameters<JobHandler['run']>[0]) => run.job.subject as Record<string, string>;
+  return [
+    {
+      kind: SPATIAL_JOBS.plan,
+      async run(run) {
+        const r = refs(run);
+        const plan = await registerPlan(deps, asked(run), {
+          siloFileId: r['siloFileId']!, name: r['name']!, markingIds: JSON.parse(r['markingIds'] ?? '[]') as string[],
+          ...(r['controlPoints'] === undefined ? {} : { controlPoints: JSON.parse(r['controlPoints']) as PlanInput['controlPoints'] }),
+        });
+        return { planId: plan.id };
+      },
+    },
+    {
+      kind: SPATIAL_JOBS.model,
+      async run(run) {
+        const r = refs(run);
+        const model = await registerModel(deps, asked(run), { siloFileId: r['siloFileId']!, name: r['name']!, markingIds: JSON.parse(r['markingIds'] ?? '[]') as string[] });
+        return { modelId: model.id };
+      },
+    },
+  ];
 }

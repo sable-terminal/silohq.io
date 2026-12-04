@@ -6,8 +6,9 @@
 // it scored and predicts with it, over objects they may read, with how far those have drifted
 // from what it learnt from. Nothing predicted is kept. Notebooks and apps predict with it too.
 
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -23,7 +24,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { useTab } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref } from '../../navigation/links.navigation.ts';
@@ -140,7 +141,13 @@ function ModelEditor({ mlModelId }: { mlModelId: string }) {
   const read = useQuery('getMlModel', { params: { mlModelId } });
   const versions = useQuery('listMlModelVersions', { params: { mlModelId } });
   const save = useMutation('saveMlModel', { invalidates: ['getMlModel', 'listMlModels'] });
-  const train = useMutation('trainMlModel', { invalidates: ['listMlModelVersions'] });
+  // Background work (4 Dec 2026): trained as a job; the version appears once it is done.
+  const train = useMutation('startMlTraining', { invalidates: ['listMyBackgroundJobs'] });
+  const training = useJobFor('ml_training', 'modelId', mlModelId);
+  const { cache } = useData();
+  const trained = useCallback(() => cache.invalidate((n) => n === 'listMlModelVersions' || n === 'getMlModel'), [cache]);
+  useWhenDone(training, trained);
+  const busy = training !== undefined && isActive(training);
   const publish = useMutation('publishMlModelVersion', { invalidates: ['getMlModel', 'listMlModelVersions', 'listMlModels'] });
   const archive = useMutation('archiveMlModel', { invalidates: ['getMlModel', 'listMlModels'] });
   const shares = useQuery('listMlModelShares', read.data?.access === 'owner' ? { params: { mlModelId } } : null);
@@ -162,8 +169,8 @@ function ModelEditor({ mlModelId }: { mlModelId: string }) {
       actions={
         <div className={styles.row}>
           {editable ? (
-            <Button variant="primary" icon="play" pending={train.pending} blocked={train.blocked}
-              onClick={() => void train.run({ params: { mlModelId } }).then((r) => r.ok && say(r.data.status === 'trained' ? `Version ${r.data.version} trained` : `Version ${r.data.version} did not train`))}>Train a version</Button>
+            <Button variant="primary" icon="play" pending={train.pending || busy} blocked={train.blocked}
+              onClick={() => void train.run({ params: { mlModelId } }).then((r) => r.ok && say('Training a version: Silo tells you when it is ready'))}>Train a version</Button>
           ) : null}
           {editable ? <Button icon="edit" blocked={save.blocked} onClick={() => setDialog('define')}>What it learns</Button> : null}
           {owner ? <Button icon="share" blocked={share.blocked} onClick={() => setDialog('share')}>Share</Button> : null}
@@ -175,6 +182,8 @@ function ModelEditor({ mlModelId }: { mlModelId: string }) {
       <div className={styles.stack} data-grow-host="">
         {archived ? <Banner tone="info" title="Archived">It predicts no more; its versions stay readable.</Banner> : null}
         {train.error !== undefined ? <ErrorMessage error={train.error} /> : null}
+        {busy ? <p className={styles.muted} role="status">Training a version. You can leave this page: Silo carries on, and tells you when it is ready.</p> : null}
+        {training?.status === 'failed' || training?.status === 'interrupted' ? <p className={styles.muted} role="status">It could not be trained: {training.failureMessage ?? 'something went wrong'}.</p> : null}
         {publish.error !== undefined ? <ErrorMessage error={publish.error} /> : null}
         <Section title="Versions" description="Each scored on a fifth of the objects, held out from what it learnt from.">
           <QueryView query={versions} what="Versions" isEmpty={(d) => d.versions.length === 0} empty={<EmptyNote>Not trained yet.</EmptyNote>}>

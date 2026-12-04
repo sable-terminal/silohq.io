@@ -293,3 +293,32 @@ When its replica stops, the scan stops and discovery is told, so nothing is left
 - connector maintenance (a person's re-check is their job);
 - Ask's checks (a check run is its asker's job);
 - the jobs runtime (a job the service asks for runs as the service, and tells nobody).
+
+### 6. Building (4 December 2026)
+
+Each of these writes its record only once it is done: a model version, an evaluation run, a sync's outcome, a site plan
+or 3D model, a file in Files. So nothing new is kept. The job stands for "in progress", and the page follows it.
+- **Training a model** (`startMlTraining`). One training at a time per model.
+- **Checking an AI function against its cases** (`startFunctionEvalRun`). One run at a time per evaluation.
+- **Running a media sync now** (`startMediaSyncRun`). It runs as its schedule runs it, and its outcome is kept on the
+  sync as before.
+- **Registering a site plan or a 3D model** (`startSpatialPlanRegistration`, `startAssetModelRegistration`). The file
+  and markings are checked in the request; reading and drawing a drawing, or converting a model, is the job.
+- **Exporting to Files** (`startExportToFiles`).
+  - The workspace service's worker asks the render service to make the file, as the person who asked. The render
+    service has no database, so it cannot run jobs itself.
+  - The export is keyed on its job, so a job picked up again makes one file.
+  - A plan that cannot run for the person now fails the job with render's own words for why.
+
+**What a job may name is now 8,000 characters**, up from 2,000; the job list's view allowed 200 a reference. A plan's
+control points and a model's markings needed the room. So, it turned out, did an inference naming many objects.
+
+**The request-answering routes stay** for API clients and the SDK. The web client no longer calls them.
+
+**Tests:**
+- training, an evaluation run and an export, each a job of its asker that ends with its record;
+- the existing tests for syncs and spatial assets, unchanged;
+- the Studio browser tests, through the new training path.
+
+One existing training test fails now and then (accuracy just under 0.8). Its held-out fifth follows the order of object
+ids, which differ each run. That is not from this work.

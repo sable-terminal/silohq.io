@@ -6,8 +6,9 @@
 // the same version is drift, said plainly. A case is added from an object picked here, or from a value read by Silo's AI
 // on the object's own page.
 
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -20,7 +21,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { objectHref } from '../../navigation/links.navigation.ts';
 import type { Manifest } from './words.view.ts';
 import styles from './ontology.view.module.css';
@@ -111,7 +112,13 @@ export function FunctionEvaluations({ fn, branchId }: { fn: Fn; branchId: string
 function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId: string | undefined }) {
   const say = useToast();
   const ev = useQuery('getFunctionEval', { params: { evalId } });
-  const run = useMutation('runFunctionEval', { invalidates: INVALIDATES });
+  // Background work (4 Dec 2026): every case run as a job; the run appears once it is done.
+  const run = useMutation('startFunctionEvalRun', { invalidates: ['listMyBackgroundJobs'] });
+  const job = useJobFor('function_eval_run', 'evalId', evalId);
+  const { cache } = useData();
+  const checked = useCallback(() => cache.invalidate((n) => (INVALIDATES as readonly string[]).includes(n)), [cache]);
+  useWhenDone(job, checked);
+  const checking = job !== undefined && isActive(job);
   const remove = useAction('removeFunctionEvalCase', { invalidates: INVALIDATES, failures: 'toast' });
   const archive = useMutation('archiveFunctionEval', { invalidates: INVALIDATES });
   const [adding, setAdding] = useState(false);
@@ -123,7 +130,7 @@ function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId
   const latest = data.runs[0];
   const go = async (onBranch: boolean) => {
     const r = await run.run({ params: { evalId }, body: onBranch && branchId !== undefined ? { branchId } : {} });
-    if (r.ok) say(r.data.status === 'completed' ? `Checked: ${r.data.passed} of ${r.data.total} right` : `Not run: ${r.data.failure ?? 'it could not be run'}`, { tone: r.data.status === 'completed' ? 'ok' : 'danger' });
+    if (r.ok) say('Checking it: what it got right shows here when it is done');
   };
   return (
     <div className={styles.stack}>
@@ -133,8 +140,8 @@ function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId
         </Banner>
       ) : null}
       <div className={styles.row}>
-        <Button variant="primary" pending={run.pending} blocked={run.blocked ?? (data.cases === 0 ? 'Add an object to check it against first' : undefined)} onClick={() => go(false)}>Check main&apos;s version</Button>
-        {branchId !== undefined ? <Button pending={run.pending} blocked={run.blocked ?? (data.cases === 0 ? 'Add an object to check it against first' : undefined)} onClick={() => go(true)}>Check this branch&apos;s version</Button> : null}
+        <Button variant="primary" pending={run.pending || checking} blocked={run.blocked ?? (data.cases === 0 ? 'Add an object to check it against first' : undefined)} onClick={() => go(false)}>Check main&apos;s version</Button>
+        {branchId !== undefined ? <Button pending={run.pending || checking} blocked={run.blocked ?? (data.cases === 0 ? 'Add an object to check it against first' : undefined)} onClick={() => go(true)}>Check this branch&apos;s version</Button> : null}
         <Button icon="plus" onClick={() => setAdding(true)} disabled={data.cases >= 100}>Add an object</Button>
         <Button variant="ghost" pending={archive.pending} onClick={async () => {
           const r = await archive.run({ params: { evalId } });
@@ -143,6 +150,7 @@ function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId
       </div>
       {archive.error !== undefined ? <ErrorMessage error={archive.error} /> : null}
       {run.error !== undefined ? <ErrorMessage error={run.error} /> : null}
+      {checking ? <p className={styles.muted} role="status">Checking it against each object. You can leave this page: Silo carries on, and tells you when it is done.</p> : null}
       {data.caseList.length === 0 ? <EmptyNote>No objects yet. Add one whose answer you know, or use &quot;Add as a check&quot; beside a value read by Silo&apos;s AI on an object&apos;s page.</EmptyNote> : (
         <DataTable label="Objects it is checked against" rows={data.caseList} rowKey={(c) => c.id} columns={[
           { id: 'object', header: 'Object', primary: true, cell: (c) => <Link href={objectHref({ objectTypeId: data.objectTypeId, objectId: c.objectId })}>{c.title ?? 'An object'}</Link> },

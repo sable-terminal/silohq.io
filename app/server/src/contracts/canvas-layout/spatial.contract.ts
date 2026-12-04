@@ -15,6 +15,7 @@
 // - Purging a plan or a model (silo.purge), or the Silo file it came from, keeps the row as a
 //   record, removes what was served and ends its anchors.
 
+import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
@@ -106,6 +107,26 @@ export const registerAssetModel = defineContract({
   status: 201,
   // Checked, compressed and simplified to its levels at upload (29.5; D249): a large model takes a while.
   timeoutMs: 240_000,
+});
+
+/**
+ * Background work (4 Dec 2026): a plan or a model checked now (its Silo file, its markings), read and drawn after the request
+ * returns; it is listed among the spatial assets once its job is done.
+ */
+export const startSpatialPlanRegistration = defineContract({
+  service: 'canvas-layout', name: 'startSpatialPlanRegistration', method: 'POST', path: '/v1/spatial-plan-jobs', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: registerSpatialPlan.body,
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
+});
+
+export const startAssetModelRegistration = defineContract({
+  service: 'canvas-layout', name: 'startAssetModelRegistration', method: 'POST', path: '/v1/asset-model-jobs', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: registerAssetModel.body,
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
 });
 
 export const setSpatialAnchor = defineContract({

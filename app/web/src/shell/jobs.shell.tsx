@@ -46,6 +46,13 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
     ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'health' }) : undefined) },
   connector_heal_apply: { what: 'Testing and applying a repair', place: (j) => (typeof j.subject['connectionId'] === 'string'
     ? hrefWith('/connect/connections/', { connection: j.subject['connectionId'], tab: 'health' }) : undefined) },
+  // Building (4 Dec 2026).
+  ml_training: { what: 'Training a model', place: () => '/studio/models/' },
+  function_eval_run: { what: 'Checking an AI function', place: () => '/ontology/model/' },
+  media_sync_run: { what: 'Running a media sync', place: () => '/files/media/' },
+  spatial_plan_register: { what: 'Preparing a site plan', place: () => '/clones/spatial/' },
+  asset_model_register: { what: 'Preparing a 3D model', place: () => '/clones/spatial/' },
+  export_render: { what: 'An export to Files', place: () => '/files/all/' },
   // Analysis (4 Dec 2026).
   simulation_run: { what: 'A scenario run', place: (j) => (typeof j.subject['scenarioId'] === 'string' ? scenarioHref(j.subject['scenarioId']) : undefined) },
   recognition_scan: { what: 'Silo\u2019s scan for what is going wrong', place: () => '/explorer/findings/' },

@@ -14,6 +14,7 @@ import {
 } from '../../src/contracts/files/file.contract.ts';
 import { applyMarking, createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import { renderExport } from '../../src/contracts/render/render.contract.ts';
+import { startExport } from '../../src/contracts/workspace/exportJob.contract.ts';
 import { exportLineage } from '../../src/contracts/lineage/export.contract.ts';
 import { createLineageService } from '../../src/routes/lineage/index.route.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
@@ -346,5 +347,22 @@ describe('a lineage graph exported (spec 59.4, 59.7)', () => {
     assert.match(doc.statement, /withheld: counted, never named$/);
     assert.ok(doc.nodes.every((n) => n.markings.length === 0 && n.kind !== 'export'), JSON.stringify(doc.nodes));
     await assert.rejects(ask(cleared, { ...downstream, maxNodes: 1 }), { category: 'bounds', code: 'lineage.node_bound' });
+  });
+});
+
+describe('an export made in the background (background work, 4 Dec 2026)', () => {
+  test('asked for from a page, it is made by a job as its asker, and the file is theirs in Files once done', async () => {
+    const { job } = await f.gateway.call(startExport, { body: { planId, name: 'Invoices later', format: 'csv', source: { kind: 'view', savedViewId: viewId } } }, f.cell.as(f.member));
+    assert.equal(job.kind, 'export_render');
+    let row: { status: string; result: Record<string, unknown> | null; requested_by: string; failure_message: string | null } | undefined;
+    for (let i = 0; i < 600; i++) {
+      row = (await f.cell.migrate.query('select status, result, requested_by, failure_message from platform.background_jobs where id = $1', [job.id])).rows[0];
+      if (row!.status === 'succeeded' || row!.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(row?.status, 'succeeded', JSON.stringify(row));
+    assert.equal(row!.requested_by, f.member.membershipId);
+    const { rows } = await f.cell.migrate.query('select name, created_by from files.files where id = $1', [row!.result!['fileId']]);
+    assert.equal(rows[0]?.name, 'Invoices later.csv');
   });
 });

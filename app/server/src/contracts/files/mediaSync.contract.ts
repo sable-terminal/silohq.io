@@ -13,6 +13,7 @@
 // file.upload and silo.import), so a sync never reaches more than its owner does now. Items are
 // added for the owner. Removing the sync revokes its principal.
 
+import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
@@ -84,4 +85,13 @@ export const runMediaSyncNow = defineContract({
   params: syncParams,
   timeoutMs: 270_000,
   response: outcome,
+});
+
+/** Background work (4 Dec 2026): run after the request returns, as its schedule runs it; its outcome is kept on the sync. */
+export const startMediaSyncRun = defineContract({
+  service: 'files', name: 'startMediaSyncRun', method: 'POST', path: '/v1/media-sets/:mediaSetId/syncs/:syncId/run-jobs', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: syncParams,
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
 });

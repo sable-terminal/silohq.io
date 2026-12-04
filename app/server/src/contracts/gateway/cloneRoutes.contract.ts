@@ -156,6 +156,19 @@ export const registerAssetModel = definePublicRoute({
     call: (input) => ({ body: input.body }), reply: (output) => output,
   });
 
+// Background work (4 Dec 2026): checked now, read and drawn as a job; listed among the spatial assets once done.
+export const startSpatialPlanRegistration = definePublicRoute({
+    name: 'startSpatialPlanRegistration', method: 'POST', path: '/canvas/spatial-plan-jobs', session: 'complete', permission: { permission: 'asset.upload' },
+    body: sp.startSpatialPlanRegistration.body, response: sp.startSpatialPlanRegistration.response, status: 202, forwards: sp.startSpatialPlanRegistration,
+    call: (input) => ({ body: input.body }), reply: (output) => output,
+  });
+
+export const startAssetModelRegistration = definePublicRoute({
+    name: 'startAssetModelRegistration', method: 'POST', path: '/canvas/asset-model-jobs', session: 'complete', permission: { permission: 'asset.upload' },
+    body: sp.startAssetModelRegistration.body, response: sp.startAssetModelRegistration.response, status: 202, forwards: sp.startAssetModelRegistration,
+    call: (input) => ({ body: input.body }), reply: (output) => output,
+  });
+
 export const setSpatialAnchor = definePublicRoute({
     name: 'setSpatialAnchor', method: 'POST', path: '/canvas/spatial-anchors', session: 'complete', permission: { permission: 'asset.upload' },
     body: sp.setSpatialAnchor.body, response: sp.setSpatialAnchor.response, status: 201, forwards: sp.setSpatialAnchor,
@@ -367,6 +380,8 @@ export const CLONE_ROUTES: readonly PublicRoute[] = [
   compareEstateSnapshots,
   registerSpatialPlan,
   registerAssetModel,
+  startSpatialPlanRegistration,
+  startAssetModelRegistration,
   setSpatialAnchor,
   removeSpatialAnchor,
   purgeSpatialPlan,

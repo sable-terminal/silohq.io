@@ -25,6 +25,8 @@ export interface FilesDeps {
   now: () => number;
   /** Whether the cell has a tiles bucket for the basemap. */
   tilesConfigured?: boolean;
+  /** Background work (4 Dec 2026): looks for this service's jobs now, after one is recorded. */
+  wake?: (() => void) | undefined;
 }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId'>;

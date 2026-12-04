@@ -6,7 +6,8 @@
 // or size, time and hash). Each sync says what
 // its last run did, in counts; it can be run now, or removed (its items stay).
 
-import { useState } from 'react';
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
+import { useCallback, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
@@ -15,7 +16,7 @@ import { Section } from '../../components/page.component.tsx';
 import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { plural } from '../../utils/format.util.ts';
 import styles from './files.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -76,7 +77,16 @@ function NewSync({ mediaSetId, onClose }: { mediaSetId: string; onClose: () => v
 export function MediaSyncs({ mediaSetId, adds, onRan }: { mediaSetId: string; adds: boolean; onRan: () => void }) {
   const say = useToast();
   const syncs = useQuery('listMediaSyncs', { params: { mediaSetId } });
-  const run = useMutation('runMediaSyncNow', { invalidates: ['listMediaSyncs', 'listMediaItems', 'getMediaSet'] });
+  // Background work (4 Dec 2026): run as a job; its outcome shows on the sync once it is done.
+  const run = useMutation('startMediaSyncRun', { invalidates: ['listMyBackgroundJobs'] });
+  const job = useJobFor('media_sync_run', 'mediaSetId', mediaSetId);
+  const { cache } = useData();
+  const ran = useCallback(() => {
+    cache.invalidate((n) => n === 'listMediaSyncs' || n === 'listMediaItems' || n === 'getMediaSet');
+    onRan();
+  }, [cache, onRan]);
+  useWhenDone(job, ran);
+  const running = job !== undefined && isActive(job);
   const remove = useAction('removeMediaSync', { failures: 'toast', said: 'Sync stopped',  invalidates: ['listMediaSyncs'] });
   const [adding, setAdding] = useState(false);
   const list = syncs.data?.syncs ?? [];
@@ -93,10 +103,8 @@ export function MediaSyncs({ mediaSetId, adds, onRan }: { mediaSetId: string; ad
               </span>
               {adds ? (
                 <span className={styles.row}>
-                  <Button size="sm" pending={run.pending} blocked={run.blocked} onClick={() => void run.run({ params: { mediaSetId, syncId: s.id } }).then((r) => {
-                    if (!r.ok) return;
-                    say(outcomeText(r.data));
-                    onRan();
+                  <Button size="sm" pending={run.pending || (running && job?.subject['syncId'] === s.id)} blocked={run.blocked} onClick={() => void run.run({ params: { mediaSetId, syncId: s.id } }).then((r) => {
+                    if (r.ok) say('Running it now: what it found shows here when it is done');
                   })}>Run now</Button>
                   <Button size="sm" variant="ghost" pending={remove.pending} onClick={() => void remove.run({ params: { mediaSetId, syncId: s.id } })}>Stop</Button>
                 </span>

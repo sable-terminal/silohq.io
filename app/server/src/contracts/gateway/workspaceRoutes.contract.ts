@@ -568,6 +568,12 @@ export const runFunctionEval = definePublicRoute({
   params: fe.runFunctionEval.params, body: fe.runFunctionEval.body, response: fe.runFunctionEval.response, status: 201, forwards: fe.runFunctionEval,
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
+// Background work (4 Dec 2026): asked for, and followed as a job.
+export const startFunctionEvalRun = definePublicRoute({
+  name: 'startFunctionEvalRun', method: 'POST', path: '/function-evals/:evalId/run-jobs', session: 'complete', permission: { permission: 'ontology.branch' },
+  params: fe.startFunctionEvalRun.params, body: fe.startFunctionEvalRun.body, response: fe.startFunctionEvalRun.response, status: 202, forwards: fe.startFunctionEvalRun,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 export const getFunctionEvalRun = definePublicRoute({
   name: 'getFunctionEvalRun', method: 'GET', path: '/function-evals/:evalId/runs/:runId', session: 'complete', ownRecords: true,
   params: fe.getFunctionEvalRun.params, response: fe.getFunctionEvalRun.response, forwards: fe.getFunctionEvalRun,
@@ -714,6 +720,12 @@ export const trainMlModel = definePublicRoute({
   params: mlc.trainMlModel.params, response: mlc.trainMlModel.response, status: 201, forwards: mlc.trainMlModel,
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
+// Background work (4 Dec 2026): trained as a job; the version appears once it is done.
+export const startMlTraining = definePublicRoute({
+  name: 'startMlTraining', method: 'POST', path: '/ml-models/:mlModelId/training-jobs', session: 'complete', permission: { permission: 'model.save' },
+  params: mlc.startMlTraining.params, response: mlc.startMlTraining.response, status: 202, forwards: mlc.startMlTraining,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
 export const listMlModelVersions = definePublicRoute({
   name: 'listMlModelVersions', method: 'GET', path: '/ml-models/:mlModelId/versions', session: 'complete', ownRecords: true,
   params: mlc.listMlModelVersions.params, response: mlc.listMlModelVersions.response, forwards: mlc.listMlModelVersions,
@@ -858,13 +870,13 @@ export const WORKSPACE_ROUTES = [
   exportProcess,
   createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
-  createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, getFunctionEvalRun, archiveFunctionEval,
+  createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, startFunctionEvalRun, getFunctionEvalRun, archiveFunctionEval,
   findTextTables, listTextFindings, keepTextFinding, declineTextFinding, startTextFindings, startKeepTextFinding,
   createMeasurementPlan, listMeasurementPlans, getMeasurementPlan, saveMeasurementPlan, archiveMeasurementPlan, runMeasurement, listMeasurementRuns, readMeasurementView,
   createAiAgent, listAiAgents, getAiAgent, saveAiAgent, copyAiAgent, archiveAiAgent, shareAiAgent, revokeAiAgentShare, listAiAgentShares,
   createNotebook, listNotebooks, getNotebook, saveNotebook, askNotebookQuestion, runNotebook, copyNotebook, archiveNotebook, shareNotebook,
   revokeNotebookShare, listNotebookShares, exportNotebook,
-  createMlModel, listMlModels, getMlModel, saveMlModel, trainMlModel, listMlModelVersions, getMlModelVersion, publishMlModelVersion, predictMlModel,
+  createMlModel, listMlModels, getMlModel, saveMlModel, trainMlModel, startMlTraining, listMlModelVersions, getMlModelVersion, publishMlModelVersion, predictMlModel,
   archiveMlModel, shareMlModel, revokeMlModelShare, listMlModelShares,
   readRail, readBriefing, followResource, unfollowResource, listFollows,
   saveWorkspaceView, listWorkspaceViews, openWorkspaceView, renameWorkspaceView, archiveWorkspaceView, favouriteWorkspaceView,

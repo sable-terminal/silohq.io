@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
 /** A reference a job names: an id, a sequence, a name of a kind. Never a record's value. */
-const reference = z.union([z.string().max(200), z.number(), z.boolean(), z.null()]);
+const reference = z.union([z.string().max(8000), z.number(), z.boolean(), z.null()]);
 
 export const backgroundJobView = z.object({
   id: z.uuid(),

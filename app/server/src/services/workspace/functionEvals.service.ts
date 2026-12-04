@@ -16,6 +16,8 @@
 // Only the owner reads, changes or runs an evaluation. Making one, adding a case and running it need ontology.branch,
 // as making an AI function does.
 
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import { enqueueJob, jobView, type JobHandler, type JobView } from '../jobs/jobs.service.ts';
 import { createHash } from 'node:crypto';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { readObjectView } from '../../contracts/executor/objectView.contract.ts';
@@ -333,4 +335,34 @@ export async function archive(deps: WorkspaceDeps, ctx: Context, evalId: string)
     await recordEvent(db, me, ctx.correlationId, { event: 'function_eval_archived', resource: { type: 'function_eval', id: ev.id }, detail: {} });
     return { archived: true };
   });
+}
+
+// ----------------------------------------------------------------------------- background work (4 Dec 2026)
+
+export const EVAL_RUN = 'function_eval_run';
+
+/** Checked now (the permission, the evaluation, a case to run), run after the request returns: the run appears once done. */
+export async function startRun(deps: WorkspaceDeps, ctx: Context, evalId: string, input: { branchId?: string | undefined }): Promise<{ job: JobView }> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'ontology.branch' });
+  const ev = await owned(deps, me, evalId);
+  const job = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    if ((await functionEvalCaseRepo.listFor(db, ev.id)).length === 0) throw refuse('add a case first: an object and the value the function should give', 'workspace.eval_no_cases');
+    if (await backgroundJobRepo.activeFor(db, [EVAL_RUN], 'evalId', ev.id)) throw new AppError('conflict', 'it is being run already', { code: 'workspace.eval_running' });
+    return enqueueJob(db, me.request, { kind: EVAL_RUN, service: 'workspace', subject: { evalId: ev.id, ...(input.branchId === undefined ? {} : { branchId: input.branchId }) } });
+  });
+  deps.wake?.();
+  return { job: jobView(job) };
+}
+
+/** The evaluation's job: every case run as the person who asked, the run written as it always is. */
+export function evalRunJob(deps: WorkspaceDeps): JobHandler {
+  return {
+    kind: EVAL_RUN,
+    async run(job) {
+      const { evalId, branchId } = job.job.subject as { evalId: string; branchId?: string };
+      const out = await run(deps, { request: job.ctx.request, correlationId: job.ctx.correlationId, caller: 'workspace' }, evalId, branchId === undefined ? {} : { branchId });
+      return { evalId, runId: out.id };
+    },
+  };
 }
