@@ -8,8 +8,12 @@
 // It keeps its data, as a Silo does: the databases (silo_try_<port>_cell and _dir), the secrets
 // that seal connections' credentials and sign sessions, and uploaded files, in
 // tests/tryData.local/<port>/ (not committed). Stopping it and starting it again carries on where
-// it was; `npm run try -- --fresh` starts again from nothing. Until release the schema is one
-// migration edited in place: after it changes, saved data cannot be opened and Silo says so.
+// it was; `npm run try -- --fresh` starts again from nothing. Nothing kept is ever deleted to start
+// again (Tommy, 4 December 2026): the folder and its databases are set aside under a dated name
+// (tryData.local/<port>-aside-<when>/, silo_try_<port>_aside_<when>_cell and _dir), and
+// `npm run try -- --restore` brings the latest back, setting aside what is there now. Until release
+// the schema is one migration edited in place: after it changes, saved data is carried over where it
+// can be, and Silo says so where it cannot.
 //
 // Connecting real systems (D366): the connector builder, OAuth sign-in (the provider sends the
 // person back to http://localhost:4000/connect/oauth/), schema inference and conformance run, with
@@ -35,7 +39,7 @@
 
 import { execFile } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -78,7 +82,7 @@ import { service as studioService } from '../../server/src/routes/studio/index.r
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
-import { SchemaChangedError } from '../../server/tests/db/harness.helper.ts';
+import { renameKept, SchemaChangedError } from '../../server/tests/db/harness.helper.ts';
 import { newCellKeys, PASSWORD, type CellKeys } from '../../server/tests/services/connect.helper.ts';
 import { EXTRA_ROWS, startRecognitionCell } from '../../server/tests/services/recognition.helper.ts';
 import { buildExport, skip, WEB_DIR } from './browser.helper.ts';
@@ -104,16 +108,48 @@ const portBase = 20_000 + (port % 4_000) * 10;
 // What is kept between runs, a folder for each port (tests/tryData.local/4000/): the secrets, files,
 // and a note written once a first run has made everything, without which the data is not reused.
 const fresh = process.argv.includes('--fresh');
-const kept = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tryData.local', String(port));
+const keptRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tryData.local');
+const kept = path.join(keptRoot, String(port));
+const keptDb = `silo_try_${port}`;
 const keysFile = path.join(kept, 'keys.json');
 const savedFile = path.join(kept, 'saved.json');
+
+// Never deleted to start again (Tommy, 4 Dec 2026): what is kept is set aside under the time it was set aside (UTC), the
+// folder and its databases alike, and --restore brings the latest back.
+const aside = (when: string) => ({ folder: path.join(keptRoot, `${port}-aside-${when}`), db: `${keptDb}_aside_${when}` });
+const asideTimes = (): string[] => (existsSync(keptRoot) ? readdirSync(keptRoot) : [])
+  .map((n) => new RegExp(`^${port}-aside-(\\d{8}_\\d{6})$`).exec(n)?.[1]).filter((w): w is string => w !== undefined).sort();
+const whenSaid = (when: string) => new Date(`${when.slice(0, 4)}-${when.slice(4, 6)}-${when.slice(6, 8)}T${when.slice(9, 11)}:${when.slice(11, 13)}:${when.slice(13, 15)}Z`)
+  .toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+/** Sets aside what is kept for this port, if anything is; says when it was set aside, or undefined where nothing was there. */
+async function setAside(): Promise<string | undefined> {
+  const when = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+  const to = aside(when);
+  const renamed = await renameKept(keptDb, to.db);
+  const hadFolder = existsSync(kept);
+  if (hadFolder) renameSync(kept, to.folder);
+  return renamed > 0 || hadFolder ? when : undefined;
+}
+let setAsideAt: string | undefined;
+if (process.argv.includes('--restore')) {
+  const latest = asideTimes().at(-1);
+  if (latest === undefined) {
+    console.error(`Nothing has been set aside for port ${port}, so there is nothing to bring back.`);
+    process.exit(1);
+  }
+  setAsideAt = await setAside();
+  await renameKept(aside(latest).db, keptDb);
+  if (existsSync(aside(latest).folder)) renameSync(aside(latest).folder, kept);
+  console.log(`Brought back the data set aside on ${whenSaid(latest)}.${setAsideAt !== undefined ? ` What was there is set aside in turn (${whenSaid(setAsideAt)}).` : ''}`);
+}
+
 const reuse = !fresh && existsSync(savedFile) && existsSync(keysFile);
 interface KeptKeys extends CellKeys { gatewayHashKey: string; adminPortalHashKey: string }
 let keys: KeptKeys;
 if (reuse) {
   keys = JSON.parse(readFileSync(keysFile, 'utf8')) as KeptKeys;
 } else {
-  rmSync(kept, { recursive: true, force: true });
+  setAsideAt = await setAside();
   mkdirSync(kept, { recursive: true });
   keys = { ...newCellKeys(), gatewayHashKey: randomBytes(32).toString('base64'), adminPortalHashKey: randomBytes(32).toString('base64') };
   writeFileSync(keysFile, JSON.stringify(keys), { mode: 0o600 });
@@ -201,7 +237,9 @@ Object.defineProperty(EXTRA_ROWS, '/v1/messages', {
 
 console.log('Building the web client…');
 await buildExport();
-console.log(reuse ? 'Starting Silo with your saved data…' : fresh ? 'Starting a fresh Silo (your saved data has been cleared)…' : 'Starting Silo for the first time…');
+console.log(reuse ? 'Starting Silo with your saved data…' : setAsideAt !== undefined
+  ? `Starting a fresh Silo. Your saved data is set aside, not deleted (${path.relative(process.cwd(), aside(setAsideAt).folder)}): \`npm run try -- --restore\` brings it back.`
+  : 'Starting Silo for the first time…');
 const r = await startRecognitionCell([
   { definition: compileService, name: 'compile' },
   // Findings, Lenses and detectors (spec 38), against the cell's stand-in model.
@@ -300,8 +338,8 @@ To start again with a clean Silo, run:
 
   npm run try -- --fresh
 
-This deletes the data saved for port ${port} (connections, files and anything else you made) and
-sets up acme and your own accounts again.
+This sets the data saved for port ${port} aside, without deleting it, and sets up acme and your own
+accounts again. \`npm run try -- --restore\` brings it back.
 `);
   process.exit(1);
 });
@@ -344,7 +382,8 @@ ${builderModel.length === 0 ? '  The connector builder\'s model is a stand-in: s
   : useClaude ? `  Ask uses ${claudeFastModel} first and ${claudeModel} for hard questions; the connector builder uses ${claudeModel}; ${claudeOnVertex ? `on Vertex AI (${claudeRegion})` : 'through Anthropic\'s API (for local testing: it keeps what it is sent for a time)'}.\n`
     : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
 Your data is kept (since ${new Date(saved).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}): Ctrl-C stops Silo, and the next
-\`npm run try\` carries on from here. \`npm run try -- --fresh\` deletes it and starts again.`);
+\`npm run try\` carries on from here. \`npm run try -- --fresh\` sets it aside and starts again, and
+\`npm run try -- --restore\` brings back the latest set aside.${asideTimes().length > 0 ? ` ${asideTimes().length === 1 ? 'One earlier copy is' : `${asideTimes().length} earlier copies are`} set aside in ${path.relative(process.cwd(), keptRoot)}.` : ''}`);
 
 let stopping = false;
 const stop = async () => {

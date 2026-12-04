@@ -91,6 +91,29 @@ const dropDatabases = (names: string[]) => withAdmin(async (admin) => {
   }
 });
 
+/**
+ * npm run try never drops its kept databases to start again (Tommy, 4 December 2026): it renames them, `<from>_cell` to
+ * `<to>_cell` and `<from>_dir` to `<to>_dir`, so a fresh start can be undone by renaming them back. A database that is
+ * not there is skipped. If a target name is already taken, nothing is renamed. Returns how many were renamed.
+ */
+export async function renameKept(from: string, to: string): Promise<number> {
+  for (const n of [from, to]) if (!/^[a-z][a-z0-9_]{0,57}$/.test(n)) throw new Error(`not a kept database name: ${n}`);
+  return withAdmin(async (admin) => {
+    const pairs = (['cell', 'dir'] as const).map((s) => [`${from}_${s}`, `${to}_${s}`] as const);
+    const taken = await admin.query('select datname from pg_database where datname = any($1)', [pairs.map((p) => p[1])]);
+    if ((taken.rowCount ?? 0) > 0) throw new Error(`a database named ${String(taken.rows[0]?.datname)} is already there`);
+    const there = new Set((await admin.query<{ datname: string }>('select datname from pg_database where datname = any($1)', [pairs.map((p) => p[0])])).rows.map((r) => r.datname));
+    let renamed = 0;
+    for (const [a, b] of pairs) {
+      if (!there.has(a)) continue;
+      await admin.query('select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()', [a]);
+      await admin.query(`alter database ${a} rename to ${b}`);
+      renamed += 1;
+    }
+    return renamed;
+  });
+}
+
 export interface CarryReport { tables: number; rows: number }
 
 /**
