@@ -2738,8 +2738,9 @@ grant execute on function platform.support_tickets_waiting(integer), platform.su
 -- ===========================================================================
 -- What takes time (an Ask answer, a connector drafted, a scan) is recorded as a job and the
 -- request returns at once (docs/siloBackgroundWork.doc.md). The service that owns the kind
--- runs it as the person who asked: their organisation, membership, user and session, with
--- every permission checked again when it runs. A job holds references only, never a value:
+-- runs it as whoever asked: a person (their organisation, membership, user and session) or a
+-- service principal (an AI FDE's Integration principal), with every permission checked again
+-- when it runs. A job holds references only, never a value:
 -- the record it fills (subject) and what it made (result). A worker claims it, reports in
 -- while it works, and finishes it; one whose worker stops reporting is claimed again once,
 -- then interrupted.
@@ -2749,8 +2750,10 @@ create table platform.background_jobs (
   kind              text not null check (kind ~ '^[a-z][a-z0-9_]{2,62}$'),
   -- The service that runs it (src/services/<service>).
   service           text not null check (service ~ '^[a-z][a-z0-9-]{1,62}$'),
-  requested_by      uuid not null,
-  user_id           uuid not null,
+  -- A member who asked, with the person behind the membership; or a service principal.
+  requested_by      uuid,
+  user_id           uuid,
+  service_principal_id uuid,
   -- The session it was asked in; it stops if that session ends. Null for work asked for outside one.
   session_id        uuid,
   subject           jsonb not null default '{}'::jsonb check (jsonb_typeof(subject) = 'object' and length(subject::text) <= 2000),
@@ -2771,6 +2774,10 @@ create table platform.background_jobs (
   finished_at       timestamptz,
   unique (organisation_id, id),
   foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
+  check (num_nonnulls(requested_by, service_principal_id) = 1),
+  check ((requested_by is null) = (user_id is null)),
+  check (session_id is null or requested_by is not null),
   check ((status in ('succeeded', 'failed', 'cancelled', 'interrupted')) = (finished_at is not null)),
   check ((status in ('failed', 'interrupted')) = (failure_code is not null)),
   check (status = 'queued' or started_at is not null or status = 'cancelled'),
@@ -2780,13 +2787,14 @@ comment on table platform.background_jobs is
   'Slow work done after its request returned, run by its owning service as the person who asked. References only.';
 create index background_jobs_queued on platform.background_jobs (service, queued_at) where status = 'queued';
 create index background_jobs_running on platform.background_jobs (service, heartbeat_at) where status = 'running';
-create index background_jobs_member on platform.background_jobs (organisation_id, requested_by, queued_at desc);
+create index background_jobs_member on platform.background_jobs (organisation_id, requested_by, queued_at desc) where requested_by is not null;
+create index background_jobs_principal on platform.background_jobs (organisation_id, service_principal_id) where service_principal_id is not null;
 create index background_jobs_finished on platform.background_jobs (finished_at) where finished_at is not null;
 select platform.enable_tenant_rls('platform.background_jobs');
 grant select, insert, update on platform.background_jobs to silo_app;
 create trigger background_jobs_frozen before update on platform.background_jobs
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'service', 'requested_by', 'user_id',
-    'session_id', 'subject', 'queued_at');
+    'service_principal_id', 'session_id', 'subject', 'queued_at');
 
 -- A worker claims across organisations (the rows stay under RLS, as support's queue does): the
 -- queued jobs of its service, oldest first, and the running ones whose worker stopped reporting
@@ -6898,11 +6906,54 @@ $$;
 revoke all on function connect.flag_outdated_agents(integer, integer, timestamptz, interval) from public;
 grant execute on function connect.flag_outdated_agents(integer, integer, timestamptz, interval) to silo_app;
 
+-- ---------------------------------------------------------------------------
+-- connect.connector_draft_requests (background work, 4 Dec 2026)
+-- A connector asked for from documentation the model reads (an address, or text pasted for the
+-- schema), written by a background job after the request returns (D368, now durable): what was
+-- asked for, kept until the job has written the sandbox connection or said why it stopped, so a
+-- restart picks it up again. Structure only, as an engagement system's documentation is: an
+-- address or documentation for people, never a record; email samples are never asked for here
+-- (62.5: drafted in the request, with no model, and never kept).
+create table connect.connector_draft_requests (
+  id                  uuid primary key,
+  organisation_id     uuid not null references iam.organisations (id),
+  name                text not null check (char_length(btrim(name)) between 1 and 200),
+  slug                text not null check (slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'),
+  provider            text check (provider is null or char_length(btrim(provider)) between 1 and 200),
+  documentation_kind  text not null check (documentation_kind in ('text', 'url')),
+  documentation_title text check (documentation_title is null or char_length(documentation_title) <= 200),
+  documentation       text not null check (char_length(documentation) between 1 and 20000),
+  base_url            text check (base_url is null or char_length(base_url) <= 500),
+  sandbox_name        text not null check (char_length(btrim(sandbox_name)) between 1 and 200),
+  owning_scope_id     uuid not null,
+  parameters          jsonb not null default '{}'
+                        check (jsonb_typeof(parameters) = 'object' and octet_length(parameters::text) <= 16384),
+  background_job_id   uuid not null,
+  requested_by        uuid not null,
+  created_at          timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, owning_scope_id) references iam.scopes (organisation_id, id),
+  foreign key (organisation_id, background_job_id) references platform.background_jobs (organisation_id, id),
+  foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  check ((documentation_kind = 'text') = (documentation_title is not null))
+);
+comment on table connect.connector_draft_requests is
+  'A connector asked for from documentation, written by a background job: structure only, never a record (62.5).';
+create index connector_draft_requests_scope on connect.connector_draft_requests (organisation_id, owning_scope_id);
+create index connector_draft_requests_job on connect.connector_draft_requests (organisation_id, background_job_id);
+create index connector_draft_requests_requester on connect.connector_draft_requests (organisation_id, requested_by);
+select platform.enable_tenant_rls('connect.connector_draft_requests');
+grant select, insert on connect.connector_draft_requests to silo_app;
+create trigger connector_draft_requests_frozen before update on connect.connector_draft_requests
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'name', 'slug', 'provider', 'documentation_kind',
+    'documentation_title', 'documentation', 'base_url', 'sandbox_name', 'owning_scope_id', 'parameters', 'background_job_id',
+    'requested_by', 'created_at');
+
+
 -- ===========================================================================
 -- connect.discovery_run_hosts: each host a run contacted or reported, once (ch 19.3: the
 -- authorisation's host bound counts distinct hosts, whichever report names them).
 -- ===========================================================================
-
 create table connect.discovery_run_hosts (
   organisation_id uuid not null references iam.organisations (id),
   run_id          uuid not null,

@@ -12,8 +12,9 @@ export interface BackgroundJob {
   organisationId: string;
   kind: string;
   service: string;
-  requestedBy: string;
-  userId: string;
+  requestedBy: string | null;
+  userId: string | null;
+  servicePrincipalId: string | null;
   sessionId: string | null;
   subject: JsonValue;
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
@@ -36,8 +37,9 @@ export interface NewBackgroundJob {
   organisationId: string;
   kind: string;
   service: string;
-  requestedBy: string;
-  userId: string;
+  requestedBy?: string | null;
+  userId?: string | null;
+  servicePrincipalId?: string | null;
   sessionId?: string | null;
   subject?: JsonValue;
   status?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
@@ -80,6 +82,7 @@ export const backgroundJobTable: TableSpec<BackgroundJob> = {
     service: '"service"',
     requestedBy: '"requested_by"',
     userId: '"user_id"',
+    servicePrincipalId: '"service_principal_id"',
     sessionId: '"session_id"',
     subject: '"subject"',
     status: '"status"',
@@ -103,6 +106,7 @@ export const backgroundJobTable: TableSpec<BackgroundJob> = {
     '"service"',
     '"requested_by" as "requestedBy"',
     '"user_id" as "userId"',
+    '"service_principal_id" as "servicePrincipalId"',
     '"session_id" as "sessionId"',
     '"subject"',
     '"status"',

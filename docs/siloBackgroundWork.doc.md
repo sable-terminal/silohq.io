@@ -163,3 +163,32 @@ the result is: 15 minutes. That is longer than before: until now these parts wer
 - a failure: asked again and charged once, or removed.
 
 The browser tests for Ask pass through the new path.
+
+### 3. Connections, part one: drafts, probes, rebuilds (4 December 2026)
+
+Until now the builder replied first and then left its work running loose in the service. A restart lost the work and
+left the draft saying "writing", or the build looking busy, until it went stale. Nobody was told when it finished. Now
+each is a job:
+- **A draft from documentation the model reads** (an address, or pasted text):
+  - What was asked for is kept in `connect.connector_draft_requests`. It is structure only, as an engagement system's
+    documentation is.
+  - Email samples are whole messages, so they are never kept for a job (62.5). They are drafted in the request, with no
+    model.
+  - The draft's step-by-step lines are kept where its page reads them. Once those have expired, the page says how the
+    draft ended from its request and its job.
+  - Interrupted or cancelled, the draft says so instead of hanging on "writing".
+- **A probe** (probe, reconcile, conform, propose), **a connection read again** (D378), and **a build carried on once
+  its tests have passed**.
+- **"Is this build running?"** is read from the jobs and the stage rows, not from one process's memory, so it is right
+  on every replica and after a restart. A second probe while one is still to finish is refused.
+- **Jobs may be asked for by a service principal.** An AI FDE's Integration principal probes as itself: no person, no
+  session, nobody told. `platform.background_jobs` records either a member or a principal, never both.
+- **In the web client**, "Working on" names each kind of job and opens its connection. The pages say the person can
+  leave.
+
+**Tests:** the builder tests check that a background draft is a job of the member's that finished with its connection,
+that its request is kept, and that email is refused. They check that a second probe is refused while one runs. The AI
+FDE's test checks that its probe job is the principal's, with no person and no session.
+
+**Still to move** (part two): inferring a schema, reading what a system's text holds, keeping a table found there, and
+setup questions.

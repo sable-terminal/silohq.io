@@ -5,8 +5,9 @@
 // - A route enqueues in its own transaction (enqueueJob), beside the record the job fills (a turn, a build, a run), so
 //   the record and its job exist together or not at all.
 // - Each owning service runs a worker (jobWorker) that claims its queued jobs across organisations (identifiers only),
-//   loads each under its organisation's context, and runs its handler with the asker's context: their organisation,
-//   membership, user and session, as a request carries them. Every permission a handler checks is checked again now.
+//   loads each under its organisation's context, and runs its handler with the asker's context as a request carries it:
+//   a person's organisation, membership, user and session, or a service principal's (an AI FDE's Integration principal,
+//   with no session, and nobody to tell). Every permission a handler checks is checked again now.
 // - While it works the worker reports in. A job whose worker stops reporting is claimed again once; lost a second time
 //   it is interrupted and the asker is told to ask again. Charges are keyed on the job, so a retry is charged once.
 // - It stops if the session it was asked in ends (revoked or expired), or when the asker cancels: a handler stops at its
@@ -40,7 +41,7 @@ export function jobView(j: BackgroundJob) {
 }
 export type JobView = ReturnType<typeof jobView>;
 
-/** Who asked, from the request: a member of an organisation, in a session where they asked in one. */
+/** A member who asks, from the request: their own jobs are theirs to list, read and cancel. */
 function askerOf(request: RequestContext): { organisationId: string; membershipId: string; sessionId: string | null } {
   if (request.organisationId === undefined || request.membershipId === undefined) {
     throw new AppError('forbidden', 'background work is asked for by a member of an organisation', { code: 'jobs.member_required' });
@@ -54,13 +55,17 @@ function askerOf(request: RequestContext): { organisationId: string; membershipI
  */
 export async function enqueueJob(db: Queryable, request: RequestContext, job: { kind: string; service: ServiceName; subject: JobReferences })
   : Promise<BackgroundJob> {
+  const base = { id: uuidv7(), kind: job.kind, service: job.service, subject: job.subject as never };
+  // A service principal (an AI FDE's Integration principal) asks as itself: no person, no session, nobody told.
+  if (request.organisationId !== undefined && request.servicePrincipalId !== undefined && request.membershipId === undefined) {
+    return backgroundJobRepo.insert(db, { ...base, organisationId: request.organisationId, servicePrincipalId: request.servicePrincipalId });
+  }
   const asker = askerOf(request);
   // The person behind the membership, as the gateway names them; read from the membership where a caller did not.
   const userId = request.userId ?? (await membershipRepo.findById(db, asker.membershipId))?.userId;
   if (userId === undefined) throw new AppError('forbidden', 'background work is asked for by a member of an organisation', { code: 'jobs.member_required' });
   return backgroundJobRepo.insert(db, {
-    id: uuidv7(), organisationId: asker.organisationId, kind: job.kind, service: job.service, requestedBy: asker.membershipId, userId,
-    sessionId: asker.sessionId, subject: job.subject as never,
+    ...base, organisationId: asker.organisationId, requestedBy: asker.membershipId, userId, sessionId: asker.sessionId,
   });
 }
 
@@ -168,14 +173,14 @@ export function jobWorker(deps: { databases: Databases; services: ServiceClient;
   const inflight = new Map<string, Promise<void>>();
   let woken: (() => void) | undefined;
 
-  const asker = (job: BackgroundJob): RequestContext => ({
-    organisationId: job.organisationId, membershipId: job.requestedBy, userId: job.userId, ...(job.sessionId === null ? {} : { sessionId: job.sessionId }),
-  });
+  const asker = (job: BackgroundJob): RequestContext => (job.servicePrincipalId !== null
+    ? { organisationId: job.organisationId, servicePrincipalId: job.servicePrincipalId }
+    : { organisationId: job.organisationId, membershipId: job.requestedBy!, userId: job.userId!, ...(job.sessionId === null ? {} : { sessionId: job.sessionId }) });
   const own = (organisationId: string) => ({ organisationId });
 
   /** Tells the asker their job ended, unless its handler says not to; a notification that cannot be raised is logged, never fatal. */
   const tell = async (job: BackgroundJob, handler: JobHandler | undefined) => {
-    if (handler?.notify === false) return;
+    if (handler?.notify === false || job.requestedBy === null) return;
     await deps.services.call(raiseNotification, { body: { recipientMembershipId: job.requestedBy, kind: 'job_finished', source: { backgroundJobId: job.id } } },
       { request: own(job.organisationId), correlationId: job.id })
       .catch((error: unknown) => deps.logger.failure('the asker could not be told a job ended', error, { event: 'jobs.notify_failed' }));

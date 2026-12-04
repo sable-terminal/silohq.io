@@ -98,6 +98,14 @@ export const backgroundJobRepo = {
     return rows as BackgroundJob[];
   },
 
+  /** Whether a job of these kinds is still to finish for a record its subject names (a connection's probe, say). */
+  async activeFor(db: Queryable, kinds: readonly string[], key: string, value: string): Promise<boolean> {
+    const { rowCount } = await db.query(
+      `select 1 from platform.background_jobs
+        where kind = any($1) and subject ->> $2 = $3 and status in ('queued', 'running') limit 1`, [kinds, key, value]);
+    return (rowCount ?? 0) > 0;
+  },
+
   /** Whether the session a job was asked in is still live: not revoked, not past its expiry (iam.session_live). */
   async sessionLive(db: Queryable, sessionId: string): Promise<boolean> {
     const { rows } = await db.query('select iam.session_live($1) as live', [sessionId]);

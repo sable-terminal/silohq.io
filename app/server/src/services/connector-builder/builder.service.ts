@@ -49,7 +49,9 @@ import type { Logger } from '../../infra/logger.infra.ts';
 import { inTransaction, type Databases } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { ProbeRun } from '../../models/connect/probeRun.model.ts';
-import { probeRunRepo } from '../../repos/connect/index.repo.ts';
+import { connectorDraftRequestRepo, probeRunRepo } from '../../repos/connect/index.repo.ts';
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { AppError, ContractViolation, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { sleep } from '../../utils/time.util.ts';
@@ -77,7 +79,17 @@ export interface BuilderDeps {
   maxRounds?: number;
   /** How long to wait for a conformance run. */
   conformanceWaitMs?: number;
+  /** Background work (4 Dec 2026): looks for builder jobs now (this service's worker), after one is recorded. */
+  wake?: (() => void) | undefined;
 }
+
+/**
+ * Background work (4 Dec 2026): what the builder does after its request returns, each a job run by this service's worker
+ * as whoever asked: a draft written from documentation the model reads (D368), a probe (probe, reconcile, conform,
+ * propose), a connection read again (D378), and a build carried on once its tests have passed.
+ */
+export const BUILDER_JOBS = { draft: 'connector_draft', probe: 'connector_probe', rebuild: 'connector_rebuild', carryOn: 'connector_carry_on' } as const;
+const BUILD_JOBS = [BUILDER_JOBS.probe, BUILDER_JOBS.rebuild, BUILDER_JOBS.carryOn];
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'idempotencyKey'>;
 
@@ -256,7 +268,6 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   const control = deps.databases.pool('control');
   const maxRounds = deps.maxRounds ?? 2;
   const conformanceWaitMs = deps.conformanceWaitMs ?? 5 * 60_000;
-  const running = new Map<string, { abort: AbortController; done: Promise<void> }>();
   /**
    * D378: live connections being read again. While here, the build reads, infers and tests a candidate version of the
    * connector (live: the version the connection serves meanwhile; candidate: the latest saved), saving a version never
@@ -269,6 +280,14 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     return r === undefined ? {} : { manifestId: r.candidate };
   };
   const call = (ctx: Context | Call): Call => ({ request: ctx.request, correlationId: ctx.correlationId });
+  /** Whether a builder job is still to finish for this connection: a probe, a rebuild or a carry-on. */
+  const building = (ctx: Context | Call, connectionId: string) =>
+    inTransaction(control, ctx.request, (db) => backgroundJobRepo.activeFor(db, BUILD_JOBS, 'connectionId', connectionId), { readOnly: true });
+  /** Records a builder job, as whoever asked, and wakes the worker. */
+  const queue = async (ctx: Context | Call, kind: string, connectionId: string): Promise<void> => {
+    await inTransaction(control, ctx.request, (db) => enqueueJob(db, ctx.request, { kind, service: 'connector-builder', subject: { connectionId } }));
+    deps.wake?.();
+  };
 
   async function mayBuild(ctx: Context | Call, connection: ConnectionView): Promise<void> {
     if (connection.owningMembershipId !== null && connection.owningMembershipId === ctx.request.membershipId) return;
@@ -379,19 +398,26 @@ export function createConnectorBuilder(deps: BuilderDeps) {
 
   /** Starts carryOn when the build stopped at its tests and the newest run of the same version, after it, passed. */
   async function carryOnIfPassed(ctx: Context, connection: ConnectionView): Promise<void> {
-    if (running.has(connection.id)) return;
+    if (await building(ctx, connection.id)) return;
     const last = (await rowsOf(ctx, connection.id)).at(-1);
     if (last === undefined || last.stage !== 'conform' || last.status !== 'failed' || last.manifestId !== connection.manifestId) return;
     const newest = (await deps.services.call(listConformanceRuns, { params: { connectionId: connection.id }, query: { limit: 1 } }, call(ctx))).runs[0];
     if (newest === undefined || newest.status !== 'completed' || !newest.gate.verified || newest.manifestId !== connection.manifestId
       || newest.completedAt === null || Date.parse(newest.completedAt) <= Date.parse(last.completedAt ?? last.startedAt)) return;
-    // Checked again with nothing awaited before it is set: two reads at once start it once.
-    if (running.has(connection.id)) return;
-    const abort = new AbortController();
-    const done = carryOn(call(ctx), connection, { ...newest, tests: [] })
-      .catch((error: unknown) => deps.logger.failure('a build failed', error, { event: 'build.failed', resourceId: connection.id }))
-      .finally(() => running.delete(connection.id));
-    running.set(connection.id, { abort, done });
+    // A job: it carries on after the read returns, and two reads at once queue it once (checked in the same transaction).
+    await inTransaction(control, ctx.request, async (db) => {
+      if (await backgroundJobRepo.activeFor(db, BUILD_JOBS, 'connectionId', connection.id)) return;
+      await enqueueJob(db, ctx.request, { kind: BUILDER_JOBS.carryOn, service: 'connector-builder', subject: { connectionId: connection.id, conformanceRunId: newest.id } });
+    });
+    deps.wake?.();
+  }
+
+  /** The carry-on job: the newest passing run of the connection's version, read again, and the build carried on from it. */
+  async function carryOnFromRun(ctx: Call, connectionId: string, runId: string): Promise<void> {
+    const connection = await deps.services.call(getConnection, { params: { connectionId } }, ctx);
+    const run = await deps.services.call(getConformanceRun, { params: { runId } }, ctx);
+    if (run.status !== 'completed' || !run.gate.verified || run.manifestId !== connection.manifestId) return;
+    await carryOn(ctx, connection, { ...run, tests: [] });
   }
 
   /** A version of the connection's own connector, by id. */
@@ -755,7 +781,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       connectorId: connection.connectorId, connectionId: connection.id, connectionStatus: connection.status,
       manifest: { id: version.id, version: version.version },
       stage: last?.stage ?? 'parse', status: last?.status ?? 'running',
-      running: running.has(connection.id) || rows.some(fresh),
+      running: rows.some(fresh) || await building(ctx, connection.id),
       stages: rows.map((r) => {
         const { documentation: _documentation, ...findings } = (r.findings ?? {}) as Record<string, unknown>;
         return {
@@ -1175,7 +1201,16 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     name: string; slug: string; provider?: string | undefined; documentation: Documentation; baseUrl?: string | undefined; sandbox: SandboxSpec;
   };
 
-  const drafting = new Map<string, Promise<void>>();
+  type DraftState = { membershipId: string; status: 'writing' | 'done' | 'failed'; lines: { at: string; text: string }[]; connectionId: string | null;
+    error: { code: string; message: string } | null; jobId?: string | undefined };
+  /** A draft's state as its page follows it (D368), as kept, or afresh where it has gone. */
+  async function draftState(ctx: Pick<Context, 'request'>, draftId: string, jobId: string, membershipId: string): Promise<DraftState> {
+    const held = await deps.data?.read(connectorDraftKeys, connectorDraftKeys.key(ctx.request.organisationId!, { draftId }));
+    return held === undefined ? { membershipId, status: 'writing', lines: [], connectionId: null, error: null, jobId } : { ...held, jobId };
+  }
+  async function saveDraft(ctx: Pick<Context, 'request'>, draftId: string, state: DraftState): Promise<void> {
+    await deps.data?.put(connectorDraftKeys, connectorDraftKeys.key(ctx.request.organisationId!, { draftId }), { ...state, lines: state.lines.slice(-300) });
+  }
 
   async function draftOne(ctx: Context, input: DraftInput, say: Say = silent): Promise<BuildView> {
       builder(ctx);
@@ -1267,33 +1302,26 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       const membershipId = member(ctx);
       if (deps.data === undefined) throw new AppError('configuration', 'drafts in the background need redis-data', { code: 'build.no_store' });
       requireBuilder(await inTransaction(control, ctx.request, (db) => planGates(db, ctx.request.organisationId!), { readOnly: true }), 'ai');
+      const doc = input.documentation;
+      // Background work (4 Dec 2026): documentation the model reads, kept until the job has written it. Anything else is drafted in the request.
+      if (doc.kind !== 'text' && doc.kind !== 'url') {
+        throw new AppError('validation', 'only documentation the model reads (an address, or pasted text) is written in the background', { code: 'build.draft_kind' });
+      }
       const draftId = uuidv7();
-      const store = deps.data;
-      const at = connectorDraftKeys.key(ctx.request.organisationId!, { draftId });
-      const state: { membershipId: string; status: 'writing' | 'done' | 'failed'; lines: { at: string; text: string }[]; connectionId: string | null;
-        error: { code: string; message: string } | null } = { membershipId, status: 'writing', lines: [], connectionId: null, error: null };
-      let saving = Promise.resolve();
-      const save = () => {
-        saving = saving.then(() => store.put(connectorDraftKeys, at, { ...state, lines: state.lines.slice(-300) }).then(() => undefined));
-        return saving;
-      };
-      const say: Say = async (text) => {
-        state.lines.push({ at: new Date().toISOString(), text: text.slice(0, 600) });
-        await save();
-      };
-      await say('Started');
-      const job = draftOne(ctx, input, say).then(async (built) => {
-        state.status = 'done';
-        state.connectionId = built.connectionId;
-        await say('Done: the build is ready to probe');
-      }, async (error: unknown) => {
-        state.status = 'failed';
-        state.error = isAppError(error) ? { code: error.code, message: error.message.slice(0, 1_000) } : { code: 'build.internal', message: 'the draft stopped' };
-        if (!isAppError(error)) deps.logger.failure('a draft failed', error, { event: 'build.draft_failed' });
-        await save();
-      }).catch((error: unknown) => deps.logger.failure('a draft could not record how it ended', error, { event: 'build.draft_state' }))
-        .finally(() => drafting.delete(draftId));
-      drafting.set(draftId, job);
+      const jobId = await inTransaction(control, ctx.request, async (db) => {
+        const job = await enqueueJob(db, ctx.request, { kind: BUILDER_JOBS.draft, service: 'connector-builder', subject: { draftId } });
+        await connectorDraftRequestRepo.insert(db, {
+          id: draftId, organisationId: ctx.request.organisationId!, name: input.name, slug: input.slug, provider: input.provider ?? null,
+          documentationKind: doc.kind, documentationTitle: doc.kind === 'text' ? doc.title : null, documentation: doc.kind === 'text' ? doc.text : doc.url,
+          baseUrl: input.baseUrl ?? null, sandboxName: input.sandbox.name, owningScopeId: input.sandbox.owningScopeId,
+          parameters: (input.sandbox.parameters ?? {}) as never, backgroundJobId: job.id, requestedBy: membershipId,
+        });
+        return job.id;
+      });
+      await deps.data.put(connectorDraftKeys, connectorDraftKeys.key(ctx.request.organisationId!, { draftId }), {
+        membershipId, status: 'writing', lines: [{ at: new Date().toISOString(), text: 'Started' }], connectionId: null, error: null, jobId,
+      });
+      deps.wake?.();
       return { draftId };
     },
 
@@ -1301,22 +1329,37 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     async getDraft(ctx: Context, draftId: string) {
       const membershipId = member(ctx);
       const state = deps.data === undefined ? undefined : await deps.data.read(connectorDraftKeys, connectorDraftKeys.key(ctx.request.organisationId!, { draftId }));
-      if (state === undefined || state.membershipId !== membershipId) throw new AppError('not_found', 'no such draft', { code: 'build.draft_not_found' });
-      return { draftId, status: state.status, lines: state.lines, connectionId: state.connectionId, error: state.error };
+      if (state !== undefined) {
+        if (state.membershipId !== membershipId) throw new AppError('not_found', 'no such draft', { code: 'build.draft_not_found' });
+        return { draftId, status: state.status, lines: state.lines, connectionId: state.connectionId, error: state.error };
+      }
+      // Its lines gone with their time: how it ended, from what was asked for and its job.
+      const asked = await inTransaction(control, ctx.request, async (db) => {
+        const request = await connectorDraftRequestRepo.findById(db, draftId);
+        return request === undefined ? undefined : { request, job: await backgroundJobRepo.findById(db, request.backgroundJobId) };
+      }, { readOnly: true });
+      if (asked === undefined || asked.request.requestedBy !== membershipId || asked.job === undefined) {
+        throw new AppError('not_found', 'no such draft', { code: 'build.draft_not_found' });
+      }
+      const { job } = asked;
+      const written = job.status === 'succeeded' ? String((job.result as Record<string, unknown> | null)?.['connectionId'] ?? '') || null : null;
+      return {
+        draftId, status: job.status === 'succeeded' ? 'done' as const : job.status === 'queued' || job.status === 'running' ? 'writing' as const : 'failed' as const,
+        lines: [], connectionId: written,
+        error: job.status === 'failed' || job.status === 'interrupted' || job.status === 'cancelled'
+          ? { code: job.failureCode ?? 'build.draft_stopped', message: job.failureMessage ?? 'The draft stopped.' } : null,
+      };
     },
 
     async probe(ctx: Context, connectionId: string): Promise<BuildView> {
       const connection = await load(ctx, connectionId, 'member_or_principal');
       const rows = await rowsOf(ctx, connectionId);
       parseOf(rows);
-      if (running.has(connectionId) || rows.some((r) => r.status === 'running' && Date.now() - Date.parse(r.startedAt) < STALE_MS)) {
+      if (rows.some((r) => r.status === 'running' && Date.now() - Date.parse(r.startedAt) < STALE_MS) || await building(ctx, connectionId)) {
         throw new AppError('conflict', 'this build is already being probed', { code: 'build.running' });
       }
-      const abort = new AbortController();
-      const done = pipeline(call(ctx), connectionId, ctx.idempotencyKey!, abort.signal)
-        .catch((error: unknown) => deps.logger.failure('a build failed', error, { event: 'build.failed', resourceId: connectionId }))
-        .finally(() => running.delete(connectionId));
-      running.set(connectionId, { abort, done });
+      // A job (4 Dec 2026): probe, reconcile, conform and propose run after the reply, as whoever asked.
+      await queue(ctx, BUILDER_JOBS.probe, connectionId);
       return view(ctx, connection);
     },
 
@@ -1340,21 +1383,11 @@ export function createConnectorBuilder(deps: BuilderDeps) {
           code: 'build.not_written',
         });
       }
-      if (running.has(connectionId) || rows.some((r) => r.status === 'running' && Date.now() - Date.parse(r.startedAt) < STALE_MS)) {
+      if (rows.some((r) => r.status === 'running' && Date.now() - Date.parse(r.startedAt) < STALE_MS) || await building(ctx, connectionId)) {
         throw new AppError('conflict', 'this connection is already being read', { code: 'build.running' });
       }
-      rebuilds.set(connectionId, { live: connection.manifestId, candidate: written.manifestId });
-      const abort = new AbortController();
-      // A connector the AI wrote is written again from the documentation it was given, under what the writer knows now (a
-      // source's search, D380); then read, tested and applied as any rebuild.
-      const done = rewrite(call(ctx), connection, written, ctx.idempotencyKey!)
-        .then(() => pipeline(call(ctx), connectionId, ctx.idempotencyKey!, abort.signal))
-        .catch((error: unknown) => deps.logger.failure('a rebuild failed', error, { event: 'build.failed', resourceId: connectionId }))
-        .finally(() => {
-          running.delete(connectionId);
-          rebuilds.delete(connectionId);
-        });
-      running.set(connectionId, { abort, done });
+      // A job (4 Dec 2026): written again, read, tested and applied after the reply, as whoever asked.
+      await queue(ctx, BUILDER_JOBS.rebuild, connectionId);
       return view(ctx, connection);
     },
 
@@ -1443,9 +1476,86 @@ export function createConnectorBuilder(deps: BuilderDeps) {
     },
 
     async close(): Promise<void> {
-      for (const job of running.values()) job.abort.abort();
-      await Promise.allSettled([...running.values()].map((j) => j.done));
-      await Promise.allSettled([...drafting.values()]);
+      // The builder's work is jobs now: this service's worker lets them finish within its drain time, and a lost one is claimed again.
+    },
+
+    /** Background work (4 Dec 2026): the builder's jobs, run by this service's worker as whoever asked. */
+    jobs(): JobHandler[] {
+      const asCall = (run: Parameters<JobHandler['run']>[0]): Context => ({ request: run.ctx.request, correlationId: run.ctx.correlationId, idempotencyKey: run.job.id });
+      const connectionOf = (run: Parameters<JobHandler['run']>[0]) => String((run.job.subject as Record<string, unknown>)['connectionId']);
+      return [
+        {
+          kind: BUILDER_JOBS.draft,
+          async run(run) {
+            const draftId = String((run.job.subject as Record<string, unknown>)['draftId']);
+            const ctx = asCall(run);
+            const request = await inTransaction(control, ctx.request, (db) => connectorDraftRequestRepo.findById(db, draftId), { readOnly: true });
+            if (request === undefined) throw new AppError('not_found', 'the draft asked for is no longer there', { code: 'build.draft_not_found' });
+            const input: DraftInput = {
+              name: request.name, slug: request.slug, ...(request.provider === null ? {} : { provider: request.provider }),
+              documentation: request.documentationKind === 'text' ? { kind: 'text', title: request.documentationTitle!, text: request.documentation } : { kind: 'url', url: request.documentation },
+              ...(request.baseUrl === null ? {} : { baseUrl: request.baseUrl }),
+              sandbox: { name: request.sandboxName, owningScopeId: request.owningScopeId, parameters: request.parameters as Record<string, string> },
+            };
+            const state = await draftState(ctx, draftId, run.job.id, request.requestedBy);
+            const say: Say = async (text) => {
+              state.lines.push({ at: new Date().toISOString(), text: text.slice(0, 600) });
+              await saveDraft(ctx, draftId, state);
+            };
+            await run.stage('writing');
+            try {
+              const built = await draftOne(ctx, input, say);
+              state.status = 'done';
+              state.connectionId = built.connectionId;
+              await say('Done: the build is ready to probe');
+              return { draftId, connectionId: built.connectionId };
+            } catch (error) {
+              state.status = 'failed';
+              state.error = isAppError(error) ? { code: error.code, message: error.message.slice(0, 1_000) } : { code: 'build.internal', message: 'the draft stopped' };
+              await saveDraft(ctx, draftId, state);
+              throw error;
+            }
+          },
+          async ended(job, end, ctx) {
+            if (end === 'failed') return;
+            const draftId = String((job.subject as Record<string, unknown>)['draftId']);
+            const state = await draftState(ctx, draftId, job.id, job.requestedBy!);
+            state.status = 'failed';
+            state.error = end === 'cancelled' ? { code: 'build.draft_cancelled', message: 'Cancelled before it was written.' }
+              : { code: 'jobs.interrupted', message: 'Silo stopped while writing it. Start it again.' };
+            await saveDraft(ctx, draftId, state);
+          },
+        },
+        { kind: BUILDER_JOBS.probe, async run(run) { const id = connectionOf(run); await pipeline(call(asCall(run)), id, run.job.id, run.signal); return { connectionId: id }; } },
+        {
+          kind: BUILDER_JOBS.rebuild,
+          async run(run) {
+            const ctx = asCall(run);
+            const connectionId = connectionOf(run);
+            const connection = await load(ctx, connectionId, 'member_or_principal');
+            const written = (await rowsOf(ctx, connectionId)).find((r) => r.stage === 'parse' && r.status === 'completed');
+            if (written === undefined) throw new AppError('conflict', 'only a connector Silo wrote from documentation can be read again', { code: 'build.not_written' });
+            rebuilds.set(connectionId, { live: connection.manifestId, candidate: written.manifestId });
+            try {
+              // A connector the AI wrote is written again from the documentation it was given, under what the writer knows now (a
+              // source's search, D380); then read, tested and applied as any rebuild.
+              await rewrite(call(ctx), connection, written, run.job.id);
+              await pipeline(call(ctx), connectionId, run.job.id, run.signal);
+            } finally {
+              rebuilds.delete(connectionId);
+            }
+            return { connectionId };
+          },
+        },
+        {
+          kind: BUILDER_JOBS.carryOn,
+          async run(run) {
+            const connectionId = connectionOf(run);
+            await carryOnFromRun(call(asCall(run)), connectionId, String((run.job.subject as Record<string, unknown>)['conformanceRunId']));
+            return { connectionId };
+          },
+        },
+      ];
     },
   };
 }

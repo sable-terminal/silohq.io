@@ -19,6 +19,7 @@ import { Time } from '../components/time.component.tsx';
 import { useToast } from '../components/toast.component.tsx';
 import { useMutation, useQuery } from '../data/query.data.ts';
 import { threadHref } from '../navigation/links.navigation.ts';
+import { hrefWith } from '../utils/href.util.ts';
 import styles from './jobs.shell.module.css';
 
 export type Job = Output<'listMyBackgroundJobs'>['jobs'][number];
@@ -30,7 +31,17 @@ export type Job = Output<'listMyBackgroundJobs'>['jobs'][number];
 const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefined }> = {
   // Ask (4 Dec 2026): a question answered after its request returned; it opens in its thread.
   ask_turn: { what: 'An answer to your question', place: (j) => (typeof j.subject['threadId'] === 'string' ? threadHref(j.subject['threadId']) : undefined) },
+  // Connections (4 Dec 2026): each opens on its connection, where its steps are.
+  connector_draft: { what: 'A connector Silo is writing', place: (j) => connectionPlace(j.result?.['connectionId']) ?? '/connect/connections/' },
+  connector_probe: { what: 'Reading and testing a new connection', place: (j) => connectionPlace(j.subject['connectionId']) },
+  connector_rebuild: { what: 'Reading a connection again', place: (j) => connectionPlace(j.subject['connectionId']) },
+  connector_carry_on: { what: 'Finishing a connection whose tests passed', place: (j) => connectionPlace(j.subject['connectionId']) },
 };
+
+/** A connection's own page, where a job names one. */
+function connectionPlace(id: unknown): string | undefined {
+  return typeof id === 'string' ? hrefWith('/connect/connections/', { connection: id }) : undefined;
+}
 
 /** What a job is, in words. */
 export const jobWhat = (j: Job): string => KINDS[j.kind]?.what ?? 'Work you asked for';

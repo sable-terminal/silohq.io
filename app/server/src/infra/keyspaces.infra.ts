@@ -231,6 +231,8 @@ export const connectorDraftKeys = defineKeyspace({
     lines: z.array(z.object({ at: z.string(), text: z.string().max(600) })).max(300),
     connectionId: z.string().nullable(),
     error: z.object({ code: z.string(), message: z.string().max(1_000) }).nullable(),
+    /** Background work (4 Dec 2026): the job writing it. */
+    jobId: z.string().optional(),
   }),
   ttlSeconds: { max: 6 * HOUR, default: 2 * HOUR },
   maxBytes: 256 * KB,

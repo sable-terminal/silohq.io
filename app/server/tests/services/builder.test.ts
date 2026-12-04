@@ -437,6 +437,9 @@ describe('from an OpenAPI document, without a model (Ledger)', () => {
     await gateway().call(setConnectionSecrets, { params: { connectionId: build.connectionId }, body: { values: { token: 'tok_ledger' } } }, cell.as(root));
     const started = await gateway().call(probeBuild, { params: { connectionId: build.connectionId } }, { ...cell.as(root), idempotencyKey: uuidv7() });
     assert.equal(started.running, true);
+    // A job (background work, 4 Dec 2026): a second probe while it is still to finish is refused.
+    await assert.rejects(gateway().call(probeBuild, { params: { connectionId: build.connectionId } }, { ...cell.as(root), idempotencyKey: uuidv7() }),
+      { code: 'build.running' });
     build = await settled(build.connectionId, root);
     assert.deepEqual(build.stages.map((s) => `${s.stage}:${s.status}`), [
       'parse:completed', 'probe:completed', 'reconcile:completed', 'conform:completed', 'propose_mapping:completed',
@@ -663,6 +666,20 @@ describe('from pasted documentation, the model writing the manifest (Tasks; D364
     assert.equal((await currentManifest(d.connectionId!, member)).identity.provider, 'Example Tasks Ltd', 'no maker given: the documentation\'s');
     const other = await cell.member('another@acme.example', 'Member', 'platform');
     await assert.rejects(gateway().call(getConnectorDraft, { params: { draftId } }, cell.as(other)), { code: 'build.draft_not_found' });
+    // Background work (4 Dec 2026): a durable job, the member's, finished with its connection; what was asked for kept beside it.
+    const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+      `select j.kind, j.status, j.requested_by, j.result, r.documentation_kind, r.documentation
+         from connect.connector_draft_requests r join platform.background_jobs j on j.id = r.background_job_id where r.id = $1`, [draftId]));
+    assert.equal(rows[0].kind, 'connector_draft');
+    assert.equal(rows[0].status, 'succeeded');
+    assert.equal(rows[0].requested_by, member.membershipId);
+    assert.deepEqual(rows[0].result, { draftId, connectionId: d.connectionId });
+    assert.deepEqual([rows[0].documentation_kind, rows[0].documentation], ['url', `${tasks.url}/docs/site/`]);
+    // Documentation the model does not read is drafted in the request, never kept for a job.
+    await assert.rejects(gateway().call(startConnectorDraft, { body: {
+      name: 'Mail', slug: 'mail-drafted', documentation: { kind: 'email', samples: ['From: a@example.com\n\nOrder 1 shipped'] },
+      sandbox: { name: 'Mail sandbox', owningScopeId: cell.scopes['platform']! },
+    } }, { ...cell.as(member), idempotencyKey: uuidv7() }), { code: 'build.draft_kind' });
   });
 });
 

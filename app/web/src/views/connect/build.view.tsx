@@ -399,7 +399,9 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
   const said = live ? 'Live' : b.running || testing ? 'Working' : next?.state === 'failed' ? 'Needs attention' : 'Your move';
   return (
     <>
-      <Section title={`Connecting ${name}`} description={`From ${provider}'s documentation to live. The next step is marked, and says what it needs.`}
+      <Section title={`Connecting ${name}`}
+        description={b.running ? `Silo is reading and testing it. You can leave this page: it carries on, and tells you when it is done.`
+          : `From ${provider}'s documentation to live. The next step is marked, and says what it needs.`}
         actions={<Badge tone={tone}>{said}</Badge>}>
         <Checklist label={`Connecting ${name}`} steps={steps} />
       </Section>

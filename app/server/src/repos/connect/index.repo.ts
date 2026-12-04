@@ -12,6 +12,7 @@ export * from './conformanceRun.repo.ts';
 export * from './connection.repo.ts';
 export * from './connectionCredential.repo.ts';
 export * from './connector.repo.ts';
+export * from './connectorDraftRequest.repo.ts';
 export * from './connectorManifest.repo.ts';
 export * from './discoveryAuthorisation.repo.ts';
 export * from './discoveryFinding.repo.ts';

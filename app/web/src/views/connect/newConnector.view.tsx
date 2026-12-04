@@ -54,7 +54,7 @@ function DraftProgress({ draftId, onDone, onBack }: { draftId: string; onDone: (
         <div className={styles.stack} data-grow-host="" aria-live="polite">
           <span className={styles.row}>
             <Badge tone={d?.status === 'failed' ? 'danger' : d?.status === 'done' ? 'ok' : 'info'}>{d?.status === 'failed' ? 'Stopped' : d?.status === 'done' ? 'Written' : 'Writing'}</Badge>
-            <span className={styles.muted}>Silo reads the documentation, writes the connector and checks it. This takes a minute or two; you can leave this open.</span>
+            <span className={styles.muted}>Silo reads the documentation, writes the connector and checks it. This takes a minute or two. You can leave this page: it carries on, and tells you when it is written.</span>
           </span>
           <ol className={styles.plainList} aria-label="What it is doing">
             {(d?.lines ?? []).map((l, i) => <li key={i}><span className={styles.muted}><Time value={l.at} /></span> {l.text}</li>)}

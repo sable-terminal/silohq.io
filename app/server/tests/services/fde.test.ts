@@ -602,6 +602,10 @@ describe('the AI FDE (spec 49 to 54)', () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     assert.ok((await stagesRun()).includes('probe'), 'probed by the principal once the credential was given');
+    // Background work (4 Dec 2026): the probe a job asked for by the principal, as itself: no person, no session.
+    const [probeJob] = (await sql(`select requested_by, user_id, session_id, service_principal_id from platform.background_jobs
+      where kind = 'connector_probe' and subject ->> 'connectionId' = $1`, [connectionId])).rows;
+    assert.deepEqual(probeJob, { requested_by: null, user_id: null, session_id: null, service_principal_id: principalOf('integration') });
     const [manifest] = await pending('connector_manifest');
     const mappings = await pending('connector_mapping');
     assert.ok(manifest !== undefined && manifest.payload['connectionId'] === connectionId && manifest.payload['conformanceRunId'], 'with its conformance run');
