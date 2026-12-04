@@ -192,3 +192,29 @@ FDE's test checks that its probe job is the principal's, with no person and no s
 
 **Still to move** (part two): inferring a schema, reading what a system's text holds, keeping a table found there, and
 setup questions.
+
+### 3. Connections, part two: text and schema (4 December 2026)
+
+These answered in the request before; each is now a job the page asks for and follows.
+- **Reading what a system's text holds** (`startTextFindings`):
+  - What is found is listed as before (`listTextFindings`).
+  - One already under way for the connection is returned, not started twice.
+- **Keeping a table found there** (`startKeepTextFinding`): the pipeline, its table and its first run. Asking to keep one
+  already kept is refused before any job starts.
+- **Working out what a test connection holds** (`startConnectionInference`): the probe runs as its asker, and the page
+  reads what it found with `readConnectionInference` once it is done. Only someone who may probe the connection may read
+  it.
+- **In the web client**, each page follows its job through the same list as the header (`useJobFor`). It says the
+  person can leave, and reads again what the job changed once it has ended (`useWhenDone`).
+- **Unchanged routes.** `findTextTables`, `keepTextFinding` and `inferConnection` still answer in the request, for the
+  builder's own steps and for API clients. The web client no longer calls them.
+
+**Tests:**
+- A background probe runs as its asker, is read once done, and is refused to someone who may not probe.
+- Background text reading runs as its asker and finds nothing new where a table is already kept.
+
+No browser test yet clicks through these two pages; they are to be checked by hand on the test Silo.
+
+**Not moved yet: setup questions.** Their AI suggestions are cached in one process's memory for an hour, and they carry
+a column's codes, which are record values. Moving them needs those suggestions kept where values may be kept (the
+result keys), so that any replica can read them. That is its own step.

@@ -8,7 +8,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -28,6 +28,8 @@ import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { sayReason } from './testReasons.view.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
+import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
+import { Spinner } from '../../components/spinner.component.tsx';
 import { Access } from './access.view.tsx';
 import { Health } from './health.view.tsx';
 import { Stream } from './stream.view.tsx';
@@ -42,6 +44,9 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
 import { goToSignIn } from '../../utils/signInReturn.util.ts';
 import styles from './connect.view.module.css';
+
+/** What a type's text was found to hold (D400). */
+type TextFinding = Output<'listTextFindings'>['findings'][number];
 
 type Setup = Output<'getConnectorSetup'>;
 type TabId = 'overview' | 'setup' | 'tests' | 'health' | 'stream' | 'access';
@@ -360,23 +365,36 @@ function ConnectorShare({ connection }: { connection: Connection }) {
   );
 }
 
+/**
+ * What its text holds (D400): looking and keeping take time (forty texts read by Silo's AI; a pipeline, a table and its
+ * first run), so each is asked for and done in the background (4 Dec 2026): the page says so while it works, and the
+ * person may leave; what is found or kept is listed once it is done.
+ */
 function TextFindings({ connection }: { connection: Connection }) {
   const say = useToast();
+  const { cache } = useData();
   const findings = useQuery('listTextFindings', { params: { connectionId: connection.id } });
   const ontology = useQuery('readOntology', { query: {} }, { staleMs: 60_000 });
-  const find = useMutation('findTextTables', { invalidates: ['listTextFindings', 'readOntology', 'readVocabulary'] });
-  const keep = useMutation('keepTextFinding', { invalidates: ['listTextFindings', 'readOntology', 'readVocabulary'] });
+  const find = useMutation('startTextFindings', { invalidates: ['listMyBackgroundJobs'] });
   const decline = useAction('declineTextFinding', { invalidates: ['listTextFindings'], said: 'Not kept: Silo will not keep it as a table unless you ask' });
+  const looking = useJobFor('text_findings', 'connectionId', connection.id);
+  const refresh = useCallback(() => cache.invalidate((name) => name === 'listTextFindings' || name === 'readOntology' || name === 'readVocabulary'), [cache]);
+  useWhenDone(looking, refresh);
   const typeName = (id: string) => ontology.data?.objectTypes.find((t) => t.id === id)?.pluralName ?? 'records';
   const list = findings.data?.findings ?? [];
+  const busy = looking !== undefined && isActive(looking);
   return (
     <Section title="What its text holds" description="Receipts, invoices, bookings and the like in its text, found by Silo's AI from a sample. Kept as a table, every record is read once, each counted once, and kept current, so questions about them are answered at once.">
+      {busy ? (
+        <p className={styles.row} role="status"><Spinner size={14} /><span>Silo is reading a sample of its text. You can leave this page: it carries on, and tells you when it is done.</span></p>
+      ) : looking?.status === 'failed' || looking?.status === 'interrupted' ? (
+        <p className={styles.muted} role="status">It could not look just now: {looking.failureMessage ?? 'something went wrong'}.</p>
+      ) : null}
       {findings.data === undefined ? (findings.error !== undefined ? <ErrorMessage error={findings.error} /> : <Loading label="Reading" block={false} />) : list.length === 0 ? (
         <div className={styles.row}>
-          <span className={styles.muted}>Not looked at yet.</span>
-          <Button size="sm" icon="sparkle" pending={find.pending} blocked={find.blocked}
-            onClick={() => void find.run({ params: { connectionId: connection.id } }).then((r) => r.ok && say(r.data.findings.some((f) => f.state === 'kept') ? 'Found and kept: see below'
-              : r.data.findings.some((f) => f.state === 'found') ? 'Found: keep what you want below' : 'Nothing people total or list was found in its text'))}>
+          <span className={styles.muted}>{busy ? 'Looking now.' : 'Not looked at yet.'}</span>
+          <Button size="sm" icon="sparkle" pending={find.pending} blocked={find.blocked} disabled={busy}
+            onClick={() => void find.run({ params: { connectionId: connection.id } }).then((r) => r.ok && say('Looking at what its text holds: Silo tells you when it is done'))}>
             Look at what its text holds
           </Button>
         </div>
@@ -389,15 +407,7 @@ function TextFindings({ connection }: { connection: Connection }) {
                   {f.pipelineId !== null ? <> <Link href={`/studio/pipelines/?pipeline=${f.pipelineId}` as never}>Its pipeline</Link></> : null}</span>
               ) : f.state === 'found' ? (
                 <>
-                  {f.kinds.map((k) => (
-                    <span key={k.kind} className={styles.row}>
-                      <span><strong>{k.name}</strong>: {k.count} of the {f.sampled} {typeName(f.objectTypeId).toLowerCase()} Silo read{k.referenced > 0 ? `, ${k.referenced} with a reference` : ''}.</span>
-                      <Button size="sm" variant="primary" pending={keep.pending} blocked={keep.blocked}
-                        onClick={() => void keep.run({ params: { findingId: f.id }, body: { kind: k.kind } }).then((r) => r.ok && say(`Keeping ${k.name}: its first run is reading every record now`))}>
-                        Keep {k.name}
-                      </Button>
-                    </span>
-                  ))}
+                  <FoundKinds finding={f} records={typeName(f.objectTypeId).toLowerCase()} onKept={refresh} />
                   {f.reason !== null ? <span className={styles.muted}>{f.reason}</span> : null}
                   <span><Button size="sm" variant="ghost" pending={decline.pending} onClick={() => void decline.run({ params: { findingId: f.id } })}>Not now</Button></span>
                 </>
@@ -408,8 +418,32 @@ function TextFindings({ connection }: { connection: Connection }) {
           ))}
         </ul>
       )}
-      {[find.error, keep.error, decline.error].map((e, i) => (e !== undefined ? <ErrorMessage key={i} error={e} /> : null))}
+      {[find.error, decline.error].map((e, i) => (e !== undefined ? <ErrorMessage key={i} error={e} /> : null))}
     </Section>
+  );
+}
+
+/** Each kind found in a type's text, with keeping it as a table: asked for, and done in the background. */
+function FoundKinds({ finding: f, records, onKept }: { finding: TextFinding; records: string; onKept: () => void }) {
+  const say = useToast();
+  const keep = useMutation('startKeepTextFinding', { invalidates: ['listMyBackgroundJobs'] });
+  const keeping = useJobFor('text_finding_keep', 'findingId', f.id);
+  useWhenDone(keeping, onKept);
+  const busy = keeping !== undefined && isActive(keeping);
+  return (
+    <>
+      {f.kinds.map((k) => (
+        <span key={k.kind} className={styles.row}>
+          <span><strong>{k.name}</strong>: {k.count} of the {f.sampled} {records} Silo read{k.referenced > 0 ? `, ${k.referenced} with a reference` : ''}.</span>
+          <Button size="sm" variant="primary" pending={keep.pending || (busy && keeping?.subject['kind'] === k.kind)} blocked={keep.blocked} disabled={busy}
+            onClick={() => void keep.run({ params: { findingId: f.id }, body: { kind: k.kind } }).then((r) => r.ok && say(`Keeping ${k.name}: Silo makes its table and tells you when it is ready`))}>
+            Keep {k.name}
+          </Button>
+        </span>
+      ))}
+      {keeping?.status === 'failed' || keeping?.status === 'interrupted' ? <span className={styles.muted}>It could not be kept: {keeping.failureMessage ?? 'something went wrong'}.</span> : null}
+      {keep.error !== undefined ? <ErrorMessage error={keep.error} /> : null}
+    </>
   );
 }
 

@@ -200,7 +200,7 @@ export const AREAS: readonly Area[] = [
         does: ['Add from the catalogue; sign in with OAuth', 'Credentials, settings, tests and health', 'Change streams: pause and resume; capture and polling fallback',
           'Heal proposals and rechecks', 'Earn and enable writes', 'Who may use a connection', 'Rename a connection'],
         keywords: ['integrations', 'sources', 'systems', 'credentials', 'oauth', 'change stream', 'cdc'],
-        routes: ['readPlanRoom', 'readConnectorShare', 'withdrawConnectorShare', 'deriveAndApplyOntology', 'listConnectionSetupQuestions', 'answerConnectionSetupQuestion', 'findTextTables', 'listTextFindings', 'keepTextFinding', 'declineTextFinding', 'rebuildConnection', 'setConnectionAiText',
+        routes: ['readPlanRoom', 'readConnectorShare', 'withdrawConnectorShare', 'deriveAndApplyOntology', 'listConnectionSetupQuestions', 'answerConnectionSetupQuestion', 'findTextTables', 'startTextFindings', 'listTextFindings', 'keepTextFinding', 'startKeepTextFinding', 'declineTextFinding', 'rebuildConnection', 'setConnectionAiText',
           'listConnections', 'getConnection', 'createConnection', 'renameConnection', 'changeConnectionStatus', 'setConnectionParameters', 'setConnectionSecrets',
           'setConnectionPolicyAuthority', 'setConnectionDraftReview', 'setConnectionSignIn', 'getConnectorSetup', 'browseConnectorCatalogue', 'startOAuthFlow', 'completeOAuthFlow', 'getOAuthReadiness', 'startConformanceRun', 'listConformanceRuns',
           'getConformanceRun', 'listHealProposals', 'getHealProposal', 'decideHealProposal', 'listRechecks', 'getRecheck', 'requestRecheck', 'readStream', 'enableStream',
@@ -212,7 +212,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'For developers: write and fix connectors as code, try them and publish their versions.',
         does: ['Write a connector in code', 'Fix a connector Silo wrote', 'Try it against a test connection', 'Publish a version'],
         keywords: ['connector builder', 'custom connector', 'manifest', 'code', 'openapi', 'api', 'developer'],
-        routes: ['draftConnector', 'startConnectorDraft', 'getConnectorDraft', 'importDraft', 'convertDraft', 'tryDraft', 'validateDraft', 'publishDraft', 'inferConnection', 'previewBuild', 'probeBuild', 'getBuild',
+        routes: ['draftConnector', 'startConnectorDraft', 'getConnectorDraft', 'importDraft', 'convertDraft', 'tryDraft', 'validateDraft', 'publishDraft', 'inferConnection', 'startConnectionInference', 'readConnectionInference', 'previewBuild', 'probeBuild', 'getBuild',
           'confirmBuild', 'setBuildSecrets', 'createConnector', 'createManifestVersion', 'listConnectors', 'getConnector', 'listConnectorVersions', 'getConnectorDocument'],
       },
       {

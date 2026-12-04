@@ -20,6 +20,9 @@ import { textFindingRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { demand, member, recordEvent, type Context, type WorkspaceDeps } from './deps.service.ts';
+import { backgroundJobRepo } from '../../repos/platform/index.repo.ts';
+import type { BackgroundJob } from '../../models/platform/backgroundJob.model.ts';
+import { enqueueJob, jobView, type JobHandler, type JobView } from '../jobs/jobs.service.ts';
 import { create, makeTable, previewDocument } from './pipelines.service.ts';
 
 type Kind = (typeof TEXT_KINDS)[number];
@@ -231,4 +234,67 @@ export async function declineFinding(deps: WorkspaceDeps, ctx: Context, findingI
     await recordEvent(db, me, ctx.correlationId, { event: 'text_table_declined', resource: { type: 'connection', id: f.connectionId }, detail: { finding_id: f.id } });
     return viewOf(row);
   });
+}
+
+// ----------------------------------------------------------------------------- background work (4 Dec 2026)
+// Finding and keeping are slow (forty texts read by Silo's AI; a pipeline, a table and its first run), so a person asks
+// and Silo does them after the request returns, as that person: the page follows the job, and what is found or kept is
+// listed as before. One already under way for the same connection or finding is returned, never started twice.
+
+export const TEXT_JOBS = { find: 'text_findings', keep: 'text_finding_keep' } as const;
+
+/** The caller's job of this kind for this record, still to finish, or a new one. */
+async function jobFor(deps: WorkspaceDeps, ctx: Context, kind: string, key: string, subject: Record<string, string>): Promise<JobView> {
+  const me = member(ctx);
+  const job = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    if (await backgroundJobRepo.activeFor(db, [kind], key, subject[key]!)) {
+      const { rows } = { rows: await backgroundJobRepo.listForMember(db, me.membershipId, new Date().toISOString(), 50) };
+      const active = rows.find((j: BackgroundJob) => j.kind === kind && (j.subject as Record<string, unknown>)[key] === subject[key]);
+      if (active !== undefined) return active;
+      throw new AppError('conflict', 'someone else is already doing this', { code: 'workspace.job_running' });
+    }
+    return enqueueJob(db, me.request, { kind, service: 'workspace', subject });
+  });
+  deps.wake?.();
+  return jobView(job);
+}
+
+export async function startFinding(deps: WorkspaceDeps, ctx: Context, connectionId: string): Promise<{ job: JobView }> {
+  return { job: await jobFor(deps, ctx, TEXT_JOBS.find, 'connectionId', { connectionId }) };
+}
+
+export async function startKeeping(deps: WorkspaceDeps, ctx: Context, findingId: string, kind: Kind): Promise<{ job: JobView }> {
+  await demand(deps, ctx, { permission: 'pipeline.save' });
+  const f = await found(deps, ctx, findingId);
+  if (f.state === 'kept') throw new AppError('conflict', 'it is kept already', { code: 'workspace.finding_kept' });
+  if (!(f.kinds as TextFindingView['kinds']).some((k) => k.kind === kind)) {
+    throw new AppError('validation', `no ${kind} was found in its text`, { code: 'workspace.finding_kind_unknown' });
+  }
+  return { job: await jobFor(deps, ctx, TEXT_JOBS.keep, 'findingId', { findingId, kind, connectionId: f.connectionId }) };
+}
+
+/** Finding and keeping, run by the workspace service's worker as whoever asked. */
+export function textFindingJobs(deps: WorkspaceDeps): JobHandler[] {
+  const asked = (run: Parameters<JobHandler['run']>[0]): Keyed => ({
+    request: run.ctx.request, correlationId: run.ctx.correlationId, idempotencyKey: run.job.id, caller: 'workspace',
+  });
+  const subject = (run: Parameters<JobHandler['run']>[0]) => run.job.subject as Record<string, string>;
+  return [
+    {
+      kind: TEXT_JOBS.find,
+      async run(run) {
+        const { connectionId } = subject(run);
+        const out = await findTables(deps, asked(run), connectionId!);
+        return { connectionId: connectionId!, found: out.findings.filter((f) => f.state === 'found').length };
+      },
+    },
+    {
+      kind: TEXT_JOBS.keep,
+      async run(run) {
+        const { findingId, kind } = subject(run);
+        const kept = await keepFinding(deps, asked(run), findingId!, kind as Kind);
+        return { findingId: kept.id };
+      },
+    },
+  ];
 }

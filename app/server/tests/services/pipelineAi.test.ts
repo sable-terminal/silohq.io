@@ -14,7 +14,7 @@ import {
 import { importTableOf } from '../../src/contracts/import-loader/load.contract.ts';
 import { listFiles } from '../../src/contracts/siloes/import.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
-import { declineTextFinding, findTextTables, listTextFindings } from '../../src/contracts/workspace/textFinding.contract.ts';
+import { declineTextFinding, findTextTables, listTextFindings, startKeepTextFinding, startTextFindings } from '../../src/contracts/workspace/textFinding.contract.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
 import { createFilesService } from '../../src/routes/files/index.route.ts';
 import { createImportLoaderService } from '../../src/routes/import-loader/index.route.ts';
@@ -306,5 +306,21 @@ describe('Silo builds the table itself (D400)', () => {
     assert.deepEqual(listed.findings.map((f) => f.id), [finding.id]);
     const { rows } = await sql(`select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'text_table%'`, [r.cell.org]);
     assert.deepEqual([...new Set(rows.map((x) => x.event))].sort(), ['text_table_kept', 'text_tables_found']);
+
+    // Background work (4 Dec 2026): asked for from the page, it is a job run as its asker; what it finds is listed as before.
+    const { job } = await gateway.call(startTextFindings, { params: { connectionId: r.erp } }, r.cell.as(r.root));
+    assert.equal(job.kind, 'text_findings');
+    let done: { status: string; result: Record<string, unknown> | null; requested_by: string } | undefined;
+    for (let i = 0; i < 200 && done === undefined; i++) {
+      const [row] = (await sql('select status, result, requested_by from platform.background_jobs where id = $1', [job.id])).rows;
+      if (row.status === 'succeeded' || row.status === 'failed') done = row;
+      else await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(done?.status, 'succeeded', JSON.stringify(done));
+    assert.deepEqual(done!.result, { connectionId: r.erp, found: 0 }, 'it stands: kept already, nothing new found');
+    assert.equal(done!.requested_by, r.root.membershipId);
+    assert.equal(r.modelRequests.length, sent, 'nothing read again');
+    await assert.rejects(gateway.call(startKeepTextFinding, { params: { findingId: finding.id }, body: { kind: 'purchase' } }, r.cell.as(r.root)),
+      { code: 'workspace.finding_kept' }, 'refused before any job is started');
   });
 });

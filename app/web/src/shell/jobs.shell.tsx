@@ -36,6 +36,9 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   connector_probe: { what: 'Reading and testing a new connection', place: (j) => connectionPlace(j.subject['connectionId']) },
   connector_rebuild: { what: 'Reading a connection again', place: (j) => connectionPlace(j.subject['connectionId']) },
   connector_carry_on: { what: 'Finishing a connection whose tests passed', place: (j) => connectionPlace(j.subject['connectionId']) },
+  text_findings: { what: 'Reading what a system\u2019s text holds', place: (j) => connectionPlace(j.subject['connectionId']) },
+  text_finding_keep: { what: 'Keeping a table found in a system\u2019s text', place: (j) => connectionPlace(j.subject['connectionId']) },
+  schema_inference: { what: 'Working out what a test connection holds', place: (j) => connectionPlace(j.subject['connectionId']) },
 };
 
 /** A connection's own page, where a job names one. */
@@ -66,6 +69,30 @@ export function jobState(j: Job): string {
     case 'cancelled': return 'Cancelled';
     case 'interrupted': return j.failureMessage ?? 'Interrupted: ask for it again';
   }
+}
+
+/**
+ * The person's latest job of a kind for one record (by a reference its subject names), for the record's page to show
+ * while it works and how it ended; read often while it works. Shares the header's list.
+ */
+export function useJobFor(kind: string, key: string, value: string | undefined): Job | undefined {
+  const jobs = useQuery('listMyBackgroundJobs', {}, { refreshMs: 30_000, staleMs: 5_000 });
+  const latest = value === undefined ? undefined : (jobs.data?.jobs ?? []).find((j) => j.kind === kind && j.subject[key] === value);
+  useQuery('listMyBackgroundJobs', latest !== undefined && isActive(latest) ? {} : null, { refreshMs: 1_500 });
+  return latest;
+}
+
+/** Calls back once when a job seen working here has ended (to read again what it changed). */
+export function useWhenDone(job: Job | undefined, then: (job: Job) => void): void {
+  const was = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (job === undefined) return;
+    if (isActive(job)) was.current = job.id;
+    else if (was.current === job.id) {
+      was.current = undefined;
+      then(job);
+    }
+  }, [job, then]);
 }
 
 /** Finished jobs stay in the header for a few minutes; the bell keeps them after. */

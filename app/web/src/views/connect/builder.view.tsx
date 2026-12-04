@@ -24,6 +24,7 @@ import { EmptyNote, ErrorMessage, Loading } from '../../components/states.compon
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
+import { isActive, useJobFor } from '../../shell/jobs.shell.tsx';
 import { useBlocked, useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useParams } from '../../hooks/params.hook.ts';
 import { connectionHref } from '../../navigation/links.navigation.ts';
@@ -113,13 +114,26 @@ function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: (
   );
 }
 
+/**
+ * What the test connection holds: reading a sample of each object takes time, so it is asked for and done in the background
+ * (4 Dec 2026), the page saying so while it works; what it found is read from the probe once it is done.
+ */
 function InferPanel({ connectionId }: { connectionId: string }) {
-  const infer = useMutation('inferConnection');
-  const out = infer.data;
+  const say = useToast();
+  const infer = useMutation('startConnectionInference', { invalidates: ['listMyBackgroundJobs'] });
+  const job = useJobFor('schema_inference', 'connectionId', connectionId);
+  const working = job !== undefined && isActive(job);
+  const probeRunId = job?.status === 'succeeded' && typeof job.result?.['probeRunId'] === 'string' ? job.result['probeRunId'] : undefined;
+  const read = useQuery('readConnectionInference', probeRunId === undefined ? null : { params: { probeRunId } }, { staleMs: 10 * 60_000 });
+  const out = read.data?.schema === null || read.data === undefined ? undefined : { schema: read.data.schema, failures: read.data.failures };
   return (
     <Section title="What the test connection holds" description="Silo reads a sample of each object and works out its fields, identifier, paging and relationships, to help you write them.">
-      <Toolbar end={<Button icon="search" pending={infer.pending} blocked={infer.blocked} onClick={() => void infer.run({ params: { connectionId }, body: {} }, { timeoutMs: 120_000 })}>Work it out</Button>} />
+      <Toolbar end={<Button icon="search" pending={infer.pending || working} blocked={infer.blocked}
+        onClick={() => void infer.run({ params: { connectionId }, body: {} }).then((r) => r.ok && say('Reading a sample of each object: Silo tells you when it is done'))}>Work it out</Button>} />
+      {working ? <p className={styles.muted} role="status">Reading a sample of each object. You can leave this page: Silo carries on, and tells you when it is done.</p> : null}
+      {job?.status === 'failed' || job?.status === 'interrupted' ? <p className={styles.muted} role="status">It could not be worked out: {job.failureMessage ?? 'something went wrong'}.</p> : null}
       {infer.error !== undefined ? <ErrorMessage error={infer.error} /> : null}
+      {read.error !== undefined ? <ErrorMessage error={read.error} /> : null}
       {out !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           {out.failures.length > 0 ? <Banner tone="warn" title="Some objects could not be read">{out.failures.map((f) => `${f.object}: ${f.meaning ?? f.code}`).join('; ')}</Banner> : null}

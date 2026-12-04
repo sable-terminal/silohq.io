@@ -56,8 +56,9 @@ const source = z.union([
 
 export const raiseNotification = defineContract({
   service: 'notify', name: 'raiseNotification', method: 'POST', path: '/v1/notifications',
-  // ask, connector-builder: work done after its request returned (background work, 4 Dec 2026).
-  callers: ['scheduler', 'approvals', 'recognition', 'simulation', 'actions', 'admin-portal', 'studio', 'ontology', 'workspace', 'fde-orchestrator', 'ask', 'connector-builder'],
+  // ask, connector-builder, schema-inference: work done after its request returned (background work, 4 Dec 2026).
+  callers: ['scheduler', 'approvals', 'recognition', 'simulation', 'actions', 'admin-portal', 'studio', 'ontology', 'workspace', 'fde-orchestrator', 'ask', 'connector-builder',
+    'schema-inference'],
   // One item per recipient, kind, channel and source (unique in the table): a repeat returns it.
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({

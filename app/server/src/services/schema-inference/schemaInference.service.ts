@@ -10,6 +10,7 @@
 // meaning. Records are read into this process, counted and dropped; none is kept, logged or
 // returned. Audited: probe_started, then probe_completed or probe_failed.
 
+import { enqueueJob, jobView, type JobHandler } from '../jobs/jobs.service.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { manifestSchema, type Manifest } from '../../contracts/connect/manifest.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -34,7 +35,12 @@ export interface SchemaInferenceDeps {
   databases: Databases;
   services: ServiceClient;
   logger: Logger;
+  /** Background work (4 Dec 2026): looks for this service's jobs now, after one is recorded. */
+  wake?: (() => void) | undefined;
 }
+
+/** Background work (4 Dec 2026): a probe a person asked for, run after the request returns by this service's worker. */
+export const INFER_JOB = 'schema_inference';
 
 type Context = Pick<HandlerContext, 'request' | 'correlationId'>;
 
@@ -169,7 +175,60 @@ export function createSchemaInference(deps: SchemaInferenceDeps) {
     return { objects: inferCatalogue(rows as CatalogueRows, new Set(['information_schema'])), failures };
   }
 
+  /** The connection a probe reads, and whether the caller may probe it. */
+  async function probeable(ctx: Context, connectionId: string): Promise<Connection> {
+    const connection = await inTransaction(control, ctx.request, (db) => connectionRepo.findById(db, connectionId), { readOnly: true });
+    if (!connection) throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
+    await mayProbe(ctx, connection);
+    return connection;
+  }
+
   return {
+    /** Background work: checked now, read after the request returns; the page follows the job. */
+    async startInfer(ctx: Context, input: Omit<InferInput, 'manifestId'>) {
+      if (ctx.request.membershipId === undefined) throw new AppError('forbidden', 'a probe is started by a member', { code: 'inference.member_required' });
+      await probeable(ctx, input.connectionId);
+      const job = await inTransaction(control, ctx.request, (db) => enqueueJob(db, ctx.request, {
+        kind: INFER_JOB, service: 'schema-inference',
+        subject: {
+          connectionId: input.connectionId, sampleSize: input.sampleSize,
+          ...(input.objects === undefined ? {} : { objects: JSON.stringify(input.objects) }),
+          ...(input.schemas === undefined ? {} : { schemas: JSON.stringify(input.schemas) }),
+        },
+      }));
+      deps.wake?.();
+      return { job: jobView(job) };
+    },
+
+    /** What a probe found, for whoever may probe its connection: structure and counts, as recorded. */
+    async readInference(ctx: Context, probeRunId: string) {
+      const run = await inTransaction(control, ctx.request, (db) => probeRunRepo.findById(db, probeRunId), { readOnly: true });
+      if (run === undefined || run.stage !== 'probe') throw new AppError('not_found', 'no such probe', { code: 'inference.not_found' });
+      await probeable(ctx, run.connectionId);
+      const failures = ((run.errors as { failures?: ProbeFailure[] } | null)?.failures ?? []);
+      return {
+        probeRunId: run.id, connectionId: run.connectionId, manifestId: run.manifestId, status: run.status as 'running' | 'completed' | 'failed',
+        schema: run.status === 'running' ? null : (run.findings as InferredSchema | null), failures,
+      };
+    },
+
+    /** The worker's handler: the probe, as whoever asked. */
+    job(): JobHandler {
+      const infer = this.infer.bind(this);
+      return {
+        kind: INFER_JOB,
+        async run(run) {
+          const refs = run.job.subject as Record<string, string | number>;
+          const out = await infer({ request: run.ctx.request, correlationId: run.ctx.correlationId }, {
+            connectionId: String(refs['connectionId']), sampleSize: Number(refs['sampleSize'] ?? 100),
+            ...(typeof refs['objects'] === 'string' ? { objects: JSON.parse(refs['objects']) as string[] } : {}),
+            ...(typeof refs['schemas'] === 'string' ? { schemas: JSON.parse(refs['schemas']) as string[] } : {}),
+          });
+          return { probeRunId: out.probeRunId, connectionId: String(refs['connectionId']) };
+        },
+      };
+    },
+
     async infer(ctx: Context, input: InferInput): Promise<InferOutput> {
       const membershipId = ctx.request.membershipId;
       if (membershipId === undefined && ctx.request.servicePrincipalId === undefined) {

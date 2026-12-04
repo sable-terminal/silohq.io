@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
+import { backgroundJobView } from './backgroundJob.contract.ts';
 
 export const TEXT_KINDS = ['purchase', 'invoice', 'booking', 'payment', 'refund', 'subscription'] as const;
 
@@ -52,6 +53,26 @@ export const keepTextFinding = defineContract({
   context: 'organisation', idempotency: 'keyed', params: findingParams,
   body: z.strictObject({ kind: z.enum(TEXT_KINDS) }),
   response: textFindingView, timeoutMs: 120_000,
+});
+
+/**
+ * Background work (4 Dec 2026): looks at what the connection's types' text holds after the request returns, as the caller;
+ * what it finds is listed by listTextFindings. One already looking for the connection is returned, not started again.
+ */
+export const startTextFindings = defineContract({
+  service: 'workspace', name: 'startTextFindings', method: 'POST', path: '/v1/connections/:connectionId/text-finding-jobs', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none', params: connectionParams,
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
+});
+
+/** Background work (4 Dec 2026): keeps a kind found as a table after the request returns, as the caller (they own its pipeline). */
+export const startKeepTextFinding = defineContract({
+  service: 'workspace', name: 'startKeepTextFinding', method: 'POST', path: '/v1/text-findings/:findingId/keep-jobs', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none', params: findingParams,
+  body: z.strictObject({ kind: z.enum(TEXT_KINDS) }),
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
 });
 
 export const declineTextFinding = defineContract({

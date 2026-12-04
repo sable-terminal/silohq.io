@@ -31,6 +31,9 @@ import * as tf from '../../contracts/workspace/textFinding.contract.ts';
 import { workspaceController } from '../../controllers/workspace/workspace.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
+import { jobWorker } from '../../services/jobs/jobs.service.ts';
+import { textFindingJobs } from '../../services/workspace/textFindings.service.ts';
+import type { WorkspaceDeps } from '../../services/workspace/deps.service.ts';
 import { pipelineDueWorker } from '../../workers/workspace/pipelineDue.worker.ts';
 import { createContractEngine } from '../../services/workspace/contractEngine.service.ts';
 import type { QueryEngine } from '../../services/workspace/queryEngine.service.ts';
@@ -54,17 +57,22 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
     // redis-data: idempotency keys of the keyed operations, and each view's last result reference.
     needs: { postgres: ['control'], redis: ['data'] },
     create(deps) {
-      const workspace = {
+      const workspace: WorkspaceDeps = {
         databases: deps.databases, services: deps.services, data: deps.redis.data!, logger: deps.logger,
         engine: options.engine ?? createContractEngine(deps.services),
         // D400: in a commercial cell, what a system's text holds is kept as a table without anyone asking (Siloes on).
         keepsFoundTables: options.keepsFoundTables ?? deps.config.cell.kind === 'commercial',
         ...(options.extractRowsPerRun === undefined ? {} : { extractRowsPerRun: options.extractRowsPerRun }),
       };
+      // Background work (4 Dec 2026): what a system's text holds found and kept after the request returns, as whoever asked.
+      const jobs = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
+        service: 'workspace', handlers: textFindingJobs(workspace), concurrency: 4,
+      });
+      workspace.wake = () => jobs.wake();
       const c = workspaceController(workspace);
       const metrology = metrologyController(workspace);
-      const workers = options.sweep === false ? []
-        : [pipelineDueWorker(workspace, { tickMs: options.sweepTickMs ?? 15_000, batch: 20, concurrency: 2, now: options.now ?? Date.now })];
+      const workers = [jobs, ...(options.sweep === false ? []
+        : [pipelineDueWorker(workspace, { tickMs: options.sweepTickMs ?? 15_000, batch: 20, concurrency: 2, now: options.now ?? Date.now })])];
       return {
         workers,
         routes: [
@@ -93,6 +101,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(fe.createFunctionEval, c.createFunctionEval), route(fe.listFunctionEvals, c.listFunctionEvals), route(fe.getFunctionEval, c.getFunctionEval),
           route(fe.addFunctionEvalCase, c.addFunctionEvalCase), route(fe.removeFunctionEvalCase, c.removeFunctionEvalCase), route(fe.runFunctionEval, c.runFunctionEval),
           route(tf.findTextTables, c.findTextTables), route(tf.listTextFindings, c.listTextFindings), route(tf.keepTextFinding, c.keepTextFinding), route(tf.declineTextFinding, c.declineTextFinding),
+          route(tf.startTextFindings, c.startTextFindings), route(tf.startKeepTextFinding, c.startKeepTextFinding),
           route(fe.getFunctionEvalRun, c.getFunctionEvalRun), route(fe.archiveFunctionEval, c.archiveFunctionEval),
           route(ag.createAiAgent, c.createAiAgent), route(ag.listAiAgents, c.listAiAgents), route(ag.getAiAgent, c.getAiAgent), route(ag.saveAiAgent, c.saveAiAgent),
           route(ag.copyAiAgent, c.copyAiAgent), route(ag.archiveAiAgent, c.archiveAiAgent), route(ag.shareAiAgent, c.shareAiAgent),

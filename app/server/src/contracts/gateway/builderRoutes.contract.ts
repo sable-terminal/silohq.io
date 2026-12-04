@@ -13,7 +13,7 @@ import {
   startConnectorDraft as startDraft,
 } from '../connector-builder/build.contract.ts';
 import { getOwnManifestDocument as ownDocument, listManifestVersions as versions } from '../connect-registry/connector.contract.ts';
-import { inferConnection as infer } from '../schema-inference/inference.contract.ts';
+import { inferConnection as infer, startConnectionInference as startInfer, readConnectionInference as readInfer } from '../schema-inference/inference.contract.ts';
 import {
   convertDraft as convert, importDraft as importing, publishDraft as publish, setBuildSecrets as secrets, tryDraft as attempt, validateDraft as validate,
 } from '../visual-builder/builder.contract.ts';
@@ -116,6 +116,18 @@ export const inferConnection = definePublicRoute({
   forwards: infer, call: (input) => ({ body: { ...input.body, connectionId: input.params.connectionId } }), reply: (output) => output,
 });
 
+// Background work (4 Dec 2026): asked for, followed as a job, and read once done.
+export const startConnectionInference = definePublicRoute({
+  name: 'startConnectionInference', method: 'POST', path: '/connect/connections/:connectionId/inference-jobs', session: 'complete', permission: build,
+  params: z.strictObject({ connectionId: z.uuid() }), body: startInfer.body.omit({ connectionId: true }), response: startInfer.response, status: 202,
+  forwards: startInfer, call: (input) => ({ body: { ...input.body, connectionId: input.params.connectionId } }), reply: (output) => output,
+});
+
+export const readConnectionInference = definePublicRoute({
+  name: 'readConnectionInference', method: 'GET', path: '/connect/inferences/:probeRunId', session: 'complete', permission: build,
+  params: readInfer.params, response: readInfer.response, forwards: readInfer, call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 /** A connector's versions, newest first: releases and the drafts tried on the way. */
 export const listConnectorVersions = definePublicRoute({
   name: 'listConnectorVersions', method: 'GET', path: '/connect/connectors/:connectorId/versions', session: 'complete', permission: build,
@@ -130,5 +142,5 @@ export const getConnectorDocument = definePublicRoute({
 
 export const BUILDER_ROUTES = [
   draftConnector, startConnectorDraft, getConnectorDraft, probeBuild, rebuildConnection, getBuild, previewBuild, confirmBuild, validateDraft, convertDraft, importDraft, tryDraft, publishDraft, setBuildSecrets,
-  inferConnection, listConnectorVersions, getConnectorDocument,
+  inferConnection, startConnectionInference, readConnectionInference, listConnectorVersions, getConnectorDocument,
 ] as const;

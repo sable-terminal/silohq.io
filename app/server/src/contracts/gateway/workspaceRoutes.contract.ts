@@ -831,6 +831,17 @@ export const keepTextFinding = definePublicRoute({
   params: tf.keepTextFinding.params, body: tf.keepTextFinding.body, response: tf.keepTextFinding.response, forwards: tf.keepTextFinding,
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
+// Background work (4 Dec 2026): the page asks and follows the job; what is found is listed as before.
+export const startTextFindings = definePublicRoute({
+  name: 'startTextFindings', method: 'POST', path: '/connections/:connectionId/text-finding-jobs', session: 'complete', permission: { permission: 'query.compile' },
+  params: tf.startTextFindings.params, response: tf.startTextFindings.response, status: 202, forwards: tf.startTextFindings,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const startKeepTextFinding = definePublicRoute({
+  name: 'startKeepTextFinding', method: 'POST', path: '/text-findings/:findingId/keep-jobs', session: 'complete', permission: { permission: 'pipeline.save' },
+  params: tf.startKeepTextFinding.params, body: tf.startKeepTextFinding.body, response: tf.startKeepTextFinding.response, status: 202, forwards: tf.startKeepTextFinding,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
 export const declineTextFinding = definePublicRoute({
   name: 'declineTextFinding', method: 'POST', path: '/text-findings/:findingId/declined', session: 'complete', permission: { permission: 'query.compile' },
   params: tf.declineTextFinding.params, response: tf.declineTextFinding.response, forwards: tf.declineTextFinding,
@@ -848,7 +859,7 @@ export const WORKSPACE_ROUTES = [
   createPipeline, listPipelines, getPipeline, savePipeline, previewPipeline, stagePipelinePlan, runPipeline, makePipelineTable, listPipelineRuns, getPipelineRun, archivePipeline,
   setPipelineSchedule, removePipelineSchedule, resumePipelineSchedule,
   createFunctionEval, listFunctionEvals, getFunctionEval, addFunctionEvalCase, removeFunctionEvalCase, runFunctionEval, getFunctionEvalRun, archiveFunctionEval,
-  findTextTables, listTextFindings, keepTextFinding, declineTextFinding,
+  findTextTables, listTextFindings, keepTextFinding, declineTextFinding, startTextFindings, startKeepTextFinding,
   createMeasurementPlan, listMeasurementPlans, getMeasurementPlan, saveMeasurementPlan, archiveMeasurementPlan, runMeasurement, listMeasurementRuns, readMeasurementView,
   createAiAgent, listAiAgents, getAiAgent, saveAiAgent, copyAiAgent, archiveAiAgent, shareAiAgent, revokeAiAgentShare, listAiAgentShares,
   createNotebook, listNotebooks, getNotebook, saveNotebook, askNotebookQuestion, runNotebook, copyNotebook, archiveNotebook, shareNotebook,

@@ -25,6 +25,8 @@ export interface WorkspaceDeps {
   extractRowsPerRun?: number;
   /** D400: what a system's text holds is kept as a table without anyone asking (a commercial cell). */
   keepsFoundTables?: boolean;
+  /** Background work (4 Dec 2026): looks for this service's jobs now, after one is recorded. */
+  wake?: (() => void) | undefined;
 }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'>;

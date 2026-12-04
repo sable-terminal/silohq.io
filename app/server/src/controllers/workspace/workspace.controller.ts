@@ -118,6 +118,11 @@ export function workspaceController(deps: WorkspaceDeps) {
     archiveFunctionEval: { handle: (input, ctx) => functionEvals.archive(deps, ctx, input.params.evalId) } satisfies RouteHandlers<typeof fe.archiveFunctionEval>,
     // D400: what a system's text holds, kept as a table.
     findTextTables: { handle: (input, ctx) => textFindings.findTables(deps, ctx, input.params.connectionId) } satisfies RouteHandlers<typeof tf.findTextTables>,
+    // Background work (4 Dec 2026): asked for, and followed as a job.
+    startTextFindings: { handle: (input, ctx) => textFindings.startFinding(deps, ctx, input.params.connectionId) } satisfies RouteHandlers<typeof tf.startTextFindings>,
+    startKeepTextFinding: {
+      handle: (input, ctx) => textFindings.startKeeping(deps, ctx, input.params.findingId, input.body.kind),
+    } satisfies RouteHandlers<typeof tf.startKeepTextFinding>,
     listTextFindings: { handle: (input, ctx) => textFindings.listFindings(deps, ctx, input.params.connectionId) } satisfies RouteHandlers<typeof tf.listTextFindings>,
     keepTextFinding: {
       handle: (input, ctx) => textFindings.keepFinding(deps, ctx, input.params.findingId, input.body.kind),

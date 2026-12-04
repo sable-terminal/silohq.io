@@ -23,6 +23,7 @@
 import { z } from 'zod';
 import { FIELD_TYPES } from '../connect/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
+import { backgroundJobView } from '../workspace/backgroundJob.contract.ts';
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
 const confidence = z.number().min(0).max(1);
@@ -141,4 +142,32 @@ export const inferConnection = defineContract({
     failures: z.array(probeFailure),
   }),
   maxBodyBytes: 8_192,
+});
+
+/**
+ * Background work (4 Dec 2026): a connection's objects read and their structure worked out after the request returns, as
+ * the caller; the page follows the job and reads what it found with readConnectionInference. Never a candidate version.
+ */
+export const startConnectionInference = defineContract({
+  service: 'schema-inference', name: 'startConnectionInference', method: 'POST', path: '/v1/schema-inference-jobs', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: inferConnection.body.omit({ manifestId: true }),
+  response: z.object({ job: backgroundJobView }),
+  status: 202,
+  maxBodyBytes: 8_192,
+});
+
+/** What a probe found, as recorded: running, or its structure and failures once it has ended. Structure and counts only. */
+export const readConnectionInference = defineContract({
+  service: 'schema-inference', name: 'readConnectionInference', method: 'GET', path: '/v1/schema-inferences/:probeRunId', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ probeRunId: z.uuid() }),
+  response: z.object({
+    probeRunId: z.uuid(),
+    connectionId: z.uuid(),
+    manifestId: z.uuid(),
+    status: z.enum(['running', 'completed', 'failed']),
+    schema: inferredSchema.nullable(),
+    failures: z.array(probeFailure),
+  }),
 });

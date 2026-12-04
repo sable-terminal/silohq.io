@@ -10,7 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
-import { inferConnection } from '../../src/contracts/schema-inference/inference.contract.ts';
+import { inferConnection, readConnectionInference, startConnectionInference } from '../../src/contracts/schema-inference/inference.contract.ts';
 import { DEFAULT_ADMIN_URL, urlFor } from '../../src/db/scripts/bootstrapLocal.script.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
@@ -211,6 +211,31 @@ describe('a REST connection, probed through connect-runtime', () => {
     assert.deepEqual(out.failures, [{ object: 'customers', code: 'source.auth', meaning: 'auth' }]);
     const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query('select status from connect.probe_runs where id = $1', [out.probeRunId]));
     assert.equal(rows[0].status, 'failed');
+  });
+
+  test('background work (4 Dec 2026): asked for, a probe runs after the request returns, as its asker, and is read once done', async () => {
+    const connectionId = await probing(restProbe([rawObject('customers', { method: 'GET', path: '/v2/customers', query: {}, headers: {} })]),
+      { token: 'tok_ok' });
+    const gateway = cell.client('gateway');
+    const { job } = await gateway.call(startConnectionInference, { body: { connectionId, sampleSize: 50 } }, cell.as(root));
+    assert.equal(job.kind, 'schema_inference');
+    let probeRunId: string | undefined;
+    for (let i = 0; i < 200 && probeRunId === undefined; i++) {
+      const { rows } = await inTx(cell.app, { orgId: cell.org }, () => cell.app.query(
+        'select status, result, requested_by from platform.background_jobs where id = $1', [job.id]));
+      if (rows[0].status === 'succeeded') {
+        assert.equal(rows[0].requested_by, root.membershipId, 'run as its asker');
+        probeRunId = String(rows[0].result.probeRunId);
+      } else if (rows[0].status === 'failed') assert.fail(JSON.stringify(rows[0]));
+      else await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const read = await gateway.call(readConnectionInference, { params: { probeRunId: probeRunId! } }, cell.as(root));
+    assert.equal(read.status, 'completed');
+    assert.equal(read.connectionId, connectionId);
+    assert.deepEqual(read.schema!.objects.map((o) => [o.name, o.sampled]), [['customers', 3]]);
+    const member = await cell.member('reader@acme.example', 'Member');
+    await assert.rejects(gateway.call(readConnectionInference, { params: { probeRunId: probeRunId! } }, cell.as(member)), { code: 'inference.not_permitted' });
+    await assert.rejects(gateway.call(startConnectionInference, { body: { connectionId } }, cell.as(member)), { code: 'inference.not_permitted' });
   });
 
   test('only the owner, or connection.manage where it is owned, may probe', async () => {
