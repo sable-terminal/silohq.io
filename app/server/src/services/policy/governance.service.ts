@@ -23,6 +23,7 @@ import type { MARKABLE } from '../../contracts/policy/governance.contract.ts';
 import { clearanceRepo, markingRepo, resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import { connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
+import { contributingObjectRepo } from '../../repos/ontology/index.repo.ts';
 import type { Clearance } from '../../models/gov/clearance.model.ts';
 import type { Marking } from '../../models/gov/marking.model.ts';
 import type { FieldPolicy } from '../../models/iam/fieldPolicy.model.ts';
@@ -96,10 +97,17 @@ export async function applyMarking(deps: AdminDeps, ctx: HandlerContext, input: 
   const marking = await tx(deps, subject, (db) => markingRepo.findById(db, input.markingId));
   if (!marking || marking.retiredAt !== null) throw new AppError('not_found', 'no such marking', { code: 'marking.not_found' });
   if (marking.ownerMembershipId !== null) {
-    // A person's own marking: by its owner, on a Silo of their own, and nowhere else (it would hide the organisation's).
-    const silo = type === 'silo' ? await tx(deps, subject, (db) => siloRepo.findById(db, id)) : undefined;
-    if (marking.ownerMembershipId !== actor || silo === undefined || silo.ownerMembershipId !== actor) {
-      throw new AppError('forbidden', 'a person\'s own marking is applied by them, to a Silo of their own', { code: 'marking.own_marking' });
+    // A person's own marking: by its owner, on a Silo of their own or a connection of theirs that has fed none of the
+    // organisation's kinds of thing, and nowhere else (it would hide the organisation's).
+    const theirs = marking.ownerMembershipId === actor && await tx(deps, subject, async (db) => {
+      if (type === 'silo') return (await siloRepo.findById(db, id))?.ownerMembershipId === actor;
+      if (type !== 'connection') return false;
+      const facts = await connectionGrantRepo.connectionFacts(db, id);
+      return facts?.owningMembershipId === actor && facts.status !== 'revoked' && (await contributingObjectRepo.sourceObjectsOf(db, id)).length === 0;
+    });
+    if (!theirs) {
+      throw new AppError('forbidden', 'a person\'s own marking is applied by them, to a Silo of their own or a connection of theirs that feeds nothing of the organisation\'s',
+        { code: 'marking.own_marking' });
     }
   } else if (!await may(deps, subject, 'marking.manage', { organisationWide: true })) {
     // An admin: a connection owned within their subtree, and a marking they hold (spec 58.10).

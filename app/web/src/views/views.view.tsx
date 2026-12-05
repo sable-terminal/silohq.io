@@ -63,7 +63,7 @@ import { LeadTimes } from './scenarios/leadTimes.view.tsx';
 import { Scenarios } from './scenarios/scenarios.view.tsx';
 import { Billing, Contracts, Tokens } from './settings/billing.view.tsx';
 import { ApprovalRouting, ChangePolicy } from './settings/change.view.tsx';
-import { CellMigration, DiscoverySettings, InferenceSettings, OrgExport, SiloesSetting } from './settings/data.view.tsx';
+import { CellMigration, DiscoverySettings, InferenceSettings, OrgExport, OwnDataSettings, SiloesSetting } from './settings/data.view.tsx';
 import { Calendar, Domains, OrganisationProfile, Terminology } from './settings/organisation.view.tsx';
 import { Members, Seats } from './settings/people.view.tsx';
 import { Roles, Scim, Scopes, ServicePrincipals } from './settings/access.view.tsx';
@@ -177,6 +177,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/settings/ask-web/': AskWeb,
   '/settings/siloes/': SiloesSetting,
   '/settings/inference/': InferenceSettings,
+  '/settings/own-data/': OwnDataSettings,
   '/settings/discovery/': DiscoverySettings,
   '/settings/export/': OrgExport,
   '/settings/migration/': CellMigration,

@@ -33,6 +33,7 @@ export * from './mlModelVersion.schema.ts';
 export * from './notebook.schema.ts';
 export * from './notification.schema.ts';
 export * from './objectViewLayout.schema.ts';
+export * from './personalProvider.schema.ts';
 export * from './personalSource.schema.ts';
 export * from './pipeline.schema.ts';
 export * from './pipelineRun.schema.ts';

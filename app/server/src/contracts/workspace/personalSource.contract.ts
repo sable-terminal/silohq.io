@@ -1,5 +1,7 @@
 // Each person's own data (their own model, stage 5; docs/siloPersonalModel.doc.md): a spreadsheet of theirs added to
-// their own model becomes a kind of thing they alone see, in Ask, Explore and Home. It is kept in an Import Silo of their
+// their own model becomes a kind of thing they alone see, in Ask, Explore and Home; so does a system of theirs (a
+// connection they own) of a provider an administrator allows for personal use, while it feeds nothing of the
+// organisation's. It is kept in an Import Silo of their
 // own (under the organisation's residency, counted in its plan) under a marking only they hold, which no administrator
 // grants; its kind of thing is in the organisation's model, hidden from everyone without that marking. Administrators
 // see that a source exists, how large it is and when it was last read, never its rows.
@@ -13,9 +15,12 @@ export const OWN_FILE_EXTENSIONS = ['csv', 'tsv', 'xlsx', 'xls'] as const;
 
 export const personalSourceView = z.object({
   id: z.uuid(),
-  kind: z.enum(['file']),
+  kind: z.enum(['file', 'connection']),
   name: z.string(),
-  filename: z.string(),
+  /** A file's name; null for a system. */
+  filename: z.string().nullable(),
+  /** A system's connection; null for a file. */
+  connectionId: z.uuid().nullable(),
   status: z.enum(['reading', 'ready', 'failed']),
   /** Why it could not be read, in words; never a value from the file. */
   failure: z.string().nullable(),
@@ -68,4 +73,45 @@ export const removeMySource = defineContract({
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ sourceId: z.uuid() }),
   response: z.object({ removed: z.boolean() }),
+});
+
+// ----------------------------------------------------------------------------- systems of their own
+
+/** The systems people may make their own, by connector: every connector, and whether an administrator allowed it. */
+export const listPersonalProviders = defineContract({
+  service: 'workspace', name: 'listPersonalProviders', method: 'GET', path: '/v1/personal-providers', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({
+    providers: z.array(z.object({ slug: z.string(), name: z.string(), allowed: z.boolean(), allowedAt: z.string().nullable() })),
+  }),
+});
+
+/** An administrator (connection.manage, organisation-wide) allows a provider for personal use, or stops allowing it. */
+export const allowPersonalProvider = defineContract({
+  service: 'workspace', name: 'allowPersonalProvider', method: 'PUT', path: '/v1/personal-providers/:slug', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) }),
+  body: z.strictObject({ allowed: z.boolean() }),
+  response: z.object({ slug: z.string(), allowed: z.boolean() }),
+});
+
+/** The connections the person owns, each with whether it can be made theirs alone, and why not where it cannot. */
+export const listMyOwnableConnections = defineContract({
+  service: 'workspace', name: 'listMyOwnableConnections', method: 'GET', path: '/v1/my-model/ownable-connections', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({
+    connections: z.array(z.object({ connectionId: z.uuid(), name: z.string(), provider: z.string(), ownable: z.boolean(), why: z.string().nullable() })),
+  }),
+});
+
+/**
+ * Makes a connection the person owns theirs alone: a marking of their own on it (nobody else reads it, administrators
+ * included), and its objects made kinds of thing of theirs. Only while it feeds nothing of the organisation's, and only
+ * for a provider an administrator allows for personal use.
+ */
+export const makeConnectionMine = defineContract({
+  service: 'workspace', name: 'makeConnectionMine', method: 'POST', path: '/v1/my-model/sources/connections', callers: ['gateway'],
+  context: 'organisation', idempotency: 'keyed', timeoutMs: 120_000,
+  body: z.strictObject({ connectionId: z.uuid(), name: words }),
+  response: personalSourceView, status: 201,
 });

@@ -4,18 +4,18 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * A person's own data, in their own model alone: a file kept in an Import Silo of theirs under a
- * marking only they hold.
+ * A person's own data, in their own model alone: a file kept in an Import Silo of theirs, or a
+ * connection of theirs, under a marking only they hold.
  */
 export interface PersonalSource {
   id: string;
   organisationId: string;
   membershipId: string;
-  kind: 'file';
+  kind: 'file' | 'connection';
   name: string;
-  filename: string;
-  siloId: string;
-  siloSourceId: string;
+  filename: string | null;
+  siloId: string | null;
+  siloSourceId: string | null;
   markingId: string;
   connectionId: string | null;
   /**
@@ -38,11 +38,11 @@ export interface NewPersonalSource {
   id: string;
   organisationId: string;
   membershipId: string;
-  kind?: 'file';
+  kind?: 'file' | 'connection';
   name: string;
-  filename: string;
-  siloId: string;
-  siloSourceId: string;
+  filename?: string | null;
+  siloId?: string | null;
+  siloSourceId?: string | null;
   markingId: string;
   connectionId?: string | null;
   objectTypeIds?: string[];

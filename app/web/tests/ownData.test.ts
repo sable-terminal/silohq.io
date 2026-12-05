@@ -97,6 +97,11 @@ describe('their own data in a browser (stage 5)', { skip }, () => {
     await page.getByRole('dialog', { name: 'Remove Budget line?' }).getByRole('button', { name: 'Remove it' }).click();
     await page.getByText(/^Budget line is out of your model and seen by nobody/).waitFor();
     await page.getByText(/^None yet\. Add a spreadsheet of your own/).waitFor();
+
+    // A system of theirs: with none connected, how to get one.
+    await page.getByRole('button', { name: 'Make a system yours' }).click();
+    await page.getByRole('dialog', { name: 'Make a system yours' }).getByText(/^You have connected no system yet/).waitFor();
+    await page.keyboard.press('Escape');
     assert.deepEqual(problems, []);
   });
 });

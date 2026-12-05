@@ -144,6 +144,12 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['getSiloesSetting', 'setSiloesEnabled'],
       },
       {
+        id: 'owndata', label: 'People\'s own data', href: '/settings/own-data/', icon: 'user', purpose: 'Which systems people may make their own, seen by them alone.',
+        does: ['Allow a system to be made someone\'s own, or stop allowing it', 'See that spreadsheets need no allowance'],
+        keywords: ['personal data', 'own data', 'byod', 'personal use', 'my systems'],
+        routes: ['listPersonalProviders', 'allowPersonalProvider'],
+      },
+      {
         id: 'inference', label: 'Inference', href: '/settings/inference/', icon: 'chart', purpose: 'Opt-in statistical inference.',
         does: ['Switch Bayesian inference on or off for each use'], keywords: ['bayesian', 'probability'],
         routes: ['getInferenceSettings', 'setInferenceSettings'],

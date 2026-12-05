@@ -884,9 +884,30 @@ export const removeMySource = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+export const listPersonalProviders = definePublicRoute({
+  name: 'listPersonalProviders', method: 'GET', path: '/personal-providers', session: 'complete', ownRecords: true,
+  response: ps.listPersonalProviders.response, forwards: ps.listPersonalProviders,
+  call: () => ({}), reply: (output) => output,
+});
+export const allowPersonalProvider = definePublicRoute({
+  name: 'allowPersonalProvider', method: 'PUT', path: '/personal-providers/:slug', session: 'complete', permission: { permission: 'connection.manage' },
+  params: ps.allowPersonalProvider.params, body: ps.allowPersonalProvider.body, response: ps.allowPersonalProvider.response, forwards: ps.allowPersonalProvider,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const listMyOwnableConnections = definePublicRoute({
+  name: 'listMyOwnableConnections', method: 'GET', path: '/my-model/ownable-connections', session: 'complete', ownRecords: true,
+  response: ps.listMyOwnableConnections.response, forwards: ps.listMyOwnableConnections,
+  call: () => ({}), reply: (output) => output,
+});
+export const makeConnectionMine = definePublicRoute({
+  name: 'makeConnectionMine', method: 'POST', path: '/my-model/sources/connections', session: 'complete', ownRecords: true,
+  body: ps.makeConnectionMine.body, response: ps.makeConnectionMine.response, status: 201, forwards: ps.makeConnectionMine,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
 export const WORKSPACE_ROUTES = [
   recordWorkspaceInteraction,
-  addMyFile, replaceMyFile, listMySources, removeMySource,
+  addMyFile, replaceMyFile, listMySources, removeMySource, listPersonalProviders, allowPersonalProvider, listMyOwnableConnections, makeConnectionMine,
   createWorkspaceAnalysis, createWorkspaceAnalysisFromTurn, createWorkspaceAnalysisFromAppChart, readWorkspaceAnalysis, runWorkspaceAnalysis,
   createWorkbook, listWorkbooks, getWorkbook, saveWorkbook, readWorkbookRanges, copyWorkbook, archiveWorkbook, shareWorkbook, revokeWorkbookShare,
   listWorkbookShares, exportWorkbook,

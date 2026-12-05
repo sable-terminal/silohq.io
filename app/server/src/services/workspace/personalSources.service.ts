@@ -15,11 +15,13 @@ import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { applyMarking, createOwnMarking, endOwnMarking } from '../../contracts/policy/governance.contract.ts';
 import { createImportSilo, createSource, draftDefinition, publishDefinition, readFileWith, uploadFile } from '../../contracts/siloes/import.contract.ts';
-import type { addMyFile, PersonalSourceView, replaceMyFile } from '../../contracts/workspace/personalSource.contract.ts';
+import type { addMyFile, makeConnectionMine, PersonalSourceView, replaceMyFile } from '../../contracts/workspace/personalSource.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { PersonalSource } from '../../models/workspace/personalSource.model.ts';
-import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
+import { personalProviderRepo, personalSourceRepo } from '../../repos/workspace/index.repo.ts';
+import { connectionRepo, connectorRepo } from '../../repos/connect/index.repo.ts';
+import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
@@ -30,7 +32,8 @@ type Keyed = Context & Pick<HandlerContext, 'idempotencyKey'>;
 const KEPT_DAYS = 3_650;
 
 export const sourceView = (r: PersonalSource): PersonalSourceView => ({
-  id: r.id, kind: r.kind, name: r.name, filename: r.filename, status: r.status === 'removed' ? 'failed' : r.status, failure: r.failure,
+  id: r.id, kind: r.kind, name: r.name, filename: r.filename, connectionId: r.kind === 'connection' ? r.connectionId : null,
+  status: r.status === 'removed' ? 'failed' : r.status, failure: r.failure,
   sizeBytes: Number(r.sizeBytes), objectTypeIds: r.objectTypeIds, createdAt: r.createdAt, lastReadAt: r.lastReadAt,
 });
 
@@ -107,12 +110,12 @@ async function read(deps: WorkspaceDeps, ctx: Keyed, row: PersonalSource, file: 
   let step = 'the file was not stored';
   try {
     const stored = await deps.services.call(uploadFile, {
-      params: { siloId: row.siloId, sourceId: row.siloSourceId }, body: { filename: file.filename, contentBase64: file.contentBase64 },
+      params: { siloId: row.siloId!, sourceId: row.siloSourceId! }, body: { filename: file.filename, contentBase64: file.contentBase64 },
     }, { ...options, idempotencyKey });
     let made: { connectionId: string; objectTypeIds: string[] } | undefined;
     if (row.connectionId === null) {
       step = 'it could not be read';
-      made = await readAndMake(deps, ctx, row.siloId, stored.id, stored.contentClass, row.name);
+      made = await readAndMake(deps, ctx, row.siloId!, stored.id, stored.contentClass, row.name);
     } else if (stored.contentClass !== 'tabular') {
       throw new AppError('validation', 'it is not read as a table: a newer version of a spreadsheet is a spreadsheet', { code: 'workspace.own_file_not_table' });
     }
@@ -143,6 +146,7 @@ export async function replaceMyFileNow(deps: WorkspaceDeps, ctx: Keyed, sourceId
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'member.own_data' });
   const row = await mine(deps, me, sourceId);
+  if (row.kind !== 'file') throw new AppError('conflict', 'a system of yours is read from the system itself, never from a file', { code: 'workspace.own_source_not_file' });
   return read(deps, ctx, row, input, `own.${ctx.idempotencyKey ?? uuidv7()}.replace`);
 }
 
@@ -163,4 +167,122 @@ export async function removeMySourceNow(deps: WorkspaceDeps, ctx: Context, sourc
     await recordEvent(db, me, ctx.correlationId, { event: 'personal_source_removed', resource: { type: 'personal_source', id: row.id }, detail: {} });
     return { removed: true };
   });
+}
+
+// ----------------------------------------------------------------------------- systems of their own
+
+/** The organisation's connectors (those it connects, and those allowed), each allowed or not. */
+export async function listPersonalProvidersNow(deps: WorkspaceDeps, ctx: Context) {
+  const me = member(ctx);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const allowed = new Map((await personalProviderRepo.list(db)).map((p) => [p.connectorSlug, p.allowedAt]));
+    const connectors = new Map<string, string>();
+    const connections = await connectionRepo.list(db, 500);
+    // A Silo's connection is the Silo's, never a system someone connected.
+    const siloes = await siloRepo.sourceConnectionsAmong(db, connections.map((c) => c.id));
+    for (const c of connections.filter((x) => !siloes.has(x.id))) {
+      const connector = await connectorRepo.findById(db, c.connectorId);
+      if (connector !== undefined) connectors.set(connector.slug, connector.name);
+    }
+    for (const slug of allowed.keys()) if (!connectors.has(slug)) connectors.set(slug, slug);
+    return {
+      providers: [...connectors].sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([slug, name]) => ({ slug, name, allowed: allowed.has(slug), allowedAt: allowed.get(slug) ?? null })),
+    };
+  }, { readOnly: true });
+}
+
+export async function allowPersonalProviderNow(deps: WorkspaceDeps, ctx: Context, slug: string, allowed: boolean) {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'connection.manage', organisationWide: true });
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const key = { organisationId: me.organisationId, connectorSlug: slug };
+    const existing = await personalProviderRepo.findByKey(db, key);
+    if (allowed && existing === undefined) await personalProviderRepo.insert(db, { ...key, allowedBy: me.membershipId });
+    if (!allowed && existing !== undefined) await personalProviderRepo.remove(db, key);
+    if (allowed !== (existing !== undefined)) {
+      await recordEvent(db, me, ctx.correlationId, { event: 'personal_provider_allowed', resource: { type: 'organisation', id: me.organisationId }, detail: { slug, allowed } });
+    }
+    return { slug, allowed };
+  });
+}
+
+/** Why a connection of theirs cannot be made theirs alone; null where it can. */
+async function whyNotOwnable(deps: WorkspaceDeps, ctx: Context, me: Member, connectionId: string)
+  : Promise<{ connection: { id: string; name: string }; provider: string; why: string | null } | undefined> {
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const facts = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const connection = (await connectionRepo.ownedByRead(db, me.membershipId)).find((c) => c.id === connectionId);
+    if (connection === undefined || (await siloRepo.sourceConnectionsAmong(db, [connectionId])).size > 0) return undefined;
+    const connector = await connectorRepo.findById(db, connection.connectorId);
+    const allowed = connector === undefined ? false : (await personalProviderRepo.findByKey(db, { organisationId: me.organisationId, connectorSlug: connector.slug })) !== undefined;
+    const already = (await personalSourceRepo.mine(db, me.membershipId)).some((r) => r.connectionId === connectionId);
+    return { connection, provider: connector?.name ?? 'a system', allowed, already };
+  }, { readOnly: true });
+  if (facts === undefined) return undefined;
+  const base = { connection: { id: facts.connection.id, name: facts.connection.name }, provider: facts.provider };
+  if (facts.already) return { ...base, why: 'It is yours alone already.' };
+  if (!facts.allowed) return { ...base, why: `Your administrators have not allowed ${facts.provider} to be made anyone's own.` };
+  if (facts.connection.status !== 'active') return { ...base, why: 'Finish connecting it first.' };
+  const manifest = await deps.services.call(getManifest, { query: {} }, options);
+  if (manifest.objectTypes.some((t) => t.contributingObjects.some((c) => c.connectionId === connectionId))) {
+    return { ...base, why: 'It feeds your organisation\'s kinds of thing already, so it stays your organisation\'s.' };
+  }
+  return { ...base, why: null };
+}
+
+export async function listMyOwnableConnectionsNow(deps: WorkspaceDeps, ctx: Context) {
+  const me = member(ctx);
+  // A Silo's connection (their own spreadsheet's included) is the Silo's, never a system they connected.
+  const owned = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const all = await connectionRepo.ownedByRead(db, me.membershipId);
+    const siloes = await siloRepo.sourceConnectionsAmong(db, all.map((c) => c.id));
+    return all.filter((c) => !siloes.has(c.id));
+  }, { readOnly: true });
+  const connections = [];
+  for (const c of owned) {
+    const found = await whyNotOwnable(deps, ctx, me, c.id);
+    if (found !== undefined) connections.push({ connectionId: c.id, name: c.name, provider: found.provider, ownable: found.why === null, why: found.why });
+  }
+  return { connections };
+}
+
+export async function makeConnectionMineNow(deps: WorkspaceDeps, ctx: Keyed, input: z.output<typeof makeConnectionMine.body>): Promise<PersonalSourceView> {
+  const me = member(ctx);
+  await demand(deps, ctx, { permission: 'member.own_data' });
+  const found = await whyNotOwnable(deps, ctx, me, input.connectionId);
+  if (found === undefined) throw new AppError('not_found', 'no such connection of yours', { code: 'workspace.own_connection_unknown' });
+  if (found.why !== null) throw new AppError('conflict', found.why, { code: 'workspace.own_connection_refused' });
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const pool = deps.databases.pool('control');
+  const marking = await deps.services.call(createOwnMarking, { body: { sourceName: input.name } }, options);
+  // Marked first: from now nobody else reads it, administrators included, while its kinds of thing are made.
+  await deps.services.call(applyMarking, { body: { markingId: marking.id, resource: { type: 'connection', id: input.connectionId } } }, options);
+  const id = uuidv7();
+  const row = await inTransaction(pool, me.request, async (db) => {
+    const inserted = await personalSourceRepo.insert(db, {
+      id, organisationId: me.organisationId, membershipId: me.membershipId, kind: 'connection', name: input.name, filename: null, siloId: null, siloSourceId: null,
+      markingId: marking.id, connectionId: input.connectionId, sizeBytes: '0',
+    });
+    await recordEvent(db, me, ctx.correlationId, { event: 'personal_source_added', resource: { type: 'personal_source', id }, detail: { kind: 'connection' } });
+    return inserted;
+  }).catch((error: unknown) => {
+    const mapped = isAppError(error) ? error : fromDatabaseError(error);
+    if (mapped.category === 'conflict') throw new AppError('conflict', 'you have a source of that name already, or this system is yours already', { code: 'workspace.own_source_name_taken' });
+    throw mapped;
+  });
+  try {
+    const derived = await deps.services.call(deriveAndApply, { body: { connectionId: input.connectionId, personal: { displayName: input.name } } }, options);
+    if (derived.outcome === 'awaiting_review') throw new AppError('conflict', 'its kinds of thing wait for a review', { code: 'workspace.own_type_waiting' });
+    const manifest = await deps.services.call(getManifest, { query: {} }, options);
+    const objectTypeIds = manifest.objectTypes.filter((t) => t.contributingObjects.some((c) => c.connectionId === input.connectionId)).map((t) => t.id);
+    return sourceView(await inTransaction(pool, me.request, async (db) =>
+      (await personalSourceRepo.update(db, row.id, { status: 'ready', objectTypeIds, lastReadAt: new Date().toISOString() }))!));
+  } catch (error) {
+    return sourceView(await inTransaction(pool, me.request, async (db) => {
+      const updated = (await personalSourceRepo.update(db, row.id, { status: 'failed', failure: why('its kinds of thing were not made', error) }))!;
+      await recordEvent(db, me, ctx.correlationId, { event: 'personal_source_failed', resource: { type: 'personal_source', id: row.id }, detail: { code: isAppError(error) ? error.code : null } });
+      return updated;
+    }));
+  }
 }

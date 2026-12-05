@@ -31,6 +31,7 @@ import {
   conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo,
 } from '../../repos/ontology/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
+import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { classify, diff, findById, highest, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
@@ -697,7 +698,8 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
 }
 
 /**
- * Their own model, stage 5: a person's own file, kept in an Import Silo of theirs, made kinds of thing as them, under
+ * Their own model, stage 5: a person's own file, kept in an Import Silo of theirs (or a connection of theirs they made
+ * their own), made kinds of thing as them, under
  * member.own_data rather than the organisation-model permissions: what it makes is hidden from everyone without its
  * owner's marking, so it is theirs to confirm. Never joined to a type that exists and never linked to one (that would
  * put the organisation's behind their marking), so no other system is read for it. Each source object is its own type,
@@ -705,9 +707,12 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
  */
 export async function derivePersonal(deps: OntologyDeps, ctx: Context, connectionId: string, displayName: string): Promise<AutoOutcome> {
   const actor = person(ctx, 'adding their own data');
-  const silo = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloRepo.findImportBySourceConnection(db, connectionId), { readOnly: true });
-  if (silo?.ownerMembershipId !== actor.membershipId) {
-    throw new AppError('forbidden', 'only a Silo of your own is made kinds of thing this way', { code: 'ontology.not_own_data' });
+  // A Silo of theirs (a file), or a connection of theirs they made their own (a system): kept to them by their marking.
+  const theirs = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+    (await siloRepo.findImportBySourceConnection(db, connectionId))?.ownerMembershipId === actor.membershipId
+    || (await personalSourceRepo.mine(db, actor.membershipId)).some((r) => r.kind === 'connection' && r.connectionId === connectionId), { readOnly: true });
+  if (!theirs) {
+    throw new AppError('forbidden', 'only your own data is made kinds of thing this way', { code: 'ontology.not_own_data' });
   }
   await demand(deps, ctx, 'member.own_data');
   const fresh = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {

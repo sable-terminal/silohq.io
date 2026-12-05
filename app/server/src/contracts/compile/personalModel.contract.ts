@@ -287,7 +287,7 @@ export const readMemberModel = defineContract({
     ...ownModel, learning: learningView,
     /** Stage 5: their own data, as an administrator sees it: that it exists, its size and when it was last read; never its rows. */
     sources: z.array(z.object({
-      id: z.uuid(), kind: z.enum(['file']), name: z.string(), filename: z.string(), status: z.enum(['reading', 'ready', 'failed']),
+      id: z.uuid(), kind: z.enum(['file', 'connection']), name: z.string(), filename: z.string().nullable(), status: z.enum(['reading', 'ready', 'failed']),
       sizeBytes: z.number().int(), createdAt: z.string(), lastReadAt: z.string().nullable(),
     })),
   }),

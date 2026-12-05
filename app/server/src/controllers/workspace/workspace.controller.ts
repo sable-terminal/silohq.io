@@ -177,6 +177,13 @@ export function workspaceController(deps: WorkspaceDeps) {
     } satisfies RouteHandlers<typeof ps.replaceMyFile>,
     listMySources: { handle: (_input, ctx) => own.listMySourcesNow(deps, ctx) } satisfies RouteHandlers<typeof ps.listMySources>,
     removeMySource: { handle: (input, ctx) => own.removeMySourceNow(deps, ctx, input.params.sourceId) } satisfies RouteHandlers<typeof ps.removeMySource>,
+    listPersonalProviders: { handle: (_input, ctx) => own.listPersonalProvidersNow(deps, ctx) } satisfies RouteHandlers<typeof ps.listPersonalProviders>,
+    allowPersonalProvider: { handle: (input, ctx) => own.allowPersonalProviderNow(deps, ctx, input.params.slug, input.body.allowed) } satisfies RouteHandlers<typeof ps.allowPersonalProvider>,
+    listMyOwnableConnections: { handle: (_input, ctx) => own.listMyOwnableConnectionsNow(deps, ctx) } satisfies RouteHandlers<typeof ps.listMyOwnableConnections>,
+    makeConnectionMine: {
+      handle: (input, ctx) => own.makeConnectionMineNow(deps, ctx, input.body), resultRef: (out) => out.id,
+      replay: async (ref, ctx) => (await own.listMySourcesNow(deps, ctx)).sources.find((x) => x.id === ref)!,
+    } satisfies RouteHandlers<typeof ps.makeConnectionMine>,
     getPipelineRun: { handle: (input, ctx) => pipelines.readRun(deps, ctx, input.params.runId) } satisfies RouteHandlers<typeof pl.getPipelineRun>,
     archivePipeline: { handle: (input, ctx) => pipelines.archive(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.archivePipeline>,
     // Pipeline schedules (D241).

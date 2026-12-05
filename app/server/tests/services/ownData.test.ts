@@ -10,7 +10,12 @@ import { importTableOf } from '../../src/contracts/import-loader/load.contract.t
 import { applyMarking, grantClearance, listMarkings } from '../../src/contracts/policy/governance.contract.ts';
 import { listFiles } from '../../src/contracts/siloes/import.contract.ts';
 import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
-import { addMyFile, listMySources, removeMySource, replaceMyFile } from '../../src/contracts/workspace/personalSource.contract.ts';
+import {
+  addMyFile, allowPersonalProvider, listMyOwnableConnections, listMySources, makeConnectionMine, removeMySource, replaceMyFile,
+} from '../../src/contracts/workspace/personalSource.contract.ts';
+import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { doc } from './connect.helper.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { createFilesService } from '../../src/routes/files/index.route.ts';
@@ -119,5 +124,50 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     const { rows: events } = await r.cell.migrate.query(
       `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_source_%' order by seq`, [r.cell.org]);
     assert.deepEqual(events.map((e) => e.event), ['personal_source_added', 'personal_source_replaced', 'personal_source_removed']);
+  });
+
+  test('a system of theirs, of a provider an administrator allows, made theirs alone while it feeds nothing of the organisation\'s', async () => {
+    const root = r.root;
+    // A connection root owns that feeds no kind of thing yet.
+    // Its plan closed for the rest of this file: a cell without one connects anything (the plan's gates are tested apart).
+    await r.cell.migrate.query('update billing.entitlements set effective_to = now() where organisation_id = $1 and effective_to is null', [r.cell.org]);
+    const connector = await gateway.call(createConnector, { body: { slug: 'visits', name: 'Visits', provider: 'Example', sourceRoute: 'visual' } }, r.keyed(root));
+    await gateway.call(createManifestVersion, {
+      params: { connectorId: connector.id },
+      body: {
+        document: doc({
+          schemaVersion: '1', identity: { name: 'visits', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: false, baseUrl: r.apiUrl },
+          protocol: { kind: 'rest' }, auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+          objects: [{ name: 'visits', identifier: ['id'], source: { kind: 'rest', request: { method: 'GET', path: '/v1/events', query: {} }, records: { jsonata: 'results' } },
+            fields: [{ name: 'id', type: 'string', nullable: false }, { name: 'kind', type: 'string', nullable: true }] }],
+        }),
+      },
+    }, r.keyed(root));
+    let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'My visits', owningScopeId: r.cell.scopes['engineering']! } }, r.keyed(root));
+    await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, r.cell.as(root));
+    for (const move of ['probe', 'confirm', 'activate'] as const) {
+      if (move === 'confirm') await r.cell.passConformance(connection.id);
+      connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, r.cell.as(root));
+    }
+    const ownable = async () => (await gateway.call(listMyOwnableConnections, {}, r.cell.as(root))).connections;
+    const visits = async () => (await ownable()).find((c) => c.connectionId === connection.id)!;
+    assert.match((await visits()).why!, /have not allowed Visits/);
+    assert.match((await ownable()).find((c) => c.connectionId === r.crm)!.why!, /not allowed|feeds your organisation/);
+    await assert.rejects(gateway.call(allowPersonalProvider, { params: { slug: 'visits' }, body: { allowed: true } }, r.cell.as(r.viewer)), { category: 'forbidden' });
+    await gateway.call(allowPersonalProvider, { params: { slug: 'visits' }, body: { allowed: true } }, r.cell.as(root));
+    await gateway.call(allowPersonalProvider, { params: { slug: 'crm' }, body: { allowed: true } }, r.cell.as(root));
+    assert.deepEqual([(await visits()).ownable, (await visits()).why], [true, null]);
+    assert.match((await ownable()).find((c) => c.connectionId === r.crm)!.why!, /feeds your organisation's kinds of thing already/);
+    await assert.rejects(gateway.call(makeConnectionMine, { body: { connectionId: r.crm, name: 'Mine' } }, r.keyed(root)), { code: 'workspace.own_connection_refused' });
+
+    const made = await gateway.call(makeConnectionMine, { body: { connectionId: connection.id, name: 'Visit' } }, r.keyed(root));
+    assert.equal(made.status, 'ready', made.failure ?? '');
+    assert.deepEqual([made.kind, made.connectionId, made.objectTypeIds.length], ['connection', connection.id, 1]);
+    const mine = (await vocabOf(root)).find((t) => t.id === made.objectTypeIds[0])!;
+    assert.deepEqual([mine.displayName, mine.ownData], ['Visit', 'Visit']);
+    assert.ok(!(await vocabOf(r.editor)).some((t) => t.id === made.objectTypeIds[0]), 'another super admin does not see it');
+    assert.equal((await visits()).why, 'It is yours alone already.');
+    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId: made.id } }, r.cell.as(root)), { removed: true });
+    assert.ok(!(await vocabOf(root)).some((t) => t.id === made.objectTypeIds[0]));
   });
 });

@@ -296,7 +296,7 @@ Each stage is built and tested whole (database, server, web, browser) before the
   and a column sorted counted; the type used most first in Explore, saying why; the column shown early; Home's Most used;
   Your model's table, switched off and on, and reset).
 
-### 5. Their own data: files (5 December 2026)
+### 5. Their own data: files and systems (5 December 2026)
 
 - **A spreadsheet becomes a kind of thing they alone see.** From Your model ("Add a spreadsheet": what one row is called,
   and a .csv, .tsv, .xlsx or .xls file up to 8 MB), workspace takes the file down the road any file takes into an Import
@@ -321,10 +321,20 @@ Each stage is built and tested whole (database, server, web, browser) before the
   Its rows stay in the organisation's store, seen by nobody, until an administrator purges its Silo.
 - **Administrators** see in an administrator's read (People) that each source exists, its file, size and when it was
   last read, never its rows; the Silo's files are refused them (`import.not_permitted`).
+- **Systems of their own.** A person may already connect a system (connection.create, held through Member), which they
+  then own. From Your model ("Make a system yours") a connection they own becomes theirs alone: a marking of their own on
+  the connection (policy lets its owner apply it only to a connection of theirs that has fed none of the organisation's
+  kinds of thing), and its objects made kinds of thing of theirs as a file's are. Only for a kind of system an
+  administrator allows for personal use (Settings, Data, People's own data: `workspace.personal_providers`, by connector,
+  under connection.manage; none is allowed until one is), and only while it feeds nothing of the organisation's
+  (`listMyOwnableConnections` says why each cannot). Removed, it is seen by nobody, as a file is.
 - *Changed from the design:* the design had one personal marking per person; it is one per source, so removing one hides
-  that one alone, and stage 6 can share one source without the rest. Documents and systems are not yet: a file must read
-  as a table, and connecting a system for oneself waits for an administrator's per-provider allowance (next).
+  that one alone, and stage 6 can share one source without the rest. The design had a person connect a system "for
+  themselves"; since anyone may connect one already, a system they own is made theirs instead, so the connection flow is
+  the one everyone uses. Documents are not yet: a file must read as a table.
 - **Tests:** ownData.test (server: added by a member, in their words, its rows in their Silo; no administrator lists,
-  grants or moves its marking or opens its Silo; the administrator's read; replaced; removed and seen by nobody),
+  grants or moves its marking or opens its Silo; the administrator's read; replaced; removed and seen by nobody; a system
+  refused until its kind is allowed and while it feeds the organisation's, made theirs, hidden from another super admin,
+  removed),
   calculation.test (what the model is told), the database tests (143 permissions), and a browser test (web
   ownData.test: added from Your model, opened in Explore as theirs, removed).

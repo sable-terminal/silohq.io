@@ -56,6 +56,14 @@ export const siloRepo = {
     return rows[0] as Silo | undefined;
   },
 
+  /** Which of these connections a Silo answers through, of any kind (their own model, stage 5: never a system of a person's). */
+  async sourceConnectionsAmong(db: Queryable, connectionIds: readonly string[]): Promise<Set<string>> {
+    if (connectionIds.length === 0) return new Set();
+    const { rows } = await db.query(
+      'select distinct source_connection_id as id from siloes.siloes where source_connection_id = any($1::uuid[])', [connectionIds]);
+    return new Set(rows.map((r) => (r as { id: string }).id));
+  },
+
   /** The organisation's live Silo holding its Action ledger, where one does (48.2; D205): at most one. */
   async findLedgerHolder(db: Queryable): Promise<Silo | undefined> {
     const { rows } = await db.query(

@@ -374,3 +374,35 @@ function MigrationDrawer({ migrationId, onClose }: { migrationId: string; onClos
     </Dialog>
   );
 }
+
+/**
+ * /settings/own-data/ (each person's own model, stage 5): the systems people may make their own, seen by them alone.
+ * Spreadsheets need no allowance (member.own_data); a system does, provider by provider, and only while it feeds
+ * nothing of the organisation's.
+ */
+export function OwnDataSettings() {
+  const say = useToast();
+  const read = useQuery('listPersonalProviders', {});
+  const set = useMutation('allowPersonalProvider', { invalidates: ['listPersonalProviders'] });
+  return (
+    <Page title="People's own data" crumbs={crumbs} width="narrow"
+      description="Anyone may add a spreadsheet of their own to their own model, seen by them alone. A system they connected can be made theirs alone too, if you allow its kind here: nobody else then reads it, administrators included, until they share it.">
+      <QueryView query={read} what="Systems people may make their own" isEmpty={(d) => d.providers.length === 0}
+        empty={<EmptyState icon="connect" title="No systems connected yet">Once your organisation connects systems, you can allow each kind to be made someone's own here.</EmptyState>}>
+        {(d) => (
+          <Panel>
+            <div className={styles.stack} data-grow-host="">
+              {d.providers.map((p) => (
+                <Switch key={p.slug} label={p.name} checked={p.allowed} disabled={set.pending} blocked={set.blocked}
+                  hint={p.allowed && p.allowedAt !== null ? <>Allowed <Time value={p.allowedAt} />: anyone may make a {p.name} connection of theirs their own.</> : 'Not allowed: its connections stay your organisation\'s.'}
+                  onChange={(on) => void set.run({ params: { slug: p.slug }, body: { allowed: on } })
+                    .then((r) => r.ok && say(on ? `People may make ${p.name} connections their own` : `${p.name} connections can no longer be made anyone's own`))} />
+              ))}
+              {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
+            </div>
+          </Panel>
+        )}
+      </QueryView>
+    </Page>
+  );
+}

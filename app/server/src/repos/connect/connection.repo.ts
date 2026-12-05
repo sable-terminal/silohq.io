@@ -99,4 +99,11 @@ export const connectionRepo = {
       [membershipId]);
     return rows as Connection[];
   },
+
+  /** A person's own connections, not revoked, without a lock (a read: their own model, stage 5). */
+  async ownedByRead(db: Queryable, membershipId: string): Promise<Connection[]> {
+    const { rows } = await db.query(
+      `select ${connectionTable.select} from connect.connections where owning_membership_id = $1 and status <> 'revoked' order by created_at, id`, [membershipId]);
+    return rows as Connection[];
+  },
 };

@@ -3604,9 +3604,14 @@ Security: RLS standard. Written by view service on open, for the person's own me
 
 ### `workspace.personal_sources`
 Purpose: Added (5 Dec 2026, each person's own model, stage 5). A person's own data: a spreadsheet kept in an Import Silo of theirs (`siloes.siloes.owner_membership_id`) under a marking only they hold (`gov.markings.owner_membership_id`), and the kinds of thing it made.
-Columns: `id`, `organisation_id`, `membership_id` (owner); `kind` (`file`); `name` (their name for one row, unique among their live sources, case ignored); `filename`; `silo_id` (→ `siloes.siloes`, added after it); `silo_source_id`; `marking_id` (→ `gov.markings`); `connection_id`; `object_type_ids` uuid[]; `status` (`reading`, `ready`, `failed`, `removed`); `failure` (words, never a value); `size_bytes`; `last_read_at`; `created_at`, `updated_at`, `removed_at` (set exactly when removed).
-Indexes: `(organisation_id, membership_id, created_at)`, the person's list; `(organisation_id, silo_id)`; `(organisation_id, marking_id)`; partial unique `(organisation_id, membership_id, lower(name)) where removed_at is null`.
+Columns: `id`, `organisation_id`, `membership_id` (owner); `kind` (`file`, or `connection`: a system of theirs made theirs alone); `name` (their name for one row, unique among their live sources, case ignored); `filename`, `silo_id` (→ `siloes.siloes`, added after it) and `silo_source_id`, set exactly for a file; `marking_id` (→ `gov.markings`); `connection_id`; `object_type_ids` uuid[]; `status` (`reading`, `ready`, `failed`, `removed`); `failure` (words, never a value); `size_bytes`; `last_read_at`; `created_at`, `updated_at`, `removed_at` (set exactly when removed).
+Indexes: `(organisation_id, membership_id, created_at)`, the person's list; `(organisation_id, silo_id)`; `(organisation_id, marking_id)`; partial unique `(organisation_id, membership_id, lower(name)) where removed_at is null`; partial unique `(organisation_id, connection_id)` while not removed (a connection is one person's at most).
 Security: RLS standard. Written by workspace for the person's own membership; read by compile (their vocabulary's `ownData`, and an administrator's read, which shows a source's existence, size and last read, never its rows).
+
+### `workspace.personal_providers`
+Purpose: Added (5 Dec 2026, their own model stage 5). The kinds of system (by connector slug) an administrator allows people to make their own; spreadsheets need none.
+Columns: `organisation_id`, `connector_slug` (checked as a slug), `allowed_by` (membership), `allowed_at`. Primary key `(organisation_id, connector_slug)`; index `(organisation_id, allowed_by)`.
+Security: RLS standard. Written by workspace under connection.manage, organisation-wide (insert to allow, delete to stop allowing).
 
 ### `workspace.usage_counts`
 Purpose: Added (5 Dec 2026, each person's own model, stage 4; docs/siloPersonalModel.doc.md). What a person used, how, and on which day, counted: what Silo puts first for them in Explore, a type's columns, Ask's suggestions, findings and Home. Counts and references only: no value, no question text, no filter value.

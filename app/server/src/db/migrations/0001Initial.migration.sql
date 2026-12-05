@@ -12464,11 +12464,11 @@ create table workspace.personal_sources (
   id                uuid primary key,
   organisation_id   uuid not null references iam.organisations (id),
   membership_id     uuid not null,
-  kind              text not null default 'file' check (kind in ('file')),
+  kind              text not null default 'file' check (kind in ('file', 'connection')),
   name              text not null check (length(name) between 1 and 200 and name = btrim(name)),
-  filename          text not null check (length(filename) between 1 and 255),
-  silo_id           uuid not null,
-  silo_source_id    uuid not null,
+  filename          text check (filename is null or length(filename) between 1 and 255),
+  silo_id           uuid,
+  silo_source_id    uuid,
   marking_id        uuid not null,
   connection_id     uuid,
   object_type_ids   uuid[] not null default '{}',
@@ -12483,16 +12483,21 @@ create table workspace.personal_sources (
   foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, marking_id) references gov.markings (organisation_id, id),
   check ((status = 'removed') = (removed_at is not null)),
-  check (status <> 'failed' or failure is not null)
+  check (status <> 'failed' or failure is not null),
+  -- A file is kept in a Silo of theirs; a system is a connection of theirs, made theirs alone.
+  check ((kind = 'file') = (silo_id is not null and silo_source_id is not null and filename is not null)),
+  check (kind <> 'connection' or connection_id is not null)
 );
 comment on table workspace.personal_sources is
-  'A person''s own data, in their own model alone: a file kept in an Import Silo of theirs under a marking only they hold.';
+  'A person''s own data, in their own model alone: a file kept in an Import Silo of theirs, or a connection of theirs, under a marking only they hold.';
 comment on column workspace.personal_sources.object_type_ids is 'The kinds of thing it made, in the organisation''s model, hidden from everyone without its marking.';
 comment on column workspace.personal_sources.failure is 'Why it could not be read, in words; never a value from the file.';
 create index personal_sources_mine on workspace.personal_sources (organisation_id, membership_id, created_at);
 create index personal_sources_silo on workspace.personal_sources (organisation_id, silo_id);
 create index personal_sources_marking on workspace.personal_sources (organisation_id, marking_id);
 create unique index personal_sources_words on workspace.personal_sources (organisation_id, membership_id, lower(name)) where removed_at is null;
+create unique index personal_sources_one_connection on workspace.personal_sources (organisation_id, connection_id)
+  where removed_at is null and connection_id is not null;
 select platform.add_updated_at_trigger('workspace.personal_sources');
 select platform.enable_tenant_rls('workspace.personal_sources');
 create trigger personal_sources_frozen before update on workspace.personal_sources
@@ -12500,6 +12505,25 @@ create trigger personal_sources_frozen before update on workspace.personal_sourc
 
 grant select, insert, update on workspace.personal_sources to silo_app;
 grant select on workspace.personal_sources to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.personal_providers: the systems an administrator allows people to make their own (their own model, stage 5),
+-- by connector slug. Spreadsheets need none; no system is allowed until an administrator allows it.
+create table workspace.personal_providers (
+  organisation_id uuid not null references iam.organisations (id),
+  connector_slug  text not null check (connector_slug ~ '^[a-z0-9][a-z0-9-]*$'),
+  allowed_by      uuid not null,
+  allowed_at      timestamptz not null default now(),
+  primary key (organisation_id, connector_slug),
+  foreign key (organisation_id, allowed_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.personal_providers is
+  'Systems people may make their own, each allowed by an administrator (connection.manage); spreadsheets need no allowance.';
+create index personal_providers_allowed_by on workspace.personal_providers (organisation_id, allowed_by);
+select platform.enable_tenant_rls('workspace.personal_providers');
+
+grant select, insert, delete on workspace.personal_providers to silo_app;
+grant select on workspace.personal_providers to silo_report;
 
 -- ---------------------------------------------------------------------------
 -- clone.view_preferences (after workspace.saved_views, which it references)

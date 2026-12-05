@@ -63,6 +63,7 @@ export const ROUTES = {
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
   allocateSeatPool: { method: 'POST', path: '/api/v1/seats/pools', keyed: false, session: 'complete', access: 'service', writes: true },
+  allowPersonalProvider: { method: 'PUT', path: '/api/v1/personal-providers/:slug', keyed: false, session: 'complete', access: { permission: 'connection.manage' }, writes: true },
   anchorAssetModelNodes: { method: 'POST', path: '/api/v1/canvas/asset-models/:assetModelId/node-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   anchorSpatialPlanEntities: { method: 'POST', path: '/api/v1/canvas/spatial-plans/:planId/entity-anchors', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   answerConnectionSetupQuestion: { method: 'POST', path: '/api/v1/ontology/connections/:connectionId/questions/:questionId/answers', keyed: true, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
@@ -417,6 +418,7 @@ export const ROUTES = {
   listMutations: { method: 'GET', path: '/api/v1/actions/mutations', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   listMyBackgroundJobs: { method: 'GET', path: '/api/v1/background-jobs', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyMemberships: { method: 'GET', path: '/api/v1/session/memberships', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  listMyOwnableConnections: { method: 'GET', path: '/api/v1/my-model/ownable-connections', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyPermittedScopes: { method: 'GET', path: '/api/v1/session/permitted-scopes', keyed: false, session: 'complete', access: 'own', writes: false },
   listMySources: { method: 'GET', path: '/api/v1/my-model/sources', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyUseCaseQuestions: { method: 'GET', path: '/api/v1/fde/use-case-questions', keyed: false, session: 'complete', access: 'service', writes: false },
@@ -441,6 +443,7 @@ export const ROUTES = {
   listOrphanedGrants: { method: 'GET', path: '/api/v1/admin/role-assignments/orphans', keyed: false, session: 'complete', access: { permission: 'admin.delegate' }, writes: false },
   listOutboundWebhooks: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/outbound-webhooks', keyed: false, session: 'complete', access: 'service', writes: false },
   listPartitionSeals: { method: 'GET', path: '/api/v1/audit/seals', keyed: false, session: 'complete', access: { permission: 'audit.export' }, writes: false },
+  listPersonalProviders: { method: 'GET', path: '/api/v1/personal-providers', keyed: false, session: 'complete', access: 'own', writes: false },
   listPipelineRuns: { method: 'GET', path: '/api/v1/pipelines/:pipelineId/runs', keyed: false, session: 'complete', access: 'own', writes: false },
   listPipelines: { method: 'GET', path: '/api/v1/pipelines', keyed: false, session: 'complete', access: 'own', writes: false },
   listPrebuiltDefinitions: { method: 'GET', path: '/api/v1/import-definitions/prebuilt', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
@@ -508,6 +511,7 @@ export const ROUTES = {
   listWorkspaceViewShares: { method: 'GET', path: '/api/v1/workspace/views/:viewId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listWritablePoints: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   makeAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts', keyed: false, session: 'complete', access: 'own', writes: true },
+  makeConnectionMine: { method: 'POST', path: '/api/v1/my-model/sources/connections', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   makePipelineTable: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/table', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   mapTilesSource: { method: 'GET', path: '/api/v1/map-tiles', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   markHomeSeen: { method: 'POST', path: '/api/v1/workspace/preferences/home-seen', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -970,6 +974,7 @@ export interface Routes {
   addScopeMember: typeof m3.addScopeMember;
   addShortcut: typeof m38.addShortcut;
   allocateSeatPool: typeof m27.allocateSeatPool;
+  allowPersonalProvider: typeof m38.allowPersonalProvider;
   anchorAssetModelNodes: typeof m8.anchorAssetModelNodes;
   anchorSpatialPlanEntities: typeof m8.anchorSpatialPlanEntities;
   answerConnectionSetupQuestion: typeof m20.answerConnectionSetupQuestion;
@@ -1324,6 +1329,7 @@ export interface Routes {
   listMutations: typeof m2.listMutations;
   listMyBackgroundJobs: typeof m15.listMyBackgroundJobs;
   listMyMemberships: typeof m0.listMyMemberships;
+  listMyOwnableConnections: typeof m38.listMyOwnableConnections;
   listMyPermittedScopes: typeof m0.listMyPermittedScopes;
   listMySources: typeof m38.listMySources;
   listMyUseCaseQuestions: typeof m12.listMyUseCaseQuestions;
@@ -1348,6 +1354,7 @@ export interface Routes {
   listOrphanedGrants: typeof m3.listOrphanedGrants;
   listOutboundWebhooks: typeof m10.listOutboundWebhooks;
   listPartitionSeals: typeof m5.listPartitionSeals;
+  listPersonalProviders: typeof m38.listPersonalProviders;
   listPipelineRuns: typeof m38.listPipelineRuns;
   listPipelines: typeof m38.listPipelines;
   listPrebuiltDefinitions: typeof m30.listPrebuiltDefinitions;
@@ -1415,6 +1422,7 @@ export interface Routes {
   listWorkspaceViewShares: typeof m38.listWorkspaceViewShares;
   listWritablePoints: typeof m10.listWritablePoints;
   makeAskArtifact: typeof m4.makeAskArtifact;
+  makeConnectionMine: typeof m38.makeConnectionMine;
   makePipelineTable: typeof m38.makePipelineTable;
   mapTilesSource: typeof m13.mapTilesSource;
   markHomeSeen: typeof m38.markHomeSeen;
