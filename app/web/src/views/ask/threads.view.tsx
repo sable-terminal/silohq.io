@@ -77,7 +77,10 @@ export function Threads() {
   const { data: vocabulary } = useVocabulary();
   // D405: questions written from the person's own data (where the most was spent, by name); by the types' names until then.
   const suggested = useQuery('readQuestionSuggestions', threadId === undefined && blockedOf('readQuestionSuggestions') === undefined ? {} : null, { staleMs: 10 * 60_000 });
-  const suggestions = suggested.data !== undefined && suggested.data.questions.length > 0 ? suggested.data.questions.map((q) => q.text) : suggestionsOf(vocabulary?.objectTypes ?? []);
+  // Their own model, stage 4: questions about what they use most come first, each saying why.
+  const suggestions: { text: string; why?: string | undefined }[] = suggested.data !== undefined && suggested.data.questions.length > 0
+    ? suggested.data.questions : suggestionsOf(vocabulary?.objectTypes ?? []).map((text) => ({ text }));
+  const firstWhy = suggestions.find((q) => q.why !== undefined)?.why;
 
   // ?new=1&q=: start a thread with the question once.
   const started = useRef(false);
@@ -101,11 +104,12 @@ export function Threads() {
             {suggestions.length > 0 ? (
               <div className={styles.starters}>
                 <h3 className={styles.startersTitle}>Try asking</h3>
+                {firstWhy !== undefined ? <p className={styles.startersWhy}>{firstWhy}.</p> : null}
                 <ul className={styles.suggestions} aria-label="Try asking">
                   {suggestions.map((q) => (
-                    <li key={q}>
-                      <button type="button" className={styles.suggestion} disabled={create.pending} onClick={() => void start({}, q)}>
-                        <Icon name="ask" size={14} />{q}
+                    <li key={q.text}>
+                      <button type="button" className={styles.suggestion} disabled={create.pending} onClick={() => void start({}, q.text)} title={q.why}>
+                        <Icon name="ask" size={14} />{q.text}
                       </button>
                     </li>
                   ))}

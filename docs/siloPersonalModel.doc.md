@@ -259,3 +259,39 @@ Each stage is built and tested whole (database, server, web, browser) before the
   a plan; refused to a runner who may not use it; a list of objects; a set over links said to be opened instead; taken
   out and kept), and browser tests (explorer.test: Your sets, taken out and added back; the old Lenses address; browser.test:
   no Lens in the header).
+
+### 4. Learning from use (5 December 2026)
+
+- **Counted** (`workspace.usage_counts`): a type opened in Explore, an object opened (counted to its type, never which
+  object), a set or a metric opened, a page opened; a property shown, sorted or filtered by; and each question's shape,
+  from its plan as compile makes it: the types it reads and the sets of theirs it names (asked). A count per thing, how
+  and day: never a value, a question's words or a filter's value. The client sends uses a few at a time (the same use once
+  within ten seconds), and the server takes only references (a page by its address, anything else by id); "asked" is
+  counted only by compile.
+- **Read** as a score in which a use counts half as much every 30 days *(chosen)*, so what comes first follows a change of
+  job. Something is learned, and put first, once its score reaches 3 *(chosen: three uses lately, never one stray click)*.
+  Counts are kept 180 days; maintenance removes older ones.
+- **What comes first, each saying why:**
+  - Explore's list of types and saved sets, and its overview table ("The one you use most comes first", and on each
+    "First: You open Suppliers often (12 times in the last 30 days)").
+  - A type's default columns: those they show, sort and filter by most come straight after the title and their own
+    columns, marked "(you use it often)" in the column picker.
+  - Ask's suggestions: the types they use most first, saying "First because you often ask about suppliers".
+  - Findings: those on the types they use most first, newest first within each, with a line naming those types.
+  - Home: a Most used tab in Continue where you left off (types, sets, metrics and pages, each with its reason), chosen
+    first once something is learned, unless they chose another tab in that browser.
+- **Never hides anything:** every list stays whole; what is learned only moves things up.
+- **Your model** has What Silo has learned: everything counted, how it was used in the last 30 days, when last, and what it
+  changes; "Learn from how I work" (on by default; off counts nothing and puts nothing first, and keeps what was learned
+  until a reset); and Reset, which deletes every count after asking. Switching and resets are audited
+  (`personal_learning_switched`, `personal_learning_reset`, with no values). The notice that administrators can see the
+  model now says it includes what was learned; an administrator's read in People shows it, named in their own view.
+- *Changed from the design:* the ordering is done where each list is shown (the client for Explore, columns, findings and
+  Home; compile for Ask's suggestions) from one read of what was learned, rather than by each service. Findings are put
+  first within the page read (the latest 200), not across every finding. Metrics are counted when opened, but the Metrics
+  page keeps its order.
+- **Tests:** query.test (counted by reference, refused otherwise, named in their words, suggestions first with why; a
+  question's shape counted as asked; off counts nothing and puts nothing first; an administrator's read; reset deletes
+  every count; events), maintenance.test (counts past 180 days removed), and a browser test in explorer.test (a type opened
+  and a column sorted counted; the type used most first in Explore, saying why; the column shown early; Home's Most used;
+  Your model's table, switched off and on, and reset).

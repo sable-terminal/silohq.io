@@ -368,6 +368,8 @@ export const suggestQuestions = defineContract({
       objectTypeId: z.uuid(),
       /** from_data: written from values read now; from_names: from the type's and properties' names only. */
       basis: z.enum(['from_data', 'from_names']),
+      /** Their own model, stage 4: why it comes first, where it is about a type they use most. */
+      why: z.string().optional(),
     })).max(8),
   }),
 });

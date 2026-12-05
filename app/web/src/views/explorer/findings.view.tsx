@@ -40,6 +40,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import styles from './explorer.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
+import { firstByGroup, learnedOf, useLearning } from '../../hooks/learning.hook.ts';
 
 type Finding = Output<'readRecognitionFinding'>;
 type Disposition = 'confirmed' | 'deferred' | 'dismissed';
@@ -319,11 +320,15 @@ function FindingsList() {
   const [ranked, setRanked] = useState<Map<string, { position: number; citation: string }> | undefined>(undefined);
   const detectors = useMemo(() => [...new Set(findings.data?.findings.map((f) => f.detector) ?? [])].sort(), [findings.data]);
 
+  // Their own model, stage 4: findings on the types they use most come first (newest first within each), saying so.
+  const { learning } = useLearning();
+  const usedTypes = useMemo(() => learnedOf(learning, 'object_type'), [learning]);
   const rows = useMemo(() => {
     const list = findings.data?.findings ?? [];
-    if (ranked === undefined) return list;
+    if (ranked === undefined) return firstByGroup(list, (f) => f.objectTypeId, usedTypes);
     return [...list].sort((a, b) => (ranked.get(a.id)?.position ?? 1e9) - (ranked.get(b.id)?.position ?? 1e9));
-  }, [findings.data, ranked]);
+  }, [findings.data, ranked, usedTypes]);
+  const firstOn = ranked === undefined && type === '' ? usedTypes.filter((u) => rows.some((f) => f.objectTypeId === u.elementId)) : [];
 
   return (
     <div className={styles.stack} data-grow-host="">
@@ -343,6 +348,12 @@ function FindingsList() {
       </Toolbar>
       {rank.error !== undefined ? <ErrorMessage error={rank.error} /> : null}
       {ranked !== undefined ? <Banner tone="info" action={<Button size="sm" variant="ghost" onClick={() => setRanked(undefined)}>Back to score order</Button>}>Ordered by the AI ranking; each ranked finding says why.</Banner> : null}
+      {firstOn.length > 0 ? (
+        <p className={styles.muted}>
+          Findings on {firstOn.map((u) => lookup?.typeName(u.elementId, true) ?? u.name ?? 'a type').join(', ')} come first, because you use {firstOn.length === 1 ? 'it' : 'them'} most.{' '}
+          <Link href={'/account/model/' as never}>Change this</Link>
+        </p>
+      ) : null}
       <QueryView query={findings} what="Findings" isEmpty={(d) => d.findings.length === 0}
         empty={<Tutorial of="explorer.findings" icon="sparkle" title="No findings">Silo raises findings as its detectors run over the types set up for them (Organisation model › More › Detectors).</Tutorial>}>
         {(d) => (

@@ -177,6 +177,13 @@ before(async () => {
            projection_hash, object_count, connection_ids, state_plane_node, last_heartbeat_at)
          values ($1, $2, 'session', $3, $4, $5, '{}', 'h', 0, '{}', 'node', $6)`, [ids[name], org, membership, ids['newSession'], uuidv7(), heartbeat]);
     }
+    // What Silo learns from how a person works (their own model, stage 4): counts kept 180 days.
+    for (const [name, day] of [['oldUse', daysAgo(181)], ['keptUse', daysAgo(179)]] as const) {
+      ids[name] = uuidv7();
+      await admin.query(
+        `insert into workspace.usage_counts (organisation_id, membership_id, element_kind, element_id, how, day, uses)
+         values ($1, $2, 'object_type', $3, 'opened', $4::timestamptz::date, 2)`, [org, membership, ids[name], day]);
+    }
     for (const [name, expires] of [['expiredChain', daysAgo(1)], ['openChain', soon]] as const) {
       ids[name] = uuidv7();
       await admin.query(
@@ -330,6 +337,11 @@ describe('expiry sweeps', () => {
     assert.deepEqual(byId, { [ids['expiredClient']!]: true, [ids['liveClient']!]: false });
     const events = await migrate.query(`select payload from platform.outbox where organisation_id = $1 and payload->>'event' = 'service_principal_expired'`, [org]);
     assert.deepEqual(events.rows.map((r) => r.payload.resource.id), [ids['expiredClient']]);
+  });
+
+  test('counts of what a person used are removed past 180 days; later ones stay', async () => {
+    const { rows } = await migrate.query('select element_id from workspace.usage_counts where element_id = any($1)', [[ids['oldUse'], ids['keptUse']]]);
+    assert.deepEqual(rows.map((r) => r.element_id), [ids['keptUse']]);
   });
 
   test('a pending approval chain past its time expires and is reported; an open one stays pending', async () => {

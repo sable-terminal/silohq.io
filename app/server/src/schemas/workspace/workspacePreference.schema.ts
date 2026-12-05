@@ -16,6 +16,8 @@ const columns = {
   railCollapsed: column.bool(),
   askPanelOpen: column.bool(),
   lastHomeSeenAt: column.timestamptz().nullable(),
+  learningOn: column.bool(),
+  learningResetAt: column.timestamptz().nullable(),
   updatedAt: column.timestamptz(),
 };
 
@@ -29,6 +31,8 @@ export const newWorkspacePreferenceSchema = z.strictObject({
   railCollapsed: columns.railCollapsed.exactOptional(),
   askPanelOpen: columns.askPanelOpen.exactOptional(),
   lastHomeSeenAt: columns.lastHomeSeenAt.exactOptional(),
+  learningOn: columns.learningOn.exactOptional(),
+  learningResetAt: columns.learningResetAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewWorkspacePreference>;
 
@@ -37,4 +41,6 @@ export const workspacePreferenceChangesSchema = z.strictObject({
   railCollapsed: columns.railCollapsed.exactOptional(),
   askPanelOpen: columns.askPanelOpen.exactOptional(),
   lastHomeSeenAt: columns.lastHomeSeenAt.exactOptional(),
+  learningOn: columns.learningOn.exactOptional(),
+  learningResetAt: columns.learningResetAt.exactOptional(),
 }) satisfies z.ZodType<WorkspacePreferenceChanges>;

@@ -18,7 +18,7 @@
 //   only when every row in it is published or dead-lettered.
 // - sweeps: reset links and sessions 30 days past expiry are removed, invitations past
 //   expiry are closed (so the address can be invited again), ended live subscriptions
-//   older than 7 days and expired layout precomputations are removed. OAuth flows past
+//   older than 7 days, expired layout precomputations and counts of use older than 180 days are removed. OAuth flows past
 //   expiry are marked expired and their sealed PKCE verifier shredded (the callback
 //   already refuses them), and settled flows go with the sessions' retention, before the
 //   sessions they reference, so those sessions can go too.
@@ -67,6 +67,8 @@ const LEDGERS: { ledger: SealRow['ledger']; parent: string }[] = [
 ];
 const OUTBOX_KEEP_DAYS = 14;
 const LIVE_SUBSCRIPTION_KEEP_DAYS = 7;
+/** What Silo learns from how each person works: counts of use are kept this many days (their own model, stage 4). */
+export const USAGE_KEEP_DAYS = 180;
 /** A live subscription whose holder has not heartbeated for this long is expired (spec 30.5). */
 const LIVE_HEARTBEAT_LAPSE_MS = 2 * 60_000;
 const PAGE = 5_000;
@@ -251,6 +253,8 @@ export function createMaintenance(deps: MaintenanceDeps) {
         liveSubscriptions: await sweep('live_subscriptions', (db) =>
           maintenanceRepo.deleteEndedLiveSubscriptions(db, new Date(at - LIVE_SUBSCRIPTION_KEEP_DAYS * DAY_MS).toISOString(), sweepBatch)),
         layoutPrecomputations: await sweep('layout_precomputations', (db) => maintenanceRepo.deleteExpiredLayoutPrecomputations(db, sweepBatch)),
+        usageCounts: await sweep('usage_counts', (db) =>
+          maintenanceRepo.deleteOldUsageCounts(db, new Date(at - USAGE_KEEP_DAYS * DAY_MS).toISOString().slice(0, 10), sweepBatch)),
         // A closed scenario branch keeps its bases (values) for its retention, then they purge (spec 39.11).
         branchBases: await sweep('branch_bases', (db) => maintenanceRepo.purgeBranchBases(db, sweepBatch)),
         branchesPurged: await sweep('branches_purged', (db) => maintenanceRepo.closeOutPurgedBranches(db, sweepBatch)),

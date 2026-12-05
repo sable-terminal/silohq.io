@@ -46,6 +46,7 @@ export * from './scopeSharingPolicy.model.ts';
 export * from './shortcut.model.ts';
 export * from './terminologySkin.model.ts';
 export * from './textFinding.model.ts';
+export * from './usageCount.model.ts';
 export * from './viewShare.model.ts';
 export * from './viewTransferFlag.model.ts';
 export * from './workbook.model.ts';

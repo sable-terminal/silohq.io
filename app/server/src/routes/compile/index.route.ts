@@ -9,7 +9,8 @@ import {
 import { analysisFromPlan, compileAnalysis, getAnalysis, runAnalysis } from '../../contracts/compile/analysis.contract.ts';
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../contracts/compile/calendar.contract.ts';
 import {
-  addMySet, readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, saveMyCalculation, saveMyMetric, setMyName,
+  addMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, resetMyLearning,
+  saveMyCalculation, saveMyMetric, setMyLearning, setMyName,
 } from '../../contracts/compile/personalModel.contract.ts';
 import { personalModelController } from '../../controllers/compile/personalModel.controller.ts';
 import { analysisController } from '../../controllers/compile/analysis.controller.ts';
@@ -42,6 +43,7 @@ export const service = defineService({
         route(saveMyCalculation, own.saveMyCalculation), route(removeMyCalculation, own.removeMyCalculation),
         route(saveMyMetric, own.saveMyMetric), route(removeMyMetric, own.removeMyMetric),
         route(addMySet, own.addMySet), route(removeMySet, own.removeMySet),
+        route(readMyLearning, own.readMyLearning), route(recordMyUses, own.recordMyUses), route(setMyLearning, own.setMyLearning), route(resetMyLearning, own.resetMyLearning),
       ],
     };
   },

@@ -12,6 +12,11 @@
 // metrics, defined as the organisation's are (D423); and names for link types and the organisation's metrics. A plan that
 // uses a calculation carries it (plan.contract.ts planCalculation), so a rerun means what it meant; a metric is expanded
 // into the plan's measures when the plan is made, as the organisation's are.
+//
+// Stage 4: Silo learns from how each person works (workspace.usage_counts): what they open, ask about and show, counted
+// by reference and day, never a value, a question's words or a filter's value. It changes what comes first for them
+// (Explore's list, a type's columns, Ask's suggestions, Home, findings), never what anyone may see. On unless they switch
+// it off; they can reset it, which deletes their counts. Kept 180 days.
 
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
@@ -104,6 +109,54 @@ export const personalSetView = z.object({
 });
 export type PersonalSetView = z.infer<typeof personalSetView>;
 
+export const USE_KINDS = ['object_type', 'property', 'metric', 'object_set', 'page'] as const;
+export const USE_HOWS = ['opened', 'asked', 'shown', 'sorted', 'filtered'] as const;
+/** How a client may say a thing was used: asked is counted by compile from the question's plan, never said by a client. */
+export const CLIENT_HOWS = ['opened', 'shown', 'sorted', 'filtered'] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A page by its address in the client: a path, lower case, no query. */
+const PAGE = /^\/[a-z0-9/_-]{0,199}$/;
+
+/** One use, as a client says it: a thing by reference and how it was used. */
+export const recordedUse = z.strictObject({
+  elementKind: z.enum(USE_KINDS),
+  /** An object type's, metric's or set's id, a property's identity id, or a page's address. */
+  elementId: z.string().min(1).max(200),
+  /** For a property: its type. */
+  objectTypeId: z.uuid().optional(),
+  how: z.enum(CLIENT_HOWS),
+}).refine((u) => (u.elementKind === 'page' ? PAGE.test(u.elementId) : UUID.test(u.elementId)), 'a page is named by its address, anything else by its id')
+  .refine((u) => (u.elementKind === 'property') === (u.objectTypeId !== undefined), 'a property is named with its type, and only a property')
+  .refine((u) => (u.elementKind === 'property' ? u.how !== 'opened' : u.how === 'opened'), 'a property is shown, sorted or filtered by; anything else is opened');
+
+/** What Silo has learned of one thing: how much it was used, lately and in all. */
+export const learnedUse = z.object({
+  elementKind: z.enum(USE_KINDS),
+  elementId: z.string(),
+  objectTypeId: z.uuid().nullable(),
+  /** In the reader's words where they may see it; null for a page (the client names its pages) or what they cannot see. */
+  name: z.string().nullable(),
+  /** Times used in the last recentDays, by how. */
+  recent: z.object({ opened: z.number().int(), asked: z.number().int(), shown: z.number().int(), sorted: z.number().int(), filtered: z.number().int() }),
+  /** Times used in the days kept. */
+  uses: z.number().int(),
+  lastUsedOn: z.string(),
+  /** Each use counted half as much every halfLifeDays: what orders things for them. */
+  score: z.number(),
+  /** Used enough lately to put it first (score at least learnedAt). */
+  learned: z.boolean(),
+});
+export type LearnedUse = z.infer<typeof learnedUse>;
+
+export const learningView = z.object({
+  on: z.boolean(),
+  resetAt: z.string().nullable(),
+  keptDays: z.number().int(), recentDays: z.number().int(), halfLifeDays: z.number().int(), learnedAt: z.number(),
+  /** Most used first, at most 200. */
+  uses: z.array(learnedUse).max(200),
+});
+export type LearningView = z.infer<typeof learningView>;
+
 const ownModel = {
   names: z.array(personalNameView), calculations: z.array(personalCalculationView), metrics: z.array(personalMetricView), sets: z.array(personalSetView),
 };
@@ -181,6 +234,36 @@ export const removeMySet = defineContract({
   response: z.object({ removed: z.boolean() }),
 });
 
+/** What Silo has learned from how the signed-in person works, and whether it is learning. */
+export const readMyLearning = defineContract({
+  service: 'compile', name: 'readMyLearning', method: 'GET', path: '/v1/my-model/learning', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: learningView,
+});
+
+/** Counts uses the client saw (at most 50 at once); none while learning is off. */
+export const recordMyUses = defineContract({
+  service: 'compile', name: 'recordMyUses', method: 'POST', path: '/v1/my-model/uses', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ uses: z.array(recordedUse).min(1).max(50) }),
+  response: z.object({ counted: z.number().int(), learning: z.boolean() }),
+});
+
+/** Switches learning from use on or off. Off keeps what was learned, unused, until they reset it. */
+export const setMyLearning = defineContract({
+  service: 'compile', name: 'setMyLearning', method: 'PUT', path: '/v1/my-model/learning', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ on: z.boolean() }),
+  response: learningView,
+});
+
+/** Forgets what was learned: every count of theirs is deleted. */
+export const resetMyLearning = defineContract({
+  service: 'compile', name: 'resetMyLearning', method: 'DELETE', path: '/v1/my-model/learning/uses', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: learningView,
+});
+
 export const removeMyName = defineContract({
   service: 'compile', name: 'removeMyName', method: 'DELETE', path: '/v1/my-model/names/:nameId', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
@@ -197,5 +280,5 @@ export const readMemberModel = defineContract({
   service: 'compile', name: 'readMemberModel', method: 'POST', path: '/v1/members/:membershipId/model-reads', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ membershipId: z.uuid() }),
-  response: z.object(ownModel),
+  response: z.object({ ...ownModel, learning: learningView }),
 });

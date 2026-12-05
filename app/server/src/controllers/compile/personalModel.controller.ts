@@ -1,8 +1,9 @@
 // Each person's own model (docs/siloPersonalModel.doc.md; 4 Dec 2026): their own names, calculations and metrics, and
-// administrators' reads.
+// administrators' reads; stage 4, what Silo learns from how they work.
 
 import type {
-  addMySet, readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, saveMyCalculation, saveMyMetric, setMyName,
+  addMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, resetMyLearning,
+  saveMyCalculation, saveMyMetric, setMyLearning, setMyName,
 } from '../../contracts/compile/personalModel.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { CompileDeps } from '../../services/compile/compile.service.ts';
@@ -10,6 +11,7 @@ import {
   addMySetNow, readMemberModelNow, readMyModelNow, removeMyCalculationNow, removeMyMetricNow, removeMyNameNow, removeMySetNow, saveMyCalculationNow, saveMyMetricNow,
   setMyNameNow,
 } from '../../services/compile/personalModel.service.ts';
+import { readMyLearningNow, recordMyUsesNow, resetMyLearningNow, setMyLearningNow } from '../../services/compile/learning.service.ts';
 
 export function personalModelController(deps: CompileDeps): {
   readMyModel: RouteHandlers<typeof readMyModel>;
@@ -22,6 +24,10 @@ export function personalModelController(deps: CompileDeps): {
   addMySet: RouteHandlers<typeof addMySet>;
   removeMySet: RouteHandlers<typeof removeMySet>;
   readMemberModel: RouteHandlers<typeof readMemberModel>;
+  readMyLearning: RouteHandlers<typeof readMyLearning>;
+  recordMyUses: RouteHandlers<typeof recordMyUses>;
+  setMyLearning: RouteHandlers<typeof setMyLearning>;
+  resetMyLearning: RouteHandlers<typeof resetMyLearning>;
 } {
   return {
     readMyModel: { handle: (_input, ctx) => readMyModelNow(deps, ctx) },
@@ -34,5 +40,9 @@ export function personalModelController(deps: CompileDeps): {
     addMySet: { handle: ({ body }, ctx) => addMySetNow(deps, ctx, body.objectSetId) },
     removeMySet: { handle: ({ params }, ctx) => removeMySetNow(deps, ctx, params.setId) },
     readMemberModel: { handle: ({ params }, ctx) => readMemberModelNow(deps, ctx, params.membershipId) },
+    readMyLearning: { handle: (_input, ctx) => readMyLearningNow(deps, ctx) },
+    recordMyUses: { handle: ({ body }, ctx) => recordMyUsesNow(deps, ctx, body.uses) },
+    setMyLearning: { handle: ({ body }, ctx) => setMyLearningNow(deps, ctx, body.on) },
+    resetMyLearning: { handle: (_input, ctx) => resetMyLearningNow(deps, ctx) },
   };
 }

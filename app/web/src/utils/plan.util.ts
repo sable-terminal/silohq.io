@@ -23,13 +23,16 @@ export const TEMPORAL = new Set(['date', 'timestamp']);
 export const LISTED = new Set(['string', 'enum', 'boolean']);
 
 /** The properties a table shows: the title first, then the others in order, up to eight in all. */
-export function columnsOf(type: ObjectType): Property[] {
+export function columnsOf(type: ObjectType, usedMost: readonly string[] = []): Property[] {
   // Their own sets are kinds of thing of theirs, not columns: offered as filters, never shown by default.
   const shown = type.properties.filter((p) => SHOWN_TYPES.has(p.dataType) && p.inSet === undefined);
   const title = shown.find((p) => p.identityId === type.titleProperty);
   // Their own calculations (their own model) come straight after the title: a column someone made is one they want to see.
   const yours = shown.filter((p) => p.yours === true && p !== title);
-  return [...(title === undefined ? [] : [title]), ...yours, ...shown.filter((p) => p !== title && p.yours !== true)].slice(0, Math.max(8, 1 + yours.length));
+  // Then those they show, sort and filter by most (their own model, stage 4), most used first; then the rest as they come.
+  const used = usedMost.flatMap((id) => shown.filter((p) => p.identityId === id && p !== title && p.yours !== true));
+  const rest = shown.filter((p) => p !== title && p.yours !== true && !used.includes(p));
+  return [...(title === undefined ? [] : [title]), ...yours, ...used, ...rest].slice(0, Math.max(8, 1 + yours.length + used.length));
 }
 
 /** Properties a facet is offered for: read plainly (never masked or redacted, spec 34.1) and of a kind facets show. */
@@ -47,13 +50,14 @@ function filtersOf(filters: readonly Filter[], parameters: Parameters) {
 }
 
 /** The type's objects under the filters, shown by the given columns. */
-export function objectsPlan(ontologyVersionId: string, type: ObjectType, filters: readonly Filter[], sort: Sort | undefined): { plan: Plan; parameters: Parameters } {
+export function objectsPlan(ontologyVersionId: string, type: ObjectType, filters: readonly Filter[], sort: Sort | undefined, usedMost: readonly string[] = [])
+  : { plan: Plan; parameters: Parameters } {
   const parameters: Parameters = {};
   return {
     plan: {
       schemaVersion: '1', ontologyVersionId,
       nodes: [{ objectTypeId: type.id, filters: filtersOf(filters, parameters) }],
-      select: columnsOf(type).map((p) => ({ node: 0, property: p.identityId })),
+      select: columnsOf(type, usedMost).map((p) => ({ node: 0, property: p.identityId })),
       ...(sort === undefined ? {} : { sort: [{ property: sort.property, direction: sort.direction }] }),
     },
     parameters,

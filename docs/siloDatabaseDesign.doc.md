@@ -20,7 +20,7 @@
 - `silo_outbox_relay`: reads `platform.outbox` across organisations and updates its publication columns only.
 - `silo_auth`: the only role with privileges on `iam.users`, `iam.sessions`, `iam.password_resets`, `iam.mfa_factors` and `iam.user_identities`. Used only by the auth service. Added (review 2026-10-28): the identity section relies on it and this list omitted it.
 
-**Foreign keys.** `on delete restrict` everywhere. Nothing is hard-deleted while audit, receipts or lineage reference it. Removal is a status change plus a `*_at` timestamp. The only physical deletes are retention partition drops and Silo purges, both run as `silo_migrate` and both receipted, plus deletes on the ephemeral tables, which nothing audits or references: `clone.live_subscriptions`, `clone.layout_precomputations`, `workspace.recent_items`, `workspace.favourites`, `workspace.dashboard_tiles`.
+**Foreign keys.** `on delete restrict` everywhere. Nothing is hard-deleted while audit, receipts or lineage reference it. Removal is a status change plus a `*_at` timestamp. The only physical deletes are retention partition drops and Silo purges, both run as `silo_migrate` and both receipted, plus deletes on the ephemeral tables, which nothing audits or references: `clone.live_subscriptions`, `clone.layout_precomputations`, `workspace.recent_items`, `workspace.favourites`, `workspace.dashboard_tiles`, `workspace.usage_counts`.
 
 **Enumerations.** `text` columns with a `check (col in (...))` constraint, not Postgres enum types, so values can be added without a lock-heavy migration.
 
@@ -3261,6 +3261,8 @@ Columns:
 - `rail_collapsed` boolean, not null, default false.
 - `ask_panel_open` boolean, not null, default false.
 - `last_home_seen_at` timestamptz, null.
+- `learning_on` boolean, not null, default true. Added (5 Dec 2026, their own model stage 4): whether Silo learns from how they work.
+- `learning_reset_at` timestamptz, null. Added (5 Dec 2026): when they last reset what was learned (their counts deleted then).
 - `updated_at` timestamptz, not null, default now(). Added.
 Keys: primary key `(membership_id)`; `unique (organisation_id, membership_id)` (this is the tenant unique, since `id` is the membership id). Changed: no separate `id` column.
 References: `(organisation_id, membership_id) → iam.memberships`.
@@ -3598,6 +3600,22 @@ Keys: primary key `(id)`; `unique (organisation_id, id)`; partial uniques per ar
 References: `(organisation_id, membership_id) → iam.memberships`; `(organisation_id, object_type_id) → ontology.object_types`; `(organisation_id, saved_view_id) → workspace.saved_views`; `(organisation_id, canvas_view_id) → clone.canvas_views`; `(organisation_id, app_id) → workspace.apps`; `(organisation_id, scenario_id) → simulation.scenarios`.
 Indexes: `(organisation_id, membership_id, last_opened_at desc)`, the recents list; FK indexes `(organisation_id, saved_view_id)`, `(organisation_id, canvas_view_id)`, `(organisation_id, app_id)`, `(organisation_id, scenario_id)`, `(organisation_id, object_type_id)`, each partial where not null.
 Security: RLS standard. Written by view service on open, for the person's own membership. Capped at 50 rows per membership: the upsert trims the oldest in the same transaction. Trimmed rows are physically deleted; same preference exception as `workspace.favourites`. Reads resolve each item under the reader's current permissions and drop what is no longer visible, without a statement where a marking restricts existence.
+
+### `workspace.usage_counts`
+Purpose: Added (5 Dec 2026, each person's own model, stage 4; docs/siloPersonalModel.doc.md). What a person used, how, and on which day, counted: what Silo puts first for them in Explore, a type's columns, Ask's suggestions, findings and Home. Counts and references only: no value, no question text, no filter value.
+Columns:
+- `organisation_id` uuid, not null.
+- `membership_id` uuid, not null.
+- `element_kind` text, not null, check in (`object_type`, `property`, `metric`, `object_set`, `page`).
+- `element_id` text, not null: an object type's, metric's or set's id, or a property's identity id (each checked to be a uuid), or a page's address in the client (checked `^/[a-z0-9/_-]{0,199}$`).
+- `object_type_id` uuid, null: for a property, its type, and only then (check).
+- `how` text, not null, check in (`opened`, `asked`, `shown`, `sorted`, `filtered`); a property is shown, sorted or filtered by, a page is opened, anything else opened or asked about (check).
+- `day` date, not null.
+- `uses` integer, not null, default 1, at least 1.
+Keys: primary key `(organisation_id, membership_id, element_kind, element_id, how, day)` (no `id`: the key leads with `organisation_id`, as `workspace_preferences`'). Counting again on the day adds to `uses` (upsert).
+References: `(organisation_id, membership_id) → iam.memberships`. The element is a reference without a foreign key (a page has no row; a type, set or metric the person can no longer see is left unnamed when read).
+Indexes: the primary key, which serves a person's read; `(day)`, for the maintenance sweep across organisations.
+Security: RLS standard. Written by compile for the person's own membership (from the client, and from each question's plan for `asked`); read by compile for them, and for an administrator holding `member.model_read` over them (recorded and audited as their model's read). Only `uses` is updated. Rows are deleted by the person's reset and by maintenance past 180 days; not granted to `silo_report`.
 
 ---
 
@@ -6468,7 +6486,7 @@ Security: RLS standard. Insert-only (manifests are immutable once compiled). Wri
 1. `auth_events` lives in `audit`, beside `audit_events`. The conventions list is updated.
 2. Three roles are added to the conventions: `silo_credential` (single credential mediator, enforced by column grants), `silo_outbox_relay` and `silo_auth` (the only role with privileges on the user-keyed tables and `iam.user_identities`). Changed (review 2026-10-28): `silo_auth` was missing.
 3. The catalogue tables `connect.connectors` and `connect.connector_manifests` are mixed global and tenant tables. References into them are plain FKs on `id`, guarded by the trigger `connect.assert_catalogue_visible()`. This is the one documented exception to composite tenant FKs.
-4. Ephemeral tables may be physically deleted: `clone.live_subscriptions`, `clone.layout_precomputations`, `workspace.recent_items`, `workspace.favourites`, `workspace.dashboard_tiles`.
+4. Ephemeral tables may be physically deleted: `clone.live_subscriptions`, `clone.layout_precomputations`, `workspace.recent_items`, `workspace.favourites`, `workspace.dashboard_tiles`, `workspace.usage_counts` (Added 5 Dec 2026: a person's reset, and maintenance past 180 days).
 5. `clone.render_selections` is an append-only ledger, partitioned monthly (Changed (implementation 2026-10-28): defined in `clone`).
 6. The encrypted record-value list adds `action.mutations.manifest_values` and `action.mutation_verifications.intended` and `observed`. Added (review 2026-10-28): it also adds `simulation.staged_action_bases.staged_value`, `automation.automation_run_state.previous_value` and `action.mutations.intent`.
 7. Pre-organisation lookups (OAuth callback, inbound webhook, agent mTLS, agent enrolment, login routing) use `security definer` functions that return only the identifiers needed to set `app.org_id`. Everything after the lookup runs under RLS.

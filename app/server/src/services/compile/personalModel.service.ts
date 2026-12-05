@@ -30,6 +30,7 @@ import { recordCompileEvent } from '../executor/events.service.ts';
 import type { CompileDeps } from './compile.service.ts';
 import { apiNameFrom, calculationOf, layOwn, metricDefinitionOf, readOwnLayer, setTypeOf, type OwnLayer } from './ownModel.service.ts';
 import { carryLenses } from '../recognition/carry.service.ts';
+import { learningOf } from './learning.service.ts';
 import { metricsOf, ownKey } from './vocabulary.service.ts';
 
 /** How many of the administrators' reads a person is shown. */
@@ -359,7 +360,8 @@ export async function readMemberModelNow(deps: CompileDeps, ctx: HandlerContext,
         await recordCompileEvent(db, ctx.request, ctx.correlationId, 'personal_model_read', {},
           { resource: { type: 'membership', id: membershipId }, subjectMembershipId: membershipId });
       }
-      return ownModelOf(db, membershipId, access);
+      // Stage 4: what Silo has learned from how they work, named in the administrator's own view.
+      return { ...await ownModelOf(db, membershipId, access), learning: await learningOf(db, { organisationId: me.organisationId, membershipId }, access) };
     });
   } catch (error) {
     const mapped = isAppError(error) ? error : fromDatabaseError(error);

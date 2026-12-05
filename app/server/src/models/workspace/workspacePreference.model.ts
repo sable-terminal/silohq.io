@@ -11,6 +11,13 @@ export interface WorkspacePreference {
   askPanelOpen: boolean;
   /** Advanced only when the briefing is rendered, so the next briefing starts after what was shown. */
   lastHomeSeenAt: string | null;
+  /**
+   * Whether Silo learns from how this person works (their own model, stage 4). On unless they
+   * switch it off.
+   */
+  learningOn: boolean;
+  /** When they last reset what Silo learned (their counts deleted then). */
+  learningResetAt: string | null;
   updatedAt: string;
 }
 
@@ -21,6 +28,8 @@ export interface NewWorkspacePreference {
   railCollapsed?: boolean;
   askPanelOpen?: boolean;
   lastHomeSeenAt?: string | null;
+  learningOn?: boolean;
+  learningResetAt?: string | null;
   updatedAt?: string;
 }
 
@@ -28,7 +37,9 @@ export interface NewWorkspacePreference {
 export type WorkspacePreferenceChanges = Partial<Pick<WorkspacePreference,
   'railCollapsed'
   | 'askPanelOpen'
-  | 'lastHomeSeenAt'>>;
+  | 'lastHomeSeenAt'
+  | 'learningOn'
+  | 'learningResetAt'>>;
 
 export type WorkspacePreferencePrimaryKey = Pick<WorkspacePreference, 'organisationId' | 'membershipId'>;
 
@@ -41,6 +52,8 @@ export const workspacePreferenceTable: TableSpec<WorkspacePreference> = {
     railCollapsed: '"rail_collapsed"',
     askPanelOpen: '"ask_panel_open"',
     lastHomeSeenAt: '"last_home_seen_at"',
+    learningOn: '"learning_on"',
+    learningResetAt: '"learning_reset_at"',
     updatedAt: '"updated_at"',
   },
   json: [],
@@ -50,6 +63,8 @@ export const workspacePreferenceTable: TableSpec<WorkspacePreference> = {
     '"rail_collapsed" as "railCollapsed"',
     '"ask_panel_open" as "askPanelOpen"',
     '"last_home_seen_at" as "lastHomeSeenAt"',
+    '"learning_on" as "learningOn"',
+    '"learning_reset_at" as "learningResetAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),
 };

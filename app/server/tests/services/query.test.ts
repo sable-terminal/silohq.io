@@ -15,7 +15,8 @@ import pg from 'pg';
 import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import {
-  addMySet, readMemberModel, readMyModel, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, saveMyCalculation, saveMyMetric, setMyName,
+  addMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, resetMyLearning,
+  saveMyCalculation, saveMyMetric, setMyLearning, setMyName,
 } from '../../src/contracts/compile/personalModel.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -2694,5 +2695,90 @@ describe('each person\'s own model, stage 3: saved sets as kinds of thing in the
     const { rows } = await cell.migrate.query(
       `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_set_%' order by seq`, [cell.org]);
     assert.deepEqual(rows.map((r) => r.event), ['personal_set_added', 'personal_set_added', 'personal_set_added', 'personal_set_removed']);
+  });
+});
+
+describe('each person\'s own model, stage 4: what Silo learns from how they work', () => {
+  let lee: Signed;
+  const learnt = (who: Signed) => gateway.call(readMyLearning, {}, cell.as(who));
+
+  test('what a person uses is counted by reference, never a value; what they use most comes first in Ask\'s suggestions, saying why', async () => {
+    lee = await cell.member('lee@acme.example', 'Member', 'sales');
+    for (const connectionId of [crm, ledger]) {
+      await gateway.call(grantConnection, { body: { connectionId, grantee: { kind: 'membership', id: lee.membershipId }, access: 'read' } }, cell.as(root));
+    }
+    assert.deepEqual(await learnt(lee).then((l) => [l.on, l.resetAt, l.uses, l.keptDays, l.halfLifeDays]), [true, null, [], 180, 30]);
+    const supplier = type('supplier');
+    await gateway.call(setMyName, { body: { elementKind: 'object_type', elementId: supplier.id, name: 'Vendor', pluralName: 'Vendors' } }, cell.as(lee));
+    const opened = { elementKind: 'object_type', elementId: supplier.id, how: 'opened' } as const;
+    const counted = await gateway.call(recordMyUses, { body: { uses: [
+      opened, opened, opened,
+      { elementKind: 'property', elementId: prop('supplier', 'name'), objectTypeId: supplier.id, how: 'sorted' },
+      { elementKind: 'page', elementId: '/explorer/types/', how: 'opened' },
+    ] } }, cell.as(lee));
+    assert.deepEqual(counted, { counted: 5, learning: true });
+    const learning = await learnt(lee);
+    const of = (kind: string) => learning.uses.find((u) => u.elementKind === kind)!;
+    assert.deepEqual([of('object_type').name, of('object_type').recent.opened, of('object_type').uses, of('object_type').learned], ['Vendors', 3, 3, true], 'in their own words');
+    assert.equal(learning.uses[0]!.elementId, supplier.id, 'most used first');
+    assert.match(of('property').name!, /\(Vendors\)$/);
+    assert.deepEqual([of('property').recent.sorted, of('property').learned], [1, false], 'one use moves nothing');
+    assert.deepEqual([of('page').elementId, of('page').name], ['/explorer/types/', null]);
+    // Only references a client may name, and never "asked" (counted from a question's plan alone).
+    for (const use of [
+      { elementKind: 'object_type', elementId: supplier.id, how: 'asked' },
+      { elementKind: 'property', elementId: prop('supplier', 'name'), how: 'shown' },
+      { elementKind: 'page', elementId: 'https://example.com/', how: 'opened' },
+      { elementKind: 'object_type', elementId: 'Acme Ltd', how: 'opened' },
+    ]) {
+      await assert.rejects(gateway.call(recordMyUses, { body: { uses: [use as never] } }, cell.as(lee)), { category: 'validation' }, JSON.stringify(use));
+    }
+    const { rows } = await cell.migrate.query(
+      'select element_kind, how, uses from workspace.usage_counts where membership_id = $1 order by element_kind', [lee.membershipId]);
+    assert.deepEqual(rows.map((r) => [r.element_kind, r.how, r.uses]), [['object_type', 'opened', 3], ['page', 'opened', 1], ['property', 'sorted', 1]]);
+    // Ask's suggestions: what they use most first, saying why; nobody else's change.
+    const suggested = await gateway.call(suggestQuestions, {}, cell.as(lee));
+    assert.equal(suggested.questions[0]!.objectTypeId, supplier.id, JSON.stringify(suggested));
+    assert.equal(suggested.questions[0]!.why, 'First because you often open vendors');
+    assert.ok(suggested.questions.filter((q) => q.objectTypeId !== supplier.id).every((q) => q.why === undefined));
+  });
+
+  test('a question\'s shape is counted as asked: the types it read, never its words', async () => {
+    const asked = async () => (await learnt(root)).uses.find((u) => u.elementKind === 'object_type' && u.elementId === type('invoice').id)?.recent.asked ?? 0;
+    const before = await asked();
+    modelReplies.push({ outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], aggregate: { measures: [{ fn: 'count', node: 0, as: 'n' }] } } });
+    const out = await gateway.call(compileQuestion, { body: { question: 'How many invoices are there, stage four?' } }, keyed(root));
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 300));
+    assert.equal(await asked(), before + 1);
+    const { rows } = await cell.migrate.query(`select count(*)::int as n from workspace.usage_counts where element_id like '%stage%'`);
+    assert.equal(rows[0].n, 0);
+  });
+
+  test('switched off, nothing is counted or put first; an administrator reads it, audited; a reset forgets it', async () => {
+    const supplier = type('supplier');
+    const off = await gateway.call(setMyLearning, { body: { on: false } }, cell.as(lee));
+    assert.equal(off.on, false);
+    assert.ok(off.uses.length > 0 && off.uses.every((u) => !u.learned), 'kept, but nothing put first');
+    assert.deepEqual(await gateway.call(recordMyUses, { body: { uses: [{ elementKind: 'object_type', elementId: supplier.id, how: 'opened' }] } }, cell.as(lee)),
+      { counted: 0, learning: false });
+    assert.ok((await gateway.call(suggestQuestions, {}, cell.as(lee))).questions.every((q) => q.why === undefined));
+    // An administrator's read of their model includes it, named in the administrator's own view, and is recorded.
+    const read = await gateway.call(readMemberModel, { params: { membershipId: lee.membershipId } }, cell.as(root));
+    assert.equal(read.learning.on, false);
+    assert.equal(read.learning.uses.find((u) => u.elementId === supplier.id)!.name, supplier.pluralName);
+    assert.equal((await gateway.call(readMyModel, {}, cell.as(lee))).reads.length, 1);
+    // On again, and reset: every count deleted.
+    assert.equal((await gateway.call(setMyLearning, { body: { on: true } }, cell.as(lee))).on, true);
+    const reset = await gateway.call(resetMyLearning, {}, cell.as(lee));
+    assert.deepEqual([reset.on, reset.uses], [true, []]);
+    assert.ok(reset.resetAt !== null);
+    const { rows } = await cell.migrate.query('select count(*)::int as n from workspace.usage_counts where membership_id = $1', [lee.membershipId]);
+    assert.equal(rows[0].n, 0);
+    const events = await cell.migrate.query(
+      `select payload->>'event' as event, payload->'detail' as detail from platform.outbox
+        where organisation_id = $1 and payload->>'event' like 'personal_learning_%' and payload->'actor'->>'membershipId' = $2 order by seq`, [cell.org, lee.membershipId]);
+    assert.deepEqual(events.rows.map((r) => [r.event, r.detail]), [
+      ['personal_learning_switched', { on: false }], ['personal_learning_switched', { on: true }], ['personal_learning_reset', { forgotten: 3 }],
+    ]);
   });
 });

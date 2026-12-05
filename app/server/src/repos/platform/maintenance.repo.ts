@@ -118,6 +118,14 @@ export const maintenanceRepo = {
     return rowCount ?? 0;
   },
 
+  /** Counts of use from days before the one given (a person's own model, stage 4: kept 180 days). */
+  async deleteOldUsageCounts(db: Queryable, before: string, batch: number): Promise<number> {
+    const { rowCount } = await db.query(
+      `delete from workspace.usage_counts where ctid = any (array(
+         select ctid from workspace.usage_counts where day < $1::date limit $2))`, [before, batch]);
+    return rowCount ?? 0;
+  },
+
   /** Sessions past expiry, except any still referenced (a purpose session, an OAuth flow, a live subscription). */
   async deleteExpiredSessions(db: Queryable, expiredBefore: string, batch: number): Promise<number> {
     const { rowCount } = await db.query(

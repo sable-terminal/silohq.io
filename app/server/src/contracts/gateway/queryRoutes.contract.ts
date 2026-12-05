@@ -172,6 +172,31 @@ export const removeMySet = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** Stage 4: what Silo learns from how a person works, their own records only. */
+export const readMyLearning = definePublicRoute({
+  name: 'readMyLearning', method: 'GET', path: '/my-model/learning', session: 'complete', ownRecords: true,
+  response: pm.readMyLearning.response, forwards: pm.readMyLearning,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const recordMyUses = definePublicRoute({
+  name: 'recordMyUses', method: 'POST', path: '/my-model/uses', session: 'complete', ownRecords: true,
+  body: pm.recordMyUses.body, response: pm.recordMyUses.response, forwards: pm.recordMyUses,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const setMyLearning = definePublicRoute({
+  name: 'setMyLearning', method: 'PUT', path: '/my-model/learning', session: 'complete', ownRecords: true,
+  body: pm.setMyLearning.body, response: pm.setMyLearning.response, forwards: pm.setMyLearning,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const resetMyLearning = definePublicRoute({
+  name: 'resetMyLearning', method: 'DELETE', path: '/my-model/learning/uses', session: 'complete', ownRecords: true,
+  response: pm.resetMyLearning.response, forwards: pm.resetMyLearning,
+  call: () => ({}), reply: (output) => output,
+});
+
 export const readMemberModel = definePublicRoute({
   name: 'readMemberModel', method: 'POST', path: '/admin/members/:membershipId/model-reads', session: 'complete',
   decidedByService: 'compile asks policy for member.model_read over the person read (organisation-wide or on a scope they belong to), and records the read',
@@ -179,5 +204,5 @@ export const readMemberModel = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
-export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMyLearning, recordMyUses, setMyLearning, resetMyLearning, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];

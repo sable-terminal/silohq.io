@@ -47,6 +47,7 @@ import { Tutorial } from '../tutorial.view.tsx';
 import { NameDialog } from '../account/model.view.tsx';
 import { CalculationDialog } from '../account/measures.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
+import { firstByUse, learnedOf, useCounted, useCountUse, useLearning, whyFirst, type LearnedUse } from '../../hooks/learning.hook.ts';
 
 type Result = Extract<Output<'runStructuredPlan'>, { outcome: 'answer' }>['result'];
 type ResultObject = Result['page']['objects'][number];
@@ -98,8 +99,15 @@ function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; t
   const sets = useQuery('listOntologyObjectSets', { query: { limit: 100 } }, { staleMs: 60_000 });
   const words = filter.toLowerCase();
   const matches = (t: ObjectType) => words === '' || `${t.displayName} ${t.pluralName} ${t.apiName} ${t.description ?? ''}`.toLowerCase().includes(words);
-  const types = vocabulary.objectTypes.filter(matches).sort((a, b) => a.pluralName.localeCompare(b.pluralName));
-  const saved = (sets.data?.objectSets ?? []).filter((x) => words === '' || x.name.toLowerCase().includes(words));
+  // Their own model, stage 4: the types and sets they use most come first, each saying why; the rest by name.
+  const { learning } = useLearning();
+  const usedTypes = learnedOf(learning, 'object_type');
+  const usedSets = learnedOf(learning, 'object_set');
+  const typeUse = new Map(usedTypes.map((u) => [u.elementId, u]));
+  const setUse = new Map(usedSets.map((u) => [u.elementId, u]));
+  const types = firstByUse(vocabulary.objectTypes.filter(matches).sort((a, b) => a.pluralName.localeCompare(b.pluralName)), (t) => t.id, usedTypes);
+  const saved = firstByUse((sets.data?.objectSets ?? []).filter((x) => words === '' || x.name.toLowerCase().includes(words)), (x) => x.id, usedSets);
+  const firstTypes = types.filter((t) => typeUse.has(t.id)).length;
   return (
     <nav className={styles.rail} aria-label="Your data">
       <div className={styles.railTop}>
@@ -107,10 +115,12 @@ function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; t
       </div>
       <div className={styles.railList}>
         <h2 className={styles.railLabel}>Object types</h2>
+        {firstTypes > 0 ? <p className={styles.railNote}>{firstTypes === 1 ? 'The one you use most comes first' : `The ${firstTypes} you use most come first`}. <Link href={'/account/model/' as never}>Change this</Link></p> : null}
         <ul className={styles.railItems}>
           {types.map((t) => (
             <li key={t.id}>
-              <Link href={typeHref(t.id) as never} className={styles.railItem} aria-current={t.id === typeId ? 'page' : undefined}>
+              <Link href={typeHref(t.id) as never} className={styles.railItem} aria-current={t.id === typeId ? 'page' : undefined}
+                title={typeUse.has(t.id) ? `First: ${whyFirst(typeUse.get(t.id)!, t.pluralName)}` : undefined}>
                 <span className={styles.railName}>{t.pluralName}</span>
                 <span className={styles.railCount}><CountText type={t} vocabulary={vocabulary} /></span>
               </Link>
@@ -123,7 +133,8 @@ function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; t
           <ul className={styles.railItems}>
             {saved.map((x) => (
               <li key={x.id}>
-                <Link href={hrefWith('/explorer/types/', { set: x.id }) as never} className={styles.railItem} aria-current={x.id === setId ? 'page' : undefined}>
+                <Link href={hrefWith('/explorer/types/', { set: x.id }) as never} className={styles.railItem} aria-current={x.id === setId ? 'page' : undefined}
+                  title={setUse.has(x.id) ? `First: ${whyFirst(setUse.get(x.id)!, x.name)}` : undefined}>
                   <Icon name="star" size={13} /><span className={styles.railName}>{x.name}</span>
                 </Link>
               </li>
@@ -137,11 +148,21 @@ function ExplorerRail({ vocabulary, typeId, setId }: { vocabulary: Vocabulary; t
 
 /** With no type chosen: every type in one table, what it holds, where it comes from and what it links to. */
 function Overview({ vocabulary }: { vocabulary: Vocabulary }) {
+  // Their own model, stage 4: those they use most first, each saying why; the rest by name.
+  const { learning } = useLearning();
   if (vocabulary.objectTypes.length === 0) return <Start />;
-  const rows = [...vocabulary.objectTypes].sort((a, b) => a.pluralName.localeCompare(b.pluralName));
+  const used = learnedOf(learning, 'object_type');
+  const use = new Map(used.map((u) => [u.elementId, u]));
+  const rows = firstByUse([...vocabulary.objectTypes].sort((a, b) => a.pluralName.localeCompare(b.pluralName)), (t) => t.id, used);
   return (
     <DataTable label="Object types" rows={rows} rowKey={(t) => t.id} rowHref={(t) => typeHref(t.id)} columns={[
-      { id: 'type', header: 'Type', primary: true, width: 'lg', cell: (t) => <span className={styles.overviewName}>{t.pluralName}{t.description !== null ? <span className={styles.muted}>{t.description}</span> : null}</span> },
+      { id: 'type', header: 'Type', primary: true, width: 'lg', cell: (t) => (
+        <span className={styles.overviewName}>
+          {t.pluralName}
+          {use.has(t.id) ? <span className={styles.firstWhy}>First: {whyFirst(use.get(t.id)!, t.pluralName).replace(/^You/, 'you')}</span> : null}
+          {t.description !== null ? <span className={styles.muted}>{t.description}</span> : null}
+        </span>
+      ) },
       { id: 'count', header: 'Objects', width: 'sm', align: 'end', cell: (t) => <CountText type={t} vocabulary={vocabulary} /> },
       { id: 'from', header: 'Comes from', width: 'md', cell: (t) => SOURCE[t.resolutionClass] },
       { id: 'links', header: 'Linked to', cell: (t) => linkedNames(t, vocabulary).join(', ') || '—' },
@@ -329,8 +350,10 @@ function useHidden(typeId: string): [Set<string>, (next: Set<string>) => void] {
   }];
 }
 
-function Columns({ type, hidden, onChange }: { type: ObjectType; hidden: Set<string>; onChange: (next: Set<string>) => void }) {
-  const columns = columnsOf(type);
+function Columns({ type, hidden, onChange, usedMost }: { type: ObjectType; hidden: Set<string>; onChange: (next: Set<string>) => void; usedMost: readonly LearnedUse[] }) {
+  const columns = columnsOf(type, usedMost.map((u) => u.elementId));
+  const count = useCountUse();
+  const used = new Map(usedMost.map((u) => [u.elementId, u]));
   return (
     <Popover label="Columns" align="end" renderTrigger={(props) => <Button {...props} size="sm" icon="table" variant="ghost">Columns</Button>}>
       <ul className={styles.pick} aria-label="Columns shown">
@@ -339,11 +362,15 @@ function Columns({ type, hidden, onChange }: { type: ObjectType; hidden: Set<str
             <label className={styles.value}>
               <input type="checkbox" checked={!hidden.has(p.identityId)} disabled={i === 0} onChange={() => {
                 const next = new Set(hidden);
-                if (next.has(p.identityId)) next.delete(p.identityId);
-                else next.add(p.identityId);
+                if (next.has(p.identityId)) {
+                  next.delete(p.identityId);
+                  count({ elementKind: 'property', elementId: p.identityId, objectTypeId: type.id, how: 'shown' });
+                } else next.add(p.identityId);
                 onChange(next);
               }} />
-              <span className={styles.valueText}>{p.displayName}{p.yours === true ? ' (yours)' : ''}</span>
+              <span className={styles.valueText} title={used.has(p.identityId) ? `Shown early: ${whyFirst(used.get(p.identityId)!, p.displayName)}` : undefined}>
+                {p.displayName}{p.yours === true ? ' (yours)' : used.has(p.identityId) ? ' (you use it often)' : ''}
+              </span>
             </label>
           </li>
         ))}
@@ -479,14 +506,26 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
   const title = titleOf(type);
   const searchable = title !== undefined && title.effect === 'allow' && title.dataType === 'string';
   const applied = useMemo(() => (searchable && q !== '' ? [...filters, { property: title.identityId, op: 'contains' as const, value: q }] : filters), [filters, q, searchable, title]);
-  const { plan, parameters } = objectsPlan(vocabulary.ontologyVersionId, type, applied, sort);
-  const run = useQuery('runStructuredPlan', { body: { plan, parameters } }, { keepPrevious: true, staleMs: 60_000 });
+  // Their own model, stage 4: opening a type is learned from, and the columns they use most are shown early. The list is
+  // read once what was learned is known, so it is read once.
+  useCounted({ elementKind: 'object_type', elementId: type.id, how: 'opened' });
+  const count = useCountUse();
+  const { learning, settled } = useLearning();
+  const usedMost = learnedOf(learning, 'property', type.id);
+  const { plan, parameters } = objectsPlan(vocabulary.ontologyVersionId, type, applied, sort, usedMost.map((u) => u.elementId));
+  const run = useQuery('runStructuredPlan', settled ? { body: { plan, parameters } } : null, { keepPrevious: true, staleMs: 60_000 });
   const outcome = run.data;
   const answer = outcome?.outcome === 'answer' ? outcome.result : undefined;
   const links = linkedNames(type, vocabulary);
   const change = (next: { filters?: Filter[]; sort?: Sort | undefined; q?: string }) => {
     const f = next.filters ?? filters;
     const s = 'sort' in next ? next.sort : sort;
+    // Which property they sort or filter by is learned from; never the filter's values.
+    if (next.sort !== undefined) count({ elementKind: 'property', elementId: next.sort.property, objectTypeId: type.id, how: 'sorted' });
+    const before = new Set(filters.map((x) => x.property));
+    for (const p of new Set(f.map((x) => x.property))) {
+      if (!before.has(p)) count({ elementKind: 'property', elementId: p, objectTypeId: type.id, how: 'filtered' });
+    }
     set({
       f: f.length === 0 ? undefined : filtersToParam(f),
       s: s === undefined ? undefined : `${s.direction === 'desc' ? '-' : ''}${s.property}`,
@@ -532,7 +571,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
           <FilterBar type={type} filters={filters} ontologyVersionId={vocabulary.ontologyVersionId} onChange={(next) => change({ filters: next })} />
           <div className={styles.toolbarEnd}>
             {searchable ? <div className={styles.search}><SearchInput label={`Search ${type.pluralName.toLowerCase()}`} value={q} onChange={(v) => change({ q: v })} placeholder={`Search ${type.pluralName.toLowerCase()} by ${title.displayName.toLowerCase()}`} /></div> : null}
-            <Columns type={type} hidden={hidden} onChange={setHidden} />
+            <Columns type={type} hidden={hidden} onChange={setHidden} usedMost={usedMost} />
           </div>
         </div>
         <div className={[styles.work, selected !== undefined ? styles.workPreview : ''].filter(Boolean).join(' ')}>

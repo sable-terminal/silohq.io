@@ -32,5 +32,7 @@ export const COMPILE_EVENTS = [
   'personal_calculation_set', 'personal_calculation_removed', 'personal_metric_set', 'personal_metric_removed',
   // Stage 3: a saved set put in their model, or taken out (the set by reference).
   'personal_set_added', 'personal_set_removed',
+  // Stage 4: learning from use switched on or off, or reset (their counts deleted).
+  'personal_learning_switched', 'personal_learning_reset',
 ] as const;
 export type CompileEventName = (typeof COMPILE_EVENTS)[number];

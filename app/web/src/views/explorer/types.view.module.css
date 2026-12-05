@@ -843,6 +843,18 @@
   gap: 2px;
 }
 
+/* Their own model, stage 4: what comes first for them, and why. */
+.railNote {
+  margin: 0 8px 4px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.firstWhy {
+  color: var(--accent);
+  font-size: var(--text-xs);
+}
+
 @media (max-width: 900px) {
   .browse {
     grid-template-columns: minmax(0, 1fr);

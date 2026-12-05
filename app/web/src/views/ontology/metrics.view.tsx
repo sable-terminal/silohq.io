@@ -26,6 +26,7 @@ import { apiNameOf, type Manifest } from './words.view.ts';
 import { NameDialog, type NamePreset } from '../account/model.view.tsx';
 import { OwnMetricDialog, type OwnMetric } from '../account/measures.view.tsx';
 import styles from './ontology.view.module.css';
+import { useCounted } from '../../hooks/learning.hook.ts';
 
 type Measured = import('../../api/client.api.ts').Output<'measureOntologyMetrics'>['measured'][number];
 
@@ -40,6 +41,8 @@ export function Metrics() {
   const [own, setOwn] = useState<OwnMetric | 'new' | undefined>(undefined);
   const [naming, setNaming] = useState<NamePreset | undefined>(undefined);
   const [focus] = useParam('metric');
+  // Their own model, stage 4: a metric opened (from Home, a finding, a link) is learned from.
+  useCounted(focus === undefined || focus === null || focus === '' ? undefined : { elementKind: 'metric', elementId: focus, how: 'opened' });
   const theirNames = {
     type: (id: string, plural?: boolean) => lookup?.typeName(id, plural) ?? 'records',
     property: (id: string) => lookup?.propertyName(id) ?? 'a property',

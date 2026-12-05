@@ -23,12 +23,16 @@ export const ACCOUNT: readonly Place[] = [
   },
   {
     id: 'model', label: 'Your model', href: '/account/model/', icon: 'ontology',
-    purpose: 'Your own names, calculations and metrics for what Silo shows, used for you alone, and who has looked at them.',
+    purpose: 'Your own names, calculations and metrics for what Silo shows, used for you alone, what Silo has learned from how you work, and who has looked at them.',
     does: ['Call a kind of thing, a column, a link or a metric by your own name', 'Add a calculation of your own, such as days late', 'Make a metric of your own',
       'Put a saved set in your model, so Ask understands it by name',
-      'Change or remove your names, calculations and metrics', 'See which administrators looked at your model'],
-    keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi', 'set', 'my sets', 'lens'],
+      'Change or remove your names, calculations and metrics', 'See what Silo has learned from how you work, switch it off or reset it',
+      'See which administrators looked at your model'],
+    keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi', 'set', 'my sets', 'lens',
+      'learning', 'learned', 'most used', 'usage', 'personalise', 'adapt', 'reset', 'privacy'],
     routes: ['readMyModel', 'setMyName', 'removeMyName', 'saveMyCalculation', 'removeMyCalculation', 'saveMyMetric', 'removeMyMetric', 'addMySet', 'removeMySet',
+      // Stage 4: what Silo learns from how they work (counted from every page, through the frame).
+      'readMyLearning', 'setMyLearning', 'resetMyLearning',
       // Lenses folded in (stage 3): what an older Lens kept is listed here; their decisions on findings are made on Findings.
       'listRecognitionLenses', 'listSharedRecognitionLenses', 'createRecognitionLens', 'copyRecognitionLens', 'openRecognitionLens', 'updateRecognitionLens',
       'shareRecognitionLens', 'listRecognitionLensShares', 'revokeRecognitionLensShare', 'recordRecognitionLensDisposition'],
@@ -54,6 +58,8 @@ export const FRAME_ROUTES: readonly RouteName[] = [
   'listShortcuts', 'addShortcut', 'updateShortcut', 'removeShortcut',
   // What Silo is working on for the person, in the header (background work, 4 Dec 2026).
   'listMyBackgroundJobs', 'readBackgroundJob', 'cancelBackgroundJob',
+  // What the person used, counted for what Silo learns from how they work (their own model, stage 4).
+  'recordMyUses',
 ];
 
 /** Before sign-in: signing in, its second step, signing up, resetting a password, accepting an invitation. */

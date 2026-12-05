@@ -29,6 +29,7 @@ import { useState } from 'react';
 import { ResultView } from '../../results/result.result.tsx';
 import styles from './explorer.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useCounted } from '../../hooks/learning.hook.ts';
 
 type ObjectSet = Output<'listOntologyObjectSets'>['objectSets'][number];
 
@@ -61,6 +62,8 @@ export function SetDetail({ set, onClose, names }: { set: ObjectSet; onClose: ()
   const people = useDirectory();
   const { lookup } = useVocabulary();
   const run = useQuery('runOntologyObjectSet', { params: { objectSetId: set.id }, body: {} }, { staleMs: 60_000 });
+  // Their own model, stage 4: opening a set is learned from.
+  useCounted({ elementKind: 'object_set', elementId: set.id, how: 'opened' });
   const archive = useMutation('archiveOntologyObjectSet', { invalidates: ['listOntologyObjectSets'] });
   // Their own model (stage 3): whether the set is in it, so Ask understands it by name.
   const model = useQuery('readMyModel', {});

@@ -67,6 +67,8 @@ import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
 import { columnKey, metricsOf, modelVocabulary, ownKey, vocabularyView } from './vocabulary.service.ts';
 import { completeOwn, layOwn, readOwnLayer, type OwnLayer } from './ownModel.service.ts';
+import { countAsked, firstBecause, learnedTypes } from './learning.service.ts';
+import type { LearnedUse } from '../../contracts/compile/personalModel.contract.ts';
 
 export interface CompileDeps {
   databases: Databases;
@@ -881,6 +883,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // Charge, only now that a plan exists.
   const charged = await chargeFor(planId, compileClass);
   if (isRefusal(charged)) return refused(charged);
+  // Their own model, stage 4: the question's shape (its types and their sets, never its words) is learned from.
+  await countAsked(deps, ctx, plan);
 
   const notices = deprecationNotices(plan, manifest);
   const noted = notices.length === 0 ? {} : { notices };
@@ -1017,7 +1021,14 @@ export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerConte
   type Question = z.output<typeof suggestQuestions.response>['questions'][number];
   const fromData: Question[] = [];
   const fromNames: Question[] = [];
-  const money = vocabulary.objectTypes.flatMap((t) => {
+  // Their own model, stage 4: the types they use most come first, each question about one saying so; the rest by name.
+  const learned = await learnedTypes(deps, ctx).catch(() => new Map<string, LearnedUse>());
+  const types = [...vocabulary.objectTypes].sort((a, b) => (learned.get(b.id)?.score ?? 0) - (learned.get(a.id)?.score ?? 0) || a.pluralName.localeCompare(b.pluralName));
+  const why = (t: { id: string; pluralName: string }) => {
+    const use = learned.get(t.id);
+    return use === undefined ? {} : { why: firstBecause(use, t.pluralName.toLowerCase()) };
+  };
+  const money = types.flatMap((t) => {
     const full = access.manifest.objectTypes.find((x) => x.id === t.id);
     const view = (id: string) => full?.properties.find((q) => q.identityId === id);
     // Held by the system, never computed (an AI function's amount is read by the AI for every record: never for a suggestion).
@@ -1050,26 +1061,27 @@ export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerConte
         ? ran.result.page.groups.map((g) => g.key[who.apiName]).filter((v): v is string => typeof v === 'string' && v.trim() !== '')
           .map((v) => (titles[v] ?? v).trim()).filter((v) => v.length <= 60 && !v.includes(' / '))
         : [];
-      if (names[0] !== undefined) fromData.push({ text: spent ? `How much has been spent at ${names[0]}?` : `What is the total ${total} for ${names[0]}?`, objectTypeId: t.id, basis: 'from_data' });
+      if (names[0] !== undefined) fromData.push({ text: spent ? `How much has been spent at ${names[0]}?` : `What is the total ${total} for ${names[0]}?`, objectTypeId: t.id, basis: 'from_data', ...why(t) });
       if (names[1] !== undefined && names[2] !== undefined) {
-        fromData.push({ text: spent ? `How much was spent at ${names[1]} and ${names[2]}?` : `What is the total ${total} for ${names[1]} and ${names[2]}?`, objectTypeId: t.id, basis: 'from_data' });
+        fromData.push({ text: spent ? `How much was spent at ${names[1]} and ${names[2]}?` : `What is the total ${total} for ${names[1]} and ${names[2]}?`, objectTypeId: t.id, basis: 'from_data', ...why(t) });
       }
-      fromNames.push({ text: spent ? `Where has the most been spent?` : `Which ${who.displayName.toLowerCase()} has the highest total ${total}?`, objectTypeId: t.id, basis: 'from_names' });
+      fromNames.push({ text: spent ? `Where has the most been spent?` : `Which ${who.displayName.toLowerCase()} has the highest total ${total}?`, objectTypeId: t.id, basis: 'from_names', ...why(t) });
     }
     if (t.defaultTimeField !== null) {
-      fromNames.push({ text: spent ? 'How much was spent each month?' : `What was the total ${total} each month?`, objectTypeId: t.id, basis: 'from_names' });
+      fromNames.push({ text: spent ? 'How much was spent each month?' : `What was the total ${total} each month?`, objectTypeId: t.id, basis: 'from_names', ...why(t) });
     }
   }));
-  // The rest by their names, as before: a count, and a count by a property.
-  for (const t of [...vocabulary.objectTypes].sort((a, b) => a.pluralName.localeCompare(b.pluralName))) {
+  // The rest by their names, as before: a count, and a count by a property (those they use most first).
+  for (const t of types) {
     if (fromNames.length >= 6 || money.some((m) => m.t.id === t.id)) continue;
     const by = t.properties.find((p) => p.effect === 'allow' && (p.dataType === 'enum' || p.dataType === 'string') && p.identityId !== t.titleProperty);
-    fromNames.push({ text: by !== undefined && fromNames.length % 2 === 1 ? `How many ${t.pluralName.toLowerCase()} are there by ${by.displayName.toLowerCase()}?` : `How many ${t.pluralName.toLowerCase()} are there?`, objectTypeId: t.id, basis: 'from_names' });
+    fromNames.push({ text: by !== undefined && fromNames.length % 2 === 1 ? `How many ${t.pluralName.toLowerCase()} are there by ${by.displayName.toLowerCase()}?` : `How many ${t.pluralName.toLowerCase()} are there?`, objectTypeId: t.id, basis: 'from_names', ...why(t) });
   }
-  // Each question once (two types naming the same shop ask the same thing).
+  // Each question once (two types naming the same shop ask the same thing); those about what they use most first.
   const seen = new Set<string>();
   const unique = [...fromData.slice(0, 3), ...fromNames].filter((q) => !seen.has(q.text.toLowerCase()) && seen.add(q.text.toLowerCase()) !== undefined);
-  return { questions: unique.slice(0, 4) };
+  const first = [...unique.filter((q) => q.why !== undefined), ...unique.filter((q) => q.why === undefined)];
+  return { questions: first.slice(0, 4) };
 }
 
 /** See runPlanBehind (D401). */

@@ -10216,6 +10216,8 @@ create table workspace.workspace_preferences (
   rail_collapsed    boolean not null default false,
   ask_panel_open    boolean not null default false,
   last_home_seen_at timestamptz,
+  learning_on       boolean not null default true,
+  learning_reset_at timestamptz,
   updated_at        timestamptz not null default now(),
   primary key (organisation_id, membership_id),
   foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id)
@@ -10224,6 +10226,9 @@ comment on table workspace.workspace_preferences is
   'Per-person shell state and the "since last visit" marker for Home.';
 comment on column workspace.workspace_preferences.last_home_seen_at is
   'Advanced only when the briefing is rendered, so the next briefing starts after what was shown.';
+comment on column workspace.workspace_preferences.learning_on is
+  'Whether Silo learns from how this person works (their own model, stage 4). On unless they switch it off.';
+comment on column workspace.workspace_preferences.learning_reset_at is 'When they last reset what Silo learned (their counts deleted then).';
 select platform.add_updated_at_trigger('workspace.workspace_preferences');
 select platform.enable_tenant_rls('workspace.workspace_preferences');
 create trigger workspace_preferences_frozen before update on workspace.workspace_preferences
@@ -12403,6 +12408,45 @@ create trigger recent_items_trim after insert on workspace.recent_items
 
 grant select, insert, update, delete on workspace.recent_items to silo_app;
 grant select on workspace.recent_items to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.usage_counts: what Silo learns from how each person works (their own model, stage 4).
+-- A count per thing used, how, and day: no value, no question text, no filter value.
+create table workspace.usage_counts (
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  element_kind    text not null check (element_kind in ('object_type', 'property', 'metric', 'object_set', 'page')),
+  element_id      text not null,
+  object_type_id  uuid,
+  how             text not null check (how in ('opened', 'asked', 'shown', 'sorted', 'filtered')),
+  day             date not null,
+  uses            integer not null default 1 check (uses >= 1),
+  primary key (organisation_id, membership_id, element_kind, element_id, how, day),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  check ((element_kind = 'property') = (object_type_id is not null)),
+  check (case element_kind
+           when 'page' then element_id ~ '^/[a-z0-9/_-]{0,199}$'
+           else element_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' end),
+  check (case element_kind
+           when 'property' then how in ('shown', 'sorted', 'filtered')
+           when 'page' then how = 'opened'
+           else how in ('opened', 'asked') end)
+);
+comment on table workspace.usage_counts is
+  'What a person used, how and on which day, counted: the order Silo shows things in for them. Kept 180 days; deleted when they reset it.';
+comment on column workspace.usage_counts.element_id is
+  'An object type''s, metric''s or object set''s id, a property''s identity id, or a page''s address in the client.';
+comment on column workspace.usage_counts.object_type_id is 'For a property: the type it is a property of.';
+comment on column workspace.usage_counts.how is
+  'opened (a type, an object of it, a set, a metric or a page), asked (in a question), or a property shown, sorted or filtered by.';
+-- The maintenance sweep removes days past keeping across organisations.
+create index usage_counts_day on workspace.usage_counts (day);
+select platform.enable_tenant_rls('workspace.usage_counts');
+create trigger usage_counts_frozen before update on workspace.usage_counts
+  for each row execute function platform.freeze_columns(
+    'organisation_id', 'membership_id', 'element_kind', 'element_id', 'object_type_id', 'how', 'day');
+
+grant select, insert, update (uses), delete on workspace.usage_counts to silo_app;
 
 -- ---------------------------------------------------------------------------
 -- clone.view_preferences (after workspace.saved_views, which it references)

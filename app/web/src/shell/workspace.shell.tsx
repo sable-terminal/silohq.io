@@ -13,6 +13,7 @@ import { Boundary } from '../components/boundary.component.tsx';
 import { ErrorState, Loading } from '../components/states.component.tsx';
 import { ToastProvider } from '../components/toast.component.tsx';
 import { useClientStatus } from '../data/query.data.ts';
+import { useCountUse } from '../hooks/learning.hook.ts';
 import { useWebPushSync } from '../hooks/webPush.hook.ts';
 import { placeOf, trailOf } from '../navigation/places.navigation.ts';
 import { AskLauncher } from './ask.shell.tsx';
@@ -37,10 +38,14 @@ function Frame({ children }: { children: ReactNode }) {
   // A browser allowed notifications tells Silo its subscription again, once a session (D309).
   useWebPushSync();
 
-  // Places opened, for search's recent list.
+  // Places opened, for search's recent list, and counted for what Silo learns from how they work (their own model, stage 4).
+  const countUse = useCountUse();
   useEffect(() => {
     const where = placeOf(pathname);
-    if (where !== undefined) rememberPlace(where.place.href, trailOf(where).join(' › '));
+    if (where !== undefined) {
+      rememberPlace(where.place.href, trailOf(where).join(' › '));
+      if (!embedded && /^\/[a-z0-9/_-]{0,199}$/.test(where.place.href)) countUse({ elementKind: 'page', elementId: where.place.href, how: 'opened' });
+    }
     setMobileOpen(false);
   }, [pathname]);
 

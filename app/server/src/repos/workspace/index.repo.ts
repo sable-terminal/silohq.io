@@ -46,6 +46,7 @@ export * from './scopeSharingPolicy.repo.ts';
 export * from './shortcut.repo.ts';
 export * from './terminologySkin.repo.ts';
 export * from './textFinding.repo.ts';
+export * from './usageCount.repo.ts';
 export * from './viewShare.repo.ts';
 export * from './viewTransferFlag.repo.ts';
 export * from './workbook.repo.ts';

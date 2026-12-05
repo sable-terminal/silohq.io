@@ -8,6 +8,8 @@
 // - Apps: the apps the person starred (marked with a star), then the organisation's other
 //   published apps, newest first; the last place opens all of them where there are more.
 // - Dashboard: the saved views the person favourited onto their dashboard.
+// - Most used (their own model, stage 4): the types, sets, metrics and pages they use most lately, each saying why; first
+//   when Silo has learned something and they have not chosen another.
 // The choice is remembered in this browser (a convenience only).
 
 import Link from 'next/link';
@@ -16,14 +18,20 @@ import type { Output } from '../../api/client.api.ts';
 import { LinkButton } from '../../components/button.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { usePermit, useQuery } from '../../data/query.data.ts';
-import { appHref, threadHref } from '../../navigation/links.navigation.ts';
+import { appHref, threadHref, typeHref } from '../../navigation/links.navigation.ts';
+import { placeOf, trailOf } from '../../navigation/places.navigation.ts';
+import { useLearning, whyFirst, type Learning } from '../../hooks/learning.hook.ts';
+import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
+import { hrefWith } from '../../utils/href.util.ts';
 import { formatTime } from '../../utils/format.util.ts';
 import { usePublishedApps } from './estate.view.tsx';
 import styles from './quick.view.module.css';
 
 type Briefing = Output<'readBriefing'>;
-type Kind = 'recent' | 'apps' | 'dashboard';
-const KINDS: readonly { id: Kind; label: string }[] = [{ id: 'recent', label: 'Recent' }, { id: 'apps', label: 'Apps' }, { id: 'dashboard', label: 'Dashboard' }];
+type Kind = 'used' | 'recent' | 'apps' | 'dashboard';
+const KINDS: readonly { id: Kind; label: string }[] = [
+  { id: 'used', label: 'Most used' }, { id: 'recent', label: 'Recent' }, { id: 'apps', label: 'Apps' }, { id: 'dashboard', label: 'Dashboard' },
+];
 const KEY = 'silo.home.quick';
 /** Places a tab shows at most; the last opens the rest where there are more. */
 const MOST = 15;
@@ -117,6 +125,47 @@ function Apps({ starred }: { starred: Briefing['apps'] }) {
   );
 }
 
+/** What they use most lately (their own model, stage 4): each opening where it was used, saying why it is here. */
+function MostUsed({ learning }: { learning: Learning | undefined }) {
+  const { lookup } = useVocabulary();
+  if (learning === undefined) return <p className={styles.empty}>Reading what you use most…</p>;
+  if (!learning.on) {
+    return (
+      <Nothing title="Silo is not learning from how you work" action={<LinkButton href="/account/model/" icon="settings">Your model</LinkButton>}>
+        You switched it off. Switch it on in Your model and what you use most is put first, here and across Silo.
+      </Nothing>
+    );
+  }
+  const places = learning.uses.filter((u) => u.learned).flatMap((u) => {
+    switch (u.elementKind) {
+      case 'object_type': {
+        const name = lookup?.typeName(u.elementId, true) ?? u.name;
+        return name === null || lookup?.types.get(u.elementId) === undefined ? [] : [{ u, href: typeHref(u.elementId), icon: 'object' as IconName, name }];
+      }
+      case 'object_set': return u.name === null ? [] : [{ u, href: hrefWith('/explorer/types/', { set: u.elementId }), icon: 'star' as IconName, name: u.name }];
+      case 'metric': return u.name === null ? [] : [{ u, href: hrefWith('/ontology/metrics/', { metric: u.elementId }), icon: 'chart' as IconName, name: u.name }];
+      case 'page': {
+        const where = placeOf(u.elementId);
+        return where === undefined || where.place.href === '/' ? [] : [{ u, href: where.place.href, icon: 'more' as IconName, name: trailOf(where).join(' › ') }];
+      }
+      default: return [];
+    }
+  }).slice(0, MOST);
+  if (places.length === 0) {
+    return (
+      <Nothing title="Nothing learned yet" action={<LinkButton href="/account/model/" icon="settings">What Silo learns</LinkButton>}>
+        As you work, what you open and ask about most is put here, and first across Silo. Only what you used is counted, never what it held.
+      </Nothing>
+    );
+  }
+  return (
+    <ul className={styles.grid}>
+      {places.map((p) => <Place key={`${p.u.elementKind}${p.u.elementId}`} href={p.href} icon={p.icon} name={p.name} line={whyFirst(p.u, p.name)} title={whyFirst(p.u, p.name)} />)}
+      <Fill count={places.length} />
+    </ul>
+  );
+}
+
 function Dashboard({ section }: { section: Briefing['dashboard'] }) {
   if (section.status === 'unavailable') return <Nothing title="Your dashboard could not be read">{section.reason}</Nothing>;
   if (section.items.length === 0) {
@@ -141,16 +190,25 @@ function Dashboard({ section }: { section: Briefing['dashboard'] }) {
 export function Quick({ apps, dashboard }: { apps: Briefing['apps']; dashboard: Briefing['dashboard'] }) {
   const [tab, setTab] = useState<Kind>('recent');
   const switcher = useRef<HTMLDivElement | null>(null);
+  const { learning } = useLearning();
+  // What they chose before, in this browser; else Most used once Silo has learned something, else Recent.
+  const [kept, setKept] = useState<Kind | null | undefined>(undefined);
   useEffect(() => {
     try {
-      const kept = window.localStorage.getItem(KEY);
-      if (kept === 'recent' || kept === 'apps' || kept === 'dashboard') setTab(kept);
+      const was = window.localStorage.getItem(KEY);
+      setKept(KINDS.some((k) => k.id === was) ? was as Kind : null);
     } catch {
-      // A convenience only.
+      setKept(null);
     }
   }, []);
+  const learned = learning?.on === true && learning.uses.some((u) => u.learned && u.elementKind !== 'property');
+  useEffect(() => {
+    if (kept === undefined) return;
+    setTab(kept ?? (learned ? 'used' : 'recent'));
+  }, [kept, learned]);
   const choose = (next: Kind) => {
     setTab(next);
+    setKept(next);
     try {
       window.localStorage.setItem(KEY, next);
     } catch {
@@ -179,7 +237,7 @@ export function Quick({ apps, dashboard }: { apps: Briefing['apps']; dashboard: 
         </div>
       </div>
       <div id="quick-panel" role="tabpanel" aria-labelledby={`quick-tab-${tab}`} className={styles.panel}>
-        {tab === 'recent' ? <Recent /> : tab === 'apps' ? <Apps starred={apps} /> : <Dashboard section={dashboard} />}
+        {tab === 'used' ? <MostUsed learning={learning} /> : tab === 'recent' ? <Recent /> : tab === 'apps' ? <Apps starred={apps} /> : <Dashboard section={dashboard} />}
       </div>
     </>
   );

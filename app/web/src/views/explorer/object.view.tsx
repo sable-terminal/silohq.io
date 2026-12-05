@@ -40,6 +40,7 @@ import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { linkValueWords } from './linkValues.view.ts';
 import styles from './object.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
+import { useCounted } from '../../hooks/learning.hook.ts';
 
 type Read = Output<'readObjectView'>;
 type View = Extract<Read, { outcome: 'object' }>['view'];
@@ -469,6 +470,8 @@ export function ObjectPage() {
   const object = address === undefined ? undefined : 'objectId' in address ? { objectId: address.objectId } : { connectionId: address.connectionId, reference: address.reference };
   const read = useQuery('readObjectView', address === undefined ? null : { body: { objectTypeId: address.objectTypeId, object: object! } }, { staleMs: 30_000 });
   usePageContext({});
+  // Their own model, stage 4: an object opened is learned from as its type (never which object).
+  useCounted(address === undefined ? undefined : { elementKind: 'object_type', elementId: address.objectTypeId, how: 'opened' });
   if (address === undefined) return <Page title="Object"><EmptyState icon="object" title="This address does not name an object" action={<Link href="/explorer/types/">Browse object types</Link>} /></Page>;
   const typeName = lookup?.typeName(address.objectTypeId) ?? 'Object';
   if (read.status === 'error' && read.data === undefined) return <Page title={typeName}><ErrorState error={read.error} what="The object" onRetry={read.refetch} /></Page>;

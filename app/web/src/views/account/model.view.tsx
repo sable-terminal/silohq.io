@@ -11,7 +11,7 @@ import { useState, type FormEvent } from 'react';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { FormActions, SelectField, Switch, TextField } from '../../components/field.component.tsx';
 import { Page, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
@@ -23,6 +23,8 @@ import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
 import { findingHref, objectHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
+import { learningSwitched, type LearnedUse, type Learning } from '../../hooks/learning.hook.ts';
+import { placeOf, trailOf } from '../../navigation/places.navigation.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { plural } from '../../utils/format.util.ts';
 import { metricSentence, metricValue, type Metric } from '../ontology/metricWords.view.ts';
@@ -220,6 +222,94 @@ function KeptFromLenses() {
 /** One of a person's metrics as the organisation's metric words read it. */
 const asMetric = (m: OwnMetric): Metric => ({ ...m.definition, id: m.id, apiName: m.apiName, displayName: m.name, objectTypeId: m.objectTypeId, status: 'active' }) as unknown as Metric;
 
+// ----------------------------------------------------------------------------- what Silo has learned (stage 4)
+
+const KIND_WORDS: Record<LearnedUse['elementKind'], string> = { object_type: 'Kind of thing', property: 'Column', metric: 'Metric', object_set: 'Set', page: 'Page' };
+const HOW_WORDS: Record<keyof LearnedUse['recent'], string> = { opened: 'opened', asked: 'asked about', shown: 'shown', sorted: 'sorted by', filtered: 'filtered by' };
+
+/** What a learned use names: the page by its place, anything else as the reader may name it. */
+function usedName(u: LearnedUse, lookup: Lookup | undefined): string | undefined {
+  if (u.elementKind === 'page') {
+    const where = placeOf(u.elementId);
+    return where === undefined ? undefined : trailOf(where).join(' › ');
+  }
+  if (u.elementKind === 'object_type' && lookup?.types.has(u.elementId) === true && u.name === null) return lookup.typeName(u.elementId, true);
+  return u.name ?? undefined;
+}
+
+/** How it was used lately, in words: "opened 12 times, asked about twice". */
+function usedLately(u: LearnedUse): string {
+  const parts = (Object.keys(HOW_WORDS) as (keyof LearnedUse['recent'])[]).filter((h) => u.recent[h] > 0)
+    .map((h) => `${HOW_WORDS[h]} ${u.recent[h] === 1 ? 'once' : u.recent[h] === 2 ? 'twice' : `${u.recent[h]} times`}`);
+  return parts.length === 0 ? 'Not in the last 30 days' : `${parts.join(', ')}`.replace(/^./, (c) => c.toUpperCase());
+}
+
+/** What it changes: where it comes first. */
+function whatItChanges(u: LearnedUse, on: boolean): string {
+  if (!on) return 'Nothing while learning is off';
+  if (!u.learned) return 'Nothing yet: used too little lately';
+  switch (u.elementKind) {
+    case 'object_type': return 'First in Explore, Ask\'s suggestions, findings and Home';
+    case 'property': return 'Shown early among its type\'s columns';
+    case 'object_set': return 'First among saved sets, and on Home';
+    case 'metric': case 'page': return 'On Home, under Most used';
+  }
+}
+
+function LearnedTable({ learning, label }: { learning: Learning; label: string }) {
+  const { lookup } = useVocabulary();
+  return (
+    <DataTable label={label} rows={learning.uses} rowKey={(u) => `${u.elementKind}${u.elementId}`} columns={[
+      { id: 'what', header: 'What', primary: true, cell: (u) => usedName(u, lookup) ?? <span className={styles.muted}>Something you cannot see</span> },
+      { id: 'kind', header: 'Kind', width: 'sm', cell: (u) => KIND_WORDS[u.elementKind] },
+      { id: 'lately', header: 'In the last 30 days', cell: (u) => usedLately(u) },
+      { id: 'last', header: 'Last used', width: 'sm', cell: (u) => <Time value={`${u.lastUsedOn}T12:00:00Z`} /> },
+      { id: 'changes', header: 'What it changes', cell: (u) => (u.learned && learning.on ? whatItChanges(u, learning.on) : <span className={styles.muted}>{whatItChanges(u, learning.on)}</span>) },
+    ]} />
+  );
+}
+
+function Learned() {
+  const say = useToast();
+  const learning = useQuery('readMyLearning', {});
+  const turn = useMutation('setMyLearning', { invalidates: ['readMyLearning', 'readQuestionSuggestions'] });
+  const reset = useMutation('resetMyLearning', { invalidates: ['readMyLearning', 'readQuestionSuggestions'] });
+  const [resetting, setResetting] = useState(false);
+  const on = learning.data?.on ?? true;
+  return (
+    <Section title="What Silo has learned" description="Silo counts what you open, ask about, show and sort by, never what it held or what you typed, and puts what you use most first: in Explore, Ask's suggestions, findings and Home. Nothing is ever hidden: everything else stays where it was, a little further down. Counts are kept 180 days."
+      actions={<Button size="sm" variant="ghost" icon="refresh" disabled={learning.data === undefined || learning.data.uses.length === 0} onClick={() => setResetting(true)}>Reset</Button>}>
+      <Switch label="Learn from how I work" checked={on} disabled={learning.data === undefined || turn.pending}
+        hint={on ? 'On: what you use most comes first for you.' : 'Off: nothing is counted, and nothing is put first. What was learned is kept until you reset it.'}
+        onChange={(next) => void turn.run({ body: { on: next } }).then((r) => {
+          if (!r.ok) return;
+          learningSwitched(next);
+          say(next ? 'Silo learns from how you work again' : 'Silo has stopped learning from how you work; nothing is put first for you');
+        })} />
+      {turn.error !== undefined ? <ErrorMessage error={turn.error} /> : null}
+      <QueryView query={learning} what="What Silo has learned" isEmpty={(d) => d.uses.length === 0}
+        empty={<EmptyNote>Nothing learned yet. As you work, what you use most is listed here and put first for you.</EmptyNote>}>
+        {(d) => <LearnedTable learning={d} label="What Silo has learned" />}
+      </QueryView>
+      {learning.data?.resetAt != null ? <p className={styles.muted}>Last reset <Time value={learning.data.resetAt} />.</p> : null}
+      <Dialog open={resetting} onClose={() => setResetting(false)} title="Forget what Silo has learned?" size="sm" busy={reset.pending}
+        description="Every count of what you used is deleted, and nothing is put first for you until you have used things again."
+        footer={(
+          <FormActions>
+            <Button variant="ghost" onClick={() => setResetting(false)}>Keep it</Button>
+            <Button variant="danger" pending={reset.pending} onClick={() => void reset.run({}).then((r) => {
+              if (!r.ok) return;
+              setResetting(false);
+              say('Silo has forgotten what it learned from how you work');
+            })}>Forget it</Button>
+          </FormActions>
+        )}>
+        {reset.error !== undefined ? <ErrorMessage error={reset.error} /> : null}
+      </Dialog>
+    </Section>
+  );
+}
+
 export function YourModel() {
   const say = useToast();
   const model = useQuery('readMyModel', {});
@@ -241,7 +331,7 @@ export function YourModel() {
       description="Your own words for what Silo shows, and your own calculations and metrics. Silo uses them for you alone, in Ask, Explore and Home. Everyone else, and the organisation's model, keep the organisation's."
       actions={<Button variant="primary" icon="edit" onClick={() => setNaming('new')}>Name something</Button>}>
       <Banner title="Your administrators can see your model">
-        Each time one of them looks at it, Silo records it in the audit log and lists it here, under Who has looked.
+        That includes what Silo has learned from how you work. Each time one of them looks, Silo records it in the audit log and lists it here, under Who has looked.
       </Banner>
       <Section title="Your names" description="Ask understands your words, and Explore and Home show them. A name changes what you see things called, never what you may see.">
         <QueryView query={model} what="Your names" isEmpty={(d) => d.names.length === 0}
@@ -333,6 +423,7 @@ export function YourModel() {
         {removeSet.error !== undefined ? <ErrorMessage error={removeSet.error} /> : null}
         <KeptFromLenses />
       </Section>
+      <Learned />
       <Section title="Who has looked" description="Each time an administrator looked at your model, newest first.">
         <QueryView query={model} what="Who has looked" isEmpty={(d) => d.reads.length === 0} empty={<EmptyNote>No administrator has looked at your model.</EmptyNote>}>
           {(d) => (
@@ -357,7 +448,18 @@ export function TheirModelTables({ model }: { model: Output<'readMemberModel'> }
   const ontology = useQuery('readOntology', { query: {} }, { staleMs: 5 * 60_000 });
   const metricNames: MetricNames = new Map((ontology.data?.metrics ?? []).map((m) => [m.id, m.displayName]));
   const names = { type: (id: string, plural?: boolean) => lookup?.organisationTypeName(id, plural) ?? 'records', property: (id: string) => lookup?.organisationPropertyName(id) ?? 'something you cannot see' };
-  if (model.names.length + model.calculations.length + model.metrics.length + model.sets.length === 0) return <EmptyNote>They have not named, calculated or measured anything of their own.</EmptyNote>;
+  const learned = (
+    <>
+      <p className={styles.muted}>
+        {model.learning.on ? 'Silo learns from how they work.' : 'They switched learning off.'}
+        {model.learning.resetAt !== null ? <> They last reset it <Time value={model.learning.resetAt} />.</> : null}
+      </p>
+      {model.learning.uses.length > 0 ? <LearnedTable learning={model.learning} label="What Silo has learned from them" /> : <EmptyNote>Nothing learned from how they work.</EmptyNote>}
+    </>
+  );
+  if (model.names.length + model.calculations.length + model.metrics.length + model.sets.length === 0) {
+    return <><EmptyNote>They have not named, calculated or measured anything of their own.</EmptyNote>{learned}</>;
+  }
   return (
     <>
       {model.names.length > 0 ? (
@@ -384,6 +486,7 @@ export function TheirModelTables({ model }: { model: Output<'readMemberModel'> }
           { id: 'what', header: 'Measures', cell: (m) => (lookup?.types.has(m.objectTypeId) === true ? metricSentence(asMetric(m), names) : <span className={styles.muted}>On something you cannot see</span>) },
         ]} />
       ) : null}
+      {learned}
     </>
   );
 }

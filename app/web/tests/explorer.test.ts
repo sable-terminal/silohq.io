@@ -13,7 +13,7 @@ import { createGatewayService } from '../../server/src/routes/gateway/index.rout
 import { service as searchService } from '../../server/src/routes/search/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
-import { readMyModel, setMyName } from '../../server/src/contracts/compile/personalModel.contract.ts';
+import { readMyLearning, readMyModel, recordMyUses, resetMyLearning, setMyName } from '../../server/src/contracts/compile/personalModel.contract.ts';
 import { getVocabulary } from '../../server/src/contracts/compile/compile.contract.ts';
 import { grantConnection } from '../../server/src/contracts/policy/governance.contract.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
@@ -405,6 +405,83 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.getByText(/^Northern suppliers is in your model: Ask understands it by name/).waitFor();
     await sets.getByRole('row', { name: /Northern suppliers/ }).waitFor();
     await shot(page, 'own-sets');
+    assert.deepEqual(problems, []);
+  });
+
+  test('what Silo learns from how they work: a type opened and a column sorted are counted; what they use most comes first, saying why; switched off and reset in Your model (stage 4)', async () => {
+    const as = r.cell.as(r.root);
+    const learnt = () => r.gateway.call(readMyLearning, {}, as);
+    const until = async (check: () => Promise<boolean>, what: string) => {
+      for (const end = Date.now() + 15_000; !(await check());) {
+        if (Date.now() > end) assert.fail(what);
+        await new Promise((done) => setTimeout(done, 250));
+      }
+    };
+    await r.gateway.call(resetMyLearning, {}, as);
+    const vocabulary = await r.gateway.call(getVocabulary, { query: {} }, as);
+    const supplierType = vocabulary.objectTypes.find((t) => t.id === r.type('supplier').id)!;
+    // The last type by name (other than suppliers, opened here too): the one whose move to the top shows.
+    const last = [...vocabulary.objectTypes].filter((t) => t.id !== supplierType.id).sort((a, b) => a.pluralName.localeCompare(b.pluralName)).at(-1)!;
+
+    // A type opened and a column sorted in Explore are counted, by reference, within moments.
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    const objects = page.getByRole('table', { name: 'Objects' });
+    await objects.waitFor();
+    const headers = await objects.getByRole('columnheader').allTextContents();
+    const sorted = supplierType.properties.find((p) => p.effect === 'allow' && p.identityId !== supplierType.titleProperty && p.yours !== true && headers.at(-1) === p.displayName)
+      ?? supplierType.properties.find((p) => p.effect === 'allow' && p.identityId !== supplierType.titleProperty && p.yours !== true && headers.includes(p.displayName))!;
+    await objects.getByRole('button', { name: sorted.displayName, exact: true }).click();
+    await until(async () => {
+      const uses = (await learnt()).uses;
+      return uses.some((u) => u.elementId === supplierType.id && u.recent.opened === 1) && uses.some((u) => u.elementId === sorted.identityId && u.recent.sorted === 1);
+    }, 'the type opened and the column sorted are counted');
+
+    // Used more: the last type by name comes first in Explore's list, saying why; the column sorted most is shown early.
+    const opened = { elementKind: 'object_type', elementId: last.id, how: 'opened' } as const;
+    const sorting = { elementKind: 'property', elementId: sorted.identityId, objectTypeId: supplierType.id, how: 'sorted' } as const;
+    await r.gateway.call(recordMyUses, { body: { uses: [opened, opened, opened, sorting, sorting] } }, as);
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    const rail = page.getByRole('navigation', { name: 'Your data' });
+    await rail.getByText(/^The (one|\d+) you use most comes? first/).waitFor();
+    const first = rail.getByRole('listitem').first().getByRole('link');
+    assert.equal(await first.getAttribute('title'), `First: You open ${last.pluralName} often (3 times in the last 30 days)`);
+    assert.match(await first.textContent() ?? '', new RegExp(`^${last.pluralName}`));
+    await objects.waitFor();
+    const yours = supplierType.properties.filter((p) => p.yours === true && p.inSet === undefined).length;
+    assert.equal((await objects.getByRole('columnheader').allTextContents())[1 + yours], sorted.displayName, 'shown straight after the title and their own');
+    await page.getByRole('button', { name: 'Columns' }).click();
+    await page.getByText(`${sorted.displayName} (you use it often)`).waitFor();
+    await page.keyboard.press('Escape');
+    await shot(page, 'learning-explore');
+
+    // Home: Most used comes first, each saying why.
+    await page.goto(`${origin}/`);
+    const quick = page.getByRole('tablist', { name: 'Continue where you left off' });
+    await until(async () => (await quick.getByRole('tab', { name: 'Most used' }).getAttribute('aria-selected')) === 'true', 'Most used is chosen');
+    await page.getByRole('tabpanel').getByRole('link', { name: new RegExp(`^${last.pluralName}`) }).waitFor();
+    await shot(page, 'learning-home');
+
+    // Your model: what was learned, switched off (nothing put first), on again, and reset.
+    await page.goto(`${origin}/account/model/`);
+    const table = page.getByRole('table', { name: 'What Silo has learned' });
+    await table.getByRole('row', { name: new RegExp(`${last.pluralName}.*Kind of thing.*Opened 3 times.*First in Explore`) }).waitFor();
+    await shot(page, 'learning-model');
+    await page.getByRole('switch', { name: 'Learn from how I work' }).click();
+    await page.getByText(/^Silo has stopped learning from how you work/).waitFor();
+    await table.getByRole('row', { name: new RegExp(`${last.pluralName}.*Nothing while learning is off`) }).waitFor();
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    await objects.waitFor();
+    assert.equal(await rail.getByText(/you use most/).count(), 0, 'nothing put first while off');
+    assert.equal(await rail.getByRole('listitem').first().getByRole('link').getAttribute('title'), null);
+    await page.goto(`${origin}/account/model/`);
+    await page.getByRole('switch', { name: 'Learn from how I work' }).click();
+    await page.getByText(/^Silo learns from how you work again/).waitFor();
+    await page.getByRole('button', { name: 'Reset' }).click();
+    const forget = page.getByRole('dialog', { name: 'Forget what Silo has learned?' });
+    await forget.getByRole('button', { name: 'Forget it' }).click();
+    await page.getByText(/^Silo has forgotten what it learned from how you work/).waitFor();
+    await page.getByText(/^Nothing learned yet/).waitFor();
+    assert.deepEqual((await learnt()).uses.filter((u) => u.elementKind !== 'page'), [], 'forgotten (only the pages opened since)');
     assert.deepEqual(problems, []);
   });
 });

@@ -1045,6 +1045,13 @@
   text-transform: uppercase;
 }
 
+/* Their own model, stage 4: why the first suggestions come first. */
+.startersWhy {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
 /* "Your checks" opens a dialog, so it is a button; it reads as the library's other entries. */
 .sideFoot button.sideLink {
   justify-content: flex-start;

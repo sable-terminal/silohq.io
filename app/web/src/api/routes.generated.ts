@@ -600,6 +600,7 @@ export const ROUTES = {
   readMediaItemTile: { method: 'GET', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/tiles/:z/:x/:y', keyed: false, session: 'complete', access: 'own', writes: false },
   readMemberAllowance: { method: 'GET', path: '/api/v1/members/:membershipId/allowance', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readMemberModel: { method: 'POST', path: '/api/v1/admin/members/:membershipId/model-reads', keyed: false, session: 'complete', access: 'service', writes: true },
+  readMyLearning: { method: 'GET', path: '/api/v1/my-model/learning', keyed: false, session: 'complete', access: 'own', writes: false },
   readMyModel: { method: 'GET', path: '/api/v1/my-model', keyed: false, session: 'complete', access: 'own', writes: false },
   readMyPermissions: { method: 'GET', path: '/api/v1/session/permissions', keyed: false, session: 'complete', access: 'own', writes: false },
   readNotification: { method: 'GET', path: '/api/v1/notifications/:notificationId', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -649,6 +650,7 @@ export const ROUTES = {
   reconcileWarehouse: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/reconciliations', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   recordCanvasInteraction: { method: 'POST', path: '/api/v1/canvas/interactions', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   recordMyFindingDecision: { method: 'PUT', path: '/api/v1/recognition/my-dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
+  recordMyUses: { method: 'POST', path: '/api/v1/my-model/uses', keyed: false, session: 'complete', access: 'own', writes: true },
   recordRecognitionLensDisposition: { method: 'PUT', path: '/api/v1/recognition/lenses/:lensId/dispositions/:findingId', keyed: false, session: 'complete', access: 'own', writes: true },
   recordRenderSelection: { method: 'POST', path: '/api/v1/render/selections', keyed: false, session: 'complete', access: 'own', writes: false },
   recordWorkspaceInteraction: { method: 'POST', path: '/api/v1/workspace/interactions', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -703,6 +705,7 @@ export const ROUTES = {
   requestTenantMigration: { method: 'POST', path: '/api/v1/tenant-migrations', keyed: false, session: 'complete', access: { permission: 'org.migration.request' }, writes: true },
   rerunAskTurn: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   resendInvitation: { method: 'POST', path: '/api/v1/invitations/:invitationId/resend', keyed: true, session: 'complete', access: 'service', writes: true },
+  resetMyLearning: { method: 'DELETE', path: '/api/v1/my-model/learning/uses', keyed: false, session: 'complete', access: 'own', writes: true },
   resetPassword: { method: 'POST', path: '/api/v1/password-resets/consume', keyed: false, session: 'none', access: 'open', writes: false },
   resolveActionTargets: { method: 'POST', path: '/api/v1/objects/action-targets', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false, timeoutMs: 130000 },
   resolveFdeEscalation: { method: 'POST', path: '/api/v1/fde/escalations/:escalationId/resolution', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -831,6 +834,7 @@ export const ROUTES = {
   setInferenceSettings: { method: 'PATCH', path: '/api/v1/admin/inference-settings', keyed: false, session: 'complete', access: { permission: 'org.inference.manage' }, writes: true },
   setMediaLinkRule: { method: 'PUT', path: '/api/v1/media-sets/:mediaSetId/link-rule', keyed: false, session: 'complete', access: 'own', writes: true },
   setMediaSync: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/syncs', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
+  setMyLearning: { method: 'PUT', path: '/api/v1/my-model/learning', keyed: false, session: 'complete', access: 'own', writes: true },
   setMyName: { method: 'PUT', path: '/api/v1/my-model/names', keyed: false, session: 'complete', access: 'own', writes: true },
   setOntologyFieldAlias: { method: 'PUT', path: '/api/v1/ontology/field-aliases', keyed: false, session: 'complete', access: 'service', writes: true },
   setOperatorAccessPolicy: { method: 'PUT', path: '/api/v1/operator-access/policy', keyed: false, session: 'complete', access: { permission: 'org.operator_access.policy' }, writes: true },
@@ -1499,6 +1503,7 @@ export interface Routes {
   readMediaItemTile: typeof m13.readMediaItemTile;
   readMemberAllowance: typeof m6.readMemberAllowance;
   readMemberModel: typeof m22.readMemberModel;
+  readMyLearning: typeof m22.readMyLearning;
   readMyModel: typeof m22.readMyModel;
   readMyPermissions: typeof m0.readMyPermissions;
   readNotification: typeof m18.readNotification;
@@ -1548,6 +1553,7 @@ export interface Routes {
   reconcileWarehouse: typeof m37.reconcileWarehouseRoute;
   recordCanvasInteraction: typeof m8.recordCanvasInteraction;
   recordMyFindingDecision: typeof m23.recordMyFindingDecision;
+  recordMyUses: typeof m22.recordMyUses;
   recordRecognitionLensDisposition: typeof m23.recordRecognitionLensDisposition;
   recordRenderSelection: typeof m8.recordRenderSelection;
   recordWorkspaceInteraction: typeof m38.recordWorkspaceInteraction;
@@ -1602,6 +1608,7 @@ export interface Routes {
   requestTenantMigration: typeof m36.requestTenantMigration;
   rerunAskTurn: typeof m4.rerunAskTurn;
   resendInvitation: typeof m1.resendInvitation;
+  resetMyLearning: typeof m22.resetMyLearning;
   resetPassword: typeof m1.resetPassword;
   resolveActionTargets: typeof m22.resolveActionTargets;
   resolveFdeEscalation: typeof m12.resolveFdeEscalation;
@@ -1730,6 +1737,7 @@ export interface Routes {
   setInferenceSettings: typeof m3.setInferenceSettings;
   setMediaLinkRule: typeof m13.setMediaLinkRule;
   setMediaSync: typeof m13.setMediaSync;
+  setMyLearning: typeof m22.setMyLearning;
   setMyName: typeof m22.setMyName;
   setOntologyFieldAlias: typeof m20.setOntologyFieldAlias;
   setOperatorAccessPolicy: typeof m21.setOperatorAccessPolicy;
