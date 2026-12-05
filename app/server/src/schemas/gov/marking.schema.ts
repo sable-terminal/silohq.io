@@ -18,6 +18,7 @@ const columns = {
   retiredAt: column.timestamptz().nullable(),
   updatedAt: column.timestamptz(),
   version: column.int4(),
+  ownerMembershipId: column.uuid().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -36,6 +37,7 @@ export const newMarkingSchema = z.strictObject({
   retiredAt: columns.retiredAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
   version: columns.version.exactOptional(),
+  ownerMembershipId: columns.ownerMembershipId.exactOptional(),
 }) satisfies z.ZodType<NewMarking>;
 
 /** What a service may change. Unknown properties are refused. */

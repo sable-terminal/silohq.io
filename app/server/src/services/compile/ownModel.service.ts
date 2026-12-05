@@ -17,6 +17,7 @@ import { calculationRecipe, type PlanCalculation, type QueryPlan } from '../../c
 import type { ObjectSet, PersonalMetric, PersonalProperty, PersonalSet } from '../../models/ontology/index.model.ts';
 import type { Queryable } from '../../repos/base.repo.ts';
 import { objectSetRepo, personalMetricRepo, personalNameRepo, personalPropertyRepo, personalSetRepo } from '../../repos/ontology/index.repo.ts';
+import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import type { ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { calculationAccess, type SetDefinitions } from '../planner/calculation.service.ts';
 import { NO_OWN_NAMES, ownNamesOf, type OwnNames } from './vocabulary.service.ts';
@@ -31,8 +32,10 @@ export interface OwnLayer {
   sets: { row: PersonalSet; set: ObjectSet | undefined }[];
   /** The definitions of the sets they may use, by set id: what an in_set calculation reads. */
   setDefinitions: SetDefinitions;
+  /** Stage 5: the connections of their own data (a file of theirs), each with its source's name. */
+  sources: ReadonlyMap<string, string>;
 }
-export const NO_OWN_LAYER: OwnLayer = { names: NO_OWN_NAMES, calculations: [], metrics: [], sets: [], setDefinitions: new Map() };
+export const NO_OWN_LAYER: OwnLayer = { names: NO_OWN_NAMES, calculations: [], metrics: [], sets: [], setDefinitions: new Map(), sources: new Map() };
 
 /** A lower snake case name made from a person's words, apart from those taken: "Days late" to days_late. */
 export function apiNameFrom(words: string, takenNames: ReadonlySet<string>): string {
@@ -91,10 +94,11 @@ export async function readOwnLayer(db: Queryable, membershipId: string | undefin
     taken.add(apiName);
     setCalculations.push({ id: set.id, objectTypeId: typeId, apiName, displayName: set.name, recipe: { kind: 'in_set', objectSetId: set.id } });
   }
+  const sources = new Map((await personalSourceRepo.mine(db, membershipId)).flatMap((r) => (r.connectionId === null ? [] : [[r.connectionId, r.name] as const])));
   return {
     names: ownNamesOf(names),
     calculations: [...calculations.flatMap((r) => calculationOf(r) ?? []), ...setCalculations],
-    sets, setDefinitions,
+    sets, setDefinitions, sources,
     metrics: metrics.flatMap((row) => {
       const definition = metricDefinitionOf(row);
       return definition === undefined ? [] : [{ row, definition }];
@@ -130,7 +134,7 @@ export function layOwn(access: ReaderAccess, own: OwnLayer): ReaderAccess {
   }
   const organisationNames = new Set((access.manifest.metrics ?? []).map((m) => m.apiName));
   const metrics = own.metrics.map((m) => metricViewOf(m.row, m.definition, organisationNames));
-  return { ...access, types, own: { names: own.names, metrics, calculations } };
+  return { ...access, types, own: { names: own.names, metrics, calculations, sources: own.sources } };
 }
 
 /** Every property id a plan refers to. */

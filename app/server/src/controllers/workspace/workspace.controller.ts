@@ -44,6 +44,8 @@ import * as processes from '../../services/workspace/processes.service.ts';
 import * as reports from '../../services/workspace/reports.service.ts';
 import { getExport } from '../../contracts/files/file.contract.ts';
 import * as shell from '../../services/workspace/shell.service.ts';
+import * as own from '../../services/workspace/personalSources.service.ts';
+import type * as ps from '../../contracts/workspace/personalSource.contract.ts';
 import * as transfers from '../../services/workspace/transfer.service.ts';
 import * as views from '../../services/workspace/views.service.ts';
 import { briefing } from '../../services/workspace/briefing.service.ts';
@@ -164,6 +166,17 @@ export function workspaceController(deps: WorkspaceDeps) {
       },
     } satisfies RouteHandlers<typeof pl.makePipelineTable>,
     listPipelineRuns: { handle: (input, ctx) => pipelines.runs(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.listPipelineRuns>,
+    // Each person's own data (their own model, stage 5).
+    addMyFile: {
+      handle: (input, ctx) => own.addMyFileNow(deps, ctx, input.body), resultRef: (out) => out.id,
+      replay: async (ref, ctx) => (await own.listMySourcesNow(deps, ctx)).sources.find((x) => x.id === ref)!,
+    } satisfies RouteHandlers<typeof ps.addMyFile>,
+    replaceMyFile: {
+      handle: (input, ctx) => own.replaceMyFileNow(deps, ctx, input.params.sourceId, input.body), resultRef: (out) => out.id,
+      replay: async (ref, ctx) => (await own.listMySourcesNow(deps, ctx)).sources.find((x) => x.id === ref)!,
+    } satisfies RouteHandlers<typeof ps.replaceMyFile>,
+    listMySources: { handle: (_input, ctx) => own.listMySourcesNow(deps, ctx) } satisfies RouteHandlers<typeof ps.listMySources>,
+    removeMySource: { handle: (input, ctx) => own.removeMySourceNow(deps, ctx, input.params.sourceId) } satisfies RouteHandlers<typeof ps.removeMySource>,
     getPipelineRun: { handle: (input, ctx) => pipelines.readRun(deps, ctx, input.params.runId) } satisfies RouteHandlers<typeof pl.getPipelineRun>,
     archivePipeline: { handle: (input, ctx) => pipelines.archive(deps, ctx, input.params.pipelineId) } satisfies RouteHandlers<typeof pl.archivePipeline>,
     // Pipeline schedules (D241).

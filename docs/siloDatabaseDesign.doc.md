@@ -657,6 +657,7 @@ Columns:
 - `created_by` uuid, not null (membership). `created_at` timestamptz, not null, default `now()`.
 - `retired_at` timestamptz, null. Retired, never deleted, while any resource carries it.
 - `updated_at` timestamptz, not null, default `now()`. Added. `version` integer, not null, default 1. Added.
+- `owner_membership_id` uuid, null. Added (5 Dec 2026, their own model stage 5): a person's own marking, a compartment keeping one source of theirs to them; only they hold it, no administrator grants, revokes or retires it, and it is not listed with the organisation's. Frozen. Index `(organisation_id, owner_membership_id)` where set.
 Keys: primary key `id`; unique `(organisation_id, id)`; unique `(organisation_id, name)`; unique `(organisation_id, id, kind)` (target for the kind-restricting foreign keys below).
 References: `organisation_id → iam.organisations (id)`; `(organisation_id, created_by) → iam.memberships`.
 Indexes: unique `(organisation_id, name)` (marking picker). `(organisation_id, created_by)`.
@@ -3601,6 +3602,12 @@ References: `(organisation_id, membership_id) → iam.memberships`; `(organisati
 Indexes: `(organisation_id, membership_id, last_opened_at desc)`, the recents list; FK indexes `(organisation_id, saved_view_id)`, `(organisation_id, canvas_view_id)`, `(organisation_id, app_id)`, `(organisation_id, scenario_id)`, `(organisation_id, object_type_id)`, each partial where not null.
 Security: RLS standard. Written by view service on open, for the person's own membership. Capped at 50 rows per membership: the upsert trims the oldest in the same transaction. Trimmed rows are physically deleted; same preference exception as `workspace.favourites`. Reads resolve each item under the reader's current permissions and drop what is no longer visible, without a statement where a marking restricts existence.
 
+### `workspace.personal_sources`
+Purpose: Added (5 Dec 2026, each person's own model, stage 5). A person's own data: a spreadsheet kept in an Import Silo of theirs (`siloes.siloes.owner_membership_id`) under a marking only they hold (`gov.markings.owner_membership_id`), and the kinds of thing it made.
+Columns: `id`, `organisation_id`, `membership_id` (owner); `kind` (`file`); `name` (their name for one row, unique among their live sources, case ignored); `filename`; `silo_id` (→ `siloes.siloes`, added after it); `silo_source_id`; `marking_id` (→ `gov.markings`); `connection_id`; `object_type_ids` uuid[]; `status` (`reading`, `ready`, `failed`, `removed`); `failure` (words, never a value); `size_bytes`; `last_read_at`; `created_at`, `updated_at`, `removed_at` (set exactly when removed).
+Indexes: `(organisation_id, membership_id, created_at)`, the person's list; `(organisation_id, silo_id)`; `(organisation_id, marking_id)`; partial unique `(organisation_id, membership_id, lower(name)) where removed_at is null`.
+Security: RLS standard. Written by workspace for the person's own membership; read by compile (their vocabulary's `ownData`, and an administrator's read, which shows a source's existence, size and last read, never its rows).
+
 ### `workspace.usage_counts`
 Purpose: Added (5 Dec 2026, each person's own model, stage 4; docs/siloPersonalModel.doc.md). What a person used, how, and on which day, counted: what Silo puts first for them in Explore, a type's columns, Ask's suggestions, findings and Home. Counts and references only: no value, no question text, no filter value.
 Columns:
@@ -5652,6 +5659,7 @@ Columns:
 - `source_connection_id` uuid, null. Added. The `connect.connections` row through which an Import Silo, Object Index or Warehouse is queried as a source (66.5). Null for Capture. Check: not null when `kind <> 'capture'` once `status = 'active'`.
 - `carveout_acknowledged_by` uuid, null; `carveout_acknowledged_at` timestamptz, null. Added. The recorded acceptance of the document-extraction prompt carve-out (68.7, 70.7). Both set together. Without it, document extraction is unreachable for this Silo (checked in `siloes-import` before any definition with `requires_model` is published). Only meaningful for `kind = 'import'`; check: null for other kinds.
 - `action_ledger_enabled_at` timestamptz, null; `action_ledger_include_values` boolean, null. Added. Set when the Action ledger copy is directed into this Silo (66.4, chapter 48.2). Both set together. Check: only for `kind in ('capture','import','warehouse')` (capture since D205, where the cell has no Warehouse); one live Silo per organisation holds it (`siloes_one_ledger`). `include_values` records the "values option" the enabling person chose.
+- `owner_membership_id` uuid, null. Added (5 Dec 2026, their own model stage 5): a person's own Import Silo, used by them under `member.own_data` and by nobody else, its rows kept to them by their own marking. Import only; frozen. Index `(organisation_id, owner_membership_id)` where set.
 - `created_by` uuid, not null. Membership.
 - `created_at` timestamptz, not null, default now().
 - `updated_at` timestamptz, not null. Added.

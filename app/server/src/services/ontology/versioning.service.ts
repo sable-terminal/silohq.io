@@ -540,9 +540,10 @@ export async function withdrawProposal(deps: OntologyDeps, ctx: Context, proposa
 
 // ----------------------------------------------------------------------------- merge
 
-export async function mergeProposal(deps: OntologyDeps, ctx: Context, proposalId: string): Promise<{ proposal: ProposalView; version: VersionView }> {
+export async function mergeProposal(deps: OntologyDeps, ctx: Context, proposalId: string, personal = false): Promise<{ proposal: ProposalView; version: VersionView }> {
   const actor = person(ctx, 'merging');
-  await demand(deps, ctx, 'ontology.merge');
+  // Their own model, stage 5: a person's own file's kinds of thing, checked by derivePersonal, are theirs to merge.
+  if (!personal) await demand(deps, ctx, 'ontology.merge');
   const outcome = await inTransaction(pool(deps), ctx.request, async (db) => {
     const p = await lockProposal(db, proposalId);
     if (p.status !== 'approved') {

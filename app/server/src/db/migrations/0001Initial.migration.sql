@@ -1377,6 +1377,7 @@ insert into iam.permissions (id, category, scopeable, description) values
   ('marking.manage', 'standard', true, 'Create and retire markings; apply direct markings to resources'),
   ('member.invite', 'standard', true, 'Scopes, admin appointment, invitation, suspension and removal within the admin''s subtree, subject to 56.7'),
   ('member.model_read', 'authorising', true, 'Read the own model, sources and use of a person in the admin''s subtree; each read is recorded and shown to the person (4 Dec 2026)'),
+  ('member.own_data', 'standard', true, 'Adding your own files to your own model, seen by you alone until you share them (each person''s own model, stage 5)'),
   ('member.suspend', 'standard', true, 'Scopes, admin appointment, invitation, suspension and removal within the admin''s subtree, subject to 56.7'),
   ('mutation.approve', 'authorising', true, 'Approve or reject a pending chain, subject to qualification'),
   ('mutation.execute', 'standard', true, 'Execute an approved chain and confirm a canary remainder, where separated from approval. Where not separated, approval executes.'),
@@ -1459,7 +1460,7 @@ security definer
 set search_path = pg_catalog
 as $$
 declare
-  v_member      text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'ai_agent.save', 'notebook.save', 'model.save'];
+  v_member      text[] := array['query.compile', 'mutation.propose', 'object_set.save', 'canvas.save', 'canvas.share', 'clone.view', 'ontology.view', 'lineage.view', 'file.export', 'file.share', 'automation.create', 'connection.create', 'connector.build', 'lens.share', 'recognition.run', 'org.residency.view', 'app.create', 'app.share', 'workbook.save', 'report.save', 'process.save', 'pipeline.save', 'ai_agent.save', 'notebook.save', 'model.save', 'member.own_data'];
   v_admin       text[] := array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read'] || v_member;
   v_reviewer    text[] := array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view'];
   v_billing     text[] := array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release'];
@@ -3384,16 +3385,23 @@ create table gov.markings (
   unique (organisation_id, id),
   unique (organisation_id, name),
   unique (organisation_id, id, kind),
+  -- Each person's own model, stage 5: a compartment of one person's own source, held by them alone until they share it.
+  owner_membership_id uuid,
   foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
-  check (rank is null or kind = 'classification')
+  constraint markings_owner_fkey foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
+  check (rank is null or kind = 'classification'),
+  check (owner_membership_id is null or kind = 'compartment')
 );
 comment on table gov.markings is 'Organisation-defined mandatory access labels (spec 58.3). Retired, never deleted.';
 comment on column gov.markings.rank is 'Order of a classification marking. Set only for kind classification.';
+comment on column gov.markings.owner_membership_id is
+  'A person''s own marking (their own model, stage 5): it keeps one source of theirs to them. Only they hold it; no administrator grants it.';
 create index markings_created_by on gov.markings (organisation_id, created_by);
+create index markings_owner on gov.markings (organisation_id, owner_membership_id) where owner_membership_id is not null;
 select platform.add_updated_at_trigger('gov.markings');
 select platform.enable_tenant_rls('gov.markings');
 create trigger markings_frozen before update on gov.markings
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'owner_membership_id');
 
 grant select, insert, update on gov.markings to silo_app;
 grant select on gov.markings to silo_report;
@@ -12449,6 +12457,51 @@ create trigger usage_counts_frozen before update on workspace.usage_counts
 grant select, insert, update (uses), delete on workspace.usage_counts to silo_app;
 
 -- ---------------------------------------------------------------------------
+-- workspace.personal_sources: a person's own data (their own model, stage 5): a file of theirs, kept in an Import Silo
+-- of their own under a marking only they hold, and the kinds of thing it made. Administrators see that it exists, its
+-- size and when it was last read, never its rows.
+create table workspace.personal_sources (
+  id                uuid primary key,
+  organisation_id   uuid not null references iam.organisations (id),
+  membership_id     uuid not null,
+  kind              text not null default 'file' check (kind in ('file')),
+  name              text not null check (length(name) between 1 and 200 and name = btrim(name)),
+  filename          text not null check (length(filename) between 1 and 255),
+  silo_id           uuid not null,
+  silo_source_id    uuid not null,
+  marking_id        uuid not null,
+  connection_id     uuid,
+  object_type_ids   uuid[] not null default '{}',
+  status            text not null default 'reading' check (status in ('reading', 'ready', 'failed', 'removed')),
+  failure           text check (failure is null or length(failure) <= 500),
+  size_bytes        bigint not null check (size_bytes >= 0),
+  last_read_at      timestamptz,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now(),
+  removed_at        timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, marking_id) references gov.markings (organisation_id, id),
+  check ((status = 'removed') = (removed_at is not null)),
+  check (status <> 'failed' or failure is not null)
+);
+comment on table workspace.personal_sources is
+  'A person''s own data, in their own model alone: a file kept in an Import Silo of theirs under a marking only they hold.';
+comment on column workspace.personal_sources.object_type_ids is 'The kinds of thing it made, in the organisation''s model, hidden from everyone without its marking.';
+comment on column workspace.personal_sources.failure is 'Why it could not be read, in words; never a value from the file.';
+create index personal_sources_mine on workspace.personal_sources (organisation_id, membership_id, created_at);
+create index personal_sources_silo on workspace.personal_sources (organisation_id, silo_id);
+create index personal_sources_marking on workspace.personal_sources (organisation_id, marking_id);
+create unique index personal_sources_words on workspace.personal_sources (organisation_id, membership_id, lower(name)) where removed_at is null;
+select platform.add_updated_at_trigger('workspace.personal_sources');
+select platform.enable_tenant_rls('workspace.personal_sources');
+create trigger personal_sources_frozen before update on workspace.personal_sources
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'kind', 'silo_id', 'silo_source_id', 'marking_id', 'created_at');
+
+grant select, insert, update on workspace.personal_sources to silo_app;
+grant select on workspace.personal_sources to silo_report;
+
+-- ---------------------------------------------------------------------------
 -- clone.view_preferences (after workspace.saved_views, which it references)
 create table clone.view_preferences (
   id                       uuid primary key,
@@ -18428,6 +18481,7 @@ create table siloes.siloes (
   action_ledger_enabled_at     timestamptz,
   action_ledger_include_values boolean,
   service_principal_id         uuid,
+  owner_membership_id          uuid,
   created_by                   uuid not null,
   created_at                   timestamptz not null default now(),
   updated_at                   timestamptz not null default now(),
@@ -18437,6 +18491,10 @@ create table siloes.siloes (
   unique (organisation_id, id, kind),
   constraint siloes_created_by_fkey
     foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id),
+  constraint siloes_owner_fkey
+    foreign key (organisation_id, owner_membership_id) references iam.memberships (organisation_id, id),
+  constraint siloes_owner_import_only
+    check (owner_membership_id is null or kind = 'import'),
   constraint siloes_carveout_acknowledged_by_fkey
     foreign key (organisation_id, carveout_acknowledged_by) references iam.memberships (organisation_id, id),
   constraint siloes_service_principal_fkey
@@ -18468,6 +18526,12 @@ comment on column siloes.siloes.service_principal_id is
   'owned by its creator, bounded by them at run time, holding read grants on the connections it reads.';
 comment on column siloes.siloes.carveout_acknowledged_at is
   'Acceptance of the document-extraction prompt carve-out. Without it no definition may require a model.';
+comment on column siloes.siloes.owner_membership_id is
+  'A person''s own Import Silo (their own model, stage 5): used by them under member.own_data, its rows kept to them by their own marking.';
+create index siloes_owner on siloes.siloes (organisation_id, owner_membership_id) where owner_membership_id is not null;
+-- A person's own sources (workspace.personal_sources, defined before the Siloes) are kept in their own Import Siloes.
+alter table workspace.personal_sources add constraint personal_sources_silo_fkey
+  foreign key (organisation_id, silo_id) references siloes.siloes (organisation_id, id);
 create unique index siloes_live_name on siloes.siloes (organisation_id, name) where disabled_at is null;
 create unique index siloes_one_live_warehouse on siloes.siloes (organisation_id)
   where kind = 'warehouse' and disabled_at is null;
@@ -18481,7 +18545,7 @@ select platform.add_updated_at_trigger('siloes.siloes');
 select platform.enable_tenant_rls('siloes.siloes');
 create trigger siloes_frozen before update on siloes.siloes
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'location',
-                                                         'created_by', 'created_at');
+                                                         'created_by', 'created_at', 'owner_membership_id');
 
 grant select, insert, update on siloes.siloes to silo_app;
 grant select on siloes.siloes to silo_report;

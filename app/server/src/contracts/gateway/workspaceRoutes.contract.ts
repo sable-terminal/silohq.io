@@ -17,6 +17,7 @@ import * as wb from '../workspace/workbook.contract.ts';
 import * as rp from '../workspace/report.contract.ts';
 import * as pr from '../workspace/process.contract.ts';
 import * as pl from '../workspace/pipeline.contract.ts';
+import * as ps from '../workspace/personalSource.contract.ts';
 import * as mc from '../workspace/metrology.contract.ts';
 import * as ag from '../workspace/aiAgent.contract.ts';
 import * as nbc from '../workspace/notebook.contract.ts';
@@ -860,8 +861,32 @@ export const declineTextFinding = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+// Each person's own data (their own model, stage 5): their own records only; adding and replacing decided by workspace
+// (member.own_data, which every member holds unless an administrator takes it away).
+export const addMyFile = definePublicRoute({
+  name: 'addMyFile', method: 'POST', path: '/my-model/sources', session: 'complete', ownRecords: true,
+  body: ps.addMyFile.body, response: ps.addMyFile.response, status: 201, forwards: ps.addMyFile, maxBodyBytes: 34 * 1024 * 1024,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+export const replaceMyFile = definePublicRoute({
+  name: 'replaceMyFile', method: 'PUT', path: '/my-model/sources/:sourceId/file', session: 'complete', ownRecords: true,
+  params: ps.replaceMyFile.params, body: ps.replaceMyFile.body, response: ps.replaceMyFile.response, forwards: ps.replaceMyFile, maxBodyBytes: 34 * 1024 * 1024,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const listMySources = definePublicRoute({
+  name: 'listMySources', method: 'GET', path: '/my-model/sources', session: 'complete', ownRecords: true,
+  response: ps.listMySources.response, forwards: ps.listMySources,
+  call: () => ({}), reply: (output) => output,
+});
+export const removeMySource = definePublicRoute({
+  name: 'removeMySource', method: 'DELETE', path: '/my-model/sources/:sourceId', session: 'complete', ownRecords: true,
+  params: ps.removeMySource.params, response: ps.removeMySource.response, forwards: ps.removeMySource,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const WORKSPACE_ROUTES = [
   recordWorkspaceInteraction,
+  addMyFile, replaceMyFile, listMySources, removeMySource,
   createWorkspaceAnalysis, createWorkspaceAnalysisFromTurn, createWorkspaceAnalysisFromAppChart, readWorkspaceAnalysis, runWorkspaceAnalysis,
   createWorkbook, listWorkbooks, getWorkbook, saveWorkbook, readWorkbookRanges, copyWorkbook, archiveWorkbook, shareWorkbook, revokeWorkbookShare,
   listWorkbookShares, exportWorkbook,

@@ -28,6 +28,7 @@ import * as anc from '../../contracts/workspace/analysis.contract.ts';
 import * as mlc from '../../contracts/workspace/mlModel.contract.ts';
 import * as fe from '../../contracts/workspace/functionEval.contract.ts';
 import * as tf from '../../contracts/workspace/textFinding.contract.ts';
+import * as ps from '../../contracts/workspace/personalSource.contract.ts';
 import { workspaceController } from '../../controllers/workspace/workspace.controller.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
@@ -106,6 +107,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(fe.addFunctionEvalCase, c.addFunctionEvalCase), route(fe.removeFunctionEvalCase, c.removeFunctionEvalCase), route(fe.runFunctionEval, c.runFunctionEval), route(fe.startFunctionEvalRun, c.startFunctionEvalRun),
           route(tf.findTextTables, c.findTextTables), route(tf.listTextFindings, c.listTextFindings), route(tf.keepTextFinding, c.keepTextFinding), route(tf.declineTextFinding, c.declineTextFinding),
           route(tf.startTextFindings, c.startTextFindings), route(tf.startKeepTextFinding, c.startKeepTextFinding),
+          route(ps.addMyFile, c.addMyFile), route(ps.replaceMyFile, c.replaceMyFile), route(ps.listMySources, c.listMySources), route(ps.removeMySource, c.removeMySource),
           route(fe.getFunctionEvalRun, c.getFunctionEvalRun), route(fe.archiveFunctionEval, c.archiveFunctionEval),
           route(ag.createAiAgent, c.createAiAgent), route(ag.listAiAgents, c.listAiAgents), route(ag.getAiAgent, c.getAiAgent), route(ag.saveAiAgent, c.saveAiAgent),
           route(ag.copyAiAgent, c.copyAiAgent), route(ag.archiveAiAgent, c.archiveAiAgent), route(ag.shareAiAgent, c.shareAiAgent),

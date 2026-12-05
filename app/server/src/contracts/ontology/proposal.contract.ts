@@ -257,7 +257,12 @@ export const deriveAndApply = defineContract({
       object: z.string().min(1).max(200), accept: z.boolean(),
       displayName: z.string().trim().min(1).max(200).optional(), identifier: z.array(z.string().min(1).max(500)).min(1).max(10).optional(),
     })).max(200).optional(),
-  }),
+    /**
+     * Their own model, stage 5: the caller's own Import Silo's connection, made kinds of thing as theirs alone (under
+     * member.own_data; never joined or linked to the organisation's), called by this name.
+     */
+    personal: z.strictObject({ displayName: z.string().trim().min(1).max(200) }).optional(),
+  }).refine((b) => b.personal === undefined || b.choices === undefined, 'a person\'s own data is named, not chosen among'),
   response: z.discriminatedUnion('outcome', [
     z.object({ outcome: z.literal('applied'), proposal: proposalView, version: versionView, followUpProposalId: z.uuid().nullable() }),
     z.object({ outcome: z.literal('nothing_new') }),

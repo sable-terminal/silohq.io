@@ -21,6 +21,8 @@ export function governanceController(deps: AdminDeps): {
   listResourceMarkings: RouteHandlers<typeof gov.listResourceMarkings>;
   grantClearance: RouteHandlers<typeof gov.grantClearance>;
   revokeClearance: RouteHandlers<typeof gov.revokeClearance>;
+  createOwnMarking: RouteHandlers<typeof gov.createOwnMarking>;
+  endOwnMarking: RouteHandlers<typeof gov.endOwnMarking>;
   listClearances: RouteHandlers<typeof gov.listClearances>;
   createPurposeDefinition: RouteHandlers<typeof gov.createPurposeDefinition>;
   approvePurposeDefinition: RouteHandlers<typeof gov.approvePurposeDefinition>;
@@ -60,6 +62,8 @@ export function governanceController(deps: AdminDeps): {
     applyMarking: { handle: (input, ctx) => governance.applyMarking(deps, ctx, input.body) },
     listResourceMarkings: { handle: async (input, ctx) => ({ markingIds: await governance.listResourceMarkings(deps, ctx, input.query) }) },
     grantClearance: { handle: (input, ctx) => governance.grantClearance(deps, ctx, input.body) },
+    createOwnMarking: { handle: (input, ctx) => governance.createOwnMarking(deps, ctx, input.body.sourceName) },
+    endOwnMarking: { handle: (input, ctx) => governance.endOwnMarking(deps, ctx, input.params.markingId) },
     revokeClearance: { handle: (input, ctx) => governance.revokeClearance(deps, ctx, input.params.clearanceId) },
     listClearances: { handle: async (input, ctx) => ({ clearances: await governance.listClearances(deps, ctx, input.query) }) },
     createPurposeDefinition: { handle: (input, ctx) => purposes.createPurposeDefinition(deps, ctx, input.body) },

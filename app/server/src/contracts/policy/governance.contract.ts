@@ -143,6 +143,26 @@ export const grantClearance = defineContract({
   response: clearanceView, status: 201, maxBodyBytes: 512,
 });
 
+/**
+ * Each person's own model, stage 5: a marking of the person's own, keeping one source of theirs to them. They hold it at
+ * once, alone: no administrator grants, revokes or retires it, and it is not listed with the organisation's markings.
+ * Made by workspace as it keeps a file of theirs.
+ */
+export const createOwnMarking = defineContract({
+  service: 'policy', name: 'createOwnMarking', method: 'POST', path: '/v1/own-markings', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ sourceName: z.string().trim().min(1).max(200) }),
+  response: markingView, status: 201, maxBodyBytes: 1024,
+});
+
+/** The person no longer holds their own marking (their source removed): nobody holds it now, and what it marks is seen by nobody. */
+export const endOwnMarking = defineContract({
+  service: 'policy', name: 'endOwnMarking', method: 'POST', path: '/v1/own-markings/:markingId/end', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ markingId: z.uuid() }),
+  response: z.object({ ended: z.boolean() }),
+});
+
 export const revokeClearance = defineContract({
   service: 'policy', name: 'revokeClearance', method: 'POST', path: '/v1/clearances/:clearanceId/revoke', callers: CALLERS,
   context: 'organisation', idempotency: 'none',

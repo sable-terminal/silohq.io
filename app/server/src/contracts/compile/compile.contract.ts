@@ -510,6 +510,8 @@ export const getVocabulary = defineContract({
       /** The organisation's names, where the reader calls it something else: what the organisation model's pages show. */
       organisationName: z.string().optional(),
       organisationPluralName: z.string().optional(),
+      /** Their own model, stage 5: made from their own data, seen by them alone; the source's name. */
+      ownData: z.string().optional(),
       description: z.string().nullable(),
       /** single_source: one system's records; resolvable: merged across systems by the entity graph. */
       resolutionClass: z.enum(['single_source', 'resolvable']),

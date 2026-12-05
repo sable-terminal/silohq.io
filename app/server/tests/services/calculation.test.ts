@@ -8,6 +8,8 @@ import { calculationRecipe } from '../../src/contracts/planner/plan.contract.ts'
 import { compileCel } from '../../src/services/expression-evaluator/cel.service.ts';
 import type { PropertyAccess, TypeAccess } from '../../src/services/planner/access.service.ts';
 import { calculationAccess, describeRecipe, withCalculations } from '../../src/services/planner/calculation.service.ts';
+import type { ReaderAccess } from '../../src/services/planner/access.service.ts';
+import { modelVocabulary, NO_OWN_NAMES } from '../../src/services/compile/vocabulary.service.ts';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const P = { due: id(1), received: id(2), raised: id(3), total: id(4), paid: id(5), status: id(6), salary: id(7), computed: id(8) };
@@ -95,5 +97,17 @@ describe('a person\'s own calculation as a property of its type', () => {
     assert.equal(describeRecipe(calculationRecipe.parse({ kind: 'compare', op: 'gt', a: P.total, number: 100 }), () => 'Total'), 'whether Total is more than 100');
     assert.equal(describeRecipe(calculationRecipe.parse({ kind: 'compare', op: 'gt', a: P.total, number: 100 }), () => 'Total', { numbers: false }),
       'whether Total is more than a number they set');
+  });
+});
+
+describe('their own data (stage 5)', () => {
+  test('the model is told a type made from the asker\'s own spreadsheet by its name, and nobody else\'s', () => {
+    const own = { ...type, type: { ...type.type, description: null, implements: [], timeFields: [], contributingObjects: [{ connectionId: id(300), sourceObject: 'budget' }] } } as unknown as TypeAccess;
+    const access = (sources: ReadonlyMap<string, string> | undefined) => ({
+      manifest: { metrics: [], functions: [], linkTypes: [], interfaces: [], objectTypes: [], sharedProperties: [] }, types: new Map([[id(100), own]]), links: new Map(), interfaces: new Set(),
+      own: sources === undefined ? undefined : { names: NO_OWN_NAMES, metrics: [], calculations: new Map(), sources },
+    }) as unknown as ReaderAccess;
+    assert.ok(JSON.stringify(modelVocabulary(access(new Map([[id(300), 'Budget line']])))).includes('The asker\'s own data, from their spreadsheet \\"Budget line\\"'));
+    assert.ok(!JSON.stringify(modelVocabulary(access(undefined))).includes('own data'));
   });
 });

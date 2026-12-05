@@ -123,7 +123,11 @@ export const createImportSilo = defineContract({
   service: 'siloes-import', name: 'createImportSilo', method: 'POST', path: '/v1/import-siloes',
   callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'keyed',
-  body: z.strictObject({ name: z.string().trim().min(1).max(200), purpose: z.string().trim().min(1).max(2000), retentionDays: z.int().min(1).max(36_500) }),
+  body: z.strictObject({
+    name: z.string().trim().min(1).max(200), purpose: z.string().trim().min(1).max(2000), retentionDays: z.int().min(1).max(36_500),
+    /** Their own model, stage 5: a Silo of the caller's own (member.own_data), used by them alone. */
+    personal: z.boolean().optional(),
+  }),
   response: siloView, status: 201,
 });
 
@@ -164,7 +168,7 @@ export const publishDefinition = defineContract({
  */
 export const draftDefinition = defineContract({
   service: 'siloes-import', name: 'draftDefinition', method: 'POST', path: '/v1/import-siloes/:siloId/definition-drafts',
-  callers: ['gateway'],
+  callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: siloParams,
   body: z.strictObject({ fileId: z.uuid() }),
@@ -403,7 +407,7 @@ export const listFiles = defineContract({
  */
 export const readFileWith = defineContract({
   service: 'siloes-import', name: 'readFileWith', method: 'POST', path: '/v1/import-siloes/:siloId/files/:fileId/readings',
-  callers: ['gateway'],
+  callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: siloParams.extend({ fileId: z.uuid() }),
   body: z.strictObject({ definitionId: z.uuid() }),

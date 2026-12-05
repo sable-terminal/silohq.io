@@ -102,10 +102,25 @@ async function importSilo(deps: ImportDeps, ctx: Context, siloId: string): Promi
   return inTransaction(deps.databases.pool('control'), ctx.request, (db) => loadSilo(db, siloId, 'import'), { readOnly: true });
 }
 
-export async function createImportSilo(deps: ImportDeps, ctx: Context, input: { name: string; purpose: string; retentionDays: number }): Promise<SiloView> {
+/**
+ * Their own model, stage 5: a person's own Silo is used by its owner under member.own_data, in place of the Silo
+ * permission any other needs, and by nobody else through these (its rows are kept to them by their own marking too).
+ */
+async function demandOn(deps: ImportDeps, ctx: Context, siloId: string, permission: string): Promise<void> {
+  const silo = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloRepo.findById(db, siloId), { readOnly: true });
+  if (silo?.ownerMembershipId == null) return demand(deps, ctx, permission, NOT_PERMITTED);
+  if (silo.ownerMembershipId !== ctx.request.membershipId) {
+    throw new AppError('forbidden', 'a person\'s own Silo is used by them alone', { code: NOT_PERMITTED, details: { permission: 'member.own_data' } });
+  }
+  return demand(deps, ctx, 'member.own_data', NOT_PERMITTED);
+}
+
+export async function createImportSilo(deps: ImportDeps, ctx: Context, input: { name: string; purpose: string; retentionDays: number; personal?: boolean | undefined })
+  : Promise<SiloView> {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
-  await demand(deps, ctx, 'silo.create', NOT_PERMITTED);
+  // Their own model, stage 5: a Silo of the person's own is made under member.own_data, theirs to use alone.
+  await demand(deps, ctx, input.personal === true ? 'member.own_data' : 'silo.create', NOT_PERMITTED);
   const organisationId = ctx.request.organisationId!;
   const id = uuidv7();
   await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
@@ -113,9 +128,10 @@ export async function createImportSilo(deps: ImportDeps, ctx: Context, input: { 
     await siloRepo.insert(db, {
       id, organisationId, kind: 'import', name: input.name, purpose: input.purpose, retentionDays: input.retentionDays, location: deps.location,
       status: 'provisioning', storeRef: importDatasetOf(organisationId, id), createdBy: creator,
+      ownerMembershipId: input.personal === true ? creator : null,
     });
     await recordEvent(db, ctx.request, ctx.correlationId, {
-      event: 'silo_created', resource: { type: 'silo', id }, detail: { kind: 'import', retention_days: input.retentionDays }, service: 'siloes-import',
+      event: 'silo_created', resource: { type: 'silo', id }, detail: { kind: 'import', retention_days: input.retentionDays, personal: input.personal === true }, service: 'siloes-import',
     });
   }).catch(nameTaken);
   return loadSiloView(deps, ctx, id);
@@ -147,7 +163,7 @@ export async function publishDefinition(deps: ImportDeps, ctx: Context, siloId: 
   input: { route: 'ai' | 'builder' | 'prebuilt'; document: DefinitionDocument; prebuilt?: string | undefined }) {
   await requireSiloes(deps, ctx);
   const publisher = person(ctx);
-  await demand(deps, ctx, 'silo.manage', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.manage');
   if (input.route === 'prebuilt') {
     // Only the catalogue's own document is published as prebuilt; a changed one is the builder's.
     const entry = prebuiltOf(input.prebuilt!);
@@ -216,7 +232,7 @@ async function answerAsSource(deps: ImportDeps, ctx: Context, siloId: string): P
 
 export async function listDefinitions(deps: ImportDeps, ctx: Context, siloId: string) {
   await requireSiloes(deps, ctx);
-  await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.import');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     await loadSilo(db, siloId, 'import');
     return { definitions: (await siloDefinitionRepo.listForSilo(db, siloId)).map(definitionView) };
@@ -226,7 +242,7 @@ export async function listDefinitions(deps: ImportDeps, ctx: Context, siloId: st
 /** The Silo's sources, in the order they were made (D271). */
 export async function listSources(deps: ImportDeps, ctx: Context, siloId: string) {
   await requireSiloes(deps, ctx);
-  await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.import');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     await loadSilo(db, siloId, 'import');
     return { sources: (await siloSourceRepo.listForSilo(db, siloId)).map(sourceView) };
@@ -237,7 +253,7 @@ export async function createSource(deps: ImportDeps, ctx: Context, siloId: strin
   { kind: 'upload'; definitionId?: string | undefined; keeps?: 'every_file' | 'latest_file' | undefined } | { kind: 'watched'; definitionId: string; pollIntervalMinutes: number }) {
   await requireSiloes(deps, ctx);
   const creator = person(ctx);
-  await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.import');
   const row = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const silo = open(await loadSilo(db, siloId, 'import'));
     if (input.definitionId !== undefined) {
@@ -367,7 +383,7 @@ function draftFixedWidthFile(bytes: Buffer, filename: string, encoding: Encoding
 export async function draftDefinition(deps: ImportDeps, ctx: Context, siloId: string, fileId: string) {
   await requireSiloes(deps, ctx);
   person(ctx);
-  await demand(deps, ctx, 'silo.manage', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.manage');
   const file = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     open(await loadSilo(db, siloId, 'import'));
     return siloFileRepo.findById(db, fileId);
@@ -444,7 +460,7 @@ export async function uploadSource(deps: ImportDeps, ctx: Context, siloId: strin
     (db) => pipelineScheduleRepo.grantedToPrincipal(db, ctx.request.servicePrincipalId!), { readOnly: true }) === undefined) {
     throw new AppError('forbidden', 'only a person, or a pipeline\'s schedule, puts files into a Silo', { code: 'siloes.person_required' });
   }
-  await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.import');
   const source = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     open(await loadSilo(db, siloId, 'import'));
     const found = await siloSourceRepo.findById(db, sourceId);
@@ -494,7 +510,7 @@ export async function completeUpload(deps: ImportDeps, ctx: Context, siloId: str
 
 export async function listFiles(deps: ImportDeps, ctx: Context, siloId: string): Promise<{ files: FileView[] }> {
   await requireSiloes(deps, ctx);
-  await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.import');
   await importSilo(deps, ctx, siloId);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({ files: (await siloFileRepo.listForSilo(db, siloId)).map(fileView) }),
     { readOnly: true });
@@ -507,7 +523,7 @@ export async function listFiles(deps: ImportDeps, ctx: Context, siloId: string):
  */
 export async function readFileWith(deps: ImportDeps, ctx: Context, siloId: string, fileId: string, definitionId: string): Promise<FileView> {
   await requireSiloes(deps, ctx);
-  await demand(deps, ctx, 'silo.import', NOT_PERMITTED);
+  await demandOn(deps, ctx, siloId, 'silo.import');
   const file = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     open(await loadSilo(db, siloId, 'import'));
     const found = await siloFileRepo.findById(db, fileId);

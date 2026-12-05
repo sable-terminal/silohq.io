@@ -97,7 +97,11 @@ export interface ReaderAccess {
    * metrics, and their calculations by id (each already a property of its type here, where its inputs are theirs to see).
    * A plan carries the calculations it uses, so the planner and executor never read this.
    */
-  own?: { names: OwnNames; metrics: MetricView[]; calculations: ReadonlyMap<string, PlanCalculation> } | undefined;
+  own?: {
+    names: OwnNames; metrics: MetricView[]; calculations: ReadonlyMap<string, PlanCalculation>;
+    /** Stage 5: the connections of their own data, each with its source's name. */
+    sources?: ReadonlyMap<string, string>;
+  } | undefined;
 }
 
 /**

@@ -26,6 +26,8 @@ export const WORKSPACE_EVENTS = [
   'pipeline_schedule_set', 'pipeline_schedule_removed', 'pipeline_schedule_paused', 'pipeline_schedule_resumed', 'pipeline_run_skipped',
   // A table kept by Silo: a pipeline's output made a Silo and an object type (D385)
   'pipeline_table_made', 'text_tables_found', 'text_table_kept', 'text_table_declined',
+  // Each person's own data (their own model, stage 5): a source added, read again from a newer file, failed, removed
+  'personal_source_added', 'personal_source_replaced', 'personal_source_failed', 'personal_source_removed',
   // AI agents (D236, beyond the spec)
   'ai_agent_created', 'ai_agent_saved', 'ai_agent_archived', 'ai_agent_shared', 'ai_agent_share_revoked',
   // Notebooks (D239, beyond the spec)

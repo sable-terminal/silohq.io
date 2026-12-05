@@ -58,6 +58,7 @@ export const ROUTES = {
   addFunctionEvalCase: { method: 'POST', path: '/api/v1/function-evals/:evalId/cases', keyed: false, session: 'complete', access: { permission: 'ontology.branch' }, writes: true },
   addIndexType: { method: 'POST', path: '/api/v1/object-indexes/:siloId/types', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   addMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
+  addMyFile: { method: 'POST', path: '/api/v1/my-model/sources', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   addMySet: { method: 'PUT', path: '/api/v1/my-model/sets', keyed: false, session: 'complete', access: 'own', writes: true },
   addScopeMember: { method: 'POST', path: '/api/v1/admin/scope-memberships', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: true },
   addShortcut: { method: 'POST', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -417,6 +418,7 @@ export const ROUTES = {
   listMyBackgroundJobs: { method: 'GET', path: '/api/v1/background-jobs', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyMemberships: { method: 'GET', path: '/api/v1/session/memberships', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   listMyPermittedScopes: { method: 'GET', path: '/api/v1/session/permitted-scopes', keyed: false, session: 'complete', access: 'own', writes: false },
+  listMySources: { method: 'GET', path: '/api/v1/my-model/sources', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyUseCaseQuestions: { method: 'GET', path: '/api/v1/fde/use-case-questions', keyed: false, session: 'complete', access: 'service', writes: false },
   listNotebooks: { method: 'GET', path: '/api/v1/notebooks', keyed: false, session: 'complete', access: 'own', writes: false },
   listNotebookShares: { method: 'GET', path: '/api/v1/notebooks/:notebookId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -681,6 +683,7 @@ export const ROUTES = {
   removeMyMetric: { method: 'DELETE', path: '/api/v1/my-model/metrics/:metricId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMyName: { method: 'DELETE', path: '/api/v1/my-model/names/:nameId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMySet: { method: 'DELETE', path: '/api/v1/my-model/sets/:setId', keyed: false, session: 'complete', access: 'own', writes: true },
+  removeMySource: { method: 'DELETE', path: '/api/v1/my-model/sources/:sourceId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeOntologyFieldAlias: { method: 'DELETE', path: '/api/v1/ontology/field-aliases/:aliasId', keyed: false, session: 'complete', access: 'service', writes: true },
   removePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/removal', keyed: false, session: 'complete', access: 'own', writes: true },
   removePrincipalRole: { method: 'POST', path: '/api/v1/governance/service-principals/:servicePrincipalId/roles/:roleId/remove', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -692,6 +695,7 @@ export const ROUTES = {
   renameAskThread: { method: 'PATCH', path: '/api/v1/ask/threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: true },
   renameConnection: { method: 'PATCH', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: 'service', writes: true },
   renameWorkspaceView: { method: 'PATCH', path: '/api/v1/workspace/views/:viewId', keyed: false, session: 'complete', access: 'own', writes: true },
+  replaceMyFile: { method: 'PUT', path: '/api/v1/my-model/sources/:sourceId/file', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   replyToSupportTicket: { method: 'POST', path: '/api/v1/support/tickets/:ticketId/messages', keyed: false, session: 'complete', access: 'service', writes: true },
   requestAllowlistEntry: { method: 'POST', path: '/api/v1/actions/connections/:connectionId/actuation-allowlist/requests', keyed: false, session: 'complete', access: 'service', writes: true },
   requestDeclassification: { method: 'POST', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: { permission: 'marking.declassify' }, writes: true },
@@ -961,6 +965,7 @@ export interface Routes {
   addFunctionEvalCase: typeof m38.addFunctionEvalCase;
   addIndexType: typeof m19.addIndexTypeRoute;
   addMediaItem: typeof m13.addMediaItem;
+  addMyFile: typeof m38.addMyFile;
   addMySet: typeof m22.addMySet;
   addScopeMember: typeof m3.addScopeMember;
   addShortcut: typeof m38.addShortcut;
@@ -1320,6 +1325,7 @@ export interface Routes {
   listMyBackgroundJobs: typeof m15.listMyBackgroundJobs;
   listMyMemberships: typeof m0.listMyMemberships;
   listMyPermittedScopes: typeof m0.listMyPermittedScopes;
+  listMySources: typeof m38.listMySources;
   listMyUseCaseQuestions: typeof m12.listMyUseCaseQuestions;
   listNotebooks: typeof m38.listNotebooks;
   listNotebookShares: typeof m38.listNotebookShares;
@@ -1584,6 +1590,7 @@ export interface Routes {
   removeMyMetric: typeof m22.removeMyMetric;
   removeMyName: typeof m22.removeMyName;
   removeMySet: typeof m22.removeMySet;
+  removeMySource: typeof m38.removeMySource;
   removeOntologyFieldAlias: typeof m20.removeOntologyFieldAlias;
   removePipelineSchedule: typeof m38.removePipelineSchedule;
   removePrincipalRole: typeof m14.removePrincipalRole;
@@ -1595,6 +1602,7 @@ export interface Routes {
   renameAskThread: typeof m4.renameAskThread;
   renameConnection: typeof m10.renameConnectionRoute;
   renameWorkspaceView: typeof m38.renameWorkspaceView;
+  replaceMyFile: typeof m38.replaceMyFile;
   replyToSupportTicket: typeof m35.replyToSupportTicket;
   requestAllowlistEntry: typeof m2.requestAllowlistEntry;
   requestDeclassification: typeof m14.requestDeclassification;

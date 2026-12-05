@@ -13,6 +13,9 @@
 // uses a calculation carries it (plan.contract.ts planCalculation), so a rerun means what it meant; a metric is expanded
 // into the plan's measures when the plan is made, as the organisation's are.
 //
+// Stage 5: their own data (a spreadsheet kept in a Silo of theirs under a marking only they hold) is served by workspace
+// (contracts/workspace/personalSource.contract.ts); its kinds of thing reach their vocabulary marked ownData.
+//
 // Stage 4: Silo learns from how each person works (workspace.usage_counts): what they open, ask about and show, counted
 // by reference and day, never a value, a question's words or a filter's value. It changes what comes first for them
 // (Explore's list, a type's columns, Ask's suggestions, Home, findings), never what anyone may see. On unless they switch
@@ -280,5 +283,12 @@ export const readMemberModel = defineContract({
   service: 'compile', name: 'readMemberModel', method: 'POST', path: '/v1/members/:membershipId/model-reads', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ membershipId: z.uuid() }),
-  response: z.object({ ...ownModel, learning: learningView }),
+  response: z.object({
+    ...ownModel, learning: learningView,
+    /** Stage 5: their own data, as an administrator sees it: that it exists, its size and when it was last read; never its rows. */
+    sources: z.array(z.object({
+      id: z.uuid(), kind: z.enum(['file']), name: z.string(), filename: z.string(), status: z.enum(['reading', 'ready', 'failed']),
+      sizeBytes: z.number().int(), createdAt: z.string(), lastReadAt: z.string().nullable(),
+    })),
+  }),
 });

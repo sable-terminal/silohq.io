@@ -12,6 +12,9 @@
 // - Field policies deny, mask or redact a source field or a property for an audience,
 //   resolved before any plan exists (57.4). Managed with marking.manage (the spec names no
 //   permission of their own), at their audience's scope or organisation-wide.
+// - A person's own marking (their own model, stage 5): one per source of theirs, held by them alone from the moment
+//   it is made. No administrator grants, revokes or retires it, and it is not listed with the organisation's; its
+//   owner applies it to their own Silo only. Ended by its owner (the source removed), it is held by nobody.
 
 import { declassifierMembershipRepo } from '../../repos/gov/index.repo.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -19,6 +22,7 @@ import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { MARKABLE } from '../../contracts/policy/governance.contract.ts';
 import { clearanceRepo, markingRepo, resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import { connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
+import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import type { Clearance } from '../../models/gov/clearance.model.ts';
 import type { Marking } from '../../models/gov/marking.model.ts';
 import type { FieldPolicy } from '../../models/iam/fieldPolicy.model.ts';
@@ -62,8 +66,10 @@ export async function createMarking(deps: AdminDeps, ctx: HandlerContext, input:
 export async function listMarkings(deps: AdminDeps, ctx: HandlerContext, includeRetired: boolean): Promise<Marking[]> {
   const subject = await requireActor(deps, ctx);
   const markings = await tx(deps, subject, (db) => markingRepo.list(db, includeRetired));
-  if (await may(deps, subject, 'marking.manage')) return markings;
-  return markings.filter((m) => subject.satisfied.has(m.id));
+  // A person's own markings are theirs: listed to their owner alone, never with the organisation's.
+  const own = (m: Marking) => m.ownerMembershipId === null || m.ownerMembershipId === subject.actor.membershipId;
+  if (await may(deps, subject, 'marking.manage')) return markings.filter((m) => m.ownerMembershipId === null);
+  return markings.filter((m) => subject.satisfied.has(m.id) && own(m));
 }
 
 export async function retireMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string): Promise<Marking> {
@@ -72,6 +78,7 @@ export async function retireMarking(deps: AdminDeps, ctx: HandlerContext, markin
   return tx(deps, subject, async (db) => {
     const marking = await markingRepo.findById(db, markingId);
     if (!marking) throw new AppError('not_found', 'no such marking', { code: 'marking.not_found' });
+    if (marking.ownerMembershipId !== null) throw ownMarking();
     if (marking.retiredAt !== null) return marking;
     const row = (await markingRepo.update(db, markingId, { retiredAt: new Date().toISOString(), version: marking.version + 1 }))!;
     await recordPolicyEvent(db, { ...event(ctx, subject), event: 'marking_retired', resource: { type: 'marking', id: markingId } });
@@ -88,7 +95,13 @@ export async function applyMarking(deps: AdminDeps, ctx: HandlerContext, input: 
   const { type, id } = input.resource;
   const marking = await tx(deps, subject, (db) => markingRepo.findById(db, input.markingId));
   if (!marking || marking.retiredAt !== null) throw new AppError('not_found', 'no such marking', { code: 'marking.not_found' });
-  if (!await may(deps, subject, 'marking.manage', { organisationWide: true })) {
+  if (marking.ownerMembershipId !== null) {
+    // A person's own marking: by its owner, on a Silo of their own, and nowhere else (it would hide the organisation's).
+    const silo = type === 'silo' ? await tx(deps, subject, (db) => siloRepo.findById(db, id)) : undefined;
+    if (marking.ownerMembershipId !== actor || silo === undefined || silo.ownerMembershipId !== actor) {
+      throw new AppError('forbidden', 'a person\'s own marking is applied by them, to a Silo of their own', { code: 'marking.own_marking' });
+    }
+  } else if (!await may(deps, subject, 'marking.manage', { organisationWide: true })) {
     // An admin: a connection owned within their subtree, and a marking they hold (spec 58.10).
     const facts = type === 'connection' ? await tx(deps, subject, (db) => connectionGrantRepo.connectionFacts(db, id)) : undefined;
     if (facts === undefined) await demand(deps, ctx, subject, 'marking.manage', { organisationWide: true });
@@ -148,6 +161,7 @@ export async function grantClearance(deps: AdminDeps, ctx: HandlerContext, input
   return tx(deps, subject, async (db) => {
     const marking = await markingRepo.findById(db, input.markingId);
     if (!marking || marking.retiredAt !== null) throw new AppError('not_found', 'no such marking', { code: 'marking.not_found' });
+    if (marking.ownerMembershipId !== null) throw ownMarking();
     if (marking.kind === 'purpose') {
       throw new AppError('validation', 'a purpose is not cleared: grant eligibility to declare it (spec 58.5)', { code: 'clearance.purpose_marking' });
     }
@@ -178,6 +192,7 @@ export async function revokeClearance(deps: AdminDeps, ctx: HandlerContext, clea
   return tx(deps, subject, async (db) => {
     const before = await clearanceRepo.findById(db, clearanceId);
     if (!before) throw new AppError('not_found', 'no such clearance', { code: 'clearance.not_found' });
+    if ((await markingRepo.findById(db, before.markingId))?.ownerMembershipId != null) throw ownMarking();
     if (before.revokedAt !== null) return before;
     const row = (await clearanceRepo.update(db, clearanceId, { revokedAt: new Date().toISOString(), revokedBy: revoker }))!;
     await recordPolicyEvent(db, {
@@ -195,6 +210,60 @@ export async function listClearances(deps: AdminDeps, ctx: HandlerContext, filte
     await demand(deps, ctx, subject, 'clearance.grant', { organisationWide: true });
   }
   return tx(deps, subject, (db) => clearanceRepo.list(db, filter));
+}
+
+// ----------------------------------------------------------------------------- a person's own markings (stage 5)
+
+const ownMarking = () => new AppError('forbidden', 'a person\'s own marking is theirs: they share it themselves, and nobody else grants, revokes or retires it',
+  { code: 'marking.own_marking' });
+
+/** See createOwnMarking: a compartment of theirs, and their clearance for it, in one transaction. */
+export async function createOwnMarking(deps: AdminDeps, ctx: HandlerContext, sourceName: string): Promise<Marking> {
+  const subject = await requireActor(deps, ctx);
+  const owner = membershipOf(subject);
+  const id = uuidv7();
+  const named = (name: string) => tx(deps, subject, async (db) => {
+    const row = await markingRepo.insert(db, {
+      id, organisationId: subject.actor.organisationId, name, kind: 'compartment', rank: null, ownerMembershipId: owner,
+      description: 'A person\'s own data, kept to them alone until they share it.', createdBy: owner,
+    });
+    const clearance = await clearanceRepo.insert(db, {
+      id: uuidv7(), organisationId: subject.actor.organisationId, membershipId: owner, servicePrincipalId: null, markingId: id,
+      markingKind: 'compartment', grantedBy: owner, expiresAt: null,
+    });
+    await recordPolicyEvent(db, { ...event(ctx, subject), event: 'marking_created', resource: { type: 'marking', id }, detail: { kind: 'compartment', own: true } });
+    await recordPolicyEvent(db, {
+      ...event(ctx, subject), event: 'clearance_granted', subjectMembershipId: owner, resource: { type: 'clearance', id: clearance.id },
+      detail: { marking_id: id, holder_kind: 'membership', holder_id: owner },
+    });
+    return row;
+  });
+  const base = `Own data: ${sourceName}`.slice(0, 180);
+  try {
+    return await named(base);
+  } catch (error) {
+    // Another person's source of the same name: told apart by the end of this one's id.
+    if (isUniqueViolation(error)) return named(`${base} (${id.slice(-6)})`);
+    throw error;
+  }
+}
+
+/** See endOwnMarking. Ending one already ended changes nothing. */
+export async function endOwnMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string): Promise<{ ended: boolean }> {
+  const subject = await requireActor(deps, ctx);
+  const owner = membershipOf(subject);
+  return tx(deps, subject, async (db) => {
+    const marking = await markingRepo.findById(db, markingId);
+    if (!marking || marking.ownerMembershipId !== owner) throw new AppError('not_found', 'no such marking of yours', { code: 'marking.not_found' });
+    const live = (await clearanceRepo.list(db, { markingId })).filter((c) => c.revokedAt === null);
+    for (const c of live) {
+      await clearanceRepo.update(db, c.id, { revokedAt: new Date().toISOString(), revokedBy: owner });
+      await recordPolicyEvent(db, {
+        ...event(ctx, subject), event: 'clearance_revoked', subjectMembershipId: c.membershipId, resource: { type: 'clearance', id: c.id }, detail: { marking_id: markingId },
+      });
+    }
+    return { ended: live.length > 0 };
+  });
 }
 
 // ----------------------------------------------------------------------------- field policies

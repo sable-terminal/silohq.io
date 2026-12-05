@@ -30,6 +30,7 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import {
   conceptTemplateRepo, contributingObjectRepo, fieldAliasRepo, fieldProfileRepo, linkTypeRepo, objectTypeRepo, ontologyBranchRepo, ontologyProposalRepo,
 } from '../../repos/ontology/index.repo.ts';
+import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { classify, diff, findById, highest, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
@@ -363,10 +364,11 @@ function overlapDecisions(findings: readonly OverlapFinding[], source: SourceSch
 }
 
 export async function startDerivation(deps: OntologyDeps, ctx: Context, connectionId: string,
-  options: { profile?: boolean; overlap?: boolean; /** D379: only these source objects. */ only?: readonly string[] } = {})
+  options: { profile?: boolean; overlap?: boolean; /** D379: only these source objects. */ only?: readonly string[];
+    /** Their own model, stage 5: a person's own file, its owner checked by derivePersonal. */ personal?: boolean } = {})
   : Promise<ProposalView> {
   const actor = acting(ctx);
-  await demand(deps, ctx, 'ontology.propose');
+  if (options.personal !== true) await demand(deps, ctx, 'ontology.propose');
   const main = await mainBranch(deps, actor);
   // discover objects -> profile fields -> ... (spec 22.2): best effort, outside the transaction.
   if (options.profile !== false) await profileObjects(deps, ctx, connectionId);
@@ -473,17 +475,18 @@ type DecisionInput =
   | { decisionId: string; action: 'reject' }
   | { decisionId: string; action: 'correct'; objectType?: ObjectTypeProposal | undefined; linkType?: LinkTypeProposal | undefined };
 
-export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposalId: string, inputs: DecisionInput[])
+export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposalId: string, inputs: DecisionInput[], personal = false)
   : Promise<{ proposal: ProposalView; version: VersionView | null; followUpProposalId: string | null }> {
   const actor = person(ctx, 'confirming');
-  await demand(deps, ctx, 'ontology.confirm');
+  if (!personal) await demand(deps, ctx, 'ontology.confirm');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const p = await ontologyProposalRepo.lock(db, proposalId);
     if (!p) throw new AppError('not_found', 'no such proposal', { code: 'ontology.proposal_not_found' });
     if (p.origin !== 'derivation') throw new AppError('conflict', 'only a derivation proposal has decisions', { code: 'ontology.not_derivation' });
     if (p.status !== 'in_review') throw new AppError('conflict', `the proposal is ${p.status}`, { code: 'ontology.proposal_not_open' });
     // D375 (spec 25.4 as amended): the person who asked for it may confirm it, unless its system asks for a second person.
-    await demandSecondReviewer(db, p, actor.membershipId);
+    // A person's own file is seen by them alone: theirs to confirm.
+    if (!personal) await demandSecondReviewer(db, p, actor.membershipId);
     const stored = (p.changes as unknown as { decisions?: DecisionView[] }).decisions ?? [];
     const byId = new Map(stored.map((d) => [d.id, d]));
     const seen = new Set<string>();
@@ -690,6 +693,39 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
   }
   if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposal: decided.proposal, reason: 'needs_manage' };
   const merged = await mergeProposal(deps, ctx, decided.proposal.id);
+  return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };
+}
+
+/**
+ * Their own model, stage 5: a person's own file, kept in an Import Silo of theirs, made kinds of thing as them, under
+ * member.own_data rather than the organisation-model permissions: what it makes is hidden from everyone without its
+ * owner's marking, so it is theirs to confirm. Never joined to a type that exists and never linked to one (that would
+ * put the organisation's behind their marking), so no other system is read for it. Each source object is its own type,
+ * called as they named it.
+ */
+export async function derivePersonal(deps: OntologyDeps, ctx: Context, connectionId: string, displayName: string): Promise<AutoOutcome> {
+  const actor = person(ctx, 'adding their own data');
+  const silo = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => siloRepo.findImportBySourceConnection(db, connectionId), { readOnly: true });
+  if (silo?.ownerMembershipId !== actor.membershipId) {
+    throw new AppError('forbidden', 'only a Silo of your own is made kinds of thing this way', { code: 'ontology.not_own_data' });
+  }
+  await demand(deps, ctx, 'member.own_data');
+  const fresh = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const mapped = new Set(await contributingObjectRepo.sourceObjectsOf(db, connectionId));
+    return (await createSourceSchemas(db).of(connectionId)).objects.map((o) => o.name).filter((name) => !mapped.has(name));
+  }, { readOnly: true });
+  if (fresh.length === 0) return { outcome: 'nothing_new' };
+  const proposal = await startDerivation(deps, ctx, connectionId, { only: fresh, overlap: false, personal: true });
+  const inputs: DecisionInput[] = proposal.decisions.flatMap((d): DecisionInput[] => {
+    if (d.kind !== 'object_type' || d.evidence.some((e) => e.source === 'overlap')) return [];
+    const named = fresh.length === 1 && d.definition.displayName !== displayName;
+    return [named
+      ? { decisionId: d.id, action: 'correct', objectType: { ...d.definition, displayName, pluralName: pluralOf(displayName) } }
+      : { decisionId: d.id, action: 'accept' }];
+  });
+  const decided = await confirmDecisions(deps, ctx, proposal.id, inputs, true);
+  if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposal: decided.proposal, reason: 'needs_manage' };
+  const merged = await mergeProposal(deps, ctx, decided.proposal.id, true);
   return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };
 }
 

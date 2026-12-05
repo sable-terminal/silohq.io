@@ -295,3 +295,36 @@ Each stage is built and tested whole (database, server, web, browser) before the
   every count; events), maintenance.test (counts past 180 days removed), and a browser test in explorer.test (a type opened
   and a column sorted counted; the type used most first in Explore, saying why; the column shown early; Home's Most used;
   Your model's table, switched off and on, and reset).
+
+### 5. Their own data: files (5 December 2026)
+
+- **A spreadsheet becomes a kind of thing they alone see.** From Your model ("Add a spreadsheet": what one row is called,
+  and a .csv, .tsv, .xlsx or .xls file up to 8 MB), workspace takes the file down the road any file takes into an Import
+  Silo, as the person, under the new permission `member.own_data` (held by every role through Member; an administrator
+  can take it away). Kept in `workspace.personal_sources`.
+  1. A marking of their own for it (`gov.markings.owner_membership_id`, a compartment): held by them alone from the
+     moment it is made. No administrator grants, revokes or retires it, and it is not listed with the organisation's
+     markings; its owner applies it to their own Silo only (`marking.own_marking` otherwise).
+  2. An Import Silo of their own (`siloes.siloes.owner_membership_id`), under the organisation's residency and counted in
+     its plan, carrying that marking, so the connection it answers through carries it too. Its upload point, definitions
+     and files are used by its owner under `member.own_data` and by nobody else.
+  3. The file uploaded, a definition drafted from it (a table never asks a model), published, and the file read with it.
+  4. Its kind of thing made as theirs (ontology `derivePersonal`, through `deriveAndApply` with `personal`): never joined
+     to a type that exists and never linked to one (that would put the organisation's behind their marking), so no other
+     system is read for it; called by their name, applied without review because nobody else can see it.
+- **Seen by them alone, a super admin included.** The type is in the organisation's model, but everyone without the
+  marking is refused it as they are any marked type. Their vocabulary marks it `ownData` (Explore's header says "Your own
+  data, from your spreadsheet Budget line: seen by you alone"), and Ask is told "The asker's own data, from their
+  spreadsheet "Budget line"".
+- **A newer file** replaces its rows (the upload point keeps only the newest file); the kind of thing stays the same.
+- **Removed**, nobody holds its marking any longer, so its kind of thing is seen by nobody at once, its owner included.
+  Its rows stay in the organisation's store, seen by nobody, until an administrator purges its Silo.
+- **Administrators** see in an administrator's read (People) that each source exists, its file, size and when it was
+  last read, never its rows; the Silo's files are refused them (`import.not_permitted`).
+- *Changed from the design:* the design had one personal marking per person; it is one per source, so removing one hides
+  that one alone, and stage 6 can share one source without the rest. Documents and systems are not yet: a file must read
+  as a table, and connecting a system for oneself waits for an administrator's per-provider allowance (next).
+- **Tests:** ownData.test (server: added by a member, in their words, its rows in their Silo; no administrator lists,
+  grants or moves its marking or opens its Silo; the administrator's read; replaced; removed and seen by nobody),
+  calculation.test (what the model is told), the database tests (143 permissions), and a browser test (web
+  ownData.test: added from Your model, opened in Explore as theirs, removed).

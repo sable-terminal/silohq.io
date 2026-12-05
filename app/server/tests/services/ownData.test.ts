@@ -1,0 +1,123 @@
+// Each person's own data (their own model, stage 5; docs/siloPersonalModel.doc.md): a spreadsheet a member adds becomes a
+// kind of thing they alone see, kept in a Silo of theirs under a marking no administrator grants; replaced by a newer
+// file; removed, seen by nobody.
+
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { getVocabulary } from '../../src/contracts/compile/compile.contract.ts';
+import { readMemberModel } from '../../src/contracts/compile/personalModel.contract.ts';
+import { importTableOf } from '../../src/contracts/import-loader/load.contract.ts';
+import { applyMarking, grantClearance, listMarkings } from '../../src/contracts/policy/governance.contract.ts';
+import { listFiles } from '../../src/contracts/siloes/import.contract.ts';
+import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
+import { addMyFile, listMySources, removeMySource, replaceMyFile } from '../../src/contracts/workspace/personalSource.contract.ts';
+import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
+import { service as compileService } from '../../src/routes/compile/index.route.ts';
+import { createFilesService } from '../../src/routes/files/index.route.ts';
+import { createImportLoaderService } from '../../src/routes/import-loader/index.route.ts';
+import { createSiloesCaptureService } from '../../src/routes/siloes-capture/index.route.ts';
+import { createSiloesImportService } from '../../src/routes/siloes-import/index.route.ts';
+import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
+import { createSiloStore } from '../../src/services/connect-runtime/siloStore.service.ts';
+import { inTx } from '../db/harness.helper.ts';
+import { createMemoryStore } from './memoryStore.helper.ts';
+import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+import { createFakeBigQuery } from './warehouse.helper.ts';
+import { freePort } from './writeback.helper.ts';
+
+let r: RecognitionCell;
+let bq: ReturnType<typeof createFakeBigQuery>;
+let gateway: RecognitionCell['gateway'];
+const store = createMemoryStore();
+const sql = (text: string, values: unknown[] = []) => inTx(r.cell.app, { orgId: r.cell.org }, () => r.cell.app.query(text, values));
+const base64 = (text: string) => Buffer.from(text).toString('base64');
+const until = async <T>(what: string, check: () => Promise<T | undefined>): Promise<T> => {
+  for (let i = 0; i < 300; i++) {
+    const found = await check();
+    if (found !== undefined) return found;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+};
+
+before(async () => {
+  bq = createFakeBigQuery();
+  r = await startRecognitionCell([{ definition: compileService, name: 'compile' }], { siloStore: createSiloStore(bq, 'silo-test-proj') });
+  const env = {
+    BIGQUERY_PROJECT_ID: 'silo-test-proj', BIGQUERY_LOCATION: 'europe-west2', SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20',
+    SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02', SILOES_PURGE_POLL_SECONDS: '1', SILOES_IMPORT_PROCESS_SECONDS: '1', SILOES_TEXT_SECONDS: '1',
+    SILOES_CAPTURE_DRAIN_SECONDS: '1', SILOES_RETENTION_SWEEP_SECONDS: '604800', OBJECT_STORE: 's3', OBJECT_BUCKET_SILOES: 'silo-test-siloes',
+    OBJECT_BUCKET_FILES: 'silo-test-files', S3_ENDPOINT: 'http://127.0.0.1:1', S3_REGION: 'eu-west-2', S3_FORCE_PATH_STYLE: 'true',
+  };
+  await r.cell.start(approvalsService, 'approvals', 'test_app');
+  await r.cell.start(createImportLoaderService({ bigQuery: bq }), 'import-loader', 'test_app', env);
+  const filesPort = await freePort();
+  await r.cell.start(createSiloesCaptureService({ store }), 'siloes-capture', 'test_app', { ...env, SERVICE_URL_FILES: `http://127.0.0.1:${filesPort}` });
+  const big = { HTTP_MAX_BODY_BYTES: String(8 * 1024 * 1024) };
+  await r.cell.start(createSiloesImportService({ store }), 'siloes-import', 'test_app', { ...env, ...big });
+  await r.cell.start(createFilesService({ store, mediaSyncs: false }), 'files', 'test_app', { ...env, ...big, HTTP_PORT: String(filesPort) });
+  await r.cell.start(createWorkspaceService({ sweep: false }), 'workspace', 'test_app', big);
+  gateway = r.cell.client('gateway');
+  await gateway.call(setSiloesEnabled, { body: { enabled: true } }, r.cell.as(r.root));
+  await sql('update iam.organisations set storage_enabled = true where id = $1', [r.cell.org]);
+});
+
+after(async () => {
+  await r?.close();
+});
+
+describe('each person\'s own data (their own model, stage 5)', () => {
+  let sourceId: string;
+  let typeId: string;
+  const vocabOf = async (who: RecognitionCell['root']) => (await gateway.call(getVocabulary, { query: {} }, r.cell.as(who))).objectTypes;
+  const rows = () => bq.table(importTableOf('budget'))?.appended ?? [];
+
+  test('a member adds a spreadsheet: a kind of thing they alone see, in their words, its rows kept in a Silo of theirs', async () => {
+    const csv = 'item,amount,month\nTea,12.5,2026-11\nCoffee,30,2026-11\nPaper,8,2026-12\n';
+    const added = await gateway.call(addMyFile, { body: { name: 'Budget line', filename: 'budget.csv', contentBase64: base64(csv) } }, r.keyed(r.viewer));
+    assert.equal(added.status, 'ready', added.failure ?? '');
+    assert.equal(added.objectTypeIds.length, 1);
+    sourceId = added.id;
+    typeId = added.objectTypeIds[0]!;
+    const mine = (await vocabOf(r.viewer)).find((t) => t.id === typeId)!;
+    assert.deepEqual([mine.displayName, mine.pluralName, mine.ownData], ['Budget line', 'Budget lines', 'Budget line']);
+    assert.ok(mine.properties.some((p) => p.apiName === 'amount'), mine.properties.map((p) => p.apiName).join(', '));
+    for (const who of [r.root, r.editor]) assert.ok(!(await vocabOf(who)).some((t) => t.id === typeId), 'nobody else sees it, a super admin included');
+    assert.equal((await until('its rows', async () => (rows().length === 3 ? rows() : undefined))).length, 3);
+    assert.deepEqual((await gateway.call(listMySources, {}, r.cell.as(r.viewer))).sources.map((x) => [x.name, x.filename, x.status]), [['Budget line', 'budget.csv', 'ready']]);
+    await assert.rejects(gateway.call(addMyFile, { body: { name: 'budget line', filename: 'other.csv', contentBase64: base64('a\n1\n') } }, r.keyed(r.viewer)),
+      { code: 'workspace.own_source_name_taken' });
+    await assert.rejects(gateway.call(addMyFile, { body: { name: 'Notes', filename: 'notes.txt', contentBase64: base64('hello') } }, r.keyed(r.viewer)), { category: 'validation' });
+  });
+
+  test('nobody else uses it: no administrator lists, grants or moves its marking, nor opens its Silo; they see that it exists, never its rows', async () => {
+    const { rows: [own] } = await sql('select marking_id, silo_id from workspace.personal_sources where id = $1', [sourceId]);
+    assert.ok(!(await gateway.call(listMarkings, { query: {} }, r.cell.as(r.root))).markings.some((m) => m.id === own.marking_id), 'not listed with the organisation\'s');
+    await assert.rejects(gateway.call(grantClearance, { body: { markingId: own.marking_id, holder: { kind: 'membership', id: r.root.membershipId } } }, r.cell.as(r.root)),
+      { code: 'marking.own_marking' });
+    await assert.rejects(gateway.call(applyMarking, { body: { markingId: own.marking_id, resource: { type: 'connection', id: r.crm } } }, r.cell.as(r.root)),
+      { code: 'marking.own_marking' }, 'never on the organisation\'s');
+    await assert.rejects(gateway.call(listFiles, { params: { siloId: own.silo_id } }, r.cell.as(r.root)), { code: 'import.not_permitted' });
+    const read = await gateway.call(readMemberModel, { params: { membershipId: r.viewer.membershipId } }, r.cell.as(r.root));
+    assert.deepEqual(read.sources.map((x) => [x.name, x.filename, x.status, x.sizeBytes > 0]), [['Budget line', 'budget.csv', 'ready', true]]);
+    assert.ok(!JSON.stringify(read).includes('Coffee'), 'never its rows');
+    // Another person can neither change nor remove it.
+    await assert.rejects(gateway.call(replaceMyFile, { params: { sourceId }, body: { filename: 'budget.csv', contentBase64: base64('item\nx\n') } }, r.keyed(r.editor)),
+      { code: 'workspace.own_source_unknown' });
+    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId } }, r.cell.as(r.editor)), { removed: false });
+  });
+
+  test('a newer file replaces its rows; removed, it is seen by nobody, its owner included', async () => {
+    const csv = 'item,amount,month\nTea,12.5,2026-11\nCoffee,30,2026-11\nPaper,8,2026-12\nInk,4,2026-12\n';
+    const replaced = await gateway.call(replaceMyFile, { params: { sourceId }, body: { filename: 'budget.csv', contentBase64: base64(csv) } }, r.keyed(r.viewer));
+    assert.equal(replaced.status, 'ready', replaced.failure ?? '');
+    assert.deepEqual(replaced.objectTypeIds, [typeId], 'the same kind of thing');
+    await until('the newer rows', async () => (rows().length === 4 ? rows() : undefined));
+    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId } }, r.cell.as(r.viewer)), { removed: true });
+    assert.ok(!(await vocabOf(r.viewer)).some((t) => t.id === typeId), 'removed: its owner no longer sees it either');
+    assert.deepEqual((await gateway.call(listMySources, {}, r.cell.as(r.viewer))).sources, []);
+    const { rows: events } = await r.cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_source_%' order by seq`, [r.cell.org]);
+    assert.deepEqual(events.map((e) => e.event), ['personal_source_added', 'personal_source_replaced', 'personal_source_removed']);
+  });
+});

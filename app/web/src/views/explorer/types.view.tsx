@@ -556,6 +556,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
           {answer !== undefined && answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} stood alone for want of a match key` : ''}
           {/* Every adaptation says why: the name is theirs, and the organisation's is beside it. */}
           {type.organisationPluralName !== undefined ? ` · Your name for ${type.organisationPluralName}` : ''}
+          {type.ownData !== undefined ? ` · Your own data, from your spreadsheet ${type.ownData}: seen by you alone` : ''}
         </>
       )}
       actions={(

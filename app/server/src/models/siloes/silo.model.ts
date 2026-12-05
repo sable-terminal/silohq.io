@@ -35,6 +35,11 @@ export interface Silo {
    * the connections it reads.
    */
   servicePrincipalId: string | null;
+  /**
+   * A person's own Import Silo (their own model, stage 5): used by them under member.own_data, its
+   * rows kept to them by their own marking.
+   */
+  ownerMembershipId: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -59,6 +64,7 @@ export interface NewSilo {
   actionLedgerEnabledAt?: string | null;
   actionLedgerIncludeValues?: boolean | null;
   servicePrincipalId?: string | null;
+  ownerMembershipId?: string | null;
   createdBy: string;
   createdAt?: string;
   updatedAt?: string;
@@ -103,6 +109,7 @@ export const siloTable: TableSpec<Silo> = {
     actionLedgerEnabledAt: '"action_ledger_enabled_at"',
     actionLedgerIncludeValues: '"action_ledger_include_values"',
     servicePrincipalId: '"service_principal_id"',
+    ownerMembershipId: '"owner_membership_id"',
     createdBy: '"created_by"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
@@ -126,6 +133,7 @@ export const siloTable: TableSpec<Silo> = {
     '"action_ledger_enabled_at" as "actionLedgerEnabledAt"',
     '"action_ledger_include_values" as "actionLedgerIncludeValues"',
     '"service_principal_id" as "servicePrincipalId"',
+    '"owner_membership_id" as "ownerMembershipId"',
     '"created_by" as "createdBy"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',

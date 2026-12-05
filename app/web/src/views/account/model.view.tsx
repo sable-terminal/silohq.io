@@ -29,6 +29,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { plural } from '../../utils/format.util.ts';
 import { metricSentence, metricValue, type Metric } from '../ontology/metricWords.view.ts';
 import { CalculationDialog, OwnMetricDialog, recipeWords, type CalculationPreset, type OwnCalculation, type OwnMetric } from './measures.view.tsx';
+import { OwnData, TheirOwnData } from './ownData.view.tsx';
 import styles from './account.view.module.css';
 
 type OwnName = Output<'readMyModel'>['names'][number];
@@ -423,6 +424,7 @@ export function YourModel() {
         {removeSet.error !== undefined ? <ErrorMessage error={removeSet.error} /> : null}
         <KeptFromLenses />
       </Section>
+      <OwnData />
       <Learned />
       <Section title="Who has looked" description="Each time an administrator looked at your model, newest first.">
         <QueryView query={model} what="Who has looked" isEmpty={(d) => d.reads.length === 0} empty={<EmptyNote>No administrator has looked at your model.</EmptyNote>}>
@@ -458,7 +460,7 @@ export function TheirModelTables({ model }: { model: Output<'readMemberModel'> }
     </>
   );
   if (model.names.length + model.calculations.length + model.metrics.length + model.sets.length === 0) {
-    return <><EmptyNote>They have not named, calculated or measured anything of their own.</EmptyNote>{learned}</>;
+    return <><EmptyNote>They have not named, calculated or measured anything of their own.</EmptyNote><TheirOwnData sources={model.sources} />{learned}</>;
   }
   return (
     <>
@@ -486,6 +488,7 @@ export function TheirModelTables({ model }: { model: Output<'readMemberModel'> }
           { id: 'what', header: 'Measures', cell: (m) => (lookup?.types.has(m.objectTypeId) === true ? metricSentence(asMetric(m), names) : <span className={styles.muted}>On something you cannot see</span>) },
         ]} />
       ) : null}
+      <TheirOwnData sources={model.sources} />
       {learned}
     </>
   );

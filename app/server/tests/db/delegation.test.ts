@@ -68,12 +68,12 @@ after(async () => {
 });
 
 describe('the permission catalogue (spec 76, 57.2)', () => {
-  // 142: spec 76's catalogue less connector.promote and connector.tier_promote, the marketplace's, dropped on 2026-11-23,
+  // 143: spec 76's catalogue less connector.promote and connector.tier_promote, the marketplace's, dropped on 2026-11-23,
   // and workbook.save, report.save, process.save, pipeline.save, ai_agent.save, notebook.save and model.save, beyond the spec (D232 to D240),
-  // and member.model_read (each person's own model, 4 Dec 2026).
-  test('142 permissions, seeded and fixed', async () => {
+  // and member.model_read and member.own_data (each person's own model, 4 and 5 Dec 2026).
+  test('143 permissions, seeded and fixed', async () => {
     const { rows } = await migrate.query('select count(*)::int as n from iam.permissions');
-    assert.equal(rows[0].n, 142);
+    assert.equal(rows[0].n, 143);
     await assert.rejects(app.query(`insert into iam.permissions (id, category, scopeable, description) values ('x.y', 'standard', true, 'x')`),
       /permission denied/);
   });
@@ -84,7 +84,7 @@ describe('the permission catalogue (spec 76, 57.2)', () => {
       `select r.name, count(*)::int as n from iam.role_permissions rp join iam.roles r on r.id = rp.role_id
        where rp.organisation_id = $1 group by r.name`, [org]));
     const byName = Object.fromEntries(counts.rows.map((r) => [r.name, r.n]));
-    assert.equal(byName['Super admin'], 134, 'every customer permission but actuation.approve, the Physical operations role\'s alone (47.8)');
+    assert.equal(byName['Super admin'], 135, 'every customer permission but actuation.approve, the Physical operations role\'s alone (47.8)');
     assert.equal(byName['Physical operations'], 1);
     const fresh = await createOrganisation(app, 'fresh');
     const version = await inTx(app, { orgId: fresh }, () => app.query('select version from iam.policy_versions where organisation_id = $1', [fresh]));

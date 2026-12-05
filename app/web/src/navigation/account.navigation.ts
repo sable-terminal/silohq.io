@@ -27,12 +27,15 @@ export const ACCOUNT: readonly Place[] = [
     does: ['Call a kind of thing, a column, a link or a metric by your own name', 'Add a calculation of your own, such as days late', 'Make a metric of your own',
       'Put a saved set in your model, so Ask understands it by name',
       'Change or remove your names, calculations and metrics', 'See what Silo has learned from how you work, switch it off or reset it',
+      'Add a spreadsheet of your own, seen by you alone, and ask about it',
       'See which administrators looked at your model'],
     keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi', 'set', 'my sets', 'lens',
-      'learning', 'learned', 'most used', 'usage', 'personalise', 'adapt', 'reset', 'privacy'],
+      'learning', 'learned', 'most used', 'upload', 'spreadsheet', 'csv', 'excel', 'my data', 'own data', 'usage', 'personalise', 'adapt', 'reset', 'privacy'],
     routes: ['readMyModel', 'setMyName', 'removeMyName', 'saveMyCalculation', 'removeMyCalculation', 'saveMyMetric', 'removeMyMetric', 'addMySet', 'removeMySet',
       // Stage 4: what Silo learns from how they work (counted from every page, through the frame).
       'readMyLearning', 'setMyLearning', 'resetMyLearning',
+      // Stage 5: their own data.
+      'addMyFile', 'replaceMyFile', 'listMySources', 'removeMySource',
       // Lenses folded in (stage 3): what an older Lens kept is listed here; their decisions on findings are made on Findings.
       'listRecognitionLenses', 'listSharedRecognitionLenses', 'createRecognitionLens', 'copyRecognitionLens', 'openRecognitionLens', 'updateRecognitionLens',
       'shareRecognitionLens', 'listRecognitionLensShares', 'revokeRecognitionLensShare', 'recordRecognitionLensDisposition'],

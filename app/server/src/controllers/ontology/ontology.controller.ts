@@ -19,7 +19,7 @@ import type {
 } from '../../contracts/ontology/proposal.contract.ts';
 import type { saveObjectSet, getObjectSet, listObjectSets, archiveObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
-import { confirmDecisions as confirm, deriveAndApply as deriveApplied, startDerivation as derive } from '../../services/ontology/derivation.service.ts';
+import { confirmDecisions as confirm, deriveAndApply as deriveApplied, derivePersonal, startDerivation as derive } from '../../services/ontology/derivation.service.ts';
 import { deprecateElement as deprecate, openRollback as rollback, retireElement as retire } from '../../services/ontology/lifecycle.service.ts';
 import { listProfiles, profileConnection } from '../../services/ontology/profiles.service.ts';
 import type { OntologyDeps } from '../../services/ontology/deps.service.ts';
@@ -153,7 +153,8 @@ export function ontologyController(deps: OntologyDeps) {
       resultRef: (out) => out.id, replay: (ref, ctx) => versioning.getProposal(deps, ctx, ref!),
     } satisfies RouteHandlers<typeof startDerivation>,
     deriveAndApply: {
-      handle: ({ body }, ctx) => deriveApplied(deps, ctx, body.connectionId, body.choices),
+      handle: ({ body }, ctx) => (body.personal !== undefined ? derivePersonal(deps, ctx, body.connectionId, body.personal.displayName)
+        : deriveApplied(deps, ctx, body.connectionId, body.choices)),
     } satisfies RouteHandlers<typeof deriveAndApply>,
     listSetupQuestions: {
       handle: ({ params }, ctx) => listSetupQuestions(deps, ctx, params.connectionId),

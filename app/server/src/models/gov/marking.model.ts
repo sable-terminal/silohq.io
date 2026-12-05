@@ -17,6 +17,11 @@ export interface Marking {
   retiredAt: string | null;
   updatedAt: string;
   version: number;
+  /**
+   * A person's own marking (their own model, stage 5): it keeps one source of theirs to them. Only
+   * they hold it; no administrator grants it.
+   */
+  ownerMembershipId: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -32,6 +37,7 @@ export interface NewMarking {
   retiredAt?: string | null;
   updatedAt?: string;
   version?: number;
+  ownerMembershipId?: string | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -60,6 +66,7 @@ export const markingTable: TableSpec<Marking> = {
     retiredAt: '"retired_at"',
     updatedAt: '"updated_at"',
     version: '"version"',
+    ownerMembershipId: '"owner_membership_id"',
   },
   json: [],
   select: [
@@ -74,5 +81,6 @@ export const markingTable: TableSpec<Marking> = {
     '"retired_at" as "retiredAt"',
     '"updated_at" as "updatedAt"',
     '"version"',
+    '"owner_membership_id" as "ownerMembershipId"',
   ].join(', '),
 };

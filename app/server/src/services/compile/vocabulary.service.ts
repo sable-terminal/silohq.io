@@ -81,7 +81,10 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         // Their own model: the asker's words for the type come first, so a question in them means this type.
         const theirs = own.types.get(t.type.id);
         const said = theirs === undefined ? '' : `The asker calls these ${quoted(theirs.pluralName ?? theirs.name)} (one: ${quoted(theirs.name)}). `;
-        return describe(`${said}${t.type.displayName}`, t.type.description);
+        // Stage 5: made from the asker's own spreadsheet, theirs alone (its name is their words, never a value).
+        const source = t.type.contributingObjects.map((c) => access.own?.sources?.get(c.connectionId)).find((x) => x !== undefined);
+        const theirData = source === undefined ? '' : `The asker's own data, from their spreadsheet ${quoted(source)}. `;
+        return describe(`${theirData}${said}${t.type.displayName}`, t.type.description);
       })(),
       properties: [...t.properties.values()].map((p) => ({
         name: p.property.apiName, type: p.property.dataType,
@@ -190,8 +193,10 @@ export function vocabularyView(access: ReaderAccess, own: OwnNames = access.own?
       const names = theirs === undefined ? { displayName: t.type.displayName, pluralName: t.type.pluralName } : {
         displayName: theirs.name, pluralName: theirs.pluralName ?? theirs.name, organisationName: t.type.displayName, organisationPluralName: t.type.pluralName,
       };
+      // Stage 5: made from their own data, said so.
+      const ownData = t.type.contributingObjects.map((c) => access.own?.sources?.get(c.connectionId)).find((x) => x !== undefined);
       return {
-        id: t.type.id, apiName: t.type.apiName, ...names, description: t.type.description,
+        id: t.type.id, apiName: t.type.apiName, ...names, ...(ownData === undefined ? {} : { ownData }), description: t.type.description,
         resolutionClass: t.type.resolutionClass,
         titleProperty: t.properties.has(t.type.titlePropertyIdentityId) ? t.type.titlePropertyIdentityId : null,
         // The identifying property, where the reader may see it unshaped: one object can then be named in a filter (37.8).
