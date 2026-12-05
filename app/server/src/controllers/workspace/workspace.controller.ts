@@ -180,6 +180,8 @@ export function workspaceController(deps: WorkspaceDeps) {
     listPersonalProviders: { handle: (_input, ctx) => own.listPersonalProvidersNow(deps, ctx) } satisfies RouteHandlers<typeof ps.listPersonalProviders>,
     allowPersonalProvider: { handle: (input, ctx) => own.allowPersonalProviderNow(deps, ctx, input.params.slug, input.body.allowed) } satisfies RouteHandlers<typeof ps.allowPersonalProvider>,
     listMyOwnableConnections: { handle: (_input, ctx) => own.listMyOwnableConnectionsNow(deps, ctx) } satisfies RouteHandlers<typeof ps.listMyOwnableConnections>,
+    shareMySource: { handle: (input, ctx) => own.shareMySourceNow(deps, ctx, input.params.sourceId, input.body.membershipId) } satisfies RouteHandlers<typeof ps.shareMySource>,
+    unshareMySource: { handle: (input, ctx) => own.unshareMySourceNow(deps, ctx, input.params.sourceId, input.params.membershipId) } satisfies RouteHandlers<typeof ps.unshareMySource>,
     makeConnectionMine: {
       handle: (input, ctx) => own.makeConnectionMineNow(deps, ctx, input.body), resultRef: (out) => out.id,
       replay: async (ref, ctx) => (await own.listMySourcesNow(deps, ctx)).sources.find((x) => x.id === ref)!,

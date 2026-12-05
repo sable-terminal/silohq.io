@@ -30,6 +30,7 @@ import { plural } from '../../utils/format.util.ts';
 import { metricSentence, metricValue, type Metric } from '../ontology/metricWords.view.ts';
 import { CalculationDialog, OwnMetricDialog, recipeWords, type CalculationPreset, type OwnCalculation, type OwnMetric } from './measures.view.tsx';
 import { OwnData, TheirOwnData } from './ownData.view.tsx';
+import { ProposeDialog, ShareDialog, SharedWithYou, type Shareable } from './sharing.view.tsx';
 import styles from './account.view.module.css';
 
 type OwnName = Output<'readMyModel'>['names'][number];
@@ -324,6 +325,9 @@ export function YourModel() {
   const [naming, setNaming] = useState<NamePreset | 'new' | undefined>(undefined);
   const [calculating, setCalculating] = useState<CalculationPreset | undefined>(undefined);
   const [measuring, setMeasuring] = useState<OwnMetric | 'new' | undefined>(undefined);
+  // Stage 6: sharing and proposing.
+  const [sharing, setSharing] = useState<Shareable | undefined>(undefined);
+  const [proposing, setProposing] = useState<{ id: string; name: string } | undefined>(undefined);
   const metricNames: MetricNames = new Map((ontology.data?.metrics ?? []).map((m) => [m.id, m.displayName]));
   const names = { type: (id: string, plural?: boolean) => lookup?.typeName(id, plural) ?? 'records', property: (id: string) => lookup?.propertyName(id) ?? 'a property' };
   usePageContext({});
@@ -372,6 +376,7 @@ export function YourModel() {
                 : <span className={styles.muted}>{lookup === undefined ? '' : `${recipeWords(c.recipe, lookup.propertyName)}: it reads something you can no longer see in full, so it is left out`}</span>) },
               { id: 'act', header: <span className="visually-hidden">Change or remove</span>, align: 'end', cell: (c) => (
                 <span className={styles.actions}>
+                  <Button size="sm" variant="ghost" onClick={() => setSharing({ kind: 'calculation', id: c.id, name: c.name })}>Share</Button>
                   <Button size="sm" variant="ghost" onClick={() => setCalculating({ calculation: c })}>Change</Button>
                   <Button size="sm" variant="ghost" pending={removeCalculation.pending}
                     onClick={() => void removeCalculation.run({ params: { calculationId: c.id } }).then((r) => r.ok && say(`Removed ${c.name}: answers you kept that used it still work it out as they did`))}>Remove</Button>
@@ -394,6 +399,10 @@ export function YourModel() {
               { id: 'target', header: 'Target', cell: (m) => (m.definition.target === null ? '—' : `${m.definition.better === 'higher' ? 'At least' : 'At most'} ${metricValue(m.definition.target, m.definition.unit)}`) },
               { id: 'act', header: <span className="visually-hidden">Change or remove</span>, align: 'end', cell: (m) => (
                 <span className={styles.actions}>
+                  <Button size="sm" variant="ghost" onClick={() => setSharing({ kind: 'metric', id: m.id, name: m.name })}>Share</Button>
+                  {m.proposalId === null
+                    ? <Button size="sm" variant="ghost" onClick={() => setProposing({ id: m.id, name: m.name })}>Propose to the organisation</Button>
+                    : <span className={styles.muted}>Proposed</span>}
                   <Button size="sm" variant="ghost" onClick={() => setMeasuring(m)}>Change</Button>
                   <Button size="sm" variant="ghost" pending={removeMetric.pending}
                     onClick={() => void removeMetric.run({ params: { metricId: m.id } }).then((r) => r.ok && say(`Removed ${m.name}`))}>Remove</Button>
@@ -424,7 +433,8 @@ export function YourModel() {
         {removeSet.error !== undefined ? <ErrorMessage error={removeSet.error} /> : null}
         <KeptFromLenses />
       </Section>
-      <OwnData />
+      <OwnData onShare={setSharing} />
+      <SharedWithYou />
       <Learned />
       <Section title="Who has looked" description="Each time an administrator looked at your model, newest first.">
         <QueryView query={model} what="Who has looked" isEmpty={(d) => d.reads.length === 0} empty={<EmptyNote>No administrator has looked at your model.</EmptyNote>}>
@@ -439,6 +449,8 @@ export function YourModel() {
       {naming !== undefined ? <NameDialog open onClose={() => setNaming(undefined)} preset={naming === 'new' ? undefined : naming} /> : null}
       {calculating !== undefined ? <CalculationDialog onClose={() => setCalculating(undefined)} preset={calculating} /> : null}
       {measuring !== undefined ? <OwnMetricDialog onClose={() => setMeasuring(undefined)} metric={measuring === 'new' ? undefined : measuring} /> : null}
+      {sharing !== undefined ? <ShareDialog element={sharing} onClose={() => setSharing(undefined)} /> : null}
+      {proposing !== undefined ? <ProposeDialog metric={proposing} onClose={() => setProposing(undefined)} /> : null}
       {picking ? <AddSetDialog inModel={new Set((model.data?.sets ?? []).map((x) => x.objectSetId))} onClose={() => setPicking(false)} /> : null}
     </Page>
   );

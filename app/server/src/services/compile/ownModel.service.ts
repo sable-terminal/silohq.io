@@ -133,7 +133,9 @@ export function layOwn(access: ReaderAccess, own: OwnLayer): ReaderAccess {
     calculations.set(c.id, c);
   }
   const organisationNames = new Set((access.manifest.metrics ?? []).map((m) => m.apiName));
-  const metrics = own.metrics.map((m) => metricViewOf(m.row, m.definition, organisationNames));
+  // Stage 6: a metric of theirs proposed to the organisation gives way once main has it.
+  const metrics = own.metrics.filter((m) => m.row.proposedApiName === null || !organisationNames.has(m.row.proposedApiName))
+    .map((m) => metricViewOf(m.row, m.definition, organisationNames));
   return { ...access, types, own: { names: own.names, metrics, calculations, sources: own.sources } };
 }
 

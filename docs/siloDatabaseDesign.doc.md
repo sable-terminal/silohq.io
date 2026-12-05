@@ -2818,10 +2818,12 @@ Columns:
 Keys: primary key `(id)`; `unique (organisation_id, id)`; unique indexes `(organisation_id, membership_id, lower(name))` and `(organisation_id, membership_id, api_name)`.
 References and indexes: as `personal_properties`.
 Security: RLS standard. Read and written by `compile`, which checks the definition against the person's access with their own calculations laid over it, and refuses a name the organisation's metrics use. Events `personal_metric_set` (the measure), `personal_metric_removed`. Frozen: as `personal_properties`. Deleted when the person removes it.
+Added (5 Dec 2026, stage 6): `proposal_id` uuid and `proposed_api_name` text, set together when the metric is proposed to the organisation; once main has a metric of that API name, the person's gives way.
 
 ---
 
 ## Versions, branches, proposals, dependencies
+
 
 ### `ontology.ontology_versions`
 Purpose: an immutable snapshot of the organisation's ontology on a branch; the unit that plans, apps, Crons and Actions record. Spec chapter 25 (25.1).
@@ -3607,6 +3609,12 @@ Purpose: Added (5 Dec 2026, each person's own model, stage 5). A person's own da
 Columns: `id`, `organisation_id`, `membership_id` (owner); `kind` (`file`, or `connection`: a system of theirs made theirs alone); `name` (their name for one row, unique among their live sources, case ignored); `filename`, `silo_id` (→ `siloes.siloes`, added after it) and `silo_source_id`, set exactly for a file; `marking_id` (→ `gov.markings`); `connection_id`; `object_type_ids` uuid[]; `status` (`reading`, `ready`, `failed`, `removed`); `failure` (words, never a value); `size_bytes`; `last_read_at`; `created_at`, `updated_at`, `removed_at` (set exactly when removed).
 Indexes: `(organisation_id, membership_id, created_at)`, the person's list; `(organisation_id, silo_id)`; `(organisation_id, marking_id)`; partial unique `(organisation_id, membership_id, lower(name)) where removed_at is null`; partial unique `(organisation_id, connection_id)` while not removed (a connection is one person's at most).
 Security: RLS standard. Written by workspace for the person's own membership; read by compile (their vocabulary's `ownData`, and an administrator's read, which shows a source's existence, size and last read, never its rows).
+
+### `ontology.personal_shares`
+Purpose: Added (5 Dec 2026, their own model stage 6). An element of a person's own model shared with a colleague: a calculation or metric to copy into their own model, or a source of their own data to read (its marking shared and its connection granted, by policy).
+Columns: `id`, `organisation_id`, `membership_id` (who shared it), `element_kind` (`calculation`, `metric`, `source`), `element_id` (a `personal_properties`, `personal_metrics` or `workspace.personal_sources` row of theirs: a reference by kind, no foreign key), `shared_with` (→ `iam.memberships`, never the sharer), `created_at`, `revoked_at`.
+Indexes: partial unique `(organisation_id, element_kind, element_id, shared_with) where revoked_at is null`; `(organisation_id, membership_id)`; `(organisation_id, shared_with) where revoked_at is null`.
+Security: RLS standard. Written by compile (calculations and metrics) and workspace (sources) for the sharer's own elements; only `revoked_at` is updated.
 
 ### `workspace.personal_providers`
 Purpose: Added (5 Dec 2026, their own model stage 5). The kinds of system (by connector slug) an administrator allows people to make their own; spreadsheets need none.

@@ -31,6 +31,7 @@ import type { CompileDeps } from './compile.service.ts';
 import { apiNameFrom, calculationOf, layOwn, metricDefinitionOf, readOwnLayer, setTypeOf, type OwnLayer } from './ownModel.service.ts';
 import { carryLenses } from '../recognition/carry.service.ts';
 import { learningOf } from './learning.service.ts';
+import { adoptMergedMetrics } from './sharing.service.ts';
 import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import { metricsOf, ownKey } from './vocabulary.service.ts';
 
@@ -56,7 +57,7 @@ const plannerDeps = (deps: CompileDeps) => ({ databases: deps.databases, service
 const callOf = (ctx: HandlerContext) => ({ request: ctx.request, correlationId: ctx.correlationId, signal: ctx.signal });
 
 /** What the caller may see now, on main's head. */
-async function accessNow(deps: CompileDeps, ctx: HandlerContext): Promise<ReaderAccess> {
+export async function accessNow(deps: CompileDeps, ctx: HandlerContext): Promise<ReaderAccess> {
   const call = callOf(ctx);
   const manifest = await manifestOf(plannerDeps(deps), call, (await activeVersion(plannerDeps(deps), call)).id);
   const access = await readerAccess(plannerDeps(deps), call, manifest);
@@ -72,7 +73,7 @@ function visibleType(access: ReaderAccess, objectTypeId: string): TypeAccess {
 }
 
 /** A calculation as its person (or an administrator) reads it, its inputs named as the reader may see them. */
-function calculationView(row: PersonalProperty, access: ReaderAccess | undefined): PersonalCalculationView | undefined {
+export function calculationView(row: PersonalProperty, access: ReaderAccess | undefined): PersonalCalculationView | undefined {
   const c = calculationOf(row);
   if (c === undefined) return undefined;
   const type = access?.types.get(row.objectTypeId);
@@ -81,10 +82,10 @@ function calculationView(row: PersonalProperty, access: ReaderAccess | undefined
   return { id: row.id, objectTypeId: row.objectTypeId, name: row.name, apiName: row.apiName, recipe: c.recipe, says, usable, updatedAt: row.updatedAt };
 }
 
-function metricView(row: PersonalMetric, usable: boolean): PersonalMetricView | undefined {
+export function metricView(row: PersonalMetric, usable: boolean): PersonalMetricView | undefined {
   const definition = metricDefinitionOf(row);
   return definition === undefined ? undefined
-    : { id: row.id, objectTypeId: row.objectTypeId, name: row.name, apiName: row.apiName, definition, usable, updatedAt: row.updatedAt };
+    : { id: row.id, objectTypeId: row.objectTypeId, name: row.name, apiName: row.apiName, definition, usable, updatedAt: row.updatedAt, proposalId: row.proposalId };
 }
 
 /** Everything of a person's own model, as the reader (the person, or an administrator) may read it. */
@@ -122,6 +123,8 @@ async function ownModelOf(db: Queryable, membershipId: string, access: ReaderAcc
 export async function readMyModelNow(deps: CompileDeps, ctx: HandlerContext): Promise<z.output<typeof readMyModel.response>> {
   const me = person(ctx, 'reading your own model');
   const access = await accessNow(deps, ctx).catch(() => undefined);
+  // Stage 6: their proposed metrics the organisation now has give way to the organisation's.
+  await adoptMergedMetrics(deps, ctx, access);
   // Their Lenses, carried into their model once (stage 3): their saved sets and decisions on findings become theirs here.
   await inTransaction(deps.databases.pool('control'), ctx.request, (db) => carryLenses(db, me.organisationId, me.membershipId));
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({

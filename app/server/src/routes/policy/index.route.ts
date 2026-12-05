@@ -65,6 +65,7 @@ export const service = defineService({
       route(gov.listConnectionGrants, g.listConnectionGrants),
       route(gov.createMarking, g.createMarking), route(gov.listMarkings, g.listMarkings), route(gov.retireMarking, g.retireMarking),
       route(gov.createOwnMarking, g.createOwnMarking), route(gov.endOwnMarking, g.endOwnMarking),
+      route(gov.shareOwnMarking, g.shareOwnMarking), route(gov.unshareOwnMarking, g.unshareOwnMarking),
       route(gov.applyMarking, g.applyMarking), route(gov.listResourceMarkings, g.listResourceMarkings),
       route(gov.grantClearance, g.grantClearance), route(gov.revokeClearance, g.revokeClearance), route(gov.listClearances, g.listClearances),
       route(gov.createPurposeDefinition, g.createPurposeDefinition), route(gov.approvePurposeDefinition, g.approvePurposeDefinition),

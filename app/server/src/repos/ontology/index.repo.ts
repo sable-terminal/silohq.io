@@ -31,6 +31,7 @@ export * from './personalModelRead.repo.ts';
 export * from './personalName.repo.ts';
 export * from './personalProperty.repo.ts';
 export * from './personalSet.repo.ts';
+export * from './personalShare.repo.ts';
 export * from './planBinding.repo.ts';
 export * from './property.repo.ts';
 export * from './propertyIdentity.repo.ts';

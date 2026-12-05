@@ -224,7 +224,8 @@ export const putInterface = defineContract({
 /** D423: a metric put on the branch (ontology.propose): main has it once its proposal merges. */
 export const putMetric = defineContract({
   service: 'ontology', name: 'putMetric', method: 'PUT', path: '/v1/ontology/branches/:branchId/metrics/:apiName',
-  callers: WRITERS, context: 'organisation', idempotency: 'keyed',
+  // compile: a person's own metric proposed to the organisation (their own model, stage 6).
+  callers: [...WRITERS, 'compile'], context: 'organisation', idempotency: 'keyed',
   params: branchElement, body: metricDefinition, response: commit(metricView), maxBodyBytes: 32 * 1024,
 });
 

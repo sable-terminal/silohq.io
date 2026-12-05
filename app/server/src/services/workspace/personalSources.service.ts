@@ -13,7 +13,7 @@
 import type { z } from 'zod';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
-import { applyMarking, createOwnMarking, endOwnMarking } from '../../contracts/policy/governance.contract.ts';
+import { applyMarking, createOwnMarking, endOwnMarking, shareOwnMarking, unshareOwnMarking } from '../../contracts/policy/governance.contract.ts';
 import { createImportSilo, createSource, draftDefinition, publishDefinition, readFileWith, uploadFile } from '../../contracts/siloes/import.contract.ts';
 import type { addMyFile, makeConnectionMine, PersonalSourceView, replaceMyFile } from '../../contracts/workspace/personalSource.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -22,6 +22,7 @@ import type { PersonalSource } from '../../models/workspace/personalSource.model
 import { personalProviderRepo, personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import { connectionRepo, connectorRepo } from '../../repos/connect/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
+import { personalShareRepo } from '../../repos/ontology/index.repo.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
@@ -163,7 +164,10 @@ export async function removeMySourceNow(deps: WorkspaceDeps, ctx: Context, sourc
   // Nobody holds its marking from now: its kind of thing is seen by nobody, them included.
   await deps.services.call(endOwnMarking, { params: { markingId: row.markingId } }, { request: ctx.request, correlationId: ctx.correlationId });
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
-    await personalSourceRepo.update(db, row.id, { status: 'removed', removedAt: new Date().toISOString() });
+    const at = new Date().toISOString();
+    // Nobody holds its marking now, colleagues it was shared with included: their shares end with it.
+    for (const share of await personalShareRepo.ofElement(db, 'source', row.id)) await personalShareRepo.update(db, share.id, { revokedAt: at });
+    await personalSourceRepo.update(db, row.id, { status: 'removed', removedAt: at });
     await recordEvent(db, me, ctx.correlationId, { event: 'personal_source_removed', resource: { type: 'personal_source', id: row.id }, detail: {} });
     return { removed: true };
   });
@@ -285,4 +289,44 @@ export async function makeConnectionMineNow(deps: WorkspaceDeps, ctx: Keyed, inp
       return updated;
     }));
   }
+}
+
+// ----------------------------------------------------------------------------- sharing (stage 6)
+
+export async function shareMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string, membershipId: string): Promise<{ shareId: string; shared: boolean }> {
+  const me = member(ctx);
+  const row = await mine(deps, me, sourceId);
+  if (membershipId === me.membershipId) throw new AppError('validation', 'it is yours already', { code: 'workspace.own_share_self' });
+  if (row.connectionId === null || row.status !== 'ready') throw new AppError('conflict', 'it is shared once it is read', { code: 'workspace.own_source_not_ready' });
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  await deps.services.call(shareOwnMarking, { params: { markingId: row.markingId }, body: { membershipId, connectionId: row.connectionId } }, options);
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const live = await personalShareRepo.live(db, 'source', row.id, membershipId);
+    if (live !== undefined) return { shareId: live.id, shared: false };
+    const share = await personalShareRepo.insert(db, {
+      id: uuidv7(), organisationId: me.organisationId, membershipId: me.membershipId, elementKind: 'source', elementId: row.id, sharedWith: membershipId,
+    });
+    await recordEvent(db, me, ctx.correlationId, {
+      event: 'personal_source_shared', resource: { type: 'personal_source', id: row.id }, subjectMembershipId: membershipId, detail: { share_id: share.id },
+    });
+    return { shareId: share.id, shared: true };
+  });
+}
+
+export async function unshareMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string, membershipId: string): Promise<{ ended: boolean }> {
+  const me = member(ctx);
+  const row = await mine(deps, me, sourceId);
+  if (row.connectionId !== null) {
+    await deps.services.call(unshareOwnMarking, { params: { markingId: row.markingId, membershipId }, body: { connectionId: row.connectionId } },
+      { request: ctx.request, correlationId: ctx.correlationId });
+  }
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const live = await personalShareRepo.live(db, 'source', row.id, membershipId);
+    if (live === undefined) return { ended: false };
+    await personalShareRepo.update(db, live.id, { revokedAt: new Date().toISOString() });
+    await recordEvent(db, me, ctx.correlationId, {
+      event: 'personal_source_unshared', resource: { type: 'personal_source', id: row.id }, subjectMembershipId: membershipId, detail: { share_id: live.id },
+    });
+    return { ended: true };
+  });
 }

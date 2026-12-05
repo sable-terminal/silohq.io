@@ -19,6 +19,8 @@ export interface PersonalMetric {
    * by identity id (contracts/compile/personalModel.contract.ts).
    */
   definition: JsonValue;
+  proposalId: string | null;
+  proposedApiName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,12 +34,18 @@ export interface NewPersonalMetric {
   apiName: string;
   name: string;
   definition: JsonValue;
+  proposalId?: string | null;
+  proposedApiName?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type PersonalMetricChanges = Partial<Pick<PersonalMetric, 'name' | 'definition'>>;
+export type PersonalMetricChanges = Partial<Pick<PersonalMetric,
+  'name'
+  | 'definition'
+  | 'proposalId'
+  | 'proposedApiName'>>;
 
 export type PersonalMetricPrimaryKey = Pick<PersonalMetric, 'id'>;
 
@@ -52,6 +60,8 @@ export const personalMetricTable: TableSpec<PersonalMetric> = {
     apiName: '"api_name"',
     name: '"name"',
     definition: '"definition"',
+    proposalId: '"proposal_id"',
+    proposedApiName: '"proposed_api_name"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -64,6 +74,8 @@ export const personalMetricTable: TableSpec<PersonalMetric> = {
     '"api_name" as "apiName"',
     '"name"',
     '"definition"',
+    '"proposal_id" as "proposalId"',
+    '"proposed_api_name" as "proposedApiName"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

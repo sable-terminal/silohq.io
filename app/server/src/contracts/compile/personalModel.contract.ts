@@ -16,6 +16,10 @@
 // Stage 5: their own data (a spreadsheet kept in a Silo of theirs under a marking only they hold) is served by workspace
 // (contracts/workspace/personalSource.contract.ts); its kinds of thing reach their vocabulary marked ownData.
 //
+// Stage 6: an element is shared with a colleague (ontology.personal_shares): a calculation or metric to copy into their
+// own model, a source of their own data to read as it is; a metric is proposed to the organisation by the usual proposal,
+// and once merged, the person's gives way to the organisation's and they keep their name for it.
+//
 // Stage 4: Silo learns from how each person works (workspace.usage_counts): what they open, ask about and show, counted
 // by reference and day, never a value, a question's words or a filter's value. It changes what comes first for them
 // (Explore's list, a type's columns, Ask's suggestions, Home, findings), never what anyone may see. On unless they switch
@@ -92,6 +96,8 @@ export const personalMetricView = z.object({
   definition: personalMetricDefinition,
   usable: z.boolean(),
   updatedAt: z.string(),
+  /** Stage 6: proposed to the organisation, waiting for its proposal to be decided. */
+  proposalId: z.uuid().nullable(),
 });
 export type PersonalMetricView = z.infer<typeof personalMetricView>;
 
@@ -265,6 +271,70 @@ export const resetMyLearning = defineContract({
   service: 'compile', name: 'resetMyLearning', method: 'DELETE', path: '/v1/my-model/learning/uses', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   response: learningView,
+});
+
+// ----------------------------------------------------------------------------- sharing and proposing (stage 6)
+
+export const SHARED_KINDS = ['calculation', 'metric', 'source'] as const;
+
+export const shareView = z.object({
+  id: z.uuid(), elementKind: z.enum(SHARED_KINDS), elementId: z.uuid(), sharedWith: z.uuid(), createdAt: z.string(),
+});
+
+/** Something shared with the reader, described in their own view: what it is, and whether they may use it. */
+export const sharedWithMeView = z.object({
+  id: z.uuid(), elementKind: z.enum(SHARED_KINDS), elementId: z.uuid(),
+  /** Who shared it (named by the directory). */
+  from: z.uuid(),
+  name: z.string(), objectTypeId: z.uuid().nullable(),
+  /** What it works out or measures, where the reader may see what it reads. */
+  says: z.string().nullable(),
+  /** A calculation or metric they may copy, a source they read now; why not where they may not. */
+  usable: z.boolean(), why: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+/** The person's shares, both ways: what they shared, and what was shared with them. */
+export const listMyShares = defineContract({
+  service: 'compile', name: 'listMyShares', method: 'GET', path: '/v1/my-model/shares', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ made: z.array(shareView), withMe: z.array(sharedWithMeView) }),
+});
+
+/** Shares a calculation or metric of theirs with a colleague, to copy into their own model. */
+export const shareMyElement = defineContract({
+  service: 'compile', name: 'shareMyElement', method: 'POST', path: '/v1/my-model/shares', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ elementKind: z.enum(['calculation', 'metric']), elementId: z.uuid(), membershipId: z.uuid() }),
+  response: z.object({ shareId: z.uuid(), shared: z.boolean() }),
+});
+
+/** Stops sharing a calculation or metric (copies made keep theirs). */
+export const removeMyShare = defineContract({
+  service: 'compile', name: 'removeMyShare', method: 'DELETE', path: '/v1/my-model/shares/:shareId', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ shareId: z.uuid() }),
+  response: z.object({ removed: z.boolean() }),
+});
+
+/** Copies a calculation or metric shared with them into their own model, theirs to change; a metric's calculations come too. */
+export const copySharedElement = defineContract({
+  service: 'compile', name: 'copySharedElement', method: 'POST', path: '/v1/my-model/shares/:shareId/copies', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ shareId: z.uuid() }),
+  response: z.object({ elementKind: z.enum(['calculation', 'metric']), id: z.uuid(), name: z.string() }),
+});
+
+/**
+ * Proposes a metric of theirs to the organisation: a working branch with it as an organisation metric and the usual
+ * proposal, approved and merged as any is (ontology.propose and the organisation's rules). Once merged, theirs gives way
+ * to the organisation's, and their name for it stays theirs.
+ */
+export const proposeMyMetric = defineContract({
+  service: 'compile', name: 'proposeMyMetric', method: 'POST', path: '/v1/my-model/metrics/:metricId/proposals', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ metricId: z.uuid() }),
+  response: z.object({ proposalId: z.uuid(), apiName: z.string() }),
 });
 
 export const removeMyName = defineContract({

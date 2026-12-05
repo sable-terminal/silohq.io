@@ -13,7 +13,9 @@ import { createGatewayService } from '../../server/src/routes/gateway/index.rout
 import { service as searchService } from '../../server/src/routes/search/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
-import { readMyLearning, readMyModel, recordMyUses, resetMyLearning, setMyName } from '../../server/src/contracts/compile/personalModel.contract.ts';
+import {
+  readMyLearning, readMyModel, recordMyUses, resetMyLearning, saveMyCalculation, saveMyMetric, setMyName, shareMyElement,
+} from '../../server/src/contracts/compile/personalModel.contract.ts';
 import { getVocabulary } from '../../server/src/contracts/compile/compile.contract.ts';
 import { grantConnection } from '../../server/src/contracts/policy/governance.contract.ts';
 import { startRecognitionCell, type RecognitionCell } from '../../server/tests/services/recognition.helper.ts';
@@ -482,6 +484,48 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.getByText(/^Silo has forgotten what it learned from how you work/).waitFor();
     await page.getByText(/^Nothing learned yet/).waitFor();
     assert.deepEqual((await learnt()).uses.filter((u) => u.elementKind !== 'page'), [], 'forgotten (only the pages opened since)');
+    assert.deepEqual(problems, []);
+  });
+
+  test('sharing from their own model: a calculation shared with a colleague, one a colleague shared added to theirs, a metric proposed to the organisation (stage 6)', async () => {
+    const supplierType = r.type('supplier');
+    const rating = r.prop('supplier', 'rating');
+    const mine = await r.gateway.call(saveMyCalculation, { body: { objectTypeId: supplierType.id, name: 'Rated well', recipe: { kind: 'compare', op: 'gte', a: rating, number: 4 } } }, r.cell.as(r.root));
+    // A colleague's, shared with them.
+    const theirs = await r.gateway.call(saveMyCalculation, { body: { objectTypeId: supplierType.id, name: 'Rated badly', recipe: { kind: 'compare', op: 'lt', a: rating, number: 2 } } }, r.cell.as(r.viewer));
+    await r.gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: theirs.id, membershipId: r.root.membershipId } }, r.cell.as(r.viewer));
+    const metric = await r.gateway.call(saveMyMetric, { body: { objectTypeId: supplierType.id, name: 'Suppliers in the north', definition: {
+      measure: 'count', where: [{ propertyIdentityId: r.prop('supplier', 'region'), op: 'eq', value: 'north' }], unit: 'count', better: 'higher',
+    } } }, r.cell.as(r.root));
+
+    await page.goto(`${origin}/account/model/`);
+    const calculations = page.getByRole('table', { name: 'Your calculations' });
+    await calculations.getByRole('row', { name: /Rated well/ }).getByRole('button', { name: 'Share' }).click();
+    const share = page.getByRole('dialog', { name: 'Share Rated well' });
+    await share.getByText('Not shared with anyone yet.').waitFor();
+    await share.getByLabel('Share with').selectOption({ label: 'New Member' });
+    await share.getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByText(/^New Member can add Rated well to their own model/).waitFor();
+    await share.getByRole('table', { name: 'Shared with' }).getByRole('row', { name: /New Member/ }).waitFor();
+    await shot(page, 'sharing-share');
+    await share.getByRole('button', { name: 'Stop sharing' }).click();
+    await page.getByText(/^No longer shared with New Member/).waitFor();
+    await share.getByRole('button', { name: 'Done' }).click();
+
+    // What a colleague shared, added to theirs.
+    const withMe = page.getByRole('table', { name: 'Shared with you' });
+    await withMe.getByRole('row', { name: /Rated badly.*Calculation.*New Member/ }).getByRole('button', { name: 'Add to my model' }).click();
+    await page.getByText(/^Rated badly is in your own model now, yours to change/).waitFor();
+    await calculations.getByRole('row', { name: /Rated badly/ }).waitFor();
+    await shot(page, 'sharing-with-you');
+
+    // A metric proposed to the organisation.
+    await page.getByRole('table', { name: 'Your metrics' }).getByRole('row', { name: /Suppliers in the north/ }).getByRole('button', { name: 'Propose to the organisation' }).click();
+    await page.getByRole('dialog', { name: 'Propose Suppliers in the north to the organisation?' }).getByRole('button', { name: 'Propose it' }).click();
+    await page.getByText(/^Suppliers in the north is proposed to the organisation/).waitFor();
+    await page.getByRole('table', { name: 'Your metrics' }).getByRole('row', { name: /Suppliers in the north.*Proposed/ }).waitFor();
+    assert.ok((await r.gateway.call(readMyModel, {}, r.cell.as(r.root))).metrics.find((m) => m.id === metric.id)!.proposalId !== null);
+    assert.ok(mine.id !== undefined);
     assert.deepEqual(problems, []);
   });
 });

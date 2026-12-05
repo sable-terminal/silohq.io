@@ -178,7 +178,7 @@ function MakeSystemMineDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** Your model's section: their own data, added, replaced and removed. */
-export function OwnData() {
+export function OwnData({ onShare }: { onShare: (element: { kind: 'source'; id: string; name: string }) => void }) {
   const sources = useQuery('listMySources', {});
   const { lookup } = useVocabulary();
   const [adding, setAdding] = useState(false);
@@ -203,6 +203,7 @@ export function OwnData() {
             { id: 'read', header: 'Last read', cell: (x) => (x.lastReadAt === null ? '—' : <Time value={x.lastReadAt} />) },
             { id: 'act', header: <span className="visually-hidden">Replace or remove</span>, align: 'end', cell: (x) => (
               <span className={styles.actions}>
+                {x.status === 'ready' ? <Button size="sm" variant="ghost" onClick={() => onShare({ kind: 'source', id: x.id, name: x.name })}>Share</Button> : null}
                 {x.kind === 'file' ? <Button size="sm" variant="ghost" onClick={() => setReplacing(x)}>{x.status === 'failed' ? 'Try another file' : 'Replace with a newer file'}</Button> : null}
                 <Button size="sm" variant="ghost" onClick={() => setRemoving(x)}>Remove</Button>
               </span>

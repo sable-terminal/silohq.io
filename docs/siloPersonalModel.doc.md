@@ -338,3 +338,32 @@ Each stage is built and tested whole (database, server, web, browser) before the
   removed),
   calculation.test (what the model is told), the database tests (143 permissions), and a browser test (web
   ownData.test: added from Your model, opened in Explore as theirs, removed).
+
+### 6. Sharing and proposing (5 December 2026)
+
+- **Shared with a colleague** (`ontology.personal_shares`), from Your model ("Share" on a calculation, a metric or a source
+  of their own data; who has it, and "Stop sharing"):
+  - **a calculation or metric** is the colleague's to add to their own model ("Shared with you", "Add to my model"): a
+    copy of their own, theirs to change, checked as anything they make is (a calculation reading something they do not
+    see in full is refused, and listed with why). A metric brings the calculations it reads, each a copy of theirs (named
+    "(copy)" where they already have one of the name), and reads their copies. Stopping a share leaves copies as they are.
+  - **a source of their own data** is read by the colleague as it is: its owner shares its marking with them (a clearance
+    only its owner gives) and grants its connection to them for reading, as any owner grants a connection of theirs: from
+    the part of the organisation it belongs to, to someone in it (`marking.own_share_outside` otherwise). It is in the
+    colleague's vocabulary, not marked as theirs. Stopping ends both; removing the source ends every share of it.
+- **Proposed to the organisation:** "Propose to the organisation" on a metric of theirs opens a working branch, puts the
+  metric on it by the organisation's API names (a metric reading a calculation of their own is refused:
+  `compile.propose_calculation_first`), and submits the usual proposal, decided and merged as any is (it needs
+  ontology.propose, and the organisation's own rules decide who approves). Until then it stays theirs, marked Proposed.
+  Once main has it, theirs gives way at once (their layer leaves it out) and is removed when they next read their model,
+  their name kept as their name for the organisation's metric where it differs.
+- *Changed from the design:* a shared calculation or metric is copied rather than used in place, so a colleague's answers
+  never change when its maker changes theirs, and nothing of one person's layer is read for another. Sharing is with
+  people, not groups, for now. Of the elements, metrics are proposed; a calculation, a name, a set or a source is not yet
+  proposed to the organisation (a calculation would need an organisation computed property made from its recipe, and a
+  source would leave its owner's marking).
+- **Tests:** query.test (a calculation shared, refused to a colleague who may not see what it reads, copied, the share
+  stopped and the copy kept; a metric shared with the calculation it reads, renamed where taken; a metric proposed,
+  approved and merged, giving way), ownData.test (a source shared with a colleague in its part of the organisation, read
+  by them, refused to someone outside it, unshared), and a browser test in explorer.test (share and stop from Your model,
+  add what a colleague shared, propose a metric).

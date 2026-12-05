@@ -110,6 +110,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
           route(ps.addMyFile, c.addMyFile), route(ps.replaceMyFile, c.replaceMyFile), route(ps.listMySources, c.listMySources), route(ps.removeMySource, c.removeMySource),
           route(ps.listPersonalProviders, c.listPersonalProviders), route(ps.allowPersonalProvider, c.allowPersonalProvider),
           route(ps.listMyOwnableConnections, c.listMyOwnableConnections), route(ps.makeConnectionMine, c.makeConnectionMine),
+          route(ps.shareMySource, c.shareMySource), route(ps.unshareMySource, c.unshareMySource),
           route(fe.getFunctionEvalRun, c.getFunctionEvalRun), route(fe.archiveFunctionEval, c.archiveFunctionEval),
           route(ag.createAiAgent, c.createAiAgent), route(ag.listAiAgents, c.listAiAgents), route(ag.getAiAgent, c.getAiAgent), route(ag.saveAiAgent, c.saveAiAgent),
           route(ag.copyAiAgent, c.copyAiAgent), route(ag.archiveAiAgent, c.archiveAiAgent), route(ag.shareAiAgent, c.shareAiAgent),

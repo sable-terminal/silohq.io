@@ -126,7 +126,8 @@ const branchParam = z.strictObject({ branchId: z.uuid() });
 const proposalParam = z.strictObject({ proposalId: z.uuid() });
 
 export const openBranch = defineContract({
-  service: 'ontology', name: 'openBranch', method: 'POST', path: '/v1/ontology/branches', callers: WRITERS,
+  // compile: a person's own metric proposed to the organisation (their own model, stage 6).
+  service: 'ontology', name: 'openBranch', method: 'POST', path: '/v1/ontology/branches', callers: [...WRITERS, 'compile'],
   context: 'organisation', idempotency: 'keyed',
   body: z.strictObject({ name: z.string().trim().min(1).max(100).refine((n) => n.toLowerCase() !== 'main', 'main is reserved') }),
   response: branchView, status: 201, maxBodyBytes: 4096,
@@ -176,7 +177,7 @@ export const rebaseBranch = defineContract({
 });
 
 export const submitProposal = defineContract({
-  service: 'ontology', name: 'submitProposal', method: 'POST', path: '/v1/ontology/branches/:branchId/proposals', callers: WRITERS,
+  service: 'ontology', name: 'submitProposal', method: 'POST', path: '/v1/ontology/branches/:branchId/proposals', callers: [...WRITERS, 'compile'],
   context: 'organisation', idempotency: 'keyed', params: branchParam,
   body: z.strictObject({ title: z.string().trim().min(1).max(200), description: z.string().trim().max(4_000).optional() }),
   response: proposalView, status: 201, maxBodyBytes: 8192,

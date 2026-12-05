@@ -9206,9 +9206,13 @@ create table ontology.personal_metrics (
   api_name        text not null check (api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
   name            text not null check (length(name) between 1 and 200 and name = btrim(name)),
   definition      jsonb not null check (jsonb_typeof(definition) = 'object' and definition ? 'measure'),
+  -- Stage 6: proposed to the organisation: the proposal, and the API name it would have there.
+  proposal_id     uuid,
+  proposed_api_name text check (proposed_api_name is null or proposed_api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (organisation_id, id),
+  check ((proposal_id is null) = (proposed_api_name is null)),
   constraint personal_metrics_membership_fkey
     foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   constraint personal_metrics_object_type_fkey
@@ -9228,6 +9232,39 @@ create trigger personal_metrics_frozen before update on ontology.personal_metric
 
 grant select, insert, update, delete on ontology.personal_metrics to silo_app;
 grant select on ontology.personal_metrics to silo_report;
+
+-- Each person's own model, stage 6 (5 Dec 2026): an element of theirs shared with a colleague. A calculation or metric
+-- shared is theirs to copy into their own model (the copy is theirs to change); a source of their own data shared is read
+-- by them as it is, through its marking, which its owner shares (a clearance) with its connection (a read grant).
+create table ontology.personal_shares (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  membership_id   uuid not null,
+  element_kind    text not null check (element_kind in ('calculation', 'metric', 'source')),
+  element_id      uuid not null,
+  shared_with     uuid not null,
+  created_at      timestamptz not null default now(),
+  revoked_at      timestamptz,
+  unique (organisation_id, id),
+  constraint personal_shares_membership_fkey
+    foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
+  constraint personal_shares_shared_with_fkey
+    foreign key (organisation_id, shared_with) references iam.memberships (organisation_id, id),
+  check (shared_with <> membership_id)
+);
+comment on table ontology.personal_shares is
+  'An element of a person''s own model shared with a colleague: a calculation or metric to copy, or a source of their own data to read.';
+comment on column ontology.personal_shares.element_id is
+  'A personal_properties (calculation), personal_metrics (metric) or workspace.personal_sources (source) row of the sharer''s.';
+create unique index personal_shares_live on ontology.personal_shares (organisation_id, element_kind, element_id, shared_with) where revoked_at is null;
+create index personal_shares_mine on ontology.personal_shares (organisation_id, membership_id);
+create index personal_shares_with on ontology.personal_shares (organisation_id, shared_with) where revoked_at is null;
+select platform.enable_tenant_rls('ontology.personal_shares');
+create trigger personal_shares_frozen before update on ontology.personal_shares
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'element_kind', 'element_id', 'shared_with', 'created_at');
+
+grant select, insert, update (revoked_at) on ontology.personal_shares to silo_app;
+grant select on ontology.personal_shares to silo_report;
 
 -- Each person's own model, stage 3 (4 Dec 2026): a saved set they use as a kind of thing in their model ("my key
 -- suppliers"). The set itself stays where it is (ontology.object_sets: theirs, or shared with them); this row says it is

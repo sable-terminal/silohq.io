@@ -115,3 +115,22 @@ export const makeConnectionMine = defineContract({
   body: z.strictObject({ connectionId: z.uuid(), name: words }),
   response: personalSourceView, status: 201,
 });
+
+// ----------------------------------------------------------------------------- sharing (stage 6)
+
+/** Shares a source of their own data with a colleague, who then reads it as it is (its marking shared, its connection granted). */
+export const shareMySource = defineContract({
+  service: 'workspace', name: 'shareMySource', method: 'POST', path: '/v1/my-model/sources/:sourceId/shares', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ sourceId: z.uuid() }),
+  body: z.strictObject({ membershipId: z.uuid() }),
+  response: z.object({ shareId: z.uuid(), shared: z.boolean() }),
+});
+
+/** Stops sharing it: the colleague no longer reads it. */
+export const unshareMySource = defineContract({
+  service: 'workspace', name: 'unshareMySource', method: 'DELETE', path: '/v1/my-model/sources/:sourceId/shares/:membershipId', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ sourceId: z.uuid(), membershipId: z.uuid() }),
+  response: z.object({ ended: z.boolean() }),
+});

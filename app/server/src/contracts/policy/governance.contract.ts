@@ -163,6 +163,26 @@ export const endOwnMarking = defineContract({
   response: z.object({ ended: z.boolean() }),
 });
 
+/**
+ * Stage 6: the owner of their own marking shares what it keeps with a colleague: a clearance for the marking and a read
+ * grant on the connection it is on (one of the owner's own), so the colleague reads it as it is. Ended the same way.
+ */
+export const shareOwnMarking = defineContract({
+  service: 'policy', name: 'shareOwnMarking', method: 'POST', path: '/v1/own-markings/:markingId/holders', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ markingId: z.uuid() }),
+  body: z.strictObject({ membershipId: z.uuid(), connectionId: z.uuid() }),
+  response: z.object({ shared: z.boolean() }),
+});
+
+export const unshareOwnMarking = defineContract({
+  service: 'policy', name: 'unshareOwnMarking', method: 'POST', path: '/v1/own-markings/:markingId/holders/:membershipId/end', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ markingId: z.uuid(), membershipId: z.uuid() }),
+  body: z.strictObject({ connectionId: z.uuid() }),
+  response: z.object({ ended: z.boolean() }),
+});
+
 export const revokeClearance = defineContract({
   service: 'policy', name: 'revokeClearance', method: 'POST', path: '/v1/clearances/:clearanceId/revoke', callers: CALLERS,
   context: 'organisation', idempotency: 'none',

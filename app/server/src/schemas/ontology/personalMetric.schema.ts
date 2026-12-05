@@ -18,6 +18,8 @@ const columns = {
   apiName: column.text({ pattern: /^[a-z][a-z0-9_]{0,62}$/su }),
   name: column.text(),
   definition: column.json({ type: 'object' }),
+  proposalId: column.uuid().nullable(),
+  proposedApiName: column.text({ pattern: /^[a-z][a-z0-9_]{0,62}$/su }).nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -34,6 +36,8 @@ export const newPersonalMetricSchema = z.strictObject({
   apiName: columns.apiName,
   name: columns.name,
   definition: columns.definition,
+  proposalId: columns.proposalId.exactOptional(),
+  proposedApiName: columns.proposedApiName.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewPersonalMetric>;
@@ -42,6 +46,8 @@ export const newPersonalMetricSchema = z.strictObject({
 export const personalMetricChangesSchema = z.strictObject({
   name: columns.name.exactOptional(),
   definition: columns.definition.exactOptional(),
+  proposalId: columns.proposalId.exactOptional(),
+  proposedApiName: columns.proposedApiName.exactOptional(),
 }) satisfies z.ZodType<PersonalMetricChanges>;
 
 // Checked by the database only (no Zod translation):

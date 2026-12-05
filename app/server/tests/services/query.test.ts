@@ -15,8 +15,8 @@ import pg from 'pg';
 import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import {
-  addMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, resetMyLearning,
-  saveMyCalculation, saveMyMetric, setMyLearning, setMyName,
+  addMySet, copySharedElement, listMyShares, proposeMyMetric, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
+  removeMyName, removeMySet, removeMyShare, resetMyLearning, saveMyCalculation, saveMyMetric, setMyLearning, setMyName, shareMyElement,
 } from '../../src/contracts/compile/personalModel.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -2780,5 +2780,81 @@ describe('each person\'s own model, stage 4: what Silo learns from how they work
     assert.deepEqual(events.rows.map((r) => [r.event, r.detail]), [
       ['personal_learning_switched', { on: false }], ['personal_learning_switched', { on: true }], ['personal_learning_reset', { forgotten: 3 }],
     ]);
+  });
+});
+
+describe('each person\'s own model, stage 6: sharing, and proposing to the organisation', () => {
+  const invoice = () => type('invoice').id;
+  let vat: { id: string; name: string };
+  let bigShare: { id: string };
+
+  test('a calculation shared is a colleague\'s to copy where they may see what it reads; the copy is theirs; stopping the share keeps it', async () => {
+    // The colleague reads the invoices' systems.
+    for (const connectionId of [crm, ledger]) {
+      await gateway.call(grantConnection, { body: { connectionId, grantee: { kind: 'membership', id: editor.membershipId }, access: 'read' } }, cell.as(root));
+    }
+    vat = await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Gross', recipe: { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 1.2 } } }, cell.as(root));
+    const toEditor = await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: editor.membershipId } }, cell.as(root));
+    assert.equal(toEditor.shared, true);
+    assert.deepEqual(await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: editor.membershipId } }, cell.as(root)),
+      { shareId: toEditor.shareId, shared: false }, 'shared once');
+    await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: viewer.membershipId } }, cell.as(root));
+    await assert.rejects(gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: root.membershipId } }, cell.as(root)), { code: 'compile.share_self' });
+    await assert.rejects(gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: viewer.membershipId } }, cell.as(editor)),
+      { code: 'compile.element_unknown' }, 'only its owner shares it');
+    const forEditor = (await gateway.call(listMyShares, {}, cell.as(editor))).withMe.find((x) => x.elementId === vat.id)!;
+    assert.deepEqual([forEditor.name, forEditor.from, forEditor.usable, forEditor.says], ['Gross', root.membershipId, true, 'Total times 1.2']);
+    const forViewer = (await gateway.call(listMyShares, {}, cell.as(viewer))).withMe.find((x) => x.elementId === vat.id)!;
+    assert.deepEqual([forViewer.usable, forViewer.why], [false, 'It reads something you cannot see in full, so it cannot be yours.'], 'total is denied to members');
+    await assert.rejects(gateway.call(copySharedElement, { params: { shareId: forViewer.id } }, cell.as(viewer)), { code: 'compile.calculation_invalid' });
+    const copy = await gateway.call(copySharedElement, { params: { shareId: forEditor.id } }, cell.as(editor));
+    assert.deepEqual([copy.elementKind, copy.name], ['calculation', 'Gross']);
+    assert.notEqual(copy.id, vat.id);
+    assert.ok((await gateway.call(readMyModel, {}, cell.as(editor))).calculations.some((c) => c.id === copy.id && c.name === 'Gross'));
+    assert.deepEqual((await gateway.call(listMyShares, {}, cell.as(root))).made.filter((x) => x.elementId === vat.id).map((x) => x.sharedWith).sort(),
+      [editor.membershipId, viewer.membershipId].sort());
+    assert.deepEqual(await gateway.call(removeMyShare, { params: { shareId: toEditor.shareId } }, cell.as(editor)), { removed: false }, 'not the editor\'s share');
+    assert.deepEqual(await gateway.call(removeMyShare, { params: { shareId: toEditor.shareId } }, cell.as(root)), { removed: true });
+    assert.ok(!(await gateway.call(listMyShares, {}, cell.as(editor))).withMe.some((x) => x.elementId === vat.id));
+    assert.ok((await gateway.call(readMyModel, {}, cell.as(editor))).calculations.some((c) => c.id === copy.id), 'the copy stays theirs');
+  });
+
+  test('a metric shared brings the calculations it reads, under their own names where those are taken', async () => {
+    const large = await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Over two hundred', recipe: { kind: 'compare', op: 'gt', a: prop('invoice', 'total'), number: 200 } } }, cell.as(root));
+    const big = await gateway.call(saveMyMetric, { body: { objectTypeId: invoice(), name: 'Big share', definition: {
+      description: 'The share of invoices over two hundred', measure: 'share', share: [{ propertyIdentityId: large.id, op: 'eq', value: true }], unit: 'percent', better: 'lower',
+    } } }, cell.as(root));
+    bigShare = big;
+    // The editor already calls something of theirs on invoices "Over two hundred".
+    await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Over two hundred', recipe: { kind: 'compare', op: 'gt', a: prop('invoice', 'total'), number: 250 } } }, cell.as(editor));
+    await gateway.call(shareMyElement, { body: { elementKind: 'metric', elementId: big.id, membershipId: editor.membershipId } }, cell.as(root));
+    const shared = (await gateway.call(listMyShares, {}, cell.as(editor))).withMe.find((x) => x.elementId === big.id)!;
+    assert.deepEqual([shared.elementKind, shared.name, shared.says, shared.usable], ['metric', 'Big share', 'The share of invoices over two hundred', true]);
+    const copy = await gateway.call(copySharedElement, { params: { shareId: shared.id } }, cell.as(editor));
+    const model = await gateway.call(readMyModel, {}, cell.as(editor));
+    const theirs = model.metrics.find((m) => m.id === copy.id)!;
+    const brought = model.calculations.find((c) => c.name === 'Over two hundred (copy)')!;
+    assert.ok(brought !== undefined, model.calculations.map((c) => c.name).join(', '));
+    assert.deepEqual(theirs.definition.share.map((c) => c.propertyIdentityId), [brought.id], 'it reads their copy, never the sharer\'s');
+  });
+
+  test('a metric proposed to the organisation goes by the usual proposal; merged, theirs gives way to the organisation\'s', async () => {
+    await assert.rejects(gateway.call(proposeMyMetric, { params: { metricId: bigShare.id } }, cell.as(root)), { code: 'compile.propose_calculation_first' });
+    const open = await gateway.call(saveMyMetric, { body: { objectTypeId: invoice(), name: 'Open invoices', definition: {
+      measure: 'count', where: [{ propertyIdentityId: prop('invoice', 'status'), op: 'eq', value: 'open' }], unit: 'count', better: 'lower',
+    } } }, cell.as(root));
+    const proposed = await gateway.call(proposeMyMetric, { params: { metricId: open.id } }, cell.as(root));
+    assert.equal(proposed.apiName, 'open_invoices');
+    await assert.rejects(gateway.call(proposeMyMetric, { params: { metricId: open.id } }, cell.as(root)), { code: 'compile.metric_proposed' });
+    assert.equal((await gateway.call(readMyModel, {}, cell.as(root))).metrics.find((m) => m.id === open.id)!.proposalId, proposed.proposalId, 'theirs while it is decided');
+    await gateway.call(approveProposal, { params: { proposalId: proposed.proposalId }, body: { permission: 'ontology.confirm' } }, cell.as(editor));
+    await gateway.call(mergeProposal, { params: { proposalId: proposed.proposalId } }, keyed(editor));
+    const organisation = (await gateway.call(getManifest, { query: {} }, cell.as(root))).metrics!.find((m) => m.apiName === 'open_invoices')!;
+    assert.equal(organisation.displayName, 'Open invoices');
+    const model = await gateway.call(readMyModel, {}, cell.as(root));
+    assert.ok(!model.metrics.some((m) => m.id === open.id), 'theirs gave way to the organisation\'s');
+    const { rows } = await cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' in ('personal_metric_proposed', 'personal_metric_adopted') order by seq`, [cell.org]);
+    assert.deepEqual(rows.map((r) => r.event), ['personal_metric_proposed', 'personal_metric_adopted']);
   });
 });

@@ -34,5 +34,7 @@ export const COMPILE_EVENTS = [
   'personal_set_added', 'personal_set_removed',
   // Stage 4: learning from use switched on or off, or reset (their counts deleted).
   'personal_learning_switched', 'personal_learning_reset',
+  // Stage 6: a calculation or metric shared, unshared or copied; a metric proposed, and given way to the organisation's.
+  'personal_element_shared', 'personal_element_unshared', 'personal_element_copied', 'personal_metric_proposed', 'personal_metric_adopted',
 ] as const;
 export type CompileEventName = (typeof COMPILE_EVENTS)[number];

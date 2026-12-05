@@ -151,6 +151,7 @@ export const ROUTES = {
   copyProcess: { method: 'POST', path: '/api/v1/processes/:processId/copies', keyed: true, session: 'complete', access: { permission: 'process.save' }, writes: true },
   copyRecognitionLens: { method: 'POST', path: '/api/v1/recognition/lenses/:lensId/copy', keyed: false, session: 'complete', access: 'service', writes: true },
   copyReport: { method: 'POST', path: '/api/v1/reports/:reportId/copies', keyed: true, session: 'complete', access: { permission: 'report.save' }, writes: true },
+  copySharedElement: { method: 'POST', path: '/api/v1/my-model/shares/:shareId/copies', keyed: false, session: 'complete', access: 'own', writes: true },
   copySimulationScenario: { method: 'POST', path: '/api/v1/simulation/scenarios/:scenarioId/copies', keyed: false, session: 'complete', access: 'service', writes: true },
   copyWorkbook: { method: 'POST', path: '/api/v1/workbooks/:workbookId/copies', keyed: true, session: 'complete', access: { permission: 'workbook.save' }, writes: true },
   copyWorkspaceView: { method: 'POST', path: '/api/v1/workspace/views/:viewId/copies', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
@@ -420,6 +421,7 @@ export const ROUTES = {
   listMyMemberships: { method: 'GET', path: '/api/v1/session/memberships', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   listMyOwnableConnections: { method: 'GET', path: '/api/v1/my-model/ownable-connections', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyPermittedScopes: { method: 'GET', path: '/api/v1/session/permitted-scopes', keyed: false, session: 'complete', access: 'own', writes: false },
+  listMyShares: { method: 'GET', path: '/api/v1/my-model/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listMySources: { method: 'GET', path: '/api/v1/my-model/sources', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyUseCaseQuestions: { method: 'GET', path: '/api/v1/fde/use-case-questions', keyed: false, session: 'complete', access: 'service', writes: false },
   listNotebooks: { method: 'GET', path: '/api/v1/notebooks', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -552,6 +554,7 @@ export const ROUTES = {
   promoteSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/promotions', keyed: true, session: 'complete', access: { permission: 'scenario.promote' }, writes: true },
   proposeActionType: { method: 'POST', path: '/api/v1/actions/types', keyed: true, session: 'complete', access: { permission: 'action.define' }, writes: true },
   proposeMutation: { method: 'POST', path: '/api/v1/actions/mutations', keyed: true, session: 'complete', access: { permission: 'mutation.propose' }, writes: true, timeoutMs: 270000 },
+  proposeMyMetric: { method: 'POST', path: '/api/v1/my-model/metrics/:metricId/proposals', keyed: false, session: 'complete', access: 'own', writes: true },
   proposeResolutionPairs: { method: 'POST', path: '/api/v1/resolution/pair-proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   proposeResolutionSplit: { method: 'POST', path: '/api/v1/resolution/split-proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   proposeSimulationEdge: { method: 'POST', path: '/api/v1/simulation/edges', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
@@ -687,6 +690,7 @@ export const ROUTES = {
   removeMyMetric: { method: 'DELETE', path: '/api/v1/my-model/metrics/:metricId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMyName: { method: 'DELETE', path: '/api/v1/my-model/names/:nameId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMySet: { method: 'DELETE', path: '/api/v1/my-model/sets/:setId', keyed: false, session: 'complete', access: 'own', writes: true },
+  removeMyShare: { method: 'DELETE', path: '/api/v1/my-model/shares/:shareId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeMySource: { method: 'DELETE', path: '/api/v1/my-model/sources/:sourceId', keyed: false, session: 'complete', access: 'own', writes: true },
   removeOntologyFieldAlias: { method: 'DELETE', path: '/api/v1/ontology/field-aliases/:aliasId', keyed: false, session: 'complete', access: 'service', writes: true },
   removePipelineSchedule: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/schedule/removal', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -870,6 +874,8 @@ export const ROUTES = {
   shareFile: { method: 'POST', path: '/api/v1/files/:fileId/shares', keyed: false, session: 'complete', access: { permission: 'file.share' }, writes: true },
   shareMediaSet: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/shares', keyed: false, session: 'complete', access: { permission: 'file.share' }, writes: true },
   shareMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/shares', keyed: false, session: 'complete', access: { permission: 'model.save' }, writes: true },
+  shareMyElement: { method: 'POST', path: '/api/v1/my-model/shares', keyed: false, session: 'complete', access: 'own', writes: true },
+  shareMySource: { method: 'POST', path: '/api/v1/my-model/sources/:sourceId/shares', keyed: false, session: 'complete', access: 'own', writes: true },
   shareNotebook: { method: 'POST', path: '/api/v1/notebooks/:notebookId/shares', keyed: false, session: 'complete', access: { permission: 'notebook.save' }, writes: true },
   shareProcess: { method: 'POST', path: '/api/v1/processes/:processId/shares', keyed: false, session: 'complete', access: { permission: 'process.save' }, writes: true },
   shareRecognitionLens: { method: 'POST', path: '/api/v1/recognition/lenses/:lensId/shares', keyed: false, session: 'complete', access: { permission: 'lens.share' }, writes: true },
@@ -931,6 +937,7 @@ export const ROUTES = {
   unfollowResource: { method: 'DELETE', path: '/api/v1/workspace/follows/:followId', keyed: false, session: 'complete', access: 'own', writes: true },
   unlinkIdentity: { method: 'POST', path: '/api/v1/identities/:identityId/unlinking', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   unlinkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links/:linkId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
+  unshareMySource: { method: 'DELETE', path: '/api/v1/my-model/sources/:sourceId/shares/:membershipId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateCanvasView: { method: 'PUT', path: '/api/v1/canvas/views/:canvasViewId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateFile: { method: 'PATCH', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateFolder: { method: 'PATCH', path: '/api/v1/folders/:folderId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1062,6 +1069,7 @@ export interface Routes {
   copyProcess: typeof m38.copyProcess;
   copyRecognitionLens: typeof m23.copyRecognitionLens;
   copyReport: typeof m38.copyReport;
+  copySharedElement: typeof m22.copySharedElement;
   copySimulationScenario: typeof m31.copySimulationScenario;
   copyWorkbook: typeof m38.copyWorkbook;
   copyWorkspaceView: typeof m38.copyWorkspaceView;
@@ -1331,6 +1339,7 @@ export interface Routes {
   listMyMemberships: typeof m0.listMyMemberships;
   listMyOwnableConnections: typeof m38.listMyOwnableConnections;
   listMyPermittedScopes: typeof m0.listMyPermittedScopes;
+  listMyShares: typeof m22.listMyShares;
   listMySources: typeof m38.listMySources;
   listMyUseCaseQuestions: typeof m12.listMyUseCaseQuestions;
   listNotebooks: typeof m38.listNotebooks;
@@ -1463,6 +1472,7 @@ export interface Routes {
   promoteSimulationBranch: typeof m31.promoteSimulationBranch;
   proposeActionType: typeof m2.proposeActionType;
   proposeMutation: typeof m2.proposeMutation;
+  proposeMyMetric: typeof m22.proposeMyMetric;
   proposeResolutionPairs: typeof m24.proposeResolutionPairs;
   proposeResolutionSplit: typeof m24.proposeResolutionSplit;
   proposeSimulationEdge: typeof m31.proposeSimulationEdge;
@@ -1598,6 +1608,7 @@ export interface Routes {
   removeMyMetric: typeof m22.removeMyMetric;
   removeMyName: typeof m22.removeMyName;
   removeMySet: typeof m22.removeMySet;
+  removeMyShare: typeof m22.removeMyShare;
   removeMySource: typeof m38.removeMySource;
   removeOntologyFieldAlias: typeof m20.removeOntologyFieldAlias;
   removePipelineSchedule: typeof m38.removePipelineSchedule;
@@ -1781,6 +1792,8 @@ export interface Routes {
   shareFile: typeof m13.shareFile;
   shareMediaSet: typeof m13.shareMediaSet;
   shareMlModel: typeof m38.shareMlModel;
+  shareMyElement: typeof m22.shareMyElement;
+  shareMySource: typeof m38.shareMySource;
   shareNotebook: typeof m38.shareNotebook;
   shareProcess: typeof m38.shareProcess;
   shareRecognitionLens: typeof m23.shareRecognitionLens;
@@ -1842,6 +1855,7 @@ export interface Routes {
   unfollowResource: typeof m38.unfollowResource;
   unlinkIdentity: typeof m0.unlinkIdentity;
   unlinkMediaItem: typeof m13.unlinkMediaItem;
+  unshareMySource: typeof m38.unshareMySource;
   updateCanvasView: typeof m8.updateCanvasView;
   updateFile: typeof m13.updateFile;
   updateFolder: typeof m13.updateFolder;

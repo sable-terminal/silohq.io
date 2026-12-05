@@ -197,6 +197,37 @@ export const resetMyLearning = definePublicRoute({
   call: () => ({}), reply: (output) => output,
 });
 
+/** Stage 6: sharing from a person's own model, and proposing a metric of theirs (decided by ontology as any proposal). */
+export const listMyShares = definePublicRoute({
+  name: 'listMyShares', method: 'GET', path: '/my-model/shares', session: 'complete', ownRecords: true,
+  response: pm.listMyShares.response, forwards: pm.listMyShares,
+  call: () => ({}), reply: (output) => output,
+});
+
+export const shareMyElement = definePublicRoute({
+  name: 'shareMyElement', method: 'POST', path: '/my-model/shares', session: 'complete', ownRecords: true,
+  body: pm.shareMyElement.body, response: pm.shareMyElement.response, forwards: pm.shareMyElement,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+export const removeMyShare = definePublicRoute({
+  name: 'removeMyShare', method: 'DELETE', path: '/my-model/shares/:shareId', session: 'complete', ownRecords: true,
+  params: pm.removeMyShare.params, response: pm.removeMyShare.response, forwards: pm.removeMyShare,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const copySharedElement = definePublicRoute({
+  name: 'copySharedElement', method: 'POST', path: '/my-model/shares/:shareId/copies', session: 'complete', ownRecords: true,
+  params: pm.copySharedElement.params, response: pm.copySharedElement.response, forwards: pm.copySharedElement,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+export const proposeMyMetric = definePublicRoute({
+  name: 'proposeMyMetric', method: 'POST', path: '/my-model/metrics/:metricId/proposals', session: 'complete', ownRecords: true,
+  params: pm.proposeMyMetric.params, response: pm.proposeMyMetric.response, forwards: pm.proposeMyMetric,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const readMemberModel = definePublicRoute({
   name: 'readMemberModel', method: 'POST', path: '/admin/members/:membershipId/model-reads', session: 'complete',
   decidedByService: 'compile asks policy for member.model_read over the person read (organisation-wide or on a scope they belong to), and records the read',
@@ -204,5 +235,5 @@ export const readMemberModel = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
-export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMyLearning, recordMyUses, setMyLearning, resetMyLearning, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMyLearning, recordMyUses, setMyLearning, resetMyLearning, listMyShares, shareMyElement, removeMyShare, copySharedElement, proposeMyMetric, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];

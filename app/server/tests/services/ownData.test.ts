@@ -5,13 +5,13 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { getVocabulary } from '../../src/contracts/compile/compile.contract.ts';
-import { readMemberModel } from '../../src/contracts/compile/personalModel.contract.ts';
+import { listMyShares, readMemberModel } from '../../src/contracts/compile/personalModel.contract.ts';
 import { importTableOf } from '../../src/contracts/import-loader/load.contract.ts';
 import { applyMarking, grantClearance, listMarkings } from '../../src/contracts/policy/governance.contract.ts';
 import { listFiles } from '../../src/contracts/siloes/import.contract.ts';
 import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
 import {
-  addMyFile, allowPersonalProvider, listMyOwnableConnections, listMySources, makeConnectionMine, removeMySource, replaceMyFile,
+  addMyFile, allowPersonalProvider, listMyOwnableConnections, listMySources, makeConnectionMine, removeMySource, replaceMyFile, shareMySource, unshareMySource,
 } from '../../src/contracts/workspace/personalSource.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -169,5 +169,33 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     assert.equal((await visits()).why, 'It is yours alone already.');
     assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId: made.id } }, r.cell.as(root)), { removed: true });
     assert.ok(!(await vocabOf(root)).some((t) => t.id === made.objectTypeIds[0]));
+  });
+
+  test('shared with a colleague, they read it as it is; unshared, they no longer do (stage 6)', async () => {
+    const csv = 'shop,spent\nCorner,4\nMarket,9\n';
+    const added = await gateway.call(addMyFile, { body: { name: 'Shop visit', filename: 'shops.csv', contentBase64: base64(csv) } }, r.keyed(r.viewer));
+    assert.equal(added.status, 'ready', added.failure ?? '');
+    const typeId = added.objectTypeIds[0]!;
+    // A colleague in the part of the organisation it belongs to (an owner grants within it, as any owner does).
+    const sam = await r.cell.member('sam@acme.example', 'Member');
+    const { rows: [owning] } = await r.cell.migrate.query(
+      'select c.owning_scope_id as id from connect.connections c join workspace.personal_sources p on p.connection_id = c.id where p.id = $1', [added.id]);
+    await r.cell.migrate.query('insert into iam.scope_memberships (id, organisation_id, membership_id, scope_id, added_by) values ($1, $2, $3, $4, $5)',
+      [crypto.randomUUID(), r.cell.org, sam.membershipId, owning.id, r.root.membershipId]);
+    assert.ok(!(await vocabOf(sam)).some((t) => t.id === typeId));
+    const shared = await gateway.call(shareMySource, { params: { sourceId: added.id }, body: { membershipId: sam.membershipId } }, r.cell.as(r.viewer));
+    assert.equal(shared.shared, true);
+    const theirs = (await vocabOf(sam)).find((t) => t.id === typeId);
+    assert.ok(theirs !== undefined, 'the colleague reads it now');
+    assert.equal(theirs.ownData, undefined, 'theirs to read, never theirs');
+    assert.ok(!(await vocabOf(r.root)).some((t) => t.id === typeId), 'nobody else');
+    const withMe = (await gateway.call(listMyShares, {}, r.cell.as(sam))).withMe.find((x) => x.elementId === added.id)!;
+    assert.deepEqual([withMe.elementKind, withMe.name, withMe.from, withMe.usable], ['source', 'Shop visit', r.viewer.membershipId, true]);
+    await assert.rejects(gateway.call(shareMySource, { params: { sourceId: added.id }, body: { membershipId: r.root.membershipId } }, r.cell.as(sam)),
+      { code: 'workspace.own_source_unknown' }, 'only its owner shares it');
+    await assert.rejects(gateway.call(shareMySource, { params: { sourceId: added.id }, body: { membershipId: r.editor.membershipId } }, r.cell.as(r.viewer)),
+      { code: 'marking.own_share_outside' }, 'someone in no part of the organisation it belongs to');
+    assert.deepEqual(await gateway.call(unshareMySource, { params: { sourceId: added.id, membershipId: sam.membershipId } }, r.cell.as(r.viewer)), { ended: true });
+    assert.ok(!(await vocabOf(sam)).some((t) => t.id === typeId), 'unshared: no longer read');
   });
 });

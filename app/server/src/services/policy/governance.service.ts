@@ -274,6 +274,95 @@ export async function endOwnMarking(deps: AdminDeps, ctx: HandlerContext, markin
   });
 }
 
+/** See shareOwnMarking: by the marking's owner, on a connection of theirs carrying it (or carrying it through its Silo). */
+async function ownShareFacts(db: Queryable, owner: string, markingId: string, connectionId: string, holder: string)
+  : Promise<{ owningScopeId: string }> {
+  const marking = await markingRepo.findById(db, markingId);
+  if (!marking || marking.ownerMembershipId !== owner) throw new AppError('not_found', 'no such marking of yours', { code: 'marking.not_found' });
+  const facts = await connectionGrantRepo.connectionFacts(db, connectionId);
+  const carried = ((await markingsByResource(db, 'connection', [connectionId])).get(connectionId) ?? []).includes(markingId)
+    || await (async () => {
+      const silo = await siloRepo.findImportBySourceConnection(db, connectionId);
+      return silo !== undefined && ((await markingsByResource(db, 'silo', [silo.id])).get(silo.id) ?? []).includes(markingId);
+    })();
+  if (facts?.owningMembershipId !== owner || facts.status === 'revoked' || !carried) {
+    throw new AppError('forbidden', 'your own data is shared through a connection of yours carrying its marking', { code: 'marking.own_marking' });
+  }
+  if ((await membershipRepo.findById(db, holder))?.status !== 'active') throw new AppError('not_found', 'no such person', { code: 'clearance.holder_not_found' });
+  return { owningScopeId: facts.owningScopeId };
+}
+
+export async function shareOwnMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string, input: { membershipId: string; connectionId: string })
+  : Promise<{ shared: boolean }> {
+  const subject = await requireActor(deps, ctx);
+  const owner = membershipOf(subject);
+  if (input.membershipId === owner) return { shared: false };
+  return tx(deps, subject, async (db) => {
+    const { owningScopeId } = await ownShareFacts(db, owner, markingId, input.connectionId, input.membershipId);
+    let shared = false;
+    if (!(await clearanceRepo.list(db, { membershipId: input.membershipId, markingId })).some((c) => c.revokedAt === null)) {
+      const row = await clearanceRepo.insert(db, {
+        id: uuidv7(), organisationId: subject.actor.organisationId, membershipId: input.membershipId, servicePrincipalId: null, markingId,
+        markingKind: 'compartment', grantedBy: owner, expiresAt: null,
+      });
+      await recordPolicyEvent(db, {
+        ...event(ctx, subject), event: 'clearance_granted', subjectMembershipId: input.membershipId, resource: { type: 'clearance', id: row.id },
+        detail: { marking_id: markingId, holder_kind: 'membership', holder_id: input.membershipId, own: true },
+      });
+      shared = true;
+    }
+    const live = (await connectionGrantRepo.listForConnection(db, input.connectionId, false)).some((g) => g.granteeMembershipId === input.membershipId);
+    if (!live) {
+      // Granted as any owner grants their connection: from the part of the organisation it belongs to, to someone in it.
+      const grant = await connectionGrantRepo.insert(db, {
+        id: uuidv7(), organisationId: subject.actor.organisationId, grantedBy: owner, connectionId: input.connectionId, access: 'read',
+        granteeMembershipId: input.membershipId, granteeScopeId: null, granteeRoleId: null, granteeServicePrincipalId: null,
+        grantedAtScopeId: owningScopeId, includeDescendants: true, expiresAt: null,
+      }).catch((error: unknown) => {
+        if ((error as { code?: string }).code === '42501') {
+          throw new AppError('forbidden', 'they are outside the part of the organisation it belongs to, so it cannot be shared with them',
+            { code: 'marking.own_share_outside', details: { refusal: String((error as Error).message).slice(0, 200) } });
+        }
+        throw error;
+      });
+      await recordPolicyEvent(db, {
+        ...event(ctx, subject), event: 'connection_granted', subjectMembershipId: input.membershipId, resource: { type: 'connection', id: input.connectionId },
+        detail: { grant_id: grant.id, grantee_kind: 'membership', grantee_id: input.membershipId, access: 'read', include_descendants: true, own: true },
+      });
+      shared = true;
+    }
+    return { shared };
+  });
+}
+
+export async function unshareOwnMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string, holder: string, connectionId: string): Promise<{ ended: boolean }> {
+  const subject = await requireActor(deps, ctx);
+  const owner = membershipOf(subject);
+  if (holder === owner) return { ended: false };
+  return tx(deps, subject, async (db) => {
+    await ownShareFacts(db, owner, markingId, connectionId, holder).catch((error: unknown) => {
+      // A colleague since gone is ended all the same.
+      if (error instanceof AppError && error.code === 'clearance.holder_not_found') return undefined;
+      throw error;
+    });
+    const at = new Date().toISOString();
+    let ended = false;
+    for (const c of (await clearanceRepo.list(db, { membershipId: holder, markingId })).filter((x) => x.revokedAt === null)) {
+      await clearanceRepo.update(db, c.id, { revokedAt: at, revokedBy: owner });
+      await recordPolicyEvent(db, { ...event(ctx, subject), event: 'clearance_revoked', subjectMembershipId: holder, resource: { type: 'clearance', id: c.id }, detail: { marking_id: markingId } });
+      ended = true;
+    }
+    for (const g of (await connectionGrantRepo.listForConnection(db, connectionId, false)).filter((x) => x.granteeMembershipId === holder && x.grantedBy === owner)) {
+      await connectionGrantRepo.update(db, g.id, { revokedAt: at, revokedBy: owner });
+      await recordPolicyEvent(db, {
+        ...event(ctx, subject), event: 'connection_grant_revoked', subjectMembershipId: holder, resource: { type: 'connection', id: connectionId }, detail: { grant_id: g.id },
+      });
+      ended = true;
+    }
+    return { ended };
+  });
+}
+
 // ----------------------------------------------------------------------------- field policies
 
 export async function createFieldPolicy(deps: AdminDeps, ctx: HandlerContext, input: {

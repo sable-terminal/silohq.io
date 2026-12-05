@@ -905,9 +905,20 @@ export const makeConnectionMine = definePublicRoute({
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
+export const shareMySource = definePublicRoute({
+  name: 'shareMySource', method: 'POST', path: '/my-model/sources/:sourceId/shares', session: 'complete', ownRecords: true,
+  params: ps.shareMySource.params, body: ps.shareMySource.body, response: ps.shareMySource.response, forwards: ps.shareMySource,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const unshareMySource = definePublicRoute({
+  name: 'unshareMySource', method: 'DELETE', path: '/my-model/sources/:sourceId/shares/:membershipId', session: 'complete', ownRecords: true,
+  params: ps.unshareMySource.params, response: ps.unshareMySource.response, forwards: ps.unshareMySource,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const WORKSPACE_ROUTES = [
   recordWorkspaceInteraction,
-  addMyFile, replaceMyFile, listMySources, removeMySource, listPersonalProviders, allowPersonalProvider, listMyOwnableConnections, makeConnectionMine,
+  addMyFile, replaceMyFile, listMySources, removeMySource, listPersonalProviders, allowPersonalProvider, listMyOwnableConnections, makeConnectionMine, shareMySource, unshareMySource,
   createWorkspaceAnalysis, createWorkspaceAnalysisFromTurn, createWorkspaceAnalysisFromAppChart, readWorkspaceAnalysis, runWorkspaceAnalysis,
   createWorkbook, listWorkbooks, getWorkbook, saveWorkbook, readWorkbookRanges, copyWorkbook, archiveWorkbook, shareWorkbook, revokeWorkbookShare,
   listWorkbookShares, exportWorkbook,

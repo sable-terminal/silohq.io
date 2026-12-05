@@ -28,6 +28,7 @@ export const ACCOUNT: readonly Place[] = [
       'Put a saved set in your model, so Ask understands it by name',
       'Change or remove your names, calculations and metrics', 'See what Silo has learned from how you work, switch it off or reset it',
       'Add a spreadsheet of your own, seen by you alone, and ask about it', 'Make a system you connected yours alone',
+      'Share a calculation, metric or your own data with a colleague', 'Add what a colleague shared to your own model', 'Propose a metric of yours to the organisation',
       'See which administrators looked at your model'],
     keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi', 'set', 'my sets', 'lens',
       'learning', 'learned', 'most used', 'upload', 'spreadsheet', 'csv', 'excel', 'my data', 'own data', 'usage', 'personalise', 'adapt', 'reset', 'privacy'],
@@ -36,6 +37,8 @@ export const ACCOUNT: readonly Place[] = [
       'readMyLearning', 'setMyLearning', 'resetMyLearning',
       // Stage 5: their own data.
       'addMyFile', 'replaceMyFile', 'listMySources', 'removeMySource', 'listMyOwnableConnections', 'makeConnectionMine',
+      // Stage 6: sharing, and proposing to the organisation.
+      'listMyShares', 'shareMyElement', 'removeMyShare', 'copySharedElement', 'proposeMyMetric', 'shareMySource', 'unshareMySource',
       // Lenses folded in (stage 3): what an older Lens kept is listed here; their decisions on findings are made on Findings.
       'listRecognitionLenses', 'listSharedRecognitionLenses', 'createRecognitionLens', 'copyRecognitionLens', 'openRecognitionLens', 'updateRecognitionLens',
       'shareRecognitionLens', 'listRecognitionLensShares', 'revokeRecognitionLensShare', 'recordRecognitionLensDisposition'],

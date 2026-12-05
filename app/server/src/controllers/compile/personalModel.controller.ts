@@ -2,8 +2,8 @@
 // administrators' reads; stage 4, what Silo learns from how they work.
 
 import type {
-  addMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric, removeMyName, removeMySet, resetMyLearning,
-  saveMyCalculation, saveMyMetric, setMyLearning, setMyName,
+  addMySet, copySharedElement, listMyShares, proposeMyMetric, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
+  removeMyName, removeMySet, removeMyShare, resetMyLearning, saveMyCalculation, saveMyMetric, setMyLearning, setMyName, shareMyElement,
 } from '../../contracts/compile/personalModel.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { CompileDeps } from '../../services/compile/compile.service.ts';
@@ -12,6 +12,7 @@ import {
   setMyNameNow,
 } from '../../services/compile/personalModel.service.ts';
 import { readMyLearningNow, recordMyUsesNow, resetMyLearningNow, setMyLearningNow } from '../../services/compile/learning.service.ts';
+import { copySharedElementNow, listMySharesNow, proposeMyMetricNow, removeMyShareNow, shareMyElementNow } from '../../services/compile/sharing.service.ts';
 
 export function personalModelController(deps: CompileDeps): {
   readMyModel: RouteHandlers<typeof readMyModel>;
@@ -28,6 +29,11 @@ export function personalModelController(deps: CompileDeps): {
   recordMyUses: RouteHandlers<typeof recordMyUses>;
   setMyLearning: RouteHandlers<typeof setMyLearning>;
   resetMyLearning: RouteHandlers<typeof resetMyLearning>;
+  listMyShares: RouteHandlers<typeof listMyShares>;
+  shareMyElement: RouteHandlers<typeof shareMyElement>;
+  removeMyShare: RouteHandlers<typeof removeMyShare>;
+  copySharedElement: RouteHandlers<typeof copySharedElement>;
+  proposeMyMetric: RouteHandlers<typeof proposeMyMetric>;
 } {
   return {
     readMyModel: { handle: (_input, ctx) => readMyModelNow(deps, ctx) },
@@ -44,5 +50,10 @@ export function personalModelController(deps: CompileDeps): {
     recordMyUses: { handle: ({ body }, ctx) => recordMyUsesNow(deps, ctx, body.uses) },
     setMyLearning: { handle: ({ body }, ctx) => setMyLearningNow(deps, ctx, body.on) },
     resetMyLearning: { handle: (_input, ctx) => resetMyLearningNow(deps, ctx) },
+    listMyShares: { handle: (_input, ctx) => listMySharesNow(deps, ctx) },
+    shareMyElement: { handle: ({ body }, ctx) => shareMyElementNow(deps, ctx, body) },
+    removeMyShare: { handle: ({ params }, ctx) => removeMyShareNow(deps, ctx, params.shareId) },
+    copySharedElement: { handle: ({ params }, ctx) => copySharedElementNow(deps, ctx, params.shareId) },
+    proposeMyMetric: { handle: ({ params }, ctx) => proposeMyMetricNow(deps, ctx, params.metricId) },
   };
 }
