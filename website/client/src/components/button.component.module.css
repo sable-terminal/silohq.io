@@ -1,0 +1,79 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.md {
+  height: 48px;
+  padding: 0 22px;
+  font-size: 16px;
+}
+
+.sm {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.primary {
+  background: var(--violet);
+  color: #fff;
+  box-shadow: 0 1px 2px rgb(91 33 182 / 30%), inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
+.primary:hover {
+  background: var(--violet-deep);
+}
+
+.secondary {
+  background: #fff;
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.secondary:hover {
+  border-color: var(--text-faint);
+  background: var(--surface);
+}
+
+.light {
+  background: #fff;
+  color: var(--ink);
+}
+
+.light:hover {
+  background: var(--violet-soft);
+}
+
+.ghostLight {
+  background: transparent;
+  color: #fff;
+  border-color: rgb(255 255 255 / 28%);
+}
+
+.ghostLight:hover {
+  border-color: rgb(255 255 255 / 60%);
+}
+
+.arrow {
+  transition: transform 0.15s ease;
+}
+
+.button:hover .arrow {
+  transform: translateX(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .arrow {
+    transition: none;
+  }
+}

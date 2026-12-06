@@ -1,28 +1,73 @@
-/* The website's tokens and base: neutral, one accent, light and dark as the device asks. */
+/*
+ * The website's tokens and base. Silo's brand: near-black ink, white paper, the violet #6d28d9 as the one accent,
+ * Inter for words and JetBrains Mono for labels and figures (the app's own fonts, served from this origin).
+ */
 
-:root {
-  --bg: #ffffff;
-  --surface: #f6f6f7;
-  --text: #16161a;
-  --text-muted: #5c5c66;
-  --border: #e4e4e8;
-  --accent: #6d28d9;
-  --accent-text: #ffffff;
-  --radius: 8px;
-  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  color-scheme: light dark;
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/InterVariable.woff2") format("woff2");
 }
 
-@media (prefers-color-scheme: dark) {
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/fonts/JetBrainsMono-Medium.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light;
+
+  --ink: #141416;
+  --text: #171717;
+  --text-muted: #5b5b66;
+  --text-faint: #8b8b95;
+  --bg: #ffffff;
+  --surface: #f7f7f9;
+  --surface-sunken: #f1f0f5;
+  --border: #e7e6ec;
+  --border-strong: #d8d7df;
+
+  --violet: #6d28d9;
+  --violet-deep: #5b21b6;
+  --violet-soft: #f4f0fe;
+  --violet-line: #e1d8fb;
+  --violet-light: #a78bfa;
+
+  --green: #15803d;
+  --green-soft: #eaf7ef;
+  --amber: #b45309;
+  --amber-soft: #fdf4e4;
+
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 22px;
+  --shadow: 0 1px 2px rgb(20 20 22 / 4%), 0 8px 24px rgb(20 20 22 / 6%);
+  --shadow-lg: 0 2px 6px rgb(20 20 22 / 4%), 0 28px 70px rgb(20 20 22 / 13%);
+
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --max: 1200px;
+  --gutter: 24px;
+  --header: 68px;
+}
+
+@media (max-width: 640px) {
   :root {
-    --bg: #0f0f11;
-    --surface: #18181b;
-    --text: #ececf0;
-    --text-muted: #a1a1aa;
-    --border: #2a2a30;
-    --accent: #a78bfa;
-    --accent-text: #0f0f11;
+    --gutter: 16px;
   }
 }
 
@@ -32,26 +77,81 @@
   box-sizing: border-box;
 }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header) + 16px);
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 body {
+  margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 1.55;
+  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure,
+blockquote {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
 }
 
 a {
-  color: var(--accent);
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+img,
+svg {
+  display: block;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--violet);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--violet-line);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
