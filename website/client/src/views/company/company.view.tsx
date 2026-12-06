@@ -1,6 +1,5 @@
-// The company: why Silo exists, how we work, and who is building it. The team's words are from the commercial playbook.
+// The company: why Silo exists, and how we work.
 
-import Link from 'next/link';
 import { Closing } from '../shared/closing.view.tsx';
 import { PageHead } from '../shared/pageParts.view.tsx';
 import p from '../shared/page.view.module.css';
@@ -11,20 +10,6 @@ const PRINCIPLES = [
   ['Show the evidence', 'An answer is only useful if it can be checked, so every answer says where it came from.'],
   ['Keep people in control', 'Silo proposes; people decide. Nothing changes in your systems without the approval you require.'],
   ['Say exactly what is true', 'We describe Silo as it is today, and say plainly what is built, what is tested and what is still to come.'],
-] as const;
-
-const TEAM = [
-  {
-    name: 'Tommy Rowe',
-    role: 'Co-founder, Chief Executive and Chief Technical Officer',
-    bio: 'Designed and built the Silo platform, including the server, web client and agent. Previously worked in UK space and defence engineering, leading electronic component engineering on satellite programmes.',
-  },
-  {
-    name: 'Chris Thomson',
-    role: 'Co-founder, Chief Operations and Commercial Officer',
-    bio: 'Leads commercial development and go-to-market. Previously worked in manufacturing technology introduction at a UK defence prime contractor, with experience in project management and operational risk.',
-  },
-  { name: 'Nick Fuller', role: 'Executive Defence Advisor', bio: undefined },
 ] as const;
 
 export function Company() {
@@ -47,26 +32,6 @@ export function Company() {
               </li>
             ))}
           </ul>
-        </div>
-      </section>
-
-      <section id="team" className={[p.section, p.tinted].join(' ')} aria-labelledby="team-title">
-        <div className={p.container}>
-          <div className={p.sectionHead}>
-            <p className={p.eyebrow}>Founding team</p>
-            <h2 id="team-title" className={p.h2}>The people building Silo.</h2>
-            <p className={p.lead}>Silo Technologies Ltd is a UK company, built by people from UK space, defence and manufacturing engineering.</p>
-          </div>
-          <ul className={p.cards}>
-            {TEAM.map((person) => (
-              <li key={person.name} className={p.card}>
-                <h3 className={s.name}>{person.name}</h3>
-                <p className={p.cardLabel}>{person.role}</p>
-                {person.bio !== undefined ? <p className={p.small}>{person.bio}</p> : null}
-              </li>
-            ))}
-          </ul>
-          <p className={s.contact}>To talk to us, <Link href="/contact" className={p.inlineLink}>send us a note</Link>.</p>
         </div>
       </section>
 

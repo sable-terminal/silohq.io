@@ -72,7 +72,6 @@ export const NAV: readonly NavGroup[] = [
     href: '/company',
     links: [
       { href: '/company', label: 'Mission' },
-      { href: '/company#team', label: 'Founding team' },
       { href: '/contact', label: 'Contact' },
     ],
   },

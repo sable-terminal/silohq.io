@@ -56,16 +56,13 @@ Nothing on the site claims a customer, a result, a figure, a testimonial, a logo
      yet; either agree a process or build a retention job.
    - Where the website and its database are hosted. The notice does not say; add it once decided.
    - The hosting and email providers, which the notice describes but does not name.
-5. **Team.** The bios on `/company` are the playbook's. "SC cleared" is left off: publishing a clearance is commonly
-   advised against. Nick Fuller is listed with his title only, because the playbook gives no bio. Confirm he agrees
-   to be listed.
-6. **Certifications.** The site claims none, and says nothing about them. Add one to the security page only once it
+5. **Certifications.** The site claims none, and says nothing about them. Add one to the security page only once it
    is held.
-7. **Pricing.** No price is published. The founding pilot (£7,500 + VAT) and the philosophy "Charge for the scale of
+6. **Pricing.** No price is published. The founding pilot (£7,500 + VAT) and the philosophy "Charge for the scale of
    the intelligence, not the number of people who benefit from it" stay internal until approved.
-8. **Enquiry email.** Set SMTP_* and ENQUIRY_FROM/ENQUIRY_TO on the website server so the team is told of each
+7. **Enquiry email.** Set SMTP_* and ENQUIRY_FROM/ENQUIRY_TO on the website server so the team is told of each
    enquiry. Until then, enquiries are kept and listed by `npm run enquiries`.
-9. **Hosting.** The website server keeps enquiries in SQLite: `ENQUIRIES_DB_PATH` must be on persistent storage, not
+8. **Hosting.** The website server keeps enquiries in SQLite: `ENQUIRIES_DB_PATH` must be on persistent storage, not
    a container's own disk.
-10. **Resources.** The Resources section in the brief's structure is left out: there are no articles, case studies or
+9. **Resources.** The Resources section in the brief's structure is left out: there are no articles, case studies or
     technical papers yet, and the brief says not to publish thin pages.
