@@ -8,7 +8,6 @@ import * as cp from '../compile/compile.contract.ts';
 import * as pm from '../compile/personalModel.contract.ts';
 import * as cal from '../compile/calendar.contract.ts';
 import * as ex from '../executor/result.contract.ts';
-import * as ov from '../executor/objectView.contract.ts';
 import * as se from '../executor/series.contract.ts';
 import * as at from '../executor/actionTargets.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -81,10 +80,10 @@ export const readResultPage = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
-/** One object, read live under the reader's access (spec 34.2, 34.3). */
+/** One object, read live under the reader's access (spec 34.2, 34.3), with their own calculations and sets of its type. */
 export const readObjectView = definePublicRoute({
   name: 'readObjectView', reads: true, method: 'POST', path: '/objects/view', session: 'complete', permission: view,
-  body: ov.readObjectView.body, response: ov.readObjectView.response, forwards: ov.readObjectView,
+  body: pm.readMyObjectView.body, response: pm.readMyObjectView.response, forwards: pm.readMyObjectView,
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 

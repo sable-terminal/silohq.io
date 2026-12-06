@@ -25,6 +25,8 @@
 // (Explore's list, a type's columns, Ask's suggestions, Home, findings), never what anyone may see. On unless they switch
 // it off; they can reset it, which deletes their counts. Kept 180 days.
 
+import { readObjectView } from '../executor/objectView.contract.ts';
+import { RUN_TIMEOUT_MS } from '../executor/result.contract.ts';
 import { shareGrantee } from '../workspace/sharing.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
@@ -409,4 +411,19 @@ export const readMemberModel = defineContract({
       sizeBytes: z.number().int(), createdAt: z.string(), lastReadAt: z.string().nullable(),
     })),
   }),
+});
+
+// ----------------------------------------------------------------------------- the object page
+
+/**
+ * The object page as the reader sees it, their own calculations and sets of its type worked out for it beside the
+ * organisation's properties: compile adds them (the executor never reads a person's layer) and the executor reads the
+ * object as readObjectView does.
+ */
+export const readMyObjectView = defineContract({
+  service: 'compile', name: 'readMyObjectView', method: 'POST', path: '/v1/my-model/object-views', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none', timeoutMs: RUN_TIMEOUT_MS,
+  body: readObjectView.body.omit({ calculate: true }),
+  response: readObjectView.response,
+  maxBodyBytes: 4096,
 });

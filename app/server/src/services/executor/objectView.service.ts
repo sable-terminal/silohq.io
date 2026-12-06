@@ -25,7 +25,8 @@ import { readMarkingBanner, resolveAccess } from '../../contracts/policy/decisio
 import { listFieldAuthorities } from '../../contracts/resolution/authority.contract.ts';
 import { readRecordExtractions } from '../../contracts/siloes/import.contract.ts';
 import type { ObjectReference, ObjectView, readObjectView as contract } from '../../contracts/executor/objectView.contract.ts';
-import { MAX_HOPS, PLAN_SCHEMA_VERSION, queryPlan, type Refusal } from '../../contracts/planner/plan.contract.ts';
+import { MAX_HOPS, PLAN_SCHEMA_VERSION, queryPlan, type PlanCalculation, type Refusal } from '../../contracts/planner/plan.contract.ts';
+import { calculationAccess, setsOf } from '../planner/calculation.service.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { identifierText } from '../../utils/siloObjectId.util.ts';
 import { isRefusal, type PropertyAccess } from '../planner/access.service.ts';
@@ -266,7 +267,9 @@ export async function rootOf(deps: ExecutorDeps, call: Call, program: Program, r
 const linkHead = (j: Join) => ({ linkTypeId: j.linkTypeId, direction: j.direction, name: j.name, otherTypeId: j.otherTypeId });
 const byName = (a: { name: string; linkTypeId: string }, b: { name: string; linkTypeId: string }) => a.name.localeCompare(b.name) || a.linkTypeId.localeCompare(b.linkTypeId);
 
-export async function readObjectView(deps: ExecutorDeps, given: Call, input: { objectTypeId: string; object: ObjectReference; aiValues?: boolean | undefined }): Promise<Outcome> {
+type ViewInput = { objectTypeId: string; object: ObjectReference; aiValues?: boolean | undefined; calculate?: readonly PlanCalculation[] | undefined };
+
+export async function readObjectView(deps: ExecutorDeps, given: Call, input: ViewInput): Promise<Outcome> {
   // The whole view within the executor's wall-time bound, as a plan run is (27.4).
   const call: Call = { ...given, signal: AbortSignal.any([given.signal, AbortSignal.timeout(deps.bounds.wallTimeMs)]) };
   try {
@@ -282,21 +285,38 @@ export async function readObjectView(deps: ExecutorDeps, given: Call, input: { o
   }
 }
 
-async function viewOf(deps: ExecutorDeps, call: Call, input: { objectTypeId: string; object: ObjectReference; aiValues?: boolean | undefined }): Promise<Outcome> {
+async function viewOf(deps: ExecutorDeps, call: Call, input: ViewInput): Promise<Outcome> {
   const version = await activeVersion(deps, call);
-  const plan = (body: object) => queryPlan.parse({ schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: version.id, ...body });
+  let calculate: PlanCalculation[] = [];
+  const plan = (body: object) => queryPlan.parse({
+    schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: version.id, ...(calculate.length === 0 ? {} : { calculate }), ...body,
+  });
 
   // What the reader may see of the type and of the links joining it. A type they may not see
   // is not found, so its existence is not disclosed.
-  const probe = await buildProgram(deps, call, plan({ nodes: [{ objectTypeId: input.objectTypeId }] }), {}, { index: false });
-  if (isRefusal(probe)) return probe.code === 'plan.object_type_unavailable' ? { outcome: 'not_found' } : { outcome: 'refusal', refusal: probe };
+  const first = await buildProgram(deps, call, plan({ nodes: [{ objectTypeId: input.objectTypeId }] }), {}, { index: false });
+  if (isRefusal(first)) return first.code === 'plan.object_type_unavailable' ? { outcome: 'not_found' } : { outcome: 'refusal', refusal: first };
+  let probe: Program = first;
+  // Their own calculations and sets of the type: those this reader may work out, carried as a plan carries them.
+  const own = (input.calculate ?? []).filter((c) => c.objectTypeId === input.objectTypeId);
+  if (own.length > 0) {
+    const sets = await setsOf(deps, call, own);
+    calculate = own.filter((c) => !('code' in calculationAccess(probe.nodes[0]!.access, c, sets)));
+    if (calculate.length > 0) {
+      const laid = await buildProgram(deps, call, plan({ nodes: [{ objectTypeId: input.objectTypeId }] }), {}, { index: false });
+      if (isRefusal(laid)) calculate = [];
+      else probe = laid;
+    }
+  }
   const access = probe.access;
   const typeAccess = probe.nodes[0]!.access;
   const type = typeAccess.type;
-  // The generated layout's order (34.6): the primary first, then as the type declares them.
+  // The generated layout's order (34.6): the primary first, then the reader's own (as Explore puts their columns), then as
+  // the type declares them.
   const primary = type.primaryKeyPropertyIdentityId ?? type.titlePropertyIdentityId;
-  const shown = [...type.properties.filter((p) => p.identityId === primary), ...type.properties.filter((p) => p.identityId !== primary)]
-    .map((p) => typeAccess.properties.get(p.identityId)).filter((p): p is PropertyAccess => p !== undefined);
+  const shown = [...type.properties.filter((p) => p.identityId === primary).map((p) => p.identityId), ...calculate.map((c) => c.id),
+    ...type.properties.filter((p) => p.identityId !== primary).map((p) => p.identityId)]
+    .map((id) => typeAccess.properties.get(id)).filter((p): p is PropertyAccess => p !== undefined);
   const joins: Join[] = [];
   for (const { link, routes } of access.links.values()) {
     const route = routes.find((r) => r.id === link.defaultRouteId) ?? routes[0];

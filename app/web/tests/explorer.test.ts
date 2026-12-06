@@ -540,6 +540,17 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.getByText(/^Rated well is proposed to the organisation/).waitFor();
     await calculations.getByRole('row', { name: /Rated well.*Proposed/ }).waitFor();
     assert.ok((await r.gateway.call(readMyModel, {}, r.cell.as(r.root))).calculations.find((c) => c.id === mine.id)!.proposalId !== null);
+
+    // An object's own page shows their calculation of its type, worked out for it, marked as theirs.
+    await page.goto(`${origin}/explorer/types/?type=${supplierType.id}`);
+    const objects = page.getByRole('table', { name: 'Objects' });
+    await objects.getByRole('row').nth(1).click();
+    await page.getByRole('complementary', { name: /previewed$/ }).getByRole('link', { name: 'Open', exact: true }).click();
+    await page.waitForURL(/\/explorer\/object\/\?type=/);
+    const yours = page.getByRole('main').getByRole('row', { name: /^Rated well yours/ });
+    await yours.waitFor();
+    assert.match(await yours.innerText(), /Yes|No/);
+    await shot(page, 'object-yours');
     assert.ok(mine.id !== undefined);
     assert.deepEqual(problems, []);
   });

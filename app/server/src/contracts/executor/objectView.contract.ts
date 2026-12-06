@@ -48,7 +48,7 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { parameterDefinition, REVERT_BEHAVIOURS, RISK_CLASSES } from '../actions/actionType.contract.ts';
 import { DATA_TYPES } from '../ontology/manifest.contract.ts';
-import { refusal } from '../planner/plan.contract.ts';
+import { planCalculation, refusal } from '../planner/plan.contract.ts';
 import { VALUE_STATES } from '../resolution/resolve.contract.ts';
 import { EXECUTOR_CALLERS, RUN_TIMEOUT_MS } from './result.contract.ts';
 
@@ -204,6 +204,12 @@ export const readObjectView = defineContract({
     purposeSessionIds: z.array(z.uuid()).max(16).optional(),
     /** D390: properties computed by an AI function read by Silo's AI (the default); false: left unread (D391 reads the text itself). */
     aiValues: z.boolean().optional(),
+    /**
+     * Their own model: the reader's own calculations and sets of the type, as a plan carries them (compile adds them), each
+     * worked out for this object under the reader's access and shown after the primary property; one the reader may not
+     * work out (they do not see what it reads in full) is left out, as it is everywhere.
+     */
+    calculate: z.array(planCalculation).max(50).optional(),
   }),
   response: z.discriminatedUnion('outcome', [
     z.object({ outcome: z.literal('object'), view: objectView }),
@@ -211,5 +217,5 @@ export const readObjectView = defineContract({
     z.object({ outcome: z.literal('not_found') }),
     z.object({ outcome: z.literal('refusal'), refusal }),
   ]),
-  maxBodyBytes: 4096,
+  maxBodyBytes: 64 * 1024,
 });

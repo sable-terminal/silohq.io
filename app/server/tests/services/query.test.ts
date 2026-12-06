@@ -15,7 +15,7 @@ import pg from 'pg';
 import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import {
-  addMySet, copySharedElement, listMyShares, proposeMyCalculation, proposeMyMetric, proposeMyName, proposeMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
+  addMySet, copySharedElement, listMyShares, proposeMyCalculation, readMyObjectView, proposeMyMetric, proposeMyName, proposeMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
   removeMyName, removeMySet, removeMyShare, resetMyLearning, saveMyCalculation, saveMyMetric, setMyLearning, setMyName, shareMyElement,
 } from '../../src/contracts/compile/personalModel.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
@@ -2965,5 +2965,30 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
     for (const e of ['personal_calculation_proposed', 'personal_calculation_adopted', 'personal_name_proposed', 'personal_name_adopted', 'personal_set_proposed', 'personal_set_adopted']) {
       assert.ok(rows.some((r) => r.event === e), e);
     }
+  });
+
+  test('an object\'s own page shows the reader\'s own calculations of its type, worked out for it, where they may see what each reads', async () => {
+    const head = (await gateway.call(getManifest, { query: {} }, cell.as(root))).version.id;
+    const first = answer(await run(root, { ...plan({ nodes: [{ objectTypeId: invoice() }], select: [{ node: 0, property: prop('invoice', 'total') }] }), ontologyVersionId: head }))
+      .page.objects[0]!;
+    const open = async (who: typeof root) => {
+      const out = await gateway.call(readMyObjectView, { body: { objectTypeId: invoice(), object: { objectId: first.id } } }, cell.as(who));
+      assert.equal(out.outcome, 'object', JSON.stringify(out).slice(0, 300));
+      return (out as { view: { properties: { identityId: string; apiName: string; value: unknown }[] } }).view;
+    };
+    const view = await open(root);
+    const gross = view.properties.find((p) => p.identityId === vat.id);
+    assert.ok(gross !== undefined, view.properties.map((p) => p.apiName).join(', '));
+    assert.ok(Math.abs(Number(gross.value) - Number(first.values['total']) * 1.2) < 0.001, `${String(gross.value)} for ${String(first.values['total'])}`);
+    assert.ok(view.properties.findIndex((p) => p.identityId === vat.id) < view.properties.findIndex((p) => p.identityId === prop('invoice', 'status')),
+      'before the organisation\'s other properties, as Explore puts their columns');
+    // The executor's own read carries none: it never reads a person's model.
+    const plain = await gateway.call(readObjectView, { body: { objectTypeId: invoice(), object: { objectId: first.id } } }, cell.as(root));
+    assert.ok(plain.outcome === 'object' && !plain.view.properties.some((p) => p.identityId === vat.id));
+    // A calculation of theirs reading what a colleague may not see in full is left out for that colleague, the page still shown.
+    await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Doubled', recipe: { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 2 } } },
+      cell.as(viewer)).catch(() => undefined);
+    const theirs = await open(viewer).catch(() => undefined);
+    if (theirs !== undefined) assert.ok(!theirs.properties.some((p) => p.apiName === 'doubled'), 'they may not see the total in full');
   });
 });

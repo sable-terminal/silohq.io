@@ -12,7 +12,8 @@
 
 import type { z } from 'zod';
 import type {
-  PersonalCalculationView, PersonalMetricDefinition, PersonalMetricView, PersonalNameView, PersonalSetView, readMemberModel, readMyModel, saveMyCalculation, saveMyMetric, setMyName,
+  PersonalCalculationView, PersonalMetricDefinition, PersonalMetricView, PersonalNameView, PersonalSetView, readMemberModel, readMyModel, readMyObjectView, saveMyCalculation,
+  saveMyMetric, setMyName,
 } from '../../contracts/compile/personalModel.contract.ts';
 import type { PlanCalculation } from '../../contracts/planner/plan.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
@@ -28,7 +29,9 @@ import { calculationAccess, describeRecipe } from '../planner/calculation.servic
 import { activeVersion, manifestOf } from '../planner/manifests.service.ts';
 import { recordCompileEvent } from '../executor/events.service.ts';
 import type { CompileDeps } from './compile.service.ts';
-import { apiNameFrom, calculationOf, layOwn, metricDefinitionOf, readOwnLayer, setTypeOf, type OwnLayer } from './ownModel.service.ts';
+import { apiNameFrom, calculationOf, layOwn, metricDefinitionOf, NO_OWN_LAYER, readOwnLayer, setTypeOf, type OwnLayer } from './ownModel.service.ts';
+import { readObjectView as readObjectViewContract } from '../../contracts/executor/objectView.contract.ts';
+import { RUN_TIMEOUT_MS } from '../../contracts/executor/result.contract.ts';
 import { carryLenses } from '../recognition/carry.service.ts';
 import { learningOf } from './learning.service.ts';
 import { adoptMergedMetrics } from './sharing.service.ts';
@@ -409,4 +412,24 @@ export async function removeMySetNow(deps: CompileDeps, ctx: HandlerContext, set
     await recordCompileEvent(db, ctx.request, ctx.correlationId, 'personal_set_removed', {}, { resource: { type: 'object_set', id: row.objectSetId } });
     return { removed: true };
   });
+}
+
+/**
+ * The object page with the reader's own calculations and sets of its type (see readMyObjectView): theirs as a plan would
+ * carry them, each worked out by the executor where they may see what it reads; one proposed to the organisation and
+ * merged gives way to the organisation's.
+ */
+export async function readMyObjectViewNow(deps: CompileDeps, ctx: HandlerContext, body: z.output<typeof readMyObjectView.body>) {
+  const membershipId = ctx.request.membershipId;
+  const own = membershipId === undefined ? NO_OWN_LAYER
+    : await inTransaction(deps.databases.pool('control'), ctx.request, (db) => readOwnLayer(db, membershipId), { readOnly: true });
+  let calculate = own.calculations.filter((c) => c.objectTypeId === body.objectTypeId);
+  if (calculate.some((c) => own.proposed.has(c.id))) {
+    const call = callOf(ctx);
+    const manifest = await manifestOf(plannerDeps(deps), call, (await activeVersion(plannerDeps(deps), call)).id);
+    const names = new Set(manifest.objectTypes.find((t) => t.id === body.objectTypeId)?.properties.map((p) => p.apiName) ?? []);
+    calculate = calculate.filter((c) => !names.has(own.proposed.get(c.id) ?? ''));
+  }
+  return deps.services.call(readObjectViewContract, { body: { ...body, ...(calculate.length === 0 ? {} : { calculate }) } },
+    { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: RUN_TIMEOUT_MS });
 }

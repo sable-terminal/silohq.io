@@ -75,9 +75,13 @@ function PropertyRow({ property: p, object }: { property: Property; object: { ob
   // Where a value comes from, as the reader knows it: the system's name and what in it, never a key and a connector version.
   const connectionName = useConnectionNames();
   const from = (r: Property['readings'][number]) => `${connectionName(r.connectionId)}, its ${humanise(r.sourceObject).toLowerCase()}`;
+  // Their own model: a calculation or set of theirs, worked out for them alone.
+  const { lookup } = useVocabulary();
+  const yours = lookup?.types.get(object.objectTypeId)?.properties.find((x) => x.identityId === p.identityId)?.yours === true;
   return (
     <tr className={disputed ? styles.disputed : undefined}>
-      <th scope="row">{p.displayName}{p.readByAi === true ? <Badge>read by Silo's AI</Badge> : p.computed ? <Badge>computed</Badge> : null}</th>
+      <th scope="row">{p.displayName}{yours ? <Badge tone="accent" title="Your own: worked out for you alone, from what you see">yours</Badge>
+        : p.readByAi === true ? <Badge>read by Silo's AI</Badge> : p.computed ? <Badge>computed</Badge> : null}</th>
       <td>
         {disputed ? <strong className={styles.dispute}>Systems disagree</strong>
           : p.state === 'unchecked' ? <span className={styles.muted}>{p.readByAi === true ? 'Not read: Silo\'s AI could not read the text just now, or may not read this system\'s text' : 'Not checked: a system holding it did not answer'}</span>
