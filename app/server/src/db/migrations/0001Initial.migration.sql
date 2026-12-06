@@ -12547,6 +12547,7 @@ create table workspace.personal_sources (
   marking_id        uuid not null,
   connection_id     uuid,
   object_type_ids   uuid[] not null default '{}',
+  read_by_model     boolean not null default false,
   status            text not null default 'reading' check (status in ('reading', 'ready', 'failed', 'removed')),
   failure           text check (failure is null or length(failure) <= 500),
   size_bytes        bigint not null check (size_bytes >= 0),
@@ -12567,6 +12568,8 @@ comment on table workspace.personal_sources is
   'A person''s own data, in their own model alone: a file kept in an Import Silo of theirs, or a connection of theirs, under a marking only they hold.';
 comment on column workspace.personal_sources.object_type_ids is 'The kinds of thing it made, in the organisation''s model, hidden from everyone without its marking.';
 comment on column workspace.personal_sources.failure is 'Why it could not be read, in words; never a value from the file.';
+comment on column workspace.personal_sources.read_by_model is
+  'A document (a PDF, text or a scan), read by Silo''s AI as its owner allowed (their Silo''s carve-out acknowledged by them); a spreadsheet is never sent to a model.';
 create index personal_sources_mine on workspace.personal_sources (organisation_id, membership_id, created_at);
 create index personal_sources_silo on workspace.personal_sources (organisation_id, silo_id);
 create index personal_sources_marking on workspace.personal_sources (organisation_id, marking_id);

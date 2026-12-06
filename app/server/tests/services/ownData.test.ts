@@ -249,4 +249,38 @@ describe('each person\'s own data (their own model, stage 5)', () => {
       [r.cell.org, floor, orgMarking.id, r.root.membershipId]), /a team holds only a person's own marking/);
     await sql('update iam.organisations set view_sharing_policy = $2 where id = $1', [r.cell.org, 'explicit_only']);
   });
+
+  test('a document is read by Silo\'s AI only where they say it may, in the background as them, and becomes a kind of thing they alone see', async () => {
+    const text = 'Invoice number: INV-7\nSupplier: Acme Ltd\nTotal: 120.50\n';
+    await assert.rejects(gateway.call(addMyFile, { body: { name: 'Supplier invoice', filename: 'invoice.txt', contentBase64: base64(text) } }, r.keyed(r.viewer)),
+      { code: 'workspace.own_document_consent' }, 'never sent to a model unless they say so');
+    const row = { object: 'Invoice', fields: { invoice_number: { value: 'INV-7' }, supplier: { value: 'Acme Ltd' }, total: { value: '120.50' } } };
+    const asked = r.modelRequests.length;
+    // Its fields proposed, probed on it, then the file read with them.
+    r.modelReplies.push({ objects: [{ name: 'Invoice', identifier: 'invoice_number', fields: [
+      { name: 'invoice_number', type: 'string', label: 'Invoice number' }, { name: 'supplier', type: 'string', label: 'Supplier' }, { name: 'total', type: 'decimal', label: 'Total' },
+    ] }] }, { rows: [row] }, { rows: [row] });
+    const added = await gateway.call(addMyFile, { body: { name: 'Supplier invoice', filename: 'invoice.txt', contentBase64: base64(text), readWithModel: true } }, r.keyed(r.viewer));
+    assert.deepEqual([added.status, added.readByModel], ['reading', true], 'read after the request returns');
+    const ready = await until('read by Silo\'s AI', async () => {
+      const found = (await gateway.call(listMySources, {}, r.cell.as(r.viewer))).sources.find((x) => x.id === added.id);
+      return found?.status === 'reading' ? undefined : found;
+    });
+    assert.equal(ready.status, 'ready', ready.failure ?? '');
+    assert.ok(r.modelRequests.length - asked >= 2, 'Silo\'s AI read it');
+    const typeId = ready.objectTypeIds[0]!;
+    const mine = (await vocabOf(r.viewer)).find((t) => t.id === typeId)!;
+    assert.deepEqual([mine.displayName, mine.ownData], ['Supplier invoice', 'Supplier invoice']);
+    assert.ok(mine.properties.some((p) => p.apiName === 'total'), mine.properties.map((p) => p.apiName).join(', '));
+    for (const who of [r.root, r.editor]) assert.ok(!(await vocabOf(who)).some((t) => t.id === typeId), 'nobody else sees it');
+    // Their own Silo's carve-out, acknowledged by them.
+    const { rows: [silo] } = await r.cell.migrate.query(
+      'select s.carveout_acknowledged_by as by from siloes.siloes s join workspace.personal_sources p on p.silo_id = s.id where p.id = $1', [added.id]);
+    assert.equal(silo.by, r.viewer.membershipId);
+    await until('its row', async () => ((bq.table(importTableOf('Invoice'))?.appended.length ?? 0) >= 1 ? true : undefined));
+    // A newer version of a document is a document.
+    const refused = await gateway.call(replaceMyFile, { params: { sourceId: added.id }, body: { filename: 'invoice.csv', contentBase64: base64('a,b\n1,2\n') } }, r.keyed(r.viewer));
+    assert.match(refused.failure ?? '', /a newer version of a document is a document/);
+    assert.equal((await gateway.call(removeMySource, { params: { sourceId: added.id } }, r.cell.as(r.viewer))).removed, true);
+  });
 });

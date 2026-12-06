@@ -8,6 +8,10 @@
 //    and published, and the file read with it;
 // 4. its kinds of thing made as theirs (ontology derivePersonal: never joined or linked to the organisation's).
 //
+// A document (a PDF, text, or a scan) goes the same road, read by Silo's AI only where they say it may: stored, then read
+// in the background as them (their Silo's carve-out acknowledged by them, a definition drafted from it by the model and
+// published, the file read with it), its kinds of thing made theirs once it is read.
+//
 // A step that fails after the source is recorded leaves it failed, saying why, for them to remove or try again.
 
 import type { z } from 'zod';
@@ -17,8 +21,9 @@ import { retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import { changeConnectionStatus } from '../../contracts/connect-registry/connection.contract.ts';
 import { requestPurge } from '../../contracts/siloes/siloes.contract.ts';
 import { applyMarking, createOwnMarking, endOwnMarking, shareOwnMarking, unshareOwnMarking } from '../../contracts/policy/governance.contract.ts';
-import { createImportSilo, createSource, draftDefinition, publishDefinition, readFileWith, uploadFile } from '../../contracts/siloes/import.contract.ts';
-import type { addMyFile, makeConnectionMine, PersonalSourceView, replaceMyFile } from '../../contracts/workspace/personalSource.contract.ts';
+import { acknowledgeCarveout, createImportSilo, createSource, draftDefinition, publishDefinition, readFileWith, uploadFile } from '../../contracts/siloes/import.contract.ts';
+import { OWN_DOCUMENT_EXTENSIONS, type addMyFile, type makeConnectionMine, type PersonalSourceView, type replaceMyFile } from '../../contracts/workspace/personalSource.contract.ts';
+import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { PersonalSource } from '../../models/workspace/personalSource.model.ts';
@@ -42,7 +47,7 @@ const KEPT_DAYS = 3_650;
 
 export const sourceView = (r: PersonalSource): PersonalSourceView => ({
   id: r.id, kind: r.kind, name: r.name, filename: r.filename, connectionId: r.kind === 'connection' ? r.connectionId : null,
-  status: r.status === 'removed' ? 'failed' : r.status, failure: r.failure,
+  status: r.status === 'removed' ? 'failed' : r.status, readByModel: r.readByModel, failure: r.failure,
   sizeBytes: Number(r.sizeBytes), objectTypeIds: r.objectTypeIds, createdAt: r.createdAt, lastReadAt: r.lastReadAt,
 });
 
@@ -60,15 +65,23 @@ async function mine(deps: WorkspaceDeps, me: Member, sourceId: string): Promise<
   return row;
 }
 
+/** A file Silo reads as a table, and one Silo's AI reads (Import's content classes). */
+const isTable = (contentClass: string) => contentClass === 'tabular';
+const isDocument = (contentClass: string) => contentClass === 'structured' || contentClass === 'prose';
+const documentNamed = (filename: string) => OWN_DOCUMENT_EXTENSIONS.some((x) => filename.toLowerCase().endsWith(`.${x}`));
+
+/** The background read of a document of theirs (see ownDocumentJobs). */
+export const OWN_DOCUMENT_JOB = 'own_document_read';
+
 /** Reads a received file with a definition drafted from it, and makes its kinds of thing theirs; the connection and the types. */
-async function readAndMake(deps: WorkspaceDeps, ctx: Keyed, siloId: string, fileId: string, contentClass: string, name: string)
+async function readAndMake(deps: WorkspaceDeps, ctx: Keyed, siloId: string, fileId: string, name: string, document: boolean)
   : Promise<{ connectionId: string; objectTypeIds: string[] }> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
-  if (contentClass !== 'tabular') {
-    throw new AppError('validation', 'it is not read as a table: your own data is a spreadsheet for now (a .csv, .tsv, .xlsx or .xls file)', { code: 'workspace.own_file_not_table' });
-  }
+  // A document: their Silo's carve-out acknowledged by them (they said Silo's AI may read it), and its fields proposed by the model.
+  if (document) await deps.services.call(acknowledgeCarveout, { params: { siloId } }, options);
   const draft = await deps.services.call(draftDefinition, { params: { siloId }, body: { fileId } }, options);
-  const definition = await deps.services.call(publishDefinition, { params: { siloId }, body: { route: 'builder', document: draft.document } }, options);
+  if (draft.document.objects.length === 0) throw new AppError('validation', 'Silo\'s AI found nothing in it to keep', { code: 'workspace.own_file_empty' });
+  const definition = await deps.services.call(publishDefinition, { params: { siloId }, body: { route: document ? 'ai' : 'builder', document: draft.document } }, options);
   if (definition.connectionId === null) throw new AppError('validation', 'its columns make nothing to read', { code: 'workspace.own_file_empty' });
   await deps.services.call(readFileWith, { params: { siloId, fileId }, body: { definitionId: definition.id } }, options);
   const derived = await deps.services.call(deriveAndApply, { body: { connectionId: definition.connectionId, personal: { displayName: name } } }, options);
@@ -81,6 +94,9 @@ async function readAndMake(deps: WorkspaceDeps, ctx: Keyed, siloId: string, file
 export async function addMyFileNow(deps: WorkspaceDeps, ctx: Keyed, input: z.output<typeof addMyFile.body>): Promise<PersonalSourceView> {
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'member.own_data' });
+  if (documentNamed(input.filename) && !input.readWithModel) {
+    throw new AppError('validation', 'a document is read by Silo\'s AI: say it may read it, or add a spreadsheet', { code: 'workspace.own_document_consent' });
+  }
   const pool = deps.databases.pool('control');
   const taken = await inTransaction(pool, me.request, async (db) => (await personalSourceRepo.mine(db, me.membershipId)).some((r) => r.name.toLowerCase() === input.name.toLowerCase()),
     { readOnly: true });
@@ -107,12 +123,16 @@ export async function addMyFileNow(deps: WorkspaceDeps, ctx: Keyed, input: z.out
     if (mapped.category === 'conflict') throw new AppError('conflict', 'you have a source of that name already: give this one another', { code: 'workspace.own_source_name_taken' });
     throw mapped;
   });
-  return read(deps, ctx, row, { filename: input.filename, contentBase64: input.contentBase64 }, `own.${key}.file`);
+  return read(deps, ctx, row, { filename: input.filename, contentBase64: input.contentBase64 }, `own.${key}.file`, input.readWithModel);
 }
 
-/** Puts the file through its upload point and reads it; the row ready, or failed saying why. */
-async function read(deps: WorkspaceDeps, ctx: Keyed, row: PersonalSource, file: { filename: string; contentBase64: string }, idempotencyKey: string)
-  : Promise<PersonalSourceView> {
+/**
+ * Puts the file through its upload point and reads it; the row ready, or failed saying why. A document's first read is
+ * Silo's AI's, in the background (the row reading until then); a newer version of one is read by the definition the
+ * first made, as its upload point reads every file.
+ */
+async function read(deps: WorkspaceDeps, ctx: Keyed, row: PersonalSource, file: { filename: string; contentBase64: string }, idempotencyKey: string,
+  readWithModel: boolean): Promise<PersonalSourceView> {
   const me = member(ctx);
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const pool = deps.databases.pool('control');
@@ -121,12 +141,28 @@ async function read(deps: WorkspaceDeps, ctx: Keyed, row: PersonalSource, file: 
     const stored = await deps.services.call(uploadFile, {
       params: { siloId: row.siloId!, sourceId: row.siloSourceId! }, body: { filename: file.filename, contentBase64: file.contentBase64 },
     }, { ...options, idempotencyKey });
+    const document = isDocument(stored.contentClass);
+    if (!document && !isTable(stored.contentClass)) {
+      throw new AppError('validation', 'it is neither a spreadsheet nor a document Silo reads (a PDF, text or a scan)', { code: 'workspace.own_file_not_table' });
+    }
     let made: { connectionId: string; objectTypeIds: string[] } | undefined;
+    if (row.connectionId === null && document) {
+      if (!readWithModel) throw new AppError('validation', 'a document is read by Silo\'s AI: say it may read it', { code: 'workspace.own_document_consent' });
+      // Read by Silo's AI after the request returns, as them: listed as reading until then.
+      return sourceView(await inTransaction(pool, me.request, async (db) => {
+        const updated = (await personalSourceRepo.update(db, row.id, {
+          status: 'reading', failure: null, readByModel: true, filename: file.filename, sizeBytes: String(sizeOf(file.contentBase64)),
+        }))!;
+        await enqueueJob(db, me.request, { kind: OWN_DOCUMENT_JOB, service: 'workspace', subject: { sourceId: row.id, fileId: stored.id } });
+        return updated;
+      }).finally(() => deps.wake?.()));
+    }
     if (row.connectionId === null) {
       step = 'it could not be read';
-      made = await readAndMake(deps, ctx, row.siloId!, stored.id, stored.contentClass, row.name);
-    } else if (stored.contentClass !== 'tabular') {
-      throw new AppError('validation', 'it is not read as a table: a newer version of a spreadsheet is a spreadsheet', { code: 'workspace.own_file_not_table' });
+      made = await readAndMake(deps, ctx, row.siloId!, stored.id, row.name, false);
+    } else if (document !== row.readByModel) {
+      throw new AppError('validation', row.readByModel ? 'a newer version of a document is a document' : 'it is not read as a table: a newer version of a spreadsheet is a spreadsheet',
+        { code: 'workspace.own_file_not_table' });
     }
     return sourceView(await inTransaction(pool, me.request, async (db) => {
       const updated = (await personalSourceRepo.update(db, row.id, {
@@ -156,7 +192,41 @@ export async function replaceMyFileNow(deps: WorkspaceDeps, ctx: Keyed, sourceId
   await demand(deps, ctx, { permission: 'member.own_data' });
   const row = await mine(deps, me, sourceId);
   if (row.kind !== 'file') throw new AppError('conflict', 'a system of yours is read from the system itself, never from a file', { code: 'workspace.own_source_not_file' });
-  return read(deps, ctx, row, input, `own.${ctx.idempotencyKey ?? uuidv7()}.replace`);
+  return read(deps, ctx, row, input, `own.${ctx.idempotencyKey ?? uuidv7()}.replace`, row.readByModel);
+}
+
+/**
+ * A document of theirs read by Silo's AI, run by the workspace service's worker as them: made kinds of thing of theirs,
+ * or failed saying why (and the job failed with it, so they are told).
+ */
+export function ownDocumentJobs(deps: WorkspaceDeps): JobHandler[] {
+  return [{
+    kind: OWN_DOCUMENT_JOB,
+    async run(run) {
+      const { sourceId, fileId } = run.job.subject as { sourceId: string; fileId: string };
+      const ctx: Keyed = { request: run.ctx.request, correlationId: run.ctx.correlationId, idempotencyKey: run.job.id, caller: 'workspace' };
+      const me = member(ctx);
+      const pool = deps.databases.pool('control');
+      const row = await mine(deps, me, sourceId);
+      if (row.status !== 'reading') return { sourceId, status: row.status };
+      await run.stage('reading');
+      try {
+        const made = await readAndMake(deps, ctx, row.siloId!, fileId, row.name, true);
+        await inTransaction(pool, me.request, (db) => personalSourceRepo.update(db, row.id, {
+          status: 'ready', failure: null, lastReadAt: new Date().toISOString(), connectionId: made.connectionId, objectTypeIds: made.objectTypeIds,
+        }));
+        return { sourceId, status: 'ready' };
+      } catch (error) {
+        await inTransaction(pool, me.request, async (db) => {
+          await personalSourceRepo.update(db, row.id, { status: 'failed', failure: why('Silo\'s AI could not read it', error) });
+          await recordEvent(db, me, ctx.correlationId, {
+            event: 'personal_source_failed', resource: { type: 'personal_source', id: row.id }, detail: { code: isAppError(error) ? error.code : null },
+          });
+        });
+        throw error;
+      }
+    },
+  }];
 }
 
 export async function listMySourcesNow(deps: WorkspaceDeps, ctx: Context): Promise<{ sources: PersonalSourceView[] }> {

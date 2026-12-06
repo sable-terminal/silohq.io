@@ -11,8 +11,12 @@ import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 
-/** The files a person's own data may be for now: spreadsheets, read without a model. */
-export const OWN_FILE_EXTENSIONS = ['csv', 'tsv', 'xlsx', 'xls'] as const;
+/** Spreadsheets, read without a model. */
+export const OWN_TABLE_EXTENSIONS = ['csv', 'tsv', 'xlsx', 'xls'] as const;
+/** Documents (a PDF, text, or a scan), read by Silo's AI where the person says it may, as their Silo's carve-out discloses. */
+export const OWN_DOCUMENT_EXTENSIONS = ['pdf', 'txt', 'png', 'jpg', 'jpeg'] as const;
+/** The files a person's own data may be. */
+export const OWN_FILE_EXTENSIONS = [...OWN_TABLE_EXTENSIONS, ...OWN_DOCUMENT_EXTENSIONS] as const;
 
 export const personalSourceView = z.object({
   id: z.uuid(),
@@ -22,7 +26,10 @@ export const personalSourceView = z.object({
   filename: z.string().nullable(),
   /** A system's connection; null for a file. */
   connectionId: z.uuid().nullable(),
+  /** reading: a document Silo's AI is reading still (in the background); its kinds of thing come once it is read. */
   status: z.enum(['reading', 'ready', 'failed']),
+  /** A document read by Silo's AI; false for a spreadsheet (never sent to a model) and a system. */
+  readByModel: z.boolean(),
   /** Why it could not be read, in words; never a value from the file. */
   failure: z.string().nullable(),
   sizeBytes: z.number().int(),
@@ -37,20 +44,24 @@ const words = z.string().trim().min(1).max(200);
 const file = {
   /** As chosen: shown to them, never used in a key. */
   filename: z.string().trim().min(1).max(255).refine((f) => OWN_FILE_EXTENSIONS.some((x) => f.toLowerCase().endsWith(`.${x}`)),
-    'a spreadsheet: a .csv, .tsv, .xlsx or .xls file'),
+    'a spreadsheet (a .csv, .tsv, .xlsx or .xls file) or a document (a .pdf, .txt, .png or .jpg file)'),
   contentBase64: recordValue(z.base64().min(4)),
 };
 
-/** Adds a spreadsheet to the person's own model, made a kind of thing they alone see (member.own_data). */
+/**
+ * Adds a spreadsheet or a document to the person's own model, made a kind of thing they alone see (member.own_data). A
+ * spreadsheet is read at once, without a model. A document is read by Silo's AI only where readWithModel says it may (the
+ * carve-out of their Silo, acknowledged by them): it is stored, and read in the background, as them (status reading).
+ */
 export const addMyFile = defineContract({
   service: 'workspace', name: 'addMyFile', method: 'POST', path: '/v1/my-model/sources', callers: ['gateway'],
   context: 'organisation', idempotency: 'keyed', timeoutMs: 120_000,
   /** name: what they call one row's kind of thing ("Budget line"), their name for it too. */
-  body: z.strictObject({ name: words, ...file }),
+  body: z.strictObject({ name: words, ...file, readWithModel: z.boolean().default(false) }),
   response: personalSourceView, status: 201, maxBodyBytes: 34 * 1024 * 1024,
 });
 
-/** A newer version of the same spreadsheet: its rows replace the earlier ones'. */
+/** A newer version of the same spreadsheet or document: its rows replace the earlier ones' (a document read as the first was). */
 export const replaceMyFile = defineContract({
   service: 'workspace', name: 'replaceMyFile', method: 'PUT', path: '/v1/my-model/sources/:sourceId/file', callers: ['gateway'],
   context: 'organisation', idempotency: 'keyed', timeoutMs: 120_000,

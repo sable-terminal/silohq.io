@@ -141,7 +141,8 @@ export async function acknowledgeCarveout(deps: ImportDeps, ctx: Context, siloId
   : Promise<{ acknowledgedAt: string; acknowledgedBy: string; disclosure: string }> {
   await requireSiloes(deps, ctx);
   const who = person(ctx);
-  await demand(deps, ctx, 'silo.enable', NOT_PERMITTED);
+  // A person's own Silo: its owner acknowledges it for their own documents, under member.own_data.
+  await demandOn(deps, ctx, siloId, 'silo.enable');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const silo = open(await loadSilo(db, siloId, 'import'));
     if (silo.carveoutAcknowledgedAt !== null) {

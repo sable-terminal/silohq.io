@@ -1,32 +1,34 @@
 'use client';
 
-// Their own data (their own model, stage 5; docs/siloPersonalModel.doc.md): a spreadsheet of theirs becomes a kind of
-// thing they alone see, in Ask, Explore and Home. Kept in a Silo of theirs under a marking only they hold: administrators
+// Their own data (their own model, stage 5; docs/siloPersonalModel.doc.md): a spreadsheet or document of theirs becomes a
+// kind of thing they alone see, in Ask, Explore and Home (a document read by Silo's AI, in the background, where they say
+// it may). Kept in a Silo of theirs under a marking only they hold: administrators
 // see that it exists, its size and when it was last read, never its rows. A newer file replaces its rows; removed, it is
 // seen by nobody at once and deleted: a spreadsheet's rows and files purged, a system of theirs disconnected.
 
 import Link from 'next/link';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FileField, FormActions, RadioGroup, TextField } from '../../components/field.component.tsx';
+import { Checkbox, FileField, FormActions, RadioGroup, TextField } from '../../components/field.component.tsx';
 import { Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useMutation, useQuery } from '../../data/query.data.ts';
+import { useData, useMutation, useQuery } from '../../data/query.data.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
 import { base64Of, ONE_REQUEST } from '../files/transfer.view.ts';
 import styles from './account.view.module.css';
 
 type Source = Output<'listMySources'>['sources'][number];
-const ACCEPT = '.csv,.tsv,.xlsx,.xls';
+const ACCEPT = '.csv,.tsv,.xlsx,.xls,.pdf,.txt,.png,.jpg,.jpeg';
 const SPREADSHEET = /\.(csv|tsv|xlsx|xls)$/i;
+const DOCUMENT = /\.(pdf|txt|png|jpe?g)$/i;
 
 export function sizeText(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
@@ -34,46 +36,59 @@ export function sizeText(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** The file chosen, checked before it is sent: a spreadsheet, within one request. */
+/** The file chosen, checked before it is sent: a spreadsheet or a document, within one request. */
 function chosenFile(input: HTMLInputElement | null): File | string {
   const file = input?.files?.[0];
-  if (file === undefined) return 'Choose a spreadsheet';
-  if (!SPREADSHEET.test(file.name)) return 'Choose a spreadsheet: a .csv, .tsv, .xlsx or .xls file';
+  if (file === undefined) return 'Choose a spreadsheet or a document';
+  if (!SPREADSHEET.test(file.name) && !DOCUMENT.test(file.name)) return 'Choose a spreadsheet (a .csv, .tsv, .xlsx or .xls file) or a document (a .pdf, .txt, .png or .jpg file)';
   if (file.size > ONE_REQUEST) return `Choose a file up to ${sizeText(ONE_REQUEST)}`;
   return file;
 }
+
+/** What Silo's AI does with a document, said before they agree (their Silo's carve-out). */
+const AI_READS = 'Silo\'s AI reads it to find what it holds, through a model that keeps nothing it is sent and is never logged. It is charged to your organisation\'s tokens. Spreadsheets are never sent to a model.';
 
 function AddFileDialog({ onClose }: { onClose: () => void }) {
   const say = useToast();
   const add = useMutation('addMyFile', { invalidates: ['listMySources', 'readVocabulary', 'readMyModel'] });
   const input = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState('');
+  const [document, setDocument] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const file = chosenFile(input.current);
     if (typeof file === 'string') return setProblem(file);
+    if (DOCUMENT.test(file.name) && !agreed) return setProblem('Say Silo\'s AI may read it, or choose a spreadsheet');
     setProblem(undefined);
-    const outcome = await add.run({ body: { name: name.trim(), filename: file.name, contentBase64: await base64Of(file) } });
+    const outcome = await add.run({ body: { name: name.trim(), filename: file.name, contentBase64: await base64Of(file), readWithModel: DOCUMENT.test(file.name) && agreed } });
     if (!outcome.ok) return;
     if (outcome.data.status === 'failed') setProblem(`It was kept, but ${outcome.data.failure ?? 'it could not be read'}. Remove it, or replace it with a file that reads.`);
     else {
-      say(`${outcome.data.name} is yours to ask about and explore, seen by you alone`);
+      say(outcome.data.status === 'reading'
+        ? `Silo's AI is reading ${outcome.data.name}: it becomes yours to ask about once read, and you will be told`
+        : `${outcome.data.name} is yours to ask about and explore, seen by you alone`);
       onClose();
     }
   };
   return (
     <Dialog open onClose={onClose} title="Add your own data" busy={add.pending}
-      description="A spreadsheet becomes a kind of thing you alone see: ask about it, explore it and add your own calculations to it. Kept in your organisation's store, seen by nobody else, administrators included, until you share it.">
+      description="A spreadsheet or a document becomes a kind of thing you alone see: ask about it, explore it and add your own calculations to it. Kept in your organisation's store, seen by nobody else, administrators included, until you share it.">
       <form onSubmit={(event) => void submit(event)} aria-label="Add your own data">
         <TextField label="What is one row?" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)}
-          hint="Your name for it, one of them: Budget line, Customer visit. Ask understands it by this name." />
-        <FileField label="Spreadsheet" required accept={ACCEPT} inputRef={input} hint={`A .csv, .tsv, .xlsx or .xls file, up to ${sizeText(ONE_REQUEST)}. Its first row names the columns.`} />
+          hint="Your name for it, one of them: Budget line, Customer visit, Supplier invoice. Ask understands it by this name." />
+        <FileField label="Spreadsheet or document" required accept={ACCEPT} inputRef={input}
+          onFiles={(files) => setDocument(DOCUMENT.test(files[0]?.name ?? ''))}
+          hint={`A spreadsheet (.csv, .tsv, .xlsx or .xls: its first row names the columns) or a document (.pdf, .txt, or a scan as .png or .jpg), up to ${sizeText(ONE_REQUEST)}.`} />
+        {document ? (
+          <Checkbox label="Silo's AI may read it" hint={AI_READS} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+        ) : null}
         {problem !== undefined ? <ErrorMessage error={problem} /> : null}
         {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
         <FormActions>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={add.pending} disabled={name.trim() === ''}>Add it</Button>
+          <Button type="submit" variant="primary" pending={add.pending} disabled={name.trim() === '' || (document && !agreed)}>Add it</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -94,15 +109,17 @@ function ReplaceFileDialog({ source, onClose }: { source: Source; onClose: () =>
     if (!outcome.ok) return;
     if (outcome.data.status === 'failed') setProblem(`${outcome.data.failure ?? 'It could not be read'}.`);
     else {
-      say(`${source.name}: its rows are now the newer file's`);
+      say(source.readByModel ? `${source.name}: Silo's AI reads the newer document, and its rows replace the earlier ones'` : `${source.name}: its rows are now the newer file's`);
       onClose();
     }
   };
   return (
     <Dialog open onClose={onClose} title={`A newer ${source.name.toLowerCase()} file`} busy={replace.pending}
-      description="Its rows replace the ones read before. Keep the same columns, so your questions and calculations read as they did.">
+      description={source.readByModel
+        ? `Silo's AI reads it as it read the first, for the same fields, and its rows replace the ones read before. ${AI_READS}`
+        : 'Its rows replace the ones read before. Keep the same columns, so your questions and calculations read as they did.'}>
       <form onSubmit={(event) => void submit(event)} aria-label="Replace with a newer file">
-        <FileField label="Spreadsheet" required accept={ACCEPT} inputRef={input} />
+        <FileField label={source.readByModel ? 'Document' : 'Spreadsheet'} required accept={source.readByModel ? '.pdf,.txt,.png,.jpg,.jpeg' : '.csv,.tsv,.xlsx,.xls'} inputRef={input} />
         {problem !== undefined ? <ErrorMessage error={problem} /> : null}
         {replace.error !== undefined ? <ErrorMessage error={replace.error} /> : null}
         <FormActions>
@@ -181,26 +198,35 @@ function MakeSystemMineDialog({ onClose }: { onClose: () => void }) {
 
 /** Your model's section: their own data, added, replaced and removed. */
 export function OwnData({ onShare }: { onShare: (element: { kind: 'source'; id: string; name: string }) => void }) {
-  const sources = useQuery('listMySources', {});
+  // While a document is being read, its state is looked at again every few seconds; once read, its kind of thing is in the vocabulary.
+  const [polling, setPolling] = useState(false);
+  const sources = useQuery('listMySources', {}, polling ? { refreshMs: 3_000 } : {});
+  const reading = sources.data?.sources.some((x) => x.status === 'reading') === true;
+  const { cache } = useData();
+  useEffect(() => {
+    if (polling && !reading) cache.invalidate((n) => n === 'readVocabulary' || n === 'readMyModel');
+    setPolling(reading);
+  }, [reading, polling, cache]);
   const { lookup } = useVocabulary();
   const [adding, setAdding] = useState(false);
   const [owning, setOwning] = useState(false);
   const [replacing, setReplacing] = useState<Source | undefined>();
   const [removing, setRemoving] = useState<Source | undefined>();
   return (
-    <Section title="Your own data" description="Spreadsheets of yours, each a kind of thing you alone see in Ask, Explore and Home. Administrators see that each exists, its size and when it was last read, never its rows."
-      actions={<><Button size="sm" variant="ghost" icon="connect" onClick={() => setOwning(true)}>Make a system yours</Button><Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add a spreadsheet</Button></>}>
+    <Section title="Your own data" description="Spreadsheets, documents and systems of yours, each a kind of thing you alone see in Ask, Explore and Home. Administrators see that each exists, its size and when it was last read, never its rows."
+      actions={<><Button size="sm" variant="ghost" icon="connect" onClick={() => setOwning(true)}>Make a system yours</Button><Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add a file</Button></>}>
       <QueryView query={sources} what="Your own data" isEmpty={(d) => d.sources.length === 0}
-        empty={<EmptyNote>None yet. Add a spreadsheet of your own (a budget, a list you keep) and ask about it beside your organisation's data.</EmptyNote>}>
+        empty={<EmptyNote>None yet. Add a spreadsheet or a document of your own (a budget, a list you keep, invoices you were sent) and ask about it beside your organisation's data.</EmptyNote>}>
         {(d) => (
           <DataTable label="Your own data" rows={d.sources} rowKey={(x) => x.id} columns={[
             { id: 'name', header: 'Kind of thing', primary: true, cell: (x: Source) => {
               const type = x.objectTypeIds.map((id) => lookup?.types.get(id)).find((t) => t !== undefined);
               return type === undefined ? x.name : <Link href={typeHref(type.id) as never}>{type.pluralName}</Link>;
             } },
-            { id: 'file', header: 'From', cell: (x) => (x.kind === 'connection' ? 'A system of yours' : <span>{x.filename} <span className={styles.muted}>{sizeText(x.sizeBytes)}</span></span>) },
+            { id: 'file', header: 'From', cell: (x) => (x.kind === 'connection' ? 'A system of yours'
+              : <span>{x.filename} <span className={styles.muted}>{sizeText(x.sizeBytes)}{x.readByModel ? ', read by Silo\'s AI' : ''}</span></span>) },
             { id: 'state', header: 'State', cell: (x) => (x.status === 'ready' ? <Badge tone="ok">Ready</Badge>
-              : x.status === 'reading' ? <Badge tone="info">Reading</Badge>
+              : x.status === 'reading' ? <Badge tone="info">{x.readByModel ? 'Silo\'s AI is reading it' : 'Reading'}</Badge>
                 : <span><Badge tone="danger">Not read</Badge> <span className={styles.muted}>{x.failure}</span></span>) },
             { id: 'read', header: 'Last read', cell: (x) => (x.lastReadAt === null ? '—' : <Time value={x.lastReadAt} />) },
             { id: 'act', header: <span className="visually-hidden">Replace or remove</span>, align: 'end', cell: (x) => (

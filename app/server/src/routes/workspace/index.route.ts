@@ -34,6 +34,7 @@ import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { textFindingJobs } from '../../services/workspace/textFindings.service.ts';
+import { ownDocumentJobs } from '../../services/workspace/personalSources.service.ts';
 import { trainingJob } from '../../services/workspace/mlModels.service.ts';
 import { evalRunJob } from '../../services/workspace/functionEvals.service.ts';
 import { exportJob } from '../../services/workspace/exports.service.ts';
@@ -71,7 +72,7 @@ export function createWorkspaceService(options: WorkspaceOptions = {}) {
       };
       // Background work (4 Dec 2026): what a system's text holds found and kept after the request returns, as whoever asked.
       const jobs = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
-        service: 'workspace', handlers: [...textFindingJobs(workspace), trainingJob(workspace), evalRunJob(workspace), exportJob(workspace)], concurrency: 4,
+        service: 'workspace', handlers: [...textFindingJobs(workspace), ...ownDocumentJobs(workspace), trainingJob(workspace), evalRunJob(workspace), exportJob(workspace)], concurrency: 4,
       });
       workspace.wake = () => jobs.wake();
       const c = workspaceController(workspace);

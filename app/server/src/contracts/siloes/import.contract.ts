@@ -133,7 +133,8 @@ export const createImportSilo = defineContract({
 
 export const acknowledgeCarveout = defineContract({
   service: 'siloes-import', name: 'acknowledgeCarveout', method: 'POST', path: '/v1/import-siloes/:siloId/carveout',
-  callers: ['gateway'],
+  // workspace: a person whose own document Silo's AI may read acknowledges it for their own Silo (their own model).
+  callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: siloParams,
   response: z.object({ acknowledgedAt: instant, acknowledgedBy: z.uuid(), disclosure: z.string() }),

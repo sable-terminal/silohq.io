@@ -23,6 +23,11 @@ export interface PersonalSource {
    * marking.
    */
   objectTypeIds: string[];
+  /**
+   * A document (a PDF, text or a scan), read by Silo's AI as its owner allowed (their Silo's
+   * carve-out acknowledged by them); a spreadsheet is never sent to a model.
+   */
+  readByModel: boolean;
   status: 'reading' | 'ready' | 'failed' | 'removed';
   /** Why it could not be read, in words; never a value from the file. */
   failure: string | null;
@@ -46,6 +51,7 @@ export interface NewPersonalSource {
   markingId: string;
   connectionId?: string | null;
   objectTypeIds?: string[];
+  readByModel?: boolean;
   status?: 'reading' | 'ready' | 'failed' | 'removed';
   failure?: string | null;
   sizeBytes: string;
@@ -61,6 +67,7 @@ export type PersonalSourceChanges = Partial<Pick<PersonalSource,
   | 'filename'
   | 'connectionId'
   | 'objectTypeIds'
+  | 'readByModel'
   | 'status'
   | 'failure'
   | 'sizeBytes'
@@ -84,6 +91,7 @@ export const personalSourceTable: TableSpec<PersonalSource> = {
     markingId: '"marking_id"',
     connectionId: '"connection_id"',
     objectTypeIds: '"object_type_ids"',
+    readByModel: '"read_by_model"',
     status: '"status"',
     failure: '"failure"',
     sizeBytes: '"size_bytes"',
@@ -105,6 +113,7 @@ export const personalSourceTable: TableSpec<PersonalSource> = {
     '"marking_id" as "markingId"',
     '"connection_id" as "connectionId"',
     '"object_type_ids" as "objectTypeIds"',
+    '"read_by_model" as "readByModel"',
     '"status"',
     '"failure"',
     '"size_bytes" as "sizeBytes"',
