@@ -723,6 +723,18 @@ the connector network effect).
   click needs a mailbox connector in the catalogue with Silo's own app, verified by Google for Gmail's restricted scope;
   or a mailbox protocol that reads any mailbox with an app password (IMAP), which Silo does not have (the email protocol
   sends only).
+- **Decided, 6 Dec 2026 (Tommy: "go ahead on all of these"): the catalogue route.** Gmail and Microsoft 365 mail as
+  catalogue connectors, signed in with Silo's own applications, so a person presses "Connect Gmail" or "Connect Outlook",
+  consents at the provider, and is done. IMAP is not built for this: it is not one click (two-step sign-in, then an app
+  password, then the server's address), and Microsoft 365 no longer accepts a password over IMAP at all. What it waits
+  on, in order: (1) Silo registers its Google Cloud OAuth client and passes Google's verification for the restricted
+  scope `gmail.readonly`, which includes an independent security assessment (CASA) renewed every year; (2) Silo registers
+  a multi-tenant Microsoft Entra application for `Mail.Read` and completes publisher verification; (3) the two connectors
+  are written and tested against real mailboxes of Silo's own, released in a signed catalogue release, and an operator
+  registers each application against its connector in the admin portal (`registerSiloClient`, which exists); (4) the
+  first-run page offers the two buttons where both are present. Until then a mailbox connects as it does now: from its
+  documentation, with the organisation's own OAuth application. Nothing of (3) or (4) is built yet: they are written
+  and tested once (1) and (2) give real applications to test them with.
 
 ## The connector network effect (D406, 2026-12-02)
 

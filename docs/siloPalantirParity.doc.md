@@ -164,7 +164,8 @@ also add a network affect for connectors. in non secure enviroments only". In th
    check is a 32B to 70B open model on the customer's own GPU server, through the same self-hosted route.
 7. **D405 The first five minutes:** a mailbox in one click, the plan's limits said before a form, first questions written
    from the person's own data. *Built:* first questions from the person's data, and the plan's limits before a form. A
-   mailbox in one click waits on a decision (a catalogue mailbox with Silo's verified Google app, or an IMAP protocol).
+   mailbox in one click: decided 6 Dec 2026, catalogue Gmail and Microsoft 365 connectors with Silo's own applications;
+   waits on Silo registering them and Google's verification (spec amendments, D405).
 8. **D406 The connector network effect:** in non-secure environments only, a connector one organisation builds joins the
    catalogue for every organisation in them; never in a sovereign or secure cell. *Built:* commercial cells only; public
    web APIs only, never one naming the organisation or a private address; one per system; no author named; a super
