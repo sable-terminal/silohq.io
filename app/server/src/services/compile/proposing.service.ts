@@ -21,7 +21,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordCompileEvent } from '../executor/events.service.ts';
 import type { PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
-import { calculationAccess, describeRecipe } from '../planner/calculation.service.ts';
+import { calculationAccess, describeRecipe, walkedSet } from '../planner/calculation.service.ts';
 import type { CompileDeps } from './compile.service.ts';
 import { calculationOf, readOwnLayer, setTypeOf } from './ownModel.service.ts';
 import { accessNow } from './personalModel.service.ts';
@@ -108,6 +108,10 @@ export async function proposeMySetNow(deps: CompileDeps, ctx: HandlerContext, se
   if (entry.set === undefined || definition === undefined) throw new AppError('conflict', 'the set is no longer there for you', { code: 'compile.set_unreadable' });
   if (definition.kind === 'explicit') {
     throw new AppError('conflict', 'a list of things is not a rule the organisation can keep: share the set with everyone instead', { code: 'compile.propose_list_set' });
+  }
+  if (walkedSet(definition)) {
+    throw new AppError('conflict', 'a set worked out by following links, combining sets or a search is not a rule a property can keep: share the set with everyone instead',
+      { code: 'compile.propose_set_unsupported' });
   }
   const typeId = setTypeOf(definition);
   const type = typeId === undefined ? undefined : access.types.get(typeId);

@@ -100,11 +100,12 @@ function setView(entry: OwnLayer['sets'][number], layer: OwnLayer, access: Reade
   const base = { id: row.id, objectSetId: row.objectSetId, addedAt: row.createdAt, proposalId: row.proposalId };
   if (set === undefined) return { ...base, name: null, objectTypeId: null, askable: false, why: 'The set is no longer there for you: it was removed, or is no longer shared with you.' };
   const definition = layer.setDefinitions.get(set.id);
-  const typeId = definition === undefined ? undefined : setTypeOf(definition);
-  if (definition === undefined || typeId === undefined) {
-    return { ...base, name: set.name, objectTypeId: set.baseTypeId, askable: false, why: 'Ask understands a set of conditions on one kind of thing, or a list of things. Open this one in Explore.' };
+  // A set of one kind of thing, however it is made (its calculation is laid on that type); one over an interface is not.
+  const calculation = layer.calculations.find((c) => c.id === set.id);
+  const typeId = calculation?.objectTypeId;
+  if (definition === undefined || calculation === undefined || typeId === undefined) {
+    return { ...base, name: set.name, objectTypeId: set.baseTypeId, askable: false, why: 'Ask understands a set of one kind of thing; this one holds several (it is over an interface). Open it in Explore.' };
   }
-  const calculation = layer.calculations.find((c) => c.id === set.id)!;
   const type = access?.types.get(typeId);
   const checked = type === undefined ? undefined : calculationAccess(type, calculation, layer.setDefinitions);
   return {

@@ -2668,7 +2668,7 @@ describe('each person\'s own model, stage 3: saved sets as kinds of thing in the
     assert.equal(Number(asked.result.page.groups[0]!.measures['n']), everything.page.objects.filter((o) => Number(o.values['total']) > 100).length);
   });
 
-  test('a list of objects is a set Ask can use; a set over links is opened instead, and says so; taking one out keeps the set', async () => {
+  test('a list of objects is a set Ask can use; so is a set walked over links, its members worked out as a question runs; taking one out keeps the set', async () => {
     const some = answer(await run(root, plan({ nodes: [{ objectTypeId: type('invoice').id }], select: [{ node: 0, property: prop('invoice', 'invoice_id') }] })));
     const chosen = some.page.objects.slice(0, 2).map((o) => o.id);
     const listed = await gateway.call(saveObjectSet, { body: { name: 'Watched invoices', definition: { kind: 'explicit', objectTypeId: type('invoice').id, ids: chosen } } }, keyed(root));
@@ -2682,11 +2682,21 @@ describe('each person\'s own model, stage 3: saved sets as kinds of thing in the
       kind: 'traversal', start: { objectSetId: big.id }, path: [{ linkTypeId: link('supplier_invoices').id, direction: 'reverse' }],
     } } }, keyed(root));
     const over = await gateway.call(addMySet, { body: { objectSetId: walked.id } }, cell.as(root));
-    assert.equal(over.askable, false);
-    assert.match(over.why!, /Open this one in Explore/);
+    assert.deepEqual([over.askable, over.objectTypeId, over.why], [true, type('supplier').id, null], 'the kind of thing its last link reaches');
+    const expected = await gateway.call(runObjectSet, { body: { objectSetId: walked.id } }, cell.as(root));
+    assert.equal(expected.outcome, 'answer');
+    const theirs = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('supplier').id, filters: [{ property: walked.id, op: 'eq', value: { param: 'p1' } }] }],
+      select: [{ node: 0, property: prop('supplier', 'name') }],
+    }), { p1: true }));
+    assert.ok(theirs.page.objects.length > 0);
+    assert.deepEqual(theirs.page.objects.map((o) => o.id).sort(), (expected as { result: QueryResult }).result.page.objects.map((o) => o.id).sort(),
+      'its members, worked out as the question ran');
+    const asColumn = answer(await run(root, plan({ nodes: [{ objectTypeId: type('supplier').id }], select: [prop('supplier', 'name'), walked.id].map((property) => ({ node: 0, property })) })));
+    assert.equal(asColumn.page.objects.filter((o) => o.values['in_their_regions'] === true).length, theirs.page.objects.length);
     await assert.rejects(gateway.call(addMySet, { body: { objectSetId: big.id } }, cell.as(viewer)), { code: 'compile.set_unknown' }, 'a set private to another');
     const model = await gateway.call(readMyModel, {}, cell.as(root));
-    assert.deepEqual(model.sets.map((x) => [x.name, x.askable]), [['Big invoices', true], ['Watched invoices', true], ['Their regions', false]]);
+    assert.deepEqual(model.sets.map((x) => [x.name, x.askable]), [['Big invoices', true], ['Watched invoices', true], ['Their regions', true]]);
     const bigRow = model.sets.find((x) => x.objectSetId === big.id)!;
     assert.deepEqual(await gateway.call(removeMySet, { params: { setId: bigRow.id } }, cell.as(viewer)), { removed: false }, 'not the viewer\'s');
     assert.deepEqual(await gateway.call(removeMySet, { params: { setId: bigRow.id } }, cell.as(root)), { removed: true });

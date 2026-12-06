@@ -14,11 +14,12 @@
 import { createHash } from 'node:crypto';
 import type { RunOutcome } from '../../contracts/executor/result.contract.ts';
 import { getObjectSet, type SetDefinition } from '../../contracts/ontology/objectSet.contract.ts';
-import { PLAN_SCHEMA_VERSION, queryPlan } from '../../contracts/planner/plan.contract.ts';
+import { PLAN_SCHEMA_VERSION, queryPlan, type Refusal } from '../../contracts/planner/plan.contract.ts';
 import { callOptions, type PlanCall } from '../planner/deps.service.ts';
 import { activeVersion } from '../planner/manifests.service.ts';
 import { runPlan, type ExecutorDeps } from './execute.service.ts';
 import { predicateTest, runWalkedSet, type SetBindings } from './setMembers.service.ts';
+import { WALKED_MEMBERS as WALKED_LIMIT } from '../planner/calculation.service.ts';
 
 export interface SetRunInput {
   /** A saved set, or a definition given whole (an app's variable), exactly one. */
@@ -64,4 +65,24 @@ export async function runObjectSet(deps: ExecutorDeps, call: PlanCall & { signal
     plan, parameters: search === undefined ? {} : { p1: search.words }, trigger: input.trigger, useCache: input.useCache, references: input.references === true,
     keep: { hash, properties, test: (subject, objectId) => test(subject, objectId) },
   });
+}
+
+/**
+ * Their own model: a walked set's members for a plan carrying it (planner setsOf), worked out here by the engine's own run
+ * of the set as the runner, every page of it read from the result kept.
+ */
+export function walkSetFor(deps: ExecutorDeps) {
+  return async (call: PlanCall, objectSetId: string): Promise<{ ids: string[]; total: number; types: string[] } | Refusal> => {
+    const out = await runObjectSet(deps, { ...call, signal: call.signal ?? AbortSignal.timeout(deps.bounds.wallTimeMs) },
+      { objectSetId, select: [], trigger: 'structured', useCache: true });
+    if (out.outcome !== 'answer') return out.refusal;
+    const ids = out.result.page.objects.map((o) => o.id);
+    for (let index = 1; ids.length < out.result.total && ids.length <= WALKED_LIMIT; index += 1) {
+      const page = await deps.results.page(call.request, out.result.queryId, index);
+      const more = (page?.items ?? []).flatMap((item) => ('id' in item ? [item.id as string] : []));
+      if (more.length === 0) break;
+      ids.push(...more);
+    }
+    return { ids, total: out.result.total, types: (out.result.contributingTypes ?? []).filter((t) => t.objects > 0).map((t) => t.objectTypeId) };
+  };
 }

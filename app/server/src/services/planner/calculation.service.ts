@@ -9,7 +9,9 @@
 // - Days are whole days of the UTC calendar between dates; between two times, or a time and now, they are fractional.
 // - A saved set (stage 3, in_set) is read when the plan runs, under the runner's access (a set they may not use is
 //   refused): a set of conditions on the type is its condition, an empty or undecided value null to it, as running the set
-//   reads it; a list of objects is its members. Other sets (over links, combined, over an interface, searched) are opened
+//   reads it; a list of objects is its members. A set walked over links, combined from other sets, or found by a system's
+//   search is worked out into its members when the plan runs, as the runner (refused, never cut short, past
+//   WALKED_MEMBERS), and then is a list of them; a set over an interface, whose members are of several types, is opened
 //   in Explore rather than asked about.
 
 import { getObjectSet, type SetDefinition } from '../../contracts/ontology/objectSet.contract.ts';
@@ -20,8 +22,17 @@ import { uuidv5 } from '../../utils/siloObjectId.util.ts';
 import type { PropertyAccess, TypeAccess } from './access.service.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from './deps.service.ts';
 
-/** The sets a plan's calculations name, as the runner may use them: a definition, or undefined where they may not. */
-export type SetDefinitions = ReadonlyMap<string, SetDefinition | undefined>;
+/**
+ * The sets a plan's calculations name, as the runner may use them: a definition (a walked set's members, worked out as a
+ * list of them), undefined where they may not, or why one could not be worked out.
+ */
+export type SetDefinitions = ReadonlyMap<string, SetDefinition | Refusal | undefined>;
+/** A walked set Silo works out its members of when a plan runs: at most this many (an explicit set's limit). */
+export const WALKED_MEMBERS = 10_000;
+
+/** A set Silo works out by running it: walked over links, combined from other sets, or found by a system's search. */
+export const walkedSet = (d: SetDefinition): boolean =>
+  d.kind === 'traversal' || d.kind === 'composite' || (d.kind === 'filter' && 'objectTypeId' in d.base && d.search !== undefined);
 /** Steps a set's condition may take for one object, as running the set allows it. */
 const SET_COST = 10_000;
 
@@ -124,17 +135,41 @@ function misfit(recipe: CalculationRecipe, typeOf: (id: string) => string): stri
 
 /** Each set the calculations name, read as the runner may use it (theirs, or shared with them, and not removed). */
 export async function setsOf(deps: PlannerDeps, call: PlanCall, calculations: readonly PlanCalculation[] | undefined): Promise<SetDefinitions> {
-  const out = new Map<string, SetDefinition | undefined>();
+  const out = new Map<string, SetDefinition | Refusal | undefined>();
   for (const c of calculations ?? []) {
     if (c.recipe.kind !== 'in_set' || out.has(c.recipe.objectSetId)) continue;
+    let definition: SetDefinition;
     try {
-      out.set(c.recipe.objectSetId, (await deps.services.call(getObjectSet, { params: { objectSetId: c.recipe.objectSetId } }, callOptions(call))).definition);
+      definition = (await deps.services.call(getObjectSet, { params: { objectSetId: c.recipe.objectSetId } }, callOptions(call))).definition;
     } catch (error) {
       if (!isAppError(error) || (error.category !== 'not_found' && error.category !== 'forbidden')) throw error;
       out.set(c.recipe.objectSetId, undefined);
+      continue;
     }
+    out.set(c.recipe.objectSetId, walkedSet(definition) ? await membersOf(deps, call, c, definition) : definition);
   }
   return out;
+}
+
+/**
+ * A walked set's members, worked out now as the runner (the executor's own run of the set, under their access and bounds):
+ * a list of them, of the calculation's type; refused where it has more than WALKED_MEMBERS, or members of another type.
+ * Where the plan is only being planned, the set as saved: its members are worked out when it runs.
+ */
+async function membersOf(deps: PlannerDeps, call: PlanCall, c: PlanCalculation, definition: SetDefinition): Promise<SetDefinition | Refusal> {
+  if (deps.walkSet === undefined) return definition;
+  const setId = (c.recipe as { objectSetId: string }).objectSetId;
+  const walked = await deps.walkSet(call, setId);
+  if ('code' in walked) return refuse('plan.set_unavailable', `${c.displayName} could not be worked out for you: ${walked.reason}`, { element: { kind: 'plan', id: setId } });
+  if (walked.total > WALKED_MEMBERS) {
+    return refuse('plan.set_too_large', `${c.displayName} has ${walked.total} members, more than a question may use a set of (${WALKED_MEMBERS}): open it in Explore`, {
+      element: { kind: 'plan', id: setId }, bound: { name: 'set_members', limit: WALKED_MEMBERS, observed: walked.total },
+    });
+  }
+  if (walked.types.some((t) => t !== c.objectTypeId)) {
+    return refuse('plan.set_unsupported', `${c.displayName} holds things of more than one kind: open it in Explore`, { element: { kind: 'plan', id: setId } });
+  }
+  return { kind: 'explicit', objectTypeId: c.objectTypeId, ids: walked.ids };
 }
 
 /** Checks that each input is one the reader sees in full and recorded; the first that is not, refused. */
@@ -166,6 +201,7 @@ function setAccess(type: TypeAccess, c: PlanCalculation & { recipe: { kind: 'in_
   if (definition === undefined) {
     return refuse('plan.set_unavailable', `${c.displayName} is a set that is no longer there, or not one you may use`, { element: { kind: 'plan' } });
   }
+  if ('code' in definition) return definition;
   const property = {
     identityId: c.id, apiName, displayName: c.displayName, description: 'Your own set: whether each is in it', dataType: 'boolean' as const, typeParams: {},
     nullable: false, isMatchKey: false, sharedPropertyId: null, computedFunctionVersionId: null, status: 'active' as const, mappings: [],
@@ -180,6 +216,11 @@ function setAccess(type: TypeAccess, c: PlanCalculation & { recipe: { kind: 'in_
       property, effect: 'allow',
       computed: { functionVersionId: uuidv5(c.id, definition.predicate.cel), expression: definition.predicate.cel, inputs: [...definition.predicate.properties], costLimit: SET_COST, nulls: true },
     };
+  }
+  if (walkedSet(definition)) {
+    // As a person's model reads it, before a plan runs: a yes-or-no of its type, its members worked out as the plan runs
+    // (setsOf), never from what is read here.
+    return { property, effect: 'allow', computed: { functionVersionId: uuidv5(c.id, 'walked'), expression: '', inputs: [], costLimit: 0, members: new Set<string>() } };
   }
   return refuse('plan.set_unsupported', `${c.displayName} is a set Silo answers by opening it: open it in Explore`, { element: { kind: 'plan' } });
 }

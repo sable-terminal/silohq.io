@@ -17,7 +17,7 @@ import { setDefinition, type SetDefinition } from '../../contracts/ontology/obje
 import { calculationRecipe, type PlanCalculation, type QueryPlan } from '../../contracts/planner/plan.contract.ts';
 import type { ObjectSet, PersonalMetric, PersonalProperty, PersonalSet } from '../../models/ontology/index.model.ts';
 import type { Queryable } from '../../repos/base.repo.ts';
-import { objectSetRepo, personalMetricRepo, personalNameRepo, personalPropertyRepo, personalSetRepo } from '../../repos/ontology/index.repo.ts';
+import { linkTypeRepo, objectSetRepo, personalMetricRepo, personalNameRepo, personalPropertyRepo, personalSetRepo } from '../../repos/ontology/index.repo.ts';
 import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import type { ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { calculationAccess, type SetDefinitions } from '../planner/calculation.service.ts';
@@ -31,8 +31,8 @@ export interface OwnLayer {
   metrics: { row: PersonalMetric; definition: PersonalMetricDefinition }[];
   /** Stage 3: the sets in their model, each with the set as they may use it now (undefined: removed, or no longer theirs to use). */
   sets: { row: PersonalSet; set: ObjectSet | undefined }[];
-  /** The definitions of the sets they may use, by set id: what an in_set calculation reads. */
-  setDefinitions: SetDefinitions;
+  /** The definitions of the sets they may use, by set id, as saved: what an in_set calculation reads. */
+  setDefinitions: ReadonlyMap<string, SetDefinition | undefined>;
   /** Stage 5: the connections of their own data (a file of theirs), each with its source's name. */
   sources: ReadonlyMap<string, string>;
   /** Their calculations and sets proposed to the organisation, by calculation id: the API name each would have on its type. */
@@ -56,6 +56,29 @@ export function setTypeOf(definition: SetDefinition): string | undefined {
   if (definition.kind === 'explicit') return definition.objectTypeId;
   if (definition.kind === 'filter' && 'objectTypeId' in definition.base && definition.search === undefined) return definition.base.objectTypeId;
   return undefined;
+}
+
+/**
+ * The kind of thing a set's members are, where they are of one: a set of conditions or a list is its type's; a set found
+ * by a system's search, its type's; one walked over links, the type its last link reaches; one combined from sets, its
+ * first's. A set over an interface, whose members are of several kinds, has none. Nested sets are read to a depth of five.
+ */
+export async function memberTypeOf(db: Queryable, definition: SetDefinition, depth = 0): Promise<string | undefined> {
+  if (depth > 5) return undefined;
+  if (definition.kind === 'explicit') return definition.objectTypeId;
+  if (definition.kind === 'filter') return 'objectTypeId' in definition.base ? definition.base.objectTypeId : undefined;
+  const nested = async (id: string) => {
+    const parsed = setDefinition.safeParse((await objectSetRepo.findById(db, id))?.definition);
+    return parsed.success ? memberTypeOf(db, parsed.data, depth + 1) : undefined;
+  };
+  if (definition.kind === 'composite') return nested(definition.operands[0]!);
+  let at = 'objectTypeId' in definition.start ? definition.start.objectTypeId : await nested(definition.start.objectSetId);
+  for (const hop of definition.path) {
+    const link = await linkTypeRepo.findById(db, hop.linkTypeId);
+    if (at === undefined || link === undefined) return undefined;
+    at = hop.direction === 'forward' ? link.toTypeId : link.fromTypeId;
+  }
+  return at;
 }
 
 /** A set the person may use now: theirs, or shared with them, and not removed. */
@@ -91,7 +114,8 @@ export async function readOwnLayer(db: Queryable, membershipId: string | undefin
     const parsed = set === undefined ? undefined : setDefinition.safeParse(set.definition);
     if (set === undefined || parsed?.success !== true) continue;
     setDefinitions.set(set.id, parsed.data);
-    const typeId = setTypeOf(parsed.data);
+    // A set walked over links, combined, or found by a search is asked about too: its members worked out as a plan runs.
+    const typeId = setTypeOf(parsed.data) ?? await memberTypeOf(db, parsed.data);
     if (typeId === undefined) continue;
     const apiName = apiNameFrom(`in ${set.name}`, taken);
     taken.add(apiName);
