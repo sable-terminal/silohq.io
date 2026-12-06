@@ -25,6 +25,7 @@
 // (Explore's list, a type's columns, Ask's suggestions, Home, findings), never what anyone may see. On unless they switch
 // it off; they can reset it, which deletes their counts. Kept 180 days.
 
+import { shareGrantee } from '../workspace/sharing.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { METRIC_MEASURES, METRIC_UNITS, metricCondition } from '../ontology/manifest.contract.ts';
@@ -278,7 +279,12 @@ export const resetMyLearning = defineContract({
 export const SHARED_KINDS = ['calculation', 'metric', 'source'] as const;
 
 export const shareView = z.object({
-  id: z.uuid(), elementKind: z.enum(SHARED_KINDS), elementId: z.uuid(), sharedWith: z.uuid(), createdAt: z.string(),
+  id: z.uuid(), elementKind: z.enum(SHARED_KINDS), elementId: z.uuid(),
+  /** Whom: a colleague, a team (everyone in it and in the teams within it), or everyone in the organisation. */
+  to: shareGrantee,
+  /** live, or forbidden_by_policy: the organisation's sharing policy, made stricter since, stops it giving anything. */
+  state: z.enum(['live', 'forbidden_by_policy']),
+  createdAt: z.string(),
 });
 
 /** Something shared with the reader, described in their own view: what it is, and whether they may use it. */
@@ -286,6 +292,8 @@ export const sharedWithMeView = z.object({
   id: z.uuid(), elementKind: z.enum(SHARED_KINDS), elementId: z.uuid(),
   /** Who shared it (named by the directory). */
   from: z.uuid(),
+  /** How it reaches the reader: shared with them, with a team of theirs, or with everyone. */
+  via: shareGrantee,
   name: z.string(), objectTypeId: z.uuid().nullable(),
   /** What it works out or measures, where the reader may see what it reads. */
   says: z.string().nullable(),
@@ -301,11 +309,14 @@ export const listMyShares = defineContract({
   response: z.object({ made: z.array(shareView), withMe: z.array(sharedWithMeView) }),
 });
 
-/** Shares a calculation or metric of theirs with a colleague, to copy into their own model. */
+/**
+ * Shares a calculation or metric of theirs with a colleague, a team or everyone in the organisation, to copy into their
+ * own model; within the organisation's sharing policy, as a view is shared.
+ */
 export const shareMyElement = defineContract({
   service: 'compile', name: 'shareMyElement', method: 'POST', path: '/v1/my-model/shares', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
-  body: z.strictObject({ elementKind: z.enum(['calculation', 'metric']), elementId: z.uuid(), membershipId: z.uuid() }),
+  body: z.strictObject({ elementKind: z.enum(['calculation', 'metric']), elementId: z.uuid(), to: shareGrantee }),
   response: z.object({ shareId: z.uuid(), shared: z.boolean() }),
 });
 

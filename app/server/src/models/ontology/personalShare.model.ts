@@ -4,8 +4,8 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * An element of a person's own model shared with a colleague: a calculation or metric to copy, or a
- * source of their own data to read.
+ * An element of a person's own model shared with a colleague, a team or the whole organisation: a
+ * calculation or metric to copy, or a source of their own data to read.
  */
 export interface PersonalShare {
   id: string;
@@ -17,7 +17,13 @@ export interface PersonalShare {
    * (source) row of the sharer's.
    */
   elementId: string;
-  sharedWith: string;
+  sharedWith: string | null;
+  /**
+   * A team: everyone in this scope or any scope within it, as a view shared with a scope reaches
+   * them.
+   */
+  sharedWithScopeId: string | null;
+  organisationWide: boolean;
   createdAt: string;
   revokedAt: string | null;
 }
@@ -29,7 +35,9 @@ export interface NewPersonalShare {
   membershipId: string;
   elementKind: 'calculation' | 'metric' | 'source';
   elementId: string;
-  sharedWith: string;
+  sharedWith?: string | null;
+  sharedWithScopeId?: string | null;
+  organisationWide?: boolean;
   createdAt?: string;
   revokedAt?: string | null;
 }
@@ -49,6 +57,8 @@ export const personalShareTable: TableSpec<PersonalShare> = {
     elementKind: '"element_kind"',
     elementId: '"element_id"',
     sharedWith: '"shared_with"',
+    sharedWithScopeId: '"shared_with_scope_id"',
+    organisationWide: '"organisation_wide"',
     createdAt: '"created_at"',
     revokedAt: '"revoked_at"',
   },
@@ -60,6 +70,8 @@ export const personalShareTable: TableSpec<PersonalShare> = {
     '"element_kind" as "elementKind"',
     '"element_id" as "elementId"',
     '"shared_with" as "sharedWith"',
+    '"shared_with_scope_id" as "sharedWithScopeId"',
+    '"organisation_wide" as "organisationWide"',
     '"created_at" as "createdAt"',
     '"revoked_at" as "revokedAt"',
   ].join(', '),

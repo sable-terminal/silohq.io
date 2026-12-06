@@ -10,6 +10,14 @@ import {
   type PersonalShare,
   type PersonalShareChanges,
 } from '../../models/ontology/personalShare.model.ts';
+import { SCOPES_CONTAINING_MEMBER } from '../workspace/savedView.repo.ts';
+
+/** Whom something of a person's own model is shared with. */
+export type ShareRecipient = { kind: 'membership'; membershipId: string } | { kind: 'scope'; scopeId: string } | { kind: 'organisation' };
+
+/** A share's recipient, as stored. */
+export const recipientOf = (r: Pick<PersonalShare, 'sharedWith' | 'sharedWithScopeId'>): ShareRecipient =>
+  (r.sharedWith !== null ? { kind: 'membership', membershipId: r.sharedWith } : r.sharedWithScopeId !== null ? { kind: 'scope', scopeId: r.sharedWithScopeId } : { kind: 'organisation' });
 
 export const personalShareRepo = {
   insert(db: Queryable, row: NewPersonalShare): Promise<PersonalShare> {
@@ -35,18 +43,23 @@ export const personalShareRepo = {
     return rows as PersonalShare[];
   },
 
-  /** Live shares made with a person. */
-  async sharedWith(db: Queryable, membershipId: string): Promise<PersonalShare[]> {
+  /** Live shares that reach a person: made with them, with a team they sit in (or one within which theirs lies), or with everyone. */
+  async reaching(db: Queryable, membershipId: string): Promise<PersonalShare[]> {
     const { rows } = await db.query(
-      `select ${personalShareTable.select} from ontology.personal_shares where shared_with = $1 and revoked_at is null order by created_at, id`, [membershipId]);
+      `select ${personalShareTable.select} from ontology.personal_shares
+        where revoked_at is null and membership_id <> $1
+          and (shared_with = $1 or organisation_wide or shared_with_scope_id in (${SCOPES_CONTAINING_MEMBER}))
+        order by created_at, id`, [membershipId]);
     return rows as PersonalShare[];
   },
 
-  /** The live share of one element with one person, where there is one. */
-  async live(db: Queryable, elementKind: PersonalShare['elementKind'], elementId: string, sharedWith: string): Promise<PersonalShare | undefined> {
+  /** The live share of one element with one recipient (a person, a team, or everyone), where there is one. */
+  async live(db: Queryable, elementKind: PersonalShare['elementKind'], elementId: string, to: ShareRecipient): Promise<PersonalShare | undefined> {
     const { rows } = await db.query(
       `select ${personalShareTable.select} from ontology.personal_shares
-        where element_kind = $1 and element_id = $2 and shared_with = $3 and revoked_at is null`, [elementKind, elementId, sharedWith]);
+        where element_kind = $1 and element_id = $2 and revoked_at is null
+          and ${to.kind === 'membership' ? 'shared_with = $3' : to.kind === 'scope' ? 'shared_with_scope_id = $3' : 'organisation_wide and $3::uuid is null'}`,
+      [elementKind, elementId, to.kind === 'membership' ? to.membershipId : to.kind === 'scope' ? to.scopeId : null]);
     return rows[0] as PersonalShare | undefined;
   },
 

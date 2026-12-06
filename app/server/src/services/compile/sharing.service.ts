@@ -1,8 +1,10 @@
 // Each person's own model, stage 6 (docs/siloPersonalModel.doc.md): sharing and proposing.
 //
-// - A calculation or metric of theirs is shared with a colleague (ontology.personal_shares), who copies it into their own
-//   model, theirs to change: checked as anything they make is (its inputs visible to them in full), a metric bringing the
-//   calculations it reads. Stopping a share leaves copies as they are.
+// - A calculation or metric of theirs is shared with a colleague, a team (everyone in it and in the teams within it) or
+//   everyone in the organisation (ontology.personal_shares), each of whom may copy it into their own model, theirs to
+//   change: checked as anything they make is (its inputs visible to them in full), a metric bringing the calculations it
+//   reads. Stopping a share leaves copies as they are. What may be shared with whom is the organisation's sharing policy,
+//   as for views: checked when shared and whenever it is read, so a share a stricter policy forbids gives nothing.
 // - A source of their own data is shared by workspace (its marking shared, its connection granted); it is listed here.
 // - A metric is proposed to the organisation: a working branch, the metric put on it by the organisation's API names, and
 //   the usual proposal, decided and merged as any is. Once main has it, the person's gives way (layOwn leaves it out at
@@ -18,6 +20,9 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { PersonalShare } from '../../models/ontology/index.model.ts';
 import type { Queryable } from '../../repos/base.repo.ts';
 import { personalMetricRepo, personalNameRepo, personalPropertyRepo, personalShareRepo } from '../../repos/ontology/index.repo.ts';
+import { recipientOf, type ShareRecipient } from '../../repos/ontology/personalShare.repo.ts';
+import { scopeRepo } from '../../repos/iam/index.repo.ts';
+import { effectivePolicy, permitted, type EffectivePolicy } from '../workspace/sharing.service.ts';
 import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -35,11 +40,31 @@ function person(ctx: HandlerContext, what: string): { organisationId: string; me
   return { organisationId, membershipId };
 }
 
-const shareOf = (r: PersonalShare) => ({ id: r.id, elementKind: r.elementKind, elementId: r.elementId, sharedWith: r.sharedWith, createdAt: r.createdAt });
+/** Whether the sharer's sharing policy, as it stands now, still lets this share give anything (a cache per sharer). */
+function policyOf(db: Queryable, organisationId: string) {
+  const policies = new Map<string, Promise<EffectivePolicy>>();
+  return async (r: PersonalShare): Promise<boolean> => {
+    if (!policies.has(r.membershipId)) policies.set(r.membershipId, effectivePolicy(db, organisationId, r.membershipId));
+    return permitted(db, r.membershipId, recipientOf(r), await policies.get(r.membershipId)!);
+  };
+}
+
+/** The live shares that reach a person and that their sharers' policies still allow: one per element, theirs alone first. */
+export async function sharesReaching(db: Queryable, organisationId: string, membershipId: string): Promise<PersonalShare[]> {
+  const allowed = policyOf(db, organisationId);
+  const out = new Map<string, PersonalShare>();
+  const all = await personalShareRepo.reaching(db, membershipId);
+  // Shared with them by name before a team's or everyone's.
+  for (const r of [...all.filter((x) => x.sharedWith !== null), ...all.filter((x) => x.sharedWith === null)]) {
+    const key = `${r.elementKind}:${r.elementId}`;
+    if (!out.has(key) && await allowed(r)) out.set(key, r);
+  }
+  return [...out.values()];
+}
 
 /** Something shared with the reader, in their view: a calculation or metric they may copy, a source they read now. */
 async function withMeView(db: Queryable, r: PersonalShare, access: ReaderAccess | undefined): Promise<z.output<typeof sharedWithMeView> | undefined> {
-  const base = { id: r.id, elementKind: r.elementKind, elementId: r.elementId, from: r.membershipId, createdAt: r.createdAt };
+  const base = { id: r.id, elementKind: r.elementKind, elementId: r.elementId, from: r.membershipId, via: recipientOf(r), createdAt: r.createdAt };
   if (r.elementKind === 'calculation') {
     const row = await personalPropertyRepo.findById(db, r.elementId);
     const view = row === undefined ? undefined : calculationView(row, access);
@@ -66,9 +91,14 @@ export async function listMySharesNow(deps: CompileDeps, ctx: HandlerContext): P
   const me = person(ctx, 'reading your shares');
   const access = await accessNow(deps, ctx).catch(() => undefined);
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    const made = (await personalShareRepo.madeBy(db, me.membershipId)).map(shareOf);
+    const allowed = policyOf(db, me.organisationId);
+    const made = [];
+    for (const r of await personalShareRepo.madeBy(db, me.membershipId)) {
+      made.push({ id: r.id, elementKind: r.elementKind, elementId: r.elementId, to: recipientOf(r), state: await allowed(r) ? 'live' as const : 'forbidden_by_policy' as const,
+        createdAt: r.createdAt });
+    }
     const withMe = [];
-    for (const r of await personalShareRepo.sharedWith(db, me.membershipId)) {
+    for (const r of await sharesReaching(db, me.organisationId, me.membershipId)) {
       const view = await withMeView(db, r, access);
       if (view !== undefined) withMe.push(view);
     }
@@ -76,24 +106,38 @@ export async function listMySharesNow(deps: CompileDeps, ctx: HandlerContext): P
   }, { readOnly: true });
 }
 
-export async function shareMyElementNow(deps: CompileDeps, ctx: HandlerContext, input: { elementKind: 'calculation' | 'metric'; elementId: string; membershipId: string })
+/** Whom a share names, in words for a refusal. */
+const whom = (to: ShareRecipient) => (to.kind === 'membership' ? 'that person' : to.kind === 'scope' ? 'that team' : 'everyone in the organisation');
+
+/** The sharer's policy refuses this recipient (as a view share is refused), saying so. */
+export async function demandSharingPolicy(db: Queryable, organisationId: string, sharer: string, to: ShareRecipient): Promise<void> {
+  if (!await permitted(db, sharer, to, await effectivePolicy(db, organisationId, sharer))) {
+    throw new AppError('forbidden', `your organisation's sharing policy does not let you share with ${whom(to)}`, { code: 'compile.share_forbidden_by_policy' });
+  }
+}
+
+export async function shareMyElementNow(deps: CompileDeps, ctx: HandlerContext, input: { elementKind: 'calculation' | 'metric'; elementId: string; to: ShareRecipient })
   : Promise<{ shareId: string; shared: boolean }> {
   const me = person(ctx, 'sharing from your own model');
-  if (input.membershipId === me.membershipId) throw new AppError('validation', 'it is yours already', { code: 'compile.share_self' });
+  const { to } = input;
+  if (to.kind === 'membership' && to.membershipId === me.membershipId) throw new AppError('validation', 'it is yours already', { code: 'compile.share_self' });
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const row = input.elementKind === 'calculation' ? await personalPropertyRepo.findById(db, input.elementId) : await personalMetricRepo.findById(db, input.elementId);
     if (row === undefined || row.membershipId !== me.membershipId) throw new AppError('not_found', `you have no ${input.elementKind} by that id`, { code: 'compile.element_unknown' });
-    const live = await personalShareRepo.live(db, input.elementKind, input.elementId, input.membershipId);
+    const live = await personalShareRepo.live(db, input.elementKind, input.elementId, to);
     if (live !== undefined) return { shareId: live.id, shared: false };
+    if (to.kind === 'scope' && (await scopeRepo.findById(db, to.scopeId)) === undefined) throw new AppError('not_found', 'no such team', { code: 'compile.member_unknown' });
+    await demandSharingPolicy(db, me.organisationId, me.membershipId, to);
     const share = await personalShareRepo.insert(db, {
-      id: uuidv7(), organisationId: me.organisationId, membershipId: me.membershipId, elementKind: input.elementKind, elementId: input.elementId, sharedWith: input.membershipId,
+      id: uuidv7(), organisationId: me.organisationId, membershipId: me.membershipId, elementKind: input.elementKind, elementId: input.elementId,
+      sharedWith: to.kind === 'membership' ? to.membershipId : null, sharedWithScopeId: to.kind === 'scope' ? to.scopeId : null, organisationWide: to.kind === 'organisation',
     }).catch((error: unknown) => {
       // The one key that can fail is the colleague's: no such member of this organisation.
       if (error instanceof Error && /foreign key|violates/i.test(error.message)) throw new AppError('not_found', 'no such person', { code: 'compile.member_unknown' });
       throw error;
     });
-    await recordCompileEvent(db, ctx.request, ctx.correlationId, 'personal_element_shared', { kind: input.elementKind },
-      { resource: { type: `personal_${input.elementKind}`, id: input.elementId }, subjectMembershipId: input.membershipId });
+    await recordCompileEvent(db, ctx.request, ctx.correlationId, 'personal_element_shared', { kind: input.elementKind, to: to.kind },
+      { resource: { type: `personal_${input.elementKind}`, id: input.elementId }, ...(to.kind === 'membership' ? { subjectMembershipId: to.membershipId } : {}) });
     return { shareId: share.id, shared: true };
   });
 }
@@ -106,7 +150,7 @@ export async function removeMyShareNow(deps: CompileDeps, ctx: HandlerContext, s
     if (share.elementKind === 'source') throw new AppError('conflict', 'a source of your own data is stopped from its source', { code: 'compile.share_source' });
     await personalShareRepo.update(db, share.id, { revokedAt: new Date().toISOString() });
     await recordCompileEvent(db, ctx.request, ctx.correlationId, 'personal_element_unshared', { kind: share.elementKind },
-      { resource: { type: `personal_${share.elementKind}`, id: share.elementId }, subjectMembershipId: share.sharedWith });
+      { resource: { type: `personal_${share.elementKind}`, id: share.elementId }, ...(share.sharedWith === null ? {} : { subjectMembershipId: share.sharedWith }) });
     return { removed: true };
   });
 }
@@ -125,8 +169,9 @@ export async function copySharedElementNow(deps: CompileDeps, ctx: HandlerContex
   : Promise<{ elementKind: 'calculation' | 'metric'; id: string; name: string }> {
   const me = person(ctx, 'copying into your own model');
   const found = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    const share = await personalShareRepo.findById(db, shareId);
-    if (share === undefined || share.sharedWith !== me.membershipId || share.revokedAt !== null) return undefined;
+    // A share that reaches them now (by name, through a team of theirs, or to everyone) and that its sharer's policy allows.
+    const share = (await sharesReaching(db, me.organisationId, me.membershipId)).find((x) => x.id === shareId);
+    if (share === undefined) return undefined;
     const calculation = share.elementKind === 'calculation' ? await personalPropertyRepo.findById(db, share.elementId) : undefined;
     const metric = share.elementKind === 'metric' ? await personalMetricRepo.findById(db, share.elementId) : undefined;
     // The sharer's calculations a metric reads, copied with it.

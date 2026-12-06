@@ -3411,6 +3411,7 @@ create table gov.clearances (
   organisation_id      uuid not null references iam.organisations (id),
   membership_id        uuid,
   service_principal_id uuid,
+  scope_id             uuid,
   marking_id           uuid not null,
   marking_kind         text not null check (marking_kind in ('classification', 'compartment')),
   granted_by           uuid not null,
@@ -3421,10 +3422,12 @@ create table gov.clearances (
   unique (organisation_id, id),
   foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
+  constraint clearances_scope_fkey
+    foreign key (organisation_id, scope_id) references iam.scopes (organisation_id, id),
   foreign key (organisation_id, marking_id, marking_kind) references gov.markings (organisation_id, id, kind),
   foreign key (organisation_id, granted_by) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, revoked_by) references iam.memberships (organisation_id, id),
-  check (num_nonnulls(membership_id, service_principal_id) = 1),
+  check (num_nonnulls(membership_id, service_principal_id, scope_id) = 1),
   check (revoked_by is null or revoked_at is not null),
   check (expires_at is null or expires_at > granted_at)
 );
@@ -3433,8 +3436,13 @@ comment on table gov.clearances is
 comment on column gov.clearances.marking_kind is
   'Copy of the marking kind, held true by the composite key, so a purpose marking can never be cleared.';
 comment on column gov.clearances.revoked_by is 'Null with revoked_at set when the expiry sweep revoked it.';
+comment on column gov.clearances.scope_id is
+  'Held by everyone in this scope or any scope within it (their own model: a person sharing their own data with a team, or with the organisation as its root scope). Only for a person''s own marking.';
 create unique index clearances_live_membership on gov.clearances (organisation_id, membership_id, marking_id)
   where revoked_at is null and membership_id is not null;
+create unique index clearances_live_scope on gov.clearances (organisation_id, scope_id, marking_id)
+  where revoked_at is null and scope_id is not null;
+create index clearances_scope on gov.clearances (organisation_id, scope_id) where scope_id is not null;
 create unique index clearances_live_principal on gov.clearances (organisation_id, service_principal_id, marking_id)
   where revoked_at is null and service_principal_id is not null;
 create index clearances_marking on gov.clearances (organisation_id, marking_id, marking_kind)
@@ -3444,8 +3452,26 @@ create index clearances_revoked_by on gov.clearances (organisation_id, revoked_b
 select platform.enable_tenant_rls('gov.clearances');
 create trigger clearances_frozen before update on gov.clearances
   for each row execute function platform.freeze_columns(
-    'id', 'organisation_id', 'membership_id', 'service_principal_id', 'marking_id', 'marking_kind',
+    'id', 'organisation_id', 'membership_id', 'service_principal_id', 'scope_id', 'marking_id', 'marking_kind',
     'granted_by', 'granted_at');
+
+-- A team holds a marking only where a person shares their own data with it (their own model, stage 6): the
+-- organisation's markings are cleared person by person, as ever.
+create function gov.clearance_scope_own_only() returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+begin
+  if new.scope_id is not null and not exists (
+    select 1 from gov.markings m where m.organisation_id = new.organisation_id and m.id = new.marking_id and m.owner_membership_id is not null
+  ) then
+    raise exception 'a team holds only a person''s own marking' using errcode = 'check_violation';
+  end if;
+  return new;
+end
+$$;
+create trigger clearances_scope_own_only before insert on gov.clearances
+  for each row execute function gov.clearance_scope_own_only();
 
 grant select, insert, update on gov.clearances to silo_app;
 grant select on gov.clearances to silo_report;
@@ -9237,31 +9263,43 @@ grant select on ontology.personal_metrics to silo_report;
 -- shared is theirs to copy into their own model (the copy is theirs to change); a source of their own data shared is read
 -- by them as it is, through its marking, which its owner shares (a clearance) with its connection (a read grant).
 create table ontology.personal_shares (
-  id              uuid primary key,
-  organisation_id uuid not null references iam.organisations (id),
-  membership_id   uuid not null,
-  element_kind    text not null check (element_kind in ('calculation', 'metric', 'source')),
-  element_id      uuid not null,
-  shared_with     uuid not null,
-  created_at      timestamptz not null default now(),
-  revoked_at      timestamptz,
+  id                   uuid primary key,
+  organisation_id      uuid not null references iam.organisations (id),
+  membership_id        uuid not null,
+  element_kind         text not null check (element_kind in ('calculation', 'metric', 'source')),
+  element_id           uuid not null,
+  shared_with          uuid,
+  shared_with_scope_id uuid,
+  organisation_wide    boolean not null default false,
+  created_at           timestamptz not null default now(),
+  revoked_at           timestamptz,
   unique (organisation_id, id),
   constraint personal_shares_membership_fkey
     foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   constraint personal_shares_shared_with_fkey
     foreign key (organisation_id, shared_with) references iam.memberships (organisation_id, id),
+  constraint personal_shares_scope_fkey
+    foreign key (organisation_id, shared_with_scope_id) references iam.scopes (organisation_id, id),
+  check (num_nonnulls(shared_with, shared_with_scope_id) + organisation_wide::int = 1),
   check (shared_with <> membership_id)
 );
 comment on table ontology.personal_shares is
-  'An element of a person''s own model shared with a colleague: a calculation or metric to copy, or a source of their own data to read.';
+  'An element of a person''s own model shared with a colleague, a team or the whole organisation: a calculation or metric to copy, or a source of their own data to read.';
 comment on column ontology.personal_shares.element_id is
   'A personal_properties (calculation), personal_metrics (metric) or workspace.personal_sources (source) row of the sharer''s.';
-create unique index personal_shares_live on ontology.personal_shares (organisation_id, element_kind, element_id, shared_with) where revoked_at is null;
+comment on column ontology.personal_shares.shared_with_scope_id is
+  'A team: everyone in this scope or any scope within it, as a view shared with a scope reaches them.';
+-- One live share per element and recipient (the organisation's own id stands for the whole organisation).
+create unique index personal_shares_live on ontology.personal_shares
+  (organisation_id, element_kind, element_id, coalesce(shared_with, shared_with_scope_id, organisation_id)) where revoked_at is null;
 create index personal_shares_mine on ontology.personal_shares (organisation_id, membership_id);
 create index personal_shares_with on ontology.personal_shares (organisation_id, shared_with) where revoked_at is null;
+create index personal_shares_with_scope on ontology.personal_shares (organisation_id, shared_with_scope_id)
+  where revoked_at is null and shared_with_scope_id is not null;
 select platform.enable_tenant_rls('ontology.personal_shares');
 create trigger personal_shares_frozen before update on ontology.personal_shares
-  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'element_kind', 'element_id', 'shared_with', 'created_at');
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'membership_id', 'element_kind', 'element_id', 'shared_with',
+    'shared_with_scope_id', 'organisation_wide', 'created_at');
 
 grant select, insert, update (revoked_at) on ontology.personal_shares to silo_app;
 grant select on ontology.personal_shares to silo_report;

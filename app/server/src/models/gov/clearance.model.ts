@@ -12,6 +12,12 @@ export interface Clearance {
   organisationId: string;
   membershipId: string | null;
   servicePrincipalId: string | null;
+  /**
+   * Held by everyone in this scope or any scope within it (their own model: a person sharing their
+   * own data with a team, or with the organisation as its root scope). Only for a person's own
+   * marking.
+   */
+  scopeId: string | null;
   markingId: string;
   /**
    * Copy of the marking kind, held true by the composite key, so a purpose marking can never be
@@ -32,6 +38,7 @@ export interface NewClearance {
   organisationId: string;
   membershipId?: string | null;
   servicePrincipalId?: string | null;
+  scopeId?: string | null;
   markingId: string;
   markingKind: 'classification' | 'compartment';
   grantedBy: string;
@@ -54,6 +61,7 @@ export const clearanceTable: TableSpec<Clearance> = {
     organisationId: '"organisation_id"',
     membershipId: '"membership_id"',
     servicePrincipalId: '"service_principal_id"',
+    scopeId: '"scope_id"',
     markingId: '"marking_id"',
     markingKind: '"marking_kind"',
     grantedBy: '"granted_by"',
@@ -68,6 +76,7 @@ export const clearanceTable: TableSpec<Clearance> = {
     '"organisation_id" as "organisationId"',
     '"membership_id" as "membershipId"',
     '"service_principal_id" as "servicePrincipalId"',
+    '"scope_id" as "scopeId"',
     '"marking_id" as "markingId"',
     '"marking_kind" as "markingKind"',
     '"granted_by" as "grantedBy"',

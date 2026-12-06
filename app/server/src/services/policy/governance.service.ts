@@ -21,7 +21,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { MARKABLE } from '../../contracts/policy/governance.contract.ts';
 import { clearanceRepo, markingRepo, resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
-import { connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
+import { connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, scopeRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { contributingObjectRepo } from '../../repos/ontology/index.repo.ts';
 import type { Clearance } from '../../models/gov/clearance.model.ts';
@@ -274,8 +274,10 @@ export async function endOwnMarking(deps: AdminDeps, ctx: HandlerContext, markin
   });
 }
 
+type OwnHolder = { kind: 'membership' | 'scope'; id: string };
+
 /** See shareOwnMarking: by the marking's owner, on a connection of theirs carrying it (or carrying it through its Silo). */
-async function ownShareFacts(db: Queryable, owner: string, markingId: string, connectionId: string, holder: string)
+async function ownShareFacts(db: Queryable, owner: string, markingId: string, connectionId: string, holder: OwnHolder)
   : Promise<{ owningScopeId: string }> {
   const marking = await markingRepo.findById(db, markingId);
   if (!marking || marking.ownerMembershipId !== owner) throw new AppError('not_found', 'no such marking of yours', { code: 'marking.not_found' });
@@ -288,46 +290,58 @@ async function ownShareFacts(db: Queryable, owner: string, markingId: string, co
   if (facts?.owningMembershipId !== owner || facts.status === 'revoked' || !carried) {
     throw new AppError('forbidden', 'your own data is shared through a connection of yours carrying its marking', { code: 'marking.own_marking' });
   }
-  if ((await membershipRepo.findById(db, holder))?.status !== 'active') throw new AppError('not_found', 'no such person', { code: 'clearance.holder_not_found' });
+  const live = holder.kind === 'membership' ? (await membershipRepo.findById(db, holder.id))?.status === 'active'
+    : (await scopeRepo.findById(db, holder.id)) !== undefined;
+  if (!live) throw new AppError('not_found', holder.kind === 'membership' ? 'no such person' : 'no such team', { code: 'clearance.holder_not_found' });
   return { owningScopeId: facts.owningScopeId };
 }
 
-export async function shareOwnMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string, input: { membershipId: string; connectionId: string })
+/** A clearance's or a grant's holder is this one. */
+const holds = (holder: OwnHolder, row: { membershipId?: string | null; scopeId?: string | null; granteeMembershipId?: string | null; granteeScopeId?: string | null }) =>
+  (holder.kind === 'membership' ? (row.membershipId ?? row.granteeMembershipId) === holder.id : (row.scopeId ?? row.granteeScopeId) === holder.id);
+
+export async function shareOwnMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string, input: { to: OwnHolder; connectionId: string })
   : Promise<{ shared: boolean }> {
   const subject = await requireActor(deps, ctx);
   const owner = membershipOf(subject);
-  if (input.membershipId === owner) return { shared: false };
+  const { to } = input;
+  if (to.kind === 'membership' && to.id === owner) return { shared: false };
   return tx(deps, subject, async (db) => {
-    const { owningScopeId } = await ownShareFacts(db, owner, markingId, input.connectionId, input.membershipId);
+    const { owningScopeId } = await ownShareFacts(db, owner, markingId, input.connectionId, to);
     let shared = false;
-    if (!(await clearanceRepo.list(db, { membershipId: input.membershipId, markingId })).some((c) => c.revokedAt === null)) {
+    const cleared = to.kind === 'membership'
+      ? (await clearanceRepo.list(db, { membershipId: to.id, markingId })).some((c) => c.revokedAt === null)
+      : (await clearanceRepo.liveForScope(db, to.id, markingId)) !== undefined;
+    if (!cleared) {
+      // A team holds it as one: everyone in it, and in the teams within it, now and as they join.
       const row = await clearanceRepo.insert(db, {
-        id: uuidv7(), organisationId: subject.actor.organisationId, membershipId: input.membershipId, servicePrincipalId: null, markingId,
-        markingKind: 'compartment', grantedBy: owner, expiresAt: null,
+        id: uuidv7(), organisationId: subject.actor.organisationId, membershipId: to.kind === 'membership' ? to.id : null, servicePrincipalId: null,
+        scopeId: to.kind === 'scope' ? to.id : null, markingId, markingKind: 'compartment', grantedBy: owner, expiresAt: null,
       });
       await recordPolicyEvent(db, {
-        ...event(ctx, subject), event: 'clearance_granted', subjectMembershipId: input.membershipId, resource: { type: 'clearance', id: row.id },
-        detail: { marking_id: markingId, holder_kind: 'membership', holder_id: input.membershipId, own: true },
+        ...event(ctx, subject), event: 'clearance_granted', subjectMembershipId: to.kind === 'membership' ? to.id : null, resource: { type: 'clearance', id: row.id },
+        detail: { marking_id: markingId, holder_kind: to.kind, holder_id: to.id, own: true },
       });
       shared = true;
     }
-    const live = (await connectionGrantRepo.listForConnection(db, input.connectionId, false)).some((g) => g.granteeMembershipId === input.membershipId);
-    if (!live) {
-      // Granted as any owner grants their connection: from the part of the organisation it belongs to, to someone in it.
+    const granted = (await connectionGrantRepo.listForConnection(db, input.connectionId, false)).some((g) => holds(to, g));
+    if (!granted) {
+      // Granted as any owner grants their connection: from the part of the organisation it belongs to, to someone (or a
+      // team) in it.
       const grant = await connectionGrantRepo.insert(db, {
         id: uuidv7(), organisationId: subject.actor.organisationId, grantedBy: owner, connectionId: input.connectionId, access: 'read',
-        granteeMembershipId: input.membershipId, granteeScopeId: null, granteeRoleId: null, granteeServicePrincipalId: null,
-        grantedAtScopeId: owningScopeId, includeDescendants: true, expiresAt: null,
+        granteeMembershipId: to.kind === 'membership' ? to.id : null, granteeScopeId: to.kind === 'scope' ? to.id : null, granteeRoleId: null,
+        granteeServicePrincipalId: null, grantedAtScopeId: owningScopeId, includeDescendants: true, expiresAt: null,
       }).catch((error: unknown) => {
         if ((error as { code?: string }).code === '42501') {
-          throw new AppError('forbidden', 'they are outside the part of the organisation it belongs to, so it cannot be shared with them',
+          throw new AppError('forbidden', `${to.kind === 'membership' ? 'they are' : 'that team is'} outside the part of the organisation it belongs to, so it cannot be shared with ${to.kind === 'membership' ? 'them' : 'it'}`,
             { code: 'marking.own_share_outside', details: { refusal: String((error as Error).message).slice(0, 200) } });
         }
         throw error;
       });
       await recordPolicyEvent(db, {
-        ...event(ctx, subject), event: 'connection_granted', subjectMembershipId: input.membershipId, resource: { type: 'connection', id: input.connectionId },
-        detail: { grant_id: grant.id, grantee_kind: 'membership', grantee_id: input.membershipId, access: 'read', include_descendants: true, own: true },
+        ...event(ctx, subject), event: 'connection_granted', subjectMembershipId: to.kind === 'membership' ? to.id : null, resource: { type: 'connection', id: input.connectionId },
+        detail: { grant_id: grant.id, grantee_kind: to.kind, grantee_id: to.id, access: 'read', include_descendants: true, own: true },
       });
       shared = true;
     }
@@ -335,27 +349,33 @@ export async function shareOwnMarking(deps: AdminDeps, ctx: HandlerContext, mark
   });
 }
 
-export async function unshareOwnMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string, holder: string, connectionId: string): Promise<{ ended: boolean }> {
+export async function unshareOwnMarking(deps: AdminDeps, ctx: HandlerContext, markingId: string, input: { to: OwnHolder; connectionId: string }): Promise<{ ended: boolean }> {
   const subject = await requireActor(deps, ctx);
   const owner = membershipOf(subject);
-  if (holder === owner) return { ended: false };
+  const { to } = input;
+  if (to.kind === 'membership' && to.id === owner) return { ended: false };
   return tx(deps, subject, async (db) => {
-    await ownShareFacts(db, owner, markingId, connectionId, holder).catch((error: unknown) => {
-      // A colleague since gone is ended all the same.
+    await ownShareFacts(db, owner, markingId, input.connectionId, to).catch((error: unknown) => {
+      // A colleague since gone, or a team since removed, is ended all the same.
       if (error instanceof AppError && error.code === 'clearance.holder_not_found') return undefined;
       throw error;
     });
     const at = new Date().toISOString();
     let ended = false;
-    for (const c of (await clearanceRepo.list(db, { membershipId: holder, markingId })).filter((x) => x.revokedAt === null)) {
+    const clearances = to.kind === 'membership' ? await clearanceRepo.list(db, { membershipId: to.id, markingId })
+      : [await clearanceRepo.liveForScope(db, to.id, markingId)].filter((c): c is Clearance => c !== undefined);
+    for (const c of clearances.filter((x) => x.revokedAt === null)) {
       await clearanceRepo.update(db, c.id, { revokedAt: at, revokedBy: owner });
-      await recordPolicyEvent(db, { ...event(ctx, subject), event: 'clearance_revoked', subjectMembershipId: holder, resource: { type: 'clearance', id: c.id }, detail: { marking_id: markingId } });
+      await recordPolicyEvent(db, {
+        ...event(ctx, subject), event: 'clearance_revoked', subjectMembershipId: c.membershipId, resource: { type: 'clearance', id: c.id }, detail: { marking_id: markingId },
+      });
       ended = true;
     }
-    for (const g of (await connectionGrantRepo.listForConnection(db, connectionId, false)).filter((x) => x.granteeMembershipId === holder && x.grantedBy === owner)) {
+    for (const g of (await connectionGrantRepo.listForConnection(db, input.connectionId, false)).filter((x) => holds(to, x) && x.grantedBy === owner)) {
       await connectionGrantRepo.update(db, g.id, { revokedAt: at, revokedBy: owner });
       await recordPolicyEvent(db, {
-        ...event(ctx, subject), event: 'connection_grant_revoked', subjectMembershipId: holder, resource: { type: 'connection', id: connectionId }, detail: { grant_id: g.id },
+        ...event(ctx, subject), event: 'connection_grant_revoked', subjectMembershipId: g.granteeMembershipId, resource: { type: 'connection', id: input.connectionId },
+        detail: { grant_id: g.id },
       });
       ended = true;
     }

@@ -14,6 +14,7 @@ import {
   addMyFile, allowPersonalProvider, listMyOwnableConnections, listMySources, makeConnectionMine, removeMySource, replaceMyFile, shareMySource, unshareMySource,
 } from '../../src/contracts/workspace/personalSource.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { addScopeMember, createScope, createScopeType } from '../../src/contracts/policy/admin.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { doc } from './connect.helper.ts';
 import { service as approvalsService } from '../../src/routes/approvals/index.route.ts';
@@ -204,7 +205,7 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     await r.cell.migrate.query('insert into iam.scope_memberships (id, organisation_id, membership_id, scope_id, added_by) values ($1, $2, $3, $4, $5)',
       [crypto.randomUUID(), r.cell.org, sam.membershipId, owning.id, r.root.membershipId]);
     assert.ok(!(await vocabOf(sam)).some((t) => t.id === typeId));
-    const shared = await gateway.call(shareMySource, { params: { sourceId: added.id }, body: { membershipId: sam.membershipId } }, r.cell.as(r.viewer));
+    const shared = await gateway.call(shareMySource, { params: { sourceId: added.id }, body: { to: { kind: 'membership', membershipId: sam.membershipId } } }, r.cell.as(r.viewer));
     assert.equal(shared.shared, true);
     const theirs = (await vocabOf(sam)).find((t) => t.id === typeId);
     assert.ok(theirs !== undefined, 'the colleague reads it now');
@@ -212,11 +213,40 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     assert.ok(!(await vocabOf(r.root)).some((t) => t.id === typeId), 'nobody else');
     const withMe = (await gateway.call(listMyShares, {}, r.cell.as(sam))).withMe.find((x) => x.elementId === added.id)!;
     assert.deepEqual([withMe.elementKind, withMe.name, withMe.from, withMe.usable], ['source', 'Shop visit', r.viewer.membershipId, true]);
-    await assert.rejects(gateway.call(shareMySource, { params: { sourceId: added.id }, body: { membershipId: r.root.membershipId } }, r.cell.as(sam)),
+    await assert.rejects(gateway.call(shareMySource, { params: { sourceId: added.id }, body: { to: { kind: 'membership', membershipId: r.root.membershipId } } }, r.cell.as(sam)),
       { code: 'workspace.own_source_unknown' }, 'only its owner shares it');
-    await assert.rejects(gateway.call(shareMySource, { params: { sourceId: added.id }, body: { membershipId: r.editor.membershipId } }, r.cell.as(r.viewer)),
+    await assert.rejects(gateway.call(shareMySource, { params: { sourceId: added.id }, body: { to: { kind: 'membership', membershipId: r.editor.membershipId } } }, r.cell.as(r.viewer)),
       { code: 'marking.own_share_outside' }, 'someone in no part of the organisation it belongs to');
-    assert.deepEqual(await gateway.call(unshareMySource, { params: { sourceId: added.id, membershipId: sam.membershipId } }, r.cell.as(r.viewer)), { ended: true });
+    assert.deepEqual(await gateway.call(unshareMySource, { params: { sourceId: added.id, shareId: shared.shareId } }, r.cell.as(r.viewer)), { ended: true });
     assert.ok(!(await vocabOf(sam)).some((t) => t.id === typeId), 'unshared: no longer read');
+
+    // A team within it holds its marking as one: whoever is in the team, or joins it, reads it; nobody else does.
+    const kind = (await gateway.call(createScopeType, { body: { name: 'Team' } }, r.cell.as(r.root))).id;
+    const floor = (await gateway.call(createScope, { body: { name: 'Shop floor', scopeTypeId: kind, parentScopeId: owning.id } }, r.cell.as(r.root))).id;
+    const kim = await r.cell.member('kim@acme.example', 'Member');
+    await gateway.call(addScopeMember, { body: { membershipId: kim.membershipId, scopeId: floor } }, r.cell.as(r.root));
+    const toFloor = { to: { kind: 'scope' as const, scopeId: floor } };
+    await assert.rejects(gateway.call(shareMySource, { params: { sourceId: added.id }, body: toFloor }, r.cell.as(r.viewer)),
+      { code: 'workspace.own_share_forbidden_by_policy' }, 'people alone, until an administrator opens the policy');
+    await sql('update iam.organisations set view_sharing_policy = $2 where id = $1', [r.cell.org, 'open']);
+    const team = await gateway.call(shareMySource, { params: { sourceId: added.id }, body: toFloor }, r.cell.as(r.viewer));
+    assert.equal(team.shared, true);
+    assert.ok((await vocabOf(kim)).some((t) => t.id === typeId), 'in the team: reads it');
+    assert.deepEqual((await gateway.call(listMyShares, {}, r.cell.as(kim))).withMe.find((x) => x.elementId === added.id)!.via, toFloor.to);
+    assert.ok(!(await vocabOf(sam)).some((t) => t.id === typeId), 'not in the team');
+    const lou = await r.cell.member('lou@acme.example', 'Member');
+    await gateway.call(addScopeMember, { body: { membershipId: lou.membershipId, scopeId: floor } }, r.cell.as(r.root));
+    assert.ok((await vocabOf(lou)).some((t) => t.id === typeId), 'joining the team later reads it too');
+    const { rows: [held] } = await r.cell.migrate.query('select count(*)::int as n from gov.clearances where scope_id = $1 and revoked_at is null', [floor]);
+    assert.equal(held.n, 1, 'one clearance, held by the team');
+    assert.deepEqual(await gateway.call(unshareMySource, { params: { sourceId: added.id, shareId: team.shareId } }, r.cell.as(r.viewer)), { ended: true });
+    for (const who of [kim, lou]) assert.ok(!(await vocabOf(who)).some((t) => t.id === typeId), 'stopped: the team no longer reads it');
+    // Nobody but a person's own marking is held by a team.
+    const { rows: [orgMarking] } = await r.cell.migrate.query(
+      'insert into gov.markings (id, organisation_id, name, kind, created_by) values (gen_random_uuid(), $1, $2, $3, $4) returning id', [r.cell.org, 'Board only', 'compartment', r.root.membershipId]);
+    await assert.rejects(r.cell.migrate.query(
+      `insert into gov.clearances (id, organisation_id, scope_id, marking_id, marking_kind, granted_by) values (gen_random_uuid(), $1, $2, $3, 'compartment', $4)`,
+      [r.cell.org, floor, orgMarking.id, r.root.membershipId]), /a team holds only a person's own marking/);
+    await sql('update iam.organisations set view_sharing_policy = $2 where id = $1', [r.cell.org, 'explicit_only']);
   });
 });

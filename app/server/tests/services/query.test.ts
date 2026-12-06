@@ -28,6 +28,7 @@ import { getManifest, type OntologyManifest } from '../../src/contracts/ontology
 import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
 import { applyMarking, createFieldPolicy, createMarking, grantClearance, grantConnection } from '../../src/contracts/policy/governance.contract.ts';
+import { addScopeMember, createScope, createScopeType } from '../../src/contracts/policy/admin.contract.ts';
 import { DEFAULT_ADMIN_URL, urlFor } from '../../src/db/scripts/bootstrapLocal.script.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
@@ -2794,13 +2795,13 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
       await gateway.call(grantConnection, { body: { connectionId, grantee: { kind: 'membership', id: editor.membershipId }, access: 'read' } }, cell.as(root));
     }
     vat = await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Gross', recipe: { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 1.2 } } }, cell.as(root));
-    const toEditor = await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: editor.membershipId } }, cell.as(root));
+    const toEditor = await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, to: { kind: 'membership', membershipId: editor.membershipId } } }, cell.as(root));
     assert.equal(toEditor.shared, true);
-    assert.deepEqual(await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: editor.membershipId } }, cell.as(root)),
+    assert.deepEqual(await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, to: { kind: 'membership', membershipId: editor.membershipId } } }, cell.as(root)),
       { shareId: toEditor.shareId, shared: false }, 'shared once');
-    await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: viewer.membershipId } }, cell.as(root));
-    await assert.rejects(gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: root.membershipId } }, cell.as(root)), { code: 'compile.share_self' });
-    await assert.rejects(gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, membershipId: viewer.membershipId } }, cell.as(editor)),
+    await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, to: { kind: 'membership', membershipId: viewer.membershipId } } }, cell.as(root));
+    await assert.rejects(gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, to: { kind: 'membership', membershipId: root.membershipId } } }, cell.as(root)), { code: 'compile.share_self' });
+    await assert.rejects(gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: vat.id, to: { kind: 'membership', membershipId: viewer.membershipId } } }, cell.as(editor)),
       { code: 'compile.element_unknown' }, 'only its owner shares it');
     const forEditor = (await gateway.call(listMyShares, {}, cell.as(editor))).withMe.find((x) => x.elementId === vat.id)!;
     assert.deepEqual([forEditor.name, forEditor.from, forEditor.usable, forEditor.says], ['Gross', root.membershipId, true, 'Total times 1.2']);
@@ -2811,12 +2812,48 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
     assert.deepEqual([copy.elementKind, copy.name], ['calculation', 'Gross']);
     assert.notEqual(copy.id, vat.id);
     assert.ok((await gateway.call(readMyModel, {}, cell.as(editor))).calculations.some((c) => c.id === copy.id && c.name === 'Gross'));
-    assert.deepEqual((await gateway.call(listMyShares, {}, cell.as(root))).made.filter((x) => x.elementId === vat.id).map((x) => x.sharedWith).sort(),
-      [editor.membershipId, viewer.membershipId].sort());
+    assert.deepEqual((await gateway.call(listMyShares, {}, cell.as(root))).made.filter((x) => x.elementId === vat.id)
+      .map((x) => [x.to.kind === 'membership' ? x.to.membershipId : x.to.kind, x.state]).sort(),
+    [[editor.membershipId, 'live'], [viewer.membershipId, 'live']].sort());
     assert.deepEqual(await gateway.call(removeMyShare, { params: { shareId: toEditor.shareId } }, cell.as(editor)), { removed: false }, 'not the editor\'s share');
     assert.deepEqual(await gateway.call(removeMyShare, { params: { shareId: toEditor.shareId } }, cell.as(root)), { removed: true });
     assert.ok(!(await gateway.call(listMyShares, {}, cell.as(editor))).withMe.some((x) => x.elementId === vat.id));
     assert.ok((await gateway.call(readMyModel, {}, cell.as(editor))).calculations.some((c) => c.id === copy.id), 'the copy stays theirs');
+  });
+
+  test('shared with a team, everyone in it and in the teams within it may copy it; with everyone, everyone may; as the sharing policy allows', async () => {
+    const net = await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Net', recipe: { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 0.8 } } }, cell.as(root));
+    const { rows: [top] } = await cell.migrate.query('select id from iam.scopes where organisation_id = $1 and parent_scope_id is null', [cell.org]);
+    const kind = (await gateway.call(createScopeType, { body: { name: 'Team' } }, cell.as(root))).id;
+    const finance = (await gateway.call(createScope, { body: { name: 'Finance', scopeTypeId: kind, parentScopeId: top.id } }, cell.as(root))).id;
+    const payables = (await gateway.call(createScope, { body: { name: 'Payables', scopeTypeId: kind, parentScopeId: finance } }, cell.as(root))).id;
+    await gateway.call(addScopeMember, { body: { membershipId: editor.membershipId, scopeId: payables } }, cell.as(root));
+    const toFinance = { kind: 'scope' as const, scopeId: finance };
+    const reached = async (who: typeof root) => (await gateway.call(listMyShares, {}, cell.as(who))).withMe.find((x) => x.elementId === net.id);
+    // The organisation's policy names people alone until an administrator opens it, as for views.
+    await assert.rejects(gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: net.id, to: toFinance } }, cell.as(root)),
+      { code: 'compile.share_forbidden_by_policy' });
+    await cell.migrate.query('update iam.organisations set view_sharing_policy = $2, org_wide_sharing_permitted = true where id = $1', [cell.org, 'open']);
+    const team = await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: net.id, to: toFinance } }, cell.as(root));
+    assert.equal(team.shared, true);
+    const forEditor = (await reached(editor))!;
+    assert.deepEqual([forEditor.via, forEditor.usable], [toFinance, true], 'in Payables, within Finance');
+    assert.equal(await reached(viewer), undefined, 'not in Finance');
+    // With everyone: the viewer too.
+    const everyone = await gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: net.id, to: { kind: 'organisation' } } }, cell.as(root));
+    assert.deepEqual((await reached(viewer))!.via, { kind: 'organisation' });
+    // A stricter policy since: the team's and everyone's shares give nothing, listed to their maker as forbidden.
+    await cell.migrate.query('update iam.organisations set view_sharing_policy = $2 where id = $1', [cell.org, 'explicit_only']);
+    assert.equal(await reached(editor), undefined);
+    await assert.rejects(gateway.call(copySharedElement, { params: { shareId: team.shareId } }, cell.as(editor)), { code: 'compile.share_unknown' });
+    assert.deepEqual((await gateway.call(listMyShares, {}, cell.as(root))).made.filter((x) => x.elementId === net.id).map((x) => [x.to.kind, x.state]).sort(),
+      [['organisation', 'forbidden_by_policy'], ['scope', 'forbidden_by_policy']]);
+    await cell.migrate.query('update iam.organisations set view_sharing_policy = $2 where id = $1', [cell.org, 'open']);
+    const copy = await gateway.call(copySharedElement, { params: { shareId: team.shareId } }, cell.as(editor));
+    assert.equal(copy.name, 'Net');
+    for (const shareId of [team.shareId, everyone.shareId]) assert.deepEqual(await gateway.call(removeMyShare, { params: { shareId } }, cell.as(root)), { removed: true });
+    assert.equal(await reached(viewer), undefined);
+    await cell.migrate.query('update iam.organisations set view_sharing_policy = $2, org_wide_sharing_permitted = false where id = $1', [cell.org, 'explicit_only']);
   });
 
   test('a metric shared brings the calculations it reads, under their own names where those are taken', async () => {
@@ -2827,7 +2864,7 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
     bigShare = big;
     // The editor already calls something of theirs on invoices "Over two hundred".
     await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Over two hundred', recipe: { kind: 'compare', op: 'gt', a: prop('invoice', 'total'), number: 250 } } }, cell.as(editor));
-    await gateway.call(shareMyElement, { body: { elementKind: 'metric', elementId: big.id, membershipId: editor.membershipId } }, cell.as(root));
+    await gateway.call(shareMyElement, { body: { elementKind: 'metric', elementId: big.id, to: { kind: 'membership', membershipId: editor.membershipId } } }, cell.as(root));
     const shared = (await gateway.call(listMyShares, {}, cell.as(editor))).withMe.find((x) => x.elementId === big.id)!;
     assert.deepEqual([shared.elementKind, shared.name, shared.says, shared.usable], ['metric', 'Big share', 'The share of invoices over two hundred', true]);
     const copy = await gateway.call(copySharedElement, { params: { shareId: shared.id } }, cell.as(editor));

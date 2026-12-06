@@ -1,26 +1,26 @@
 'use client';
 
 // Sharing and proposing (each person's own model, stage 6; docs/siloPersonalModel.doc.md): a calculation or metric of
-// theirs shared with a colleague, who copies it into their own model; a source of their own data shared, which the
-// colleague reads as it is; what was shared with them; and a metric proposed to the organisation by the usual proposal.
+// theirs shared with a colleague, a team or everyone, who may copy it into their own model; a source of their own data
+// shared, which they read as it is; what was shared with them, and how; and a metric proposed to the organisation by the
+// usual proposal.
 
 import Link from 'next/link';
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Button } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, SelectField } from '../../components/field.component.tsx';
+import { FormActions } from '../../components/field.component.tsx';
+import { ShareDialog as GenericShareDialog, type Grantee, type Share } from '../../components/share.component.tsx';
 import { Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, ErrorMessage } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
-import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { typeHref } from '../../navigation/links.navigation.ts';
-import { useWorkspace } from '../../shell/context.shell.tsx';
 import styles from './account.view.module.css';
 
 export type Shareable = { kind: 'calculation' | 'metric' | 'source'; id: string; name: string };
@@ -28,60 +28,32 @@ type WithMe = Output<'listMyShares'>['withMe'][number];
 
 const KIND_WORDS: Record<Shareable['kind'], string> = { calculation: 'Calculation', metric: 'Metric', source: 'Your own data' };
 
-/** Shares one element with colleagues, and stops sharing it: who has it now, and someone more. */
+/**
+ * Shares one element with a colleague, a team or everyone in the organisation, and stops sharing it, through the share
+ * dialog views and workbooks use: who may be named is the organisation's sharing policy, and its refusal is shown.
+ */
 export function ShareDialog({ element, onClose }: { element: Shareable; onClose: () => void }) {
-  const say = useToast();
-  const people = useDirectory();
-  const me = useWorkspace().session.membershipId;
   const shares = useQuery('listMyShares', {});
   const invalidates = ['listMyShares'] as const;
   const shareElement = useMutation('shareMyElement', { invalidates });
   const shareSource = useMutation('shareMySource', { invalidates: [...invalidates, 'readVocabulary'] });
   const stopElement = useMutation('removeMyShare', { invalidates });
   const stopSource = useMutation('unshareMySource', { invalidates });
-  const [chosen, setChosen] = useState('');
-  const current = (shares.data?.made ?? []).filter((x) => x.elementKind === element.kind && x.elementId === element.id);
-  const holding = new Set(current.map((x) => x.sharedWith));
-  const others = people.members.filter((m) => m.membershipId !== me && !holding.has(m.membershipId));
-  const error = shareElement.error ?? shareSource.error ?? stopElement.error ?? stopSource.error;
-  const share = async () => {
-    const outcome = element.kind === 'source'
-      ? await shareSource.run({ params: { sourceId: element.id }, body: { membershipId: chosen } })
-      : await shareElement.run({ body: { elementKind: element.kind, elementId: element.id, membershipId: chosen } });
-    if (!outcome.ok) return;
-    say(element.kind === 'source' ? `${people.nameOf(chosen)} reads ${element.name} now` : `${people.nameOf(chosen)} can add ${element.name} to their own model`);
-    setChosen('');
-  };
-  const stop = async (share: { id: string; sharedWith: string }) => {
-    const outcome = element.kind === 'source'
-      ? await stopSource.run({ params: { sourceId: element.id, membershipId: share.sharedWith } })
-      : await stopElement.run({ params: { shareId: share.id } });
-    if (outcome.ok) say(element.kind === 'source' ? `${people.nameOf(share.sharedWith)} no longer reads ${element.name}` : `No longer shared with ${people.nameOf(share.sharedWith)}; a copy they made stays theirs`);
-  };
+  const source = element.kind === 'source';
+  const current = shares.data?.made.filter((x) => x.elementKind === element.kind && x.elementId === element.id).map((x): Share<'use'> => ({
+    id: x.id, grantee: x.to, access: 'use', createdAt: x.createdAt,
+    note: x.state === 'forbidden_by_policy' ? 'your organisation\'s sharing policy stops this share giving anything now' : undefined,
+  }));
   return (
-    <Dialog open onClose={onClose} title={`Share ${element.name}`} busy={shareElement.pending || shareSource.pending}
-      description={element.kind === 'source'
-        ? 'Whoever you share it with reads it as it is, in Ask and Explore, until you stop. Nobody else does, administrators included.'
-        : 'Whoever you share it with can add a copy to their own model, theirs to change. Stopping leaves copies made as they are.'}>
-      <div className={styles.stack}>
-        {current.length > 0 ? (
-          <DataTable label="Shared with" rows={current} rowKey={(x) => x.id} columns={[
-            { id: 'who', header: 'Shared with', primary: true, cell: (x) => people.nameOf(x.sharedWith) },
-            { id: 'when', header: 'Since', cell: (x) => <Time value={x.createdAt} /> },
-            { id: 'act', header: <span className="visually-hidden">Stop</span>, align: 'end', cell: (x) => (
-              <Button size="sm" variant="ghost" onClick={() => void stop(x)}>Stop sharing</Button>
-            ) },
-          ]} />
-        ) : <EmptyNote>Not shared with anyone yet.</EmptyNote>}
-        <SelectField label="Share with" value={chosen} onChange={(e) => setChosen(e.target.value)} placeholder="Choose a colleague"
-          options={others.map((m) => ({ value: m.membershipId, label: m.displayName }))} />
-        {error !== undefined ? <ErrorMessage error={error} /> : null}
-        <FormActions>
-          <Button variant="ghost" onClick={onClose}>Done</Button>
-          <Button variant="primary" disabled={chosen === ''} pending={shareElement.pending || shareSource.pending} onClick={() => void share()}>Share</Button>
-        </FormActions>
-      </div>
-    </Dialog>
+    <GenericShareDialog<'use'> open onClose={onClose} title={`Share ${element.name}`}
+      what={source ? `your own data "${element.name}" (they read it as it is, until you stop; nobody else does, administrators included)`
+        : `your ${element.kind} "${element.name}" (they may add a copy to their own model, theirs to change; stopping leaves copies made as they are)`}
+      access={[{ value: 'use', label: source ? 'Read it as it is' : 'Add a copy to their own model' }]}
+      shares={current}
+      onShare={(to) => (source
+        ? shareSource.run({ params: { sourceId: element.id }, body: { to } })
+        : shareElement.run({ body: { elementKind: element.kind as 'calculation' | 'metric', elementId: element.id, to } }))}
+      onRevoke={(shareId) => (source ? stopSource.run({ params: { sourceId: element.id, shareId } }) : stopElement.run({ params: { shareId } }))} />
   );
 }
 
@@ -114,6 +86,7 @@ export function SharedWithYou() {
   const { lookup } = useVocabulary();
   const shares = useQuery('listMyShares', {});
   const copy = useMutation('copySharedElement', { invalidates: ['readMyModel', 'readVocabulary', 'measureOntologyMetrics'] });
+  const via = (g: Grantee) => (g.kind === 'membership' ? 'You' : g.kind === 'scope' ? `Your team, ${people.scopeName(g.scopeId)}` : 'Everyone in the organisation');
   return (
     <Section title="Shared with you" description="Calculations and metrics colleagues shared, to add to your own model as copies of your own; and their own data they let you read.">
       <QueryView query={shares} what="Shared with you" isEmpty={(d) => d.withMe.length === 0} empty={<EmptyNote>Nothing has been shared with you.</EmptyNote>}>
@@ -123,6 +96,7 @@ export function SharedWithYou() {
               ? <Link href={typeHref(x.objectTypeId) as never}>{lookup?.typeName(x.objectTypeId, true) ?? x.name}</Link> : x.name) },
             { id: 'kind', header: 'Kind', width: 'sm', cell: (x) => (x.elementKind === 'source' ? 'Their own data' : KIND_WORDS[x.elementKind]) },
             { id: 'from', header: 'From', cell: (x) => people.nameOf(x.from) },
+            { id: 'via', header: 'Shared with', cell: (x) => via(x.via) },
             { id: 'says', header: 'What it is', cell: (x) => (x.usable ? x.says ?? '—' : <span className={styles.muted}>{x.why}</span>) },
             { id: 'act', header: <span className="visually-hidden">Add to your model</span>, align: 'end', cell: (x) => (x.elementKind === 'source'
               ? <span className={styles.muted}>{x.usable ? 'Yours to read' : ''}</span>

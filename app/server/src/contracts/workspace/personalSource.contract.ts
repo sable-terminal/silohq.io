@@ -6,6 +6,7 @@
 // grants; its kind of thing is in the organisation's model, hidden from everyone without that marking. Administrators
 // see that a source exists, how large it is and when it was last read, never its rows.
 
+import { shareGrantee } from './sharing.contract.ts';
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
@@ -119,19 +120,23 @@ export const makeConnectionMine = defineContract({
 
 // ----------------------------------------------------------------------------- sharing (stage 6)
 
-/** Shares a source of their own data with a colleague, who then reads it as it is (its marking shared, its connection granted). */
+/**
+ * Shares a source of their own data with a colleague, a team or everyone in the organisation, who then read it as it is
+ * (its marking held by them, its connection granted to them): within the part of the organisation it belongs to, and
+ * within the organisation's sharing policy.
+ */
 export const shareMySource = defineContract({
   service: 'workspace', name: 'shareMySource', method: 'POST', path: '/v1/my-model/sources/:sourceId/shares', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ sourceId: z.uuid() }),
-  body: z.strictObject({ membershipId: z.uuid() }),
+  body: z.strictObject({ to: shareGrantee }),
   response: z.object({ shareId: z.uuid(), shared: z.boolean() }),
 });
 
-/** Stops sharing it: the colleague no longer reads it. */
+/** Stops a share of it: whoever it reached no longer reads it (unless another share still reaches them). */
 export const unshareMySource = defineContract({
-  service: 'workspace', name: 'unshareMySource', method: 'DELETE', path: '/v1/my-model/sources/:sourceId/shares/:membershipId', callers: ['gateway'],
+  service: 'workspace', name: 'unshareMySource', method: 'DELETE', path: '/v1/my-model/sources/:sourceId/shares/:shareId', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
-  params: z.strictObject({ sourceId: z.uuid(), membershipId: z.uuid() }),
+  params: z.strictObject({ sourceId: z.uuid(), shareId: z.uuid() }),
   response: z.object({ ended: z.boolean() }),
 });

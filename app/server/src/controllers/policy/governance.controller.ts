@@ -67,7 +67,7 @@ export function governanceController(deps: AdminDeps): {
     createOwnMarking: { handle: (input, ctx) => governance.createOwnMarking(deps, ctx, input.body.sourceName) },
     endOwnMarking: { handle: (input, ctx) => governance.endOwnMarking(deps, ctx, input.params.markingId) },
     shareOwnMarking: { handle: (input, ctx) => governance.shareOwnMarking(deps, ctx, input.params.markingId, input.body) },
-    unshareOwnMarking: { handle: (input, ctx) => governance.unshareOwnMarking(deps, ctx, input.params.markingId, input.params.membershipId, input.body.connectionId) },
+    unshareOwnMarking: { handle: (input, ctx) => governance.unshareOwnMarking(deps, ctx, input.params.markingId, input.body) },
     revokeClearance: { handle: (input, ctx) => governance.revokeClearance(deps, ctx, input.params.clearanceId) },
     listClearances: { handle: async (input, ctx) => ({ clearances: await governance.listClearances(deps, ctx, input.query) }) },
     createPurposeDefinition: { handle: (input, ctx) => purposes.createPurposeDefinition(deps, ctx, input.body) },

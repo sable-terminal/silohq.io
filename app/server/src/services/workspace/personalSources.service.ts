@@ -26,6 +26,11 @@ import { personalProviderRepo, personalSourceRepo } from '../../repos/workspace/
 import { connectionRepo, connectorRepo } from '../../repos/connect/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { personalShareRepo } from '../../repos/ontology/index.repo.ts';
+import { recipientOf } from '../../repos/ontology/personalShare.repo.ts';
+import { scopeRepo } from '../../repos/iam/index.repo.ts';
+import type { ShareGrantee } from '../../contracts/workspace/sharing.contract.ts';
+import type { Queryable } from '../../infra/postgres.infra.ts';
+import { effectivePolicy, permitted } from './sharing.service.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { demand, member, recordEvent, type Context, type Member, type WorkspaceDeps } from './deps.service.ts';
@@ -315,39 +320,72 @@ export async function makeConnectionMineNow(deps: WorkspaceDeps, ctx: Keyed, inp
 
 // ----------------------------------------------------------------------------- sharing (stage 6)
 
-export async function shareMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string, membershipId: string): Promise<{ shareId: string; shared: boolean }> {
+/** Whom a source is shared with, as its marking is held: a colleague, or a team (everyone in the organisation: its root team). */
+async function holderOf(db: Queryable, to: ShareGrantee): Promise<{ kind: 'membership' | 'scope'; id: string }> {
+  if (to.kind === 'membership') return { kind: 'membership', id: to.membershipId };
+  if (to.kind === 'scope') return { kind: 'scope', id: to.scopeId };
+  const root = await scopeRepo.root(db);
+  if (root === undefined) throw new AppError('not_found', 'the organisation has no teams to share with', { code: 'workspace.own_share_no_root' });
+  return { kind: 'scope', id: root.id };
+}
+
+/**
+ * Shared with a colleague, a team (everyone in it and in the teams within it) or everyone in the organisation: within the
+ * organisation's sharing policy (as a view is shared), and within the part of the organisation it belongs to (as its
+ * owner grants any connection of theirs). A team holds its marking as one, so who joins it later reads it too.
+ */
+export async function shareMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string, given: ShareGrantee): Promise<{ shareId: string; shared: boolean }> {
   const me = member(ctx);
   const row = await mine(deps, me, sourceId);
-  if (membershipId === me.membershipId) throw new AppError('validation', 'it is yours already', { code: 'workspace.own_share_self' });
+  if (given.kind === 'membership' && given.membershipId === me.membershipId) throw new AppError('validation', 'it is yours already', { code: 'workspace.own_share_self' });
   if (row.connectionId === null || row.status !== 'ready') throw new AppError('conflict', 'it is shared once it is read', { code: 'workspace.own_source_not_ready' });
-  const options = { request: ctx.request, correlationId: ctx.correlationId };
-  await deps.services.call(shareOwnMarking, { params: { markingId: row.markingId }, body: { membershipId, connectionId: row.connectionId } }, options);
-  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
-    const live = await personalShareRepo.live(db, 'source', row.id, membershipId);
+  const pool = deps.databases.pool('control');
+  const { to, holder } = await inTransaction(pool, me.request, async (db) => {
+    // The organisation's root team named as a team is everyone in the organisation.
+    const root = given.kind === 'scope' ? await scopeRepo.root(db) : undefined;
+    const to: ShareGrantee = given.kind === 'scope' && root?.id === given.scopeId ? { kind: 'organisation' } : given;
+    if (!await permitted(db, me.membershipId, to, await effectivePolicy(db, me.organisationId, me.membershipId))) {
+      throw new AppError('forbidden', `your organisation's sharing policy does not let you share with ${to.kind === 'membership' ? 'that person' : to.kind === 'scope' ? 'that team' : 'everyone in the organisation'}`,
+        { code: 'workspace.own_share_forbidden_by_policy' });
+    }
+    return { to, holder: await holderOf(db, to) };
+  }, { readOnly: true });
+  await deps.services.call(shareOwnMarking, { params: { markingId: row.markingId }, body: { to: holder, connectionId: row.connectionId } },
+    { request: ctx.request, correlationId: ctx.correlationId });
+  return inTransaction(pool, me.request, async (db) => {
+    const live = await personalShareRepo.live(db, 'source', row.id, to);
     if (live !== undefined) return { shareId: live.id, shared: false };
     const share = await personalShareRepo.insert(db, {
-      id: uuidv7(), organisationId: me.organisationId, membershipId: me.membershipId, elementKind: 'source', elementId: row.id, sharedWith: membershipId,
+      id: uuidv7(), organisationId: me.organisationId, membershipId: me.membershipId, elementKind: 'source', elementId: row.id,
+      sharedWith: to.kind === 'membership' ? to.membershipId : null, sharedWithScopeId: to.kind === 'scope' ? to.scopeId : null, organisationWide: to.kind === 'organisation',
     });
     await recordEvent(db, me, ctx.correlationId, {
-      event: 'personal_source_shared', resource: { type: 'personal_source', id: row.id }, subjectMembershipId: membershipId, detail: { share_id: share.id },
+      event: 'personal_source_shared', resource: { type: 'personal_source', id: row.id }, ...(to.kind === 'membership' ? { subjectMembershipId: to.membershipId } : {}),
+      detail: { share_id: share.id, to: to.kind },
     });
     return { shareId: share.id, shared: true };
   });
 }
 
-export async function unshareMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string, membershipId: string): Promise<{ ended: boolean }> {
+export async function unshareMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string, shareId: string): Promise<{ ended: boolean }> {
   const me = member(ctx);
   const row = await mine(deps, me, sourceId);
+  const pool = deps.databases.pool('control');
+  const found = await inTransaction(pool, me.request, async (db) => {
+    const share = await personalShareRepo.findById(db, shareId);
+    if (share === undefined || share.elementKind !== 'source' || share.elementId !== row.id || share.revokedAt !== null) return undefined;
+    return { share, holder: await holderOf(db, recipientOf(share)) };
+  }, { readOnly: true });
+  if (found === undefined) return { ended: false };
   if (row.connectionId !== null) {
-    await deps.services.call(unshareOwnMarking, { params: { markingId: row.markingId, membershipId }, body: { connectionId: row.connectionId } },
+    await deps.services.call(unshareOwnMarking, { params: { markingId: row.markingId }, body: { to: found.holder, connectionId: row.connectionId } },
       { request: ctx.request, correlationId: ctx.correlationId });
   }
-  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
-    const live = await personalShareRepo.live(db, 'source', row.id, membershipId);
-    if (live === undefined) return { ended: false };
-    await personalShareRepo.update(db, live.id, { revokedAt: new Date().toISOString() });
+  return inTransaction(pool, me.request, async (db) => {
+    await personalShareRepo.update(db, found.share.id, { revokedAt: new Date().toISOString() });
     await recordEvent(db, me, ctx.correlationId, {
-      event: 'personal_source_unshared', resource: { type: 'personal_source', id: row.id }, subjectMembershipId: membershipId, detail: { share_id: live.id },
+      event: 'personal_source_unshared', resource: { type: 'personal_source', id: row.id },
+      ...(found.share.sharedWith === null ? {} : { subjectMembershipId: found.share.sharedWith }), detail: { share_id: found.share.id },
     });
     return { ended: true };
   });

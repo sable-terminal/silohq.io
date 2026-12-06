@@ -911,7 +911,7 @@ export const shareMySource = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 export const unshareMySource = definePublicRoute({
-  name: 'unshareMySource', method: 'DELETE', path: '/my-model/sources/:sourceId/shares/:membershipId', session: 'complete', ownRecords: true,
+  name: 'unshareMySource', method: 'DELETE', path: '/my-model/sources/:sourceId/shares/:shareId', session: 'complete', ownRecords: true,
   params: ps.unshareMySource.params, response: ps.unshareMySource.response, forwards: ps.unshareMySource,
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });

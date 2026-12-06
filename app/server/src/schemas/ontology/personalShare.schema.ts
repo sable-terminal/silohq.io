@@ -16,7 +16,9 @@ const columns = {
   membershipId: column.uuid(),
   elementKind: z.enum(['calculation', 'metric', 'source']),
   elementId: column.uuid(),
-  sharedWith: column.uuid(),
+  sharedWith: column.uuid().nullable(),
+  sharedWithScopeId: column.uuid().nullable(),
+  organisationWide: column.bool(),
   createdAt: column.timestamptz(),
   revokedAt: column.timestamptz().nullable(),
 };
@@ -31,7 +33,9 @@ export const newPersonalShareSchema = z.strictObject({
   membershipId: columns.membershipId,
   elementKind: columns.elementKind,
   elementId: columns.elementId,
-  sharedWith: columns.sharedWith,
+  sharedWith: columns.sharedWith.exactOptional(),
+  sharedWithScopeId: columns.sharedWithScopeId.exactOptional(),
+  organisationWide: columns.organisationWide.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   revokedAt: columns.revokedAt.exactOptional(),
 }) satisfies z.ZodType<NewPersonalShare>;

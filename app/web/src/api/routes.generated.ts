@@ -937,7 +937,7 @@ export const ROUTES = {
   unfollowResource: { method: 'DELETE', path: '/api/v1/workspace/follows/:followId', keyed: false, session: 'complete', access: 'own', writes: true },
   unlinkIdentity: { method: 'POST', path: '/api/v1/identities/:identityId/unlinking', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   unlinkMediaItem: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/items/:itemId/links/:linkId/removal', keyed: false, session: 'complete', access: 'own', writes: true },
-  unshareMySource: { method: 'DELETE', path: '/api/v1/my-model/sources/:sourceId/shares/:membershipId', keyed: false, session: 'complete', access: 'own', writes: true },
+  unshareMySource: { method: 'DELETE', path: '/api/v1/my-model/sources/:sourceId/shares/:shareId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateCanvasView: { method: 'PUT', path: '/api/v1/canvas/views/:canvasViewId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateFile: { method: 'PATCH', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
   updateFolder: { method: 'PATCH', path: '/api/v1/folders/:folderId', keyed: false, session: 'complete', access: 'own', writes: true },

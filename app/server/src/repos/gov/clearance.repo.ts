@@ -4,6 +4,7 @@
 // Scaffolded once by npm run db:models; this table's own queries belong here.
 
 import { findRow, insertRow, updateRow, type Queryable } from '../base.repo.ts';
+import { SCOPES_CONTAINING_MEMBER } from '../workspace/savedView.repo.ts';
 import {
   clearanceTable,
   type Clearance,
@@ -24,16 +25,26 @@ export const clearanceRepo = {
     return updateRow(db, clearanceTable, { id }, changes);
   },
 
-  /** The markings a membership's or principal's live clearances satisfy, with when each ends (spec 58.2). */
+  /**
+   * The markings a membership's or principal's live clearances satisfy, with when each ends (spec 58.2). A membership's
+   * include those held by a team it sits in, or one its team lies within (a person's own data shared with a team).
+   */
   async liveFor(db: Queryable, holder: { membershipId: string } | { servicePrincipalId: string })
     : Promise<{ markingId: string; expiresAt: string | null }[]> {
     const membership = 'membershipId' in holder;
     const { rows } = await db.query(
       `select marking_id as "markingId", expires_at as "expiresAt" from gov.clearances
-       where ${membership ? 'membership_id' : 'service_principal_id'} = $1
+       where (${membership ? `membership_id = $1 or scope_id in (${SCOPES_CONTAINING_MEMBER})` : 'service_principal_id = $1'})
          and revoked_at is null and (expires_at is null or expires_at > now())`,
       [membership ? holder.membershipId : holder.servicePrincipalId]);
     return rows as { markingId: string; expiresAt: string | null }[];
+  },
+
+  /** The live clearance a team holds for a marking, where it holds one. */
+  async liveForScope(db: Queryable, scopeId: string, markingId: string): Promise<Clearance | undefined> {
+    const { rows } = await db.query(
+      `select ${clearanceTable.select} from gov.clearances where scope_id = $1 and marking_id = $2 and revoked_at is null`, [scopeId, markingId]);
+    return rows[0] as Clearance | undefined;
   },
 
   async list(db: Queryable, filter: { membershipId?: string | undefined; markingId?: string | undefined }): Promise<Clearance[]> {

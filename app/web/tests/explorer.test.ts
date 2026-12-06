@@ -39,7 +39,8 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
       { definition: searchService, name: 'search' },
       { definition: createSiloesCaptureService({ schedule: false }), name: 'siloes-capture', env: { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' } },
       { definition: createWorkspaceService(), name: 'workspace' },
-      { definition: createGatewayService(), name: 'gateway', env: gateway.env },
+      // Every test here runs in one session, beyond the 600 requests a minute a person's session is allowed.
+      { definition: createGatewayService(), name: 'gateway', env: { ...gateway.env, GATEWAY_REQUESTS_PER_SESSION: '100000' } },
     ]);
     browser = await launch();
     page = await open(browser, problems);
@@ -493,7 +494,7 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     const mine = await r.gateway.call(saveMyCalculation, { body: { objectTypeId: supplierType.id, name: 'Rated well', recipe: { kind: 'compare', op: 'gte', a: rating, number: 4 } } }, r.cell.as(r.root));
     // A colleague's, shared with them.
     const theirs = await r.gateway.call(saveMyCalculation, { body: { objectTypeId: supplierType.id, name: 'Rated badly', recipe: { kind: 'compare', op: 'lt', a: rating, number: 2 } } }, r.cell.as(r.viewer));
-    await r.gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: theirs.id, membershipId: r.root.membershipId } }, r.cell.as(r.viewer));
+    await r.gateway.call(shareMyElement, { body: { elementKind: 'calculation', elementId: theirs.id, to: { kind: 'membership', membershipId: r.root.membershipId } } }, r.cell.as(r.viewer));
     const metric = await r.gateway.call(saveMyMetric, { body: { objectTypeId: supplierType.id, name: 'Suppliers in the north', definition: {
       measure: 'count', where: [{ propertyIdentityId: r.prop('supplier', 'region'), op: 'eq', value: 'north' }], unit: 'count', better: 'higher',
     } } }, r.cell.as(r.root));
@@ -502,19 +503,25 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     const calculations = page.getByRole('table', { name: 'Your calculations' });
     await calculations.getByRole('row', { name: /Rated well/ }).getByRole('button', { name: 'Share' }).click();
     const share = page.getByRole('dialog', { name: 'Share Rated well' });
-    await share.getByText('Not shared with anyone yet.').waitFor();
-    await share.getByLabel('Share with').selectOption({ label: 'New Member' });
+    await share.getByText('Only you.').waitFor();
+    // A team, while the organisation's sharing policy names people alone: refused, saying why.
+    await share.getByRole('radio', { name: 'A team' }).check();
+    await share.getByLabel('Team', { exact: true }).selectOption({ index: 1 });
     await share.getByRole('button', { name: 'Share', exact: true }).click();
-    await page.getByText(/^New Member can add Rated well to their own model/).waitFor();
-    await share.getByRole('table', { name: 'Shared with' }).getByRole('row', { name: /New Member/ }).waitFor();
+    await share.getByText(/sharing policy does not let you share with that team/).waitFor();
+    await share.getByRole('radio', { name: 'A person' }).check();
+    await share.getByLabel('Person', { exact: true }).selectOption({ label: 'New Member' });
+    await share.getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByText(/^Shared with New Member/).waitFor();
+    await share.getByRole('listitem').filter({ hasText: 'New Member' }).waitFor();
     await shot(page, 'sharing-share');
     await share.getByRole('button', { name: 'Stop sharing' }).click();
-    await page.getByText(/^No longer shared with New Member/).waitFor();
+    await page.getByText(/^Stopped sharing with New Member/).waitFor();
     await share.getByRole('button', { name: 'Done' }).click();
 
     // What a colleague shared, added to theirs.
     const withMe = page.getByRole('table', { name: 'Shared with you' });
-    await withMe.getByRole('row', { name: /Rated badly.*Calculation.*New Member/ }).getByRole('button', { name: 'Add to my model' }).click();
+    await withMe.getByRole('row', { name: /Rated badly.*Calculation.*New Member.*You/ }).getByRole('button', { name: 'Add to my model' }).click();
     await page.getByText(/^Rated badly is in your own model now, yours to change/).waitFor();
     await calculations.getByRole('row', { name: /Rated badly/ }).waitFor();
     await shot(page, 'sharing-with-you');
