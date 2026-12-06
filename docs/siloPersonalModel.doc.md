@@ -397,7 +397,7 @@ Each stage is built and tested whole (database, server, web, browser) before the
     out at once and removed as they next read their model; their metrics read the organisation's property, and their
     name for it stays where it differs.
   - their name for a kind of thing, a property or a metric becomes the organisation's name for it; once main uses it,
-    theirs goes. A link's names stay theirs (it is called as each end reads it).
+    theirs goes. A link's names, read from each end, likewise (section 8).
   - a set of conditions on one type becomes a yes-or-no computed property of the type; once merged the set leaves their
     model (the saved set stays). A list of things is not a rule the organisation keeps: it is shared instead.
 - **Giving a source to the organisation.** Their marking comes off it, and off what inherited it, by a declassification
@@ -406,8 +406,9 @@ Each stage is built and tested whole (database, server, web, browser) before the
   a Silo of theirs is released to the organisation (`siloes.siloes.owner_membership_id` may only ever be cleared) and the
   source is listed as given; until then it stays theirs ("Being given"), and a declined or expired request may be asked
   again. It is then read by whoever may read the store or system it is in, under the organisation's ordinary grants.
-- **Not yet:** an object's own page does not show a person's calculations; a Cron cannot watch a person's own metric;
-  walked and combined sets are opened rather than asked about; findings are put first within the latest 200 read.
+- **Not yet** (built the same day, section 8): an object's own page did not show a person's calculations; a Cron could not
+  watch a person's own metric; walked and combined sets were opened rather than asked about; findings were put first within
+  the latest 200 read; a link's names were not proposed; Word documents were not read.
 - **Tests:** ownData.test (server, 7: removal purges, retires and revokes; a team holds a source's marking, joiners
   included, and a team clearance is refused for any other marking; a document read in the background; given to the
   organisation, never by its owner's approval), query.test (98: a team's and everyone's shares under the sharing policy;
@@ -415,3 +416,35 @@ Each stage is built and tested whole (database, server, web, browser) before the
   colleague), the browser tests (explorer.test: share dialog with a team refused by the policy, a calculation proposed;
   web ownData.test: a document added with consent and read, giving refused with nobody to decide), and the Silo, policy,
   governance, declassification, approval, ontology and database suites.
+
+### 8. The last of it (6 December 2026)
+
+- **A link's names** are proposed as their other names are: the link put on a branch as it is, its routes and properties
+  kept, with their name read from each end.
+- **Findings** on the types a person uses most come first across every finding: the list is ordered by those types in the
+  database (`firstTypeIds`, the types their model has learned, in order), newest first within each, rather than only
+  within the newest 200 read.
+- **An object's own page** shows the reader's own calculations and sets of its type, worked out for that object, straight
+  after its primary property and marked "yours". The gateway's object view goes through compile (`readMyObjectView`),
+  which adds them as a plan carries them; the executor (which still never reads a person's model) works out those the
+  reader may (seeing what each reads in full) and leaves the rest out, the page still shown.
+- **A Cron may watch its owner's own metric.** A Cron runs as its own principal, so it carries the metric as it was when
+  set (its definition and the calculations it reads; compile `carryMyMetric`), kept with its runs and never shown in the
+  Cron's view (`{ metricId, yours: true }`). Each run measures it as the Cron (`measureMetrics` with `carried`), so it
+  means what it meant whatever the owner changes or removes later. Metrics offers "Tell me when it goes off target" on
+  their own metrics too.
+- **Sets walked over links, combined from sets, or found by a system's search** are asked about. Such a set is a yes-or-no
+  of the kind of thing its members are (worked out from its links' ends, or its first set's, when it is put in their
+  model). A plan naming it carries the set, never its members: the executor works them out as the plan runs, as the runner,
+  in its own process (`walkSet`), and answers it as a list of them; refused (`plan.set_too_large`) past 10,000 members, or
+  where its members are of more than one kind. A set over an interface is still opened in Explore. Such a set is shared,
+  never proposed as a property.
+- **Word documents** are read by Import (for anyone, not only as a person's own data): a .docx is a document, and Silo's
+  AI, which reads no Word file, is given its text (paragraphs, and table rows' cells in order), refused before anything is
+  charged where nothing can be read. The carve-out names Word documents.
+- **Tests:** query.test (99: a link's names proposed and merged; a walked set's members as the question ran, as a filter
+  and a column; the object page with the reader's calculation worked out, and none from the executor's own read),
+  recognition.test (19: findings ordered by the types given, across every finding), cronMetrics.test (3: their own metric
+  watched, still after they removed it), siloes.test (35: a Word document drafted from, its text given to the model), the
+  browser tests (explorer.test and objects.test: the object page marking theirs; ownData.test), and the executor, planner,
+  ontology, Cron and unit suites.
