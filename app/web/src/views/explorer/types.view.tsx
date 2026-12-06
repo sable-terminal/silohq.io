@@ -504,15 +504,16 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
   const [calculating, setCalculating] = useState(false);
   const [hidden, setHidden] = useHidden(type.id);
   const title = titleOf(type);
-  const searchable = title !== undefined && title.effect === 'allow' && title.dataType === 'string';
-  const applied = useMemo(() => (searchable && q !== '' ? [...filters, { property: title.identityId, op: 'contains' as const, value: q }] : filters), [filters, q, searchable, title]);
+  // D427: the search box finds them by anything written in them: every word, in any text of theirs you see in full.
+  const searchable = type.properties.some((p) => p.effect === 'allow' && (p.dataType === 'string' || p.dataType === 'enum') && p.yours !== true);
+  const applied = filters;
   // Their own model, stage 4: opening a type is learned from, and the columns they use most are shown early. The list is
   // read once what was learned is known, so it is read once.
   useCounted({ elementKind: 'object_type', elementId: type.id, how: 'opened' });
   const count = useCountUse();
   const { learning, settled } = useLearning();
   const usedMost = learnedOf(learning, 'property', type.id);
-  const { plan, parameters } = objectsPlan(vocabulary.ontologyVersionId, type, applied, sort, usedMost.map((u) => u.elementId));
+  const { plan, parameters } = objectsPlan(vocabulary.ontologyVersionId, type, applied, sort, usedMost.map((u) => u.elementId), searchable ? q : undefined);
   const run = useQuery('runStructuredPlan', settled ? { body: { plan, parameters } } : null, { keepPrevious: true, staleMs: 60_000 });
   const outcome = run.data;
   const answer = outcome?.outcome === 'answer' ? outcome.result : undefined;
@@ -550,7 +551,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
       description={(
         <>
           <span className={styles.factFigure}>{answer === undefined ? '…' : formatNumber(answer.population)}</span>
-          {` ${answer?.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}${applied.length > 0 ? ' match' : ''}`}
+          {` ${answer?.population === 1 ? type.displayName.toLowerCase() : type.pluralName.toLowerCase()}${applied.length > 0 || (searchable && q !== '') ? ' match' : ''}`}
           {` · ${SOURCE[type.resolutionClass]}`}
           {links.length > 0 ? ` · Linked to ${links.join(', ')}` : ''}
           {answer !== undefined && answer.coverage.unmatched > 0 ? ` · ${plural(answer.coverage.unmatched, 'record')} stood alone for want of a match key` : ''}
@@ -571,7 +572,7 @@ function TypeExplorer({ type, vocabulary, filters, sort, q, selected }: {
         <div className={styles.toolbar}>
           <FilterBar type={type} filters={filters} ontologyVersionId={vocabulary.ontologyVersionId} onChange={(next) => change({ filters: next })} />
           <div className={styles.toolbarEnd}>
-            {searchable ? <div className={styles.search}><SearchInput label={`Search ${type.pluralName.toLowerCase()}`} value={q} onChange={(v) => change({ q: v })} placeholder={`Search ${type.pluralName.toLowerCase()} by ${title.displayName.toLowerCase()}`} /></div> : null}
+            {searchable ? <div className={styles.search}><SearchInput label={`Search ${type.pluralName.toLowerCase()}`} value={q} onChange={(v) => change({ q: v })} placeholder={`Search everything written in ${type.pluralName.toLowerCase()}`} /></div> : null}
             <Columns type={type} hidden={hidden} onChange={setHidden} usedMost={usedMost} />
           </div>
         </div>

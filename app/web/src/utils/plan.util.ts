@@ -50,13 +50,18 @@ function filtersOf(filters: readonly Filter[], parameters: Parameters) {
 }
 
 /** The type's objects under the filters, shown by the given columns. */
-export function objectsPlan(ontologyVersionId: string, type: ObjectType, filters: readonly Filter[], sort: Sort | undefined, usedMost: readonly string[] = [])
+export function objectsPlan(ontologyVersionId: string, type: ObjectType, filters: readonly Filter[], sort: Sort | undefined, usedMost: readonly string[] = [],
+  /** D427: words each object holds somewhere in its text. */
+  text?: string | undefined)
   : { plan: Plan; parameters: Parameters } {
   const parameters: Parameters = {};
+  const node = { objectTypeId: type.id, filters: filtersOf(filters, parameters) };
+  const words = text?.trim() ?? '';
+  if (words !== '') parameters[`p${Object.keys(parameters).length + 1}`] = words;
   return {
     plan: {
       schemaVersion: '1', ontologyVersionId,
-      nodes: [{ objectTypeId: type.id, filters: filtersOf(filters, parameters) }],
+      nodes: [words === '' ? node : { ...node, text: { param: `p${Object.keys(parameters).length}` } }],
       select: columnsOf(type, usedMost).map((p) => ({ node: 0, property: p.identityId })),
       ...(sort === undefined ? {} : { sort: [{ property: sort.property, direction: sort.direction }] }),
     },

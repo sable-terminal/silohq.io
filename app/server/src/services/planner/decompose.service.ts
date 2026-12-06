@@ -89,6 +89,8 @@ export interface NodeProgram {
   restricted: boolean;
   /** Property identity ids the node reads. */
   reads: Set<string>;
+  /** D427, the root: the words each object holds somewhere in these text properties (identity ids), matched after merge. */
+  text?: { words: string[]; properties: string[] } | undefined;
   /** Added to read a computed property's linked objects (21.11): never shown, never narrowing. */
   hidden?: boolean | undefined;
   /** For each link a computed property of this node reads: the hidden hop that reads it. */
@@ -909,11 +911,29 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     return refuse('plan.computed_over_links_live', 'a property computed over links is computed from the systems now, not as of a past moment', { element: { kind: 'plan' } });
   }
 
+  // D427: words searched in the root's text, in every text property the reader sees in full and that is recorded.
+  if (plan.nodes.slice(1).some((n) => n.text !== undefined)) {
+    return refuse('plan.text_root_only', 'words are searched in the text of the things asked about, not of those linked to them', { element: { kind: 'plan' } });
+  }
+  const said = plan.nodes[0]?.text === undefined ? undefined : parameters[plan.nodes[0].text.param];
+  if (plan.nodes[0]?.text !== undefined && (typeof said !== 'string' || said.trim() === '' || said.length > 200)) {
+    return refuse('plan.parameter_invalid', 'the words searched for are text of at most 200 characters', { element: { kind: 'parameter', name: plan.nodes[0].text.param } });
+  }
+  const words = typeof said === 'string' ? said.toLowerCase().split(/\s+/).filter((w) => w.length > 0) : undefined;
+  const textProperties = words === undefined ? [] : [...nodeTypes[0]!.properties.values()]
+    .filter((p) => p.effect === 'allow' && p.computed === undefined && TEXT_TYPES.has(p.property.dataType)).map((p) => p.property.identityId);
+  if (words !== undefined && (plan.asOf !== undefined || plan.history !== undefined)) {
+    return refuse('plan.text_live_only', 'words are searched in things as they are now, not as of a past moment', { element: { kind: 'plan' } });
+  }
+  if (words !== undefined && textProperties.length === 0) {
+    return refuse('plan.text_unsearchable', `none of ${nodeTypes[0]!.type.apiName}'s text is yours to search in full`, { element: { kind: 'object_type', id: nodeTypes[0]!.type.id } });
+  }
+
   // Source steps.
   const nodes: NodeProgram[] = [];
   for (const [i, type] of nodeTypes.entries()) {
     const mode = type.type.contributingObjects.length === 1 ? 'single_source' as const : 'merged' as const;
-    const needed = new Set<string>(reads[i]);
+    const needed = new Set<string>([...reads[i]!, ...(i === 0 ? textProperties : [])]);
     if (type.type.resolutionClass === 'resolvable') for (const k of type.type.matchKeys) needed.add(k.propertyIdentityId);
     // A computed property expands into its function's declared inputs (spec 26.7).
     for (const id of [...needed]) for (const input of type.properties.get(id)?.computed?.inputs ?? []) needed.add(input);
@@ -990,7 +1010,9 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     nodes.push({
       node: i, access: type, mode, sources, filters, period: periods.find((p) => p.node === i),
       // D424: a hop with conditions on the link's own properties narrows its from side as a filter on this node would.
-      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0), reads: needed,
+      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0)
+        || (i === 0 && words !== undefined), reads: needed,
+      ...(i === 0 && words !== undefined ? { text: { words, properties: textProperties } } : {}),
       ...(i >= planNodeCount ? { hidden: true } : {}), ...(linkedHops.has(i) ? { linkedHops: linkedHops.get(i) } : {}),
     });
   }
@@ -1072,7 +1094,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     nodes[0]!.warehouse = answer;
     asOf = { at, asWritten: plan.asOf.asWritten };
   } else if (hops.length === 0 && (plan.aggregate === undefined || (options.facet === true && facetShaped(plan))) && nodes.length === 1
-    && nodes[0]!.period === undefined && options.index !== false && plan.distinct.length === 0) {
+    && nodes[0]!.period === undefined && options.index !== false && plan.distinct.length === 0 && nodes[0]!.text === undefined) {
     // (A computed property over links adds a hidden hop, so the Index never answers one.)
     // 69.6: a single-node lookup or filter on current state, with no period, may be answered by a fresh Object Index.
     const held = await indexHeldFor(deps, call, nodes[0]!, nodeFilters[0]!);
@@ -1094,10 +1116,12 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     && moneyOf(nodes[m.node]?.access.properties.get(m.property)?.property.typeParams as Record<string, unknown> | undefined)?.property !== undefined)
     // D415: a measure with a condition, and a share, are the engine's to compute over the objects it read.
     || (plan.aggregate?.measures ?? []).some((m) => m.where !== undefined) || (plan.aggregate?.shares ?? []).length > 0;
-  const aggregatePushdown = nodes[0]!.index !== undefined || bucketed || once ? undefined : await aggregatePushdownOf(deps, call, plan, nodes, hops);
+  // D427: words matched after merge leave nothing for a system to total.
+  const aggregatePushdown = nodes[0]!.index !== undefined || bucketed || once || nodes[0]!.text !== undefined ? undefined : await aggregatePushdownOf(deps, call, plan, nodes, hops);
   // 69.6: a large single-type aggregate no source computes per group may be the Warehouse's.
   const across = plan.aggregate !== undefined && hops.length === 1 && !hops[0]!.hidden ? acrossOf(plan, nodes, hops, nodeFilters) : undefined;
   const warehouseAggregate = aggregatePushdown === undefined && !bucketed && !once && plan.aggregate !== undefined && asOf === undefined && history === undefined && nodes[0]!.index === undefined
+    && nodes[0]!.text === undefined
     && ((hops.length === 0 && nodes.length === 1) || across !== undefined) && options.index !== false
     ? await warehouseAggregateOf(deps, call, plan, nodes[0]!, nodeFilters[0]!, options.freshnessToleranceSeconds, across) : undefined;
   return {

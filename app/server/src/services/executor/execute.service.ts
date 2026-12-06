@@ -743,8 +743,14 @@ export class Run {
       ? await this.resolve(node, reads)
       : mergeSingleSource(this.call.request.organisationId!, node, reads);
     computeProperties(node, objects, this.now);
-    if (node.filters.length === 0) return objects;
-    return objects.filter((object) => {
+    // D427: the root's words, each somewhere in its text as decided (any case).
+    const text = node.text;
+    const found = text === undefined ? objects : objects.filter((object) => text.words.every((w) => text.properties.some((id) => {
+      const v = object.values.get(id)?.value;
+      return typeof v === 'string' && v.toLowerCase().includes(w);
+    })));
+    if (node.filters.length === 0) return found;
+    return found.filter((object) => {
       for (const f of node.filters) {
         // A filter on a property computed over links waits for the linked objects (computeLinked); one on a value read from the
         // text, for the AI to read it (D381, extractValues).

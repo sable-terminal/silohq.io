@@ -137,6 +137,13 @@ export const planNode = z.strictObject({
    * linked to one here, as a filtered node narrows it, even with no filter of its own. Not on the root.
    */
   required: z.boolean().optional(),
+  /**
+   * D427, the root only: words each object holds in its text (every word, in any of the text properties the reader sees
+   * in full, any case), so a search finds an object by anything written in it; the words are a parameter, as every value
+   * is. Silo's own test: read within the bounds and matched after merge, never pushed to a system or answered from an
+   * index.
+   */
+  text: paramRef.optional(),
 });
 export type PlanNode = z.output<typeof planNode>;
 

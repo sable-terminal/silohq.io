@@ -3014,3 +3014,23 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
     assert.deepEqual((await gateway.call(readObjectHistory, { body: { objectTypeId: invoice(), objectId: crypto.randomUUID() } }, cell.as(root))).outcome, 'not_found');
   });
 });
+
+describe('D427: full-text search in Explore', () => {
+  test('words are found in every text property the reader sees in full, any case, after merge; the words a parameter, never in the plan', async () => {
+    const head = (await gateway.call(getManifest, { query: {} }, cell.as(root))).version.id;
+    const invoiceType = (await gateway.call(getManifest, { query: {} }, cell.as(root))).objectTypes.find((t) => t.apiName === 'invoice')!;
+    const texts = invoiceType.properties.filter((p) => p.dataType === 'string' && p.computedFunctionVersionId === null);
+    const all = answer(await run(root, { ...plan({ nodes: [{ objectTypeId: invoiceType.id }], select: texts.map((p) => ({ node: 0, property: p.identityId })) }), ontologyVersionId: head }));
+    const word = String(all.page.objects[0]!.values[texts[0]!.apiName]).split(/\s+/)[0]!.toUpperCase();
+    const expected = all.page.objects.filter((o) => texts.some((p) => String(o.values[p.apiName] ?? '').toLowerCase().includes(word.toLowerCase()))).map((o) => o.id).sort();
+    const found = await run(root, { ...plan({ nodes: [{ objectTypeId: invoiceType.id, text: { param: 'p1' } }], select: [{ node: 0, property: texts[0]!.identityId }] }), ontologyVersionId: head },
+      { p1: word });
+    assert.deepEqual(answer(found).page.objects.map((o) => o.id).sort(), expected, `the invoices holding "${word}" anywhere in their text`);
+    assert.ok(expected.length > 0 && expected.length <= all.page.objects.length);
+    const kept = await gateway.call(getCompiledPlan, { params: { planId: (found as { planId: string }).planId } }, cell.as(root));
+    assert.ok(!JSON.stringify(kept.plan).includes(word), 'the words stay with the run, never in the plan');
+    const linked = await run(root, { ...plan({ nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: invoiceType.id, text: { param: 'p1' } }],
+      hops: [{ from: 0, to: 1, linkTypeId: link('supplier_invoices').id, routeId: link('supplier_invoices').routes[0]!.id }] }), ontologyVersionId: head }, { p1: word });
+    assert.equal((linked as { refusal?: { code: string } }).refusal?.code, 'plan.text_root_only');
+  });
+});
