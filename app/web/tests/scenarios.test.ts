@@ -83,6 +83,11 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     const reached = scenario.getByRole('table', { name: 'Reached through hard dependencies only' });
     await reached.waitFor();
     assert.equal(await reached.getByRole('row').filter({ hasText: /^order/i }).count(), 4, 'every order of a failing supplier');
+    // Walkthrough, 6 Dec 2026: each reached object by its name, read as the person, and the path as what it passed through.
+    await reached.getByRole('link', { name: /^o[1-4]$/ }).first().waitFor();
+    for (let i = 0; i < 50 && await reached.getByText(/^[A-Za-z]+ [0-9a-f]{8}$/).count() > 0; i++) await page.waitForTimeout(200);
+    assert.equal(await reached.getByText(/^[A-Za-z]+ [0-9a-f]{8}$/).count(), 0, 'no object named by the start of its id, once each is read');
+    assert.ok(await reached.getByText(/^Suppliers? → Orders?$/).count() >= 1, 'reached through: supplier, then order');
     const stopped = scenario.getByRole('table', { name: 'Where the walk stopped' });
     assert.ok(await stopped.getByRole('row').filter({ hasText: 'a dependency on the path is not confirmed' }).count() >= 1, 'stopped and said so, never routed around');
     await scenario.getByRole('table', { name: 'Runs' }).getByRole('row').nth(1).waitFor();

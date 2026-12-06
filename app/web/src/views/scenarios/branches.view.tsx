@@ -21,6 +21,7 @@ import { ObjectPicker, type PickedObject } from '../../components/objectPicker.c
 import { Page, Panel, Properties, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { ObjectName } from '../../components/objectName.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
@@ -287,7 +288,7 @@ function CompareDialog({ branchId, siblings, onClose }: { branchId: string; sibl
   const { lookup } = useVocabulary();
   const [against, setAgainst] = useState('');
   const compare = useQuery('compareSimulationBranch', { params: { branchId }, query: against === '' ? {} : { against } });
-  const name = (o: { objectTypeId: string; objectId: string }) => <Link href={objectHref(o) as never}>{lookup?.typeName(o.objectTypeId) ?? 'Object'} {o.objectId.slice(0, 8)}</Link>;
+  const name = (o: { objectTypeId: string; objectId: string }) => <ObjectName objectTypeId={o.objectTypeId} objectId={o.objectId} typeName={lookup?.typeName(o.objectTypeId) ?? 'Object'} />;
   return (
     <Dialog open onClose={onClose} drawer title="Compare the branch">
       <div className={styles.stack} data-grow-host="">

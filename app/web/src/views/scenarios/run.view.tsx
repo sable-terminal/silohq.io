@@ -10,8 +10,10 @@ import Link from 'next/link';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
+import { NAMED_AT_MOST, ObjectName } from '../../components/objectName.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
+import { useQuery } from '../../data/query.data.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref } from '../../navigation/links.navigation.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -25,9 +27,23 @@ function pathOf(r: Result): string {
   return r.path.map((e) => `${e.kind}, ${EDGE_SOURCE[e.source]}${e.sampleSize !== null ? ` (${plural(e.sampleSize, 'observation')})` : ''}`).join(' → ') || 'the failing object itself';
 }
 
+/**
+ * Walkthrough, 6 Dec 2026: a path said as the kinds of thing it passed through ("Supplier → Part → Sales Order"), from
+ * the confirmed dependencies; where one of its dependencies is no longer listed, as each dependency's kind and source.
+ */
+function pathWords(r: Result, edges: ReadonlyMap<string, { fromObjectTypeId: string; toObjectTypeId: string }>, typeName: (id: string | null) => string): string {
+  if (r.path.length === 0) return 'the failing object itself';
+  const steps = r.path.map((e) => edges.get(e.edgeId));
+  if (steps.some((e) => e === undefined)) return pathOf(r);
+  return [typeName(steps[0]!.fromObjectTypeId), ...steps.map((e) => typeName(e!.toObjectTypeId))].join(' → ');
+}
+
 export function RunView({ run }: { run: Run }) {
   const { lookup } = useVocabulary();
   const typeName = (id: string | null) => (id === null ? 'Object' : lookup?.typeName(id) ?? 'Object');
+  const confirmed = useQuery('listSimulationEdges', { query: { status: 'confirmed' } }, { staleMs: 60_000 });
+  const edges = new Map((confirmed.data?.edges ?? []).map((e) => [e.id, e]));
+  const said = (r: Result) => pathWords(r, edges, typeName);
   const hard = run.reached.filter((r) => !r.viaSoftEdge);
   const soft = run.reached.filter((r) => r.viaSoftEdge);
   return (
@@ -42,8 +58,8 @@ export function RunView({ run }: { run: Run }) {
       {run.statement !== null ? <p className={styles.muted} role="note">{run.statement}</p> : null}
       {run.inferred && run.inferenceStatement !== null ? <p className={styles.muted} role="note">{run.inferenceStatement}</p> : null}
       {run.withheld > 0 ? <p className={styles.muted}>{plural(run.withheld, 'result')} of a type you may not see, so not shown.</p> : null}
-      {hard.length > 0 ? <Results caption="Reached through hard dependencies only" results={hard} typeName={typeName} /> : null}
-      {soft.length > 0 ? <Results caption="Reached through a soft dependency: they continue, degraded" results={soft} typeName={typeName} /> : null}
+      {hard.length > 0 ? <Results caption="Reached through hard dependencies only" results={hard} typeName={typeName} said={said} /> : null}
+      {soft.length > 0 ? <Results caption="Reached through a soft dependency: they continue, degraded" results={soft} typeName={typeName} said={said} /> : null}
       {run.status === 'completed' && run.reached.length === 0 && run.stopped.length === 0 ? <p className={styles.muted}>Nothing downstream is reached through confirmed edges.</p> : null}
       {run.stopped.length > 0 ? (
         <DataTable label="Where the walk stopped" rows={run.stopped} rowKey={(s) => `${s.objectId ?? ''}:${s.stop?.edgeId ?? ''}:${s.stop?.hop ?? ''}:${pathOf(s)}`} columns={[
@@ -56,19 +72,20 @@ export function RunView({ run }: { run: Run }) {
   );
 }
 
-function Results({ caption, results, typeName }: { caption: string; results: Result[]; typeName: (id: string | null) => string }) {
+function Results({ caption, results, typeName, said }: { caption: string; results: Result[]; typeName: (id: string | null) => string; said: (r: Result) => string }) {
   const probabilistic = results.some((r) => r.probability !== null);
   return (
     <DataTable label={caption} rows={results} rowKey={(r) => `${r.objectId ?? ''}:${pathOf(r)}`} columns={[
+      { id: 'type', header: 'Kind', cell: (r) => typeName(r.objectTypeId) },
       { id: 'object', header: 'Object', primary: true, cell: (r) => (r.objectId !== null && r.objectTypeId !== null
-        ? <Link href={objectHref({ objectTypeId: r.objectTypeId, objectId: r.objectId }) as never}>{typeName(r.objectTypeId)} {r.objectId.slice(0, 8)}</Link> : typeName(r.objectTypeId)) },
+        ? <ObjectName objectTypeId={r.objectTypeId} objectId={r.objectId} typeName={typeName(r.objectTypeId)} named={results.length <= NAMED_AT_MOST} /> : typeName(r.objectTypeId)) },
       { id: 'effect', header: 'Effect', cell: (r) => `${r.effect === 'constrained' && r.shortfall !== null ? `constrained: ${percent(r.shortfall)} of demand unmet per ${r.period ?? 'period'}` : r.effect ?? '—'}${r.unavailableFor !== null ? `, out for ${duration(r.unavailableFor)}` : ''}` },
       { id: 'delay', header: 'Delay', cell: (r) => (
         <>{r.effect === 'fails' ? '—' : duration(r.delay)}{r.spread !== null && r.spread.p10 !== null ? <span className={styles.muted}> (10–90%: {duration(r.spread.p10)} to {duration(r.spread.p90)})</span> : null}</>
       ) },
       ...(probabilistic ? [{ id: 'probability', header: 'Probability', cell: (r: Result) => (r.probability === null ? <span className={styles.muted}>from stated lead times</span>
         : `${percent(r.probability)}${r.probabilityInterval !== null ? ` (${percent(r.probabilityInterval[0])}–${percent(r.probabilityInterval[1])})` : ''}`) }] : []),
-      { id: 'path', header: 'Path', cell: (r) => <span className={styles.path}>{pathOf(r)}{r.pathMode === 'deterministic' && probabilistic ? <> <Badge>stated</Badge></> : null}</span> },
+      { id: 'path', header: 'Reached through', cell: (r) => <span className={styles.path} title={pathOf(r)}>{said(r)}{r.pathMode === 'deterministic' && probabilistic ? <> <Badge>stated</Badge></> : null}</span> },
     ]} />
   );
 }
