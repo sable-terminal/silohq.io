@@ -85,6 +85,10 @@ const NOT_APPLICABLE: Readonly<Record<string, string>> = {
   no_credentials: 'It needs no sign-in',
   agent_custody: 'Its login is kept on the Silo Agent\'s host',
   read_by_node: 'It is read by node and range, never whole',
+  // Walkthrough, 6 Dec 2026: a write the connector does not declare, said as what it cannot do.
+  update_undeclared: 'The connector cannot change these records: it declares no update for them. Press Read it again on the connection\'s Overview if the system\'s documentation describes one',
+  create_or_delete_undeclared: 'The connector cannot both create and remove these records: test it by changing a record instead',
+  create_update_delete_undeclared: 'The connector declares no writes for these records',
 };
 
 /** A test's reason, said. */

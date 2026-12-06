@@ -297,7 +297,11 @@ export async function getConnectorSetup(deps: RegistryDeps, ctx: Context, connec
       // A setting nothing in the connector reads is never asked for.
       params: m.params.filter((p) => usedParameters(m as never).has(p.name)).map((p) => ({ name: p.name, label: p.label, required: p.required, pattern: p.pattern ?? null })),
       auth: { strategy: m.auth.strategy, fields: m.auth.fields.map((f) => ({ name: f.name, kind: f.kind, label: f.label, role: f.role })) },
-      objects: m.objects.map((o) => ({ name: o.name, label: o.label ?? null })),
+      objects: m.objects.map((o) => ({
+        name: o.name, label: o.label ?? null, identifier: o.identifier, fields: o.fields.map((f) => ({ name: f.name, type: f.type })),
+        writes: ([['create', o.writes?.create ?? o.writes?.upsert], ['update', o.writes?.update ?? o.writes?.updateFull ?? o.writes?.upsert], ['delete', o.writes?.delete]] as const)
+          .filter(([, declared]) => declared !== undefined).map(([kind]) => kind),
+      })),
       signIn: tokenOrigin(m) === undefined ? null : { tokenOrigin: tokenOrigin(m)!, scopes: m.auth.scopes },
       guide: m.connectGuide === undefined ? null : {
         steps: m.connectGuide.steps.map((s) => ({ title: s.title, detail: s.detail, url: s.url ?? null })), source: m.connectGuide.source ?? null,

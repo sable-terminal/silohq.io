@@ -47,6 +47,23 @@ export const draftSchema = z.strictObject({
     }),
     /** Query parameters that filter a field by equality. */
     filters: z.array(z.strictObject({ field: text(100), param: text(100) })).max(50),
+    /**
+     * Walkthrough, 6 Dec 2026: the writes the description declares on these records, each its path on the base URL,
+     * {identifier} standing for the record in update and delete; absent where it declares none (the model gives none).
+     */
+    writes: z.strictObject({
+      create: z.strictObject({ path: text(500) }).nullable(),
+      /** A partial update: PATCH, or POST to the record where that is how the system updates. */
+      update: z.strictObject({ method: z.enum(['PATCH', 'POST']), path: text(500) }).nullable(),
+      /** A full update: PUT replaces the record. */
+      updateFull: z.strictObject({ path: text(500) }).nullable(),
+      delete: z.strictObject({ path: text(500) }).nullable(),
+    }).nullable().optional(),
+    /**
+     * Walkthrough, 6 Dec 2026: references Silo saw in the records when it read them (a customer_id whose every value is a
+     * customer's key), by the connector's names: compiled as references, which a person confirms as links (D417).
+     */
+    relationships: z.array(z.strictObject({ field: text(100), targetObject: text(100), targetField: text(100) })).max(100).nullable().optional(),
   })).min(1).max(50),
 });
 export type Draft = z.infer<typeof draftSchema>;
@@ -55,6 +72,7 @@ export type DraftObject = Draft['objects'][number];
 const DOT_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const QUERY_NAME = /^[A-Za-z0-9_.[\]-]{1,100}$/;
 const PATH = /^\/[A-Za-z0-9_\-.~/]*$/;
+const WRITE_PATH = /^\/(?:[A-Za-z0-9_\-.~/]|\{identifier\})*$/;
 const MAX_PAGES = 1_000;
 
 /** A JSON string literal, safe inside CEL and JSONata. */
@@ -116,6 +134,44 @@ function fieldNames(fields: DraftObject['fields']): Map<number, string> {
     out.set(i, candidate);
   });
   return out;
+}
+
+/** The most records one governed write may change through a connector Silo wrote; an admin may raise it in the builder. */
+const WRITE_MAX_ROWS = 100;
+
+/**
+ * Walkthrough, 6 Dec 2026: the writes a draft declares, as manifest writes. Each sends the values written; where Silo
+ * renamed a field (orderId read as order_id), the body puts each value back under the system's own key, a JSONata Silo
+ * writes here from a fixed template. A field read from inside a nested object cannot be written back this way: the
+ * object's writes are then left out and noted, as is a path that is not one.
+ */
+function writesOf(declared: NonNullable<DraftObject['writes']> | null, fields: readonly { name: string; path?: string }[], note: (note: string) => void)
+  : NonNullable<ManifestInput['objects'][number]['writes']> | undefined {
+  if (declared === null) return undefined;
+  if (fields.some((f) => f.path !== undefined && f.path.includes('.'))) {
+    note('writes_nested_fields');
+    return undefined;
+  }
+  const renamed = fields.filter((f) => f.path !== undefined && f.path !== f.name);
+  const body = renamed.length === 0 ? undefined : {
+    jsonata: `($m := {${renamed.map((f) => `${literal(f.name)}: ${literal(f.path!)}`).join(', ')}}; `
+      + '$merge($each($, function($v, $k) { {($lookup($m, $k) ? $lookup($m, $k) : $k): $v} })))',
+  };
+  const usable = (path: string, named: boolean): boolean => WRITE_PATH.test(path) && !path.includes('//') && !/(^|\/)\.\.?(\/|$)/.test(path)
+    && path.includes('{identifier}') === named;
+  const out: Record<string, unknown> = {};
+  const add = (key: 'create' | 'update' | 'updateFull' | 'delete', method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string) => {
+    if (!usable(path, key !== 'create')) {
+      note(`write_path_unusable:${key}`);
+      return;
+    }
+    out[key] = { request: { method, path }, ...(body === undefined || key === 'delete' ? {} : { body }) };
+  };
+  if (declared.create !== null) add('create', 'POST', declared.create.path);
+  if (declared.update !== null) add('update', declared.update.method, declared.update.path);
+  if (declared.updateFull !== null) add('updateFull', 'PUT', declared.updateFull.path);
+  if (declared.delete !== null) add('delete', 'DELETE', declared.delete.path);
+  return Object.keys(out).length === 0 ? undefined : { ...out, bounds: { maxRows: WRITE_MAX_ROWS } } as NonNullable<ManifestInput['objects'][number]['writes']>;
 }
 
 /**
@@ -186,6 +242,9 @@ export function compileDraft(draft: Draft, identity: { name: string; provider: s
       if (!fields.some((x) => x.name === field) || !QUERY_NAME.test(f.param)) return [];
       return [{ field, ops: ['eq' as const], patch: { cel: `{"query": {${literal(f.param)}: string(value)}}` } }];
     });
+    const writes = writesOf(o.writes ?? null, fields, (note) => notes.push({ object: objectName, note }));
+    const relationships = (o.relationships ?? []).filter((r) => fields.some((f) => f.name === r.field))
+      .map((r) => ({ field: r.field, targetObject: r.targetObject, targetField: r.targetField, kind: 'reference' as const }));
     objectNames.add(objectName);
     compiled[compiled.length - 1] = objectName;
     objects.push({
@@ -195,7 +254,15 @@ export function compileDraft(draft: Draft, identity: { name: string; provider: s
         ...(paging === undefined ? {} : { paging: { next: { cel: paging.next }, maxPages: MAX_PAGES } }),
       },
       pushdown: { filters, sort: [] },
+      ...(writes === undefined ? {} : { writes }),
+      ...(relationships.length === 0 ? {} : { relationships }),
     });
+  }
+  // A reference to an object or field the compile left out, or named otherwise, is dropped and noted.
+  for (const o of objects) {
+    const kept = (o.relationships ?? []).filter((r) => objects.some((t) => t.name === r.targetObject && t.fields.some((f) => f.name === r.targetField)));
+    if (kept.length !== (o.relationships ?? []).length) notes.push({ object: o.name, note: 'reference_unusable' });
+    if (o.relationships !== undefined) o.relationships = kept;
   }
   return {
     document: {

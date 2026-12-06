@@ -224,22 +224,37 @@ function Conformance({ connection }: { connection: Connection }) {
 
 function WriteTestDialog({ connection, setup, open, onClose }: { connection: Connection; setup: Setup; open: boolean; onClose: () => void }) {
   const write = useMutation('runWriteClass', { invalidates: ['getWriteClassStatus', 'listConformanceRuns'] });
-  const [object, setObject] = useState(setup.objects[0]?.name ?? '');
-  const [mode, setMode] = useState<'create' | 'update'>('create');
+  // Walkthrough, 6 Dec 2026: only the objects, and the ways of testing, the connector can write; a change is a field and a value.
+  const writable = setup.objects.filter((o) => o.writes.includes('update') || (o.writes.includes('create') && o.writes.includes('delete')));
+  const [object, setObject] = useState(writable[0]?.name ?? '');
+  const chosen = setup.objects.find((o) => o.name === object);
+  const modes = [
+    ...(chosen?.writes.includes('update') ? [{ value: 'update' as const, label: 'Change a record, then restore it', hint: 'Silo changes one field of a record you name, checks it, then puts it back. Name one that is safe to touch.' }] : []),
+    ...(chosen?.writes.includes('create') && chosen.writes.includes('delete')
+      ? [{ value: 'create' as const, label: 'Create a test record, then remove it', hint: 'Silo creates the record you describe, checks it, then removes it.' }] : []),
+  ];
+  const [picked, setMode] = useState<'create' | 'update' | undefined>();
+  const mode = modes.find((m) => m.value === picked)?.value ?? modes[0]?.value;
   const [identifier, setIdentifier] = useState('');
+  const [field, setField] = useState('');
+  const [value, setValue] = useState('');
   const create = useJsonObject();
-  const update = useJsonObject();
-  const ready = object !== '' && (mode === 'create' ? create.value !== undefined && update.error === undefined : identifier.trim() !== '' && update.value !== undefined);
+  const fieldType = chosen?.fields.find((f) => f.name === field)?.type;
+  const typed = (): unknown => (fieldType === 'integer' || fieldType === 'number' ? Number(value)
+    : fieldType === 'boolean' ? value.trim().toLowerCase() === 'true' : value);
+  const valueOk = field !== '' && value.trim() !== '' && ((fieldType !== 'integer' && fieldType !== 'number') || Number.isFinite(Number(value)));
+  const ready = object !== '' && mode !== undefined && (mode === 'create' ? create.value !== undefined : identifier.trim() !== '' && valueOk);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
     await write.run({
       params: { connectionId: connection.id },
       body: mode === 'create'
-        ? { object, create: create.value as never, ...(update.value !== undefined ? { update: update.value as never } : {}) }
-        : { object, identifier: identifier.trim(), update: update.value as never },
+        ? { object, create: create.value as never, ...(valueOk ? { update: { [field]: typed() } as never } : {}) }
+        : { object, identifier: identifier.trim(), update: { [field]: typed() } as never },
     }, { timeoutMs: 120_000 });
   };
+  const identifierField = chosen?.identifier.length === 1 ? chosen.identifier[0] : undefined;
   const result = write.data;
   return (
     <Dialog open={open} onClose={() => {
@@ -260,16 +275,28 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
         </div>
       ) : (
         <form onSubmit={submit} className={styles.form}>
-          <SelectField label="Object" required value={object} onChange={(e) => setObject(e.target.value)}
-            options={setup.objects.map((o) => ({ value: o.name, label: o.label ?? o.name }))} placeholder="Choose an object" />
-          <RadioGroup name="write-mode" label="How to test" value={mode} onChange={setMode} options={[
-            { value: 'create', label: 'Create a test record, then remove it', hint: 'For an object the connector may create and delete.' },
-            { value: 'update', label: 'Change a record, then restore it', hint: 'For an object the connector may only update: name a record that is safe to touch.' },
-          ]} />
+          {writable.length === 0 ? (
+            <Banner tone="warn" title="This connector cannot write yet">
+              It declares no way to change, create or remove any of the records it reads. If the system's documentation describes
+              them, press Read it again on the connection's Overview: Silo writes the connector again from it.
+            </Banner>
+          ) : null}
+          <SelectField label="Object" required value={object} onChange={(e) => {
+            setObject(e.target.value);
+            setField('');
+          }} options={writable.map((o) => ({ value: o.name, label: o.label ?? o.name }))} placeholder="Choose an object" />
+          {modes.length > 1 ? <RadioGroup name="write-mode" label="How to test" value={mode ?? 'update'} onChange={setMode} options={modes} />
+            : modes[0] !== undefined ? <p className={styles.muted}>{modes[0].hint}</p> : null}
           {mode === 'create'
-            ? <JsonObjectField label="The test record" required state={create} hint="Field names as the connector declares them." />
-            : <TextField label="The record to change" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} hint="Its identifier in the system." />}
-          <JsonObjectField label={mode === 'create' ? 'A change to make to it (optional)' : 'The change to make'} required={mode === 'update'} state={update} rows={3} />
+            ? <JsonObjectField label="The test record" required state={create}
+              hint={`As { "field": "value" }, with the fields ${chosen?.fields.map((f) => f.name).join(', ') ?? ''}.`} />
+            : <TextField label="The record to change" required value={identifier} onChange={(e) => setIdentifier(e.target.value)}
+              hint={`Its ${identifierField ?? 'identifier'} in the system, such as one you see in Explore.`} />}
+          <SelectField label={mode === 'create' ? 'Then change (optional)' : 'Field to change'} required={mode === 'update'} value={field}
+            onChange={(e) => setField(e.target.value)} placeholder="Choose a field"
+            options={(chosen?.fields ?? []).filter((f) => f.name !== identifierField).map((f) => ({ value: f.name, label: f.name }))} />
+          <TextField label="To" required={mode === 'update'} value={value} onChange={(e) => setValue(e.target.value)}
+            hint={fieldType === 'date' ? 'As 2026-12-31.' : fieldType === 'boolean' ? 'true or false.' : 'A value the system accepts for it.'} />
           {write.error !== undefined ? <ErrorMessage error={write.error} /> : null}
           <FormActions>
             <Button onClick={onClose} disabled={write.pending}>Cancel</Button>

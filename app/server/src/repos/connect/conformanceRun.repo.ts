@@ -56,10 +56,16 @@ export const conformanceRunRepo = {
   },
 
   /** Newest first. */
+  /**
+   * The runs of the reading tests (read, pagination, filter pushdown, errors), newest first. A write test or a change
+   * stream test is a run of its own, read through its own status (walkthrough, 6 Dec 2026: a passed write test was
+   * listed among these as a reading run that did not pass).
+   */
   async listForConnection(db: Queryable, connectionId: string, limit: number): Promise<ConformanceRun[]> {
     const { rows } = await db.query(
       `select ${conformanceRunTable.select} from connect.conformance_runs
-       where connection_id = $1 order by started_at desc, id desc limit $2`, [connectionId, limit]);
+       where connection_id = $1 and classes_run && array['read', 'pagination', 'filter_pushdown', 'error']::text[]
+       order by started_at desc, id desc limit $2`, [connectionId, limit]);
     return rows as ConformanceRun[];
   },
 

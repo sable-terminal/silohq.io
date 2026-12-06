@@ -10,7 +10,10 @@
 //   objects and arrays as json;
 // - paging from the query parameters (a cursor, a page number or an offset, with a page
 //   size) and the envelope's properties (where the next cursor or the page count sits);
-// - equality filters from query parameters named after a field.
+// - equality filters from query parameters named after a field;
+// - writes (walkthrough, 6 Dec 2026): a POST on the list's path creates; on the record's path beside it (the list's
+//   path and one path parameter), PATCH updates, PUT replaces and DELETE deletes, the parameter standing for the
+//   record. Where that parameter is a field, it is what tells records apart.
 // Examples and defaults in the document are never read: they are values.
 
 import { parseDocument } from 'yaml';
@@ -157,6 +160,29 @@ function envelopePath(envelope: Node | null, wanted: RegExp, resolve: ReturnType
   return null;
 }
 
+/** The record's own path beside a list's (/orders and /orders/{order_id}), with its parameter's name. */
+function recordPathOf(paths: Node, list: string): { path: string; param: string; item: Node } | undefined {
+  for (const [path, item] of Object.entries(paths)) {
+    if (!isNode(item) || !path.startsWith(`${list.replace(/\/+$/, '')}/`)) continue;
+    const rest = path.slice(list.replace(/\/+$/, '').length + 1);
+    const param = /^\{([A-Za-z_][A-Za-z0-9_]*)\}\/?$/.exec(rest)?.[1];
+    if (param !== undefined) return { path, param, item };
+  }
+  return undefined;
+}
+
+/** The writes a list's path and its record's path declare, or null for none. */
+function writesOf(path: string, list: Node, record: { path: string; param: string; item: Node } | undefined): NonNullable<DraftObject['writes']> | null {
+  const named = record === undefined ? null : record.path.replace(`{${record.param}}`, '{identifier}');
+  const writes: NonNullable<DraftObject['writes']> = {
+    create: isNode(list['post']) ? { path } : null,
+    update: named !== null && isNode(record!.item['patch']) ? { method: 'PATCH', path: named } : null,
+    updateFull: named !== null && isNode(record!.item['put']) ? { path: named } : null,
+    delete: named !== null && isNode(record!.item['delete']) ? { path: named } : null,
+  };
+  return Object.values(writes).every((w) => w === null) ? null : writes;
+}
+
 export function draftFromOpenApi(root: Node): { draft: Draft; notes: string[] } {
   const resolve = resolver(root);
   const notes: string[] = [];
@@ -200,10 +226,14 @@ export function draftFromOpenApi(root: Node): { draft: Draft; notes: string[] } 
           : { style: 'none', param: null, path: null, sizeParam: null, size: null };
     const fieldNames = new Set(fields.map((f) => f.name));
     const segment = path.split('/').filter(Boolean).pop() ?? 'records';
+    const record = recordPathOf(paths, path);
+    const writes = writesOf(path, item, record);
     objects.push({
       name: segment, label: labelOf(get['summary']), path, recordsPath: found.recordsPath,
-      identifier: fieldNames.has('id') ? 'id' : fields.find((f) => /(^|_)id$/i.test(f.name))?.name ?? null,
+      identifier: record !== undefined && fieldNames.has(record.param) ? record.param
+        : fieldNames.has('id') ? 'id' : fields.find((f) => /(^|_)id$/i.test(f.name))?.name ?? null,
       fields, paging, filters: names.filter((n) => fieldNames.has(n)).map((n) => ({ field: n, param: n })),
+      ...(writes === null ? {} : { writes }),
     });
   }
   if (objects.length === 0) throw new AppError('validation', 'the document lists no endpoint that returns a list of records', { code: 'build.openapi_no_objects' });

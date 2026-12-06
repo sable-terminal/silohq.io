@@ -141,7 +141,8 @@ describe('connectors and manifest versions (spec 14.3, 14.8)', () => {
     assert.deepEqual(setup, {
       connectorId, manifestId: v2.id, version: '1.1.0', protocol: 'rest', viaAgent: false, params: [],
       auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
-      objects: [{ name: 'contacts', label: null }],
+      // Walkthrough, 6 Dec 2026: each object's identifier, fields and the writes it declares (none here), for the write test.
+      objects: [{ name: 'contacts', label: null, identifier: ['id'], fields: [{ name: 'id', type: 'string' }, { name: 'email', type: 'string' }, { name: 'name', type: 'string' }, { name: 'score', type: 'integer' }], writes: [] }],
       // D367: no sign-in at a provider, and no guide written for it.
       signIn: null, guide: null,
     });

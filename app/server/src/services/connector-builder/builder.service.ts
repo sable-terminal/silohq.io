@@ -118,6 +118,8 @@ interface ParseFindings {
   written?: WrittenFindings | undefined;
   /** Read from an address (16.3): the input it was, where it was found, and whether documentation was cut to the model's limit. */
   fetched?: { input: 'url' | 'base_url'; url: string; truncated: boolean } | undefined;
+  /** Walkthrough, 6 Dec 2026: the OpenAPI description itself, so reading it again compiles it with every fix since. */
+  description?: string | undefined;
 }
 
 interface WrittenFindings {
@@ -458,6 +460,39 @@ export function createConnectorBuilder(deps: BuilderDeps) {
   }
 
   /**
+   * Walkthrough, 6 Dec 2026: a connector compiled from an OpenAPI description, compiled again from it as the compiler is
+   * now (its writes, say), keeping how it signs in, where and under what name. Recorded as a new parse with the new draft,
+   * which the rebuild then reads, tests and applies; not charged (no model). A description that no longer compiles leaves
+   * the rebuild to the first draft.
+   */
+  async function recompile(ctx: Call, connection: ConnectionView, found: Partial<ParseFindings>, text: string, key: string): Promise<void> {
+    const live = await manifestOf(ctx, connection);
+    let compiled: ReturnType<typeof compileDraft>;
+    let draft: Draft;
+    let notes: string[];
+    try {
+      ({ draft, notes } = draftFromOpenApi(parseOpenApi(text)));
+      compiled = compileDraft(draft, live.manifest.identity, live.manifest.transport.baseUrl ?? undefined);
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      deps.logger.warn('the OpenAPI description no longer compiles; the rebuild reads the first draft', { event: 'build.recompile_failed', resourceId: connection.id, errorCode: error.code });
+      return;
+    }
+    const kept = { ...compiled.document, identity: live.manifest.identity, auth: live.manifest.auth, transport: live.manifest.transport,
+      ...(live.manifest.connectGuide === undefined ? {} : { connectGuide: live.manifest.connectGuide }) } as Manifest;
+    const { manifest, issues } = fullIssues(kept);
+    if (manifest === undefined) {
+      deps.logger.warn('the recompiled connector did not hold together; the rebuild reads the first draft', { event: 'build.recompile_invalid', resourceId: connection.id, errorCode: issues[0]?.code ?? 'invalid' });
+      return;
+    }
+    const saved = await saveVersion(deps.services, ctx, connection.connectorId, manifest, derivedKey(key, 'recompiled'), 'draft');
+    await record(ctx, connection.id, saved.id, 'parse', 'completed', {
+      ...found, draft, objects: manifest.objects.length, fields: manifest.objects.reduce((n, o) => n + o.fields.length, 0),
+      notes: [...notes, ...compiled.notes.map((n) => `${n.object}:${n.note}`)].slice(0, 100),
+    }, null);
+  }
+
+  /**
    * D378, a rebuild of a connector the AI wrote: written again from the documentation it was given at first, so what the
    * writer knows now holds (a source's own search, D380). What it reads is rewritten; how it signs in, where and under
    * what name are kept from the version the connection serves, so its sign-in holds. Recorded as a new parse (charged as
@@ -465,6 +500,10 @@ export function createConnectorBuilder(deps: BuilderDeps) {
    */
   async function rewrite(ctx: Call, connection: ConnectionView, first: ProbeRun, key: string): Promise<void> {
     const found = (first.findings ?? {}) as Partial<ParseFindings>;
+    if (found.source === 'openapi' && typeof found.description === 'string') {
+      await recompile(ctx, connection, found, found.description, key);
+      return;
+    }
     if (found.model !== true || found.documentation === undefined || found.documentation.length === 0) return;
     const live = await manifestOf(ctx, connection);
     const out = await writeChecked(ctx, { name: live.manifest.identity.name, provider: live.manifest.identity.provider, baseUrl: live.manifest.transport.baseUrl ?? undefined },
@@ -1223,6 +1262,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       let draft: Draft | undefined;
       let emailCounts: EmailDraftCounts | undefined;
       let notes: string[] = [];
+      let description: string | undefined;
       let document: { objects: unknown[] } & Record<string, unknown>;
       let written: Awaited<ReturnType<typeof writeFromDocumentation>> | undefined;
       const model = documentation.kind === 'text';
@@ -1245,6 +1285,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
       } else {
         // An OpenAPI document: compiled without a model.
         ({ draft, notes } = draftFromOpenApi(parseOpenApi(documentation.text)));
+        description = documentation.text;
         const compiled = compileDraft(draft, { name: input.name, provider: input.provider ?? input.name, version: RELEASE }, input.baseUrl);
         notes = [...notes, ...compiled.notes.map((n) => `${n.object}:${n.note}`)];
         document = compiled.document as never;
@@ -1279,6 +1320,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
         ...(draft === undefined ? { described: true as const } : { draft }), ...(emailCounts === undefined ? {} : { email: emailCounts }),
         ...(written === undefined ? {} : { documentation: written.documentation, written: written.findings }),
         ...(fetched === undefined ? {} : { fetched }),
+        ...(description === undefined ? {} : { description }),
       };
       await record(ctx, sandbox.id, saved.id, 'parse', 'completed', findings, null);
       await inTransaction(control, ctx.request, (db) => recordConnectEvent(db, {

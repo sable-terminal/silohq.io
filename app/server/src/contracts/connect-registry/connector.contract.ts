@@ -4,7 +4,7 @@
 
 import { z } from 'zod';
 import { connectorSchema } from '../../schemas/connect/connector.schema.ts';
-import { AUTH_STRATEGIES } from '../connect/manifest.contract.ts';
+import { AUTH_STRATEGIES, FIELD_TYPES } from '../connect/manifest.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 
 // discovery: an approved finding promoted to a private connector and a draft connection (spec 19.4).
@@ -117,7 +117,15 @@ export const connectorSetupView = z.object({
     strategy: z.enum(AUTH_STRATEGIES),
     fields: z.array(z.object({ name: z.string(), kind: z.enum(['secret', 'public']), label: z.string(), role: z.string() })),
   }),
-  objects: z.array(z.object({ name: z.string(), label: z.string().nullable() })),
+  /**
+   * Walkthrough, 6 Dec 2026: with each one's fields (name and type) and the writes it declares, by kind alone, so the
+   * write test offers only what applies and a person picks a field rather than writing JSON.
+   */
+  objects: z.array(z.object({
+    name: z.string(), label: z.string().nullable(), identifier: z.array(z.string()),
+    fields: z.array(z.object({ name: z.string(), type: z.enum(FIELD_TYPES) })),
+    writes: z.array(z.enum(['create', 'update', 'delete'])),
+  })),
   /** D367: an OAuth sign-in's server (its token endpoint's origin) and scopes, for registering an application for it. */
   signIn: z.object({ tokenOrigin: z.string(), scopes: z.array(z.string()) }).nullable(),
   /** D367: what the person does outside Silo before connecting, from the documentation; its {silo.*} values filled in where shown. */

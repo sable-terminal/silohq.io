@@ -7,6 +7,7 @@ import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { getWriteClassStatus, runWriteClass, setConnectionWrites } from '../../src/contracts/conformance/writeClass.contract.ts';
+import { listConformanceRuns } from '../../src/contracts/conformance/conformance.contract.ts';
 import { service as conformanceService } from '../../src/routes/conformance/index.route.ts';
 import { inTx } from '../db/harness.helper.ts';
 import { createWritebackCell, type WritebackCell } from './writeback.helper.ts';
@@ -63,6 +64,8 @@ describe('earning writes (spec 17.1)', () => {
       'write_verify_undo.create.contacts:passed', 'write_verify_undo.update.contacts:passed', 'write_verify_undo.undo.contacts:passed',
     ]);
     assert.equal(wb.contacts.size, before, 'the undo removed the test record');
+    const listed = await wb.gateway.call(listConformanceRuns, { params: { connectionId: wb.restConnection }, query: {} }, wb.cell.as(wb.root));
+    assert.equal(listed.runs.some((r) => r.id === out.runId), false, 'a write test is not listed among the reading tests\' runs (walkthrough, 6 Dec 2026)');
     const passed = await status(wb.restConnection);
     assert.deepEqual([passed.run?.id, passed.run?.passed, passed.run?.passedCount, passed.writesEnabled], [out.runId, true, 3, false]);
     const enabled = await wb.gateway.call(setConnectionWrites, { params: { connectionId: wb.restConnection }, body: { enabled: true } }, wb.cell.as(wb.root));

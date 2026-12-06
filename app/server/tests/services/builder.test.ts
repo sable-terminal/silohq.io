@@ -42,6 +42,8 @@ import { draftFromOpenApi, labelOf, parseOpenApi } from '../../src/services/conn
 import { withoutFailingOptions } from '../../src/services/connector-builder/builder.service.ts';
 import { toWritten } from '../../src/services/connector-builder/writtenManifest.service.ts';
 import { fullIssues } from '../../src/services/visual-builder/draft.service.ts';
+import { compileExpression } from '../../src/services/expression-evaluator/evaluator.service.ts';
+import { reconcileObject } from '../../src/services/connector-builder/reconcile.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -365,6 +367,69 @@ describe('parse, in memory', () => {
     assert.deepEqual(draft.objects.map((o) => [o.name, o.recordsPath, o.paging.style, o.paging.path, o.identifier]),
       [['a', 'results', 'page', 'total_pages', 'id'], ['b', null, 'offset', null, null]]);
     assert.equal(draft.objects[1]!.fields.find((f) => f.name === 'when')!.type, 'date');
+  });
+
+  test('writes as the description declares them: create on the list, update and delete on the record, its parameter the identifier (walkthrough, 6 Dec 2026)', async () => {
+    const { draft } = draftFromOpenApi(parseOpenApi(openapi({
+      '/v1/orders': { ...list({ ref: { type: 'string' }, orderId: { type: 'string' }, status: { type: 'string' } }), post: { responses: {} } },
+      '/v1/orders/{orderId}': { get: { responses: {} }, patch: { responses: {} }, delete: { responses: {} } },
+      '/v1/notes': list({ id: { type: 'string' } }),
+    })));
+    const [orders, notes] = draft.objects;
+    assert.equal(orders!.identifier, 'orderId', 'the record path\'s parameter tells records apart, not the first field ending in id');
+    assert.deepEqual(orders!.writes, {
+      create: { path: '/v1/orders' }, update: { method: 'PATCH', path: '/v1/orders/{identifier}' }, updateFull: null, delete: { path: '/v1/orders/{identifier}' },
+    });
+    assert.equal(notes!.writes, undefined, 'a list with no write declared reads only');
+
+    const { document, notes: compileNotes } = compileDraft(draft, { name: 'Shop', provider: 'Example', version: '0.1.0' }, 'https://shop.example');
+    assert.deepEqual(compileNotes, []);
+    const { manifest, issues } = fullIssues(document);
+    assert.deepEqual(issues, []);
+    const writes = manifest!.objects[0]!.writes!;
+    assert.deepEqual([writes.create?.request?.method, writes.update?.request?.path, writes.delete?.request?.method, writes.bounds.maxRows],
+      ['POST', '/v1/orders/{identifier}', 'DELETE', 100]);
+    assert.equal(manifest!.objects[1]!.writes, undefined);
+    // Silo read orderId as order_id: the body puts each value back under the system's own key, and sends only what was written.
+    const body = await compileExpression('write.body', 'jsonata', writes.update!.body!.jsonata)
+      .evaluate({ input: { status: 'shipped', order_id: 'O-1' }, identifier: 'O-1', params: {} }, new Date());
+    assert.deepEqual(body, { status: 'shipped', orderId: 'O-1' });
+    const one = await compileExpression('write.body', 'jsonata', writes.update!.body!.jsonata)
+      .evaluate({ input: { status: 'packed' }, identifier: 'O-1', params: {} }, new Date());
+    assert.deepEqual(one, { status: 'packed' });
+    assert.equal(writes.delete!.body, undefined, 'a delete sends no body');
+  });
+
+  test('a reference seen in every record read is kept as a reference to confirm; one seen in some is not (walkthrough, 6 Dec 2026)', () => {
+    const field = (name: string) => ({ name, path: name, type: 'string' as const, nullable: false, format: null, confidence: 1,
+      evidence: { sampled: 6, present: 6, nulls: 0, distinct: 6, types: { string: 6 } } });
+    const observed = (name: string, fields: string[], relationships: { field: string; targetObject: string; targetField: string; checked: number; matched: number }[]) => ({
+      name, object: name, recordsPath: 'data', table: null, sampled: 6, identifier: { fields: [fields[0]!], confidence: 1, evidence: { unique: 6, nonNull: 6 } },
+      fields: fields.map(field), paging: [], declared: [], typeMismatches: 0,
+      // As records-mode inference labels what it sees: foreign_key, never declared.
+      relationships: relationships.map((r) => ({ field: r.field, targetObject: r.targetObject, targetField: r.targetField, kind: 'foreign_key' as const, confidence: r.matched / r.checked,
+        evidence: { declared: false, checked: r.checked, matched: r.matched } })),
+    });
+    const documented = (name: string, fields: string[]): Draft['objects'][number] => ({
+      name, label: null, path: `/v1/${name}`, recordsPath: 'data', identifier: fields[0]!, fields: fields.map((f) => ({ name: f, path: f, type: 'string' })),
+      paging: { style: 'none', param: null, path: null, sizeParam: null, size: null }, filters: [],
+    });
+    const orders = reconcileObject(documented('orders', ['order_id', 'customer_id', 'rep_id']), observed('orders', ['order_id', 'customer_id', 'rep_id'], [
+      { field: 'customer_id', targetObject: 'customers', targetField: 'customer_id', checked: 6, matched: 6 },
+      { field: 'rep_id', targetObject: 'customers', targetField: 'customer_id', checked: 6, matched: 2 },
+    ])).object!;
+    assert.deepEqual(orders.relationships, [{ field: 'customer_id', targetObject: 'customers', targetField: 'customer_id' }]);
+    const customers = reconcileObject(documented('customers', ['customer_id', 'name']), observed('customers', ['customer_id', 'name'], [])).object!;
+    const { document, notes } = compileDraft({ baseUrl: 'https://shop.example', auth: { strategy: 'none', location: null, key: null, prefix: null }, objects: [orders, customers] },
+      { name: 'Shop', provider: 'Example', version: '0.1.0' }, undefined);
+    assert.deepEqual(notes, []);
+    const { manifest, issues } = fullIssues(document);
+    assert.deepEqual(issues, []);
+    assert.deepEqual(manifest!.objects[0]!.relationships, [{ field: 'customer_id', targetObject: 'customers', targetField: 'customer_id', kind: 'reference' }],
+      'a reference, which derivation proposes as a link for a person to confirm');
+    const alone = compileDraft({ baseUrl: 'https://shop.example', auth: { strategy: 'none', location: null, key: null, prefix: null }, objects: [orders] },
+      { name: 'Shop', provider: 'Example', version: '0.1.0' }, undefined);
+    assert.deepEqual([alone.document.objects[0]!.relationships, alone.notes.map((n) => n.note)], [[], ['reference_unusable']], 'its target left out, so is the reference');
   });
 
   test('an unsupported scheme is noted, a document with no list is refused, aliases are refused', () => {

@@ -77,9 +77,14 @@ export function reconcileObject(documented: DraftObject, observed: InferredObjec
     identifier: { documented: documented.identifier, chosen: identifier ?? null }, pagingPath,
   };
   if (fields.length === 0 || identifier === undefined) return { object: undefined, findings };
+  // Walkthrough, 6 Dec 2026: a reference seen in the records (not declared by the source), every value checked found
+  // among the target's keys. Compiled as a reference: a person confirms it as a link.
+  const relationships = observed.relationships.filter((r) => !r.evidence.declared && r.evidence.checked > 0 && r.evidence.matched === r.evidence.checked)
+    .map((r) => ({ field: r.field, targetObject: r.targetObject, targetField: r.targetField }));
   return {
     object: {
       ...documented, recordsPath: normalise(observed.recordsPath) === '$' ? null : observed.recordsPath, identifier, fields, paging, filters,
+      ...(relationships.length === 0 ? {} : { relationships }),
     },
     findings,
   };
