@@ -3,7 +3,11 @@
 // security and rules across columns stay with the database.
 
 import { z } from 'zod';
-import type { NewPersonalSet, PersonalSet } from '../../models/ontology/personalSet.model.ts';
+import type {
+  NewPersonalSet,
+  PersonalSet,
+  PersonalSetChanges,
+} from '../../models/ontology/personalSet.model.ts';
 import { column } from '../column.schema.ts';
 
 const columns = {
@@ -11,6 +15,8 @@ const columns = {
   organisationId: column.uuid(),
   membershipId: column.uuid(),
   objectSetId: column.uuid(),
+  proposalId: column.uuid().nullable(),
+  proposedApiName: column.text({ pattern: /^[a-z][a-z0-9_]{0,62}$/su }).nullable(),
   createdAt: column.timestamptz(),
 };
 
@@ -23,5 +29,13 @@ export const newPersonalSetSchema = z.strictObject({
   organisationId: columns.organisationId,
   membershipId: columns.membershipId,
   objectSetId: columns.objectSetId,
+  proposalId: columns.proposalId.exactOptional(),
+  proposedApiName: columns.proposedApiName.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
 }) satisfies z.ZodType<NewPersonalSet>;
+
+/** What a service may change. Unknown properties are refused. */
+export const personalSetChangesSchema = z.strictObject({
+  proposalId: columns.proposalId.exactOptional(),
+  proposedApiName: columns.proposedApiName.exactOptional(),
+}) satisfies z.ZodType<PersonalSetChanges>;

@@ -30,7 +30,7 @@ import { plural } from '../../utils/format.util.ts';
 import { metricSentence, metricValue, type Metric } from '../ontology/metricWords.view.ts';
 import { CalculationDialog, OwnMetricDialog, recipeWords, type CalculationPreset, type OwnCalculation, type OwnMetric } from './measures.view.tsx';
 import { OwnData, TheirOwnData } from './ownData.view.tsx';
-import { ProposeDialog, ShareDialog, SharedWithYou, type Shareable } from './sharing.view.tsx';
+import { ProposeDialog, ShareDialog, SharedWithYou, type Proposable, type Shareable } from './sharing.view.tsx';
 import styles from './account.view.module.css';
 
 type OwnName = Output<'readMyModel'>['names'][number];
@@ -327,7 +327,7 @@ export function YourModel() {
   const [measuring, setMeasuring] = useState<OwnMetric | 'new' | undefined>(undefined);
   // Stage 6: sharing and proposing.
   const [sharing, setSharing] = useState<Shareable | undefined>(undefined);
-  const [proposing, setProposing] = useState<{ id: string; name: string } | undefined>(undefined);
+  const [proposing, setProposing] = useState<Proposable | undefined>(undefined);
   const metricNames: MetricNames = new Map((ontology.data?.metrics ?? []).map((m) => [m.id, m.displayName]));
   const names = { type: (id: string, plural?: boolean) => lookup?.typeName(id, plural) ?? 'records', property: (id: string) => lookup?.propertyName(id) ?? 'a property' };
   usePageContext({});
@@ -355,6 +355,9 @@ export function YourModel() {
                       current: n,
                     })}>Change</Button>
                   ) : null}
+                  {n.elementKind === 'link_type' || namedThing(n, lookup, metricNames) === undefined ? null : n.proposalId === null
+                    ? <Button size="sm" variant="ghost" onClick={() => setProposing({ kind: 'name', id: n.id, name: n.name })}>Propose to the organisation</Button>
+                    : <span className={styles.muted}>Proposed</span>}
                   <Button size="sm" variant="ghost" pending={remove.pending}
                     onClick={() => void remove.run({ params: { nameId: n.id } }).then((r) => r.ok && say(`Removed: Silo uses the organisation's name for it again`))}>Remove</Button>
                 </span>
@@ -377,6 +380,9 @@ export function YourModel() {
               { id: 'act', header: <span className="visually-hidden">Change or remove</span>, align: 'end', cell: (c) => (
                 <span className={styles.actions}>
                   <Button size="sm" variant="ghost" onClick={() => setSharing({ kind: 'calculation', id: c.id, name: c.name })}>Share</Button>
+                  {!c.usable ? null : c.proposalId === null
+                    ? <Button size="sm" variant="ghost" onClick={() => setProposing({ kind: 'calculation', id: c.id, name: c.name })}>Propose to the organisation</Button>
+                    : <span className={styles.muted}>Proposed</span>}
                   <Button size="sm" variant="ghost" onClick={() => setCalculating({ calculation: c })}>Change</Button>
                   <Button size="sm" variant="ghost" pending={removeCalculation.pending}
                     onClick={() => void removeCalculation.run({ params: { calculationId: c.id } }).then((r) => r.ok && say(`Removed ${c.name}: answers you kept that used it still work it out as they did`))}>Remove</Button>
@@ -401,7 +407,7 @@ export function YourModel() {
                 <span className={styles.actions}>
                   <Button size="sm" variant="ghost" onClick={() => setSharing({ kind: 'metric', id: m.id, name: m.name })}>Share</Button>
                   {m.proposalId === null
-                    ? <Button size="sm" variant="ghost" onClick={() => setProposing({ id: m.id, name: m.name })}>Propose to the organisation</Button>
+                    ? <Button size="sm" variant="ghost" onClick={() => setProposing({ kind: 'metric', id: m.id, name: m.name })}>Propose to the organisation</Button>
                     : <span className={styles.muted}>Proposed</span>}
                   <Button size="sm" variant="ghost" onClick={() => setMeasuring(m)}>Change</Button>
                   <Button size="sm" variant="ghost" pending={removeMetric.pending}
@@ -423,9 +429,14 @@ export function YourModel() {
                 : <Link href={hrefWith('/explorer/sets/', { set: x.objectSetId }) as never}>{x.name}</Link>) },
               { id: 'of', header: 'Of', cell: (x) => (x.objectTypeId === null ? '—' : lookup?.typeName(x.objectTypeId, true) ?? '') },
               { id: 'ask', header: 'In Ask', cell: (x) => (x.askable ? 'Understood by name' : <span className={styles.muted}>{x.why}</span>) },
-              { id: 'act', header: <span className="visually-hidden">Take out</span>, align: 'end', cell: (x) => (
-                <Button size="sm" variant="ghost" pending={removeSet.pending}
-                  onClick={() => void removeSet.run({ params: { setId: x.id } }).then((r) => r.ok && say(`${x.name ?? 'The set'} is out of your model; the set itself is kept`))}>Take out</Button>
+              { id: 'act', header: <span className="visually-hidden">Propose or take out</span>, align: 'end', cell: (x) => (
+                <span className={styles.actions}>
+                  {!x.askable || x.name === null ? null : x.proposalId === null
+                    ? <Button size="sm" variant="ghost" onClick={() => setProposing({ kind: 'set', id: x.id, name: x.name! })}>Propose to the organisation</Button>
+                    : <span className={styles.muted}>Proposed</span>}
+                  <Button size="sm" variant="ghost" pending={removeSet.pending}
+                    onClick={() => void removeSet.run({ params: { setId: x.id } }).then((r) => r.ok && say(`${x.name ?? 'The set'} is out of your model; the set itself is kept`))}>Take out</Button>
+                </span>
               ) },
             ]} />
           )}
@@ -450,7 +461,7 @@ export function YourModel() {
       {calculating !== undefined ? <CalculationDialog onClose={() => setCalculating(undefined)} preset={calculating} /> : null}
       {measuring !== undefined ? <OwnMetricDialog onClose={() => setMeasuring(undefined)} metric={measuring === 'new' ? undefined : measuring} /> : null}
       {sharing !== undefined ? <ShareDialog element={sharing} onClose={() => setSharing(undefined)} /> : null}
-      {proposing !== undefined ? <ProposeDialog metric={proposing} onClose={() => setProposing(undefined)} /> : null}
+      {proposing !== undefined ? <ProposeDialog element={proposing} onClose={() => setProposing(undefined)} /> : null}
       {picking ? <AddSetDialog inModel={new Set((model.data?.sets ?? []).map((x) => x.objectSetId))} onClose={() => setPicking(false)} /> : null}
     </Page>
   );

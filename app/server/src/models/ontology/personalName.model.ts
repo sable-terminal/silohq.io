@@ -24,6 +24,7 @@ export interface PersonalName {
   pluralName: string | null;
   /** For a link type: its name read from its second type (an order's "supplier"). */
   reverseName: string | null;
+  proposalId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -39,12 +40,17 @@ export interface NewPersonalName {
   name: string;
   pluralName?: string | null;
   reverseName?: string | null;
+  proposalId?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type PersonalNameChanges = Partial<Pick<PersonalName, 'name' | 'pluralName' | 'reverseName'>>;
+export type PersonalNameChanges = Partial<Pick<PersonalName,
+  'name'
+  | 'pluralName'
+  | 'reverseName'
+  | 'proposalId'>>;
 
 export type PersonalNamePrimaryKey = Pick<PersonalName, 'id'>;
 
@@ -61,6 +67,7 @@ export const personalNameTable: TableSpec<PersonalName> = {
     name: '"name"',
     pluralName: '"plural_name"',
     reverseName: '"reverse_name"',
+    proposalId: '"proposal_id"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -75,6 +82,7 @@ export const personalNameTable: TableSpec<PersonalName> = {
     '"name"',
     '"plural_name" as "pluralName"',
     '"reverse_name" as "reverseName"',
+    '"proposal_id" as "proposalId"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

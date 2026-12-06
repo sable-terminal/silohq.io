@@ -692,10 +692,12 @@ async function checkCode(def: FunctionDefinition): Promise<void> {
   if (!Array.isArray(out.value)) throw refuse('ontology.function_invalid', 'main(items) gives a list: one value for each item it is given');
 }
 
-export async function putFunction(deps: OntologyDeps, ctx: Context, branchId: string, name: string, def: FunctionDefinition)
+export async function putFunction(deps: OntologyDeps, ctx: Context, branchId: string, name: string, def: FunctionDefinition,
+  /** Their own model: an expression Silo wrote from a person's recipe or set, proposed under ontology.propose (never their code). */
+  options: { writtenBySilo?: boolean } = {})
   : Promise<{ version: VersionView; element: FunctionView }> {
   const actor = person(ctx, 'publishing a function');
-  await demand(deps, ctx, 'function.author');
+  await demand(deps, ctx, options.writtenBySilo === true && def.kind === 'computed_property' ? 'ontology.propose' : 'function.author');
   if (def.kind === 'code') await checkCode(def);
   const others = await mayCommitToOthers(deps, ctx);
   let entryId = '';

@@ -32,6 +32,7 @@ import { apiNameFrom, calculationOf, layOwn, metricDefinitionOf, readOwnLayer, s
 import { carryLenses } from '../recognition/carry.service.ts';
 import { learningOf } from './learning.service.ts';
 import { adoptMergedMetrics } from './sharing.service.ts';
+import { adoptMergedOwn } from './proposing.service.ts';
 import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import { metricsOf, ownKey } from './vocabulary.service.ts';
 
@@ -42,7 +43,7 @@ const DATED = new Set(['date', 'timestamp']);
 
 const nameView = (n: PersonalName): PersonalNameView => ({
   id: n.id, elementKind: n.elementKind, elementId: n.elementId, objectTypeId: n.objectTypeId, name: n.name, pluralName: n.pluralName,
-  reverseName: n.reverseName, updatedAt: n.updatedAt,
+  reverseName: n.reverseName, updatedAt: n.updatedAt, proposalId: n.proposalId,
 });
 
 function person(ctx: HandlerContext, what: string): { organisationId: string; membershipId: string } {
@@ -79,7 +80,7 @@ export function calculationView(row: PersonalProperty, access: ReaderAccess | un
   const type = access?.types.get(row.objectTypeId);
   const usable = type !== undefined && !('code' in calculationAccess(type, c));
   const says = type === undefined ? null : describeRecipe(c.recipe, (id) => type.properties.get(id)?.property.displayName ?? 'something you cannot see');
-  return { id: row.id, objectTypeId: row.objectTypeId, name: row.name, apiName: row.apiName, recipe: c.recipe, says, usable, updatedAt: row.updatedAt };
+  return { id: row.id, objectTypeId: row.objectTypeId, name: row.name, apiName: row.apiName, recipe: c.recipe, says, usable, updatedAt: row.updatedAt, proposalId: row.proposalId };
 }
 
 export function metricView(row: PersonalMetric, usable: boolean): PersonalMetricView | undefined {
@@ -92,7 +93,7 @@ export function metricView(row: PersonalMetric, usable: boolean): PersonalMetric
 /** A set in the person's model, and whether Ask can answer about it for this reader now (and why not). */
 function setView(entry: OwnLayer['sets'][number], layer: OwnLayer, access: ReaderAccess | undefined): PersonalSetView {
   const { row, set } = entry;
-  const base = { id: row.id, objectSetId: row.objectSetId, addedAt: row.createdAt };
+  const base = { id: row.id, objectSetId: row.objectSetId, addedAt: row.createdAt, proposalId: row.proposalId };
   if (set === undefined) return { ...base, name: null, objectTypeId: null, askable: false, why: 'The set is no longer there for you: it was removed, or is no longer shared with you.' };
   const definition = layer.setDefinitions.get(set.id);
   const typeId = definition === undefined ? undefined : setTypeOf(definition);
@@ -125,6 +126,7 @@ export async function readMyModelNow(deps: CompileDeps, ctx: HandlerContext): Pr
   const access = await accessNow(deps, ctx).catch(() => undefined);
   // Stage 6: their proposed metrics the organisation now has give way to the organisation's.
   await adoptMergedMetrics(deps, ctx, access);
+  await adoptMergedOwn(deps, ctx, access);
   // Their Lenses, carried into their model once (stage 3): their saved sets and decisions on findings become theirs here.
   await inTransaction(deps.databases.pool('control'), ctx.request, (db) => carryLenses(db, me.organisationId, me.membershipId));
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => ({

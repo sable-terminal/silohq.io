@@ -9134,6 +9134,8 @@ create table ontology.personal_names (
   name            text not null check (length(name) between 1 and 200 and name = btrim(name)),
   plural_name     text check (plural_name is null or (length(plural_name) between 1 and 200 and plural_name = btrim(plural_name))),
   reverse_name    text check (reverse_name is null or (length(reverse_name) between 1 and 200 and reverse_name = btrim(reverse_name))),
+  -- Proposed to the organisation as its name for the element: the proposal (it gives way once main calls it so).
+  proposal_id     uuid,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (organisation_id, id),
@@ -9199,9 +9201,13 @@ create table ontology.personal_properties (
   api_name        text not null check (api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
   name            text not null check (length(name) between 1 and 200 and name = btrim(name)),
   recipe          jsonb not null check (jsonb_typeof(recipe) = 'object' and recipe ? 'kind'),
+  -- Proposed to the organisation as a computed property of the type: the proposal, and the API name it would have there.
+  proposal_id     uuid,
+  proposed_api_name text check (proposed_api_name is null or proposed_api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (organisation_id, id),
+  check ((proposal_id is null) = (proposed_api_name is null)),
   constraint personal_properties_membership_fkey
     foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   constraint personal_properties_object_type_fkey
@@ -9312,8 +9318,12 @@ create table ontology.personal_sets (
   organisation_id uuid not null references iam.organisations (id),
   membership_id   uuid not null,
   object_set_id   uuid not null,
+  -- Proposed to the organisation as a yes-or-no computed property of its type (a set of conditions on one type).
+  proposal_id     uuid,
+  proposed_api_name text check (proposed_api_name is null or proposed_api_name ~ '^[a-z][a-z0-9_]{0,62}$'),
   created_at      timestamptz not null default now(),
   unique (organisation_id, id),
+  check ((proposal_id is null) = (proposed_api_name is null)),
   constraint personal_sets_membership_fkey
     foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   constraint personal_sets_object_set_fkey
@@ -9326,6 +9336,7 @@ create index personal_sets_object_set on ontology.personal_sets (organisation_id
 select platform.enable_tenant_rls('ontology.personal_sets');
 
 grant select, insert, delete on ontology.personal_sets to silo_app;
+grant update (proposal_id, proposed_api_name) on ontology.personal_sets to silo_app;
 grant select on ontology.personal_sets to silo_report;
 
 -- ===========================================================================

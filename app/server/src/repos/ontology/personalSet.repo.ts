@@ -3,16 +3,22 @@
 // Row-level security applies: call it inside inTransaction with the request context.
 // Scaffolded once by npm run db:models; this table's own queries belong here.
 
-import { deleteRow, findRow, insertRow, type Queryable } from '../base.repo.ts';
+import { deleteRow, findRow, insertRow, updateRow, type Queryable } from '../base.repo.ts';
 import {
   personalSetTable,
   type NewPersonalSet,
   type PersonalSet,
+  type PersonalSetChanges,
 } from '../../models/ontology/personalSet.model.ts';
 
 export const personalSetRepo = {
   insert(db: Queryable, row: NewPersonalSet): Promise<PersonalSet> {
     return insertRow(db, personalSetTable, row);
+  },
+
+  /** Proposed to the organisation (their own model): its proposal and the API name it would have there. */
+  update(db: Queryable, id: PersonalSet['id'], changes: PersonalSetChanges): Promise<PersonalSet | undefined> {
+    return updateRow(db, personalSetTable, { id }, changes);
   },
 
   findById(db: Queryable, id: PersonalSet['id']): Promise<PersonalSet | undefined> {

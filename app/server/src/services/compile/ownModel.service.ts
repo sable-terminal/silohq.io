@@ -34,8 +34,10 @@ export interface OwnLayer {
   setDefinitions: SetDefinitions;
   /** Stage 5: the connections of their own data (a file of theirs), each with its source's name. */
   sources: ReadonlyMap<string, string>;
+  /** Their calculations and sets proposed to the organisation, by calculation id: the API name each would have on its type. */
+  proposed: ReadonlyMap<string, string>;
 }
-export const NO_OWN_LAYER: OwnLayer = { names: NO_OWN_NAMES, calculations: [], metrics: [], sets: [], setDefinitions: new Map(), sources: new Map() };
+export const NO_OWN_LAYER: OwnLayer = { names: NO_OWN_NAMES, calculations: [], metrics: [], sets: [], setDefinitions: new Map(), sources: new Map(), proposed: new Map() };
 
 /** A lower snake case name made from a person's words, apart from those taken: "Days late" to days_late. */
 export function apiNameFrom(words: string, takenNames: ReadonlySet<string>): string {
@@ -95,10 +97,14 @@ export async function readOwnLayer(db: Queryable, membershipId: string | undefin
     setCalculations.push({ id: set.id, objectTypeId: typeId, apiName, displayName: set.name, recipe: { kind: 'in_set', objectSetId: set.id } });
   }
   const sources = new Map((await personalSourceRepo.mine(db, membershipId)).flatMap((r) => (r.connectionId === null ? [] : [[r.connectionId, r.name] as const])));
+  const proposed = new Map<string, string>([
+    ...calculations.flatMap((r) => (r.proposedApiName === null ? [] : [[r.id, r.proposedApiName] as const])),
+    ...sets.flatMap(({ row, set }) => (row.proposedApiName === null || set === undefined ? [] : [[set.id, row.proposedApiName] as const])),
+  ]);
   return {
     names: ownNamesOf(names),
     calculations: [...calculations.flatMap((r) => calculationOf(r) ?? []), ...setCalculations],
-    sets, setDefinitions, sources,
+    sets, setDefinitions, sources, proposed,
     metrics: metrics.flatMap((row) => {
       const definition = metricDefinitionOf(row);
       return definition === undefined ? [] : [{ row, definition }];
@@ -127,6 +133,9 @@ export function layOwn(access: ReaderAccess, own: OwnLayer): ReaderAccess {
   for (const c of own.calculations) {
     const type = types.get(c.objectTypeId);
     if (type === undefined) continue;
+    // Proposed to the organisation and merged: theirs gives way to the organisation's property at once.
+    const proposedAs = own.proposed.get(c.id);
+    if (proposedAs !== undefined && [...type.properties.values()].some((p) => p.property.apiName === proposedAs)) continue;
     const p = calculationAccess(access.types.get(c.objectTypeId)!, c, own.setDefinitions);
     if ('code' in p) continue;
     types.set(type.type.id, { ...type, properties: new Map([...type.properties, [c.id, p]]) } satisfies TypeAccess);

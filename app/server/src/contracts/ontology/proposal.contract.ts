@@ -290,3 +290,36 @@ export const confirmDecisions = defineContract({
   response: z.object({ proposal: proposalView, version: versionView.nullable(), followUpProposalId: z.uuid().nullable() }),
   maxBodyBytes: 1024 * 1024,
 });
+
+// ----------------------------------------------------------------------------- from a person's own model
+
+/**
+ * Each person's own model: something of theirs proposed to the organisation, as them, by the usual proposal (a working
+ * branch and a proposal, decided and merged as any is, under ontology.propose):
+ *
+ * - property: a calculation of theirs, or a set of conditions on one type, as a computed property of the type. Its
+ *   expression is written by Silo from their recipe or their set's condition, never by them, so it is published as a
+ *   computed-property function under ontology.propose rather than function.author.
+ * - name: their name for a kind of thing, a property or a metric, as the organisation's display name for it.
+ */
+export const proposeOwnElement = defineContract({
+  service: 'ontology', name: 'proposeOwnElement', method: 'POST', path: '/v1/ontology/own-proposals', callers: ['compile'],
+  context: 'organisation', idempotency: 'none',
+  body: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('property'), objectTypeId: z.uuid(), displayName: z.string().trim().min(1).max(200), description: z.string().trim().max(2_000),
+      dataType: z.enum(['integer', 'decimal', 'boolean']),
+      /** CEL over `object` (the inputs by API name) and `now`, as Silo writes it. */
+      expression: z.string().trim().min(1).max(4_000),
+      inputs: z.array(apiName).min(1).max(20), costLimit: z.int().min(1).max(100_000),
+      title: z.string().trim().min(1).max(200),
+    }),
+    z.strictObject({
+      kind: z.literal('name'), element: z.enum(['object_type', 'property', 'metric']), elementId: z.uuid(), objectTypeId: z.uuid().optional(),
+      displayName: z.string().trim().min(1).max(200), pluralName: z.string().trim().min(1).max(200).optional(),
+      title: z.string().trim().min(1).max(200),
+    }),
+  ]),
+  response: z.object({ proposalId: z.uuid(), apiName }),
+  maxBodyBytes: 16 * 1024,
+});

@@ -19,6 +19,8 @@ export interface PersonalProperty {
    * (contracts/planner/plan.contract.ts calculationRecipe).
    */
   recipe: JsonValue;
+  proposalId: string | null;
+  proposedApiName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,12 +34,18 @@ export interface NewPersonalProperty {
   apiName: string;
   name: string;
   recipe: JsonValue;
+  proposalId?: string | null;
+  proposedApiName?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type PersonalPropertyChanges = Partial<Pick<PersonalProperty, 'name' | 'recipe'>>;
+export type PersonalPropertyChanges = Partial<Pick<PersonalProperty,
+  'name'
+  | 'recipe'
+  | 'proposalId'
+  | 'proposedApiName'>>;
 
 export type PersonalPropertyPrimaryKey = Pick<PersonalProperty, 'id'>;
 
@@ -52,6 +60,8 @@ export const personalPropertyTable: TableSpec<PersonalProperty> = {
     apiName: '"api_name"',
     name: '"name"',
     recipe: '"recipe"',
+    proposalId: '"proposal_id"',
+    proposedApiName: '"proposed_api_name"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
   },
@@ -64,6 +74,8 @@ export const personalPropertyTable: TableSpec<PersonalProperty> = {
     '"api_name" as "apiName"',
     '"name"',
     '"recipe"',
+    '"proposal_id" as "proposalId"',
+    '"proposed_api_name" as "proposedApiName"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
   ].join(', '),

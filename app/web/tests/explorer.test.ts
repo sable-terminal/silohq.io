@@ -532,6 +532,14 @@ describe('Explorer and Cmd-K in a browser', { skip }, () => {
     await page.getByText(/^Suppliers in the north is proposed to the organisation/).waitFor();
     await page.getByRole('table', { name: 'Your metrics' }).getByRole('row', { name: /Suppliers in the north.*Proposed/ }).waitFor();
     assert.ok((await r.gateway.call(readMyModel, {}, r.cell.as(r.root))).metrics.find((m) => m.id === metric.id)!.proposalId !== null);
+    // A calculation proposed: a property the organisation would work out for everyone.
+    await calculations.getByRole('row', { name: /Rated well/ }).getByRole('button', { name: 'Propose to the organisation' }).click();
+    const proposeCalculation = page.getByRole('dialog', { name: 'Propose Rated well to the organisation?' });
+    await proposeCalculation.getByText(/a property of your organisation's, worked out the same way for everyone/).waitFor();
+    await proposeCalculation.getByRole('button', { name: 'Propose it' }).click();
+    await page.getByText(/^Rated well is proposed to the organisation/).waitFor();
+    await calculations.getByRole('row', { name: /Rated well.*Proposed/ }).waitFor();
+    assert.ok((await r.gateway.call(readMyModel, {}, r.cell.as(r.root))).calculations.find((c) => c.id === mine.id)!.proposalId !== null);
     assert.ok(mine.id !== undefined);
     assert.deepEqual(problems, []);
   });

@@ -28,7 +28,7 @@ export const ACCOUNT: readonly Place[] = [
       'Put a saved set in your model, so Ask understands it by name',
       'Change or remove your names, calculations and metrics', 'See what Silo has learned from how you work, switch it off or reset it',
       'Add a spreadsheet or a document of your own, seen by you alone, and ask about it', 'Make a system you connected yours alone',
-      'Share a calculation, metric or your own data with a colleague, a team or everyone', 'Add what a colleague shared to your own model', 'Propose a metric of yours to the organisation',
+      'Share a calculation, metric or your own data with a colleague, a team or everyone', 'Add what a colleague shared to your own model', 'Propose a calculation, metric, name or set of yours to the organisation',
       'See which administrators looked at your model'],
     keywords: ['names', 'my words', 'rename', 'call', 'vocabulary', 'personal', 'own model', 'calculation', 'formula', 'column', 'measure', 'metric', 'kpi', 'set', 'my sets', 'lens',
       'learning', 'learned', 'most used', 'upload', 'spreadsheet', 'csv', 'excel', 'pdf', 'document', 'my data', 'own data', 'share with team', 'usage', 'personalise', 'adapt', 'reset', 'privacy'],

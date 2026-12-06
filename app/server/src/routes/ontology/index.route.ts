@@ -13,7 +13,7 @@ import { listFieldProfiles, profileConnection } from '../../contracts/ontology/p
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
 import {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
-  deriveAndApply, openBranch, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
+  deriveAndApply, openBranch, proposeOwnElement, rebaseBranch, rejectProposal, startDerivation, submitProposal, withdrawProposal,
 } from '../../contracts/ontology/proposal.contract.ts';
 import { ontologyController } from '../../controllers/ontology/ontology.controller.ts';
 import { route } from '../../infra/http.infra.ts';
@@ -50,7 +50,7 @@ export function createOntologyService(options: {
           route(getBranchChanges, c.getBranchChanges), route(abandonBranch, c.abandonBranch), route(rebaseBranch, c.rebaseBranch),
           route(submitProposal, c.submitProposal), route(listProposals, c.listProposals), route(getProposal, c.getProposal),
           route(approveProposal, c.approveProposal), route(rejectProposal, c.rejectProposal), route(withdrawProposal, c.withdrawProposal),
-          route(mergeProposal, c.mergeProposal),
+          route(mergeProposal, c.mergeProposal), route(proposeOwnElement, c.proposeOwnElement),
           route(startDerivation, c.startDerivation), route(deriveAndApply, c.deriveAndApply), route(confirmDecisions, c.confirmDecisions),
           route(profileConnection, c.profileConnection), route(listFieldProfiles, c.listFieldProfiles),
           route(listSetupQuestions, c.listSetupQuestions), route(answerSetupQuestion, c.answerSetupQuestion),

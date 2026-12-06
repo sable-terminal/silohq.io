@@ -15,7 +15,7 @@ import pg from 'pg';
 import { compilePlan, compileQuestion, copyPlanBinding, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runPlanBehind, suggestQuestions } from '../../src/contracts/compile/compile.contract.ts';
 import { saveObjectSet } from '../../src/contracts/ontology/objectSet.contract.ts';
 import {
-  addMySet, copySharedElement, listMyShares, proposeMyMetric, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
+  addMySet, copySharedElement, listMyShares, proposeMyCalculation, proposeMyMetric, proposeMyName, proposeMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
   removeMyName, removeMySet, removeMyShare, resetMyLearning, saveMyCalculation, saveMyMetric, setMyLearning, setMyName, shareMyElement,
 } from '../../src/contracts/compile/personalModel.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
@@ -2893,5 +2893,68 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
     const { rows } = await cell.migrate.query(
       `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' in ('personal_metric_proposed', 'personal_metric_adopted') order by seq`, [cell.org]);
     assert.deepEqual(rows.map((r) => r.event), ['personal_metric_proposed', 'personal_metric_adopted']);
+  });
+
+  test('a calculation, a name and a set proposed to the organisation go by the usual proposal; merged, each gives way to the organisation\'s', async () => {
+    const decide = async (proposalId: string) => {
+      await gateway.call(approveProposal, { params: { proposalId }, body: { permission: 'ontology.confirm' } }, cell.as(editor));
+      await gateway.call(mergeProposal, { params: { proposalId } }, keyed(editor));
+    };
+    const invoiceType = async () => (await gateway.call(getManifest, { query: {} }, cell.as(root))).objectTypes.find((t) => t.id === invoice())!;
+    const mine = () => gateway.call(readMyModel, {}, cell.as(root));
+
+    // A calculation, and a metric of theirs reading it.
+    const tax = await gateway.call(saveMyCalculation, { body: { objectTypeId: invoice(), name: 'Tax due', recipe: { kind: 'arithmetic', op: 'multiply', a: prop('invoice', 'total'), number: 0.2 } } }, cell.as(root));
+    const owed = await gateway.call(saveMyMetric, { body: { objectTypeId: invoice(), name: 'Tax owed', definition: { measure: 'sum', propertyIdentityId: tax.id, unit: 'money', better: 'lower' } } }, cell.as(root));
+    const calc = await gateway.call(proposeMyCalculation, { params: { calculationId: tax.id } }, cell.as(root));
+    assert.equal(calc.apiName, 'tax_due');
+    await assert.rejects(gateway.call(proposeMyCalculation, { params: { calculationId: tax.id } }, cell.as(root)), { code: 'compile.element_proposed' });
+    await assert.rejects(gateway.call(proposeMyCalculation, { params: { calculationId: tax.id } }, cell.as(editor)), { code: 'compile.calculation_unknown' }, 'only its maker proposes it');
+    assert.equal((await mine()).calculations.find((c) => c.id === tax.id)!.proposalId, calc.proposalId, 'theirs while it is decided');
+    await decide(calc.proposalId);
+    const computed = (await invoiceType()).properties.find((p) => p.apiName === 'tax_due')!;
+    assert.ok(computed.computedFunctionVersionId !== null, 'a computed property of the organisation\'s');
+    assert.equal(computed.displayName, 'Tax due');
+    let model = await mine();
+    assert.ok(!model.calculations.some((c) => c.id === tax.id), 'theirs gave way');
+    assert.equal(model.metrics.find((m) => m.id === owed.id)!.definition.propertyIdentityId, computed.identityId, 'their metric reads the organisation\'s');
+    // Worked out for a colleague who may see what it reads.
+    const head = (await gateway.call(getManifest, { query: {} }, cell.as(root))).version.id;
+    const worked = answer(await run(editor, { ...plan({ nodes: [{ objectTypeId: invoice() }], select: [prop('invoice', 'total'), computed.identityId].map((property) => ({ node: 0, property })) }),
+      ontologyVersionId: head }));
+    assert.ok(worked.page.objects.length > 0);
+    assert.ok(worked.page.objects.every((o) => Math.abs(Number(o.values['tax_due']) - Number(o.values['total']) * 0.2) < 0.001), JSON.stringify(worked.page.objects[0]?.values));
+
+    // A name of theirs becomes the organisation's.
+    const named = await gateway.call(setMyName, { body: { elementKind: 'property', elementId: prop('invoice', 'status'), objectTypeId: invoice(), name: 'Stage' } }, cell.as(root));
+    const name = await gateway.call(proposeMyName, { params: { nameId: named.id } }, cell.as(root));
+    assert.equal(name.apiName, 'status', 'the same property, called otherwise');
+    assert.equal((await mine()).names.find((n) => n.id === named.id)!.proposalId, name.proposalId);
+    await decide(name.proposalId);
+    assert.equal((await invoiceType()).properties.find((p) => p.identityId === prop('invoice', 'status'))!.displayName, 'Stage');
+    assert.ok(!(await mine()).names.some((n) => n.id === named.id), 'theirs gave way: everyone calls it so now');
+
+    // A set of conditions becomes a yes-or-no property of its type; a list of things is shared instead.
+    const large = await gateway.call(saveObjectSet, { body: { name: 'Large invoices', definition: {
+      kind: 'filter', base: { objectTypeId: invoice() }, predicate: { cel: 'object.total > 500.0', properties: [prop('invoice', 'total')] },
+    } } }, keyed(root));
+    const inModel = await gateway.call(addMySet, { body: { objectSetId: large.id } }, cell.as(root));
+    const set = await gateway.call(proposeMySet, { params: { setId: inModel.id } }, cell.as(root));
+    assert.equal(set.apiName, 'large_invoices');
+    await decide(set.proposalId);
+    const yesNo = (await invoiceType()).properties.find((p) => p.apiName === 'large_invoices')!;
+    assert.deepEqual([yesNo.dataType, yesNo.computedFunctionVersionId !== null], ['boolean', true]);
+    model = await mine();
+    assert.ok(!model.sets.some((x) => x.id === inModel.id), 'the set left their model (the saved set stays)');
+    const firstInvoice = answer(await run(root, plan({ nodes: [{ objectTypeId: invoice() }], select: [{ node: 0, property: prop('invoice', 'total') }] }))).page.objects[0]!.id;
+    const listed = await gateway.call(saveObjectSet, { body: { name: 'Chosen invoices', definition: { kind: 'explicit', objectTypeId: invoice(), ids: [firstInvoice] } } }, keyed(root));
+    const listInModel = await gateway.call(addMySet, { body: { objectSetId: listed.id } }, cell.as(root));
+    await assert.rejects(gateway.call(proposeMySet, { params: { setId: listInModel.id } }, cell.as(root)), { code: 'compile.propose_list_set' });
+
+    const { rows } = await cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_%_proposed' or payload->>'event' like 'personal_%_adopted' order by seq`, [cell.org]);
+    for (const e of ['personal_calculation_proposed', 'personal_calculation_adopted', 'personal_name_proposed', 'personal_name_adopted', 'personal_set_proposed', 'personal_set_adopted']) {
+      assert.ok(rows.some((r) => r.event === e), e);
+    }
   });
 });

@@ -554,7 +554,10 @@ export const ROUTES = {
   promoteSimulationBranch: { method: 'POST', path: '/api/v1/simulation/branches/:branchId/promotions', keyed: true, session: 'complete', access: { permission: 'scenario.promote' }, writes: true },
   proposeActionType: { method: 'POST', path: '/api/v1/actions/types', keyed: true, session: 'complete', access: { permission: 'action.define' }, writes: true },
   proposeMutation: { method: 'POST', path: '/api/v1/actions/mutations', keyed: true, session: 'complete', access: { permission: 'mutation.propose' }, writes: true, timeoutMs: 270000 },
+  proposeMyCalculation: { method: 'POST', path: '/api/v1/my-model/calculations/:calculationId/proposals', keyed: false, session: 'complete', access: 'own', writes: true },
   proposeMyMetric: { method: 'POST', path: '/api/v1/my-model/metrics/:metricId/proposals', keyed: false, session: 'complete', access: 'own', writes: true },
+  proposeMyName: { method: 'POST', path: '/api/v1/my-model/names/:nameId/proposals', keyed: false, session: 'complete', access: 'own', writes: true },
+  proposeMySet: { method: 'POST', path: '/api/v1/my-model/sets/:setId/proposals', keyed: false, session: 'complete', access: 'own', writes: true },
   proposeResolutionPairs: { method: 'POST', path: '/api/v1/resolution/pair-proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   proposeResolutionSplit: { method: 'POST', path: '/api/v1/resolution/split-proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   proposeSimulationEdge: { method: 'POST', path: '/api/v1/simulation/edges', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
@@ -1472,7 +1475,10 @@ export interface Routes {
   promoteSimulationBranch: typeof m31.promoteSimulationBranch;
   proposeActionType: typeof m2.proposeActionType;
   proposeMutation: typeof m2.proposeMutation;
+  proposeMyCalculation: typeof m22.proposeMyCalculation;
   proposeMyMetric: typeof m22.proposeMyMetric;
+  proposeMyName: typeof m22.proposeMyName;
+  proposeMySet: typeof m22.proposeMySet;
   proposeResolutionPairs: typeof m24.proposeResolutionPairs;
   proposeResolutionSplit: typeof m24.proposeResolutionSplit;
   proposeSimulationEdge: typeof m31.proposeSimulationEdge;

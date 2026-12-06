@@ -46,6 +46,8 @@ export const personalNameView = z.object({
   /** For a link type: its name read from its second type (an order's "supplier"); name is read from its first. */
   reverseName: z.string().nullable(),
   updatedAt: z.string(),
+  /** Proposed to the organisation as its name, waiting for its proposal to be decided. */
+  proposalId: z.uuid().nullable(),
 });
 export type PersonalNameView = z.infer<typeof personalNameView>;
 
@@ -66,6 +68,8 @@ export const personalCalculationView = z.object({
   /** False where it reads something the person can no longer see, or that is no longer in the organisation's model. */
   usable: z.boolean(),
   updatedAt: z.string(),
+  /** Proposed to the organisation as a computed property of its type, waiting for its proposal to be decided. */
+  proposalId: z.uuid().nullable(),
 });
 export type PersonalCalculationView = z.infer<typeof personalCalculationView>;
 
@@ -116,6 +120,8 @@ export const personalSetView = z.object({
   askable: z.boolean(),
   why: z.string().nullable(),
   addedAt: z.string(),
+  /** Proposed to the organisation as a yes-or-no property of its type, waiting for its proposal to be decided. */
+  proposalId: z.uuid().nullable(),
 });
 export type PersonalSetView = z.infer<typeof personalSetView>;
 
@@ -345,6 +351,37 @@ export const proposeMyMetric = defineContract({
   service: 'compile', name: 'proposeMyMetric', method: 'POST', path: '/v1/my-model/metrics/:metricId/proposals', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ metricId: z.uuid() }),
+  response: z.object({ proposalId: z.uuid(), apiName: z.string() }),
+});
+
+/**
+ * Proposes a calculation of theirs to the organisation as a computed property of its type, worked out for everyone who
+ * may see what it reads; by the usual proposal (ontology.propose and the organisation's rules). Once merged, theirs gives
+ * way to the organisation's (their metrics read it), and their name for it stays theirs.
+ */
+export const proposeMyCalculation = defineContract({
+  service: 'compile', name: 'proposeMyCalculation', method: 'POST', path: '/v1/my-model/calculations/:calculationId/proposals', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ calculationId: z.uuid() }),
+  response: z.object({ proposalId: z.uuid(), apiName: z.string() }),
+});
+
+/** Proposes their name for a kind of thing, a property or a metric as the organisation's name for it; theirs gives way once merged. */
+export const proposeMyName = defineContract({
+  service: 'compile', name: 'proposeMyName', method: 'POST', path: '/v1/my-model/names/:nameId/proposals', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ nameId: z.uuid() }),
+  response: z.object({ proposalId: z.uuid(), apiName: z.string() }),
+});
+
+/**
+ * Proposes a set in their model, a set of conditions on one type, as a yes-or-no property of its type ("Key supplier"):
+ * whether each meets its conditions. A list of objects is not a rule the organisation keeps: it is shared instead.
+ */
+export const proposeMySet = defineContract({
+  service: 'compile', name: 'proposeMySet', method: 'POST', path: '/v1/my-model/sets/:setId/proposals', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ setId: z.uuid() }),
   response: z.object({ proposalId: z.uuid(), apiName: z.string() }),
 });
 

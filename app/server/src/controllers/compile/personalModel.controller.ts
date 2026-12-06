@@ -2,11 +2,12 @@
 // administrators' reads; stage 4, what Silo learns from how they work.
 
 import type {
-  addMySet, copySharedElement, listMyShares, proposeMyMetric, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
+  addMySet, copySharedElement, listMyShares, proposeMyCalculation, proposeMyMetric, proposeMyName, proposeMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
   removeMyName, removeMySet, removeMyShare, resetMyLearning, saveMyCalculation, saveMyMetric, setMyLearning, setMyName, shareMyElement,
 } from '../../contracts/compile/personalModel.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { CompileDeps } from '../../services/compile/compile.service.ts';
+import { proposeMyCalculationNow, proposeMyNameNow, proposeMySetNow } from '../../services/compile/proposing.service.ts';
 import {
   addMySetNow, readMemberModelNow, readMyModelNow, removeMyCalculationNow, removeMyMetricNow, removeMyNameNow, removeMySetNow, saveMyCalculationNow, saveMyMetricNow,
   setMyNameNow,
@@ -15,6 +16,9 @@ import { readMyLearningNow, recordMyUsesNow, resetMyLearningNow, setMyLearningNo
 import { copySharedElementNow, listMySharesNow, proposeMyMetricNow, removeMyShareNow, shareMyElementNow } from '../../services/compile/sharing.service.ts';
 
 export function personalModelController(deps: CompileDeps): {
+  proposeMyCalculation: RouteHandlers<typeof proposeMyCalculation>;
+  proposeMyName: RouteHandlers<typeof proposeMyName>;
+  proposeMySet: RouteHandlers<typeof proposeMySet>;
   readMyModel: RouteHandlers<typeof readMyModel>;
   setMyName: RouteHandlers<typeof setMyName>;
   removeMyName: RouteHandlers<typeof removeMyName>;
@@ -55,5 +59,8 @@ export function personalModelController(deps: CompileDeps): {
     removeMyShare: { handle: ({ params }, ctx) => removeMyShareNow(deps, ctx, params.shareId) },
     copySharedElement: { handle: ({ params }, ctx) => copySharedElementNow(deps, ctx, params.shareId) },
     proposeMyMetric: { handle: ({ params }, ctx) => proposeMyMetricNow(deps, ctx, params.metricId) },
+    proposeMyCalculation: { handle: ({ params }, ctx) => proposeMyCalculationNow(deps, ctx, params.calculationId) },
+    proposeMyName: { handle: ({ params }, ctx) => proposeMyNameNow(deps, ctx, params.nameId) },
+    proposeMySet: { handle: ({ params }, ctx) => proposeMySetNow(deps, ctx, params.setId) },
   };
 }

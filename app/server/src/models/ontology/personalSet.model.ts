@@ -12,6 +12,8 @@ export interface PersonalSet {
   organisationId: string;
   membershipId: string;
   objectSetId: string;
+  proposalId: string | null;
+  proposedApiName: string | null;
   createdAt: string;
 }
 
@@ -21,8 +23,13 @@ export interface NewPersonalSet {
   organisationId: string;
   membershipId: string;
   objectSetId: string;
+  proposalId?: string | null;
+  proposedApiName?: string | null;
   createdAt?: string;
 }
+
+/** What a service may change. Keys, frozen columns and timestamps never change. */
+export type PersonalSetChanges = Partial<Pick<PersonalSet, 'proposalId' | 'proposedApiName'>>;
 
 export type PersonalSetPrimaryKey = Pick<PersonalSet, 'id'>;
 
@@ -34,6 +41,8 @@ export const personalSetTable: TableSpec<PersonalSet> = {
     organisationId: '"organisation_id"',
     membershipId: '"membership_id"',
     objectSetId: '"object_set_id"',
+    proposalId: '"proposal_id"',
+    proposedApiName: '"proposed_api_name"',
     createdAt: '"created_at"',
   },
   json: [],
@@ -42,6 +51,8 @@ export const personalSetTable: TableSpec<PersonalSet> = {
     '"organisation_id" as "organisationId"',
     '"membership_id" as "membershipId"',
     '"object_set_id" as "objectSetId"',
+    '"proposal_id" as "proposalId"',
+    '"proposed_api_name" as "proposedApiName"',
     '"created_at" as "createdAt"',
   ].join(', '),
 };

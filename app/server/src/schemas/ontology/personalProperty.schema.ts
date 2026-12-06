@@ -18,6 +18,8 @@ const columns = {
   apiName: column.text({ pattern: /^[a-z][a-z0-9_]{0,62}$/su }),
   name: column.text(),
   recipe: column.json({ type: 'object' }),
+  proposalId: column.uuid().nullable(),
+  proposedApiName: column.text({ pattern: /^[a-z][a-z0-9_]{0,62}$/su }).nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -34,6 +36,8 @@ export const newPersonalPropertySchema = z.strictObject({
   apiName: columns.apiName,
   name: columns.name,
   recipe: columns.recipe,
+  proposalId: columns.proposalId.exactOptional(),
+  proposedApiName: columns.proposedApiName.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewPersonalProperty>;
@@ -42,6 +46,8 @@ export const newPersonalPropertySchema = z.strictObject({
 export const personalPropertyChangesSchema = z.strictObject({
   name: columns.name.exactOptional(),
   recipe: columns.recipe.exactOptional(),
+  proposalId: columns.proposalId.exactOptional(),
+  proposedApiName: columns.proposedApiName.exactOptional(),
 }) satisfies z.ZodType<PersonalPropertyChanges>;
 
 // Checked by the database only (no Zod translation):

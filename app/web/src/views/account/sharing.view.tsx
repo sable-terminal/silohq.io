@@ -57,24 +57,44 @@ export function ShareDialog({ element, onClose }: { element: Shareable; onClose:
   );
 }
 
-/** Proposes a metric of theirs to the organisation, after saying what that means. */
-export function ProposeDialog({ metric, onClose }: { metric: { id: string; name: string }; onClose: () => void }) {
+/** Something of theirs that may be proposed to the organisation. */
+export type Proposable = { kind: 'metric' | 'calculation' | 'name' | 'set'; id: string; name: string };
+
+/** What becomes of each kind once its proposal is merged, in words. */
+const BECOMES: Record<Proposable['kind'], string> = {
+  metric: 'a metric of your organisation\'s, measured the same way for everyone who may see what it measures',
+  calculation: 'a property of your organisation\'s, worked out the same way for everyone who may see what it reads',
+  name: 'what everyone in your organisation sees it called',
+  set: 'a yes-or-no property of your organisation\'s: whether each meets the set\'s conditions, for everyone who may see what they read',
+};
+
+/** Proposes something of theirs to the organisation, after saying what that means. */
+export function ProposeDialog({ element, onClose }: { element: Proposable; onClose: () => void }) {
   const say = useToast();
-  const propose = useMutation('proposeMyMetric', { invalidates: ['readMyModel'] });
+  const options = { invalidates: ['readMyModel'] } as const;
+  const metric = useMutation('proposeMyMetric', options);
+  const calculation = useMutation('proposeMyCalculation', options);
+  const name = useMutation('proposeMyName', options);
+  const set = useMutation('proposeMySet', options);
+  const pending = metric.pending || calculation.pending || name.pending || set.pending;
+  const error = metric.error ?? calculation.error ?? name.error ?? set.error;
+  const run = () => (element.kind === 'metric' ? metric.run({ params: { metricId: element.id } })
+    : element.kind === 'calculation' ? calculation.run({ params: { calculationId: element.id } })
+      : element.kind === 'name' ? name.run({ params: { nameId: element.id } }) : set.run({ params: { setId: element.id } }));
   return (
-    <Dialog open onClose={onClose} title={`Propose ${metric.name} to the organisation?`} size="sm" busy={propose.pending}
-      description="It becomes a proposal to add it to your organisation's model, decided by someone who approves changes to it. Until then it stays yours; once it is added, yours gives way to the organisation's, and you keep calling it what you do."
+    <Dialog open onClose={onClose} title={`Propose ${element.name} to the organisation?`} size="sm" busy={pending}
+      description={`It becomes a proposal to make it ${BECOMES[element.kind]}, decided by someone who approves changes to your organisation's model. Until then it stays yours; once it is added, yours gives way to the organisation's${element.kind === 'name' ? '' : ', and you keep calling it what you do'}.`}
       footer={(
         <FormActions>
           <Button variant="ghost" onClick={onClose}>Not now</Button>
-          <Button variant="primary" pending={propose.pending} onClick={() => void propose.run({ params: { metricId: metric.id } }).then((r) => {
+          <Button variant="primary" pending={pending} onClick={() => void run().then((r) => {
             if (!r.ok) return;
-            say(`${metric.name} is proposed to the organisation: someone who approves changes to its model decides it`);
+            say(`${element.name} is proposed to the organisation: someone who approves changes to its model decides it`);
             onClose();
           })}>Propose it</Button>
         </FormActions>
       )}>
-      {propose.error !== undefined ? <ErrorMessage error={propose.error} /> : null}
+      {error !== undefined ? <ErrorMessage error={error} /> : null}
     </Dialog>
   );
 }

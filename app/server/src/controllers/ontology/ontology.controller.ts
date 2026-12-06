@@ -20,6 +20,8 @@ import type {
 import type { saveObjectSet, getObjectSet, listObjectSets, archiveObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
 import { confirmDecisions as confirm, deriveAndApply as deriveApplied, derivePersonal, startDerivation as derive } from '../../services/ontology/derivation.service.ts';
+import { proposeOwnElement as proposeOwn } from '../../services/ontology/ownProposals.service.ts';
+import type { proposeOwnElement as proposeOwnElementContract } from '../../contracts/ontology/proposal.contract.ts';
 import { deprecateElement as deprecate, openRollback as rollback, retireElement as retire, retireOwnTypes as retireOwn } from '../../services/ontology/lifecycle.service.ts';
 import { listProfiles, profileConnection } from '../../services/ontology/profiles.service.ts';
 import type { OntologyDeps } from '../../services/ontology/deps.service.ts';
@@ -170,6 +172,9 @@ export function ontologyController(deps: OntologyDeps) {
     retireElement: {
       handle: ({ params }, ctx) => retire(deps, ctx, params.kind, params.elementId),
     } satisfies RouteHandlers<typeof retireElement>,
+    proposeOwnElement: {
+      handle: ({ body }, ctx) => proposeOwn(deps, ctx, body),
+    } satisfies RouteHandlers<typeof proposeOwnElementContract>,
     retireOwnTypes: {
       handle: ({ body }, ctx) => retireOwn(deps, ctx, body.connectionId),
     } satisfies RouteHandlers<typeof retireOwnTypes>,

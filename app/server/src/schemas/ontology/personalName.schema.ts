@@ -20,6 +20,7 @@ const columns = {
   name: column.text(),
   pluralName: column.text().nullable(),
   reverseName: column.text().nullable(),
+  proposalId: column.uuid().nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
 };
@@ -38,6 +39,7 @@ export const newPersonalNameSchema = z.strictObject({
   name: columns.name,
   pluralName: columns.pluralName.exactOptional(),
   reverseName: columns.reverseName.exactOptional(),
+  proposalId: columns.proposalId.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
 }) satisfies z.ZodType<NewPersonalName>;
@@ -47,6 +49,7 @@ export const personalNameChangesSchema = z.strictObject({
   name: columns.name.exactOptional(),
   pluralName: columns.pluralName.exactOptional(),
   reverseName: columns.reverseName.exactOptional(),
+  proposalId: columns.proposalId.exactOptional(),
 }) satisfies z.ZodType<PersonalNameChanges>;
 
 // Checked by the database only (no Zod translation):

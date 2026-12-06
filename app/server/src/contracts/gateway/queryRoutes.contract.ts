@@ -228,6 +228,22 @@ export const proposeMyMetric = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+export const proposeMyCalculation = definePublicRoute({
+  name: 'proposeMyCalculation', method: 'POST', path: '/my-model/calculations/:calculationId/proposals', session: 'complete', ownRecords: true,
+  params: pm.proposeMyCalculation.params, response: pm.proposeMyCalculation.response, forwards: pm.proposeMyCalculation,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const proposeMyName = definePublicRoute({
+  name: 'proposeMyName', method: 'POST', path: '/my-model/names/:nameId/proposals', session: 'complete', ownRecords: true,
+  params: pm.proposeMyName.params, response: pm.proposeMyName.response, forwards: pm.proposeMyName,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const proposeMySet = definePublicRoute({
+  name: 'proposeMySet', method: 'POST', path: '/my-model/sets/:setId/proposals', session: 'complete', ownRecords: true,
+  params: pm.proposeMySet.params, response: pm.proposeMySet.response, forwards: pm.proposeMySet,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const readMemberModel = definePublicRoute({
   name: 'readMemberModel', method: 'POST', path: '/admin/members/:membershipId/model-reads', session: 'complete',
   decidedByService: 'compile asks policy for member.model_read over the person read (organisation-wide or on a scope they belong to), and records the read',
@@ -235,5 +251,5 @@ export const readMemberModel = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
-export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMyLearning, recordMyUses, setMyLearning, resetMyLearning, listMyShares, shareMyElement, removeMyShare, copySharedElement, proposeMyMetric, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMyLearning, recordMyUses, setMyLearning, resetMyLearning, listMyShares, shareMyElement, removeMyShare, copySharedElement, proposeMyMetric, proposeMyCalculation, proposeMyName, proposeMySet, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];
