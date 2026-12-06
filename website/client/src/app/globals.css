@@ -1,0 +1,57 @@
+/* The website's tokens and base: neutral, one accent, light and dark as the device asks. */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f6f6f7;
+  --text: #16161a;
+  --text-muted: #5c5c66;
+  --border: #e4e4e8;
+  --accent: #6d28d9;
+  --accent-text: #ffffff;
+  --radius: 8px;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0f11;
+    --surface: #18181b;
+    --text: #ececf0;
+    --text-muted: #a1a1aa;
+    --border: #2a2a30;
+    --accent: #a78bfa;
+    --accent-text: #0f0f11;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
