@@ -21,7 +21,7 @@ import { plural } from '../utils/format.util.ts';
 import styles from './tutorial.view.module.css';
 
 /** What a page may need before its first thing can exist. */
-type Need = 'types' | 'connection' | 'siloes' | 'agent';
+type Need = 'types' | 'connection' | 'siloes' | 'agent' | 'routing';
 
 interface Step {
   icon: IconName;
@@ -141,8 +141,7 @@ export const TUTORIALS = {
     { icon: 'chart', title: 'Read lead times', copy: 'How long things take, observed.' },
   ] },
   // Governance
-  'governance.approvals': { steps: [
-    { icon: 'check', title: 'Set approval routing', copy: 'Who approves which changes.', link: { label: 'Approval routing', href: '/settings/approval-routing/' } },
+  'governance.approvals': { need: ['routing'], steps: [
     { icon: 'play', title: 'A change is proposed', copy: 'An Action, a purge, a scan or a declassification that needs approval waits here.' },
     { icon: 'eye', title: 'Decide', copy: 'See exactly what would change and what it affects, then approve or reject.' },
   ] },
@@ -357,6 +356,8 @@ function useNeeds(needs: readonly Need[], overrides: Partial<Record<Need, ReactN
   const connections = useQuery('listConnections', needs.includes('connection') && canConnect === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
   const siloes = useQuery('getSiloesSetting', needs.includes('siloes') && canSiloes === true ? {} : null, { staleMs: 60_000 });
   const pools = useQuery('listAgentPools', needs.includes('agent') && canAgents === true ? {} : null, { staleMs: 60_000 });
+  const canRoute = usePermit('listApprovalPolicies').allowed;
+  const routing = useQuery('listApprovalPolicies', needs.includes('routing') && canRoute === true ? {} : null, { staleMs: 60_000 });
   const steps: Row[] = [];
   let done = true;
   for (const need of needs) {
@@ -390,6 +391,15 @@ function useNeeds(needs: readonly Need[], overrides: Partial<Record<Need, ReactN
       steps.push({ icon: 'agent', title: 'Enrol a Silo Agent', copy: 'Inside your network, for the systems Silo cannot reach from outside.', done: ok,
         state: canAgents === false ? 'Done by someone who manages agents' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'agent')} enrolled` : 'None yet',
         action: canAgents === false ? undefined : overrides.agent ?? <LinkButton href="/connect/agents/" size="sm" variant="primary">Enrol an agent</LinkButton> });
+    }
+    if (need === 'routing') {
+      // Walkthrough, 6 Dec 2026: the step stayed "next" after a policy was made.
+      const live = routing.data?.policies.filter((p) => p.supersededAt === null).length;
+      const ok = live !== undefined && live > 0;
+      done &&= ok;
+      steps.push({ icon: 'check', title: 'Set approval routing', copy: 'Who approves which changes, beyond what each Action type says.', done: ok,
+        state: canRoute === false ? 'Done by someone who sets approval policies' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'policy', 'policies')} in force` : 'None yet',
+        action: canRoute === false ? undefined : overrides.routing ?? <LinkButton href="/settings/approval-routing/" size="sm" variant="primary" iconEnd="arrowRight">Approval routing</LinkButton> });
     }
   }
   return { steps, done };

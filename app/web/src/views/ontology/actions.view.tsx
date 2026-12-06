@@ -45,12 +45,56 @@ const REVERT: Record<'three_way' | 'compensating' | 'state_only' | 'not_revertib
 };
 const PARAM_TYPES: readonly Parameter['type'][] = ['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp', 'enumeration', 'object_reference', 'object_set_reference', 'attachment_reference'];
 
-function ruleText(r: NonNullable<ActionType['current']>['rules'][number]): string {
+type Rule = NonNullable<ActionType['current']>['rules'][number];
+type VocabularyType = NonNullable<ReturnType<typeof useVocabulary>['data']>['objectTypes'][number];
+
+/**
+ * Walkthrough, 6 Dec 2026: a change written in words, as a person picks it: set a property to what the person gives or to
+ * a fixed value, or clear it. Anything else (links, new records, functions, CEL) is written as JSON.
+ */
+interface PlainRule { kind: 'set' | 'clear'; property: string; from: 'parameter' | 'fixed'; parameter: string; fixed: string }
+const NEW_RULE: PlainRule = { kind: 'set', property: '', from: 'parameter', parameter: '', fixed: '' };
+
+/** A fixed value as the CEL literal of the property's type: text quoted, a number or true/false as it is. */
+function literalOf(value: string, dataType: string | undefined): string {
+  if ((dataType === 'integer' || dataType === 'long' || dataType === 'decimal' || dataType === 'double' || dataType === 'float') && Number.isFinite(Number(value))) return String(Number(value));
+  if (dataType === 'boolean' && /^(true|false)$/i.test(value.trim())) return value.trim().toLowerCase();
+  return JSON.stringify(value);
+}
+
+/** The rules in words, where every one is a plain change; undefined where any needs JSON. */
+function plainOf(rules: readonly Rule[]): PlainRule[] | undefined {
+  const out: PlainRule[] = [];
+  for (const r of rules) {
+    if (r.kind === 'clear_property') out.push({ ...NEW_RULE, kind: 'clear', property: r.property });
+    else if (r.kind === 'set_property' && 'parameter' in r.value) out.push({ ...NEW_RULE, property: r.property, parameter: r.value.parameter });
+    else if (r.kind === 'set_property' && 'cel' in r.value && /^"(?:[^"\\]|\\.)*"$|^-?\d+(\.\d+)?$|^(true|false)$/.test(r.value.cel)) {
+      let fixed = r.value.cel;
+      try { fixed = String(JSON.parse(r.value.cel)); } catch { /* kept as written */ }
+      out.push({ ...NEW_RULE, property: r.property, from: 'fixed', fixed });
+    } else return undefined;
+  }
+  return out;
+}
+
+function rulesOf(plain: readonly PlainRule[], type: VocabularyType | undefined): Rule[] {
+  return plain.filter((r) => r.property !== '').map((r) => (r.kind === 'clear' ? { kind: 'clear_property' as const, property: r.property }
+    : { kind: 'set_property' as const, property: r.property, value: r.from === 'parameter' ? { parameter: r.parameter }
+      : { cel: literalOf(r.fixed, type?.properties.find((p) => p.apiName === r.property)?.dataType) } }));
+}
+
+/** The properties an Action's rules change: what its version lists as the ones it may change. */
+function changedBy(rules: readonly Rule[]): string[] {
+  return [...new Set(rules.flatMap((r) => (r.kind === 'set_property' || r.kind === 'clear_property' ? [r.property] : r.kind === 'create_object' ? Object.keys(r.values) : [])))];
+}
+
+/** A rule in words, each property by its name (walkthrough, 6 Dec 2026: it said "Set status to …" by the API name). */
+function ruleText(r: NonNullable<ActionType['current']>['rules'][number], named: (apiName: string) => string = (x) => x): string {
   const value = (v: { parameter: string } | { cel: string } | { function: string }) => ('parameter' in v ? `the ${v.parameter} given` : 'function' in v ? `what the function ${v.function.replaceAll('_', ' ')} gives` : v.cel);
   switch (r.kind) {
-    case 'set_property': return `Set ${r.property} to ${value(r.value)}`;
-    case 'clear_property': return `Clear ${r.property}`;
-    case 'create_object': return `Create an object with ${Object.keys(r.values).join(', ')}`;
+    case 'set_property': return `Set ${named(r.property)} to ${value(r.value)}`;
+    case 'clear_property': return `Clear ${named(r.property)}`;
+    case 'create_object': return `Create an object with ${Object.keys(r.values).map(named).join(', ')}`;
     case 'delete_object': return 'Delete the object';
     case 'add_link': return `Link it by ${r.linkType} to the ${r.object.parameter} given`;
     case 'remove_link': return `Remove its ${r.linkType} link`;
@@ -61,7 +105,7 @@ function ruleText(r: NonNullable<ActionType['current']>['rules'][number]): strin
 function ProposeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const say = useToast();
   const [, set] = useParams();
-  const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'action_type.propose' } });
+  const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'action.define' } });
   const propose = useMutation('proposeActionType', { invalidates: ['listActionTypes'] });
   const [name, setName] = useState('');
   const [scopeId, setScopeId] = useState('');
@@ -94,26 +138,38 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
   const c = action.current;
   const [typeId, setTypeId] = useState(c?.objectTypeId ?? '');
   const [params, setParams] = useState<Parameter[]>(() => (c?.parameters ?? []) as Parameter[]);
-  const [rules, setRules] = useState(() => JSON.stringify(c?.rules ?? [{ kind: 'set_property', property: 'status', value: { parameter: 'status' } }], null, 2));
+  const [rules, setRules] = useState(() => JSON.stringify(c?.rules ?? [], null, 2));
+  const [plain, setPlain] = useState<PlainRule[] | undefined>(() => (c === null || c === undefined ? [{ ...NEW_RULE }] : plainOf(c.rules)));
   const [risk, setRisk] = useState<'data' | 'external' | 'physical'>(c?.riskClass ?? 'data');
   const [revert, setRevert] = useState<'three_way' | 'compensating' | 'state_only' | 'not_revertible'>(c?.revertBehaviour ?? 'three_way');
   const [criteria, setCriteria] = useState(c?.submissionCriteria ?? '');
   const [permitted, setPermitted] = useState<Set<string>>(new Set(c?.permittedConnections ?? []));
   const [description, setDescription] = useState(c?.description ?? '');
+  const type = vocabulary?.objectTypes.find((t) => t.id === typeId);
   let parsedRules: unknown;
   let rulesProblem: string | undefined;
-  try {
-    parsedRules = JSON.parse(rules);
-    if (!Array.isArray(parsedRules)) rulesProblem = 'Write a list of rules: [ { "kind": … } ]';
-  } catch (e) {
-    rulesProblem = (e as Error).message;
+  if (plain !== undefined) {
+    parsedRules = rulesOf(plain, type);
+    const unfinished = plain.find((r) => r.property === '' || (r.kind === 'set' && (r.from === 'parameter' ? r.parameter === '' : r.fixed.trim() === '')));
+    if ((parsedRules as Rule[]).length === 0) rulesProblem = 'Say what it changes.';
+    else if (unfinished !== undefined) rulesProblem = 'Finish each change: the property, and what it is set to.';
+  } else {
+    try {
+      parsedRules = JSON.parse(rules);
+      if (!Array.isArray(parsedRules)) rulesProblem = 'Write a list of rules: [ { "kind": … } ]';
+    } catch (e) {
+      rulesProblem = (e as Error).message;
+    }
   }
-  const type = vocabulary?.objectTypes.find((t) => t.id === typeId);
+  // The connections that may write this type: those it reads from with writes enabled. One alone is ticked for the person.
+  const writable = (connections.data?.connections ?? []).filter((x) => x.status !== 'revoked' && x.writesEnabled && (type?.connections.includes(x.id) ?? false));
+  const through = permitted.size === 0 && writable.length === 1 ? new Set([writable[0]!.id]) : permitted;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (rulesProblem !== undefined || vocabulary === undefined) return;
     const r = await publish.run({ params: { actionTypeId: action.id }, body: {
-      ontologyVersionId: vocabulary.ontologyVersionId, objectTypeId: typeId, parameters: params, rules: parsedRules as never, permittedConnections: [...permitted],
+      ontologyVersionId: vocabulary.ontologyVersionId, objectTypeId: typeId, parameters: params, rules: parsedRules as never, permittedConnections: [...through],
+      properties: changedBy(parsedRules as Rule[]),
       riskClass: risk, revertBehaviour: revert, ...(criteria.trim() !== '' ? { submissionCriteria: criteria.trim() } : {}), ...(description.trim() !== '' ? { description: description.trim() } : {}),
     } });
     if (r.ok) {
@@ -150,14 +206,53 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
             <Button size="sm" icon="plus" onClick={() => setParams([...params, { name: '', type: 'string', required: true }])}>Add a parameter</Button>
           </div>
         </Section>
-        <TextArea label="Rules (JSON)" required rows={8} spellCheck={false} className={styles.code} value={rules} onChange={(e) => setRules(e.target.value)} error={rulesProblem}
-          hint={`Each a change to the object: set_property, clear_property, create_object, delete_object, add_link, remove_link or invoke_custom. A value is a parameter, CEL over params, current (the record as it is now) and row (what the question or set that chose it read, computed properties included), or { "function": "name" }: a code function, given every record at once, or an AI function, reading each record's text (shown in the preview before anyone approves).${type !== undefined ? ` ${type.displayName} has ${type.properties.map((p) => p.apiName).slice(0, 12).join(', ')}.` : ''}`} />
+        {plain !== undefined ? (
+          <Section title="What it changes" description={type === undefined ? 'Choose the type it acts on first.' : `Each change to the ${type.displayName.toLowerCase()} it is run on.`}>
+            <div className={styles.stack} data-grow-host="">
+              {plain.map((r, i) => {
+                const change = (next: Partial<PlainRule>) => setPlain(plain.map((x, j) => (j === i ? { ...x, ...next } : x)));
+                return (
+                  <div key={i} className={styles.split}>
+                    <SelectField label="Change" value={r.kind} onChange={(e) => change({ kind: e.target.value as PlainRule['kind'] })}
+                      options={[{ value: 'set', label: 'Set' }, { value: 'clear', label: 'Clear' }]} />
+                    <SelectField label="Property" value={r.property} onChange={(e) => change({ property: e.target.value })} placeholder="Choose one"
+                      options={(type?.properties ?? []).filter((p) => p.yours !== true && p.inSet === undefined).map((p) => ({ value: p.apiName, label: p.displayName }))} />
+                    {r.kind === 'set' ? (
+                      <SelectField label="To" value={r.from} onChange={(e) => change({ from: e.target.value as PlainRule['from'] })}
+                        options={[{ value: 'parameter', label: 'What the person gives' }, { value: 'fixed', label: 'A fixed value' }]} />
+                    ) : null}
+                    {r.kind === 'set' && r.from === 'parameter' ? (
+                      <SelectField label="Given as" value={r.parameter} onChange={(e) => change({ parameter: e.target.value })} placeholder={params.length === 0 ? 'Add what a person gives above' : 'Choose one'}
+                        options={params.filter((p) => p.name.trim() !== '').map((p) => ({ value: p.name, label: p.name }))} />
+                    ) : null}
+                    {r.kind === 'set' && r.from === 'fixed' ? <TextField label="Value" value={r.fixed} onChange={(e) => change({ fixed: e.target.value })} /> : null}
+                    <Button size="sm" variant="ghost" onClick={() => setPlain(plain.filter((_, j) => j !== i))}>Remove</Button>
+                  </div>
+                );
+              })}
+              <div className={styles.row}>
+                <Button size="sm" icon="plus" onClick={() => setPlain([...plain, { ...NEW_RULE }])}>Add a change</Button>
+                <Button size="sm" variant="ghost" onClick={() => {
+                  setRules(JSON.stringify(rulesOf(plain, type), null, 2));
+                  setPlain(undefined);
+                }}>Write the rules as JSON instead</Button>
+              </div>
+              {rulesProblem !== undefined && plain.length > 0 ? <p className={styles.muted}>{rulesProblem}</p> : null}
+            </div>
+          </Section>
+        ) : (
+          <TextArea label="Rules (JSON)" required rows={8} spellCheck={false} className={styles.code} value={rules} onChange={(e) => setRules(e.target.value)} error={rulesProblem}
+            hint={`Each a change to the object: set_property, clear_property, create_object, delete_object, add_link, remove_link or invoke_custom. A value is a parameter, CEL over params, current (the record as it is now) and row (what the question or set that chose it read, computed properties included), or { "function": "name" }: a code function, given every record at once, or an AI function, reading each record's text (shown in the preview before anyone approves).${type !== undefined ? ` ${type.displayName} has ${type.properties.map((p) => p.apiName).slice(0, 12).join(', ')}.` : ''}`} />
+        )}
         <TextField label="Submission criteria (CEL, optional)" value={criteria} onChange={(e) => setCriteria(e.target.value)} spellCheck={false} hint="When it may be proposed at all, over the object and its parameters." />
         <fieldset className={styles.choices}>
           <legend>Connections it writes through</legend>
-          {(connections.data?.connections ?? []).filter((x) => x.status !== 'revoked').map((x) => (
-            <Checkbox key={x.id} label={x.name} hint={x.writesEnabled ? 'Writes enabled' : 'Read only: enable writes on the connection first'} checked={permitted.has(x.id)} onChange={() => {
-              const next = new Set(permitted);
+          {type !== undefined && writable.length === 0 ? (
+            <p className={styles.muted}>None of the systems {type.pluralName.toLowerCase()} come from may be written to yet: on the connection's Tests and writes tab, pass the write test and enable writes.</p>
+          ) : null}
+          {(connections.data?.connections ?? []).filter((x) => x.status !== 'revoked' && (type === undefined || type.connections.includes(x.id))).map((x) => (
+            <Checkbox key={x.id} label={x.name} hint={x.writesEnabled ? 'Writes enabled' : 'Read only: enable writes on the connection first'} checked={through.has(x.id)} onChange={() => {
+              const next = new Set(through);
               if (next.has(x.id)) next.delete(x.id);
               else next.add(x.id);
               setPermitted(next);
@@ -167,7 +262,8 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
         {publish.error !== undefined ? <ErrorMessage error={publish.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={publish.pending}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={publish.pending} blocked={publish.blocked} disabled={typeId === '' || rulesProblem !== undefined || params.some((p) => p.name.trim() === '')}>Publish this version</Button>
+          <Button type="submit" variant="primary" pending={publish.pending} blocked={publish.blocked}
+            disabled={typeId === '' || rulesProblem !== undefined || params.some((p) => p.name.trim() === '') || through.size === 0}>Publish this version</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -177,7 +273,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
 function ActionDetail({ actionId, onClose }: { actionId: string; onClose: () => void }) {
   const say = useToast();
   const people = useDirectory();
-  const { lookup } = useVocabulary();
+  const { lookup, data: vocabulary } = useVocabulary();
   const [params, set] = useParams();
   const read = useQuery('getActionType', { params: { actionTypeId: actionId } });
   const reject = useMutation('rejectActionType', { invalidates: ['listActionTypes'] });
@@ -217,7 +313,7 @@ function ActionDetail({ actionId, onClose }: { actionId: string; onClose: () => 
                 ]} />
               )}
             </Section>
-            <Section title="What it does"><ol className={styles.plainList}>{c.rules.map((r, i) => <li key={i}>{ruleText(r)}</li>)}</ol></Section>
+            <Section title="What it does"><ol className={styles.plainList}>{c.rules.map((r, i) => <li key={i}>{ruleText(r, (apiName) => vocabulary?.objectTypes.find((t) => t.id === c.objectTypeId)?.properties.find((p) => p.apiName === apiName)?.displayName ?? apiName)}</li>)}</ol></Section>
           </>
         )}
         <p className={styles.muted}>Created <Time value={a.createdAt} />.</p>

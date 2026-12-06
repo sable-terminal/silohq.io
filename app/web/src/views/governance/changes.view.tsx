@@ -148,8 +148,29 @@ function RevertPanel({ revertId }: { revertId: string }) {
   );
 }
 
+/** Walkthrough, 6 Dec 2026: a receipt's summary in words, not its JSON (which stays under "The whole receipt"). */
+function receiptLines(summary: unknown, nameOf: (id: string) => string): [string, string][] {
+  const s = (summary !== null && typeof summary === 'object' ? summary : {}) as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === 'number' ? v : 0);
+  const counts = (s['counts'] !== null && typeof s['counts'] === 'object' ? s['counts'] : {}) as Record<string, unknown>;
+  const lines: [string, string][] = [];
+  if (typeof s['origin'] === 'string') lines.push(['From', (ORIGIN as Record<string, string>)[s['origin']] ?? s['origin']]);
+  if (typeof s['status'] === 'string') lines.push(['Outcome', s['status'].replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())]);
+  if (s['counts'] !== undefined) {
+    const parts = [`${n(counts['verified'])} read back the same`, ...(n(counts['diverged']) > 0 ? [`${n(counts['diverged'])} read back differently`] : []),
+      ...(n(counts['failed']) > 0 ? [`${n(counts['failed'])} failed`] : []), ...(n(counts['skipped']) > 0 ? [`${n(counts['skipped'])} skipped`] : [])];
+    lines.push(['Records', `${plural(n(counts['targets']), 'record')}: ${parts.join(', ')}`]);
+  }
+  if (typeof s['riskClass'] === 'string') lines.push(['Risk', s['riskClass'].replace(/^./, (c) => c.toUpperCase())]);
+  if (typeof s['executorMembershipId'] === 'string') lines.push(['Run by', nameOf(s['executorMembershipId'])]);
+  const approvers = Array.isArray(s['approverMembershipIds']) ? s['approverMembershipIds'].filter((x): x is string => typeof x === 'string') : [];
+  if (approvers.length > 0) lines.push(['Approved by', `${approvers.map(nameOf).join(', ')}${s['selfApproved'] === true ? ' (their own change, as the approval routing allows)' : ''}`]);
+  return lines;
+}
+
 function ReceiptView({ receiptId, onClose }: { receiptId: string; onClose: () => void }) {
   const say = useToast();
+  const people = useDirectory();
   const [params, set] = useParams();
   const read = useQuery('getReceipt', { params: { receiptId } });
   const revert = useMutation('requestRevert', { invalidates: ['listMutations'] });
@@ -172,7 +193,7 @@ function ReceiptView({ receiptId, onClose }: { receiptId: string; onClose: () =>
             ['Kept until', <Time key="k" value={r.retentionUntil} exact />],
             ['Document hash', <span key="h" className={styles.mono}>{r.documentHash}</span>],
           ]} />
-          <Section title="Summary"><pre className={styles.code}>{JSON.stringify(r.summary, null, 2)}</pre></Section>
+          <Section title="Summary"><Properties columns={1} items={receiptLines(r.summary, people.nameOf)} /></Section>
           {r.document !== null ? <details className={styles.details}><summary>The whole receipt</summary><pre className={styles.code}>{JSON.stringify(r.document, null, 2)}</pre></details> : null}
           <div className={styles.row}>
             {r.purgedAt === null ? (

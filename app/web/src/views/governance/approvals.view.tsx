@@ -191,7 +191,9 @@ function useChainSummary(c: Chain): { title: string; change?: string | undefined
   if (m === undefined) return { title: SUBJECT[c.subjectKind] };
   const what = `${plural(m.rowCount, 'record')} of ${lookup?.typeName(m.objectTypeId, true) ?? 'objects'}`;
   const action = m.genericEdit ? undefined : types.data?.actionTypes.find((t) => t.current?.id === m.actionTypeVersionId)?.displayName;
-  const title = action !== undefined ? `${action}: ${what}` : `${m.genericEdit ? 'An edit to' : 'A change to'} ${what}`;
+  // Walkthrough, 6 Dec 2026: a revert read as the Action it undoes ("Put an order on hold: …"), as if approving it again.
+  const title = m.origin === 'revert' ? `Undo${action !== undefined ? ` ${action}` : ' a change'}: ${what}`
+    : action !== undefined ? `${action}: ${what}` : `${m.genericEdit ? 'An edit to' : 'A change to'} ${what}`;
   const rows = m.preview?.rows ?? [];
   if (m.rowCount !== 1 || rows.length === 0) return { title };
   const fields = rows.filter((r) => r.field !== null);
@@ -235,6 +237,8 @@ function ChainBody({ chain: c, onClose, pane = false, forYou, onDecided }: {
   const [rejecting, setRejecting] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const mine = c.requesterMembershipId === workspace.session.membershipId;
+  // Walkthrough, 6 Dec 2026: the only member asked, and nothing lets the requester approve: nobody ever can.
+  const alone = mine && !c.conditions.some((x) => x.selfApprovalPermitted) && people.members.filter((m) => m.status === 'active').length === 1;
   const subject = useSubject(c);
   const pending = c.status === 'pending';
   const offered = c.steps.some((s) => s.offered && s.decision === null);
@@ -332,7 +336,13 @@ function ChainBody({ chain: c, onClose, pane = false, forYou, onDecided }: {
         {pending ? (
           <div className={q.decide} role="group" aria-label="Your decision">
             {forYou === false ? (
-              <p className={q.notYours}><Icon name="info" size={14} />{mine ? 'You asked for this. It waits for the approvers it needs.' : 'This waits for someone else: you may read it, and they decide.'}</p>
+              alone ? (
+                <Banner tone="warn" title="Nobody can approve this yet">
+                  You are the only member of your organisation, and the person who asks never approves their own change. Invite someone
+                  who may approve it, or let the proposer approve in <Link href="/settings/approval-routing/">Approval routing</Link>; a
+                  routing policy applies to changes proposed after it, so propose this again once it is set.
+                </Banner>
+              ) : <p className={q.notYours}><Icon name="info" size={14} />{mine ? 'You asked for this. It waits for the approvers it needs.' : 'This waits for someone else: you may read it, and they decide.'}</p>
             ) : (
               <div className={q.decideRow}>
                 <div className={q.decideNote}>

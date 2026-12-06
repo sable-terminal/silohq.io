@@ -15,6 +15,7 @@ import { createAuditService } from '../../server/src/routes/audit/index.route.ts
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { service as revertService } from '../../server/src/routes/revert/index.route.ts';
 import { createSiloesCaptureService } from '../../server/src/routes/siloes-capture/index.route.ts';
+import { service as compileService } from '../../server/src/routes/compile/index.route.ts';
 import { createWorkspaceService } from '../../server/src/routes/workspace/index.route.ts';
 import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
 import { LOCAL } from '../../server/tests/infra/services.helper.ts';
@@ -48,6 +49,8 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
         await cell.start(createSiloesCaptureService({ schedule: false }), 'siloes-capture', 'test_app',
           { SILOES_POSTGRES_PRICE_PER_GIB_MONTH: '0.20', SILOES_STORAGE_PRICE_PER_GIB_MONTH: '0.02' });
         await cell.start(createWorkspaceService(), 'workspace', 'test_app');
+        // The vocabulary an Action type's version is written over (walkthrough, 6 Dec 2026).
+        await cell.start(compileService, 'compile', 'test_app');
         await cell.start(createGatewayService(), 'gateway', 'test_app', gateway.env);
       },
     });
@@ -170,11 +173,17 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     const receipt = page.getByRole('dialog', { name: 'Receipt' });
     await receipt.getByText('Document hash').waitFor();
     await receipt.getByText('It can still be undone').waitFor();
+    // Walkthrough, 6 Dec 2026: its summary in words, not JSON; the JSON stays folded under the whole receipt.
+    await receipt.getByText(/1 record: 1 read back the same/).waitFor();
+    assert.equal(await receipt.locator('pre:visible').count(), 0, 'no JSON in its summary: the whole receipt is folded');
     await receipt.getByRole('button', { name: 'Revert it' }).click();
     await page.getByRole('dialog', { name: 'Revert this change' }).getByRole('button', { name: 'Prepare the revert' }).click();
     await page.getByText(/^Revert prepared/).first().waitFor();
     await receipt.getByRole('link', { name: 'The revert\'s own change' }).waitFor();
     await shot(page, 'governance-revert');
+    // Walkthrough, 6 Dec 2026: in Approvals a revert reads as an undo, not as the Action it undoes.
+    await page.goto(`${origin}/governance/approvals/?view=asked`);
+    await page.getByText(/^Undo .*: 1 record of/).first().waitFor();
     assert.deepEqual(problems, []);
   });
 
@@ -215,6 +224,33 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     await page.waitForURL(`${origin}/governance/approvals/`);
     // Approvals is an area of its own (the production UI): marked in the sidebar.
     assert.equal(await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Approvals', exact: true }).getAttribute('aria-current'), 'page');
+    assert.deepEqual(problems, []);
+  });
+
+  test('an Action type written in words: its owner offered, its changes picked, the one connection that writes ticked (walkthrough, 6 Dec 2026)', async () => {
+    await page.goto(`${origin}/ontology/actions/?new=1`);
+    const naming = page.getByRole('dialog', { name: 'Propose an Action type' });
+    await naming.getByLabel('Name').fill('Flag a contact');
+    // It offered no scope at all: it asked where the person held a permission that does not exist.
+    await naming.getByLabel('Owned by').selectOption({ label: 'engineering' });
+    await naming.getByRole('button', { name: 'Propose' }).click();
+    const version = page.getByRole('dialog', { name: 'A new version of Flag a contact' });
+    await version.getByLabel('On objects of').selectOption({ label: 'Contact' });
+    await version.getByRole('button', { name: 'Add a parameter' }).click();
+    await version.getByLabel('Parameter', { exact: true }).fill('address');
+    await version.getByLabel('Property').first().selectOption({ label: 'Score' });
+    await version.getByLabel('To', { exact: true }).first().selectOption('fixed');
+    await version.getByLabel('Value', { exact: true }).fill('5');
+    await version.getByRole('button', { name: 'Add a change' }).click();
+    await version.getByLabel('Property').nth(1).selectOption({ label: 'Email' });
+    await version.getByLabel('Given as').selectOption('address');
+    assert.equal(await version.getByLabel('Rules (JSON)').count(), 0, 'no JSON unless asked for');
+    assert.equal(await version.getByRole('checkbox', { name: 'Source' }).first().isChecked(), true, 'the one connection that writes contacts, ticked');
+    await version.getByRole('button', { name: 'Publish this version' }).click();
+    await page.getByText('Version 1 confirmed').waitFor();
+    const detail = page.getByRole('dialog', { name: 'Flag a contact' });
+    await detail.getByText('Set Score to 5').waitFor();
+    await detail.getByText('Set Email to the address given').waitFor();
     assert.deepEqual(problems, []);
   });
 });

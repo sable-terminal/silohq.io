@@ -96,3 +96,23 @@ test('a refusal is the gateway\'s, with its category, code and the correlation i
 test('the route table is the gateway\'s current one', async () => {
   await promisify(execFile)('node', ['src/scripts/webRoutes.script.ts', '--check'], { cwd: SERVER_DIR });
 });
+
+// Walkthrough, 6 Dec 2026: "Propose an Action type" offered no scope, even to a super admin: the page asked where the person
+// held action_type.propose, which no role holds because no such permission exists. Every permission a page names is one.
+test('every permission a page asks about is in the catalogue', async () => {
+  const { readFile, readdir } = await import('node:fs/promises');
+  const migration = await readFile(path.join(SERVER_DIR, 'src/db/migrations/0001Initial.migration.sql'), 'utf8');
+  const catalogue = new Set([...migration.matchAll(/^\s*\('([a-z_]+(?:\.[a-z_]+)+)',\s*'(?:standard|authorising|platform)'/gm)].map((m) => m[1]!));
+  assert.ok(catalogue.size > 100, 'the catalogue was read');
+  const named = new Map<string, string>();
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const at = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(at);
+      else if (/\.tsx?$/.test(entry.name)) for (const m of (await readFile(at, 'utf8')).matchAll(/\bpermission: '([a-z_.]+)'/g)) named.set(m[1]!, at);
+    }
+  };
+  await walk(path.resolve(import.meta.dirname, '../src'));
+  assert.ok(named.size > 0);
+  assert.deepEqual([...named].filter(([p]) => !catalogue.has(p)).map(([p, at]) => `${p} (${path.basename(at)})`), []);
+});
