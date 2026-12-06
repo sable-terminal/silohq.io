@@ -10,6 +10,7 @@ import { putMetric } from '../../src/contracts/ontology/element.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
 import { measureMetrics } from '../../src/contracts/compile/compile.contract.ts';
+import { removeMyCalculation, removeMyMetric, saveMyCalculation, saveMyMetric } from '../../src/contracts/compile/personalModel.contract.ts';
 import { createCron, getCron, listCronRuns, runCronNow } from '../../src/contracts/scheduler/cron.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
 import { createSchedulerService } from '../../src/routes/scheduler/index.route.ts';
@@ -95,6 +96,23 @@ describe('metric conditions on Crons (D423)', () => {
     const on = await watch('Rated share off target', { kind: 'metric', operator: 'went_off_target', metricId: ids['rated_share'] });
     assert.deepEqual(await runNow(on.id), { outcome: 'not_met', actions: [] });
     assert.equal((await r.gateway.call(getCron, { params: { cronId: on.id } }, r.cell.as(r.root))).status, 'active');
+  });
+
+  test('their own metric (their own model): carried by the Cron as it was set, worked out as the Cron, never shown', async () => {
+    const supplier = r.type('supplier').id;
+    const highly = await r.gateway.call(saveMyCalculation, {
+      body: { objectTypeId: supplier, name: 'Rated highly', recipe: { kind: 'compare', op: 'gte', a: r.prop('supplier', 'rating'), number: 12 } },
+    }, r.cell.as(r.root));
+    const mine = await r.gateway.call(saveMyMetric, { body: { objectTypeId: supplier, name: 'My highly rated share', definition: {
+      measure: 'share', share: [{ propertyIdentityId: highly.id, op: 'eq', value: true }], unit: 'percent', better: 'higher', target: 50,
+    } } }, r.cell.as(r.root));
+    const cron = await watch('Mine while off', { kind: 'metric', operator: 'off_target', metricId: mine.id });
+    assert.deepEqual(cron.condition?.target, { metricId: mine.id, yours: true }, 'what it carries stays with its runs');
+    assert.equal((await runNow(cron.id)).outcome, 'met', 'a third against at least half: off target');
+    // Removed from their model since: the Cron watches it as it was set.
+    await r.gateway.call(removeMyMetric, { params: { metricId: mine.id } }, r.cell.as(r.root));
+    await r.gateway.call(removeMyCalculation, { params: { calculationId: highly.id } }, r.cell.as(r.root));
+    assert.equal((await runNow(cron.id)).outcome, 'met', 'means what it meant');
   });
 
   test('refused: a metric the owner cannot use, one with no target, and acting with no question', async () => {

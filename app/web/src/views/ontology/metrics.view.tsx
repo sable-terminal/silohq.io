@@ -137,7 +137,7 @@ function MetricCard({ metric: m, sentence, measured, computedAt, reading, focuse
       <div className={styles.metricFoot}>
         {computedAt !== undefined && measured !== undefined ? <span className={styles.muted}>Worked out <Time value={computedAt} />, as you may see it.</span> : null}
         <LinkButton size="sm" variant="ghost" icon="ask" href={hrefWith('/ask/threads/', { new: 1, q: ask })}>Ask about it</LinkButton>
-        {m.target !== null && m.status === 'active' && !yours ? <Watch metric={m} /> : null}
+        {m.target !== null && m.status === 'active' ? <Watch metric={m} yours={yours} /> : null}
         {onName !== undefined ? <Button size="sm" variant="ghost" icon="edit" onClick={onName}>Call it something else</Button> : null}
         {onChange !== undefined ? <Button size="sm" variant="ghost" icon="edit" onClick={onChange}>Change it</Button> : null}
       </div>
@@ -147,9 +147,10 @@ function MetricCard({ metric: m, sentence, measured, computedAt, reading, focuse
 
 /**
  * Tell me when it goes off target (D423): a Cron of the person's own on the metric, every day at 09:00, telling them on
- * Home when it is off target and was not at the run before. It reads the metric as defined then, as they may see it.
+ * Home when it is off target and was not at the run before. It reads the metric as defined then, as they may see it. One
+ * of their own metrics is carried by the Cron as it is now, so changing or removing it later leaves the Cron as it was.
  */
-function Watch({ metric: m }: { metric: Metric }) {
+function Watch({ metric: m, yours }: { metric: Metric; yours: boolean }) {
   const say = useToast();
   const router = useRouter();
   const create = useMutation('createCron', { invalidates: ['listCrons'] });
@@ -161,7 +162,7 @@ function Watch({ metric: m }: { metric: Metric }) {
           condition: { kind: 'metric', operator: 'went_off_target', metricId: m.id }, actions: [{ kind: 'notify', recipients: [] }],
         } });
         if (made.ok) {
-          say(`Watching ${m.displayName}: you will be told on Home when it goes off target (checked every day at 09:00)`, {
+          say(`Watching ${m.displayName}${yours ? ' as it is now' : ''}: you will be told on Home when it goes off target (checked every day at 09:00)`, {
             action: { label: 'Open the Cron', onSelect: () => router.push(hrefWith('/governance/crons/', { cron: made.data.id }) as never) },
           });
         }

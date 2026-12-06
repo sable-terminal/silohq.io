@@ -19,7 +19,7 @@
 //    number in a row.
 
 import { proposeCronMutation } from '../../contracts/actions/mutation.contract.ts';
-import { getCompiledPlan, measureMetrics } from '../../contracts/compile/compile.contract.ts';
+import { getCompiledPlan, measureMetrics, type CarriedMetric } from '../../contracts/compile/compile.contract.ts';
 import { getManifest, getVersionManifest, timeSeriesParams, type ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
 import { getObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import { hashForEntityGraph } from '../../contracts/credential/entityHash.contract.ts';
@@ -179,7 +179,7 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
   const options = { request, correlationId };
   const control = deps.databases.pool('control');
   const { conditions, actions, state } = await inTransaction(control, request, async (db) => ({
-    conditions: (await cronViewOf(db, automation)).condition,
+    conditions: (await cronViewOf(db, automation, { carried: true })).condition,
     actions: await automationActionRepo.listFor(db, automation.id),
     state: await automationRunStateRepo.findByKey(db, { organisationId, automationId: automation.id }),
   }), { readOnly: true });
@@ -277,8 +277,13 @@ async function executeRun(deps: SchedulerDeps, automation: Automation, runId: st
   // Metric conditions (D423): each metric worked out now as the Cron, against its target as defined now.
   const standing = new Map<string, boolean | undefined>();
   const metricIds = [...new Set(metricNodes(conditions).map((n) => (n.target as { metricId: string }).metricId))];
+  // Their own model: a metric of the owner's own, carried by the Cron as it was set, measured as the Cron.
+  const carried = [...new Map(metricNodes(conditions).flatMap((n) => {
+    const t = n.target as { metricId: string; carried?: CarriedMetric };
+    return t.carried === undefined ? [] : [[t.metricId, t.carried] as const];
+  })).values()];
   if (metricIds.length > 0) {
-    const measured = await deps.services.call(measureMetrics, { body: { metricIds } }, options).then((out) => out.measured).catch((error: unknown) => {
+    const measured = await deps.services.call(measureMetrics, { body: { metricIds, ...(carried.length === 0 ? {} : { carried }) } }, options).then((out) => out.measured).catch((error: unknown) => {
       // Undecided, and told to the owner as any undecided condition is; the reason is logged, never a value.
       deps.logger.failure('a Cron\'s metrics could not be worked out', error, { event: 'scheduler.metrics_unread', organisationId, resourceId: automation.id });
       return [];

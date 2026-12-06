@@ -25,6 +25,7 @@
 // (Explore's list, a type's columns, Ask's suggestions, Home, findings), never what anyone may see. On unless they switch
 // it off; they can reset it, which deletes their counts. Kept 180 days.
 
+import { carriedMetric } from './compile.contract.ts';
 import { readObjectView } from '../executor/objectView.contract.ts';
 import { RUN_TIMEOUT_MS } from '../executor/result.contract.ts';
 import { shareGrantee } from '../workspace/sharing.contract.ts';
@@ -426,4 +427,15 @@ export const readMyObjectView = defineContract({
   body: readObjectView.body.omit({ calculate: true }),
   response: readObjectView.response,
   maxBodyBytes: 4096,
+});
+
+/**
+ * One of the caller's own metrics as something of theirs will carry it (a Cron they set to watch it): its definition as
+ * the organisation's are read and the calculations of theirs it reads, so it means what it meant whatever they change.
+ */
+export const carryMyMetric = defineContract({
+  service: 'compile', name: 'carryMyMetric', method: 'POST', path: '/v1/my-model/metrics/:metricId/carried', callers: ['scheduler'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ metricId: z.uuid() }),
+  response: carriedMetric,
 });

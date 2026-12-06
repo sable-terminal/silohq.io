@@ -24,7 +24,8 @@ import { sealRecordValues } from '../../contracts/credential/recordValue.contrac
 import { subscribabilityOf } from '../change-stream/subscribability.service.ts';
 import { z } from 'zod';
 import { getActionType } from '../../contracts/actions/actionType.contract.ts';
-import { getCompiledPlan, measureMetrics } from '../../contracts/compile/compile.contract.ts';
+import { getCompiledPlan, measureMetrics, type CarriedMetric } from '../../contracts/compile/compile.contract.ts';
+import { carryMyMetric } from '../../contracts/compile/personalModel.contract.ts';
 import { manifestSchema, type ChangeSourceKind } from '../../contracts/connect/manifest.contract.ts';
 import type { ChangeStreamSubscription } from '../../models/connect/changeStreamSubscription.model.ts';
 import { getManifest, getVersionManifest, timeSeriesParams } from '../../contracts/ontology/manifest.contract.ts';
@@ -64,20 +65,32 @@ const unsupported = (what: string, code: string): AppError => new AppError('vali
 
 // ----------------------------------------------------------------------------- views
 
-function conditionTree(rows: readonly AutomationCondition[]): ConditionView | null {
+/**
+ * A metric condition's target as shown: its metric, and whether it is the owner's own; the definition it carries (their
+ * own metric, as it was set) stays with the Cron's runs, never shown (it is their own model's).
+ */
+function metricTarget(target: unknown, carried: boolean): unknown {
+  const t = target as { metricId: string; carried?: unknown } | null;
+  if (t === null || t.carried === undefined || carried) return target;
+  return { metricId: t.metricId, yours: true };
+}
+
+function conditionTree(rows: readonly AutomationCondition[], carried = false): ConditionView | null {
   const byParent = new Map<string | null, AutomationCondition[]>();
   for (const row of rows) byParent.set(row.parentConditionId, [...(byParent.get(row.parentConditionId) ?? []), row]);
   const build = (row: AutomationCondition): ConditionView => ({
     id: row.id, kind: row.kind, operator: row.operator, combinator: row.combinator,
     // A finding condition's detector and object type are its target.
-    target: row.kind === 'finding' ? { detectorId: row.detectorId, objectTypeId: row.objectTypeId } : row.target, value: row.value,
+    target: row.kind === 'finding' ? { detectorId: row.detectorId, objectTypeId: row.objectTypeId } : row.kind === 'metric' ? metricTarget(row.target, carried) : row.target,
+    value: row.value,
     operands: (byParent.get(row.id) ?? []).sort((a, b) => a.sequence - b.sequence).map(build),
   });
   const root = byParent.get(null)?.[0];
   return root === undefined ? null : build(root);
 }
 
-export async function cronViewOf(db: Queryable, row: Automation): Promise<CronView> {
+/** A Cron as shown; with carried, as its run reads it (a metric of its owner's own with the definition it carries). */
+export async function cronViewOf(db: Queryable, row: Automation, options: { carried?: boolean } = {}): Promise<CronView> {
   const [conditions, actions, connectionIds] = await Promise.all([
     automationConditionRepo.listFor(db, row.id), automationActionRepo.listFor(db, row.id), automationConnectionRepo.listFor(db, row.id),
   ]);
@@ -85,7 +98,7 @@ export async function cronViewOf(db: Queryable, row: Automation): Promise<CronVi
     id: row.id, name: row.name, ownerMembershipId: row.ownerMembershipId, servicePrincipalId: row.servicePrincipalId,
     savedViewId: row.savedViewId, schedule: row.schedule, timezone: row.timezone, status: row.status, pausedReason: row.pausedReason,
     pausedAt: row.pausedAt, nextRunAt: row.nextRunAt, lastRunAt: row.lastRunAt, failurePolicy: row.failurePolicy as FailurePolicy,
-    condition: conditionTree(conditions),
+    condition: conditionTree(conditions, options.carried === true),
     actions: actions.map((a: AutomationAction) => ({
       id: a.id, sequence: a.sequence, kind: a.kind, configuration: a.configuration as Record<string, unknown>,
       escalateMembershipId: a.escalateMembershipId, escalateScopeId: a.escalateScopeId,
@@ -132,9 +145,9 @@ const metricConditions = (c: ConditionInput): Extract<ConditionInput, { kind: 'm
  * may see it, and one with a target: off target means nothing without one. The connections it reads (its plan's, as a
  * question's are) are the Cron's to read.
  */
-async function checkMetrics(deps: SchedulerDeps, ctx: Context, condition: ConditionInput): Promise<string[]> {
+async function checkMetrics(deps: SchedulerDeps, ctx: Context, condition: ConditionInput): Promise<{ connections: string[]; carried: Map<string, CarriedMetric> }> {
   const named = metricConditions(condition);
-  if (named.length === 0) return [];
+  if (named.length === 0) return { connections: [], carried: new Map() };
   const { measured } = await deps.services.call(measureMetrics, { body: { metricIds: [...new Set(named.map((c) => c.metricId))] } },
     { request: ctx.request, correlationId: ctx.correlationId });
   for (const c of named) {
@@ -147,16 +160,22 @@ async function checkMetrics(deps: SchedulerDeps, ctx: Context, condition: Condit
     }
   }
   const plans = [...new Set(measured.flatMap((m) => (m.planId === null ? [] : [m.planId])))];
-  return [...new Set((await Promise.all(plans.map((planId) => planConnections(deps, ctx, planId)))).flatMap((p) => p.connectionIds))];
+  // Their own model: a metric of the owner's own is carried by the Cron as it is now (its definition and the calculations
+  // it reads), measured as the Cron at each run, so it means what it meant whatever they change later.
+  const carried = new Map<string, CarriedMetric>();
+  for (const m of measured.filter((x) => x.yours === true && named.some((c) => c.metricId === x.metricId))) {
+    carried.set(m.metricId, await deps.services.call(carryMyMetric, { params: { metricId: m.metricId } }, { request: ctx.request, correlationId: ctx.correlationId }));
+  }
+  return { connections: [...new Set((await Promise.all(plans.map((planId) => planConnections(deps, ctx, planId)))).flatMap((p) => p.connectionIds))], carried };
 }
 
 async function insertCondition(db: Queryable, organisationId: string, automationId: string, condition: ConditionInput,
-  parentConditionId: string | null, sequence: number): Promise<void> {
+  parentConditionId: string | null, sequence: number, carried: ReadonlyMap<string, CarriedMetric> = new Map()): Promise<void> {
   const id = uuidv7();
   const base = { id, organisationId, automationId, parentConditionId, sequence, detectorId: null, objectTypeId: null };
   if (condition.kind === 'composite') {
     await automationConditionRepo.insert(db, { ...base, kind: 'composite', combinator: condition.combinator, target: null, operator: null, value: null });
-    for (const [i, operand] of condition.operands.entries()) await insertCondition(db, organisationId, automationId, operand, id, i);
+    for (const [i, operand] of condition.operands.entries()) await insertCondition(db, organisationId, automationId, operand, id, i, carried);
     return;
   }
   if (condition.kind === 'result') {
@@ -183,7 +202,8 @@ async function insertCondition(db: Queryable, organisationId: string, automation
   }
   if (condition.kind === 'metric') {
     await automationConditionRepo.insert(db, {
-      ...base, kind: 'metric', combinator: null, operator: condition.operator, target: { metricId: condition.metricId }, value: null,
+      ...base, kind: 'metric', combinator: null, operator: condition.operator, value: null,
+      target: { metricId: condition.metricId, ...(carried.has(condition.metricId) ? { carried: carried.get(condition.metricId)! } : {}) } as never,
     });
     return;
   }
@@ -366,10 +386,11 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
   const watch = 'watch' in input.trigger ? input.trigger.watch : undefined;
   const expression = 'schedule' in input.trigger ? input.trigger.schedule : null;
   let metricConnections: string[] = [];
+  let carried = new Map<string, CarriedMetric>();
   if (input.condition !== undefined) {
     checkCondition(input.condition, 1);
     await checkFindings(deps, ctx, input.condition);
-    metricConnections = await checkMetrics(deps, ctx, input.condition);
+    ({ connections: metricConnections, carried } = await checkMetrics(deps, ctx, input.condition));
   }
   if (input.actions.some((a) => a.kind === 'report')) await demand(deps, ctx, { permission: 'file.export' });
   const subject = input.subject === undefined ? findingOnlySubject(input, watch) : await resolveSubject(deps, ctx, me, { ...input, subject: input.subject }, watch);
@@ -428,7 +449,7 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
           consumerKind: 'cron', cronId: id, sourceKind: s.sourceKind, createdBy: me.membershipId,
         });
       }
-      if (input.condition !== undefined) await insertCondition(db, me.organisationId, id, input.condition, null, 0);
+      if (input.condition !== undefined) await insertCondition(db, me.organisationId, id, input.condition, null, 0, carried);
       for (const [i, action] of input.actions.entries()) await insertAction(db, me.organisationId, id, action, i + 1, me.membershipId, mutateChecks.get(i), sealedActions.get(i));
       // An execute authorisation is a person's, recorded as theirs (40.5).
       for (const action of input.actions) {

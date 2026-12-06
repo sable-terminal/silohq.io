@@ -20,9 +20,9 @@ import { keptStep, stepOutcome } from './analysis.contract.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { pipelineDocument } from '../workspace/pipeline.contract.ts';
-import { DATA_TYPES, METRIC_UNITS } from '../ontology/manifest.contract.ts';
+import { DATA_TYPES, METRIC_UNITS, metricView } from '../ontology/manifest.contract.ts';
 import { queryResult, RUN_TIMEOUT_MS } from '../executor/result.contract.ts';
-import { clarification, planExplanation, planParameters, queryPlan, refusal } from '../planner/plan.contract.ts';
+import { clarification, planCalculation, planExplanation, planParameters, queryPlan, refusal } from '../planner/plan.contract.ts';
 import { duration } from '../simulation/graph.contract.ts';
 import { FAILURE_FORMS } from '../simulation/scenario.contract.ts';
 
@@ -162,6 +162,10 @@ export const compileOutcome = z.discriminatedUnion('outcome', [
 export type CompileOutcome = z.infer<typeof compileOutcome>;
 
 const CALLERS = ['gateway', 'ask', 'workspace', 'studio', 'scheduler', 'fde-orchestrator', 'render'] as const;
+
+/** A person's own metric as something else carries it: its definition as the organisation's are read, and the calculations it reads. */
+export const carriedMetric = z.object({ metric: metricView, calculations: z.array(planCalculation).max(20) });
+export type CarriedMetric = z.infer<typeof carriedMetric>;
 
 /** A failure stated in words (36.4 "Start a scenario", 39.4): its form and how long, as simulation states it; the objects are the asker's reference. */
 export const compiledFailure = z.object({
@@ -383,7 +387,14 @@ export const measureMetrics = defineContract({
   service: 'compile', name: 'measureMetrics', method: 'POST', path: '/v1/metrics/measurements', callers: CALLERS,
   timeoutMs: RUN_TIMEOUT_MS + 60_000,
   context: 'organisation', idempotency: 'none',
-  body: z.strictObject({ metricIds: z.array(z.uuid()).max(50).optional() }),
+  body: z.strictObject({
+    metricIds: z.array(z.uuid()).max(50).optional(),
+    /**
+     * Their own model: metrics a caller carries (a Cron watching its owner's own metric, as it was when the Cron was set),
+     * each with the owner's calculations it reads, measured under the caller's access as the owner's own would be.
+     */
+    carried: z.array(carriedMetric).max(20).optional(),
+  }),
   response: z.object({
     measured: z.array(z.object({
       metricId: z.uuid(), apiName: z.string(),

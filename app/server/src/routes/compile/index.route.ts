@@ -9,7 +9,7 @@ import {
 import { analysisFromPlan, compileAnalysis, getAnalysis, runAnalysis } from '../../contracts/compile/analysis.contract.ts';
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../contracts/compile/calendar.contract.ts';
 import {
-  addMySet, copySharedElement, listMyShares, proposeMyCalculation, readMyObjectView, proposeMyMetric, proposeMyName, proposeMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
+  addMySet, carryMyMetric, copySharedElement, listMyShares, proposeMyCalculation, readMyObjectView, proposeMyMetric, proposeMyName, proposeMySet, readMemberModel, readMyLearning, readMyModel, recordMyUses, removeMyCalculation, removeMyMetric,
   removeMyName, removeMySet, removeMyShare, resetMyLearning, saveMyCalculation, saveMyMetric, setMyLearning, setMyName, shareMyElement,
 } from '../../contracts/compile/personalModel.contract.ts';
 import { personalModelController } from '../../controllers/compile/personalModel.controller.ts';
@@ -46,7 +46,7 @@ export const service = defineService({
         route(readMyLearning, own.readMyLearning), route(recordMyUses, own.recordMyUses), route(setMyLearning, own.setMyLearning), route(resetMyLearning, own.resetMyLearning),
         route(listMyShares, own.listMyShares), route(shareMyElement, own.shareMyElement), route(removeMyShare, own.removeMyShare),
         route(copySharedElement, own.copySharedElement), route(proposeMyMetric, own.proposeMyMetric),
-        route(proposeMyCalculation, own.proposeMyCalculation), route(proposeMyName, own.proposeMyName), route(proposeMySet, own.proposeMySet), route(readMyObjectView, own.readMyObjectView),
+        route(proposeMyCalculation, own.proposeMyCalculation), route(proposeMyName, own.proposeMyName), route(proposeMySet, own.proposeMySet), route(readMyObjectView, own.readMyObjectView), route(carryMyMetric, own.carryMyMetric),
       ],
     };
   },

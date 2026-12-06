@@ -62,8 +62,9 @@ function conditionText(c: Condition | null, metricName: (id: string) => string |
   if (c === null) return 'Every run';
   if (c.kind === 'composite') return c.operands.map((o) => conditionText(o, metricName)).join(c.combinator === 'AND' ? ' and ' : ' or ');
   if (c.kind === 'metric') {
-    // D423: one of the organisation's metrics against its target, by its name.
-    const name = metricName((c.target as { metricId: string }).metricId) ?? 'a metric';
+    // D423: one of the organisation's metrics against its target, by its name; or one of the owner's own, as it was set.
+    const target = c.target as { metricId: string; yours?: boolean };
+    const name = metricName(target.metricId) ?? (target.yours === true ? 'their own metric, as it was when the Cron was set' : 'a metric');
     return c.operator === 'went_off_target' ? `When ${name} goes off target` : `When ${name} is off target`;
   }
   if (c.kind === 'series') {
@@ -483,7 +484,9 @@ function CronDetail({ cronId, onClose }: { cronId: string; onClose: () => void }
   const read = useQuery('readCron', { params: { cronId } });
   const readsMetrics = metricIdsOf(read.data?.condition ?? null).length > 0;
   const ontology = useQuery('readOntology', readsMetrics ? { query: {} } : null, { staleMs: 300_000 });
-  const metricName = (id: string) => ontology.data?.metrics?.find((m) => m.id === id)?.displayName;
+  // Their own metrics too, by the names they gave them (a Cron of theirs may watch one, as it was set).
+  const mine = useQuery('readMyModel', readsMetrics ? {} : null, { staleMs: 300_000 });
+  const metricName = (id: string) => ontology.data?.metrics?.find((m) => m.id === id)?.displayName ?? mine.data?.metrics.find((m) => m.id === id)?.name;
   const pause = useMutation('pauseCron', { invalidates: ['listCrons'] });
   const resume = useMutation('resumeCron', { invalidates: ['listCrons'] });
   const runNow = useMutation('runCronNow', { invalidates: ['listCronRuns'] });

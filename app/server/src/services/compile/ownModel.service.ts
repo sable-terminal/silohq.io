@@ -10,6 +10,7 @@
 // so the set's condition and its values stay with the set.
 
 import type { PersonalMetricDefinition } from '../../contracts/compile/personalModel.contract.ts';
+import type { CarriedMetric } from '../../contracts/compile/compile.contract.ts';
 import { personalMetricDefinition } from '../../contracts/compile/personalModel.contract.ts';
 import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
 import { setDefinition, type SetDefinition } from '../../contracts/ontology/objectSet.contract.ts';
@@ -146,6 +147,34 @@ export function layOwn(access: ReaderAccess, own: OwnLayer): ReaderAccess {
   const metrics = own.metrics.filter((m) => m.row.proposedApiName === null || !organisationNames.has(m.row.proposedApiName))
     .map((m) => metricViewOf(m.row, m.definition, organisationNames));
   return { ...access, types, own: { names: own.names, metrics, calculations, sources: own.sources } };
+}
+
+/**
+ * Metrics something carries of a person's own (a Cron watching its owner's metric, as it was set), with the calculations
+ * they read, laid over the caller's access as the owner's own layer would be: each calculation a property of its type where
+ * the caller may see every input in full (otherwise left out, and the metric with it, metricsOf keeping only those whose
+ * every property is theirs to see).
+ */
+export function layCarried(access: ReaderAccess, carried: readonly CarriedMetric[], sets?: SetDefinitions): ReaderAccess {
+  if (carried.length === 0) return access;
+  const types = new Map(access.types);
+  const calculations = new Map(access.own?.calculations ?? []);
+  for (const c of carried.flatMap((x) => x.calculations)) {
+    const type = types.get(c.objectTypeId);
+    if (calculations.has(c.id) || type === undefined) continue;
+    const p = calculationAccess(type, c, sets);
+    if ('code' in p) continue;
+    types.set(type.type.id, { ...type, properties: new Map([...type.properties, [c.id, p]]) } satisfies TypeAccess);
+    calculations.set(c.id, c);
+  }
+  const already = new Set((access.own?.metrics ?? []).map((m) => m.id));
+  return {
+    ...access, types,
+    own: {
+      names: access.own?.names ?? NO_OWN_NAMES, sources: access.own?.sources ?? new Map(), calculations,
+      metrics: [...(access.own?.metrics ?? []), ...carried.map((x) => x.metric).filter((m) => !already.has(m.id))],
+    },
+  };
 }
 
 /** Every property id a plan refers to. */

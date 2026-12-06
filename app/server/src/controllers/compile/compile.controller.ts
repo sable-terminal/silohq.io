@@ -43,7 +43,7 @@ export function compileController(deps: CompileDeps): {
     getVocabulary: { handle: ({ query }, ctx) => vocabularyOf(deps, ctx, query.ontologyVersionId, query.branchId) },
     runCompiledPlan: { handle: ({ params, body }, ctx) => runCompiled(deps, ctx, params.planId, body) },
     runPlanBehind: { handle: ({ params, body }, ctx) => runBehind(deps, ctx, params.planId, body) },
-    measureMetrics: { handle: ({ body }, ctx) => measureMetricsNow(deps, ctx, body.metricIds) },
+    measureMetrics: { handle: ({ body }, ctx) => measureMetricsNow(deps, ctx, body.metricIds, body.carried) },
     runNamedPlan: { handle: ({ body }, ctx) => runNamedPlanNow(deps, ctx, body.plan) },
     suggestQuestions: { handle: (_input, ctx) => suggestFirstQuestions(deps, ctx) },
     copyPlanBinding: { handle: ({ params, body }, ctx) => copyBinding(deps, ctx, params.bindingId, body.toBindingId) },

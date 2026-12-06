@@ -60,13 +60,14 @@ import {
   CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
   modelPlanSchema, planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
-import type { EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
+import type { CarriedMetric, EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { compileChain, runChainSteps } from './analysis.service.ts';
 import { measureMetrics, runNamedPlan } from '../../contracts/compile/compile.contract.ts';
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
 import { bindIntent } from './intent.service.ts';
 import { columnKey, metricsOf, modelVocabulary, ownKey, vocabularyView } from './vocabulary.service.ts';
-import { completeOwn, layOwn, readOwnLayer, type OwnLayer } from './ownModel.service.ts';
+import { completeOwn, layCarried, layOwn, readOwnLayer, type OwnLayer } from './ownModel.service.ts';
+import { setsOf } from '../planner/calculation.service.ts';
 import { countAsked, firstBecause, learnedTypes } from './learning.service.ts';
 import type { LearnedUse } from '../../contracts/compile/personalModel.contract.ts';
 
@@ -1387,15 +1388,18 @@ export async function runNamedPlanNow(deps: CompileDeps, ctx: HandlerContext, ra
   return { outcome: 'answer', planId, result: ran.result };
 }
 
-export async function measureMetricsNow(deps: CompileDeps, ctx: HandlerContext, metricIds: readonly string[] | undefined)
+export async function measureMetricsNow(deps: CompileDeps, ctx: HandlerContext, metricIds: readonly string[] | undefined, carried: readonly CarriedMetric[] = [])
   : Promise<z.output<typeof measureMetrics.response>> {
   const call = callOf(ctx);
   const versionId = (await activeVersion(plannerDeps(deps), call)).id;
   const manifest = await manifestOf(plannerDeps(deps), call, versionId);
   const base = await readerAccess(plannerDeps(deps), call, manifest);
   if (isRefusal(base)) return { measured: [], computedAt: new Date().toISOString() };
-  // Their own model: their own metrics after the organisation's, and their names for the organisation's.
-  const access = layOwn(base, await ownLayer(deps, ctx));
+  // Their own model: their own metrics after the organisation's, and their names for the organisation's; and a person's
+  // own metrics the caller carries (a Cron watching its owner's), under the caller's access.
+  const carriedCalculations = carried.flatMap((x) => x.calculations);
+  const access = layCarried(layOwn(base, await ownLayer(deps, ctx)), carried,
+    carriedCalculations.some((c) => c.recipe.kind === 'in_set') ? await setsOf(plannerDeps(deps), call, carriedCalculations) : undefined);
   const usable = metricsOf(access);
   const mine = new Set((access.own?.metrics ?? []).map((m) => m.id));
   const wanted = [...(manifest.metrics ?? []), ...(access.own?.metrics ?? [])]

@@ -31,6 +31,7 @@ import { recordCompileEvent } from '../executor/events.service.ts';
 import type { CompileDeps } from './compile.service.ts';
 import { apiNameFrom, calculationOf, layOwn, metricDefinitionOf, NO_OWN_LAYER, readOwnLayer, setTypeOf, type OwnLayer } from './ownModel.service.ts';
 import { readObjectView as readObjectViewContract } from '../../contracts/executor/objectView.contract.ts';
+import type { CarriedMetric } from '../../contracts/compile/compile.contract.ts';
 import { RUN_TIMEOUT_MS } from '../../contracts/executor/result.contract.ts';
 import { carryLenses } from '../recognition/carry.service.ts';
 import { learningOf } from './learning.service.ts';
@@ -432,4 +433,23 @@ export async function readMyObjectViewNow(deps: CompileDeps, ctx: HandlerContext
   }
   return deps.services.call(readObjectViewContract, { body: { ...body, ...(calculate.length === 0 ? {} : { calculate }) } },
     { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: RUN_TIMEOUT_MS });
+}
+
+/**
+ * One of the caller's own metrics as something of theirs will carry it (a Cron watching it): as the organisation's metrics
+ * are read, with the calculations of theirs it reads, so it means what it meant whatever they change or remove later.
+ */
+export async function carryMyMetricNow(deps: CompileDeps, ctx: HandlerContext, metricId: string): Promise<CarriedMetric> {
+  const me = person(ctx, 'watching your own metric');
+  const base = await accessNow(deps, ctx);
+  const own = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => readOwnLayer(db, me.membershipId), { readOnly: true });
+  const entry = own.metrics.find((m) => m.row.id === metricId);
+  if (entry === undefined) throw new AppError('not_found', 'you have no metric by that id', { code: 'compile.metric_unknown' });
+  const access = layOwn(base, own);
+  const metric = access.own?.metrics.find((m) => m.id === metricId);
+  if (metric === undefined || !metricsOf(access).some((u) => u.id === metricId)) {
+    throw new AppError('conflict', 'it measures something you can no longer see in full', { code: 'compile.metric_unreadable' });
+  }
+  const text = JSON.stringify(entry.definition);
+  return { metric, calculations: own.calculations.filter((c) => text.includes(c.id)) };
 }
