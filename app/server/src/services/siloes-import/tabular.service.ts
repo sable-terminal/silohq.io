@@ -22,7 +22,7 @@ export type Sniffed =
   | { kind: 'tabular'; contentType: 'text/csv' | 'text/tab-separated-values' }
   /** Records in columns at fixed positions (fixedWidth.service.ts). */
   | { kind: 'fixed_width'; contentType: 'text/plain'; encoding: Encoding }
-  | { kind: 'document'; contentType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' }
+  | { kind: 'document'; contentType: 'application/pdf' | 'text/plain' | 'image/png' | 'image/jpeg' | typeof WORD_DOCUMENT }
   | { kind: 'workbook'; contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
   | { kind: 'other'; contentType: 'application/octet-stream' }
   /** GeoJSON, KML, KMZ, GPX, a zipped Shapefile or a GeoPackage, read as a table (geographic.service.ts, D310). */
@@ -38,6 +38,9 @@ export type Sniffed =
 
 const starts = (bytes: Buffer, magic: number[]) => magic.every((b, i) => bytes[i] === b);
 
+/** A Word document's media type. */
+export const WORD_DOCUMENT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
 export function sniff(bytes: Buffer, filename: string): Sniffed {
   // Columnar first: an Iceberg table is a zip too, and its metadata says what it is.
   const columnar = columnarType(bytes);
@@ -51,8 +54,10 @@ export function sniff(bytes: Buffer, filename: string): Sniffed {
   if (starts(bytes, [0x89, 0x50, 0x4e, 0x47])) return { kind: 'document', contentType: 'image/png' };
   if (starts(bytes, [0xff, 0xd8, 0xff])) return { kind: 'document', contentType: 'image/jpeg' };
   if (starts(bytes, [0x50, 0x4b, 0x03, 0x04])) {
-    return /\.xlsx$/i.test(filename) ? { kind: 'workbook', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
-      : { kind: 'other', contentType: 'application/octet-stream' };
+    if (/\.xlsx$/i.test(filename)) return { kind: 'workbook', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+    // A Word document: its text is what Silo's AI reads (documentForModel).
+    if (/\.docx$/i.test(filename)) return { kind: 'document', contentType: WORD_DOCUMENT };
+    return { kind: 'other', contentType: 'application/octet-stream' };
   }
   const text = bytes.subarray(0, 64 * 1024).toString('utf8');
   if (text.includes('�') || /[\u0000-\u0008\u000E-\u001F]/.test(text)) {

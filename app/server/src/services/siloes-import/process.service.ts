@@ -11,6 +11,8 @@
 // Watched locations are polled on their schedule; what is dropped there is taken in as the
 // source's creator, then removed from the drop point.
 
+import { DOCUMENT_MEDIA_TYPES } from '../../config/model.config.ts';
+import { extractText, sniffDocument } from '../../utils/documentText.util.ts';
 import { createHash } from 'node:crypto';
 import { openRecordValues, sealRecordValues } from '../../contracts/credential/recordValue.contract.ts';
 import { loadImportRows, purgeImportFile } from '../../contracts/import-loader/load.contract.ts';
@@ -188,12 +190,29 @@ function instructionsOf(doc: DefinitionDocument): string {
   return lines.join('\n');
 }
 
+/**
+ * A document as Silo's AI is given it: a PDF, text or a scan as it is; a Word document as its text (paragraphs, and each
+ * table row's cells in order), since the model reads no Word file. Anything else it cannot read is refused, saying so.
+ */
+export async function documentForModel(file: Pick<SiloFile, 'contentType' | 'filename'>, bytes: Buffer)
+  : Promise<{ mediaType: (typeof DOCUMENT_MEDIA_TYPES)[number]; contentBase64: string }> {
+  if ((DOCUMENT_MEDIA_TYPES as readonly string[]).includes(file.contentType)) {
+    return { mediaType: file.contentType as (typeof DOCUMENT_MEDIA_TYPES)[number], contentBase64: bytes.toString('base64') };
+  }
+  if (sniffDocument(bytes, file.filename) === 'docx') {
+    const text = (await extractText(bytes, file.filename)).text;
+    if (text.trim() === '') throw new AppError('validation', 'the Word document holds no text to read', { code: 'import.document_empty' });
+    return { mediaType: 'text/plain', contentBase64: Buffer.from(text, 'utf8').toString('base64') };
+  }
+  throw new AppError('validation', 'Silo\'s AI reads a PDF, a Word document, text or a scan, and this is none of them', { code: 'import.document_unreadable' });
+}
+
 export async function documentRows(deps: ImportDeps, ctx: Context, file: SiloFile, bytes: Buffer, doc: DefinitionDocument)
   : Promise<{ rows: { object: string; fields: Field[]; rows: Row[] }[]; extractions: { object: string; row: Row; field: Field; value: unknown; location: string; confidence: number | null; id: string }[] }> {
   const answer = await deps.services.call(extractDocument, {
     body: {
       siloId: file.siloId, fileId: file.id, instructions: instructionsOf(doc), output: OUTPUT,
-      document: { mediaType: file.contentType as 'application/pdf', contentBase64: bytes.toString('base64') },
+      document: await documentForModel(file, bytes),
     },
   }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 300_000 });
   const output = answer.output as { rows: { object: string; fields: Record<string, { value: unknown; location?: string; confidence?: number }> }[] };

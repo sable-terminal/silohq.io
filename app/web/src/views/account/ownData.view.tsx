@@ -26,9 +26,9 @@ import { base64Of, ONE_REQUEST } from '../files/transfer.view.ts';
 import styles from './account.view.module.css';
 
 type Source = Output<'listMySources'>['sources'][number];
-const ACCEPT = '.csv,.tsv,.xlsx,.xls,.pdf,.txt,.png,.jpg,.jpeg';
+const ACCEPT = '.csv,.tsv,.xlsx,.xls,.pdf,.docx,.txt,.png,.jpg,.jpeg';
 const SPREADSHEET = /\.(csv|tsv|xlsx|xls)$/i;
-const DOCUMENT = /\.(pdf|txt|png|jpe?g)$/i;
+const DOCUMENT = /\.(pdf|docx|txt|png|jpe?g)$/i;
 
 export function sizeText(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
@@ -40,7 +40,7 @@ export function sizeText(bytes: number): string {
 function chosenFile(input: HTMLInputElement | null): File | string {
   const file = input?.files?.[0];
   if (file === undefined) return 'Choose a spreadsheet or a document';
-  if (!SPREADSHEET.test(file.name) && !DOCUMENT.test(file.name)) return 'Choose a spreadsheet (a .csv, .tsv, .xlsx or .xls file) or a document (a .pdf, .txt, .png or .jpg file)';
+  if (!SPREADSHEET.test(file.name) && !DOCUMENT.test(file.name)) return 'Choose a spreadsheet (a .csv, .tsv, .xlsx or .xls file) or a document (a .pdf, .docx, .txt, .png or .jpg file)';
   if (file.size > ONE_REQUEST) return `Choose a file up to ${sizeText(ONE_REQUEST)}`;
   return file;
 }
@@ -80,7 +80,7 @@ function AddFileDialog({ onClose }: { onClose: () => void }) {
           hint="Your name for it, one of them: Budget line, Customer visit, Supplier invoice. Ask understands it by this name." />
         <FileField label="Spreadsheet or document" required accept={ACCEPT} inputRef={input}
           onFiles={(files) => setDocument(DOCUMENT.test(files[0]?.name ?? ''))}
-          hint={`A spreadsheet (.csv, .tsv, .xlsx or .xls: its first row names the columns) or a document (.pdf, .txt, or a scan as .png or .jpg), up to ${sizeText(ONE_REQUEST)}.`} />
+          hint={`A spreadsheet (.csv, .tsv, .xlsx or .xls: its first row names the columns) or a document (.pdf, Word's .docx, .txt, or a scan as .png or .jpg), up to ${sizeText(ONE_REQUEST)}.`} />
         {document ? (
           <Checkbox label="Silo's AI may read it" hint={AI_READS} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
         ) : null}
@@ -119,7 +119,7 @@ function ReplaceFileDialog({ source, onClose }: { source: Source; onClose: () =>
         ? `Silo's AI reads it as it read the first, for the same fields, and its rows replace the ones read before. ${AI_READS}`
         : 'Its rows replace the ones read before. Keep the same columns, so your questions and calculations read as they did.'}>
       <form onSubmit={(event) => void submit(event)} aria-label="Replace with a newer file">
-        <FileField label={source.readByModel ? 'Document' : 'Spreadsheet'} required accept={source.readByModel ? '.pdf,.txt,.png,.jpg,.jpeg' : '.csv,.tsv,.xlsx,.xls'} inputRef={input} />
+        <FileField label={source.readByModel ? 'Document' : 'Spreadsheet'} required accept={source.readByModel ? '.pdf,.docx,.txt,.png,.jpg,.jpeg' : '.csv,.tsv,.xlsx,.xls'} inputRef={input} />
         {problem !== undefined ? <ErrorMessage error={problem} /> : null}
         {replace.error !== undefined ? <ErrorMessage error={replace.error} /> : null}
         <FormActions>

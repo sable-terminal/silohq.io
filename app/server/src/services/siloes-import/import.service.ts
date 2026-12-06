@@ -13,7 +13,7 @@
 //   confirming it makes it certain for good, recorded with the person and audited.
 
 import { PREBUILT, prebuiltOf } from './prebuilt.service.ts';
-import { documentRows } from './process.service.ts';
+import { documentForModel, documentRows } from './process.service.ts';
 import { extractDocument } from '../../contracts/model-gateway/extraction.contract.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import { charge } from '../../contracts/metering/charge.contract.ts';
@@ -70,7 +70,7 @@ export interface ImportDeps {
 
 export const NOT_PERMITTED = 'import.not_permitted';
 
-export const CARVEOUT_DISCLOSURE = 'The text of documents you import into this Silo (PDFs, text and images, read with a definition that has '
+export const CARVEOUT_DISCLOSURE = 'The text of documents you import into this Silo (PDFs, Word documents, text and images, read with a definition that has '
   + 'labelled or prose fields) is sent to a language model to read it, through a zero-retention endpoint, and is never logged. Tabular files '
   + '(CSV and TSV) are never sent to a model. Asset models and site plans are never sent to a model. The sound of recordings you store here '
   + '(audio files, and the audio track of videos) is sent to a speech model to transcribe it, in the same way.';
@@ -734,13 +734,14 @@ async function draftDocument(deps: ImportDeps, ctx: Context, siloId: string, fil
   }
   await clearedForSilo(deps, ctx, siloId);
   const bytes = await deps.store.get('siloes', file.objectStoreKey as ObjectKey);
+  // As Silo's AI is given it (a Word document as its text), refused before anything is charged where it cannot be read.
+  const forModel = await documentForModel(file, bytes);
   // Charged as a document extraction (68.8), keyed to this draft.
   await deps.services.call(charge, { body: { operation: 'document_extraction', correlationId: file.id, siloFileId: file.id } },
     { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `draft-${uuidv7().replaceAll('-', '')}` });
   const answer = await deps.services.call(extractDocument, {
     body: {
-      siloId, fileId: file.id, instructions: DRAFT_INSTRUCTIONS, output: DRAFT_OUTPUT,
-      document: { mediaType: file.contentType as 'application/pdf', contentBase64: bytes.toString('base64') },
+      siloId, fileId: file.id, instructions: DRAFT_INSTRUCTIONS, output: DRAFT_OUTPUT, document: forModel,
     },
   }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 300_000 });
   const proposed = answer.output as { objects?: { name: string; identifier?: string; fields: { name: string; type: string; label?: string; instruction?: string }[] }[] };

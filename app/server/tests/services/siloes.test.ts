@@ -4,6 +4,7 @@
 // and Import from upload to rows, the carve-out, document extraction with its flag, and
 // confirmation. BigQuery is the in-memory fake; object storage is in memory too.
 
+import { docx } from '../fixtures/documents.fixture.ts';
 import { replaySiloPurges } from '../../src/contracts/platform/purgeLedger.contract.ts';
 import { LOCAL } from '../infra/services.helper.ts';
 import { getCloneStatesAt } from '../../src/contracts/canvas-layout/stateRule.contract.ts';
@@ -871,6 +872,23 @@ describe('Import (spec 68)', () => {
 
     rc.modelReplies.push({ objects: [{ name: 'Invoice', fields: [{ name: 'Not A Name', type: 'string', label: 'x' }] }] });
     await assert.rejects(gateway.call(draftDefinition, { params: { siloId: silo.id }, body: { fileId: file.id } }, rc.cell.as(rc.root)), { code: 'import.draft_invalid' });
+  });
+
+  test('a Word document is drafted from as any document is: Silo\'s AI is given its text', async () => {
+    const loose = await gateway.call(createSource, { params: { siloId: silo.id }, body: { kind: 'upload' } }, rc.cell.as(rc.root));
+    const bytes = docx(['Invoice number: INV-8', 'Supplier: Brill plc', 'Total: 75.00']);
+    const file = await gateway.call(uploadFile, {
+      params: { siloId: silo.id, sourceId: loose.id }, body: { filename: 'invoice.docx', contentBase64: bytes.toString('base64') },
+    }, { ...rc.cell.as(rc.root), idempotencyKey: crypto.randomUUID() });
+    assert.equal(file.contentClass, 'structured', 'a document, never a table');
+    const asked = rc.modelRequests.length;
+    rc.modelReplies.push({ objects: [{ name: 'Invoice', identifier: 'invoice_number', fields: [
+      { name: 'invoice_number', type: 'string', label: 'Invoice number' }, { name: 'total', type: 'decimal', label: 'Total' },
+    ] }] });
+    rc.modelReplies.push({ rows: [{ object: 'Invoice', fields: { invoice_number: { value: 'INV-8' }, total: { value: '75.00' } } }] });
+    const draft = await gateway.call(draftDefinition, { params: { siloId: silo.id }, body: { fileId: file.id } }, rc.cell.as(rc.root));
+    assert.deepEqual([draft.probe.rows, draft.probe.identifierUnique], [1, true]);
+    assert.match(JSON.stringify(rc.modelRequests[asked]!.body), /Supplier: Brill plc/, 'its text, as Silo\'s AI is given it');
   });
 
   test('the prebuilt catalogue (68.3): structure only; published as the catalogue holds it, or through the builder', async () => {

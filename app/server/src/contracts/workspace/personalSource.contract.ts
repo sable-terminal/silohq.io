@@ -13,8 +13,8 @@ import { recordValue } from '../../utils/recordValue.util.ts';
 
 /** Spreadsheets, read without a model. */
 export const OWN_TABLE_EXTENSIONS = ['csv', 'tsv', 'xlsx', 'xls'] as const;
-/** Documents (a PDF, text, or a scan), read by Silo's AI where the person says it may, as their Silo's carve-out discloses. */
-export const OWN_DOCUMENT_EXTENSIONS = ['pdf', 'txt', 'png', 'jpg', 'jpeg'] as const;
+/** Documents (a PDF, a Word document, text, or a scan), read by Silo's AI where the person says it may, as their Silo's carve-out discloses. */
+export const OWN_DOCUMENT_EXTENSIONS = ['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg'] as const;
 /** The files a person's own data may be. */
 export const OWN_FILE_EXTENSIONS = [...OWN_TABLE_EXTENSIONS, ...OWN_DOCUMENT_EXTENSIONS] as const;
 
@@ -49,7 +49,7 @@ const words = z.string().trim().min(1).max(200);
 const file = {
   /** As chosen: shown to them, never used in a key. */
   filename: z.string().trim().min(1).max(255).refine((f) => OWN_FILE_EXTENSIONS.some((x) => f.toLowerCase().endsWith(`.${x}`)),
-    'a spreadsheet (a .csv, .tsv, .xlsx or .xls file) or a document (a .pdf, .txt, .png or .jpg file)'),
+    'a spreadsheet (a .csv, .tsv, .xlsx or .xls file) or a document (a .pdf, .docx, .txt, .png or .jpg file)'),
   contentBase64: recordValue(z.base64().min(4)),
 };
 
