@@ -4,17 +4,17 @@
 // - A calculation of theirs, or a set of conditions on one type, becomes a computed property of the type: a function of
 //   kind computed_property whose expression Silo wrote (from their recipe, or their set's condition), never they, so it is
 //   published under ontology.propose; and the type with the property added.
-// - Their name for a kind of thing, a property or a metric becomes the organisation's display name for it.
+// - Their name for a kind of thing, a property, a link (read from each end) or a metric becomes the organisation's name for it.
 
 import type { z } from 'zod';
-import type { MetricDefinition } from '../../contracts/ontology/element.contract.ts';
+import type { LinkTypeDefinition, MetricDefinition } from '../../contracts/ontology/element.contract.ts';
 import type { proposeOwnElement as contract } from '../../contracts/ontology/proposal.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { Content } from './content.service.ts';
 import { demand, mainBranch, person, type Context, type OntologyDeps } from './deps.service.ts';
-import { putFunction, putMetric, putObjectType } from './elements.service.ts';
+import { putFunction, putLinkType, putMetric, putObjectType } from './elements.service.ts';
 import { definitionOf } from './overlap.service.ts';
 import { readContent } from './store.service.ts';
 import { openBranch, submitProposal } from './versioning.service.ts';
@@ -27,6 +27,33 @@ function apiNameFrom(words: string, taken: ReadonlySet<string>): string {
   let name = /^[a-z]/.test(base) ? base : `p_${base}`.slice(0, 56);
   for (let n = 2; taken.has(name); n += 1) name = `${base.slice(0, 52)}_${n}`;
   return name;
+}
+
+/** An organisation link type as a definition putLinkType reads back: its ends by API name, its routes by position. */
+function linkDefinitionOf(id: string, content: Content): LinkTypeDefinition | undefined {
+  const l = content.linkTypes.find((x) => x.id === id && x.status !== 'retired');
+  const from = l === undefined ? undefined : content.objectTypes.find((t) => t.id === l.fromTypeId);
+  const to = l === undefined ? undefined : content.objectTypes.find((t) => t.id === l.toTypeId);
+  if (l === undefined || from === undefined || to === undefined) return undefined;
+  const routes = [...l.routes].sort((a, b) => a.position - b.position);
+  const position = new Map(routes.map((r, i) => [r.id, i]));
+  return {
+    forwardName: l.forwardName, reverseName: l.reverseName, from: from.apiName, to: to.apiName, cardinality: l.cardinality,
+    routes: routes.map((r) => ({
+      connectionId: r.connectionId, sourceObject: r.sourceObject, foreignKeyField: r.foreignKeyField, referencedField: r.referencedField,
+      ...(r.junctionObject === null ? {} : { junctionObject: r.junctionObject }),
+      ...(r.referencedConnectionId == null ? {} : { referencedConnectionId: r.referencedConnectionId }),
+      ...(r.referencedObject == null ? {} : { referencedObject: r.referencedObject }),
+      origin: r.origin,
+    })),
+    ...(l.defaultRouteId === null || !position.has(l.defaultRouteId) ? {} : { defaultRoute: position.get(l.defaultRouteId)! }),
+    ...(l.properties === undefined ? {} : {
+      properties: l.properties.map((p) => ({
+        apiName: p.apiName, displayName: p.displayName, ...(p.description === null ? {} : { description: p.description }), dataType: p.dataType,
+        fields: p.mappings.flatMap((m) => (position.has(m.routeId) ? [{ route: position.get(m.routeId)!, field: m.fieldPath }] : [])),
+      })),
+    }),
+  } as LinkTypeDefinition;
 }
 
 /** An organisation metric as a definition putMetric reads back, its properties by API name. */
@@ -68,6 +95,12 @@ export async function proposeOwnElement(deps: OntologyDeps, ctx: Context, input:
       computedFunctionVersionId: fn.element.version.id, mappings: [],
     });
     await putObjectType(deps, ctx, branch.id, t.apiName, def);
+  } else if (input.element === 'link_type') {
+    const def = linkDefinitionOf(input.elementId, content);
+    const link = content.linkTypes.find((l) => l.id === input.elementId);
+    if (def === undefined || link === undefined) throw new AppError('not_found', 'no such link in the organisation\'s model', { code: 'ontology.element_not_found' });
+    apiName = link.apiName;
+    await putLinkType(deps, ctx, branch.id, link.apiName, { ...def, forwardName: input.displayName, ...(input.reverseName === undefined ? {} : { reverseName: input.reverseName }) });
   } else if (input.element === 'metric') {
     const def = metricDefinitionOf(input.elementId, content);
     const metric = content.metrics.find((m) => m.id === input.elementId);

@@ -344,6 +344,34 @@ describe('ranking (spec 38.7)', () => {
   });
 });
 
+describe('their own model: what they use most first', () => {
+  test('findings on the types the reader uses most come first across every finding, newest first within each', async () => {
+    const supplier = r.type('supplier').id;
+    const order = r.type('order').id;
+    // An older finding on orders: a copy of a supplier finding and its run, a week earlier.
+    const { rows: [one] } = await r.cell.migrate.query(
+      'select id, detector_run_id from recognition.findings where organisation_id = $1 and object_type_id = $2 and superseded_at is null order by raised_at desc limit 1', [r.cell.org, supplier]);
+    const runId = crypto.randomUUID();
+    const findingId = crypto.randomUUID();
+    await r.cell.migrate.query(`insert into recognition.detector_runs select * from jsonb_populate_record(null::recognition.detector_runs,
+      (select to_jsonb(d) || jsonb_build_object('id', $1::uuid, 'object_type_id', $2::uuid) from recognition.detector_runs d where d.id = $3))`, [runId, order, one.detector_run_id]);
+    await r.cell.migrate.query(`insert into recognition.findings select * from jsonb_populate_record(null::recognition.findings,
+      (select to_jsonb(f) || jsonb_build_object('id', $1::uuid, 'object_type_id', $2::uuid, 'detector_run_id', $3::uuid, 'raised_at', f.raised_at - interval '7 days',
+         'properties', jsonb_build_array('units'))
+         from recognition.findings f where f.id = $4))`, [findingId, order, runId, one.id]);
+    const list = (query: Record<string, string>) => r.gateway.call(listFindings, { query: query as never }, r.cell.as(r.root));
+    const newest = (await list({ limit: '500' })).findings;
+    assert.equal(newest[0]!.objectTypeId, supplier, 'newest first');
+    assert.ok(newest.findIndex((f) => f.id === findingId) > 0, 'the older finding after a newer one');
+    const first = (await list({ limit: '1', firstTypeIds: order })).findings;
+    assert.deepEqual(first.map((f) => f.id), [findingId], 'orders first, though older and beyond what one page read');
+    const both = (await list({ limit: '500', firstTypeIds: `${supplier},${order}` })).findings;
+    const suppliers = both.filter((f) => f.objectTypeId === supplier).length;
+    assert.ok(both.slice(0, suppliers).every((f) => f.objectTypeId === supplier), 'in the order given');
+    assert.equal(both[suppliers]!.id, findingId);
+  });
+});
+
 describe('run states the population decides (spec 38.2)', () => {
   test('a population over the federated bound is refused, never computed in part', async () => {
     const out = await run(r.type('event').id, ['unmatched_record']);

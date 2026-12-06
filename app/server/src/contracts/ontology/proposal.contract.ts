@@ -300,7 +300,7 @@ export const confirmDecisions = defineContract({
  * - property: a calculation of theirs, or a set of conditions on one type, as a computed property of the type. Its
  *   expression is written by Silo from their recipe or their set's condition, never by them, so it is published as a
  *   computed-property function under ontology.propose rather than function.author.
- * - name: their name for a kind of thing, a property or a metric, as the organisation's display name for it.
+ * - name: their name for a kind of thing, a property, a link or a metric, as the organisation's name for it.
  */
 export const proposeOwnElement = defineContract({
   service: 'ontology', name: 'proposeOwnElement', method: 'POST', path: '/v1/ontology/own-proposals', callers: ['compile'],
@@ -315,8 +315,10 @@ export const proposeOwnElement = defineContract({
       title: z.string().trim().min(1).max(200),
     }),
     z.strictObject({
-      kind: z.literal('name'), element: z.enum(['object_type', 'property', 'metric']), elementId: z.uuid(), objectTypeId: z.uuid().optional(),
+      kind: z.literal('name'), element: z.enum(['object_type', 'property', 'link_type', 'metric']), elementId: z.uuid(), objectTypeId: z.uuid().optional(),
+      /** A link's: its name read from its first type; reverseName, from its second. */
       displayName: z.string().trim().min(1).max(200), pluralName: z.string().trim().min(1).max(200).optional(),
+      reverseName: z.string().trim().min(1).max(100).optional(),
       title: z.string().trim().min(1).max(200),
     }),
   ]),

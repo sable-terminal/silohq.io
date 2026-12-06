@@ -2934,6 +2934,15 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
     assert.equal((await invoiceType()).properties.find((p) => p.identityId === prop('invoice', 'status'))!.displayName, 'Stage');
     assert.ok(!(await mine()).names.some((n) => n.id === named.id), 'theirs gave way: everyone calls it so now');
 
+    // A link's names, read from each end, likewise.
+    const linked = await gateway.call(setMyName, { body: { elementKind: 'link_type', elementId: link('supplier_invoices').id, name: 'Bills', reverseName: 'Billed by' } }, cell.as(root));
+    const linkName = await gateway.call(proposeMyName, { params: { nameId: linked.id } }, cell.as(root));
+    assert.equal(linkName.apiName, 'supplier_invoices');
+    await decide(linkName.proposalId);
+    const renamed = (await gateway.call(getManifest, { query: {} }, cell.as(root))).linkTypes.find((l) => l.id === link('supplier_invoices').id)!;
+    assert.deepEqual([renamed.forwardName, renamed.reverseName, renamed.routes.length], ['Bills', 'Billed by', link('supplier_invoices').routes.length], 'its routes as they were');
+    assert.ok(!(await mine()).names.some((n) => n.id === linked.id));
+
     // A set of conditions becomes a yes-or-no property of its type; a list of things is shared instead.
     const large = await gateway.call(saveObjectSet, { body: { name: 'Large invoices', definition: {
       kind: 'filter', base: { objectTypeId: invoice() }, predicate: { cel: 'object.total > 500.0', properties: [prop('invoice', 'total')] },

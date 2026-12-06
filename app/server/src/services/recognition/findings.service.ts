@@ -138,6 +138,8 @@ export async function listFindings(deps: RecognitionDeps, ctx: Context, query: {
   lensId?: string | undefined; limit: number;
   /** Their own model: findings they dismissed too (to change their mind). */
   includeDismissedByYou?: boolean | undefined;
+  /** Their own model: findings on these types first (those they use most), across every finding. */
+  firstTypeIds?: readonly string[] | undefined;
 }): Promise<{ findings: FindingView[]; withheld: number; silenced: number }> {
   const who = actor(ctx);
   if (query.lensId !== undefined) member(ctx);
@@ -150,7 +152,7 @@ export async function listFindings(deps: RecognitionDeps, ctx: Context, query: {
     const detectorId = byKey ?? query.detectorId;
     const rows = await findingRepo.list(db, {
       ...(query.objectTypeId === undefined ? {} : { objectTypeId: query.objectTypeId }), ...(detectorId === undefined ? {} : { detectorId }),
-      includeSuperseded: query.includeSuperseded, limit: query.limit,
+      includeSuperseded: query.includeSuperseded, limit: query.limit, ...(query.firstTypeIds === undefined ? {} : { firstTypeIds: query.firstTypeIds }),
     });
     return assemble(db, rows, manifest, query.lensId, who.membershipId);
   }, { readOnly: true });

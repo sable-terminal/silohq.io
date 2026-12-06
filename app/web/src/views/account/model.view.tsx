@@ -355,7 +355,7 @@ export function YourModel() {
                       current: n,
                     })}>Change</Button>
                   ) : null}
-                  {n.elementKind === 'link_type' || namedThing(n, lookup, metricNames) === undefined ? null : n.proposalId === null
+                  {namedThing(n, lookup, metricNames) === undefined ? null : n.proposalId === null
                     ? <Button size="sm" variant="ghost" onClick={() => setProposing({ kind: 'name', id: n.id, name: n.name })}>Propose to the organisation</Button>
                     : <span className={styles.muted}>Proposed</span>}
                   <Button size="sm" variant="ghost" pending={remove.pending}

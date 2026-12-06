@@ -5,7 +5,8 @@
 // - A calculation becomes a computed property of its type: Silo writes its expression from the recipe, by the
 //   organisation's API names, as the planner works it out for them now. Once main has it, theirs gives way: their metrics
 //   read the organisation's property, and their name for it stays theirs where it differs.
-// - A name becomes the organisation's name for the kind of thing, property or metric. Once main calls it so, theirs goes.
+// - A name becomes the organisation's name for the kind of thing, property, link (each end's) or metric. Once main calls
+//   it so, theirs goes.
 // - A set of conditions on one type becomes a yes-or-no computed property of the type, its condition the set's. A list of
 //   objects is not a rule the organisation keeps: it is shared instead. Once main has it, the set leaves their model (the
 //   saved set stays).
@@ -77,16 +78,15 @@ export async function proposeMyNameNow(deps: CompileDeps, ctx: HandlerContext, n
   const row = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => personalNameRepo.findById(db, nameId), { readOnly: true });
   if (row === undefined || row.membershipId !== me.membershipId) throw new AppError('not_found', 'you have no name by that id', { code: 'compile.name_unknown' });
   if (row.proposalId !== null) throw new AppError('conflict', 'it is proposed already: its proposal is being decided', { code: 'compile.element_proposed' });
-  if (row.elementKind === 'link_type') {
-    throw new AppError('conflict', 'a link is called as each end reads it, so its names stay yours: propose the kinds of thing it joins instead', { code: 'compile.propose_link_name' });
-  }
   const visible = row.elementKind === 'object_type' ? access.types.has(row.elementId)
     : row.elementKind === 'property' ? access.types.get(row.objectTypeId!)?.properties.has(row.elementId) === true
-      : (access.manifest.metrics ?? []).some((m) => m.id === row.elementId);
+      : row.elementKind === 'link_type' ? access.links.has(row.elementId)
+        : (access.manifest.metrics ?? []).some((m) => m.id === row.elementId);
   if (!visible) throw new AppError('conflict', 'it names something you can no longer see', { code: 'compile.name_unreadable' });
   const proposed = await propose(deps, ctx, {
     kind: 'name', element: row.elementKind, elementId: row.elementId, ...(row.objectTypeId === null ? {} : { objectTypeId: row.objectTypeId }),
-    displayName: row.name, ...(row.pluralName === null ? {} : { pluralName: row.pluralName }), title: `Call it ${row.name}`,
+    displayName: row.name, ...(row.pluralName === null ? {} : { pluralName: row.pluralName }), ...(row.reverseName === null ? {} : { reverseName: row.reverseName }),
+    title: `Call it ${row.name}`,
   });
   await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     await personalNameRepo.update(db, row.id, { proposalId: proposed.proposalId });
@@ -161,10 +161,12 @@ export async function adoptMergedOwn(deps: CompileDeps, ctx: HandlerContext, acc
       await event('personal_calculation_adopted', 'personal_calculation', row.id, { property_id: identityId });
     }
     for (const row of names.filter((n) => n.proposalId !== null)) {
+      const link = row.elementKind === 'link_type' ? access.manifest.linkTypes.find((l) => l.id === row.elementId) : undefined;
       const now = row.elementKind === 'object_type' ? access.types.get(row.elementId)?.type.displayName
         : row.elementKind === 'property' ? access.types.get(row.objectTypeId!)?.properties.get(row.elementId)?.property.displayName
-          : (access.manifest.metrics ?? []).find((m) => m.id === row.elementId)?.displayName;
-      if (now !== row.name) continue;
+          : row.elementKind === 'link_type' ? link?.forwardName
+            : (access.manifest.metrics ?? []).find((m) => m.id === row.elementId)?.displayName;
+      if (now !== row.name || (link !== undefined && row.reverseName !== null && link.reverseName !== row.reverseName)) continue;
       await personalNameRepo.remove(db, row.id);
       await event('personal_name_adopted', 'personal_name', row.id, { element_id: row.elementId });
     }

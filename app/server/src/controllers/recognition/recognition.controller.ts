@@ -82,6 +82,7 @@ export function recognitionController(deps: RecognitionDeps): {
         objectTypeId: input.query.objectTypeId, detector: input.query.detector, detectorId: input.query.detectorId,
         includeSuperseded: input.query.includeSuperseded === 'true',
         lensId: input.query.lensId, limit: input.query.limit, includeDismissedByYou: input.query.includeDismissedByYou === 'true',
+        firstTypeIds: input.query.firstTypeIds?.split(','),
       }),
     },
     getFinding: { handle: (input, ctx) => findings.getFinding(deps, ctx, input.params.findingId, input.query.lensId) },

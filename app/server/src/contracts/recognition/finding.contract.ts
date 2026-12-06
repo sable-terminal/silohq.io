@@ -197,6 +197,11 @@ export const listFindings = defineContract({
     lensId: z.uuid().optional(),
     /** The reader's own dismissals are silenced for them unless they ask to see those too (to change their mind). */
     includeDismissedByYou: z.enum(['true', 'false']).default('false'),
+    /**
+     * Their own model: findings on these types first, in this order (the types the reader uses most, as their model has
+     * learned), newest first within each, across every finding rather than within the newest read. Comma separated.
+     */
+    firstTypeIds: z.string().regex(/^[0-9a-f-]{36}(,[0-9a-f-]{36}){0,19}$/).optional(),
     limit: z.coerce.number().int().min(1).max(500).default(100),
   }),
   response: z.object({

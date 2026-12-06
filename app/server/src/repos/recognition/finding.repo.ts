@@ -36,6 +36,8 @@ export const findingRepo = {
     objectTypeId?: string; objectTypeIds?: readonly string[]; detectorId?: string; includeSuperseded: boolean; ids?: readonly string[];
     /** Raised after this moment (Home's "new findings", spec 33.7). */
     raisedSince?: string; limit: number;
+    /** Their own model: findings on these types first, in this order (the types the reader uses most), newest first within each. */
+    firstTypeIds?: readonly string[];
   }): Promise<Finding[]> {
     const params: unknown[] = [];
     const terms: string[] = [];
@@ -46,10 +48,15 @@ export const findingRepo = {
     if (filter.objectTypeIds !== undefined) add((n) => `object_type_id = any($${n}::uuid[])`, filter.objectTypeIds);
     if (filter.raisedSince !== undefined) add((n) => `raised_at > $${n}`, filter.raisedSince);
     if (!filter.includeSuperseded) terms.push('superseded_at is null');
+    let first = '';
+    if (filter.firstTypeIds !== undefined && filter.firstTypeIds.length > 0) {
+      params.push(filter.firstTypeIds);
+      first = `coalesce(array_position($${params.length}::uuid[], object_type_id), 2147483647), `;
+    }
     params.push(filter.limit);
     const { rows } = await db.query(
       `select ${findingTable.select} from recognition.findings ${terms.length > 0 ? `where ${terms.join(' and ')}` : ''}
-       order by raised_at desc, id limit $${params.length}`, params);
+       order by ${first}raised_at desc, id limit $${params.length}`, params);
     return rows as Finding[];
   },
 

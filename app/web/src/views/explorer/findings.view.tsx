@@ -312,17 +312,18 @@ function FindingsList() {
   const [superseded, setSuperseded] = useState(false);
   // Their own dismissals are hidden from them, unless they ask to see them (to change their mind).
   const [dismissed, setDismissed] = useState(false);
+  // Their own model, stage 4: findings on the types they use most come first (newest first within each), saying so: put
+  // first by the server across every finding, not only within the newest read.
+  const { learning } = useLearning();
+  const usedTypes = useMemo(() => learnedOf(learning, 'object_type'), [learning]);
+  const firstTypeIds = type === '' && usedTypes.length > 0 ? usedTypes.slice(0, 20).map((u) => u.elementId).join(',') : undefined;
   const findings = useQuery('listRecognitionFindings', {
     query: { ...(type === '' ? {} : { objectTypeId: type }), ...(detector === '' ? {} : { detector }), includeSuperseded: superseded ? 'true' : 'false',
-      includeDismissedByYou: dismissed ? 'true' : 'false', limit: 200 },
+      includeDismissedByYou: dismissed ? 'true' : 'false', limit: 200, ...(firstTypeIds === undefined ? {} : { firstTypeIds }) },
   }, { keepPrevious: true });
   const rank = useMutation('rankRecognitionFindings', { refresh: false });
   const [ranked, setRanked] = useState<Map<string, { position: number; citation: string }> | undefined>(undefined);
   const detectors = useMemo(() => [...new Set(findings.data?.findings.map((f) => f.detector) ?? [])].sort(), [findings.data]);
-
-  // Their own model, stage 4: findings on the types they use most come first (newest first within each), saying so.
-  const { learning } = useLearning();
-  const usedTypes = useMemo(() => learnedOf(learning, 'object_type'), [learning]);
   const rows = useMemo(() => {
     const list = findings.data?.findings ?? [];
     if (ranked === undefined) return firstByGroup(list, (f) => f.objectTypeId, usedTypes);
