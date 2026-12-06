@@ -71,6 +71,7 @@ describe('the rules (pure)', () => {
 
 const SUPPLIERS = Array.from({ length: 8 }, (_, i) => ({ supplier_code: `SUP-0${i + 1}`, name: `Supplier ${i + 1}` }));
 const DELIVERIES = Array.from({ length: 40 }, (_, i) => ({ delivery_id: `GRN-${9001 + i}`, supplier_code: `SUP-0${(i % 8) + 1}`, lot_number: `LT-26${String(i).padStart(2, '0')}` }));
+const RETURNS = DELIVERIES.slice(0, 12).map((d, i) => ({ return_id: `RMA-${i + 1}`, delivery_id: d.delivery_id, reason: ['damaged', 'wrong part'][i % 2] }));
 const INSPECTIONS = DELIVERIES.map((d, i) => ({
   inspection_id: `INS-${i + 1}`, supplier_code: d.supplier_code, lot_number: d.lot_number, result: ['A', 'C', 'R'][i % 3], note: `checked ${i % 5}`,
 }));
@@ -83,7 +84,8 @@ const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
 const rest = (path: string) => ({ kind: 'rest', request: { method: 'GET', path, query: {} }, records: { jsonata: '$' } });
 const field = (name: string) => ({ name, type: 'string', nullable: false });
 
-async function connect(slug: string, objects: unknown[]): Promise<string> {
+/** Connected and tested; live unless `live` is false (as a system is when its types are confirmed while connecting it). */
+async function connect(slug: string, objects: unknown[], live = true): Promise<string> {
   const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
   await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
     schemaVersion: '1', identity: { name: slug, provider: 'Example', version: '1.0.0' },
@@ -92,7 +94,7 @@ async function connect(slug: string, objects: unknown[]): Promise<string> {
   }) } }, keyed(root));
   let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: slug, owningScopeId: cell.scopes['engineering']! } }, keyed(root));
   await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
-  for (const move of ['probe', 'confirm', 'activate'] as const) {
+  for (const move of live ? ['probe', 'confirm', 'activate'] as const : ['probe', 'confirm'] as const) {
     if (move === 'confirm') await cell.passConformance(connection.id);
     connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
   }
@@ -103,7 +105,7 @@ before(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
-    const body: Record<string, unknown> = { '/erp/suppliers': SUPPLIERS, '/erp/deliveries': DELIVERIES, '/qms/inspections': INSPECTIONS };
+    const body: Record<string, unknown> = { '/erp/suppliers': SUPPLIERS, '/erp/deliveries': DELIVERIES, '/qms/inspections': INSPECTIONS, '/wms/returns': RETURNS };
     const rows = body[req.url!.split('?')[0]!];
     if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
     res.end(JSON.stringify(rows));
@@ -152,5 +154,19 @@ describe('deriving two systems', () => {
     const links = manifest.linkTypes.filter((l) => l.toTypeId === inspection.id);
     assert.equal(links.length, 2);
     assert.ok(links.every((l) => l.routes[0]!.referencedConnectionId === erp && l.routes[0]!.connectionId === qms));
+  });
+
+  test('a system whose types are made before it goes live still has its links found (walkthrough, 6 Dec 2026)', async () => {
+    // As connecting from documentation does it: tested and confirmed, its types made, then live.
+    const wms = await connect('wms', [
+      { name: 'returns', identifier: ['return_id'], source: rest('/returns'), fields: [field('return_id'), field('delivery_id'), field('reason')] },
+    ], false);
+    const out = await gateway.call(deriveAndApply, { body: { connectionId: wms } }, keyed(root));
+    assert.equal(out.outcome, 'applied');
+    if (out.outcome !== 'applied') return;
+    const links = out.proposal.decisions.filter((d) => d.kind === 'link_type');
+    assert.deepEqual(links.map((d) => (d.definition as { routes: { foreignKeyField: string; referencedObject?: string }[] }).routes[0]!).map((r) => [r.foreignKeyField, r.referencedObject]),
+      [['delivery_id', 'deliveries']], 'read as it is being built, its returns are linked to the ERP\'s deliveries');
+    assert.equal(links[0]!.status, 'accepted');
   });
 });

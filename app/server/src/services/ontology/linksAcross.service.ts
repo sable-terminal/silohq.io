@@ -23,6 +23,7 @@
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
+import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import type { ProfileView } from './profiles.service.ts';
 import { PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
@@ -116,7 +117,18 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
     if (reads >= MAX_OBJECTS) return undefined;
     reads += 1;
     try {
-      const out = await deps.services.call(readObject, { body: { connectionId: s.connectionId, reason: 'query', step: { object: o.name, fields: [...new Set([...(known?.keys() ?? []), ...fields])], limit: READ_ROWS } } }, options);
+      const step = { object: o.name, fields: [...new Set([...(known?.keys() ?? []), ...fields])], limit: READ_ROWS };
+      const call = (reason: 'query' | 'probe') => deps.services.call(readObject, { body: { connectionId: s.connectionId, reason, step } }, options);
+      let out: Awaited<ReturnType<typeof call>>;
+      try {
+        out = await call('query');
+      } catch (error) {
+        // Walkthrough, 6 Dec 2026: a system's types are made when a person confirms them, before it goes live, and a
+        // query of a connection that is not live is refused, so its links into the other systems were never found. The
+        // system being derived is read as it is being built: a probe, as the builder reads it.
+        if (!(s.connectionId === source.connectionId && isAppError(error) && error.code === 'connection.not_active')) throw error;
+        out = await call('probe');
+      }
       const by = new Map<string, string[]>();
       for (const f of new Set([...(known?.keys() ?? []), ...fields])) {
         by.set(f, [...new Set(out.rows.map((r) => text(r[f])).filter((v): v is string => v !== null))].slice(0, MAX_VALUES));
