@@ -68,6 +68,8 @@
   font-weight: 750;
   letter-spacing: -0.05em;
   line-height: 1.05;
+  /* The gradient is painted only within the box: room below for the tails of g and y. */
+  padding-bottom: 0.16em;
   background: linear-gradient(90deg, #fff, var(--violet-light));
   -webkit-background-clip: text;
   background-clip: text;
