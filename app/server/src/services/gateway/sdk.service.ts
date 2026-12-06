@@ -240,6 +240,11 @@ export class Silo {
     return this.tool('get_object', { objectType: type, id });
   }
 
+  /** One object's history across systems, newest first: its systems' dates, observed changes, Actions and findings. */
+  history<T extends ObjectTypeName>(type: T, id: string, limit?: number): Promise<{ outcome: string; entries?: unknown[]; sources?: unknown }> {
+    return this.tool('object_history', { objectType: type, id, ...(limit === undefined ? {} : { limit }) });
+  }
+
   /** A question in words, put to Silo's own AI (charged as a question). */
   ask(question: string): Promise<unknown> { return this.tool('ask', { question }); }
 

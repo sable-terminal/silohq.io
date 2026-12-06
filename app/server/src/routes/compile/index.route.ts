@@ -3,6 +3,7 @@
 // planner's bounds and a charge, then run by the executor. Structured plans enter at
 // compile without a model call.
 
+import { readObjectHistory } from '../../contracts/compile/objectHistory.contract.ts';
 import {
   comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runNamedPlan, runPlanBehind, suggestQuestions,
 } from '../../contracts/compile/compile.contract.ts';
@@ -46,7 +47,7 @@ export const service = defineService({
         route(readMyLearning, own.readMyLearning), route(recordMyUses, own.recordMyUses), route(setMyLearning, own.setMyLearning), route(resetMyLearning, own.resetMyLearning),
         route(listMyShares, own.listMyShares), route(shareMyElement, own.shareMyElement), route(removeMyShare, own.removeMyShare),
         route(copySharedElement, own.copySharedElement), route(proposeMyMetric, own.proposeMyMetric),
-        route(proposeMyCalculation, own.proposeMyCalculation), route(proposeMyName, own.proposeMyName), route(proposeMySet, own.proposeMySet), route(readMyObjectView, own.readMyObjectView), route(carryMyMetric, own.carryMyMetric),
+        route(proposeMyCalculation, own.proposeMyCalculation), route(proposeMyName, own.proposeMyName), route(proposeMySet, own.proposeMySet), route(readMyObjectView, own.readMyObjectView), route(carryMyMetric, own.carryMyMetric), route(readObjectHistory, own.readObjectHistory),
       ],
     };
   },

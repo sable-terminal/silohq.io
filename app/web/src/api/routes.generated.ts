@@ -618,6 +618,7 @@ export const ROUTES = {
   readMyPermissions: { method: 'GET', path: '/api/v1/session/permissions', keyed: false, session: 'complete', access: 'own', writes: false },
   readNotification: { method: 'GET', path: '/api/v1/notifications/:notificationId', keyed: false, session: 'complete', access: 'own', writes: false },
   readObjectChanges: { method: 'POST', path: '/api/v1/siloes/object-changes', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
+  readObjectHistory: { method: 'POST', path: '/api/v1/objects/history', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
   readObjectView: { method: 'POST', path: '/api/v1/objects/view', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
   readOntology: { method: 'GET', path: '/api/v1/ontology', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   readOntologyBranch: { method: 'GET', path: '/api/v1/ontology/branches/:branchId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
@@ -1540,6 +1541,7 @@ export interface Routes {
   readMyPermissions: typeof m0.readMyPermissions;
   readNotification: typeof m18.readNotification;
   readObjectChanges: typeof m30.readObjectChanges;
+  readObjectHistory: typeof m22.readObjectHistory;
   readObjectView: typeof m22.readObjectView;
   readOntology: typeof m20.readOntology;
   readOntologyBranch: typeof m20.readOntologyBranch;

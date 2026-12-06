@@ -32,6 +32,13 @@
   font-size: var(--text-lg);
 }
 
+.blockSubtitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .tableWrap {
   overflow: auto;
   border: 1px solid var(--border);

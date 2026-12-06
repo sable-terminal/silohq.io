@@ -5,6 +5,7 @@
 // auth, connect-registry, ontology, connect-runtime, pushdown-compiler, model-gateway,
 // metering, resolution, planner, executor and compile.
 
+import { readObjectHistory } from '../../src/contracts/compile/objectHistory.contract.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -3000,5 +3001,16 @@ describe('each person\'s own model, stage 6: sharing, and proposing to the organ
       cell.as(viewer)).catch(() => undefined);
     const theirs = await open(viewer).catch(() => undefined);
     if (theirs !== undefined) assert.ok(!theirs.properties.some((p) => p.apiName === 'doubled'), 'they may not see the total in full');
+
+    // D426: its one history across systems: what its systems date it, each part said read or not.
+    const history = await gateway.call(readObjectHistory, { body: { objectTypeId: invoice(), objectId: first.id } }, cell.as(root));
+    assert.equal(history.outcome, 'history');
+    if (history.outcome !== 'history') return;
+    // This cell runs no recognition service: its findings are said to be unread, the rest shown.
+    assert.deepEqual([history.sources.dated, history.sources.captured, history.sources.actions, history.sources.findings], [true, 'unavailable', true, false]);
+    const issued = history.entries.filter((e) => e.kind === 'dated' && e.property === 'Issued on');
+    assert.ok(issued.length >= 1, JSON.stringify(history.entries.slice(0, 3)));
+    assert.ok(history.sources.systems.length >= 1);
+    assert.deepEqual((await gateway.call(readObjectHistory, { body: { objectTypeId: invoice(), objectId: crypto.randomUUID() } }, cell.as(root))).outcome, 'not_found');
   });
 });

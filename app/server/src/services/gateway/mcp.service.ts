@@ -174,6 +174,16 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'object_history', title: 'An object\'s history', readOnly: true,
+    description: 'One object\'s history across every system holding it, newest first: the dates each system holds for it (dates still to come first), the changes Silo observed where it keeps them, the Actions that changed it, and the findings naming it. Says which parts could not be read.',
+    input: z.strictObject({ objectType: z.string().max(200), id: z.uuid().describe('The object\'s id, as query returns it'), limit: z.int().min(1).max(200).optional() }),
+    async run(args: { objectType: string; id: string; limit?: number }, call) {
+      const v = await vocabularyOf(call);
+      const t = typeNamed(v, args.objectType);
+      return call('readObjectHistory', { body: { objectTypeId: t.id, objectId: args.id, limit: args.limit ?? 100 } });
+    },
+  },
+  {
     name: 'search', title: 'Search', readOnly: true,
     description: 'Find objects by words (a name, a code, a reference), across every type you may see or one type. Returns ids to open with get_object.',
     input: z.strictObject({ text: z.string().trim().min(1).max(200), objectType: z.string().max(200).optional() }),

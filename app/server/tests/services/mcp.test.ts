@@ -90,7 +90,7 @@ describe('Silo over MCP (D425)', () => {
     assert.equal((await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
     const listed = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const tools = listed.body.result.tools as { name: string; inputSchema: { type: string }; annotations: { readOnlyHint: boolean } }[];
-    assert.deepEqual(tools.map((t) => t.name), ['describe_model', 'query', 'ask', 'get_object', 'search', 'measure_metrics', 'propose_action', 'action_status', 'undo_action']);
+    assert.deepEqual(tools.map((t) => t.name), ['describe_model', 'query', 'ask', 'get_object', 'object_history', 'search', 'measure_metrics', 'propose_action', 'action_status', 'undo_action']);
     assert.ok(tools.every((t) => t.inputSchema.type === 'object'));
     assert.deepEqual(tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['propose_action', 'undo_action']);
     assert.equal((await rpc({ jsonrpc: '2.0', id: 3, method: 'resources/list' })).body.error.code, -32601);
@@ -128,6 +128,11 @@ describe('Silo over MCP (D425)', () => {
     assert.equal(kilo.isError, false, JSON.stringify(kilo.value));
     assert.equal(kilo.value.properties.rating, 95);
     assert.ok(kilo.value.links.some((l: { name: string }) => l.name === 'Orders'));
+    // D426: its history across systems, each part said read or not.
+    const history = await tool('object_history', { objectType: 'supplier', id: answer.value.objects[0].id });
+    assert.equal(history.isError, false, JSON.stringify(history.value));
+    assert.equal(history.value.outcome, 'history');
+    assert.equal(history.value.sources.dated, true);
 
     assert.deepEqual((await tool('measure_metrics')).value.metrics, []);
     const refused = await tool('propose_action', { action: 'close_supplier', records: answer.value.objects[0].records });

@@ -37,6 +37,7 @@ import { statementOf } from './findings.view.tsx';
 import { SeriesSection, seriesProperties } from './series.view.tsx';
 import { UndoConfirm, UndoNotice } from '../governance/undo.view.tsx';
 import { useConnectionNames } from '../../hooks/connections.hook.ts';
+import { useDirectory } from '../../hooks/directory.hook.ts';
 import { linkValueWords } from './linkValues.view.ts';
 import styles from './object.view.module.css';
 import { useAction } from '../../hooks/action.hook.ts';
@@ -262,23 +263,59 @@ function ActionsSection({ view }: { view: View }) {
 
 // ----------------------------------------------------------------------------- the other sections
 
+/**
+ * D426, its one history across systems: what each system dates it (dates still to come first), the changes Silo observed
+ * where it keeps them, the Actions that changed it and the findings naming it, newest first, each saying where it came
+ * from; and which parts could not be read.
+ */
 function Timeline({ view }: { view: View }) {
-  const changes = useQuery('readObjectChanges', { body: { objectTypeId: view.objectTypeId, objectId: view.id, limit: 50 } });
-  const name = (apiName: string) => view.properties.find((p) => p.apiName === apiName)?.displayName ?? humanise(apiName);
-  if (changes.status === 'error') return <ErrorMessage error={changes.error} onRetry={changes.refetch} />;
-  if (changes.data === undefined) return <Loading label="Reading its history" block={false} />;
-  const c = changes.data;
-  if (c.state !== 'silo') return <p className={styles.muted}>History is not kept for this type. <Link href="/siloes/capture/">Capture it in a Silo</Link> to see how it changes.</p>;
-  if (c.changes.length === 0) return <p className={styles.muted}>No changes observed{c.capturedFrom !== null ? <> since <Time value={c.capturedFrom} exact /></> : null}.</p>;
+  const history = useQuery('readObjectHistory', { body: { objectTypeId: view.objectTypeId, objectId: view.id, limit: 200 } });
+  const connectionName = useConnectionNames();
+  const people = useDirectory();
+  if (history.status === 'error') return <ErrorMessage error={history.error} onRetry={history.refetch} />;
+  if (history.data === undefined) return <Loading label="Reading its history" block={false} />;
+  if (history.data.outcome !== 'history') return <p className={styles.muted}>Its history could not be read: it may no longer be there for you.</p>;
+  const { entries, sources, more } = history.data;
+  const ahead = entries.filter((e) => e.kind === 'dated' && e.ahead);
+  const past = entries.filter((e) => !(e.kind === 'dated' && e.ahead));
+  const date = (at: string) => (/^\d{4}-\d{2}-\d{2}$/.test(at) ? <Time value={`${at}T00:00:00Z`} /> : <Time value={at} exact />);
+  const line = (e: (typeof entries)[number]) => {
+    switch (e.kind) {
+      case 'dated': return <><strong>{e.property}</strong> <span className={styles.muted}>in {connectionName(e.connectionId)}</span></>;
+      case 'changed': return (
+        <><strong>{e.property}</strong> changed:{' '}
+          {e.withheld !== null ? <span className={styles.muted}>{e.withheld === 'mask' ? 'masked' : 'redacted'}</span> : <>{describe(e.previousValue, 'string')} → {describe(e.newValue, 'string')}</>}
+          {' '}<span className={styles.muted}>observed in {connectionName(e.connectionId)}</span></>
+      );
+      case 'action': return (
+        <>{e.undo ? 'Undone by an Action' : 'Changed by an Action'}{e.fieldsChanged.length > 0 ? `: ${e.fieldsChanged.map(humanise).join(', ')}` : ''}{' '}
+          <span className={styles.muted}>by {people.nameOf(e.authorMembershipId)}{e.outcome === 'verified' ? '' : `, ${e.outcome === 'diverged' ? 'the system holds something else now' : 'it failed'}`}</span></>
+      );
+      case 'finding': return <>Finding: <Link href={findingHref(e.findingId) as never}>{humanise(e.detector)}</Link></>;
+    }
+  };
+  const key = (e: (typeof entries)[number], i: number) => `${e.kind}:${e.at}:${i}`;
   return (
-    <ol className={styles.timeline}>
-      {c.changes.map((x, i) => (
-        <li key={`${x.observedAt}:${x.property}:${i}`}>
-          <Time value={x.observedAt} exact /> <strong>{name(x.property)}</strong>:{' '}
-          {x.withheld !== null ? <span className={styles.muted}>{x.withheld === 'mask' ? 'masked' : 'redacted'}</span> : <>{describe(x.previousValue, 'string')} → {describe(x.newValue, 'string')}</>}
-        </li>
-      ))}
-    </ol>
+    <>
+      {ahead.length > 0 ? (
+        <>
+          <h3 className={styles.blockSubtitle}>Ahead</h3>
+          <ol className={styles.timeline}>{ahead.map((e, i) => <li key={key(e, i)}>{date(e.at)} {line(e)}</li>)}</ol>
+        </>
+      ) : null}
+      {past.length === 0 ? <EmptyNote>Nothing in its history yet that you may see.</EmptyNote> : (
+        <ol className={styles.timeline} aria-label="Its history">{past.map((e, i) => <li key={key(e, i)}>{date(e.at)} {line(e)}</li>)}</ol>
+      )}
+      {more ? <p className={styles.muted}>Only the newest 200 are shown.</p> : null}
+      <p className={styles.muted}>
+        {sources.dated ? `Dates read just now from ${plural(sources.systems.length, 'system')}. ` : 'Its systems could not be read just now, so their dates are not shown. '}
+        {sources.captured === 'silo'
+          ? <>Changes observed{sources.capturedFrom !== null ? <> since <Time value={sources.capturedFrom} exact /></> : null}. </>
+          : <>Changes between reads are kept only for kinds of thing captured in a Silo: <Link href="/siloes/capture/">capture it</Link> to see how it changes. </>}
+        {!sources.actions ? 'Its Actions could not be read just now. ' : ''}
+        {!sources.findings ? 'Its findings could not be read just now. ' : sources.findingsWithheld > 0 ? `${plural(sources.findingsWithheld, 'finding')} naming it you may not see. ` : ''}
+      </p>
+    </>
   );
 }
 

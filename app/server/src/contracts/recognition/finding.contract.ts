@@ -129,7 +129,8 @@ export const findingView = z.object({
 export type FindingView = z.infer<typeof findingView>;
 
 // ask: explaining a finding (36.4).
-const CALLERS = ['gateway', 'scheduler', 'fde-orchestrator', 'studio', 'canvas-layout', 'ask'] as const;
+// compile: an object's one history across systems (D426) reads the findings naming it.
+const CALLERS = ['gateway', 'scheduler', 'fde-orchestrator', 'studio', 'canvas-layout', 'ask', 'compile'] as const;
 
 /**
  * Findings raised after a moment on these object types, as the reader may see them: Home's

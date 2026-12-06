@@ -75,7 +75,10 @@ describe('the object view in a browser (spec 34)', { skip }, () => {
   test('its sections read separately: Actions, the timeline from Capture, findings, scenarios; one that cannot be read says why', async () => {
     const view = page.getByRole('main');
     for (const name of ['Actions', 'Timeline', 'Findings', 'Scenarios']) await view.getByRole('heading', { level: 2, name }).waitFor();
-    await page.getByRole('region', { name: 'Timeline' }).getByText(/History is not kept for this type|No changes observed/).waitFor();
+    // D426: its one history across systems, saying which parts were read.
+    const timeline = page.getByRole('region', { name: 'Timeline' });
+    await timeline.getByText(/Dates read just now from \d+ systems?/).waitFor();
+    await timeline.getByText(/Changes between reads are kept only for kinds of thing captured in a Silo|Changes observed/).waitFor();
     // simulation does not run in this cell: its section says why in place, and the others still stand.
     await page.getByRole('region', { name: 'Scenarios' }).getByRole('alert').waitFor();
     await page.getByRole('region', { name: 'Actions' }).getByText(/No Actions you may take on this object|Propose|Not available/).first().waitFor();

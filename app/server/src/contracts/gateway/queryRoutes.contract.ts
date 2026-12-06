@@ -6,6 +6,7 @@
 
 import * as cp from '../compile/compile.contract.ts';
 import * as pm from '../compile/personalModel.contract.ts';
+import * as oh from '../compile/objectHistory.contract.ts';
 import * as cal from '../compile/calendar.contract.ts';
 import * as ex from '../executor/result.contract.ts';
 import * as se from '../executor/series.contract.ts';
@@ -84,6 +85,13 @@ export const readResultPage = definePublicRoute({
 export const readObjectView = definePublicRoute({
   name: 'readObjectView', reads: true, method: 'POST', path: '/objects/view', session: 'complete', permission: view,
   body: pm.readMyObjectView.body, response: pm.readMyObjectView.response, forwards: pm.readMyObjectView,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
+});
+
+/** D426: one object's history across systems: its systems' dates, observed changes, Silo's Actions and findings. */
+export const readObjectHistory = definePublicRoute({
+  name: 'readObjectHistory', reads: true, method: 'POST', path: '/objects/history', session: 'complete', permission: view,
+  body: oh.readObjectHistory.body, response: oh.readObjectHistory.response, forwards: oh.readObjectHistory,
   call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
@@ -250,5 +258,5 @@ export const readMemberModel = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
-export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMyLearning, recordMyUses, setMyLearning, resetMyLearning, listMyShares, shareMyElement, removeMyShare, copySharedElement, proposeMyMetric, proposeMyCalculation, proposeMyName, proposeMySet, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readSeries, resolveActionTargets,
+export const QUERY_ROUTES = [readMyModel, setMyName, removeMyName, saveMyCalculation, removeMyCalculation, saveMyMetric, removeMyMetric, addMySet, removeMySet, readMyLearning, recordMyUses, setMyLearning, resetMyLearning, listMyShares, shareMyElement, removeMyShare, copySharedElement, proposeMyMetric, proposeMyCalculation, proposeMyName, proposeMySet, readMemberModel, compileQuestionRoute, runStructuredPlan, readCompiledPlan, readVocabulary, readQuestionSuggestions, readResult, readResultPage, narrateResult, readObjectView, readObjectHistory, readSeries, resolveActionTargets,
   readOrganisationCalendar, setOrganisationCalendarRoute, measureOntologyMetrics, runNamedPlan];

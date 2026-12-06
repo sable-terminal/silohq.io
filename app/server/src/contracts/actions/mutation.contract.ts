@@ -462,7 +462,8 @@ export const commitView = z.object({
 
 /** The object's log of governed changes, newest first (spec 46.2). */
 export const listObjectCommits = defineContract({
-  service: 'actions', name: 'listObjectCommits', method: 'GET', path: '/v1/objects/:objectId/commits', callers: ['gateway', 'revert'],
+  // compile: an object's one history across systems (D426).
+  service: 'actions', name: 'listObjectCommits', method: 'GET', path: '/v1/objects/:objectId/commits', callers: ['gateway', 'revert', 'compile'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ objectId: z.uuid() }),
   query: z.strictObject({ limit: z.coerce.number().int().min(1).max(500).default(100) }),

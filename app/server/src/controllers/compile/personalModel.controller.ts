@@ -6,6 +6,8 @@ import type {
   removeMyName, removeMySet, removeMyShare, resetMyLearning, saveMyCalculation, saveMyMetric, setMyLearning, setMyName, shareMyElement,
 } from '../../contracts/compile/personalModel.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
+import type { readObjectHistory } from '../../contracts/compile/objectHistory.contract.ts';
+import { readObjectHistoryNow } from '../../services/compile/objectHistory.service.ts';
 import type { CompileDeps } from '../../services/compile/compile.service.ts';
 import { proposeMyCalculationNow, proposeMyNameNow, proposeMySetNow } from '../../services/compile/proposing.service.ts';
 import {
@@ -21,6 +23,7 @@ export function personalModelController(deps: CompileDeps): {
   proposeMySet: RouteHandlers<typeof proposeMySet>;
   readMyObjectView: RouteHandlers<typeof readMyObjectView>;
   carryMyMetric: RouteHandlers<typeof carryMyMetric>;
+  readObjectHistory: RouteHandlers<typeof readObjectHistory>;
   readMyModel: RouteHandlers<typeof readMyModel>;
   setMyName: RouteHandlers<typeof setMyName>;
   removeMyName: RouteHandlers<typeof removeMyName>;
@@ -66,5 +69,6 @@ export function personalModelController(deps: CompileDeps): {
     proposeMySet: { handle: ({ params }, ctx) => proposeMySetNow(deps, ctx, params.setId) },
     readMyObjectView: { handle: ({ body }, ctx) => readMyObjectViewNow(deps, ctx, body) },
     carryMyMetric: { handle: ({ params }, ctx) => carryMyMetricNow(deps, ctx, params.metricId) },
+    readObjectHistory: { handle: ({ body }, ctx) => readObjectHistoryNow(deps, ctx, body) },
   };
 }

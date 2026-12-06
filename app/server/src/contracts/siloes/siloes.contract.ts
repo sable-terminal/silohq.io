@@ -313,7 +313,8 @@ export const readHistory = defineContract({
  */
 export const readObjectChanges = defineContract({
   service: 'siloes-capture', name: 'readObjectChanges', method: 'POST', path: '/v1/object-changes',
-  callers: ['gateway'],
+  // compile: an object's one history across systems (D426).
+  callers: ['gateway', 'compile'],
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({
     objectTypeId: z.uuid(),

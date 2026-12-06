@@ -213,7 +213,20 @@ const embeddingRoute = vertexProject === undefined ? [] : [{
   model: process.env['SILO_TRY_EMBEDDING_MODEL'] ?? 'gemini-embedding-001', zeroRetention: true, auth: { kind: 'workload_identity' },
   timeoutMs: 60_000, dimensions: 1536, embedBatch: 1,
 }];
-const builderModel = useClaude ? [
+// D404: no Claude and no cloud: a model on this machine (an OpenAI-compatible server, such as Ollama at
+// http://127.0.0.1:11434) for every role a model plays: SILO_TRY_SELF_HOSTED_URL, SILO_TRY_SELF_HOSTED_MODEL (default
+// qwen2.5:7b). It keeps nothing it is sent beyond this machine, so it is zero retention.
+const selfHostedUrl = process.env['SILO_TRY_SELF_HOSTED_URL'];
+const selfHostedModel = process.env['SILO_TRY_SELF_HOSTED_MODEL'] ?? 'qwen2.5:7b';
+const selfHostedRoute = (role: string, timeoutMs: number, maxOutputTokens: number) => ({
+  role, provider: 'self_hosted', endpoint: selfHostedUrl, region: vertexRegion, model: selfHostedModel, zeroRetention: true, timeoutMs, maxOutputTokens,
+  hedgeAfterMs: 0,
+});
+const builderModel = selfHostedUrl !== undefined ? [
+  selfHostedRoute('connector_generation', 290_000, 16_000), selfHostedRoute('compile', 290_000, 8_000), selfHostedRoute('compile_advanced', 290_000, 8_000),
+  selfHostedRoute('recognition', 290_000, 8_000), selfHostedRoute('fde', 290_000, 8_000), selfHostedRoute('resolution', 290_000, 4_000),
+  { ...selfHostedRoute('document_extraction', 290_000, 8_000), documentMediaTypes: ['text/plain'] },
+] : useClaude ? [
   claudeRoute('connector_generation', 240_000, 64_000, 'high'), claudeRoute('compile', 120_000, 16_000, process.env['SILO_TRY_CLAUDE_FAST_EFFORT'] ?? 'medium', claudeFastModel),
   claudeRoute('compile_advanced', 180_000, 32_000, 'high'),
   { ...claudeRoute('document_extraction', 180_000, 16_000, 'low', claudeFastModel), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
@@ -379,6 +392,7 @@ ${own}
   messages under "results"; add mail in ${path.relative(process.cwd(), mailboxFile)} (a copy of tests/tryMailbox.json).
 
 ${builderModel.length === 0 ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n'
+  : selfHostedUrl !== undefined ? `  Every model role uses ${selfHostedModel} on this machine (${selfHostedUrl}): no Claude, nothing sent to a cloud.\n`
   : useClaude ? `  Ask uses ${claudeFastModel} first and ${claudeModel} for hard questions; the connector builder uses ${claudeModel}; ${claudeOnVertex ? `on Vertex AI (${claudeRegion})` : 'through Anthropic\'s API (for local testing: it keeps what it is sent for a time)'}.\n`
     : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
 Your data is kept (since ${new Date(saved).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}): Ctrl-C stops Silo, and the next
