@@ -168,8 +168,13 @@ function view(r: PurgeRequest, impact: PurgeImpact, receipt: PurgeReceipt | unde
 
 async function prepare(deps: PurgeDeps, ctx: Context, siloId: string, t: Target) {
   await requireSiloes(deps, ctx);
-  person(ctx);
-  await demand(deps, ctx, 'silo.purge', 'siloes.not_permitted');
+  const requester = person(ctx);
+  // Their own model: a person's own Silo is purged by its owner under member.own_data, decided by them alone (nobody else
+  // may see what it holds, so nobody else could judge it); an administrator holding silo.purge may still purge it.
+  const owner = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await siloRepo.findById(db, siloId))?.ownerMembershipId ?? null,
+    { readOnly: true });
+  const own = owner !== null && owner === requester;
+  await demand(deps, ctx, own ? 'member.own_data' : 'silo.purge', 'siloes.not_permitted');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const silo = await loadSilo(db, siloId);
     if (silo.status === 'disabled') throw new AppError('conflict', 'the Silo was already disabled and purged', { code: 'siloes.closed' });
@@ -179,7 +184,7 @@ async function prepare(deps: PurgeDeps, ctx: Context, siloId: string, t: Target)
       if (file === undefined || file.siloId !== silo.id) throw new AppError('not_found', 'no such file in this Silo', { code: 'siloes.file_not_found' });
     }
     const siloes = await reached(db, silo, t);
-    return { silo, impact: await impactOf(db, siloes, t), approvals: await approvalsRequired(db) };
+    return { silo, impact: await impactOf(db, siloes, t), approvals: own ? { required: 0, hours: CHAIN_HOURS, sources: [] } : await approvalsRequired(db) };
   }, { readOnly: true });
 }
 

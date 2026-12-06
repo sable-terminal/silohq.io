@@ -198,8 +198,9 @@ export const changeRetention = defineContract({
 
 export const requestPurge = defineContract({
   service: 'siloes-capture', name: 'requestPurge', method: 'POST', path: '/v1/siloes/:siloId/purges',
-  // files: deleting an upload is a purge of its Silo file (spec 41.6), in the person's own request.
-  callers: ['gateway', 'files'],
+  // files: deleting an upload is a purge of its Silo file (spec 41.6), in the person's own request. workspace: a person
+  // removing a spreadsheet of their own purges its Silo, as them (their own model).
+  callers: ['gateway', 'files', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: siloParams,
   body: z.strictObject({

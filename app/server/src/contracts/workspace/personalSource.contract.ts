@@ -66,13 +66,14 @@ export const listMySources = defineContract({
 
 /**
  * Takes a source out of the person's model: they no longer hold its marking, so its kind of thing is seen by nobody at
- * once. Its rows stay in the organisation's store, seen by nobody, until its Silo is purged.
+ * once, and it is retired from the organisation's model. A spreadsheet's Silo is purged as them (purgeId: its rows,
+ * files and texts deleted, leaving a receipt of counts); a system of theirs is revoked, its sign-in erased.
  */
 export const removeMySource = defineContract({
   service: 'workspace', name: 'removeMySource', method: 'DELETE', path: '/v1/my-model/sources/:sourceId', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ sourceId: z.uuid() }),
-  response: z.object({ removed: z.boolean() }),
+  response: z.object({ removed: z.boolean(), purgeId: z.uuid().nullable() }),
 });
 
 // ----------------------------------------------------------------------------- systems of their own

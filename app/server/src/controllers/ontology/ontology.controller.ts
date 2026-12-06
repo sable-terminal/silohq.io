@@ -11,7 +11,7 @@ import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../services/ontology/setup.service.ts';
-import type { deprecateElement, openRollback, retireElement } from '../../contracts/ontology/lifecycle.contract.ts';
+import type { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import type { listFieldProfiles, profileConnection as profileContract } from '../../contracts/ontology/profile.contract.ts';
 import type {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
@@ -20,7 +20,7 @@ import type {
 import type { saveObjectSet, getObjectSet, listObjectSets, archiveObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
 import type { HandlerContext, RouteHandlers } from '../../infra/http.infra.ts';
 import { confirmDecisions as confirm, deriveAndApply as deriveApplied, derivePersonal, startDerivation as derive } from '../../services/ontology/derivation.service.ts';
-import { deprecateElement as deprecate, openRollback as rollback, retireElement as retire } from '../../services/ontology/lifecycle.service.ts';
+import { deprecateElement as deprecate, openRollback as rollback, retireElement as retire, retireOwnTypes as retireOwn } from '../../services/ontology/lifecycle.service.ts';
 import { listProfiles, profileConnection } from '../../services/ontology/profiles.service.ts';
 import type { OntologyDeps } from '../../services/ontology/deps.service.ts';
 import * as elements from '../../services/ontology/elements.service.ts';
@@ -170,6 +170,9 @@ export function ontologyController(deps: OntologyDeps) {
     retireElement: {
       handle: ({ params }, ctx) => retire(deps, ctx, params.kind, params.elementId),
     } satisfies RouteHandlers<typeof retireElement>,
+    retireOwnTypes: {
+      handle: ({ body }, ctx) => retireOwn(deps, ctx, body.connectionId),
+    } satisfies RouteHandlers<typeof retireOwnTypes>,
     openRollback: {
       handle: ({ body }, ctx) => rollback(deps, ctx, body),
     } satisfies RouteHandlers<typeof openRollback>,

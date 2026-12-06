@@ -95,7 +95,7 @@ describe('their own data in a browser (stage 5)', { skip }, () => {
     await page.goto(`${origin}/account/model/`);
     await table.getByRole('button', { name: 'Remove' }).click();
     await page.getByRole('dialog', { name: 'Remove Budget line?' }).getByRole('button', { name: 'Remove it' }).click();
-    await page.getByText(/^Budget line is out of your model and seen by nobody/).waitFor();
+    await page.getByText(/^Budget line is out of your model, and its rows and files are being deleted/).waitFor();
     await page.getByText(/^None yet\. Add a spreadsheet of your own/).waitFor();
 
     // A system of theirs: with none connected, how to get one.

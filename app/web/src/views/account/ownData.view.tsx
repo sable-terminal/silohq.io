@@ -3,7 +3,7 @@
 // Their own data (their own model, stage 5; docs/siloPersonalModel.doc.md): a spreadsheet of theirs becomes a kind of
 // thing they alone see, in Ask, Explore and Home. Kept in a Silo of theirs under a marking only they hold: administrators
 // see that it exists, its size and when it was last read, never its rows. A newer file replaces its rows; removed, it is
-// seen by nobody at once.
+// seen by nobody at once and deleted: a spreadsheet's rows and files purged, a system of theirs disconnected.
 
 import Link from 'next/link';
 import { useRef, useState, type FormEvent } from 'react';
@@ -119,13 +119,15 @@ function RemoveDialog({ source, onClose }: { source: Source; onClose: () => void
   const remove = useMutation('removeMySource', { invalidates: ['listMySources', 'readVocabulary'] });
   return (
     <Dialog open onClose={onClose} title={`Remove ${source.name}?`} size="sm" busy={remove.pending}
-      description="It leaves your model at once, and nobody sees it from then on, you included. Its rows stay in your organisation's store, seen by nobody, until an administrator purges its Silo."
+      description={source.kind === 'file'
+        ? 'It leaves your model at once, nobody sees it from then on, you included, and its rows and files are deleted from your organisation\'s store. Anyone you shared it with loses it too. This cannot be undone.'
+        : 'It leaves your model at once, nobody sees it from then on, you included, and the system is disconnected: its sign-in is erased. Anyone you shared it with loses it too. Connect it again to use it.'}
       footer={(
         <FormActions>
           <Button variant="ghost" onClick={onClose}>Keep it</Button>
           <Button variant="danger" pending={remove.pending} onClick={() => void remove.run({ params: { sourceId: source.id } }).then((r) => {
             if (!r.ok) return;
-            say(`${source.name} is out of your model and seen by nobody`);
+            say(source.kind === 'file' ? `${source.name} is out of your model, and its rows and files are being deleted` : `${source.name} is out of your model, and the system is disconnected`);
             onClose();
           })}>Remove it</Button>
         </FormActions>

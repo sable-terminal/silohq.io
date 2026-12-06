@@ -8,7 +8,7 @@ import { putFunction, putInterface, putLinkType, putMetric, putObjectType, putSh
 import { getActiveVersion, getManifest, getVersionManifest, listVersions } from '../../contracts/ontology/manifest.contract.ts';
 import { listPropertyMappings } from '../../contracts/ontology/mapping.contract.ts';
 import { archiveObjectSet, getObjectSet, listObjectSets, saveObjectSet } from '../../contracts/ontology/objectSet.contract.ts';
-import { deprecateElement, openRollback, retireElement } from '../../contracts/ontology/lifecycle.contract.ts';
+import { deprecateElement, openRollback, retireElement, retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import { listFieldProfiles, profileConnection } from '../../contracts/ontology/profile.contract.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
 import {
@@ -54,7 +54,7 @@ export function createOntologyService(options: {
           route(startDerivation, c.startDerivation), route(deriveAndApply, c.deriveAndApply), route(confirmDecisions, c.confirmDecisions),
           route(profileConnection, c.profileConnection), route(listFieldProfiles, c.listFieldProfiles),
           route(listSetupQuestions, c.listSetupQuestions), route(answerSetupQuestion, c.answerSetupQuestion),
-          route(deprecateElement, c.deprecateElement), route(retireElement, c.retireElement), route(openRollback, c.openRollback),
+          route(deprecateElement, c.deprecateElement), route(retireElement, c.retireElement), route(retireOwnTypes, c.retireOwnTypes), route(openRollback, c.openRollback),
           route(saveObjectSet, c.saveObjectSet), route(listObjectSets, c.listObjectSets), route(getObjectSet, c.getObjectSet),
           route(archiveObjectSet, c.archiveObjectSet), route(rankObjectTypes, c.rankObjectTypes),
         ],

@@ -18,6 +18,8 @@ import type { ElementKind, ProposalView } from '../../contracts/ontology/proposa
 import type { VersionView } from '../../contracts/ontology/manifest.contract.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import { ontologyBranchRepo, ontologyDependencyRepo, ontologyVersionRepo } from '../../repos/ontology/index.repo.ts';
+import { siloRepo } from '../../repos/siloes/index.repo.ts';
+import { personalSourceRepo } from '../../repos/workspace/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { diff, entriesOf, findById, type AnyEntry, type Content } from './content.service.ts';
@@ -122,6 +124,36 @@ export async function retireElement(deps: OntologyDeps, ctx: Context, kind: Elem
       detail: { version_id: version.id, dependants: await dependantsOf(db, kind, entry) },
     });
     return versionToView(version, main);
+  });
+}
+
+/**
+ * Each person's own model: the kinds of thing a source of their own data made, retired at once as they remove it (see
+ * retireOwnTypes). Only a source of theirs: a Silo of their own, or a system they made their own. Only kinds of thing fed
+ * by it alone, which is every kind of thing it made (derivePersonal never joins one to another system).
+ */
+export async function retireOwnTypes(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<{ retired: string[]; versionId: string | null }> {
+  const actor = person(ctx, 'removing their own data');
+  const theirs = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
+    (await siloRepo.findImportBySourceConnection(db, connectionId))?.ownerMembershipId === actor.membershipId
+    || (await personalSourceRepo.mine(db, actor.membershipId)).some((r) => r.kind === 'connection' && r.connectionId === connectionId), { readOnly: true });
+  if (!theirs) throw new AppError('forbidden', 'only your own data\'s kinds of thing are retired this way', { code: 'ontology.not_own_data' });
+  await demand(deps, ctx, 'member.own_data');
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const main = await lockedMain(db);
+    const content = await readContent(db, actor.organisationId, main.headVersionId!);
+    const fed = entriesOf(content, 'object_type').filter((t) => t.status !== 'retired' && t.contributingObjects.length > 0
+      && t.contributingObjects.every((c) => c.connectionId === connectionId));
+    if (fed.length === 0) return { retired: [], versionId: null };
+    const { version } = await commit(db, {
+      organisationId: actor.organisationId, branch: main, parentVersionId: main.headVersionId!, parentContent: content, kind: 'change', actor,
+      writes: fed.map((entry): Write => ({ kind: 'object_type', entry, operation: 'retire', changeClass: 'breaking', lifecycle: 'retired' })),
+    });
+    for (const t of fed) {
+      await dropReminder(db, t.id);
+      await recordEvent(db, actor, ctx.correlationId, { event: 'element_retired', resource: { type: 'object_type', id: t.id }, detail: { version_id: version.id, own: true } });
+    }
+    return { retired: fed.map((t) => t.id), versionId: version.id };
   });
 }
 

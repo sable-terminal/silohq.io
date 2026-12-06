@@ -39,6 +39,18 @@ export const retireElement = defineContract({
   response: versionView,
 });
 
+/**
+ * Each person's own model: a person removing a source of their own data retires at once every kind of thing it made (each
+ * fed by that source alone), as them under member.own_data. Nobody else could see or use them, so no notice is given.
+ */
+export const retireOwnTypes = defineContract({
+  service: 'ontology', name: 'retireOwnTypes', method: 'POST', path: '/v1/ontology/own-type-retirements', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ connectionId: z.uuid() }),
+  response: z.object({ retired: z.array(z.uuid()), versionId: z.uuid().nullable() }),
+  maxBodyBytes: 512,
+});
+
 export const openRollback = defineContract({
   service: 'ontology', name: 'openRollback', method: 'POST', path: '/v1/ontology/rollbacks', callers: WRITERS,
   context: 'organisation', idempotency: 'none',

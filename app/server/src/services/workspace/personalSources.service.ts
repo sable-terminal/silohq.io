@@ -13,6 +13,9 @@
 import type { z } from 'zod';
 import { deriveAndApply } from '../../contracts/ontology/proposal.contract.ts';
 import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
+import { changeConnectionStatus } from '../../contracts/connect-registry/connection.contract.ts';
+import { requestPurge } from '../../contracts/siloes/siloes.contract.ts';
 import { applyMarking, createOwnMarking, endOwnMarking, shareOwnMarking, unshareOwnMarking } from '../../contracts/policy/governance.contract.ts';
 import { createImportSilo, createSource, draftDefinition, publishDefinition, readFileWith, uploadFile } from '../../contracts/siloes/import.contract.ts';
 import type { addMyFile, makeConnectionMine, PersonalSourceView, replaceMyFile } from '../../contracts/workspace/personalSource.contract.ts';
@@ -157,19 +160,38 @@ export async function listMySourcesNow(deps: WorkspaceDeps, ctx: Context): Promi
     { readOnly: true });
 }
 
-export async function removeMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string): Promise<{ removed: boolean }> {
+/**
+ * Removed: nobody holds its marking from now, so what it made is seen by nobody at once, them included; its kinds of thing
+ * are retired from the organisation's model; and what is kept of it is deleted, as them: a spreadsheet's Silo is purged
+ * (its rows, files and texts, leaving a receipt of counts), and a system of theirs is revoked, its sign-in erased (its
+ * rows were always read from the system itself).
+ */
+export async function removeMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string): Promise<{ removed: boolean; purgeId: string | null }> {
   const me = member(ctx);
-  const row = await inTransaction(deps.databases.pool('control'), me.request, (db) => personalSourceRepo.findById(db, sourceId), { readOnly: true });
-  if (row === undefined || row.membershipId !== me.membershipId || row.status === 'removed') return { removed: false };
-  // Nobody holds its marking from now: its kind of thing is seen by nobody, them included.
-  await deps.services.call(endOwnMarking, { params: { markingId: row.markingId } }, { request: ctx.request, correlationId: ctx.correlationId });
-  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+  const pool = deps.databases.pool('control');
+  const row = await inTransaction(pool, me.request, (db) => personalSourceRepo.findById(db, sourceId), { readOnly: true });
+  if (row === undefined || row.membershipId !== me.membershipId || row.status === 'removed') return { removed: false, purgeId: null };
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  // A system of theirs is revoked while they still hold its marking, as its owner may revoke any connection of theirs.
+  if (row.kind === 'connection' && row.connectionId !== null) {
+    const connection = await inTransaction(pool, me.request, (db) => connectionRepo.findById(db, row.connectionId!), { readOnly: true });
+    if (connection !== undefined && connection.status !== 'revoked') {
+      await deps.services.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move: 'revoke', version: connection.version } }, options);
+    }
+  }
+  await deps.services.call(endOwnMarking, { params: { markingId: row.markingId } }, options);
+  if (row.connectionId !== null) await deps.services.call(retireOwnTypes, { body: { connectionId: row.connectionId } }, options);
+  const purge = row.kind === 'file' && row.siloId !== null
+    ? await deps.services.call(requestPurge, { params: { siloId: row.siloId }, body: { scope: 'silo' } }, options) : undefined;
+  return inTransaction(pool, me.request, async (db) => {
     const at = new Date().toISOString();
     // Nobody holds its marking now, colleagues it was shared with included: their shares end with it.
     for (const share of await personalShareRepo.ofElement(db, 'source', row.id)) await personalShareRepo.update(db, share.id, { revokedAt: at });
     await personalSourceRepo.update(db, row.id, { status: 'removed', removedAt: at });
-    await recordEvent(db, me, ctx.correlationId, { event: 'personal_source_removed', resource: { type: 'personal_source', id: row.id }, detail: {} });
-    return { removed: true };
+    await recordEvent(db, me, ctx.correlationId, {
+      event: 'personal_source_removed', resource: { type: 'personal_source', id: row.id }, detail: { purge_id: purge?.id ?? null },
+    });
+    return { removed: true, purgeId: purge?.id ?? null };
   });
 }
 

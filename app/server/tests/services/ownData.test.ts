@@ -109,7 +109,7 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     // Another person can neither change nor remove it.
     await assert.rejects(gateway.call(replaceMyFile, { params: { sourceId }, body: { filename: 'budget.csv', contentBase64: base64('item\nx\n') } }, r.keyed(r.editor)),
       { code: 'workspace.own_source_unknown' });
-    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId } }, r.cell.as(r.editor)), { removed: false });
+    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId } }, r.cell.as(r.editor)), { removed: false, purgeId: null });
   });
 
   test('a newer file replaces its rows; removed, it is seen by nobody, its owner included', async () => {
@@ -118,9 +118,27 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     assert.equal(replaced.status, 'ready', replaced.failure ?? '');
     assert.deepEqual(replaced.objectTypeIds, [typeId], 'the same kind of thing');
     await until('the newer rows', async () => (rows().length === 4 ? rows() : undefined));
-    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId } }, r.cell.as(r.viewer)), { removed: true });
+    const { rows: [own] } = await sql('select silo_id from workspace.personal_sources where id = $1', [sourceId]);
+    const removed = await gateway.call(removeMySource, { params: { sourceId } }, r.cell.as(r.viewer));
+    assert.equal(removed.removed, true);
+    assert.ok(removed.purgeId !== null, 'its Silo purged');
     assert.ok(!(await vocabOf(r.viewer)).some((t) => t.id === typeId), 'removed: its owner no longer sees it either');
     assert.deepEqual((await gateway.call(listMySources, {}, r.cell.as(r.viewer))).sources, []);
+    // Deleted, as them, with no approval asked of anyone: its rows, its files; the Silo disabled; a receipt of counts.
+    const purged = await until('the purge', async () => {
+      const { rows: [p] } = await r.cell.migrate.query('select status, requested_by, approval_chain_id from siloes.purge_requests where id = $1', [removed.purgeId]);
+      return p?.status === 'completed' || p?.status === 'failed' ? p : undefined;
+    });
+    assert.deepEqual([purged.status, purged.requested_by, purged.approval_chain_id], ['completed', r.viewer.membershipId, null]);
+    const { rows: [silo] } = await r.cell.migrate.query('select status from siloes.siloes where id = $1', [own.silo_id]);
+    assert.equal(silo.status, 'disabled');
+    assert.equal(rows().length, 0, 'its rows are gone');
+    const { rows: [receipt] } = await r.cell.migrate.query('select counts from siloes.purge_receipts where purge_request_id = $1', [removed.purgeId]);
+    assert.ok(receipt.counts.files >= 1, JSON.stringify(receipt.counts));
+    // Retired from the organisation's model: absent from main.
+    const { rows: [retired] } = await r.cell.migrate.query(
+      `select count(*)::int as n from platform.outbox where organisation_id = $1 and payload->>'event' = 'element_retired' and payload->'resource'->>'id' = $2`, [r.cell.org, typeId]);
+    assert.equal(retired.n, 1);
     const { rows: events } = await r.cell.migrate.query(
       `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' like 'personal_source_%' order by seq`, [r.cell.org]);
     assert.deepEqual(events.map((e) => e.event), ['personal_source_added', 'personal_source_replaced', 'personal_source_removed']);
@@ -167,8 +185,11 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     assert.deepEqual([mine.displayName, mine.ownData], ['Visit', 'Visit']);
     assert.ok(!(await vocabOf(r.editor)).some((t) => t.id === made.objectTypeIds[0]), 'another super admin does not see it');
     assert.equal((await visits()).why, 'It is yours alone already.');
-    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId: made.id } }, r.cell.as(root)), { removed: true });
+    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId: made.id } }, r.cell.as(root)), { removed: true, purgeId: null });
     assert.ok(!(await vocabOf(root)).some((t) => t.id === made.objectTypeIds[0]));
+    // Revoked, its sign-in erased, as its owner revokes any connection of theirs.
+    const { rows: [c] } = await r.cell.migrate.query('select status from connect.connections where id = $1', [connection.id]);
+    assert.equal(c.status, 'revoked');
   });
 
   test('shared with a colleague, they read it as it is; unshared, they no longer do (stage 6)', async () => {

@@ -170,7 +170,8 @@ export const setConnectionSignIn = defineContract({
 
 export const changeConnectionStatus = defineContract({
   service: 'connect-registry', name: 'changeConnectionStatus', method: 'POST', path: '/v1/connections/:connectionId/status',
-  callers: CALLERS,
+  // workspace: a person removing a system they made their own revokes it, as its owner (their own model).
+  callers: [...CALLERS, 'workspace'],
   // A move names the status it starts from (by version), so a repeat is refused, not reapplied.
   context: 'organisation', idempotency: 'none',
   params: connectionId,
