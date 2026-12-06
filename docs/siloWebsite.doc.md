@@ -39,7 +39,6 @@ Standing, as the brief defines it:
 | Roles and scopes; field policies, markings and clearances | Security | Built |
 | Hosted by Silo in the UK (London); dedicated environment; your own cloud; on your premises | Architecture, security | UK hosting built (GCP europe-west2). The other three are built as one codebase but not yet deployed for a customer |
 | Data read in place; a copy kept only where switched on | Home, security | Built |
-| Not independently audited or certified; no certification claimed | Security | True statement |
 | The six people-and-questions, and the seven sector questions | Home, solutions | Illustrative (labelled on the solutions page) |
 | The product screens (Northgate Metals, Harbour Engineering, SO-4821, PO-1182) | Home, platform | Real Silo screens; synthetic company and data (captioned on every screen) |
 
@@ -60,8 +59,8 @@ Nothing on the site claims a customer, a result, a figure, a testimonial, a logo
 5. **Team.** The bios on `/company` are the playbook's. "SC cleared" is left off: publishing a clearance is commonly
    advised against. Nick Fuller is listed with his title only, because the playbook gives no bio. Confirm he agrees
    to be listed.
-6. **Certifications.** The security page says Silo is not yet independently audited or certified. Update it when that
-   changes.
+6. **Certifications.** The site claims none, and says nothing about them. Add one to the security page only once it
+   is held.
 7. **Pricing.** No price is published. The founding pilot (£7,500 + VAT) and the philosophy "Charge for the scale of
    the intelligence, not the number of people who benefit from it" stay internal until approved.
 8. **Enquiry email.** Set SMTP_* and ENQUIRY_FROM/ENQUIRY_TO on the website server so the team is told of each

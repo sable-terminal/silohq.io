@@ -1,5 +1,5 @@
-// Security: how Silo keeps control, in four parts, and where things stand. Everything here is built into Silo and
-// tested by us; nothing is independently certified yet, and the page says so.
+// Security: how Silo keeps control, in four parts. Everything here is built into Silo and tested by us; no
+// certification is claimed.
 
 import { Closing } from '../shared/closing.view.tsx';
 import { PageHead, Ticks } from '../shared/pageParts.view.tsx';
@@ -58,18 +58,10 @@ export function Security() {
   return (
     <main id="main">
       <PageHead eyebrow="Security" title={<>Your information. Your permissions. <span className={p.accent}>Your control.</span></>}
-        lead="Silo is designed around controlled access, traceable information and accountable execution. This page sets out how, and where things stand." />
-
-      <section className={p.section} aria-labelledby="status-title">
-        <div className={p.container}>
-          <div className={p.status}>
-            <p><strong id="status-title">Where things stand.</strong> Everything on this page is built into Silo and tested by us. Silo has not yet been independently audited or certified, and we claim no certification we do not hold. We will take your security team through the architecture and answer your questionnaires as part of any evaluation.</p>
-          </div>
-        </div>
-      </section>
+        lead="Silo is designed around controlled access, traceable information and accountable execution." />
 
       {PARTS.map((part, index) => (
-        <section key={part.id} id={part.id} className={[p.section, index % 2 === 0 ? p.tinted : ''].join(' ')} aria-labelledby={`${part.id}-title`}>
+        <section key={part.id} id={part.id} className={[p.section, index % 2 === 1 ? p.tinted : ''].join(' ')} aria-labelledby={`${part.id}-title`}>
           <div className={p.container}>
             <div className={p.split}>
               <div className={p.splitText}>

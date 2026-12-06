@@ -207,22 +207,6 @@
   color: var(--text-muted);
 }
 
-.status {
-  display: flex;
-  gap: 14px;
-  padding: 20px 22px;
-  border-radius: var(--radius);
-  background: var(--violet-soft);
-  border: 1px solid var(--violet-line);
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--text);
-}
-
-.status strong {
-  color: var(--violet-deep);
-}
-
 .prose {
   display: flex;
   flex-direction: column;
