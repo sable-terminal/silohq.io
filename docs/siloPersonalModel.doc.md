@@ -318,7 +318,7 @@ Each stage is built and tested whole (database, server, web, browser) before the
   spreadsheet "Budget line"".
 - **A newer file** replaces its rows (the upload point keeps only the newest file); the kind of thing stays the same.
 - **Removed**, nobody holds its marking any longer, so its kind of thing is seen by nobody at once, its owner included.
-  Its rows stay in the organisation's store, seen by nobody, until an administrator purges its Silo.
+  Since 6 December it is deleted too (section 7).
 - **Administrators** see in an administrator's read (People) that each source exists, its file, size and when it was
   last read, never its rows; the Silo's files are refused them (`import.not_permitted`).
 - **Systems of their own.** A person may already connect a system (connection.create, held through Member), which they
@@ -331,7 +331,7 @@ Each stage is built and tested whole (database, server, web, browser) before the
 - *Changed from the design:* the design had one personal marking per person; it is one per source, so removing one hides
   that one alone, and stage 6 can share one source without the rest. The design had a person connect a system "for
   themselves"; since anyone may connect one already, a system they own is made theirs instead, so the connection flow is
-  the one everyone uses. Documents are not yet: a file must read as a table.
+  the one everyone uses. Documents came on 6 December (section 7).
 - **Tests:** ownData.test (server: added by a member, in their words, its rows in their Silo; no administrator lists,
   grants or moves its marking or opens its Silo; the administrator's read; replaced; removed and seen by nobody; a system
   refused until its kind is allowed and while it feeds the organisation's, made theirs, hidden from another super admin,
@@ -358,12 +358,60 @@ Each stage is built and tested whole (database, server, web, browser) before the
   Once main has it, theirs gives way at once (their layer leaves it out) and is removed when they next read their model,
   their name kept as their name for the organisation's metric where it differs.
 - *Changed from the design:* a shared calculation or metric is copied rather than used in place, so a colleague's answers
-  never change when its maker changes theirs, and nothing of one person's layer is read for another. Sharing is with
-  people, not groups, for now. Of the elements, metrics are proposed; a calculation, a name, a set or a source is not yet
-  proposed to the organisation (a calculation would need an organisation computed property made from its recipe, and a
-  source would leave its owner's marking).
+  never change when its maker changes theirs, and nothing of one person's layer is read for another. Sharing with teams,
+  and proposing calculations, names, sets and sources, came on 6 December (section 7).
 - **Tests:** query.test (a calculation shared, refused to a colleague who may not see what it reads, copied, the share
   stopped and the copy kept; a metric shared with the calculation it reads, renamed where taken; a metric proposed,
   approved and merged, giving way), ownData.test (a source shared with a colleague in its part of the organisation, read
   by them, refused to someone outside it, unshared), and a browser test in explorer.test (share and stop from Your model,
   add what a colleague shared, propose a metric).
+
+
+### 7. What was left (6 December 2026)
+
+- **Removing deletes.** Removing a source of their own data ends its marking (seen by nobody at once), retires its kinds of
+  thing from the organisation's model at once (ontology `retireOwnTypes`, as them under member.own_data: nobody else
+  could use them, so there is no notice period), and deletes what is kept of it. A spreadsheet's or document's Silo is
+  purged as them, with no approval chain: its owner decides, since nobody else may see what it holds (an administrator
+  holding silo.purge may still purge it). The purge leaves its receipt of counts as any does. A system of theirs is revoked
+  as its owner may revoke any connection of theirs, its sign-in erased (its rows were always read from the system).
+- **Sharing with a team or the whole organisation.** The share dialog views and workbooks use, so a calculation, metric or
+  source goes to a colleague, a team (everyone in it and in the teams within it) or everyone. What may be shared with whom
+  is the organisation's view sharing policy (by default people alone; scope_only and open allow teams; everyone needs
+  org-wide sharing allowed), checked when shared and whenever read: a share a stricter policy forbids gives nothing and is
+  listed to its maker as forbidden. A source shared with a team is held by the team as one (`gov.clearances.scope_id`, for
+  a person's own marking only), with its connection granted to the team, so whoever joins later reads it too, within the
+  part of the organisation it belongs to. Shared with you says how each reached you.
+  - *Changed:* the stage 6 person-to-person shares now follow the sharing policy too, as views always have.
+- **Documents.** A PDF, text or a scan (PNG, JPEG) may be their own data, read by Silo's AI only where they tick "Silo's
+  AI may read it" (the Add dialog says what that means: a model that keeps nothing, never logged, charged to the
+  organisation's tokens). It is stored, then read in the background as them (a job): their own Silo's carve-out
+  acknowledged by them, its fields drafted by the model and published, the file read with them, and its kinds of thing
+  made theirs; Your model shows "Silo's AI is reading it" until then. A newer version of a document is a document, read
+  for the same fields. Word files are not read (Import reads none yet), nor is a document whose type the cell's model
+  cannot read (it fails, saying so).
+- **Proposing a calculation, a name or a set** goes by the usual proposal, as them (ontology `proposeOwnElement`, under
+  ontology.propose and the organisation's rules):
+  - a calculation becomes a computed property of its type, its expression written by Silo from the recipe (so it is
+    published as a computed-property function under ontology.propose, not function.author). Once merged, theirs is left
+    out at once and removed as they next read their model; their metrics read the organisation's property, and their
+    name for it stays where it differs.
+  - their name for a kind of thing, a property or a metric becomes the organisation's name for it; once main uses it,
+    theirs goes. A link's names stay theirs (it is called as each end reads it).
+  - a set of conditions on one type becomes a yes-or-no computed property of the type; once merged the set leaves their
+    model (the saved set stays). A list of things is not a rule the organisation keeps: it is shared instead.
+- **Giving a source to the organisation.** Their marking comes off it, and off what inherited it, by a declassification
+  its owner asks for (policy `requestOwnDeclassification`) and someone they shared it with approves, in Approvals as any
+  declassification is; never they. With nobody else holding it, it is refused, saying to share it first. Once carried out,
+  a Silo of theirs is released to the organisation (`siloes.siloes.owner_membership_id` may only ever be cleared) and the
+  source is listed as given; until then it stays theirs ("Being given"), and a declined or expired request may be asked
+  again. It is then read by whoever may read the store or system it is in, under the organisation's ordinary grants.
+- **Not yet:** an object's own page does not show a person's calculations; a Cron cannot watch a person's own metric;
+  walked and combined sets are opened rather than asked about; findings are put first within the latest 200 read.
+- **Tests:** ownData.test (server, 7: removal purges, retires and revokes; a team holds a source's marking, joiners
+  included, and a team clearance is refused for any other marking; a document read in the background; given to the
+  organisation, never by its owner's approval), query.test (98: a team's and everyone's shares under the sharing policy;
+  a calculation, a name and a set proposed, merged and given way, the calculation worked out by the organisation for a
+  colleague), the browser tests (explorer.test: share dialog with a team refused by the policy, a calculation proposed;
+  web ownData.test: a document added with consent and read, giving refused with nobody to decide), and the Silo, policy,
+  governance, declassification, approval, ontology and database suites.
