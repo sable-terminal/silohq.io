@@ -271,16 +271,71 @@ You said "go ahead on all of these"; these are the choices I made and built.
    the logo); the change is audited as `organisation_renamed` with the old and new names. The
    sign-in name still changes only through support, because saved links use it.
 
+## The second walk (6 Dec 2026): writes, a fresh connection, phone width, dark mode
+
+The first walk could not reach these, so they were walked on a second local Silo (port 4100), as
+organisations of my own (Walk Wholesale, Two and Three), never yours. The system was a small shop
+I made for it: a Postgres database of orders and customers in the local test container, behind a
+small REST API with an OpenAPI description, so every write could be checked in the database
+itself.
+
+**What a person did, start to finish:** Connections › New connection › "Not listed? Connect it
+from its documentation" › pasted the OpenAPI description › gave the API token › Read Walk Shop
+(6 orders, 3 customers, 11 tests passed) › confirmed the proposed types (Order, told apart by its
+order id; Customer, by its customer id) › Make it live › answered Silo's questions (two names,
+then "Does Customer Id in Orders name Customers?": yes, link them) › Tests and writes › the write
+test (changed one order's notes, read it back, put it back: passed; the database showed it
+restored) › writes on › Organisation model › Action types › "Put an order on hold" (status to
+on_hold, notes to the reason given) › proposed it on an order from Explore › approved it › the
+shop's database showed the order on hold › the order's timeline showed "Changed by an Action" ›
+its receipt › Revert it › approved the revert › the database showed the order as it was.
+Every page was then opened at phone width (390 px) in dark mode: none scrolls sideways, and
+every one draws on the dark background.
+
+**What it found, and what was fixed** (commits `0e453e5` and `13e873e`):
+
+| Found | Fixed |
+|---|---|
+| The local Silo's catalogue is empty (catalogue releases come signed from Silo's release process), and acme's plan cannot build connectors, so acme can connect nothing new locally | Not changed: walked as an Enterprise organisation of my own. A database needs the Silo Agent, which the local Silo does not run (below) |
+| A connector written from an OpenAPI description declared no writes, though the description has an update: writes could never be turned on | OpenAPI's create, update (PATCH, or PUT as a full update) and delete become the connector's writes |
+| "Read it again" promised "every fix since", but a connector compiled from OpenAPI was rebuilt from its first draft | The description is kept with the build and compiled again |
+| Silo asked what "C-001", "C-002", "C-003" mean, as if a customer reference held codes, although it had seen every value among the customers' keys | A reference seen in every record read is kept as one, so Silo asks "Does Customer Id in Orders name Customers?" instead |
+| The write test asked for JSON, offered "create a record" for a system that can only update, and failed with "update undeclared" | It offers only the objects and kinds of test the connector can do, a field and a value instead of JSON, and says plainly when a write is not declared |
+| A passed write test showed in the reading tests' runs as "Did not pass: Reading, Paging, Errors" | That list holds the reading tests' runs only |
+| Proposing an Action type offered no owner, even to a super admin: the page asked about a permission that does not exist | Fixed, and a test checks every permission a page names is a real one |
+| An Action type's changes had to be written as JSON; then "Permitted connections needs at least 1 item"; then "Status is not listed among the properties the type may change", with no word on where | Changes are picked in words ("Set Status to a fixed value", "Set Notes to what the person gives"); what it may change follows from them; the one connection that writes the type is ticked; JSON stays for links, new records and functions |
+| A one-person organisation's Action waits forever: the requester never approves their own change, and the page said only "It waits for the approvers it needs" | It says nobody can approve it yet, and why, with the two ways out: invite someone, or let the proposer approve in Approval routing |
+| A revert's approval was titled as the Action it undoes ("Put an order on hold: …") | "Undo Put an order on hold: …" |
+| A receipt's summary was raw JSON with membership ids | In words: from, outcome, records read back, risk, run by, approved by; the JSON is folded under "The whole receipt" |
+| Approvals kept "Set approval routing" as the next step after a policy was made | Ticked once a policy is in force |
+| A mistyped address showed the framework's bare "404", its styles blocked by Silo's own policy | Silo's own page, with the way home |
+
+Tests: `builder.test.ts` (OpenAPI writes and the body that renames fields back, evaluated;
+references kept and dropped), `connect.test.ts`, `writebackConformance.test.ts`, the web
+`api.test.ts` (permissions) and `governance.test.ts` (an Action type written in words, the receipt
+in words, the revert titled as an undo).
+
+**Seen, not fixed:**
+
+- Once, on a connection's page, the whole app sat 400 px up the window with white below it. It
+  did not happen again in the rest of the walk, and nothing measured since is taller than the
+  window.
+- The write test's results name each test by its code ("write_verify_undo.update.orders") beside
+  the plain "Write, verify and undo".
+- Silo's link question says the field "matches … by name and type", though it also saw every value
+  among the other table's keys; it could say so.
+- The change a routing policy makes applies to changes proposed after it, so the first one in a
+  one-person organisation has to be proposed again (the page now says so).
+
 ## Not done, and why
 
 - **Billing, contracts and the warehouse** pages could not be exercised locally.
 - **Identity providers (OIDC, SAML) and SCIM** were read but not configured end to end: that needs
   a real identity provider.
-- **Writes back to a system** (Actions, approvals, receipts, undo) were not exercised: the demo
-  systems are read-only here and the UK Police API has no writes.
-- **The ontology derive flow** from my own connection was not reached: the public API never
-  finished its tests under its rate limits. The demo organisation's ontology was used instead.
-- **Phone-width layouts and dark mode** were not walked page by page.
+- **A database through the Silo Agent** was not walked: the local Silo does not open the agent's
+  endpoint, so it cannot reach a database at all. The agent is tested end to end in
+  `agentBinary.test.ts` and `agentDiscovery.test.ts`; letting the local Silo run one is a change
+  to `npm run try` (a certificate authority and endpoint certificate kept with its data).
 - I did not try deliberately overloading data.police.uk to see its rate-limit headers: hammering
   someone else's API is not acceptable, so the fixes were made from the code and the logs.
 
