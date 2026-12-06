@@ -129,7 +129,7 @@ before(async () => {
     invitationDelivery: { async deliver(invitation) { invitations.push({ email: invitation.email, token: invitation.token }); } },
   })], authConfig, { logger: quiet });
   const relay = await runProcess([createOutboxRelayService({ idleMs: 50 })], env('outbox-relay', h.url('test_relay')), { logger: quiet });
-  const audit = await runProcess([createAuditService({ consumer })], env('audit', auditUrl, {
+  const audit = await runProcess([createAuditService({ consumer, fromNow: true })], env('audit', auditUrl, {
     SERVICE_URL_POLICY: `http://127.0.0.1:${policy.port}`,
   }), { logger: quiet });
   processes.push(audit, relay, auth, policy);

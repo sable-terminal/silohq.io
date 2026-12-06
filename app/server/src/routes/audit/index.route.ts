@@ -27,6 +27,8 @@ export interface AuditOptions {
   consumer?: string;
   /** How often the daily close looks for ended days. Default 15 minutes. */
   chainHeadIntervalMs?: number;
+  /** A test's consumer, named anew each run: it reads from when it is made, never the events the stream already keeps. */
+  fromNow?: boolean;
 }
 
 export function createAuditService(options: AuditOptions = {}): ServiceDefinition {
@@ -50,7 +52,7 @@ export function createAuditService(options: AuditOptions = {}): ServiceDefinitio
           route(listPartitionSeals, controller.listPartitionSeals),
         ],
         workers: [
-          consumerWorker(deps.durableBus, writer, options.consumer ?? 'audit'),
+          consumerWorker(deps.durableBus, writer, options.consumer ?? 'audit', options.fromNow === true),
           chainHeadsWorker(deps.databases, writer, deps.logger, options.chainHeadIntervalMs ?? 15 * 60_000),
         ],
       };

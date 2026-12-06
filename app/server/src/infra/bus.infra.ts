@@ -17,7 +17,7 @@
 // context travels in message headers (spec 13.1).
 
 import { readFileSync } from 'node:fs';
-import { AckPolicy, jetstream, jetstreamManager, RetentionPolicy, StorageType } from '@nats-io/jetstream';
+import { AckPolicy, DeliverPolicy, jetstream, jetstreamManager, RetentionPolicy, StorageType } from '@nats-io/jetstream';
 import { connect, credsAuthenticator, headers as natsHeaders, type NatsConnection } from '@nats-io/transport-node';
 import type { z } from 'zod';
 import type { BusConfig } from '../config/bus.config.ts';
@@ -212,7 +212,11 @@ export interface DurableBus {
   publish<S extends z.ZodType>(definition: DurableMessage<S>, payload: z.input<S>,
     options: { eventId: string; orderingKey: string }): Promise<void>;
   /** At least once: the handler must be idempotent on eventId. A throw redelivers. */
-  subscribe(topic: DurableTopic, consumer: string, handler: (message: DurableEnvelope) => Promise<void>): Promise<() => Promise<void>>;
+  /**
+   * fromNow: a consumer made fresh (a test's, named anew each run) reads from when it is made, never what the stream
+   * already keeps. A Pub/Sub subscription does so anyway.
+   */
+  subscribe(topic: DurableTopic, consumer: string, handler: (message: DurableEnvelope) => Promise<void>, options?: { fromNow?: boolean }): Promise<() => Promise<void>>;
   close(): Promise<void>;
 }
 
@@ -243,10 +247,13 @@ async function connectJetStream(config: BusConfig, service: string): Promise<Dur
         headers: toHeaders({ ...injectTraceContext(), 'silo-event-id': options.eventId, 'silo-name': definition.name, 'silo-version': String(definition.version) }),
       });
     },
-    async subscribe(topic, consumer, handler) {
+    async subscribe(topic, consumer, handler, options) {
       if (!CONSUMER.test(consumer)) throw new TypeError('consumer name must be lowercase with dashes');
       const durable = `${consumer}-${topic.replace('.', '-')}`;
-      await jsm.consumers.add(STREAM, { durable_name: durable, ack_policy: AckPolicy.Explicit, filter_subject: `${topic}.>` });
+      await jsm.consumers.add(STREAM, {
+        durable_name: durable, ack_policy: AckPolicy.Explicit, filter_subject: `${topic}.>`,
+        ...(options?.fromNow === true ? { deliver_policy: DeliverPolicy.New } : {}),
+      });
       const messages = await (await js.consumers.get(STREAM, durable)).consume();
       void (async () => {
         for await (const message of messages) {
