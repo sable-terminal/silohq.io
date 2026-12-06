@@ -119,6 +119,18 @@ export const fileView = z.object({
 });
 export type FileView = z.infer<typeof fileView>;
 
+/**
+ * Their own model: a person's own Silo given to the organisation, once its owner's marking no longer marks it (declassified
+ * with the approval of someone it was shared with): the organisation's from now, used under the Silo permissions as any.
+ * Refused while their marking still marks it.
+ */
+export const releaseOwnSilo = defineContract({
+  service: 'siloes-import', name: 'releaseOwnSilo', method: 'POST', path: '/v1/import-siloes/:siloId/release', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  params: siloParams,
+  response: z.object({ released: z.boolean() }),
+});
+
 export const createImportSilo = defineContract({
   service: 'siloes-import', name: 'createImportSilo', method: 'POST', path: '/v1/import-siloes',
   callers: ['gateway', 'workspace'],

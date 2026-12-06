@@ -16,6 +16,7 @@ import { inTransaction } from '../../infra/postgres.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
 import { permissionRepo } from '../../repos/iam/index.repo.ts';
 import { transferViews } from '../../contracts/workspace/transfer.contract.ts';
+import { completeOwnGift } from '../../contracts/workspace/personalSource.contract.ts';
 import { transferApps } from '../../contracts/studio/transfer.contract.ts';
 import { transferOwnedConnections } from '../../contracts/connect-registry/ownership.contract.ts';
 import type { AdminDeps } from '../../services/policy/deps.service.ts';
@@ -30,6 +31,9 @@ export const service = defineService({
     const policy = createPolicy({ databases: deps.databases, sessions: deps.redis.session!, logger: deps.logger, catalogue });
     const shared: AdminDeps = {
       databases: deps.databases, sessions: deps.redis.session!, logger: deps.logger, policy, catalogue, cellKind: deps.config.cell.kind,
+      ownDataGiven: async (request, correlationId, declassificationId) => {
+        await deps.services.call(completeOwnGift, { body: { declassificationId } }, { request, correlationId });
+      },
       transferViews: async (request, correlationId, membershipId, reason) => {
         await deps.services.call(transferViews, { body: { membershipId, reason } }, { request, correlationId });
       },
@@ -84,7 +88,7 @@ export const service = defineService({
       route(gov.listServicePrincipals, g.listServicePrincipals),
       route(declass.requestDeclassification, d.requestDeclassification), route(declass.getDeclassification, d.getDeclassification),
       route(declass.listDeclassifications, d.listDeclassifications), route(declass.executeDeclassification, d.executeDeclassification),
-      route(declass.revertDeclassification, d.revertDeclassification),
+      route(declass.revertDeclassification, d.revertDeclassification), route(declass.requestOwnDeclassification, d.requestOwnDeclassification),
     ];
     return { routes };
   },

@@ -26,8 +26,13 @@ export const personalSourceView = z.object({
   filename: z.string().nullable(),
   /** A system's connection; null for a file. */
   connectionId: z.uuid().nullable(),
-  /** reading: a document Silo's AI is reading still (in the background); its kinds of thing come once it is read. */
-  status: z.enum(['reading', 'ready', 'failed']),
+  /**
+   * reading: a document Silo's AI is reading still (in the background); its kinds of thing come once it is read. given:
+   * given to the organisation, no longer theirs alone.
+   */
+  status: z.enum(['reading', 'ready', 'failed', 'given']),
+  /** Asked to give it to the organisation: waiting for someone it is shared with to approve, or declined (it stays theirs). */
+  giving: z.enum(['waiting', 'declined']).nullable(),
   /** A document read by Silo's AI; false for a spreadsheet (never sent to a model) and a system. */
   readByModel: z.boolean(),
   /** Why it could not be read, in words; never a value from the file. */
@@ -86,6 +91,27 @@ export const removeMySource = defineContract({
   context: 'organisation', idempotency: 'none',
   params: z.strictObject({ sourceId: z.uuid() }),
   response: z.object({ removed: z.boolean(), purgeId: z.uuid().nullable() }),
+});
+
+/**
+ * Gives a source of their own data to the organisation: their marking asked to come off it (a declassification, approved
+ * by someone they shared it with, never by them). Until then it stays theirs; once approved it is the organisation's,
+ * read by whoever may read the system it is in, and administered as any (a Silo of theirs released to the organisation).
+ */
+export const giveMySource = defineContract({
+  service: 'workspace', name: 'giveMySource', method: 'POST', path: '/v1/my-model/sources/:sourceId/gift', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ sourceId: z.uuid() }),
+  body: z.strictObject({ reason: z.string().trim().min(1).max(1_000).optional() }),
+  response: personalSourceView,
+});
+
+/** Policy, once a person's own marking is declassified: the source it kept becomes the organisation's. */
+export const completeOwnGift = defineContract({
+  service: 'workspace', name: 'completeOwnGift', method: 'POST', path: '/v1/my-model/gifts', callers: ['policy'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ declassificationId: z.uuid() }),
+  response: z.object({ given: z.boolean() }),
 });
 
 // ----------------------------------------------------------------------------- systems of their own

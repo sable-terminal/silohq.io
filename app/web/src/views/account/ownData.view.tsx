@@ -196,6 +196,31 @@ function MakeSystemMineDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Asks for a source of theirs to become the organisation's, after saying what that means and who decides. */
+function GiveDialog({ source, onClose }: { source: Source; onClose: () => void }) {
+  const say = useToast();
+  const give = useMutation('giveMySource', { invalidates: ['listMySources'] });
+  const [reason, setReason] = useState('');
+  return (
+    <Dialog open onClose={onClose} title={`Give ${source.name} to your organisation?`} size="sm" busy={give.pending}
+      description={`It stops being yours alone: your marking comes off it, and it becomes your organisation's data, read by whoever may read ${source.kind === 'file' ? 'the store it is kept in' : 'the system it is in'}, and looked after by your administrators. Someone you shared it with decides, never you; until they do, it stays yours. Share it first with whoever should decide.`}
+      footer={(
+        <FormActions>
+          <Button variant="ghost" onClick={onClose}>Keep it mine</Button>
+          <Button variant="primary" pending={give.pending} onClick={() => void give.run({ params: { sourceId: source.id }, body: reason.trim() === '' ? {} : { reason: reason.trim() } }).then((r) => {
+            if (!r.ok) return;
+            say(`${source.name} waits for someone you shared it with to agree it becomes your organisation's`);
+            onClose();
+          })}>Ask to give it</Button>
+        </FormActions>
+      )}>
+      <TextField label="Why (optional)" maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)}
+        hint="What whoever decides reads: what it is for, and who will use it." />
+      {give.error !== undefined ? <ErrorMessage error={give.error} /> : null}
+    </Dialog>
+  );
+}
+
 /** Your model's section: their own data, added, replaced and removed. */
 export function OwnData({ onShare }: { onShare: (element: { kind: 'source'; id: string; name: string }) => void }) {
   // While a document is being read, its state is looked at again every few seconds; once read, its kind of thing is in the vocabulary.
@@ -212,6 +237,7 @@ export function OwnData({ onShare }: { onShare: (element: { kind: 'source'; id: 
   const [owning, setOwning] = useState(false);
   const [replacing, setReplacing] = useState<Source | undefined>();
   const [removing, setRemoving] = useState<Source | undefined>();
+  const [giving, setGiving] = useState<Source | undefined>();
   return (
     <Section title="Your own data" description="Spreadsheets, documents and systems of yours, each a kind of thing you alone see in Ask, Explore and Home. Administrators see that each exists, its size and when it was last read, never its rows."
       actions={<><Button size="sm" variant="ghost" icon="connect" onClick={() => setOwning(true)}>Make a system yours</Button><Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add a file</Button></>}>
@@ -225,16 +251,21 @@ export function OwnData({ onShare }: { onShare: (element: { kind: 'source'; id: 
             } },
             { id: 'file', header: 'From', cell: (x) => (x.kind === 'connection' ? 'A system of yours'
               : <span>{x.filename} <span className={styles.muted}>{sizeText(x.sizeBytes)}{x.readByModel ? ', read by Silo\'s AI' : ''}</span></span>) },
-            { id: 'state', header: 'State', cell: (x) => (x.status === 'ready' ? <Badge tone="ok">Ready</Badge>
+            { id: 'state', header: 'State', cell: (x) => (x.status === 'given' ? <Badge tone="info">Given to your organisation</Badge>
+              : x.giving === 'waiting' ? <span><Badge tone="warn">Being given</Badge> <span className={styles.muted}>Someone you shared it with decides</span></span>
+                : x.status === 'ready' ? <span><Badge tone="ok">Ready</Badge>{x.giving === 'declined' ? <span className={styles.muted}> Not given: declined, or nobody decided in time</span> : null}</span>
               : x.status === 'reading' ? <Badge tone="info">{x.readByModel ? 'Silo\'s AI is reading it' : 'Reading'}</Badge>
                 : <span><Badge tone="danger">Not read</Badge> <span className={styles.muted}>{x.failure}</span></span>) },
             { id: 'read', header: 'Last read', cell: (x) => (x.lastReadAt === null ? '—' : <Time value={x.lastReadAt} />) },
             { id: 'act', header: <span className="visually-hidden">Replace or remove</span>, align: 'end', cell: (x) => (
-              <span className={styles.actions}>
-                {x.status === 'ready' ? <Button size="sm" variant="ghost" onClick={() => onShare({ kind: 'source', id: x.id, name: x.name })}>Share</Button> : null}
-                {x.kind === 'file' ? <Button size="sm" variant="ghost" onClick={() => setReplacing(x)}>{x.status === 'failed' ? 'Try another file' : 'Replace with a newer file'}</Button> : null}
-                <Button size="sm" variant="ghost" onClick={() => setRemoving(x)}>Remove</Button>
-              </span>
+              x.status === 'given' ? <span className={styles.muted}>Your organisation's now</span> : (
+                <span className={styles.actions}>
+                  {x.status === 'ready' ? <Button size="sm" variant="ghost" onClick={() => onShare({ kind: 'source', id: x.id, name: x.name })}>Share</Button> : null}
+                  {x.status === 'ready' && x.giving !== 'waiting' ? <Button size="sm" variant="ghost" onClick={() => setGiving(x)}>Give to your organisation</Button> : null}
+                  {x.kind === 'file' ? <Button size="sm" variant="ghost" onClick={() => setReplacing(x)}>{x.status === 'failed' ? 'Try another file' : 'Replace with a newer file'}</Button> : null}
+                  <Button size="sm" variant="ghost" onClick={() => setRemoving(x)}>Remove</Button>
+                </span>
+              )
             ) },
           ]} />
         )}
@@ -243,6 +274,7 @@ export function OwnData({ onShare }: { onShare: (element: { kind: 'source'; id: 
       {owning ? <MakeSystemMineDialog onClose={() => setOwning(false)} /> : null}
       {replacing !== undefined ? <ReplaceFileDialog source={replacing} onClose={() => setReplacing(undefined)} /> : null}
       {removing !== undefined ? <RemoveDialog source={removing} onClose={() => setRemoving(undefined)} /> : null}
+      {giving !== undefined ? <GiveDialog source={giving} onClose={() => setGiving(undefined)} /> : null}
     </Section>
   );
 }

@@ -29,9 +29,25 @@ export const personalSourceRepo = {
   },
 
   /** A person's own, not removed, oldest first (the organisation is the request context's, under RLS). */
+  /** Their own data now: neither removed nor given to the organisation. */
   async mine(db: Queryable, membershipId: string): Promise<PersonalSource[]> {
+    const { rows } = await db.query(
+      `select ${personalSourceTable.select} from workspace.personal_sources where membership_id = $1 and removed_at is null and given_at is null order by created_at, id`,
+      [membershipId]);
+    return rows as PersonalSource[];
+  },
+
+  /** As Your model lists them: theirs now, and those given to the organisation. */
+  async listed(db: Queryable, membershipId: string): Promise<PersonalSource[]> {
     const { rows } = await db.query(
       `select ${personalSourceTable.select} from workspace.personal_sources where membership_id = $1 and removed_at is null order by created_at, id`, [membershipId]);
     return rows as PersonalSource[];
+  },
+
+  /** The source a declassification gives to the organisation. */
+  async byGift(db: Queryable, declassificationId: string): Promise<PersonalSource | undefined> {
+    const { rows } = await db.query(
+      `select ${personalSourceTable.select} from workspace.personal_sources where give_declassification_id = $1`, [declassificationId]);
+    return rows[0] as PersonalSource | undefined;
   },
 };

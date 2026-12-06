@@ -916,9 +916,15 @@ export const unshareMySource = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+export const giveMySource = definePublicRoute({
+  name: 'giveMySource', method: 'POST', path: '/my-model/sources/:sourceId/gift', session: 'complete', ownRecords: true,
+  params: ps.giveMySource.params, body: ps.giveMySource.body, response: ps.giveMySource.response, forwards: ps.giveMySource,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const WORKSPACE_ROUTES = [
   recordWorkspaceInteraction,
-  addMyFile, replaceMyFile, listMySources, removeMySource, listPersonalProviders, allowPersonalProvider, listMyOwnableConnections, makeConnectionMine, shareMySource, unshareMySource,
+  addMyFile, replaceMyFile, listMySources, removeMySource, listPersonalProviders, allowPersonalProvider, listMyOwnableConnections, makeConnectionMine, shareMySource, unshareMySource, giveMySource,
   createWorkspaceAnalysis, createWorkspaceAnalysisFromTurn, createWorkspaceAnalysisFromAppChart, readWorkspaceAnalysis, runWorkspaceAnalysis,
   createWorkbook, listWorkbooks, getWorkbook, saveWorkbook, readWorkbookRanges, copyWorkbook, archiveWorkbook, shareWorkbook, revokeWorkbookShare,
   listWorkbookShares, exportWorkbook,

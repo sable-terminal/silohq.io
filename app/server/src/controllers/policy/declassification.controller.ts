@@ -7,6 +7,7 @@ import type { AdminDeps } from '../../services/policy/deps.service.ts';
 
 export function declassificationController(deps: AdminDeps): {
   requestDeclassification: RouteHandlers<typeof d.requestDeclassification>;
+  requestOwnDeclassification: RouteHandlers<typeof d.requestOwnDeclassification>;
   getDeclassification: RouteHandlers<typeof d.getDeclassification>;
   listDeclassifications: RouteHandlers<typeof d.listDeclassifications>;
   executeDeclassification: RouteHandlers<typeof d.executeDeclassification>;
@@ -14,6 +15,7 @@ export function declassificationController(deps: AdminDeps): {
 } {
   return {
     requestDeclassification: { handle: (input, ctx) => declassification.requestDeclassification(deps, ctx, input.body) },
+    requestOwnDeclassification: { handle: (input, ctx) => declassification.requestOwnDeclassification(deps, ctx, input.params.markingId, input.body) },
     getDeclassification: { handle: (input, ctx) => declassification.getDeclassification(deps, ctx, input.params.declassificationId) },
     listDeclassifications: {
       handle: async (input, ctx) => ({ declassifications: await declassification.listDeclassifications(deps, ctx, input.query.limit) }),

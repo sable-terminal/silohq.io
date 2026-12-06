@@ -12559,7 +12559,11 @@ create table workspace.personal_sources (
   connection_id     uuid,
   object_type_ids   uuid[] not null default '{}',
   read_by_model     boolean not null default false,
-  status            text not null default 'reading' check (status in ('reading', 'ready', 'failed', 'removed')),
+  status            text not null default 'reading' check (status in ('reading', 'ready', 'failed', 'removed', 'given')),
+  -- Given to the organisation: the declassification of its marking its owner asked for (someone it was shared with
+  -- approves), and when it became the organisation's.
+  give_declassification_id uuid,
+  given_at          timestamptz,
   failure           text check (failure is null or length(failure) <= 500),
   size_bytes        bigint not null check (size_bytes >= 0),
   last_read_at      timestamptz,
@@ -12570,6 +12574,8 @@ create table workspace.personal_sources (
   foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, marking_id) references gov.markings (organisation_id, id),
   check ((status = 'removed') = (removed_at is not null)),
+  check ((status = 'given') = (given_at is not null)),
+  check (status <> 'given' or give_declassification_id is not null),
   check (status <> 'failed' or failure is not null),
   -- A file is kept in a Silo of theirs; a system is a connection of theirs, made theirs alone.
   check ((kind = 'file') = (silo_id is not null and silo_source_id is not null and filename is not null)),
@@ -12584,9 +12590,12 @@ comment on column workspace.personal_sources.read_by_model is
 create index personal_sources_mine on workspace.personal_sources (organisation_id, membership_id, created_at);
 create index personal_sources_silo on workspace.personal_sources (organisation_id, silo_id);
 create index personal_sources_marking on workspace.personal_sources (organisation_id, marking_id);
-create unique index personal_sources_words on workspace.personal_sources (organisation_id, membership_id, lower(name)) where removed_at is null;
+create unique index personal_sources_words on workspace.personal_sources (organisation_id, membership_id, lower(name))
+  where removed_at is null and given_at is null;
 create unique index personal_sources_one_connection on workspace.personal_sources (organisation_id, connection_id)
-  where removed_at is null and connection_id is not null;
+  where removed_at is null and given_at is null and connection_id is not null;
+create index personal_sources_marking_given on workspace.personal_sources (organisation_id, give_declassification_id)
+  where give_declassification_id is not null;
 select platform.add_updated_at_trigger('workspace.personal_sources');
 select platform.enable_tenant_rls('workspace.personal_sources');
 create trigger personal_sources_frozen before update on workspace.personal_sources
@@ -18658,7 +18667,23 @@ select platform.add_updated_at_trigger('siloes.siloes');
 select platform.enable_tenant_rls('siloes.siloes');
 create trigger siloes_frozen before update on siloes.siloes
   for each row execute function platform.freeze_columns('id', 'organisation_id', 'kind', 'location',
-                                                         'created_by', 'created_at', 'owner_membership_id');
+                                                         'created_by', 'created_at');
+
+-- Their own model: a person's own Silo is theirs from the start, and only ever given to the organisation (cleared);
+-- never made someone's afterwards, nor moved from one person to another.
+create function siloes.owner_only_cleared() returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+begin
+  if new.owner_membership_id is distinct from old.owner_membership_id and new.owner_membership_id is not null then
+    raise exception 'a Silo''s owner is only ever cleared, as its owner gives it to the organisation' using errcode = 'check_violation';
+  end if;
+  return new;
+end
+$$;
+create trigger siloes_owner_only_cleared before update of owner_membership_id on siloes.siloes
+  for each row execute function siloes.owner_only_cleared();
 
 grant select, insert, update on siloes.siloes to silo_app;
 grant select on siloes.siloes to silo_report;

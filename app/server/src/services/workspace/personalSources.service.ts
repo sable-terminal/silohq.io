@@ -21,7 +21,8 @@ import { retireOwnTypes } from '../../contracts/ontology/lifecycle.contract.ts';
 import { changeConnectionStatus } from '../../contracts/connect-registry/connection.contract.ts';
 import { requestPurge } from '../../contracts/siloes/siloes.contract.ts';
 import { applyMarking, createOwnMarking, endOwnMarking, shareOwnMarking, unshareOwnMarking } from '../../contracts/policy/governance.contract.ts';
-import { acknowledgeCarveout, createImportSilo, createSource, draftDefinition, publishDefinition, readFileWith, uploadFile } from '../../contracts/siloes/import.contract.ts';
+import { getDeclassification, requestOwnDeclassification } from '../../contracts/policy/declassification.contract.ts';
+import { acknowledgeCarveout, releaseOwnSilo, createImportSilo, createSource, draftDefinition, publishDefinition, readFileWith, uploadFile } from '../../contracts/siloes/import.contract.ts';
 import { OWN_DOCUMENT_EXTENSIONS, type addMyFile, type makeConnectionMine, type PersonalSourceView, type replaceMyFile } from '../../contracts/workspace/personalSource.contract.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -45,9 +46,9 @@ type Keyed = Context & Pick<HandlerContext, 'idempotencyKey'>;
 /** How long a person's own Silo keeps its rows (chosen: ten years, as long as an Import Silo may; removing it hides them at once). */
 const KEPT_DAYS = 3_650;
 
-export const sourceView = (r: PersonalSource): PersonalSourceView => ({
+export const sourceView = (r: PersonalSource, giving: PersonalSourceView['giving'] = null): PersonalSourceView => ({
   id: r.id, kind: r.kind, name: r.name, filename: r.filename, connectionId: r.kind === 'connection' ? r.connectionId : null,
-  status: r.status === 'removed' ? 'failed' : r.status, readByModel: r.readByModel, failure: r.failure,
+  status: r.status === 'removed' ? 'failed' : r.status, giving: r.status === 'given' ? null : giving, readByModel: r.readByModel, failure: r.failure,
   sizeBytes: Number(r.sizeBytes), objectTypeIds: r.objectTypeIds, createdAt: r.createdAt, lastReadAt: r.lastReadAt,
 });
 
@@ -59,7 +60,8 @@ const why = (step: string, error: unknown): string =>
 
 async function mine(deps: WorkspaceDeps, me: Member, sourceId: string): Promise<PersonalSource> {
   const row = await inTransaction(deps.databases.pool('control'), me.request, (db) => personalSourceRepo.findById(db, sourceId), { readOnly: true });
-  if (row === undefined || row.membershipId !== me.membershipId || row.status === 'removed') {
+  // Removed, or given to the organisation: no longer theirs.
+  if (row === undefined || row.membershipId !== me.membershipId || row.status === 'removed' || row.status === 'given') {
     throw new AppError('not_found', 'no such source of yours', { code: 'workspace.own_source_unknown' });
   }
   return row;
@@ -231,8 +233,75 @@ export function ownDocumentJobs(deps: WorkspaceDeps): JobHandler[] {
 
 export async function listMySourcesNow(deps: WorkspaceDeps, ctx: Context): Promise<{ sources: PersonalSourceView[] }> {
   const me = member(ctx);
-  return inTransaction(deps.databases.pool('control'), me.request, async (db) => ({ sources: (await personalSourceRepo.mine(db, me.membershipId)).map(sourceView) }),
-    { readOnly: true });
+  const rows = await inTransaction(deps.databases.pool('control'), me.request, (db) => personalSourceRepo.listed(db, me.membershipId), { readOnly: true });
+  const sources: PersonalSourceView[] = [];
+  for (const row of rows) {
+    if (row.giveDeclassificationId === null || row.status === 'given') {
+      sources.push(sourceView(row));
+      continue;
+    }
+    // Asked to give it to the organisation: done once approved (completed here if not at once), declined otherwise.
+    const state = await giftState(deps, ctx, row.giveDeclassificationId);
+    if (state === 'executed') sources.push(sourceView(await completeGift(deps, ctx, row)));
+    else sources.push(sourceView(row, state === 'awaiting_approval' || state === 'approved' ? 'waiting' : 'declined'));
+  }
+  return { sources };
+}
+
+// ----------------------------------------------------------------------------- given to the organisation
+
+const giftOptions = (ctx: Context) => ({ request: ctx.request, correlationId: ctx.correlationId });
+
+async function giftState(deps: WorkspaceDeps, ctx: Context, declassificationId: string) {
+  return (await deps.services.call(getDeclassification, { params: { declassificationId } }, giftOptions(ctx))).status;
+}
+
+/**
+ * Asks for it to become the organisation's: their marking to come off it (and off its kinds of thing), approved by someone
+ * they shared it with. A request declined or expired may be asked again.
+ */
+export async function giveMySourceNow(deps: WorkspaceDeps, ctx: Context, sourceId: string, reason: string | undefined): Promise<PersonalSourceView> {
+  const me = member(ctx);
+  const row = await mine(deps, me, sourceId);
+  if (row.status !== 'ready' || row.connectionId === null) throw new AppError('conflict', 'it is given once it is read', { code: 'workspace.own_source_not_ready' });
+  if (row.giveDeclassificationId !== null && ['awaiting_approval', 'approved'].includes(await giftState(deps, ctx, row.giveDeclassificationId))) {
+    throw new AppError('conflict', 'it is being given already: someone you shared it with decides', { code: 'workspace.own_gift_waiting' });
+  }
+  const resource = row.kind === 'file' ? { type: 'silo' as const, id: row.siloId! } : { type: 'connection' as const, id: row.connectionId };
+  const asked = await deps.services.call(requestOwnDeclassification, {
+    params: { markingId: row.markingId }, body: { resource, justification: reason ?? `Given to the organisation by its owner, from their own model: ${row.name}` },
+  }, giftOptions(ctx));
+  return sourceView(await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const updated = (await personalSourceRepo.update(db, row.id, { giveDeclassificationId: asked.id }))!;
+    await recordEvent(db, me, ctx.correlationId, {
+      event: 'personal_source_give_requested', resource: { type: 'personal_source', id: row.id }, detail: { declassification_id: asked.id },
+    });
+    return updated;
+  }), 'waiting');
+}
+
+/** The organisation's now: a Silo of theirs released to it, and the source no longer theirs (listed as given). */
+async function completeGift(deps: WorkspaceDeps, ctx: Context, row: PersonalSource): Promise<PersonalSource> {
+  if (row.kind === 'file' && row.siloId !== null) await deps.services.call(releaseOwnSilo, { params: { siloId: row.siloId } }, giftOptions(ctx));
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const current = (await personalSourceRepo.findById(db, row.id))!;
+    if (current.status === 'given') return current;
+    const updated = (await personalSourceRepo.update(db, row.id, { status: 'given', givenAt: new Date().toISOString() }))!;
+    await recordEvent(db, { organisationId: row.organisationId, membershipId: ctx.request.membershipId ?? row.membershipId, request: ctx.request }, ctx.correlationId, {
+      event: 'personal_source_given', resource: { type: 'personal_source', id: row.id }, subjectMembershipId: row.membershipId,
+      detail: { declassification_id: row.giveDeclassificationId },
+    });
+    return updated;
+  });
+}
+
+/** Policy, once the declassification giving a source is carried out: the source becomes the organisation's. */
+export async function completeOwnGiftNow(deps: WorkspaceDeps, ctx: Context, declassificationId: string): Promise<{ given: boolean }> {
+  const row = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => personalSourceRepo.byGift(db, declassificationId), { readOnly: true });
+  if (row === undefined || row.status === 'removed') return { given: false };
+  if (row.status === 'given') return { given: true };
+  if (await giftState(deps, ctx, declassificationId) !== 'executed') return { given: false };
+  return { given: (await completeGift(deps, ctx, row)).status === 'given' };
 }
 
 /**
@@ -245,7 +314,7 @@ export async function removeMySourceNow(deps: WorkspaceDeps, ctx: Context, sourc
   const me = member(ctx);
   const pool = deps.databases.pool('control');
   const row = await inTransaction(pool, me.request, (db) => personalSourceRepo.findById(db, sourceId), { readOnly: true });
-  if (row === undefined || row.membershipId !== me.membershipId || row.status === 'removed') return { removed: false, purgeId: null };
+  if (row === undefined || row.membershipId !== me.membershipId || row.status === 'removed' || row.status === 'given') return { removed: false, purgeId: null };
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   // A system of theirs is revoked while they still hold its marking, as its owner may revoke any connection of theirs.
   if (row.kind === 'connection' && row.connectionId !== null) {

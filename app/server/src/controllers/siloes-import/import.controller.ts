@@ -12,7 +12,7 @@ import {
 } from '../../services/siloes-import/filesUploads.service.ts';
 import { AppError } from '../../utils/errors.util.ts';
 
-type Name = 'createImportSilo' | 'acknowledgeCarveout' | 'publishDefinition' | 'draftDefinition' | 'listDefinitions' | 'listPrebuiltDefinitions' | 'createSource' | 'listSources' | 'uploadFile' | 'beginUpload'
+type Name = 'createImportSilo' | 'releaseOwnSilo' | 'acknowledgeCarveout' | 'publishDefinition' | 'draftDefinition' | 'listDefinitions' | 'listPrebuiltDefinitions' | 'createSource' | 'listSources' | 'uploadFile' | 'beginUpload'
   | 'completeUpload' | 'listFiles' | 'readFileWith' | 'storeFilesUpload' | 'readFilesUpload' | 'getFilesUpload'
   | 'beginFilesUpload' | 'completeFilesUpload' | 'signFilesUploadRead' | 'checkFilesSilo' | 'openMediaUpload'
   | 'getExtraction' | 'listExtractions' | 'confirmExtraction' | 'readRecordExtractions' | 'rebuildImportSilo';
@@ -25,6 +25,7 @@ export function importController(deps: imports.ImportDeps): { [K in Name]: Route
       replay: (ref, ctx) => loadSiloView(deps, ctx, ref!),
     },
     acknowledgeCarveout: { handle: (input, ctx) => imports.acknowledgeCarveout(deps, ctx, input.params.siloId) },
+    releaseOwnSilo: { handle: (input, ctx) => imports.releaseOwnSilo(deps, ctx, input.params.siloId) },
     publishDefinition: { handle: (input, ctx) => imports.publishDefinition(deps, ctx, input.params.siloId, input.body) },
     draftDefinition: { handle: (input, ctx) => imports.draftDefinition(deps, ctx, input.params.siloId, input.body.fileId) },
     listDefinitions: { handle: (input, ctx) => imports.listDefinitions(deps, ctx, input.params.siloId) },

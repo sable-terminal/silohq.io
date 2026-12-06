@@ -81,7 +81,8 @@ async function withMeView(db: Queryable, r: PersonalShare, access: ReaderAccess 
       why: usable ? null : 'It measures a kind of thing you cannot see.' };
   }
   const source = await personalSourceRepo.findById(db, r.elementId);
-  if (source === undefined || source.status === 'removed') return undefined;
+  // Removed, or given to the organisation (no longer someone's own data to share).
+  if (source === undefined || source.status === 'removed' || source.status === 'given') return undefined;
   const typeId = source.objectTypeIds.find((id) => access?.types.has(id) === true) ?? source.objectTypeIds[0] ?? null;
   const readable = source.objectTypeIds.some((id) => access?.types.has(id) === true);
   return { ...base, name: source.name, objectTypeId: typeId, says: null, usable: readable, why: readable ? null : 'Not readable for you just now.' };

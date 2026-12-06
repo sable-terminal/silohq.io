@@ -321,6 +321,7 @@ export const ROUTES = {
   getWarehouse: { method: 'GET', path: '/api/v1/warehouses/current', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: false },
   getWorkbook: { method: 'GET', path: '/api/v1/workbooks/:workbookId', keyed: false, session: 'complete', access: 'own', writes: false },
   getWriteClassStatus: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/write-class', keyed: false, session: 'complete', access: { permission: 'connector.verify' }, writes: false },
+  giveMySource: { method: 'POST', path: '/api/v1/my-model/sources/:sourceId/gift', keyed: false, session: 'complete', access: 'own', writes: true },
   grantClearance: { method: 'POST', path: '/api/v1/governance/clearances', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   grantConnection: { method: 'POST', path: '/api/v1/governance/connection-grants', keyed: false, session: 'complete', access: 'service', writes: true },
   grantDeclassifier: { method: 'POST', path: '/api/v1/governance/declassifiers', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
@@ -1242,6 +1243,7 @@ export interface Routes {
   getWarehouse: typeof m37.getWarehouseRoute;
   getWorkbook: typeof m38.getWorkbook;
   getWriteClassStatus: typeof m2.getWriteClassStatus;
+  giveMySource: typeof m38.giveMySource;
   grantClearance: typeof m3.grantClearance;
   grantConnection: typeof m14.grantConnectionRoute;
   grantDeclassifier: typeof m3.grantDeclassifier;

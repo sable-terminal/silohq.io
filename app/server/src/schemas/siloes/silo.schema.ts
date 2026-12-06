@@ -71,6 +71,7 @@ export const siloChangesSchema = z.strictObject({
   actionLedgerEnabledAt: columns.actionLedgerEnabledAt.exactOptional(),
   actionLedgerIncludeValues: columns.actionLedgerIncludeValues.exactOptional(),
   servicePrincipalId: columns.servicePrincipalId.exactOptional(),
+  ownerMembershipId: columns.ownerMembershipId.exactOptional(),
   disabledAt: columns.disabledAt.exactOptional(),
   version: columns.version.exactOptional(),
 }) satisfies z.ZodType<SiloChanges>;

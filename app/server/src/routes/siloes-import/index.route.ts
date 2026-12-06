@@ -52,7 +52,7 @@ export function createSiloesImportService(options: { store?: ObjectStore; schedu
       const rasters = fileRasterController(shared);
       return {
         routes: [
-          route(c.createImportSilo, h.createImportSilo), route(c.acknowledgeCarveout, h.acknowledgeCarveout), route(c.publishDefinition, h.publishDefinition),
+          route(c.createImportSilo, h.createImportSilo), route(c.acknowledgeCarveout, h.acknowledgeCarveout), route(c.releaseOwnSilo, h.releaseOwnSilo), route(c.publishDefinition, h.publishDefinition),
           route(c.listDefinitions, h.listDefinitions), route(c.listPrebuiltDefinitions, h.listPrebuiltDefinitions), route(c.draftDefinition, h.draftDefinition), route(c.createSource, h.createSource), route(c.listSources, h.listSources), route(c.uploadFile, h.uploadFile), route(c.beginUpload, h.beginUpload), route(c.completeUpload, h.completeUpload),
           route(c.rebuildImportSilo, h.rebuildImportSilo), route(c.listFiles, h.listFiles), route(c.readFileWith, h.readFileWith), route(c.getExtraction, h.getExtraction), route(c.readRecordExtractions, h.readRecordExtractions), route(c.listExtractions, h.listExtractions),
           route(c.confirmExtraction, h.confirmExtraction), route(c.storeFilesUpload, h.storeFilesUpload), route(c.readFilesUpload, h.readFilesUpload), route(c.getFilesUpload, h.getFilesUpload),

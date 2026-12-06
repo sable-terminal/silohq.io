@@ -7,12 +7,14 @@ import { after, before, describe, test } from 'node:test';
 import { getVocabulary } from '../../src/contracts/compile/compile.contract.ts';
 import { listMyShares, readMemberModel } from '../../src/contracts/compile/personalModel.contract.ts';
 import { importTableOf } from '../../src/contracts/import-loader/load.contract.ts';
-import { applyMarking, grantClearance, listMarkings } from '../../src/contracts/policy/governance.contract.ts';
+import { applyMarking, grantClearance, listMarkings, listResourceMarkings } from '../../src/contracts/policy/governance.contract.ts';
 import { listFiles } from '../../src/contracts/siloes/import.contract.ts';
 import { setSiloesEnabled } from '../../src/contracts/siloes/siloes.contract.ts';
 import {
-  addMyFile, allowPersonalProvider, listMyOwnableConnections, listMySources, makeConnectionMine, removeMySource, replaceMyFile, shareMySource, unshareMySource,
+  addMyFile, allowPersonalProvider, giveMySource, listMyOwnableConnections, listMySources, makeConnectionMine, removeMySource, replaceMyFile, shareMySource, unshareMySource,
 } from '../../src/contracts/workspace/personalSource.contract.ts';
+import { getDeclassification } from '../../src/contracts/policy/declassification.contract.ts';
+import { decideApproval } from '../../src/contracts/approvals/approval.contract.ts';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { addScopeMember, createScope, createScopeType } from '../../src/contracts/policy/admin.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
@@ -248,6 +250,47 @@ describe('each person\'s own data (their own model, stage 5)', () => {
       `insert into gov.clearances (id, organisation_id, scope_id, marking_id, marking_kind, granted_by) values (gen_random_uuid(), $1, $2, $3, 'compartment', $4)`,
       [r.cell.org, floor, orgMarking.id, r.root.membershipId]), /a team holds only a person's own marking/);
     await sql('update iam.organisations set view_sharing_policy = $2 where id = $1', [r.cell.org, 'explicit_only']);
+  });
+
+  test('given to the organisation: their marking declassified with the approval of someone they shared it with, never theirs; their Silo the organisation\'s', async () => {
+    const added = await gateway.call(addMyFile, { body: { name: 'Stock count', filename: 'stock.csv', contentBase64: base64('bin,count\nA1,4\nB2,9\n') } }, r.keyed(r.viewer));
+    assert.equal(added.status, 'ready', added.failure ?? '');
+    const typeId = added.objectTypeIds[0]!;
+    await assert.rejects(gateway.call(giveMySource, { params: { sourceId: added.id }, body: {} }, r.cell.as(r.viewer)), { code: 'declassification.own_unshared' },
+      'nobody else holds it, so nobody could approve it');
+    const tess = await r.cell.member('tess@acme.example', 'Member');
+    const { rows: [owning] } = await r.cell.migrate.query(
+      'select c.owning_scope_id as id from connect.connections c join workspace.personal_sources p on p.connection_id = c.id where p.id = $1', [added.id]);
+    await r.cell.migrate.query('insert into iam.scope_memberships (id, organisation_id, membership_id, scope_id, added_by) values ($1, $2, $3, $4, $5)',
+      [crypto.randomUUID(), r.cell.org, tess.membershipId, owning.id, r.root.membershipId]);
+    await gateway.call(shareMySource, { params: { sourceId: added.id }, body: { to: { kind: 'membership', membershipId: tess.membershipId } } }, r.cell.as(r.viewer));
+    const asked = await gateway.call(giveMySource, { params: { sourceId: added.id }, body: { reason: 'Everyone counts stock from it now' } }, r.cell.as(r.viewer));
+    assert.deepEqual([asked.status, asked.giving], ['ready', 'waiting']);
+    await assert.rejects(gateway.call(giveMySource, { params: { sourceId: added.id }, body: {} }, r.cell.as(r.viewer)), { code: 'workspace.own_gift_waiting' });
+    assert.ok((await vocabOf(r.viewer)).find((t) => t.id === typeId)!.ownData !== undefined, 'theirs alone while it is decided');
+    const { rows: [row] } = await sql('select give_declassification_id as id from workspace.personal_sources where id = $1', [added.id]);
+    const view = await gateway.call(getDeclassification, { params: { declassificationId: row.id } }, r.cell.as(tess));
+    assert.deepEqual([view.resource.type, view.applyDownstream, view.justification], ['silo', true, 'Everyone counts stock from it now']);
+    const decide = (who: RecognitionCell['root']) => gateway.call(decideApproval, {
+      params: { chainId: view.approvalChainId }, body: { decision: 'approved', diffHash: view.diffHash },
+    }, r.cell.as(who));
+    await assert.rejects(decide(r.viewer), (e: { category?: string }) => e.category === 'forbidden', 'never by its owner');
+    assert.equal((await decide(tess)).status, 'approved');
+    // The organisation's now: listed as given, their Silo released, read as an ordinary kind of thing.
+    const given = (await gateway.call(listMySources, {}, r.cell.as(r.viewer))).sources.find((x) => x.id === added.id)!;
+    assert.deepEqual([given.status, given.giving], ['given', null]);
+    const { rows: [silo] } = await r.cell.migrate.query(
+      'select s.owner_membership_id as owner, s.id from siloes.siloes s join workspace.personal_sources p on p.silo_id = s.id where p.id = $1', [added.id]);
+    assert.equal(silo.owner, null);
+    assert.deepEqual((await gateway.call(listResourceMarkings, { query: { type: 'silo', id: silo.id } }, r.cell.as(r.root))).markingIds, []);
+    const now = (await vocabOf(r.viewer)).find((t) => t.id === typeId);
+    assert.ok(now !== undefined && now.ownData === undefined, 'no longer theirs alone');
+    assert.deepEqual(await gateway.call(removeMySource, { params: { sourceId: added.id } }, r.cell.as(r.viewer)), { removed: false, purgeId: null }, 'not theirs to remove');
+    await assert.rejects(r.cell.migrate.query('update siloes.siloes set owner_membership_id = $2 where id = $1', [silo.id, r.viewer.membershipId]),
+      /only ever cleared/, 'never made someone\'s again');
+    const { rows: events } = await r.cell.migrate.query(
+      `select payload->>'event' as event from platform.outbox where organisation_id = $1 and payload->>'event' in ('personal_source_give_requested', 'personal_source_given', 'silo_released') order by seq`, [r.cell.org]);
+    assert.deepEqual(events.map((e) => e.event), ['personal_source_give_requested', 'silo_released', 'personal_source_given']);
   });
 
   test('a document is read by Silo\'s AI only where they say it may, in the background as them, and becomes a kind of thing they alone see', async () => {

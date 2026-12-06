@@ -34,6 +34,8 @@ export interface AdminDeps {
     => Promise<void>) | undefined;
   transferViews?: ((request: HandlerContext['request'], correlationId: string, membershipId: string, reason: 'member_removed' | 'member_suspended')
     => Promise<void>) | undefined;
+  /** Their own model: a person's own marking declassified off their source, which workspace makes the organisation's. */
+  ownDataGiven?: ((request: HandlerContext['request'], correlationId: string, declassificationId: string) => Promise<void>) | undefined;
 }
 
 /** The actor of a request, from the context the caller sent. */

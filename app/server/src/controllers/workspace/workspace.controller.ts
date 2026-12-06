@@ -182,6 +182,8 @@ export function workspaceController(deps: WorkspaceDeps) {
     listMyOwnableConnections: { handle: (_input, ctx) => own.listMyOwnableConnectionsNow(deps, ctx) } satisfies RouteHandlers<typeof ps.listMyOwnableConnections>,
     shareMySource: { handle: (input, ctx) => own.shareMySourceNow(deps, ctx, input.params.sourceId, input.body.to) } satisfies RouteHandlers<typeof ps.shareMySource>,
     unshareMySource: { handle: (input, ctx) => own.unshareMySourceNow(deps, ctx, input.params.sourceId, input.params.shareId) } satisfies RouteHandlers<typeof ps.unshareMySource>,
+    giveMySource: { handle: (input, ctx) => own.giveMySourceNow(deps, ctx, input.params.sourceId, input.body.reason) } satisfies RouteHandlers<typeof ps.giveMySource>,
+    completeOwnGift: { handle: (input, ctx) => own.completeOwnGiftNow(deps, ctx, input.body.declassificationId) } satisfies RouteHandlers<typeof ps.completeOwnGift>,
     makeConnectionMine: {
       handle: (input, ctx) => own.makeConnectionMineNow(deps, ctx, input.body), resultRef: (out) => out.id,
       replay: async (ref, ctx) => (await own.listMySourcesNow(deps, ctx)).sources.find((x) => x.id === ref)!,

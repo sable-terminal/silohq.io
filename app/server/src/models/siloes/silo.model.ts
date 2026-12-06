@@ -85,6 +85,7 @@ export type SiloChanges = Partial<Pick<Silo,
   | 'actionLedgerEnabledAt'
   | 'actionLedgerIncludeValues'
   | 'servicePrincipalId'
+  | 'ownerMembershipId'
   | 'disabledAt'
   | 'version'>>;
 

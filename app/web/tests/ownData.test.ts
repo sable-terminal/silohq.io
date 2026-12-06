@@ -91,8 +91,16 @@ describe('their own data in a browser (stage 5)', { skip }, () => {
     await page.getByText(/Your own data, from your spreadsheet Budget line: seen by you alone/).waitFor();
     await shot(page, 'own-data-explore');
 
-    // Removed: out of their model, seen by nobody.
+    // Given to the organisation: someone they shared it with decides, so with nobody to decide it is refused, saying why.
     await page.goto(`${origin}/account/model/`);
+    await table.getByRole('button', { name: 'Give to your organisation' }).click();
+    const give = page.getByRole('dialog', { name: 'Give Budget line to your organisation?' });
+    await give.getByRole('button', { name: 'Ask to give it' }).click();
+    await give.getByText(/Nobody else holds it, so nobody could approve it: share it first with whoever will decide/).waitFor();
+    await shot(page, 'own-data-give');
+    await give.getByRole('button', { name: 'Keep it mine' }).click();
+
+    // Removed: out of their model, seen by nobody.
     await table.getByRole('button', { name: 'Remove' }).click();
     await page.getByRole('dialog', { name: 'Remove Budget line?' }).getByRole('button', { name: 'Remove it' }).click();
     await page.getByText(/^Budget line is out of your model, and its rows and files are being deleted/).waitFor();

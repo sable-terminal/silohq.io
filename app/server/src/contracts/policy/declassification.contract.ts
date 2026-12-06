@@ -63,7 +63,8 @@ export const requestDeclassification = defineContract({
 });
 
 export const getDeclassification = defineContract({
-  service: 'policy', name: 'getDeclassification', method: 'GET', path: '/v1/declassifications/:declassificationId', callers: ['gateway'],
+  // workspace: a person following the declassification that gives a source of their own data to the organisation.
+  service: 'policy', name: 'getDeclassification', method: 'GET', path: '/v1/declassifications/:declassificationId', callers: ['gateway', 'workspace'],
   context: 'organisation', idempotency: 'none',
   params: declassificationId,
   response: declassificationView,
@@ -77,6 +78,22 @@ export const listDeclassifications = defineContract({
 });
 
 /** Called by approvals as the final approver: removes the marking once the chain is approved. Repeating it changes nothing. */
+/**
+ * Their own model: the owner of their own marking asks for it to come off the source it keeps (a Silo of theirs, or a
+ * connection of theirs), and from what inherited it, so the source becomes the organisation's. A declassification as
+ * any is, approved by someone other than them who holds the marking: someone they shared it with.
+ */
+export const requestOwnDeclassification = defineContract({
+  service: 'policy', name: 'requestOwnDeclassification', method: 'POST', path: '/v1/own-markings/:markingId/declassifications', callers: ['workspace'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ markingId: z.uuid() }),
+  body: z.strictObject({
+    resource: z.strictObject({ type: z.enum(['silo', 'connection']), id: z.uuid() }),
+    justification: z.string().trim().min(1).max(2_000),
+  }),
+  response: declassificationView, status: 201,
+});
+
 export const executeDeclassification = defineContract({
   service: 'policy', name: 'executeDeclassification', method: 'POST', path: '/v1/declassifications/:declassificationId/execution',
   callers: ['approvals'],

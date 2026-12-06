@@ -369,7 +369,7 @@ export async function readMemberModelNow(deps: CompileDeps, ctx: HandlerContext,
       // Stage 4: what Silo has learned from how they work, named in the administrator's own view.
       // Stage 5: their own data, that it exists, its size and when it was last read; its rows are kept to them by their marking.
       const sources = (await personalSourceRepo.mine(db, membershipId)).map((r) => ({
-        id: r.id, kind: r.kind, name: r.name, filename: r.filename, status: r.status === 'removed' ? 'failed' as const : r.status,
+        id: r.id, kind: r.kind, name: r.name, filename: r.filename, status: r.status === 'removed' || r.status === 'given' ? 'failed' as const : r.status,
         sizeBytes: Number(r.sizeBytes), createdAt: r.createdAt, lastReadAt: r.lastReadAt,
       }));
       return { ...await ownModelOf(db, membershipId, access), learning: await learningOf(db, { organisationId: me.organisationId, membershipId }, access), sources };

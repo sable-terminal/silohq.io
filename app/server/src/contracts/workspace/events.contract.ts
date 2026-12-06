@@ -29,6 +29,8 @@ export const WORKSPACE_EVENTS = [
   // Each person's own data (their own model, stage 5): a source added, read again from a newer file, failed, removed
   'personal_source_added', 'personal_source_replaced', 'personal_source_failed', 'personal_source_removed', 'personal_provider_allowed',
   'personal_source_shared', 'personal_source_unshared',
+  // Given to the organisation: asked by its owner, and done once someone it was shared with approved.
+  'personal_source_give_requested', 'personal_source_given',
   // AI agents (D236, beyond the spec)
   'ai_agent_created', 'ai_agent_saved', 'ai_agent_archived', 'ai_agent_shared', 'ai_agent_share_revoked',
   // Notebooks (D239, beyond the spec)

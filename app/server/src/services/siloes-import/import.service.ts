@@ -28,7 +28,7 @@ import { objectKey, type ObjectKey, type ObjectStore } from '../../infra/objectS
 import { inTransaction, type Databases, type Queryable } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { Silo, SiloDefinition, SiloExtraction, SiloFile, SiloSource } from '../../models/siloes/index.model.ts';
-import { resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
+import { markingRepo, resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
 import {
   extractionConfirmationRepo, fileTextRepo, siloDefinitionRepo, siloExtractionRepo, siloFileRepo, siloRepo, siloSourceRepo,
 } from '../../repos/siloes/index.repo.ts';
@@ -113,6 +113,29 @@ async function demandOn(deps: ImportDeps, ctx: Context, siloId: string, permissi
     throw new AppError('forbidden', 'a person\'s own Silo is used by them alone', { code: NOT_PERMITTED, details: { permission: 'member.own_data' } });
   }
   return demand(deps, ctx, 'member.own_data', NOT_PERMITTED);
+}
+
+/**
+ * Their own model: a person's own Silo given to the organisation, once their marking no longer marks it (declassified with
+ * the approval of someone they shared it with). From then it is used under the Silo permissions as any is. Refused while
+ * a marking of its owner's own still marks it.
+ */
+export async function releaseOwnSilo(deps: ImportDeps, ctx: Context, siloId: string): Promise<{ released: boolean }> {
+  await requireSiloes(deps, ctx);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const silo = await loadSilo(db, siloId, 'import');
+    if (silo.ownerMembershipId === null) return { released: false };
+    for (const m of await resourceMarkingRepo.markingsFor(db, 'silo', [siloId])) {
+      if ((await markingRepo.findById(db, m.markingId))?.ownerMembershipId === silo.ownerMembershipId) {
+        throw new AppError('conflict', 'its owner\'s own marking still marks it', { code: 'import.own_silo_marked' });
+      }
+    }
+    await siloRepo.update(db, siloId, { ownerMembershipId: null });
+    await recordEvent(db, ctx.request, ctx.correlationId, {
+      event: 'silo_released', resource: { type: 'silo', id: siloId }, detail: { from: silo.ownerMembershipId }, service: 'siloes-import',
+    });
+    return { released: true };
+  });
 }
 
 export async function createImportSilo(deps: ImportDeps, ctx: Context, input: { name: string; purpose: string; retentionDays: number; personal?: boolean | undefined })

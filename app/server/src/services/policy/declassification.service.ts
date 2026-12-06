@@ -151,6 +151,33 @@ export async function requestDeclassification(deps: AdminDeps, ctx: HandlerConte
 }): Promise<DeclassificationView> {
   const reason = await declassificationDecision(deps, ctx, { markingId: input.markingId, step: 'request' });
   if (reason !== 'allowed') throw refusal(reason);
+  return requested(deps, ctx, input);
+}
+
+/**
+ * Their own model: the owner of their own marking asks for it to come off the source it keeps, and from what inherited
+ * it, so the source becomes the organisation's. Asked by its owner in place of a declassifier; approved, as any
+ * declassification is, by someone else who holds the marking (someone they shared it with), never by them.
+ */
+export async function requestOwnDeclassification(deps: AdminDeps, ctx: HandlerContext, markingId: string, input: {
+  resource: { type: 'silo' | 'connection'; id: string }; justification: string;
+}): Promise<DeclassificationView> {
+  const subject = await requireActor(deps, ctx);
+  const owner = membershipOf(subject);
+  await tx(deps, subject, async (db) => {
+    const marking = await markingRepo.findById(db, markingId);
+    if (!marking || marking.ownerMembershipId !== owner) throw new AppError('not_found', 'no such marking of yours', { code: 'marking.not_found' });
+    const others = (await clearanceRepo.list(db, { markingId })).filter((c) => c.revokedAt === null && c.membershipId !== owner);
+    if (others.length === 0) {
+      throw new AppError('conflict', 'nobody else holds it, so nobody could approve it: share it first with whoever will decide', { code: 'declassification.own_unshared' });
+    }
+  }, true);
+  return requested(deps, ctx, { markingId, resource: input.resource, justification: input.justification, applyDownstream: true });
+}
+
+async function requested(deps: AdminDeps, ctx: HandlerContext, input: {
+  markingId: string; resource: { type: Markable; id: string }; justification: string; applyDownstream: boolean;
+}): Promise<DeclassificationView> {
   const subject = await requireActor(deps, ctx);
   const requester = membershipOf(subject);
   const organisationId = subject.actor.organisationId;
@@ -225,32 +252,47 @@ export async function listDeclassifications(deps: AdminDeps, ctx: HandlerContext
 /** Once the chain is approved: the marking leaves the resource and, applied downstream, the artefacts that only inherited it. */
 export async function executeDeclassification(deps: AdminDeps, ctx: HandlerContext, id: string): Promise<DeclassificationView> {
   const subject = await requireActor(deps, ctx);
-  return tx(deps, subject, async (db) => {
-    const row = await markingDeclassificationRepo.findById(db, id);
-    if (!row) throw notFound();
-    if (row.executedAt !== null) return viewOf(db, row);
-    const chain = await approvalChainRepo.findById(db, row.approvalChainId!);
-    if (chain?.status !== 'approved') {
-      throw new AppError('conflict', `the declassification's approval is ${chain?.status ?? 'missing'}`, { code: 'declassification.not_approved' });
-    }
-    const organisationId = subject.actor.organisationId;
-    const type = row.resourceType as Markable;
-    if (type === 'object_type') await objectTypeMarkingRepo.remove(db, { organisationId, objectTypeId: row.resourceId, markingId: row.markingId });
-    else {
-      const direct = (await resourceMarkingRepo.listFor(db, type, row.resourceId)).find((m) => m.markingId === row.markingId);
-      if (direct !== undefined) await resourceMarkingRepo.remove(db, direct.id);
-    }
-    const removed = row.applyDownstream
-      ? await downstream(db, organisationId, (await nodesOf(db, subject, type, row.resourceId)).roots, row.markingId, { declassificationId: row.id })
-      : [];
-    const executed = (await markingDeclassificationRepo.update(db, row.id, { executedAt: new Date().toISOString() }))!;
-    await recordPolicyEvent(db, {
-      organisationId, correlationId: ctx.correlationId, actor: auditActorOf(subject.actor), event: 'marking_declassified',
-      resource: { type, id: row.resourceId },
-      detail: { declassification_id: row.id, marking_id: row.markingId, downstream_removed: removed.length, approval_chain_id: chain.id },
-    });
-    return viewOf(db, executed);
+  const { view, own } = await tx(deps, subject, async (db) => {
+    const executed = await executed_(db, subject, ctx, id);
+    const marking = await markingRepo.findById(db, executed.markingId);
+    return { view: executed, own: marking?.ownerMembershipId !== null && marking?.ownerMembershipId !== undefined };
   });
+  // A person's own marking off their source: it is the organisation's now (workspace completes the gift). The
+  // declassification stands whether or not that is told now; their model completes it as they next read it.
+  if (own && view.executedAt !== null) {
+    await deps.ownDataGiven?.(ctx.request, ctx.correlationId, id).catch((error: unknown) => {
+      deps.logger.failure('a gift of someone\'s own data was not completed at once', error, { event: 'policy.own_gift_deferred', organisationId: subject.actor.organisationId });
+    });
+  }
+  return view;
+}
+
+/** The declassification carried out once its chain is approved (see executeDeclassification). */
+async function executed_(db: Queryable, subject: Subject, ctx: HandlerContext, id: string): Promise<DeclassificationView> {
+  const row = await markingDeclassificationRepo.findById(db, id);
+  if (!row) throw notFound();
+  if (row.executedAt !== null) return viewOf(db, row);
+  const chain = await approvalChainRepo.findById(db, row.approvalChainId!);
+  if (chain?.status !== 'approved') {
+    throw new AppError('conflict', `the declassification's approval is ${chain?.status ?? 'missing'}`, { code: 'declassification.not_approved' });
+  }
+  const organisationId = subject.actor.organisationId;
+  const type = row.resourceType as Markable;
+  if (type === 'object_type') await objectTypeMarkingRepo.remove(db, { organisationId, objectTypeId: row.resourceId, markingId: row.markingId });
+  else {
+    const direct = (await resourceMarkingRepo.listFor(db, type, row.resourceId)).find((m) => m.markingId === row.markingId);
+    if (direct !== undefined) await resourceMarkingRepo.remove(db, direct.id);
+  }
+  const removed = row.applyDownstream
+    ? await downstream(db, organisationId, (await nodesOf(db, subject, type, row.resourceId)).roots, row.markingId, { declassificationId: row.id })
+    : [];
+  const executed = (await markingDeclassificationRepo.update(db, row.id, { executedAt: new Date().toISOString() }))!;
+  await recordPolicyEvent(db, {
+    organisationId, correlationId: ctx.correlationId, actor: auditActorOf(subject.actor), event: 'marking_declassified',
+    resource: { type, id: row.resourceId },
+    detail: { declassification_id: row.id, marking_id: row.markingId, downstream_removed: removed.length, approval_chain_id: chain.id },
+  });
+  return viewOf(db, executed);
 }
 
 /** Puts back the direct marking and every inherited marking this declassification removed. */

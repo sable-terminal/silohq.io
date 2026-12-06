@@ -28,7 +28,9 @@ export interface PersonalSource {
    * carve-out acknowledged by them); a spreadsheet is never sent to a model.
    */
   readByModel: boolean;
-  status: 'reading' | 'ready' | 'failed' | 'removed';
+  status: 'reading' | 'ready' | 'failed' | 'removed' | 'given';
+  giveDeclassificationId: string | null;
+  givenAt: string | null;
   /** Why it could not be read, in words; never a value from the file. */
   failure: string | null;
   sizeBytes: string;
@@ -52,7 +54,9 @@ export interface NewPersonalSource {
   connectionId?: string | null;
   objectTypeIds?: string[];
   readByModel?: boolean;
-  status?: 'reading' | 'ready' | 'failed' | 'removed';
+  status?: 'reading' | 'ready' | 'failed' | 'removed' | 'given';
+  giveDeclassificationId?: string | null;
+  givenAt?: string | null;
   failure?: string | null;
   sizeBytes: string;
   lastReadAt?: string | null;
@@ -69,6 +73,8 @@ export type PersonalSourceChanges = Partial<Pick<PersonalSource,
   | 'objectTypeIds'
   | 'readByModel'
   | 'status'
+  | 'giveDeclassificationId'
+  | 'givenAt'
   | 'failure'
   | 'sizeBytes'
   | 'lastReadAt'
@@ -93,6 +99,8 @@ export const personalSourceTable: TableSpec<PersonalSource> = {
     objectTypeIds: '"object_type_ids"',
     readByModel: '"read_by_model"',
     status: '"status"',
+    giveDeclassificationId: '"give_declassification_id"',
+    givenAt: '"given_at"',
     failure: '"failure"',
     sizeBytes: '"size_bytes"',
     lastReadAt: '"last_read_at"',
@@ -115,6 +123,8 @@ export const personalSourceTable: TableSpec<PersonalSource> = {
     '"object_type_ids" as "objectTypeIds"',
     '"read_by_model" as "readByModel"',
     '"status"',
+    '"give_declassification_id" as "giveDeclassificationId"',
+    '"given_at" as "givenAt"',
     '"failure"',
     '"size_bytes" as "sizeBytes"',
     '"last_read_at" as "lastReadAt"',
