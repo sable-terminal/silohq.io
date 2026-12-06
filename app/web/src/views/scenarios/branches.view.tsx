@@ -189,7 +189,13 @@ function BranchPage({ branchId }: { branchId: string }) {
 
 function StagedCard({ staged: s, check, open, onChanged }: { staged: Staged; check: Check | undefined; open: boolean; onChanged: () => void }) {
   const say = useToast();
-  const { lookup } = useVocabulary();
+  const { lookup, data: vocabulary } = useVocabulary();
+  // Walkthrough, 6 Dec 2026: headed "Update partial on 1 purchase order (supplier_id)"; now by the Action's own name and
+  // the properties as people call them.
+  const types = useQuery('listActionTypes', { query: { limit: 500 } }, { staleMs: 5 * 60_000 });
+  const actionName = types.data?.actionTypes.find((t) => t.id === s.actionTypeId)?.displayName;
+  const properties = vocabulary?.objectTypes.find((t) => t.id === s.objectTypeId)?.properties;
+  const propertyName = (apiName: string) => properties?.find((p) => p.apiName === apiName)?.displayName ?? apiName;
   const restage = useMutation('restageSimulationAction', { invalidates: ['readSimulationBranch'] });
   const resolve = useMutation('resolveSimulationConflicts', { invalidates: ['readSimulationBranch'] });
   const pending = s.conflicts.filter((c) => c.resolution === null);
@@ -202,7 +208,7 @@ function StagedCard({ staged: s, check, open, onChanged }: { staged: Staged; che
   return (
     <div className={styles.card} role="group" aria-label={`Staged Action ${s.sequence}`}>
       <div className={styles.cardHead}>
-        <span><strong>{humanise(s.operation)}</strong> on {plural(s.targets, lookup?.typeName(s.objectTypeId).toLowerCase() ?? 'record')} <span className={styles.muted}>({s.properties.join(', ') || 'whole records'})</span></span>
+        <span><strong>{actionName ?? humanise(s.operation)}</strong> on {plural(s.targets, lookup?.typeName(s.objectTypeId).toLowerCase() ?? 'record')} <span className={styles.muted}>({s.properties.map(propertyName).join(', ') || 'whole records'})</span></span>
         <Badge tone={STALENESS[s.staleness].tone}>{STALENESS[s.staleness].label}</Badge>
         {s.physical ? <Badge tone="warn">Physical</Badge> : null}
         {s.promotedAt !== null ? <Badge tone="ok">Proposed for real</Badge> : null}
@@ -221,7 +227,7 @@ function StagedCard({ staged: s, check, open, onChanged }: { staged: Staged; che
       {check !== undefined && check.targets.some((t) => t.properties.length > 0) ? (
         <DataTable label={`What staged Action ${s.sequence} changes`} rows={check.targets.flatMap((t) => t.properties.map((p) => ({ t, p })))} rowKey={({ t, p }) => `${t.connectionId}:${t.reference}:${p.property}`} columns={[
           { id: 'record', header: 'Record', primary: true, cell: ({ t }) => <Link href={objectHref({ objectTypeId: s.objectTypeId, objectId: t.objectId }) as never}>{t.reference}</Link> },
-          { id: 'property', header: 'Property', cell: ({ p }) => p.property },
+          { id: 'property', header: 'Property', cell: ({ p }) => propertyName(p.property) },
           { id: 'now', header: 'Now', cell: ({ p }) => show(p.current) },
           { id: 'staged', header: 'Staged', cell: ({ p }) => (p.branchUnknown ? <span className={styles.muted}>set by the system</span> : show(p.branch)) },
           { id: 'state', header: 'State', width: 'sm', cell: ({ p }) => <Badge tone={STALENESS[p.state].tone}>{STALENESS[p.state].label}</Badge> },
