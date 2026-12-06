@@ -160,8 +160,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 14px 0 12px;
+  min-height: 32px;
+  padding: 6px 14px 6px 12px;
   border-radius: 999px;
   background: var(--violet-soft);
   border: 1px solid var(--violet-line);
@@ -204,21 +204,6 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 36px;
-}
-
-.checks {
-  margin-top: 32px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, max-content));
-  gap: 12px 28px;
-}
-
-.checks li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14.5px;
-  color: var(--text-muted);
 }
 
 .heroVisual {
@@ -289,22 +274,6 @@
 
 /* ------------------------------------------------------------------------------------------------ problem */
 
-.problemGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-
-.problemCard {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 28px;
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
 /* ------------------------------------------------------------------------------------------------ platform */
 
 .stage {
@@ -335,69 +304,8 @@
   color: var(--text-muted);
 }
 
-.stagePoints {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 6px;
-}
-
-.stagePoints li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 15.5px;
-  color: var(--text);
-}
-
 .stageVisual {
   min-width: 0;
-}
-
-/* ------------------------------------------------------------------------------------------------ contrast */
-
-.contrastGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr) 1.6fr;
-  gap: 16px;
-}
-
-.contrastCard {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 210px;
-  padding: 28px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: #fff;
-}
-
-.contrastName {
-  font-family: var(--mono);
-  font-size: 13px;
-  color: var(--text-faint);
-}
-
-.contrastDoes {
-  font-size: 22px;
-  font-weight: 650;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
-  color: var(--text-faint);
-}
-
-.contrastSilo {
-  background: var(--violet);
-  border-color: var(--violet);
-}
-
-.contrastSilo .contrastName {
-  color: rgb(255 255 255 / 72%);
-}
-
-.contrastSilo .contrastDoes {
-  color: #fff;
 }
 
 /* ------------------------------------------------------------------------------------------------ dark band */
@@ -464,91 +372,7 @@
   color: rgb(255 255 255 / 66%);
 }
 
-/* ------------------------------------------------------------------------------------------------ walkthrough */
-
-.walk {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-}
-
-.walk::before {
-  content: "";
-  position: absolute;
-  top: 20px;
-  left: 20px;
-  right: 20px;
-  border-top: 1.5px dashed var(--violet-line);
-}
-
-.walkStep {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-right: 12px;
-}
-
-.walkNumber {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #fff;
-  border: 1.5px solid var(--violet);
-  color: var(--violet);
-  font-family: var(--mono);
-  font-size: 14px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-.walkQuestion {
-  margin: 64px auto 0;
-  width: max-content;
-  max-width: 100%;
-  padding: 18px 28px;
-  border-radius: var(--radius);
-  background: var(--violet-soft);
-  border: 1px solid var(--violet-line);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  color: var(--violet-deep);
-  text-align: center;
-}
-
-/* ------------------------------------------------------------------------------------------------ industries */
-
-.industry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  gap: 56px;
-  align-items: center;
-}
-
-.industryCopy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.industryName {
-  font-size: clamp(28px, 3.2vw, 38px);
-  font-weight: 720;
-  letter-spacing: -0.04em;
-  line-height: 1.05;
-  color: var(--ink);
-}
-
-.industryFocus {
-  font-size: 18px;
-  font-weight: 550;
-  color: var(--violet-deep);
-}
+/* ------------------------------------------------------------------------------------------------ everyone */
 
 .teams {
   margin-top: 64px;
@@ -583,198 +407,171 @@
   color: var(--ink);
 }
 
-/* ------------------------------------------------------------------------------------------------ governance */
+/* ------------------------------------------------------------------------------------------------ added */
 
-.governTop {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 64px;
-  align-items: center;
-  margin-bottom: 72px;
-}
-
-.governCopy {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.governCopy .eyebrow {
-  margin-bottom: -6px;
-}
-
-.governGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  border-top: 1px solid var(--border);
-  border-left: 1px solid var(--border);
-}
-
-.governItem {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 32px 28px;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-
-/* ------------------------------------------------------------------------------------------------ pilot */
-
-.pilot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
-  gap: 64px;
-  align-items: center;
-}
-
-.pilot .lead {
-  margin-top: 20px;
-}
-
-.pilotCard {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 24px;
-  padding: 36px;
-  border-radius: var(--radius-lg);
-  background: #fff;
-  border: 1px solid var(--violet-line);
-  box-shadow: 0 0 0 6px var(--violet-soft), var(--shadow);
-}
-
-.pilotLabel {
+.heroLine {
+  margin-top: 28px;
   font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--violet);
+  font-size: 13px;
+  color: var(--text-faint);
 }
 
-.pilotList {
+.integration {
+  margin-top: 72px;
+  padding: 56px 48px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-align: center;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 14px;
 }
 
-.pilotList li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 16px;
-  color: var(--text);
-}
-
-.pilotList .tick {
-  margin-top: 4px;
-}
-
-/* ------------------------------------------------------------------------------------------------ questions */
-
-.faqWrap {
-  max-width: 880px;
-}
-
-.faq {
-  border-top: 1px solid var(--border);
-}
-
-.faqItem {
-  border-bottom: 1px solid var(--border);
-}
-
-.faqQuestion {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 24px 0;
-  cursor: pointer;
-  list-style: none;
-  font-size: 19px;
-  font-weight: 620;
-  letter-spacing: -0.02em;
+.integrationTitle {
+  font-size: clamp(24px, 2.8vw, 34px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
   color: var(--ink);
 }
 
-.faqQuestion::-webkit-details-marker {
-  display: none;
+.integrationChores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  font-size: clamp(17px, 1.8vw, 20px);
+  color: var(--text-faint);
 }
 
-.faqSign {
-  position: relative;
-  width: 14px;
-  height: 14px;
-  flex: none;
+.integrationChores span {
+  text-decoration: line-through;
+  text-decoration-color: rgb(109 40 217 / 45%);
+  text-decoration-thickness: 2px;
 }
 
-.faqSign::before,
-.faqSign::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6.25px;
-  width: 14px;
-  height: 1.5px;
-  border-radius: 2px;
-  background: var(--text-muted);
-  transition: transform 0.2s ease;
-}
-
-.faqSign::after {
-  transform: rotate(90deg);
-}
-
-.faqItem[open] .faqSign::after {
-  transform: rotate(0deg);
-}
-
-.faqAnswer {
-  padding: 0 48px 26px 0;
-  font-size: 16.5px;
-  line-height: 1.65;
+.integrationText {
+  font-size: 17px;
   color: var(--text-muted);
 }
 
-/* ------------------------------------------------------------------------------------------------ closing */
-
-.closingWrap {
-  padding: 24px 0 120px;
+.integrationBetter {
+  margin-top: 10px;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--violet);
 }
 
-.closing {
-  position: relative;
-  overflow: hidden;
-  border-radius: 28px;
-  background: var(--ink);
+.bandLead {
+  margin-top: 24px;
+  max-width: 680px;
+  font-size: clamp(17px, 1.6vw, 20px);
+  line-height: 1.6;
+  color: rgb(255 255 255 / 70%);
+}
+
+.bandClose {
+  margin-top: 56px;
+  font-size: clamp(22px, 2.6vw, 30px);
+  font-weight: 650;
+  letter-spacing: -0.03em;
   color: #fff;
-  --brand-dot: var(--violet-light);
 }
 
-.closingInner {
-  position: relative;
-  padding: 96px 64px;
+.stageStory {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.everyoneClose {
+  margin-top: 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
+  gap: 12px;
 }
 
-.closingInner .bandTitle {
-  max-width: 820px;
+.statement {
+  font-size: clamp(22px, 2.6vw, 30px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  color: var(--ink);
+  max-width: 760px;
 }
 
-.closingLead {
-  margin-top: 24px;
-  max-width: 620px;
-  font-size: 18px;
-  line-height: 1.6;
-  color: rgb(255 255 255 / 66%);
+.note {
+  font-size: 15px;
+  color: var(--text-muted);
 }
 
-.closingInner .ctaRow {
-  justify-content: center;
+.moreLink {
+  display: inline-flex;
+  gap: 6px;
+  margin-top: 16px;
+  font-weight: 600;
+  color: var(--violet);
+}
+
+.moreLink:hover {
+  color: var(--violet-deep);
+}
+
+.capabilities {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px;
+}
+
+.capability {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  background: #fff;
+  border: 1px solid var(--border);
+}
+
+.securityList {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px 48px;
+}
+
+.securityItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.securityItem .tick {
+  margin-top: 4px;
+}
+
+.securityItem strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.securityClose {
+  margin-top: 64px;
+  padding-top: 40px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
 }
 
 /* ------------------------------------------------------------------------------------------------ narrower */
@@ -789,13 +586,8 @@
     max-width: 720px;
   }
 
-  .contrastGrid {
+  .capabilities {
     grid-template-columns: repeat(3, 1fr);
-  }
-
-  .contrastSilo {
-    grid-column: 1 / -1;
-    min-height: 0;
   }
 }
 
@@ -806,10 +598,7 @@
   }
 
   .split,
-  .stage,
-  .industry,
-  .governTop,
-  .pilot {
+  .stage {
     grid-template-columns: 1fr;
     gap: 32px;
   }
@@ -819,20 +608,14 @@
     margin-bottom: 40px;
   }
 
-  .problemGrid,
   .pillars,
   .teams,
-  .governGrid {
+  .capabilities {
     grid-template-columns: 1fr 1fr;
   }
 
-  .walk {
-    grid-template-columns: 1fr 1fr;
-    row-gap: 40px;
-  }
-
-  .walk::before {
-    display: none;
+  .securityList {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -843,10 +626,6 @@
 
   .badge {
     margin-bottom: 22px;
-  }
-
-  .checks {
-    grid-template-columns: 1fr;
   }
 
   .ctaRow > * {
@@ -862,62 +641,20 @@
     margin-bottom: 40px;
   }
 
-  .problemGrid,
   .pillars,
   .teams,
-  .governGrid,
-  .walk,
-  .contrastGrid {
+  .capabilities {
     grid-template-columns: 1fr;
   }
 
-  .contrastCard {
-    min-height: 0;
-  }
-
-  .problemCard,
   .pillar,
-  .contrastCard {
+  .capability {
     padding: 22px;
   }
 
-  .governItem {
-    padding: 24px 20px;
+  .integration {
+    margin-top: 48px;
+    padding: 36px 20px;
   }
 
-  .pilotCard {
-    padding: 24px;
-  }
-
-  .faqQuestion {
-    font-size: 17px;
-  }
-
-  .faqAnswer {
-    padding-right: 0;
-  }
-
-  .closingWrap {
-    padding-bottom: 72px;
-  }
-
-  .closing {
-    border-radius: 22px;
-  }
-
-  .closingInner {
-    padding: 56px 20px;
-  }
-
-  .walkQuestion {
-    font-size: 16px;
-    padding: 16px 18px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .faqSign::before,
-  .faqSign::after {
-    transition: none;
-  }
 }

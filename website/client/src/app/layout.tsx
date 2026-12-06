@@ -5,10 +5,15 @@ import { Header } from '../shell/header.shell.tsx';
 import { SITE } from '../utils/site.util.ts';
 import './globals.css';
 
+const title = `${SITE.name}: intelligence without boundaries`;
+
 export const metadata: Metadata = {
-  title: { default: `${SITE.name}: ${SITE.tagline.replace(/\.$/, '')}`, template: `%s · ${SITE.name}` },
+  metadataBase: new URL(SITE.url),
+  title: { default: title, template: `%s · ${SITE.name}` },
   description: SITE.description,
-  openGraph: { title: `${SITE.name}: ${SITE.tagline.replace(/\.$/, '')}`, description: SITE.description, siteName: SITE.name, locale: 'en_GB', type: 'website' },
+  applicationName: SITE.name,
+  openGraph: { title, description: SITE.description, siteName: SITE.name, locale: 'en_GB', type: 'website', url: '/' },
+  twitter: { card: 'summary_large_image', title, description: SITE.description },
 };
 
 export const viewport: Viewport = {

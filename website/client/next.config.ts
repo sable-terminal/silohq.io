@@ -1,6 +1,9 @@
-// The Silo website. Styles are CSS modules and one global sheet: no Tailwind.
+// The Silo website. Styles are CSS modules and one global sheet: no Tailwind. The enquiry form posts to /api/v1/...,
+// which this server passes to the website server (WEBSITE_API_ORIGIN, by default the one on this machine).
 
 import type { NextConfig } from 'next';
+
+const api = process.env.WEBSITE_API_ORIGIN ?? 'http://127.0.0.1:4300';
 
 const config: NextConfig = {
   reactStrictMode: true,
@@ -8,6 +11,19 @@ const config: NextConfig = {
   // Type checking is `npm run typecheck` (TypeScript 7, as the app's), not the build's.
   typescript: { ignoreBuildErrors: true },
   turbopack: { root: import.meta.dirname },
+  async rewrites() {
+    return [{ source: '/api/:path*', destination: `${api}/api/:path*` }];
+  },
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        { key: 'X-Frame-Options', value: 'DENY' },
+      ],
+    }];
+  },
 };
 
 export default config;

@@ -1,13 +1,85 @@
-// The site's facts in one place.
+// The site's facts and its map, in one place. Anything a founder must confirm before the site is published is marked
+// "To confirm" (and listed in docs/siloWebsite.doc.md).
 
 export const SITE = {
   name: 'Silo',
   company: 'Silo Technologies Ltd',
   tagline: 'Intelligence without boundaries.',
-  description: 'Silo is the intelligence layer for your entire organisation. It connects your existing systems, understands how your business operates and lets your people investigate, reason, simulate and act across the organisation.',
-  /** Where enquiries go. To confirm before the site is published. */
-  contactEmail: 'hello@silohq.io',
+  positioning: 'The intelligence layer for your entire organisation.',
+  description:
+    'Silo is the intelligence layer for your entire organisation. Connect your existing systems, understand how your organisation works and act with control.',
+  /** To confirm: the address the site is published at. Set NEXT_PUBLIC_SITE_URL where it is built. */
+  url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://silohq.io',
+  /** To confirm: a published contact address. Until one is set, the enquiry form is the way in. */
+  contactEmail: undefined as string | undefined,
+  /** To confirm: the company number and registered office, which a UK company's website must show. */
+  registration: undefined as { number: string; office: string } | undefined,
 } as const;
 
-/** An email to Silo with its subject filled in: every "talk to us" on the site. */
-export const contactHref = (subject: string): string => `mailto:${SITE.contactEmail}?subject=${encodeURIComponent(subject)}`;
+export interface NavLink {
+  href: string;
+  label: string;
+  /** One line under the label, in the header's menus. */
+  hint?: string;
+}
+
+export interface NavGroup {
+  label: string;
+  href: string;
+  links: readonly NavLink[];
+}
+
+/** The header's menus and the footer's columns: every page and section the site has, and nothing it does not. */
+export const NAV: readonly NavGroup[] = [
+  {
+    label: 'Platform',
+    href: '/platform',
+    links: [
+      { href: '/platform', label: 'Overview', hint: 'How Silo fits across your systems' },
+      { href: '/platform#connectivity', label: 'Connectivity', hint: 'Connect systems without rebuilding them' },
+      { href: '/platform#intelligence', label: 'Intelligence', hint: 'One model of your organisation' },
+      { href: '/platform#simulation', label: 'Simulation', hint: 'Explore outcomes before deciding' },
+      { href: '/platform#action', label: 'Governed action', hint: 'Changes with approval and a receipt' },
+    ],
+  },
+  {
+    label: 'Solutions',
+    href: '/solutions',
+    links: [
+      { href: '/solutions', label: 'Overview', hint: 'Where Silo fits, by sector' },
+      { href: '/solutions#operations', label: 'Enterprise operations' },
+      { href: '/solutions#manufacturing', label: 'Manufacturing' },
+      { href: '/solutions#engineering', label: 'Engineering' },
+      { href: '/solutions#logistics', label: 'Logistics' },
+      { href: '/solutions#construction', label: 'Construction' },
+      { href: '/solutions#energy', label: 'Energy and utilities' },
+      { href: '/solutions#defence', label: 'Defence' },
+    ],
+  },
+  {
+    label: 'Security',
+    href: '/security',
+    links: [
+      { href: '/security', label: 'Overview', hint: 'How Silo keeps control' },
+      { href: '/security#architecture', label: 'Architecture', hint: 'Where Silo runs and what it holds' },
+      { href: '/security#governance', label: 'Governance', hint: 'Approvals, evidence and audit' },
+      { href: '/security#data', label: 'Data handling', hint: 'Read in place, copies by choice' },
+      { href: '/security#access', label: 'Access controls', hint: 'Sign-in, permissions and markings' },
+    ],
+  },
+  {
+    label: 'Company',
+    href: '/company',
+    links: [
+      { href: '/company', label: 'Mission' },
+      { href: '/company#team', label: 'Founding team' },
+      { href: '/contact', label: 'Contact' },
+    ],
+  },
+];
+
+/** Every page, for the sitemap. */
+export const PAGES = ['/', '/platform', '/solutions', '/security', '/company', '/contact', '/privacy'] as const;
+
+/** The site's one call to action. */
+export const DEMO_HREF = '/contact';

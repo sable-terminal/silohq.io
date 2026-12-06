@@ -1,0 +1,72 @@
+# The Silo website: claims and what to confirm before publishing
+
+The website (`website/`) follows the brief "SILO — Website positioning, copy and commercial experience" (6 December
+2026). It uses the brief's headlines and copy, in the visual style of the first version. This document lists every
+claim the site makes and its standing, and what the founders must decide before the site goes live.
+
+## Claims and their standing
+
+Standing, as the brief defines it:
+
+- **Built**: in Silo today and tested by us. None of these is yet *commercially validated*, because no customer runs
+  Silo in production.
+- **Built, not yet proven outside**: in Silo and tested by us, but not yet shown working with a customer's own
+  identity provider, network or hardware.
+- **Illustrative**: an example, labelled as one on the page.
+
+| Claim on the site | Where | Standing |
+|---|---|---|
+| Asks in plain language; answers say which system each figure came from and when it was read | Home, platform | Built |
+| Reads as the person asking; only what they may see | Home, platform, security | Built |
+| The language model plans the reads; it never runs a query or writes data | Platform, security | Built |
+| Results are bounded | Platform, security | Built |
+| Links across systems found from the data; confident ones applied, the rest wait for a person | Platform | Built (since 2 Dec 2026) |
+| Metrics defined once; model changes proposed and approved | Platform | Built |
+| Protocols: REST, GraphQL, SOAP, OData; PostgreSQL, SQL Server, Oracle, MySQL; Snowflake, BigQuery, Databricks; SFTP, email, HL7; file imports including EDI | Platform | Built (checked against `app/server`) |
+| Connection drafted from a system's documentation (OpenAPI), reviewed by a person; reading, paging, filtering and error tests before it goes live | Platform | Built |
+| Silo Agent on the customer's network: OPC UA, MQTT, file shares | Platform, architecture | Built, not yet proven outside (no customer hardware) |
+| Scenarios over a dependency graph that people confirm; every object reached, with its path; runs recorded with their graph | Home, platform | Built |
+| Probabilistic runs are opt-in | Platform | Built |
+| Branches stage responses as actions, compared before any is proposed | Platform | Built |
+| Writes only as defined actions; a connection may write only after passing a write test (write, check, undo) | Home, platform, security | Built (`connector.enable_writes` needs a passed write class run) |
+| Approvers see before and after, and approve exactly what they read; a change after they looked refuses the decision | Platform, security | Built |
+| Receipts; revert from the receipt where the system allows | Platform, security | Built |
+| Tamper-evident (hash-chained) audit log | Home, platform, security | Built |
+| Credentials encrypted, each with its own key; only the last four characters shown | Security | Built |
+| Record text is shared with the language model; can be switched off per connection | Security | Built (on by default, decided 1 Dec 2026) |
+| The language model can be hosted or run in your own environment | Platform, security | Built, not yet proven outside |
+| Passwords with MFA; SSO through OIDC (Microsoft Entra ID, Google) and SAML; SCIM | Security | Built, not yet proven outside (no customer identity provider yet) |
+| Roles and scopes; field policies, markings and clearances | Security | Built |
+| Hosted by Silo in the UK (London); dedicated environment; your own cloud; on your premises | Architecture, security | UK hosting built (GCP europe-west2). The other three are built as one codebase but not yet deployed for a customer |
+| Data read in place; a copy kept only where switched on | Home, security | Built |
+| Not independently audited or certified; no certification claimed | Security | True statement |
+| The six people-and-questions, and the seven sector questions | Home, solutions | Illustrative (labelled on the solutions page) |
+| The product screens (Northgate Metals, Harbour Engineering, SO-4821, PO-1182) | Home, platform | Real Silo screens; synthetic company and data (captioned on every screen) |
+
+Nothing on the site claims a customer, a result, a figure, a testimonial, a logo or a certification.
+
+## For the founders to confirm before publishing
+
+1. **Company details.** A UK company's website must show its registered name, number and registered office. Set
+   `SITE.registration` in `website/client/src/utils/site.util.ts`; the footer and privacy notice show them once set.
+2. **Contact email.** `SITE.contactEmail` is unset, so the enquiry form is the only way in. Set it to publish an
+   address in the footer, the privacy notice and the form's failure message.
+3. **Domain.** `NEXT_PUBLIC_SITE_URL` (canonical links, sitemap, share images); `https://silohq.io` until set.
+4. **Privacy notice** (`/privacy`), for counsel's review. Three points in it are decisions:
+   - Retention: it says enquiries are deleted 24 months after last contact. Nothing deletes them automatically
+     yet; either agree a process or build a retention job.
+   - Where the website and its database are hosted. The notice does not say; add it once decided.
+   - The hosting and email providers, which the notice describes but does not name.
+5. **Team.** The bios on `/company` are the playbook's. "SC cleared" is left off: publishing a clearance is commonly
+   advised against. Nick Fuller is listed with his title only, because the playbook gives no bio. Confirm he agrees
+   to be listed.
+6. **Certifications.** The security page says Silo is not yet independently audited or certified. Update it when that
+   changes.
+7. **Pricing.** No price is published. The founding pilot (£7,500 + VAT) and the philosophy "Charge for the scale of
+   the intelligence, not the number of people who benefit from it" stay internal until approved.
+8. **Enquiry email.** Set SMTP_* and ENQUIRY_FROM/ENQUIRY_TO on the website server so the team is told of each
+   enquiry. Until then, enquiries are kept and listed by `npm run enquiries`.
+9. **Hosting.** The website server keeps enquiries in SQLite: `ENQUIRIES_DB_PATH` must be on persistent storage, not
+   a container's own disk.
+10. **Resources.** The Resources section in the brief's structure is left out: there are no articles, case studies or
+    technical papers yet, and the brief says not to publish thin pages.

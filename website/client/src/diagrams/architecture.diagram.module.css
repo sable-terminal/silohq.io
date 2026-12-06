@@ -1,0 +1,151 @@
+.figure {
+  display: grid;
+  gap: 12px;
+}
+
+.diagram {
+  display: grid;
+  grid-template-columns: 1fr 260px;
+  gap: 12px;
+}
+
+.layers {
+  display: grid;
+  gap: 12px;
+}
+
+.layer {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 16px;
+  align-items: start;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.accent {
+  border-color: var(--violet-line);
+  background: var(--violet-soft);
+}
+
+.layerName {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  padding-top: 2px;
+}
+
+.accent .layerName {
+  color: var(--violet);
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: repeat(var(--count), 1fr);
+  gap: 8px;
+}
+
+.part {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.accent .part {
+  border-color: var(--violet-line);
+}
+
+.partTitle {
+  font-weight: 600;
+  font-size: 14.5px;
+}
+
+.partDetail {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.governance {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--on-dark);
+}
+
+.governance .layerName {
+  color: var(--violet-light);
+}
+
+.governance ul {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.governance li {
+  padding-top: 10px;
+  border-top: 1px solid var(--on-dark-line);
+}
+
+.deployment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 14px 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.deployment ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+@media (max-width: 1040px) {
+  .diagram {
+    grid-template-columns: 1fr;
+  }
+
+  .governance ul {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0 24px;
+  }
+}
+
+@media (max-width: 760px) {
+  .layer {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .parts {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .parts {
+    grid-template-columns: 1fr;
+  }
+
+  .governance ul {
+    grid-template-columns: 1fr;
+  }
+}

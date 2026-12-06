@@ -33,7 +33,7 @@
   --ink: #141416;
   --text: #171717;
   --text-muted: #5b5b66;
-  --text-faint: #8b8b95;
+  --text-faint: #6f6f7a;
   --bg: #ffffff;
   --surface: #f7f7f9;
   --surface-sunken: #f1f0f5;
@@ -63,11 +63,27 @@
   --max: 1200px;
   --gutter: 24px;
   --header: 68px;
+
+  /* Used by the header's menus, the footer and the other pages. */
+  --radius-control: 999px;
+  --shadow-frame: var(--shadow-lg);
+  --on-dark: #f4f4f6;
+  --on-dark-muted: #b4b4bf;
+  --on-dark-line: rgb(255 255 255 / 12%);
+  --violet-deep-2: #4c1d95;
+  --section: 112px;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --section: 88px;
+  }
 }
 
 @media (max-width: 640px) {
   :root {
     --gutter: 16px;
+    --section: 72px;
   }
 }
 
@@ -99,6 +115,7 @@ body {
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overflow-x: clip;
 }
 
 h1,
@@ -108,6 +125,8 @@ h4,
 p,
 ul,
 ol,
+dl,
+dd,
 figure,
 blockquote {
   margin: 0;
@@ -124,7 +143,10 @@ a {
   text-decoration: none;
 }
 
-button {
+button,
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -132,6 +154,7 @@ button {
 img,
 svg {
   display: block;
+  max-width: 100%;
 }
 
 :focus-visible {

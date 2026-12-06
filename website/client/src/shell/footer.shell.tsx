@@ -1,14 +1,9 @@
-// The site's footer: the wordmark and tagline, the page's sections, and how to reach Silo.
+// The site's footer: the wordmark and tagline, every part of the site, and the company behind it.
 
+import Link from 'next/link';
 import { Wordmark } from '../components/wordmark.component.tsx';
-import { contactHref, SITE } from '../utils/site.util.ts';
+import { NAV, SITE } from '../utils/site.util.ts';
 import styles from './footer.shell.module.css';
-
-const COLUMNS = [
-  { title: 'Platform', links: [['Ask', '/#platform'], ['Understand', '/#platform'], ['Simulate', '/#platform'], ['Act', '/#platform']] },
-  { title: 'Industries', links: [['Manufacturing', '/#industries'], ['Engineering', '/#industries'], ['Logistics', '/#industries'], ['Defence', '/#industries']] },
-  { title: 'Silo', links: [['Governance', '/#governance'], ['Start with a pilot', '/#pilot'], ['Questions', '/#questions'], ['Contact us', contactHref('Getting in touch')]] },
-] as const;
 
 export function Footer() {
   return (
@@ -18,18 +13,26 @@ export function Footer() {
           <Wordmark className={styles.wordmark} label="Silo" />
           <p className={styles.tagline}>{SITE.tagline}</p>
         </div>
-        {COLUMNS.map((column) => (
-          <nav key={column.title} aria-label={column.title} className={styles.column}>
-            <p className={styles.heading}>{column.title}</p>
-            <ul>
-              {column.links.map(([label, href]) => <li key={label}><a href={href} className={styles.link}>{label}</a></li>)}
-            </ul>
-          </nav>
-        ))}
+        <div className={styles.columns}>
+          {NAV.map((group) => (
+            <nav key={group.label} aria-label={group.label} className={styles.column}>
+              <p className={styles.heading}>{group.label}</p>
+              <ul>
+                {group.links.map((link) => <li key={link.href}><Link href={link.href} className={styles.link}>{link.label}</Link></li>)}
+              </ul>
+            </nav>
+          ))}
+        </div>
       </div>
       <div className={styles.base}>
-        <p>© {new Date().getFullYear()} {SITE.company}</p>
-        <p className={styles.mono}>Your business operates as one organisation. Your technology should too.</p>
+        <p>
+          © {new Date().getFullYear()} {SITE.company}
+          {SITE.registration !== undefined ? <>. Registered in England and Wales, company {SITE.registration.number}. {SITE.registration.office}.</> : null}
+        </p>
+        <p className={styles.baseLinks}>
+          <Link href="/privacy" className={styles.link}>Privacy</Link>
+          {SITE.contactEmail !== undefined ? <a href={`mailto:${SITE.contactEmail}`} className={styles.link}>{SITE.contactEmail}</a> : null}
+        </p>
       </div>
     </footer>
   );
