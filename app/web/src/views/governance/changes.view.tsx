@@ -54,8 +54,14 @@ const CONFLICT: Record<Revert['conflicts'][number]['kind'], string> = {
 const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const RUNNING: readonly Status[] = ['executing', 'canary', 'approved'];
 
+/** Walkthrough, 6 Dec 2026: the table said "update partial" and "supplier_id"; each change and field in words. */
+const CHANGE_WORDS: Record<string, string> = { create: 'Create', update_partial: 'Change', update_full: 'Replace', delete: 'Remove', upsert: 'Create or change', custom: 'Run' };
+
 /** Exactly what a change writes: each record's field, before and after, and what else it reaches. */
 export function ChangePreview({ mutation: m, showUndo = true }: { mutation: Mutation; showUndo?: boolean }) {
+  const { data: vocabulary } = useVocabulary();
+  const properties = vocabulary?.objectTypes.find((t) => t.id === m.objectTypeId)?.properties;
+  const fieldName = (field: string) => properties?.find((x) => x.apiName === field)?.displayName ?? field;
   const p = m.preview;
   if (p === null) return <p className={styles.muted}>No preview.</p>;
   return (
@@ -64,8 +70,8 @@ export function ChangePreview({ mutation: m, showUndo = true }: { mutation: Muta
       {p.nonAtomic ? <Banner tone="warn">It writes to more than one system: if one fails, the others may already have applied.</Banner> : null}
       <DataTable label="What it writes" rows={p.rows.slice(0, 200)} rowKey={(r) => `${r.objectId}:${r.field ?? ''}:${r.connectionId}`} dense columns={[
         { id: 'record', header: 'Record', primary: true, cell: (r) => <Link href={objectHref({ objectTypeId: m.objectTypeId, objectId: r.objectId }) as never}><span className={styles.mono}>{r.entityReference}</span></Link> },
-        { id: 'op', header: 'Change', width: 'sm', cell: (r) => r.operation.replaceAll('_', ' ') },
-        { id: 'field', header: 'Field', width: 'md', cell: (r) => r.field ?? '—' },
+        { id: 'op', header: 'Change', width: 'sm', cell: (r) => CHANGE_WORDS[r.operation] ?? r.operation.replaceAll('_', ' ') },
+        { id: 'field', header: 'Field', width: 'md', cell: (r) => (r.field === null ? '—' : fieldName(r.field)) },
         { id: 'before', header: 'Before', cell: (r) => (r.priorAbsent ? <span className={styles.muted}>none</span> : <span className={styles.mono}>{show(r.prior)}</span>) },
         { id: 'after', header: 'After', cell: (r) => (r.proposedAbsent ? <span className={styles.muted}>removed</span> : r.proposedUnknown ? <span className={styles.muted}>decided by the system</span> : <span className={styles.mono}>{show(r.proposed)}</span>) },
       ]} />

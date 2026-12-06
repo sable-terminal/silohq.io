@@ -182,7 +182,7 @@ function brief(value: unknown): string {
  * proposer and approvers are shown.
  */
 function useChainSummary(c: Chain): { title: string; change?: string | undefined } {
-  const { lookup } = useVocabulary();
+  const { lookup, data: vocabulary } = useVocabulary();
   const isChange = c.subject.kind === 'mutation';
   const mutation = useQuery('getMutation', isChange ? { params: { mutationId: c.subject.id } } : null, { staleMs: 60_000 });
   const permit = usePermit('listActionTypes');
@@ -203,7 +203,8 @@ function useChainSummary(c: Chain): { title: string; change?: string | undefined
     return { title, change: op.operation === 'delete' ? 'Removes the record' : op.operation === 'create' ? 'A new record' : op.customAction !== undefined ? humanise(op.customAction) : undefined };
   }
   const value = first.proposedUnknown === true ? 'set by the system' : first.proposedAbsent ? 'removed' : brief(first.proposed);
-  const change = `${humanise(first.field!)} ${first.priorAbsent ? 'empty' : brief(first.prior)} → ${value}`;
+  const named = vocabulary?.objectTypes.find((t) => t.id === m.objectTypeId)?.properties.find((x) => x.apiName === first.field)?.displayName;
+  const change = `${named ?? humanise(first.field!)} ${first.priorAbsent ? 'empty' : brief(first.prior)} → ${value}`;
   return { title, change: fields.length > 1 ? `${change}, and ${plural(fields.length - 1, 'other field')}` : change };
 }
 

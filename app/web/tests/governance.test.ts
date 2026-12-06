@@ -122,7 +122,8 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     await diff.waitFor();
     const row = diff.getByRole('row').filter({ hasText: 'c2' });
     const cells = await row.getByRole('cell').allInnerTexts();
-    assert.deepEqual(cells.slice(-3), ['score', '20', '77'], cells.join(' | '));
+    // Walkthrough, 6 Dec 2026: the change and the field in words, not "update partial" and "score".
+    assert.deepEqual(cells.slice(-4), ['Change', 'Score', '20', '77'], cells.join(' | '));
     await shot(page, 'governance-approval');
     if (process.env['SCREENSHOTS_DIR'] !== undefined) {
       const size = page.viewportSize()!;
