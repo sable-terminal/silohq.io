@@ -73,6 +73,7 @@ export const ROUTES = {
   applyMediaLinkRule: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/link-rule/runs', keyed: false, session: 'complete', access: 'own', writes: true },
   approveAgentPoolUpdate: { method: 'PUT', path: '/api/v1/connect/agent-pools/:poolId/approved-version', keyed: false, session: 'complete', access: { permission: 'agent.manage' }, writes: true },
   approveAppVersion: { method: 'POST', path: '/api/v1/studio/apps/:appId/versions/:version/approve', keyed: false, session: 'complete', access: { permission: 'app.publish' }, writes: true },
+  approveClearance: { method: 'POST', path: '/api/v1/governance/clearances/:clearanceId/approval', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   approveDeclassifier: { method: 'POST', path: '/api/v1/governance/declassifiers/:declassifierId/approve', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   approveFreezeException: { method: 'POST', path: '/api/v1/admin/change-policy/exceptions', keyed: false, session: 'complete', access: 'service', writes: true },
   approveOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/approvals', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: true },
@@ -263,6 +264,7 @@ export const ROUTES = {
   getBuild: { method: 'GET', path: '/api/v1/connect/builds/:connectionId', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: false },
   getChangePolicy: { method: 'GET', path: '/api/v1/admin/change-policy', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   getClauseLibrary: { method: 'GET', path: '/api/v1/recognition/clause-libraries/:libraryId', keyed: false, session: 'complete', access: { permission: 'recognition.configure' }, writes: false },
+  getClearanceRule: { method: 'GET', path: '/api/v1/governance/clearance-rule', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: false },
   getCloneStatesAt: { method: 'POST', path: '/api/v1/clones/time', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   getConformanceRun: { method: 'GET', path: '/api/v1/connect/conformance-runs/:runId', keyed: false, session: 'complete', access: 'service', writes: false },
   getConnection: { method: 'GET', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
@@ -707,6 +709,7 @@ export const ROUTES = {
   removeSpatialAnchor: { method: 'POST', path: '/api/v1/canvas/spatial-anchors/:anchorId/remove', keyed: false, session: 'complete', access: { permission: 'asset.upload' }, writes: true },
   renameAskThread: { method: 'PATCH', path: '/api/v1/ask/threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: true },
   renameConnection: { method: 'PATCH', path: '/api/v1/connect/connections/:connectionId', keyed: false, session: 'complete', access: 'service', writes: true },
+  renameOrganisation: { method: 'PUT', path: '/api/v1/admin/organisation/name', keyed: false, session: 'complete', access: { permission: 'org.logo.manage' }, writes: true },
   renameWorkspaceView: { method: 'PATCH', path: '/api/v1/workspace/views/:viewId', keyed: false, session: 'complete', access: 'own', writes: true },
   replaceMyFile: { method: 'PUT', path: '/api/v1/my-model/sources/:sourceId/file', keyed: true, session: 'complete', access: 'own', writes: true, timeoutMs: 120000 },
   replyToSupportTicket: { method: 'POST', path: '/api/v1/support/tickets/:ticketId/messages', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -836,6 +839,7 @@ export const ROUTES = {
   setChangeCapture: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/capture', keyed: false, session: 'complete', access: { permission: 'stream.enable' }, writes: true },
   setChangeFreeze: { method: 'PUT', path: '/api/v1/admin/change-policy/freezes/:freezeId', keyed: false, session: 'complete', access: { permission: 'org.change_window.manage' }, writes: true },
   setChangePolicy: { method: 'PUT', path: '/api/v1/admin/change-policy', keyed: false, session: 'complete', access: { permission: 'org.change_window.manage' }, writes: true },
+  setClearanceRule: { method: 'PUT', path: '/api/v1/governance/clearance-rule', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   setCloneLayout: { method: 'PUT', path: '/api/v1/clones/layouts/:objectTypeId', keyed: false, session: 'complete', access: { permission: 'ontology.manage' }, writes: true },
   setConnectionAiText: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/ai-text', keyed: false, session: 'complete', access: 'service', writes: true },
   setConnectionDraftReview: { method: 'PUT', path: '/api/v1/connect/connections/:connectionId/draft-review', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -996,6 +1000,7 @@ export interface Routes {
   applyMediaLinkRule: typeof m13.applyMediaLinkRule;
   approveAgentPoolUpdate: typeof m10.approveAgentPoolUpdate;
   approveAppVersion: typeof m34.approveAppVersion;
+  approveClearance: typeof m3.approveClearance;
   approveDeclassifier: typeof m3.approveDeclassifier;
   approveFreezeException: typeof m3.approveFreezeException;
   approveOntologyProposal: typeof m20.approveOntologyProposal;
@@ -1186,6 +1191,7 @@ export interface Routes {
   getBuild: typeof m7.getBuild;
   getChangePolicy: typeof m3.getChangePolicy;
   getClauseLibrary: typeof m23.getClauseLibrary;
+  getClearanceRule: typeof m14.getClearanceRule;
   getCloneStatesAt: typeof m8.getCloneStatesAt;
   getConformanceRun: typeof m10.getConformanceRunRoute;
   getConnection: typeof m10.getConnectionRoute;
@@ -1630,6 +1636,7 @@ export interface Routes {
   removeSpatialAnchor: typeof m8.removeSpatialAnchor;
   renameAskThread: typeof m4.renameAskThread;
   renameConnection: typeof m10.renameConnectionRoute;
+  renameOrganisation: typeof m3.renameOrganisation;
   renameWorkspaceView: typeof m38.renameWorkspaceView;
   replaceMyFile: typeof m38.replaceMyFile;
   replyToSupportTicket: typeof m35.replyToSupportTicket;
@@ -1759,6 +1766,7 @@ export interface Routes {
   setChangeCapture: typeof m33.setChangeCapture;
   setChangeFreeze: typeof m3.setChangeFreeze;
   setChangePolicy: typeof m3.setChangePolicy;
+  setClearanceRule: typeof m3.setClearanceRule;
   setCloneLayout: typeof m8.setCloneLayout;
   setConnectionAiText: typeof m10.setConnectionAiTextRoute;
   setConnectionDraftReview: typeof m10.setConnectionDraftReviewRoute;

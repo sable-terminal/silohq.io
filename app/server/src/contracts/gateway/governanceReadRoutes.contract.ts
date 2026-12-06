@@ -48,6 +48,12 @@ export const listClearances = definePublicRoute({
     query: g.listClearances.query, response: g.listClearances.response, forwards: g.listClearances, call: (i) => ({ query: i.query }), reply: (o) => o,
   });
 
+/** Whether each clearance needs a second person (walkthrough, 6 Dec 2026): shown to whoever grants or reads clearances. */
+export const getClearanceRule = definePublicRoute({
+    name: 'getClearanceRule', method: 'GET', path: '/governance/clearance-rule', session: 'complete', permission: { permission: 'clearance.grant' },
+    response: g.getClearanceRule.response, forwards: g.getClearanceRule, call: () => ({}), reply: (o) => o,
+  });
+
 export const listFieldPolicies = definePublicRoute({
     name: 'listFieldPolicies', method: 'GET', path: '/governance/field-policies', session: 'complete', permission: { permission: 'marking.manage' },
     query: g.listFieldPolicies.query, response: g.listFieldPolicies.response, forwards: g.listFieldPolicies, call: (i) => ({ query: i.query }), reply: (o) => o,
@@ -116,7 +122,7 @@ export const endPurposeSession = definePublicRoute({
     params: g.endPurposeSession.params, response: g.endPurposeSession.response, forwards: g.endPurposeSession, call: (i) => ({ params: i.params }), reply: (o) => o,
   });
 
-export const GOVERNANCE_READ_ROUTES = [
+export const GOVERNANCE_READ_ROUTES = [getClearanceRule, 
   listConnectionGrants,
   grantConnectionRoute,
   revokeConnectionGrant,

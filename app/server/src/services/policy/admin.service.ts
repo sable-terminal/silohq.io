@@ -5,6 +5,7 @@
 // would refuse. The tiers (spec 56.5): scope types and top-level scopes need a super admin;
 // an admin manages scopes within their subtree; roles are defined organisation-wide.
 
+import { organisationRepo } from '../../repos/iam/organisation.repo.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import {
@@ -426,5 +427,23 @@ export async function removeScopeMember(deps: AdminDeps, ctx: HandlerContext, sc
       resource: { type: 'scope_membership', id: row.id },
     });
     return updated;
+  });
+}
+
+/**
+ * Renames the organisation as everyone sees it (org.logo.manage, organisation-wide; walkthrough, 6 Dec 2026). Its sign-in
+ * name, which saved links use, never changes. Audited with the name it had and the name it has.
+ */
+export async function renameOrganisation(deps: AdminDeps, ctx: HandlerContext, name: string): Promise<{ name: string }> {
+  const subject = await requireActor(deps, ctx);
+  await demand(deps, ctx, subject, 'org.logo.manage', { organisationWide: true });
+  return tx(deps, subject, async (db) => {
+    const organisation = (await organisationRepo.findById(db, subject.actor.organisationId))!;
+    if (organisation.name === name) return { name };
+    await organisationRepo.update(db, organisation.id, { name });
+    await recordPolicyEvent(db, {
+      ...event(ctx, subject), event: 'organisation_renamed', resource: { type: 'organisation', id: organisation.id }, detail: { from: organisation.name, to: name },
+    });
+    return { name };
   });
 }

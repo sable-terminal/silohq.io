@@ -54,6 +54,7 @@ export interface Organisation {
    * approval first. The sovereign cell requires it whatever this says (admin-portal).
    */
   operatorAccessApprovalRequired: boolean;
+  clearanceSecondPerson: boolean;
   /**
    * Spec 45.4: the canary sample across all connections of a mutation of 10,000 rows or more, set
    * by mutation.policy organisation-wide. Null is the default of 100. The threshold itself is not a
@@ -126,6 +127,7 @@ export type OrganisationChanges = Partial<Pick<Organisation,
   | 'sessionIdleMinutes'
   | 'sessionAbsoluteMinutes'
   | 'operatorAccessApprovalRequired'
+  | 'clearanceSecondPerson'
   | 'canarySampleRows'
   | 'physicalDryRunRequired'
   | 'inferenceSimulation'
@@ -172,6 +174,7 @@ export const organisationTable: TableSpec<Organisation> = {
     sessionIdleMinutes: '"session_idle_minutes"',
     sessionAbsoluteMinutes: '"session_absolute_minutes"',
     operatorAccessApprovalRequired: '"operator_access_approval_required"',
+    clearanceSecondPerson: '"clearance_second_person"',
     canarySampleRows: '"canary_sample_rows"',
     physicalDryRunRequired: '"physical_dry_run_required"',
     inferenceSimulation: '"inference_simulation"',
@@ -216,6 +219,7 @@ export const organisationTable: TableSpec<Organisation> = {
     '"session_idle_minutes" as "sessionIdleMinutes"',
     '"session_absolute_minutes" as "sessionAbsoluteMinutes"',
     '"operator_access_approval_required" as "operatorAccessApprovalRequired"',
+    '"clearance_second_person" as "clearanceSecondPerson"',
     '"canary_sample_rows" as "canarySampleRows"',
     '"physical_dry_run_required" as "physicalDryRunRequired"',
     '"inference_simulation" as "inferenceSimulation"',

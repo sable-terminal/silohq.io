@@ -17,7 +17,9 @@ export const POLICY_EVENTS = [
   // Roles (spec 57.11; role definition is named here, the spec lists no event for it)
   'role_defined', 'role_changed', 'role_retired', 'role_granted', 'role_revoked', 'field_policy_changed',
   // Markings, clearances and purposes (spec 58.11)
-  'clearance_granted', 'clearance_revoked', 'marking_created', 'marking_retired', 'resource_marking_changed',
+  'clearance_granted', 'clearance_revoked',
+  // Walkthrough, 6 Dec 2026: a clearance waiting for a second person, approved by one, and the organisation's switch for it; a rename.
+  'clearance_requested', 'clearance_approved', 'clearance_rule_changed', 'organisation_renamed', 'marking_created', 'marking_retired', 'resource_marking_changed',
   'object_type_marking_changed', 'purpose_defined', 'purpose_approved', 'purpose_suspended', 'purpose_retired',
   'purpose_eligibility_granted', 'purpose_eligibility_revoked', 'purpose_session_declared', 'purpose_session_ended',
   // Decision 2026-11-14 (D81): a declaration approved; a declassifier named, approved, revoked.

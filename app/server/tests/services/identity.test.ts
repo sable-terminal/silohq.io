@@ -15,6 +15,8 @@ import type pg from 'pg';
 import { loadConfig, type Config } from '../../src/config/index.config.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
 import { createLogger } from '../../src/infra/logger.infra.ts';
+import { createServiceClient } from '../../src/infra/serviceClient.infra.ts';
+import { completeSignup, startSignup } from '../../src/contracts/auth/signup.contract.ts';
 import { withTransaction } from '../../src/infra/postgres.infra.ts';
 import { runProcess, type RunningProcess } from '../../src/process.ts';
 import { createAuthService } from '../../src/routes/auth/index.route.ts';
@@ -307,6 +309,33 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     assert.equal(rows[0].n, 1);
     const { rows: [root] } = await migrate.query(`select first_name from iam.users where id = $1`, [acme.userId]);
     assert.equal(root.first_name, 'Root', 'an existing account keeps its own name');
+  });
+
+  test('on a dedicated cell, Silo staff ask before any access; on a commercial cell they need not (walkthrough, 6 Dec 2026)', async () => {
+    const { rows: [commercial] } = await migrate.query(`select operator_access_approval_required as ask from iam.organisations where slug = 'newco'`);
+    assert.equal(commercial.ask, false, 'a commercial cell leaves it to the organisation');
+    const fast = { ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1' };
+    const config = env('auth', {
+      SILO_CELL_KIND: 'dedicated', PG_CONTROL_URL: h.url('test_auth'), REDIS_SESSION_URL: `${LOCAL.redisUrl}/0`, REDIS_DATA_URL: `${LOCAL.redisUrl}/1`,
+      IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ...fast,
+    });
+    const dedicated = await runProcess([createAuthService({
+      invitationDelivery: { async deliver() {} }, resetDelivery: { async deliver() {} },
+      signupDelivery: { async deliver(signup) { signupLinks.push(signup); } },
+    })], config, { logger: quiet });
+    const client = createServiceClient({ caller: 'gateway', http: { ...config.http, serviceUrls: { auth: `http://127.0.0.1:${dedicated.port}` } } });
+    try {
+      await client.call(startSignup, { body: {
+        firstName: 'Dee', lastName: 'Fence', email: 'dee@defenceco.example', organisationName: 'Defence Co', organisationSlug: 'defenceco',
+        timeZone: 'Europe/London', plan: 'business', term: 'monthly', seats: 3, tokensPerSeat: 300, simulationsPerSeat: 0, systems: 5,
+      } });
+      await client.call(completeSignup, { body: { token: linkFor('dee@defenceco.example'), password: PASSWORD } });
+      const { rows: [org] } = await migrate.query(`select operator_access_approval_required as ask from iam.organisations where slug = 'defenceco'`);
+      assert.equal(org.ask, true, 'a dedicated, sovereign or self-managed cell starts with Silo staff asking first');
+    } finally {
+      client.close();
+      await dedicated.stop('test');
+    }
   });
 });
 

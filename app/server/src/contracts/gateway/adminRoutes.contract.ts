@@ -87,6 +87,9 @@ export const retireMarking = forward(gov.retireMarking, 'retireMarking', '/gover
 export const applyMarking = forward(gov.applyMarking, 'applyMarking', '/governance/resource-markings', { permission: 'marking.manage' });
 export const grantClearance = forward(gov.grantClearance, 'grantClearance', '/governance/clearances', { permission: 'clearance.grant' });
 export const revokeClearance = forward(gov.revokeClearance, 'revokeClearance', '/governance/clearances/:clearanceId/revoke', { permission: 'clearance.grant' });
+export const approveClearance = forward(gov.approveClearance, 'approveClearance', '/governance/clearances/:clearanceId/approval', { permission: 'clearance.grant' });
+export const setClearanceRule = forward(gov.setClearanceRule, 'setClearanceRule', '/governance/clearance-rule', { permission: 'clearance.grant' });
+export const renameOrganisation = forward(admin.renameOrganisation, 'renameOrganisation', '/admin/organisation/name', { permission: 'org.logo.manage' });
 export const createPurposeDefinition = forward(gov.createPurposeDefinition, 'createPurposeDefinition', '/governance/purpose-definitions', { permission: 'purpose.define' });
 export const approvePurposeDefinition = forward(gov.approvePurposeDefinition, 'approvePurposeDefinition', '/governance/purpose-definitions/:purposeDefinitionId/approve',
     { permission: 'purpose.define' });
@@ -150,6 +153,9 @@ export const ADMIN_ROUTES: readonly PublicRoute[] = [
   applyMarking,
   grantClearance,
   revokeClearance,
+  approveClearance,
+  setClearanceRule,
+  renameOrganisation,
   createPurposeDefinition,
   approvePurposeDefinition,
   setPurposeDefinitionStatus,

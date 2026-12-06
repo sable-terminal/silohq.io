@@ -40,14 +40,30 @@ export function OrganisationProfile() {
   const workspace = useWorkspace();
   const logo = useOrganisationLogo();
   const set = useMutation('setOrganisationLogo', { invalidates: ['readOrganisationLogo'] });
+  // Walkthrough, 6 Dec 2026: the name is the organisation's to change; the sign-in name stays with support (saved links use it).
+  const rename = useMutation('renameOrganisation', { invalidates: ['listMyMemberships'] });
   const input = useRef<HTMLInputElement>(null);
   const name = workspace.memberships.find((m) => m.organisationId === workspace.session.organisationId)?.organisationName ?? 'Your organisation';
+  const [newName, setNewName] = useState<string | undefined>();
   return (
     <Page title="Name and logo" description="How your organisation appears in Silo." crumbs={crumbs} width="narrow">
       <div className={styles.stack} data-grow-host="">
         <Panel>
-          <Properties columns={1} items={[['Name', name], ['Sign-in name', workspace.memberships.find((m) => m.current)?.organisationSlug ?? '—']]} />
-          <p className={styles.muted}>People type the sign-in name when they sign in. To change the name or the sign-in name, contact Silo support: links people have saved use it.</p>
+          <form className={styles.rowEnd} aria-label="The organisation's name" onSubmit={async (e) => {
+            e.preventDefault();
+            const to = (newName ?? name).trim();
+            const r = await rename.run({ body: { name: to } });
+            if (r.ok) {
+              setNewName(undefined);
+              say(r.data.name === name ? 'The name was already that.' : `Renamed to ${r.data.name}. Everyone sees the new name now.`);
+            }
+          }}>
+            <TextField label="Name" required maxLength={200} value={newName ?? name} onChange={(e) => setNewName(e.target.value)} error={fieldError(rename.error, 'name')} />
+            <Button type="submit" pending={rename.pending} blocked={rename.blocked} disabled={newName === undefined || newName.trim() === '' || newName.trim() === name}>Rename</Button>
+          </form>
+          {rename.error !== undefined && fieldError(rename.error, 'name') === undefined ? <ErrorMessage error={rename.error} /> : null}
+          <Properties columns={1} items={[['Sign-in name', workspace.memberships.find((m) => m.current)?.organisationSlug ?? '—']]} />
+          <p className={styles.muted}>People type the sign-in name when they sign in, and links people have saved use it: to change it, contact Silo support.</p>
         </Panel>
         <Section title="Logo" description="Shown in the header for everyone in the organisation. PNG, JPEG, WebP or SVG.">
           <div className={styles.stack} data-grow-host="">

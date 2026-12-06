@@ -15,6 +15,7 @@ const scopeMembership = (row: { id: string; membershipId: string; scopeId: strin
 
 export function adminController(deps: AdminDeps): {
   createScopeType: RouteHandlers<typeof admin.createScopeType>;
+  renameOrganisation: RouteHandlers<typeof admin.renameOrganisation>;
   listScopeTypes: RouteHandlers<typeof admin.listScopeTypes>;
   createScope: RouteHandlers<typeof admin.createScope>;
   listScopes: RouteHandlers<typeof admin.listScopes>;
@@ -55,6 +56,7 @@ export function adminController(deps: AdminDeps): {
     approveFreezeException: { handle: (input, ctx) => changePolicy.approveFreezeException(deps, ctx, input.body) },
     listChangePoliciesForFleet: { handle: () => changePolicy.listChangePoliciesForFleet(deps) as never },
     createScopeType: { handle: (input, ctx) => scopes.createScopeType(deps, ctx, input.body) },
+    renameOrganisation: { handle: (input, ctx) => scopes.renameOrganisation(deps, ctx, input.body.name) },
     listScopeTypes: { handle: async (_input, ctx) => ({ scopeTypes: await scopes.listScopeTypes(deps, ctx) }) },
     createScope: { handle: (input, ctx) => scopes.createScope(deps, ctx, input.body) },
     listScopes: { handle: async (input, ctx) => ({ scopes: await scopes.listScopes(deps, ctx, input.query.includeArchived === 'true') }) },

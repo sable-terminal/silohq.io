@@ -30,6 +30,9 @@ export interface Clearance {
   /** Null with revoked_at set when the expiry sweep revoked it. */
   revokedBy: string | null;
   revokedAt: string | null;
+  pending: boolean;
+  approvedBy: string | null;
+  approvedAt: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -46,10 +49,19 @@ export interface NewClearance {
   expiresAt?: string | null;
   revokedBy?: string | null;
   revokedAt?: string | null;
+  pending?: boolean;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
-export type ClearanceChanges = Partial<Pick<Clearance, 'expiresAt' | 'revokedBy' | 'revokedAt'>>;
+export type ClearanceChanges = Partial<Pick<Clearance,
+  'expiresAt'
+  | 'revokedBy'
+  | 'revokedAt'
+  | 'pending'
+  | 'approvedBy'
+  | 'approvedAt'>>;
 
 export type ClearancePrimaryKey = Pick<Clearance, 'id'>;
 
@@ -69,6 +81,9 @@ export const clearanceTable: TableSpec<Clearance> = {
     expiresAt: '"expires_at"',
     revokedBy: '"revoked_by"',
     revokedAt: '"revoked_at"',
+    pending: '"pending"',
+    approvedBy: '"approved_by"',
+    approvedAt: '"approved_at"',
   },
   json: [],
   select: [
@@ -84,5 +99,8 @@ export const clearanceTable: TableSpec<Clearance> = {
     '"expires_at" as "expiresAt"',
     '"revoked_by" as "revokedBy"',
     '"revoked_at" as "revokedAt"',
+    '"pending"',
+    '"approved_by" as "approvedBy"',
+    '"approved_at" as "approvedAt"',
   ].join(', '),
 };

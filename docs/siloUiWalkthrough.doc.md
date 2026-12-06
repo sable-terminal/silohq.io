@@ -97,9 +97,8 @@ Walked every page as Alex, in order, doing each thing on it.
   compartment, and cleared Alex for SECRET and HAWK. Works. Added "Add the UK classifications"
   (OFFICIAL-SENSITIVE, SECRET, TOP SECRET, ranked) for a fresh organisation, a hint on what rank
   means, and messages that say who was cleared for what and what to do next.
-  - **For you to decide:** an admin can clear themselves for SECRET with no second person.
-    Declassifiers already need a second approver. A two-person rule for clearances would match
-    defence practice, but you preferred lenient defaults for 25.4, so I have not imposed one.
+  - **Decided 6 Dec:** a super admin switch, "A second person approves each clearance" (off by
+    default). With it on, a clearance clears nothing until someone else approves it; see below.
 - **Declassifiers.** Works, and the server refuses self-approval. The page offered "Approve" to
   the person who made the grant; it now says "Someone else approves it" instead.
 - **Change policy and freezes.** On a shared Silo none of it applies, yet the page offered change
@@ -252,16 +251,25 @@ is the model's: its corrections reached for custom code steps, which failed; the
 explained ("A custom step Silo wrote for it failed…"), but the builder could be told to prefer
 plain steps.
 
-## For you to decide
+## Decided and built (6 Dec 2026)
 
-1. **Clearances: two-person rule?** An admin can clear themselves for SECRET. Declassifiers need a
-   second approver already. Defence practice would want the same for clearances (and perhaps for
-   granting a role access to a connection). You preferred lenient defaults for 25.4, so I have not
-   imposed it; it could be a super admin switch, like D375.
-2. **Silo staff access defaults to "begin straight away"** with an approved reason. For defence
-   customers you may want "ask us first" as the default.
-3. **The organisation's name** cannot be changed from Settings; the page now says support changes
-   it. Say if admins should be able to rename it themselves.
+You said "go ahead on all of these"; these are the choices I made and built.
+
+1. **Clearances: a second person, as a super admin switch** (like D375), off by default.
+   Settings › Markings and clearances › Clearances has "A second person approves each clearance".
+   With it on, a new clearance is shown as "Waiting for a second person" and clears nothing until
+   someone else who may grant clearances approves it. The person who granted it cannot approve it,
+   and neither can the person being cleared; the database refuses both too. Clearances already
+   held stay in force. Events: `clearance_requested`, `clearance_approved`,
+   `clearance_rule_changed`. Tested in `governance.test.ts` and the settings browser test.
+   Granting a role access to a connection is not covered by this switch.
+2. **Silo staff ask first on dedicated, sovereign and self-managed cells.** An organisation that
+   signs up on one of those cells starts with "ask us first"; on a commercial cell it stays
+   "begin straight away with an approved reason". Either can be changed afterwards in Settings.
+   Tested in `identity.test.ts`.
+3. **Admins rename the organisation** in Settings › Name and logo (needs the permission that sets
+   the logo); the change is audited as `organisation_renamed` with the old and new names. The
+   sign-in name still changes only through support, because saved links use it.
 
 ## Not done, and why
 

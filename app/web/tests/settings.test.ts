@@ -119,6 +119,41 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
+  test('a second person approves each clearance; the organisation renamed (walkthrough, 6 Dec 2026)', async () => {
+    await nav().getByRole('link', { name: 'Markings and clearances' }).click();
+    await page.getByRole('button', { name: 'New marking' }).click();
+    const making = page.getByRole('dialog', { name: 'New marking' });
+    await making.getByLabel('Name').fill('Operations');
+    await making.getByLabel('Kind').selectOption('compartment');
+    await making.getByRole('button', { name: 'Make it' }).click();
+    await page.getByText(/^Operations made/).waitFor();
+    await page.getByRole('tab', { name: 'Clearances' }).click();
+    const rule = page.getByRole('switch', { name: 'A second person approves each clearance' });
+    await rule.click();
+    await page.getByText('Each clearance now waits for a second person to approve it.').waitFor();
+    const grant = page.getByRole('form', { name: 'Grant a clearance' });
+    await grant.getByLabel('Clear').selectOption({ label: 'New Member' });
+    await grant.getByLabel('For').selectOption({ label: 'Operations' });
+    await grant.getByRole('button', { name: 'Grant' }).click();
+    await page.getByText(/clearance for Operations waits for a second person to approve it/).waitFor();
+    const row = page.getByRole('table', { name: 'Clearances' }).getByRole('row').filter({ hasText: 'Operations' });
+    await row.getByText('Waiting for a second person').waitFor();
+    await row.getByText('Someone else approves it').waitFor();
+    assert.equal(await row.getByRole('button', { name: 'Approve' }).count(), 0, 'the person who granted it does not approve it');
+    await rule.click();
+    await page.getByText('Clearances now take effect when granted, with no second person.').waitFor();
+
+    await nav().getByRole('link', { name: 'Name and logo' }).click();
+    const name = page.getByRole('form', { name: 'The organisation\'s name' });
+    await name.getByLabel('Name').fill('Acme Holdings');
+    await name.getByRole('button', { name: 'Rename' }).click();
+    await page.getByText('Renamed to Acme Holdings. Everyone sees the new name now.').waitFor();
+    await name.getByLabel('Name').fill('Acme');
+    await name.getByRole('button', { name: 'Rename' }).click();
+    await page.getByText('Renamed to Acme. Everyone sees the new name now.').waitFor();
+    assert.deepEqual(problems, []);
+  });
+
   test('the sharing ceiling changed; web context off for the organisation, then in one scope', async () => {
     await nav().getByRole('link', { name: 'Sharing policy' }).click();
     await page.getByLabel(/^Sharing saved views/).selectOption('explicit_only');

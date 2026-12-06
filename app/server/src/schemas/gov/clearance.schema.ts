@@ -19,6 +19,9 @@ const columns = {
   expiresAt: column.timestamptz().nullable(),
   revokedBy: column.uuid().nullable(),
   revokedAt: column.timestamptz().nullable(),
+  pending: column.bool(),
+  approvedBy: column.uuid().nullable(),
+  approvedAt: column.timestamptz().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -38,6 +41,9 @@ export const newClearanceSchema = z.strictObject({
   expiresAt: columns.expiresAt.exactOptional(),
   revokedBy: columns.revokedBy.exactOptional(),
   revokedAt: columns.revokedAt.exactOptional(),
+  pending: columns.pending.exactOptional(),
+  approvedBy: columns.approvedBy.exactOptional(),
+  approvedAt: columns.approvedAt.exactOptional(),
 }) satisfies z.ZodType<NewClearance>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -45,4 +51,7 @@ export const clearanceChangesSchema = z.strictObject({
   expiresAt: columns.expiresAt.exactOptional(),
   revokedBy: columns.revokedBy.exactOptional(),
   revokedAt: columns.revokedAt.exactOptional(),
+  pending: columns.pending.exactOptional(),
+  approvedBy: columns.approvedBy.exactOptional(),
+  approvedAt: columns.approvedAt.exactOptional(),
 }) satisfies z.ZodType<ClearanceChanges>;

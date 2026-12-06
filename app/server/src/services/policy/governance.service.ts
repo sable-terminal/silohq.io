@@ -21,7 +21,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { MARKABLE } from '../../contracts/policy/governance.contract.ts';
 import { clearanceRepo, markingRepo, resourceMarkingRepo } from '../../repos/gov/index.repo.ts';
-import { connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, scopeRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
+import { connectionGrantRepo, fieldPolicyRepo, membershipRepo, objectTypeMarkingRepo, organisationRepo, scopeRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { siloRepo } from '../../repos/siloes/index.repo.ts';
 import { contributingObjectRepo } from '../../repos/ontology/index.repo.ts';
 import type { Clearance } from '../../models/gov/clearance.model.ts';
@@ -180,16 +180,57 @@ export async function grantClearance(deps: AdminDeps, ctx: HandlerContext, input
     const live = (await clearanceRepo.list(db, membership ? { membershipId: input.holder.id, markingId: input.markingId } : { markingId: input.markingId }))
       .find((c) => (membership ? c.membershipId : c.servicePrincipalId) === input.holder.id);
     if (live) return live;
+    // Where the organisation requires it, a second person approves it before it clears anything.
+    const pending = (await organisationRepo.findById(db, subject.actor.organisationId))?.clearanceSecondPerson === true;
     const row = await clearanceRepo.insert(db, {
       id: uuidv7(), organisationId: subject.actor.organisationId, membershipId: membership ? input.holder.id : null,
       servicePrincipalId: membership ? null : input.holder.id, markingId: marking.id, markingKind: marking.kind, grantedBy: granter,
-      expiresAt: input.expiresAt ?? null,
+      expiresAt: input.expiresAt ?? null, pending,
     });
     await recordPolicyEvent(db, {
-      ...event(ctx, subject), event: 'clearance_granted', subjectMembershipId: row.membershipId, resource: { type: 'clearance', id: row.id },
+      ...event(ctx, subject), event: pending ? 'clearance_requested' : 'clearance_granted', subjectMembershipId: row.membershipId, resource: { type: 'clearance', id: row.id },
       detail: { marking_id: marking.id, holder_kind: input.holder.kind, holder_id: input.holder.id },
     });
     return row;
+  });
+}
+
+/** See approveClearance: someone holding clearance.grant who neither granted it nor holds it. */
+export async function approveClearance(deps: AdminDeps, ctx: HandlerContext, clearanceId: string): Promise<Clearance> {
+  const subject = await requireActor(deps, ctx);
+  const approver = membershipOf(subject);
+  await demand(deps, ctx, subject, 'clearance.grant', { organisationWide: true });
+  return tx(deps, subject, async (db) => {
+    const row = await clearanceRepo.findById(db, clearanceId);
+    if (!row || row.revokedAt !== null) throw new AppError('not_found', 'no such clearance', { code: 'clearance.not_found' });
+    if (!row.pending) return row;
+    if (row.grantedBy === approver || row.membershipId === approver) {
+      throw new AppError('forbidden', 'a second person approves a clearance: never the one who granted it, nor the one who holds it', { code: 'clearance.second_person' });
+    }
+    const approved = (await clearanceRepo.update(db, row.id, { pending: false, approvedBy: approver, approvedAt: new Date().toISOString() }))!;
+    await recordPolicyEvent(db, {
+      ...event(ctx, subject), event: 'clearance_approved', subjectMembershipId: row.membershipId, resource: { type: 'clearance', id: row.id },
+      detail: { marking_id: row.markingId, granted_by: row.grantedBy },
+    });
+    return approved;
+  });
+}
+
+export async function getClearanceRule(deps: AdminDeps, ctx: HandlerContext): Promise<{ secondPerson: boolean }> {
+  const subject = await requireActor(deps, ctx);
+  return tx(deps, subject, async (db) => ({ secondPerson: (await organisationRepo.findById(db, subject.actor.organisationId))?.clearanceSecondPerson === true }));
+}
+
+/** A super admin's switch (clearance.grant): from now, each clearance needs a second person; those held stand. */
+export async function setClearanceRule(deps: AdminDeps, ctx: HandlerContext, secondPerson: boolean): Promise<{ secondPerson: boolean }> {
+  const subject = await requireActor(deps, ctx);
+  await demand(deps, ctx, subject, 'clearance.grant', { organisationWide: true });
+  return tx(deps, subject, async (db) => {
+    const organisation = (await organisationRepo.findById(db, subject.actor.organisationId))!;
+    if (organisation.clearanceSecondPerson === secondPerson) return { secondPerson };
+    await organisationRepo.update(db, organisation.id, { clearanceSecondPerson: secondPerson });
+    await recordPolicyEvent(db, { ...event(ctx, subject), event: 'clearance_rule_changed', resource: { type: 'organisation', id: organisation.id }, detail: { second_person: secondPerson } });
+    return { secondPerson };
   });
 }
 

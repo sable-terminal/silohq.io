@@ -119,6 +119,8 @@ export async function completeSignup(deps: AuthDeps, input: {
         id: organisationId, name: signup.organisationName, slug: signup.organisationSlug, plan: signup.plan, cellId: deps.config.cell.id,
         calendarTimeZone: signup.calendarTimeZone,
       });
+      // Walkthrough, 6 Dec 2026: on a dedicated, sovereign or self-managed cell (defence customers), Silo staff ask first.
+      if (deps.config.cell.kind !== 'commercial') await organisationRepo.update(db, organisationId, { operatorAccessApprovalRequired: true });
       if (newUser) {
         await userRepo.insert(db, {
           id: userId, firstName: signup.firstName!, lastName: signup.lastName!, email: signup.email, passwordHash: newUser.passwordHash,

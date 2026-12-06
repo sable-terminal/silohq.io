@@ -35,7 +35,7 @@ export const clearanceRepo = {
     const { rows } = await db.query(
       `select marking_id as "markingId", expires_at as "expiresAt" from gov.clearances
        where (${membership ? `membership_id = $1 or scope_id in (${SCOPES_CONTAINING_MEMBER})` : 'service_principal_id = $1'})
-         and revoked_at is null and (expires_at is null or expires_at > now())`,
+         and revoked_at is null and not pending and (expires_at is null or expires_at > now())`,
       [membership ? holder.membershipId : holder.servicePrincipalId]);
     return rows as { markingId: string; expiresAt: string | null }[];
   },

@@ -126,7 +126,7 @@ export const listResourceMarkings = defineContract({
 
 export const clearanceView = clearanceSchema.pick({
   id: true, membershipId: true, servicePrincipalId: true, markingId: true, grantedBy: true, grantedAt: true, expiresAt: true,
-  revokedAt: true,
+  revokedAt: true, pending: true, approvedBy: true, approvedAt: true,
 });
 
 export const grantClearance = defineContract({
@@ -187,6 +187,31 @@ export const unshareOwnMarking = defineContract({
   params: z.strictObject({ markingId: z.uuid() }),
   body: z.strictObject({ to: ownMarkingHolder, connectionId: z.uuid() }),
   response: z.object({ ended: z.boolean() }),
+});
+
+/**
+ * Where the organisation requires a second person for clearances: a clearance waiting (pending) is approved by someone
+ * holding clearance.grant who neither granted it nor holds it; until then it clears nothing.
+ */
+export const approveClearance = defineContract({
+  service: 'policy', name: 'approveClearance', method: 'POST', path: '/v1/clearances/:clearanceId/approval', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ clearanceId: z.uuid() }),
+  response: clearanceView,
+});
+
+/** The organisation's rule for clearances: whether each needs a second person (a super admin's switch, clearance.grant). */
+export const getClearanceRule = defineContract({
+  service: 'policy', name: 'getClearanceRule', method: 'GET', path: '/v1/clearance-rule', callers: READERS,
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ secondPerson: z.boolean() }),
+});
+
+export const setClearanceRule = defineContract({
+  service: 'policy', name: 'setClearanceRule', method: 'PUT', path: '/v1/clearance-rule', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ secondPerson: z.boolean() }),
+  response: z.object({ secondPerson: z.boolean() }),
 });
 
 export const revokeClearance = defineContract({

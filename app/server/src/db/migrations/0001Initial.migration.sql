@@ -554,6 +554,8 @@ create table iam.organisations (
   session_idle_minutes       integer check (session_idle_minutes is null or session_idle_minutes > 0),
   session_absolute_minutes   integer check (session_absolute_minutes is null or session_absolute_minutes > 0),
   operator_access_approval_required boolean not null default false,
+  -- Walkthrough, 6 Dec 2026: a super admin's switch: every clearance needs a second person to approve it.
+  clearance_second_person    boolean not null default false,
   canary_sample_rows         integer check (canary_sample_rows is null or canary_sample_rows between 1 and 9999),
   -- A physical Action needs a dry run's receipt before it is proposed (47.5). Added.
   physical_dry_run_required  boolean not null default false,
@@ -639,7 +641,8 @@ grant update (name, status, plan, sso_required, mfa_required, storage_enabled, d
               financial_year_start_month, financial_year_start_day, week_start_day,
               financial_year_label, calendar_updated_by, calendar_updated_at, session_idle_minutes,
               session_absolute_minutes, operator_access_approval_required, canary_sample_rows, physical_dry_run_required,
-              inference_simulation, inference_resolution, inference_links, inference_findings, ask_web_enabled, updated_at, version)
+              inference_simulation, inference_resolution, inference_links, inference_findings, ask_web_enabled, clearance_second_person,
+              updated_at, version)
   on iam.organisations to silo_app;
 grant update (billing_status) on iam.organisations to silo_billing;
 
@@ -3419,9 +3422,19 @@ create table gov.clearances (
   expires_at           timestamptz,
   revoked_by           uuid,
   revoked_at           timestamptz,
+  -- Where the organisation requires a second person (iam.organisations.clearance_second_person): the clearance holds
+  -- nothing until someone other than its granter and its holder approves it.
+  pending              boolean not null default false,
+  approved_by          uuid,
+  approved_at          timestamptz,
   unique (organisation_id, id),
   foreign key (organisation_id, membership_id) references iam.memberships (organisation_id, id),
   foreign key (organisation_id, service_principal_id) references iam.service_principals (organisation_id, id),
+  constraint clearances_approved_by_fkey
+    foreign key (organisation_id, approved_by) references iam.memberships (organisation_id, id),
+  check ((approved_by is null) = (approved_at is null)),
+  check (approved_by is null or (approved_by <> granted_by and approved_by is distinct from membership_id)),
+  check (not (pending and approved_by is not null)),
   constraint clearances_scope_fkey
     foreign key (organisation_id, scope_id) references iam.scopes (organisation_id, id),
   foreign key (organisation_id, marking_id, marking_kind) references gov.markings (organisation_id, id, kind),

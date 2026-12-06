@@ -12,7 +12,7 @@ import type { Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Button } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { Checkbox, FormActions, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
+import { Checkbox, FormActions, SelectField, Switch, TextArea, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Section } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { EmptyNote, EmptyState, ErrorMessage } from '../../components/states.component.tsx';
@@ -132,6 +132,11 @@ function Clearances() {
   const principals = useQuery('listServicePrincipals', {});
   const grant = useMutation('grantClearance', { invalidates: ['listClearances'] });
   const revoke = useMutation('revokeClearance', { invalidates: ['listClearances'] });
+  // Walkthrough, 6 Dec 2026: a super admin's switch: every clearance waits for a second person.
+  const rule = useQuery('getClearanceRule', {});
+  const setRule = useMutation('setClearanceRule', { invalidates: ['getClearanceRule'] });
+  const approve = useMutation('approveClearance', { invalidates: ['listClearances'] });
+  const me = useWorkspace().session.membershipId;
   const [markingId, setMarkingId] = useState('');
   const [holder, setHolder] = useState('');
   const [expires, setExpires] = useState('');
@@ -139,6 +144,12 @@ function Clearances() {
   const principalName = (id: string) => principals.data?.servicePrincipals.find((p) => p.id === id)?.name ?? 'a principal';
   return (
     <Section title="Clearances">
+      {rule.data !== undefined ? (
+        <Switch label="A second person approves each clearance" checked={rule.data.secondPerson} blocked={setRule.blocked}
+          hint="Each clearance clears nothing until someone else who grants clearances approves it: never the person who granted it, nor the person cleared. Clearances already held stand."
+          onChange={(on) => void setRule.run({ body: { secondPerson: on } }).then((r) => r.ok && say(on
+            ? 'Each clearance now waits for a second person to approve it.' : 'Clearances now take effect when granted, with no second person.'))} />
+      ) : null}
       <form className={styles.rowEnd} aria-label="Grant a clearance" onSubmit={async (e) => {
         e.preventDefault();
         const [kind, id] = holder.split(':') as ['membership' | 'service_principal', string];
@@ -146,7 +157,9 @@ function Clearances() {
         if (r.ok) {
           const who = holder.startsWith('membership:') ? people.nameOf(id) : principalName(id);
           setHolder('');
-          say(`${who} cleared for ${markingName(markingId)}${expires === '' ? '' : ` until ${new Date(expires).toLocaleDateString('en-GB')}`}.`);
+          say(r.data.pending
+            ? `${who}'s clearance for ${markingName(markingId)} waits for a second person to approve it: until then it clears nothing.`
+            : `${who} cleared for ${markingName(markingId)}${expires === '' ? '' : ` until ${new Date(expires).toLocaleDateString('en-GB')}`}.`);
         }
       }}>
         <SelectField label="Clear" required value={holder} placeholder="Choose who" onChange={(e) => setHolder(e.target.value)} options={[
@@ -158,6 +171,7 @@ function Clearances() {
         <Button type="submit" pending={grant.pending} blocked={grant.blocked} disabled={holder === '' || markingId === ''}>Grant</Button>
       </form>
       {grant.error !== undefined ? <ErrorMessage error={grant.error} /> : null}
+      {approve.error !== undefined ? <ErrorMessage error={approve.error} /> : null}
       <QueryView query={clearances} what="Clearances" isEmpty={(d) => d.clearances.filter((c) => c.revokedAt === null).length === 0} empty={<EmptyNote>No one is cleared yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Clearances" rows={d.clearances.filter((c) => c.revokedAt === null)} rowKey={(c) => c.id} columns={[
@@ -165,7 +179,17 @@ function Clearances() {
             { id: 'marking', header: 'For', cell: (c) => markingName(c.markingId) },
             { id: 'by', header: 'By', cell: (c) => people.nameOf(c.grantedBy) },
             { id: 'until', header: 'Until', width: 'sm', cell: (c) => (c.expiresAt === null ? '—' : <Time value={c.expiresAt} />) },
-            { id: 'act', header: <span className="visually-hidden">Revoke</span>, align: 'end', cell: (c) => <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { clearanceId: c.id } }).then((r) => r.ok && say(`Clearance for ${markingName(c.markingId)} revoked: what carries it is hidden from them now.`))}>Revoke</Button> },
+            { id: 'state', header: 'State', cell: (c) => (c.pending ? <Badge tone="warn">Waiting for a second person</Badge>
+              : c.approvedBy !== null ? <span className={styles.muted}>Approved by {people.nameOf(c.approvedBy)}</span> : <Badge tone="ok">Held</Badge>) },
+            { id: 'act', header: <span className="visually-hidden">Approve or revoke</span>, align: 'end', cell: (c) => (
+              <span className={styles.rowEnd}>
+                {c.pending && c.grantedBy !== me && c.membershipId !== me
+                  ? <Button size="sm" variant="ghost" blocked={approve.blocked} pending={approve.pending} onClick={() => void approve.run({ params: { clearanceId: c.id } })
+                    .then((r) => r.ok && say(`Approved: ${c.membershipId !== null ? people.nameOf(c.membershipId) : principalName(c.servicePrincipalId ?? '')} is cleared for ${markingName(c.markingId)} now.`))}>Approve</Button>
+                  : c.pending ? <span className={styles.muted}>Someone else approves it</span> : null}
+                <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { clearanceId: c.id } }).then((r) => r.ok && say(`Clearance for ${markingName(c.markingId)} revoked: what carries it is hidden from them now.`))}>Revoke</Button>
+              </span>
+            ) },
           ]} />
         )}
       </QueryView>

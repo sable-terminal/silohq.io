@@ -44,6 +44,20 @@ export const memberView = z.object({
   roleIds: z.array(z.uuid()),
 });
 
+// ----------------------------------------------------------------------------- the organisation
+
+/**
+ * Renames the organisation as everyone sees it (org.logo.manage, organisation-wide; audited). Its sign-in name, which
+ * saved links use, never changes.
+ */
+export const renameOrganisation = defineContract({
+  service: 'policy', name: 'renameOrganisation', method: 'PUT', path: '/v1/organisation/name', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ name: z.string().trim().min(1).max(200) }),
+  response: z.object({ name: z.string() }),
+  maxBodyBytes: 1024,
+});
+
 // ----------------------------------------------------------------------------- scopes
 
 export const createScopeType = defineContract({

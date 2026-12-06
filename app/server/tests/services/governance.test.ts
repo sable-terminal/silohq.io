@@ -7,11 +7,11 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createRole, createScope, createScopeType, grantRole, reinstateMember, removeMember, suspendMember } from '../../src/contracts/policy/admin.contract.ts';
+import { createRole, createScope, createScopeType, grantRole, reinstateMember, removeMember, renameOrganisation, suspendMember } from '../../src/contracts/policy/admin.contract.ts';
 import { authorise, declassificationDecision, resolveAccess } from '../../src/contracts/policy/decision.contract.ts';
 import {
   applyMarking, approvePurposeDefinition, approvePurposeSession, createFieldPolicy, createMarking, createPurposeDefinition, createServicePrincipal, declarePurpose,
-  endPurposeSession, grantClearance, grantConnection, grantPrincipalRole, grantPurposeEligibility, listConnectionGrants, listPurposeEligibility, listMarkings,
+  endPurposeSession, approveClearance, getClearanceRule, setClearanceRule, grantClearance, grantConnection, grantPrincipalRole, grantPurposeEligibility, listConnectionGrants, listPurposeEligibility, listMarkings,
   revokeClearance, revokeConnectionGrant, revokeServicePrincipal, setPurposeDefinitionStatus,
 } from '../../src/contracts/policy/governance.contract.ts';
 import type { CallInput } from '../../src/contracts/endpoint.contract.ts';
@@ -167,6 +167,42 @@ describe('markings and clearances: the mandatory gate (spec 57.5, 57.7, 58.2 to 
       { code: 'marking.not_held' });
     await assert.rejects(cell.call(applyMarking, { body: { markingId: other, resource: { type: 'connection', id: connections['ledger']! } } }, eve),
       { code: 'policy.not_permitted' });
+  });
+});
+
+describe('a second person for clearances, and the organisation\'s name (walkthrough, 6 Dec 2026)', () => {
+  test('where the organisation asks for one, a clearance clears nothing until someone who neither granted nor holds it approves', async () => {
+    const secret = (await cell.call(createMarking, { body: { name: 'Two-person secret', kind: 'classification', rank: 3 } }, root)).id;
+    const line = await connection('Line', olly, scopes['engineering']!);
+    await cell.call(applyMarking, { body: { markingId: secret, resource: { type: 'connection', id: line } } }, root);
+    assert.deepEqual(await cell.call(getClearanceRule, {}, root), { secondPerson: false });
+    await assert.rejects(cell.call(setClearanceRule, { body: { secondPerson: true } }, eve), { code: 'policy.not_permitted' }, 'a super admin\'s switch');
+    assert.deepEqual(await cell.call(setClearanceRule, { body: { secondPerson: true } }, root), { secondPerson: true });
+    try {
+      // Olly, who owns the line, cleared by root: it waits, and clears nothing.
+      const forOlly = await cell.call(grantClearance, { body: { markingId: secret, holder: { kind: 'membership', id: olly.membershipId } } }, root);
+      assert.equal(forOlly.pending, true);
+      assert.equal(await accessTo(olly, line), 'none', 'waiting: clears nothing');
+      await assert.rejects(cell.call(approveClearance, { params: { clearanceId: forOlly.id } }, root), { code: 'clearance.second_person' }, 'never its granter');
+      // Ann clearing themselves waits for someone else too.
+      const own = await cell.call(grantClearance, { body: { markingId: secret, holder: { kind: 'membership', id: ann.membershipId } } }, ann);
+      await assert.rejects(cell.call(approveClearance, { params: { clearanceId: own.id } }, ann), { code: 'clearance.second_person' }, 'never its holder');
+      const approved = await cell.call(approveClearance, { params: { clearanceId: forOlly.id } }, ann);
+      assert.deepEqual([approved.pending, approved.approvedBy], [false, ann.membershipId]);
+      assert.equal(await accessTo(olly, line), 'write', 'its owner reaches it again');
+      for (const e of ['clearance_rule_changed', 'clearance_requested', 'clearance_approved']) assert.ok((await cell.events(e)).length > 0, e);
+    } finally {
+      await cell.call(setClearanceRule, { body: { secondPerson: false } }, root);
+    }
+  });
+
+  test('an organisation\'s name is changed from Settings by whoever looks after its name and logo, recorded; its sign-in name never', async () => {
+    await assert.rejects(cell.call(renameOrganisation, { body: { name: 'Acme Holdings' } }, eve), { code: 'policy.not_permitted' });
+    assert.deepEqual(await cell.call(renameOrganisation, { body: { name: 'Acme Holdings' } }, root), { name: 'Acme Holdings' });
+    const { rows: [org] } = await cell.migrate.query('select name, slug from iam.organisations where id = $1', [cell.org]);
+    assert.equal(org.name, 'Acme Holdings');
+    const [renamed] = await cell.events('organisation_renamed');
+    assert.equal((renamed as { detail: Record<string, string> }).detail['to'], 'Acme Holdings');
   });
 });
 
