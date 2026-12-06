@@ -39,8 +39,8 @@ about depth. Its order was checked against the code and approved the same day.
 | D423 | Metrics defined once on the ontology, with targets. Ask, apps, Home's scan and Crons all use the same definition. | Done, 3 Dec |
 | D424 | Link properties: values the record joining two objects holds, shown on the link, beside each object it reaches, and asked about. | Done, 3 Dec |
 | D425 | The ontology as an API: an MCP server for AI agents and a typed TypeScript SDK, with the same permissions, approvals and undo. | Done, 3 Dec |
-| D426 | Each object's history across systems. | |
-| D427 | Full-text search in Explorer. | |
+| D426 | Each object's history across systems. | Done, 6 Dec |
+| D427 | Full-text search in Explorer. | Done, 6 Dec |
 
 ## D423: metrics defined once (3 December 2026)
 
@@ -312,3 +312,38 @@ dialog sent no date. It now asks for one, ninety days ahead by default.
   and renews an access session itself.
 - An SDK for languages other than TypeScript.
 
+## D426: one history per object across systems (6 December 2026)
+
+**What a person sees.** An object's Timeline is its one history, newest first, each entry saying where it came from:
+- the dates each system holding it records (ordered in one, shipped in another, invoiced in a third), read live now, one
+  entry per system's own reading, so two systems dating it differently both show; dates still to come are listed first,
+  under Ahead;
+- the changes a Capture Silo observed, where one holds the type;
+- the Actions that changed it (who, which fields, whether the system now holds something else, and undos);
+- the findings naming it.
+
+Below it, a line says what was read: from how many systems; whether changes are kept (and from when), or that they are kept
+only for kinds of thing captured in a Silo; and any part that could not be read just now. A part that fails never hides
+the rest.
+
+**How.** compile's `readObjectHistory` reads, as the reader: the object live (executor `readObjectView`, without AI
+values), its Capture changes (siloes-capture `readObjectChanges`), its commits (actions `listObjectCommits`) and its
+findings (recognition `listObjectFindings`), each under the reader's access and field policy, and merges them. A date is
+taken only from a property the reader sees in full. Values are the reader's alone, never kept. Agents read it through
+MCP's `object_history` and the SDK's `history()`.
+
+**Not yet:** dates of the objects linked to it (its orders' dates on a supplier) are on those objects' own timelines.
+
+## D427: full-text search in Explorer (6 December 2026)
+
+**What a person sees.** The search box on a kind of thing in Explore searches everything written in its objects, not only
+their titles: every word, in any of their text the person sees in full, in any case, in any system.
+
+**How.** A plan's root may name words (`text`, a parameter as every value is, so a kept plan never holds them). The
+planner reads every recorded text property the reader sees in full; the engine keeps the objects holding every word
+somewhere in their text, after merge and within the read bounds (beyond them the read is refused, never cut short). It is
+Silo's own test, so it is never pushed to a system, answered from the Object Index, or totalled by a source. Words on a
+linked node, or as of a past moment, are refused with a reason.
+
+**Not yet:** words searched across every kind of thing at once still go through the search at the top of each page
+(D402), which uses each system's own search where it has one.
