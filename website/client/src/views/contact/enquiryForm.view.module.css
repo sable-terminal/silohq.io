@@ -185,6 +185,7 @@ textarea.input {
 
 .reference {
   font-family: var(--mono);
+  font-feature-settings: normal;
 }
 
 .again {

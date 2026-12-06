@@ -112,6 +112,8 @@ body {
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.55;
+  /* Inter's single-storey a and open digits. Mono text sets these back to normal: in JetBrains Mono the same
+     features swap other letters (an f like a £). */
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;

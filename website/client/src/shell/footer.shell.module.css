@@ -36,6 +36,7 @@
 
 .heading {
   font-family: var(--mono);
+  font-feature-settings: normal;
   font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;

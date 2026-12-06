@@ -58,6 +58,7 @@
 .partners {
   margin-top: 20px;
   font-family: var(--mono);
+  font-feature-settings: normal;
   font-size: 13px;
   color: rgb(255 255 255 / 62%);
 }
