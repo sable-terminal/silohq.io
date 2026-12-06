@@ -14,6 +14,7 @@
 // backfilled; each failed run tells the owner; after the failures it allows in a row it pauses, and
 // an archived pipeline's schedule pauses too. Removing a schedule revokes its principal.
 
+import { importTableOf } from '../../contracts/import-loader/load.contract.ts';
 import { createHash } from 'node:crypto';
 import { processLoad } from '../../infra/load.infra.ts';
 import { tenantMigrationRepo } from '../../repos/platform/tenantMigration.repo.ts';
@@ -521,6 +522,8 @@ export function columnTypes(doc: PipelineDocument, table: Table, propertyType: (
 /** See makePipelineTable. A step that fails says what was made before it. */
 export async function makeTable(deps: WorkspaceDeps, ctx: Keyed, id: string, input: {
   name: string; identifier?: string | undefined; schedule: string; retentionDays: number;
+  /** D401: a column holding the Silo id of the record each row was read from, of this type: opened from the row. */
+  readFrom?: { column: string; objectTypeId: string } | undefined;
 }) {
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'pipeline.save' });
@@ -586,7 +589,15 @@ export async function makeTable(deps: WorkspaceDeps, ctx: Keyed, id: string, inp
   let objectType: { outcome: 'applied' | 'nothing_new' | 'awaiting_review'; proposalId: string | null; reason: 'second_reviewer' | 'not_permitted' | 'needs_manage' | null } =
     { outcome: 'nothing_new', proposalId: null, reason: null };
   if (definition.connectionId !== null) {
-    const derived = await deps.services.call(deriveAndApply, { body: { connectionId: definition.connectionId } }, options);
+    const derived = await deps.services.call(deriveAndApply, {
+      body: {
+        connectionId: definition.connectionId,
+        // The table's object as its Silo's source names it (its name in lower case, words joined by _).
+        ...(input.readFrom === undefined ? {} : {
+          choices: [{ object: importTableOf(input.name).replace(/^obj__/, ''), accept: true, readFrom: { field: input.readFrom.column, objectTypeId: input.readFrom.objectTypeId } }],
+        }),
+      },
+    }, options);
     objectType = derived.outcome === 'nothing_new' ? objectType
       : { outcome: derived.outcome, proposalId: derived.proposal.id, reason: derived.outcome === 'awaiting_review' ? derived.reason : null };
   }

@@ -257,6 +257,8 @@ export const deriveAndApply = defineContract({
     choices: z.array(z.strictObject({
       object: z.string().min(1).max(200), accept: z.boolean(),
       displayName: z.string().trim().min(1).max(200).optional(), identifier: z.array(z.string().min(1).max(500)).min(1).max(10).optional(),
+      /** D401: a field holding the Silo id of the record each row was read from (a table kept from text): it points at that type's objects. */
+      readFrom: z.strictObject({ field: z.string().min(1).max(500), objectTypeId: z.uuid() }).optional(),
     })).max(200).optional(),
     /**
      * Their own model, stage 5: the caller's own Import Silo's connection, made kinds of thing as theirs alone (under

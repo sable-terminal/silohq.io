@@ -423,10 +423,17 @@ async function viewOf(deps: ExecutorDeps, call: Call, input: ViewInput): Promise
     incomplete: failed.map((f) => ({ connectionId: f.step.source.connectionId, sourceObject: f.step.source.sourceObject, reason: f.reason })),
     actions,
   };
+  // D401: a row of a table kept from text opens the record it was read from, where the reader may see that kind of thing.
+  for (const p of view.properties) {
+    const from = type.properties.find((x) => x.identityId === p.identityId)?.typeParams?.['readFrom'];
+    const source = typeof from === 'string' ? access.types.get(from) : undefined;
+    if (source === undefined || p.effect !== 'allow' || typeof p.value !== 'string' || !/^[0-9a-f-]{36}$/.test(p.value)) continue;
+    p.reference = { objectTypeId: source.type.id, objectId: p.value, title: `The ${source.type.displayName.toLowerCase()} it was read from` };
+  }
   // D388: a property holding another object's key is shown by that object's title, read as the reader.
   for (const p of view.properties) {
     const property = type.properties.find((x) => x.identityId === p.identityId);
-    if (property === undefined || p.effect !== 'allow' || (typeof p.value !== 'string' && typeof p.value !== 'number')) continue;
+    if (property === undefined || p.reference !== undefined || p.effect !== 'allow' || (typeof p.value !== 'string' && typeof p.value !== 'number')) continue;
     const named = await lookupTitles(program.manifest, type.id, property, [p.value], async ({ plan, parameters, references: refs }) => {
       const out = await runPlan(deps, { ...call, signal: AbortSignal.timeout(deps.bounds.wallTimeMs) }, {
         plan, parameters: parameters as never, trigger: 'object_view', useCache: true, names: false, references: refs,

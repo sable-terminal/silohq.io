@@ -165,25 +165,27 @@ async function keepKind(deps: WorkspaceDeps, ctx: Keyed, finding: TextFinding, k
   const name = KIND_NAMES[kind];
   const document: PipelineDocument = {
     schemaVersion: '1',
-    inputs: [{ id: 'records', objectTypeId: type.id, propertyIds: text.map((p) => p.identityId), limit: 50_000 }],
+    // D401: each row keeps the record it was read from, so a row opens the email (or note) it came from.
+    inputs: [{ id: 'records', objectTypeId: type.id, propertyIds: text.map((p) => p.identityId), limit: 50_000, idColumn: 'read_from' }],
     steps: [
       { op: 'extract', from: text.map((p) => p.apiName), fields: FIELDS },
       { op: 'filter', cel: `kind == "${kind}"` },
       { op: 'extract', from: text.map((p) => p.apiName), fields: WHEN },
       // Each reference once: an order's confirmation and its dispatch email are one purchase; one with none is kept, each.
       { op: 'dedupe', by: ['reference'], keepEmpty: true },
-      { op: 'select', columns: ['paid_to', 'amount', 'currency', 'reference', 'paid_on'].map((from) => ({ from })) },
+      { op: 'select', columns: ['paid_to', 'amount', 'currency', 'reference', 'paid_on', 'read_from'].map((from) => ({ from })) },
     ],
   };
   const pipeline = await create(deps, ctx, { name: `${name} from ${type.pluralName}`, document });
+  const readFrom = { column: 'read_from', objectTypeId: type.id };
   const tableName = (n: string) => n.replace(/[^A-Za-z0-9 _-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 63);
   let made;
   try {
-    made = await makeTable(deps, { ...ctx, idempotencyKey: `${key}.table` }, pipeline.id, { name: tableName(name), schedule: '0 6 * * *', retentionDays: 365 });
+    made = await makeTable(deps, { ...ctx, idempotencyKey: `${key}.table` }, pipeline.id, { name: tableName(name), schedule: '0 6 * * *', retentionDays: 365, readFrom });
   } catch (error) {
     // A Silo of that name already: named for where it came from too.
     if (!isAppError(error) || error.code !== 'siloes.name_taken') throw error;
-    made = await makeTable(deps, { ...ctx, idempotencyKey: `${key}.table2` }, pipeline.id, { name: tableName(`${name} from ${type.pluralName}`), schedule: '0 6 * * *', retentionDays: 365 });
+    made = await makeTable(deps, { ...ctx, idempotencyKey: `${key}.table2` }, pipeline.id, { name: tableName(`${name} from ${type.pluralName}`), schedule: '0 6 * * *', retentionDays: 365, readFrom });
   }
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const kept = (await textFindingRepo.update(db, finding.id, {

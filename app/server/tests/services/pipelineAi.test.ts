@@ -296,6 +296,10 @@ describe('Silo builds the table itself (D400)', () => {
     assert.ok(purchases !== undefined, 'made an object type');
     // D401: its amount is money in the currency each purchase names, so a total says £ and never adds pounds to euros.
     assert.deepEqual(purchases.properties.find((p) => p.apiName === 'amount')?.typeParams, { currencyProperty: 'currency' });
+    // D401: each purchase keeps the supplier record it was read from, opened from its page.
+    assert.equal(pipeline.document.inputs[0]!.idColumn, 'read_from');
+    const readFrom = purchases.properties.find((p) => p.apiName === 'read_from');
+    assert.deepEqual([readFrom?.displayName, readFrom?.typeParams], ['Read from', { readFrom: r.type('supplier').id }]);
     // Looked at again: it stands, nothing read again.
     const sent = r.modelRequests.length;
     const again = await gateway.call(findTextTables, { params: { connectionId: r.erp } }, r.keyed(r.root));

@@ -624,7 +624,11 @@ export type AutoOutcome =
  * decide and apply, or where it changes what exists (breaking): then the draft waits for review, and says why.
  */
 /** A person's choice for one source object when types are made of a connection's objects (deriveAndApply). */
-export interface TypeChoice { object: string; accept: boolean; displayName?: string | undefined; identifier?: string[] | undefined }
+export interface TypeChoice {
+  object: string; accept: boolean; displayName?: string | undefined; identifier?: string[] | undefined;
+  /** A field holding the Silo id of the record each row was read from (a table kept from text, D401): it points at that type's objects. */
+  readFrom?: { field: string; objectTypeId: string } | undefined;
+}
 
 /** A name's plural, as people write most: a box, boxes; a company, companies; an email, emails. */
 export function pluralOf(name: string): string {
@@ -666,11 +670,16 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
       const choice = chosen.get(object);
       const named = choice?.displayName !== undefined && choice.displayName !== own.definition.displayName;
       const keyed = choice?.identifier?.length === 1 && own.definition.contributingObjects.some((c) => c.sourceObject === object && c.identifierFieldPath !== choice.identifier![0]);
-      inputs.push(named || keyed ? {
+      const readFrom = choice?.readFrom;
+      const points = readFrom !== undefined && own.definition.properties.some((p) => p.mappings.some((m) => m.sourceObject === object && m.fieldPath === readFrom.field));
+      inputs.push(named || keyed || points ? {
         decisionId: own.id, action: 'correct', objectType: {
           ...own.definition,
           ...(named ? { displayName: choice.displayName!, pluralName: pluralOf(choice.displayName!) } : {}),
           contributingObjects: own.definition.contributingObjects.map((c) => (keyed && c.sourceObject === object ? { ...c, identifierFieldPath: choice!.identifier![0]! } : c)),
+          // D401: the record each row was read from, opened from the row.
+          properties: own.definition.properties.map((p) => (points && p.mappings.some((m) => m.sourceObject === object && m.fieldPath === readFrom!.field)
+            ? { ...p, displayName: 'Read from', typeParams: { ...p.typeParams, readFrom: readFrom!.objectTypeId } } : p)),
         },
       } : { decisionId: own.id, action: 'accept' });
     }
