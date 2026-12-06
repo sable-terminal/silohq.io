@@ -723,18 +723,16 @@ the connector network effect).
   click needs a mailbox connector in the catalogue with Silo's own app, verified by Google for Gmail's restricted scope;
   or a mailbox protocol that reads any mailbox with an app password (IMAP), which Silo does not have (the email protocol
   sends only).
-- **Decided, 6 Dec 2026 (Tommy: "go ahead on all of these"): the catalogue route.** Gmail and Microsoft 365 mail as
-  catalogue connectors, signed in with Silo's own applications, so a person presses "Connect Gmail" or "Connect Outlook",
-  consents at the provider, and is done. IMAP is not built for this: it is not one click (two-step sign-in, then an app
-  password, then the server's address), and Microsoft 365 no longer accepts a password over IMAP at all. What it waits
-  on, in order: (1) Silo registers its Google Cloud OAuth client and passes Google's verification for the restricted
-  scope `gmail.readonly`, which includes an independent security assessment (CASA) renewed every year; (2) Silo registers
-  a multi-tenant Microsoft Entra application for `Mail.Read` and completes publisher verification; (3) the two connectors
-  are written and tested against real mailboxes of Silo's own, released in a signed catalogue release, and an operator
-  registers each application against its connector in the admin portal (`registerSiloClient`, which exists); (4) the
-  first-run page offers the two buttons where both are present. Until then a mailbox connects as it does now: from its
-  documentation, with the organisation's own OAuth application. Nothing of (3) or (4) is built yet: they are written
-  and tested once (1) and (2) give real applications to test them with.
+- **Decided, 6 Dec 2026, and corrected the same day.** I first recorded a catalogue route with Silo's own Google and
+  Microsoft applications. Tommy: "the point is its supposed to go through the customers credentials because otherwise it
+  doesnt fit the building your own connection idea". So a mailbox connects through the organisation's own application,
+  as every connection does (2026-11-30), and one click is per person: the organisation's admin registers its own
+  application once, by the connection's guide (D367) (a Google Workspace application marked Internal needs no Google
+  review, since only the organisation's own people use it; a Microsoft 365 one is registered in the organisation's own
+  tenant and consented for its users), and then each person connects their own mailbox with one sign-in at the provider
+  (each person signs in with their own account, D376). In a commercial cell the mailbox connector itself is already in
+  the catalogue once any organisation has built it (D406); client IDs are never shared. IMAP is not built for this:
+  Microsoft 365 no longer accepts a password over it. No Silo-registered application is needed.
 
 ## The connector network effect (D406, 2026-12-02)
 
