@@ -4,14 +4,19 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../../src/app.ts';
 import { loadConfig } from '../../src/config/index.config.ts';
+import { openDatabase } from '../../src/infra/sqlite.infra.ts';
 import { runProcess, type RunningProcess } from '../../src/process.ts';
+import { createEnquiryRepo } from '../../src/repos/enquiry.repo.ts';
+import { createEnquiryService } from '../../src/services/enquiries/enquiry.service.ts';
 
 let running: RunningProcess;
 let base: string;
 
 describe('the website server', () => {
   before(async () => {
-    running = await runProcess(createApp(), loadConfig({ HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0' }));
+    const config = loadConfig({ HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0' });
+    const enquiries = createEnquiryService({ repo: createEnquiryRepo(openDatabase(':memory:')), mailer: undefined, notifyTo: undefined, limit: { count: 5, windowMinutes: 60 } });
+    running = await runProcess(createApp(config, { enquiries }), config);
     base = `http://127.0.0.1:${running.port}`;
   });
 
@@ -34,7 +39,7 @@ describe('the website server', () => {
   });
 
   test('a body that is not JSON', async () => {
-    const res = await fetch(`${base}/health`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' });
+    const res = await fetch(`${base}/api/v1/enquiries`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' });
     assert.equal(res.status, 400);
     assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'request.body_unreadable');
   });

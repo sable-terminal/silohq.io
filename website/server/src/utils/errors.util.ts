@@ -1,20 +1,27 @@
-// Errors the server answers with: a category (which decides the HTTP status), a stable code
-// a client may act on, and a message for people. Anything else is internal and is never
-// described to the caller.
+// Errors the server answers with: a category (which decides the HTTP status), a stable code a client may act on, a
+// message for people, and for a validation error the fields at fault. Anything else is internal and is never described
+// to the caller.
 
-export type ErrorCategory = 'validation' | 'not_found' | 'internal';
+export type ErrorCategory = 'validation' | 'not_found' | 'rate_limited' | 'internal';
 
-const STATUS: Record<ErrorCategory, number> = { validation: 400, not_found: 404, internal: 500 };
+const STATUS: Record<ErrorCategory, number> = { validation: 400, not_found: 404, rate_limited: 429, internal: 500 };
+
+export interface FieldIssue {
+  field: string;
+  message: string;
+}
 
 export class AppError extends Error {
   readonly category: ErrorCategory;
   readonly code: string;
+  readonly fields: FieldIssue[];
 
-  constructor(category: ErrorCategory, message: string, code: string) {
+  constructor(category: ErrorCategory, message: string, code: string, fields: FieldIssue[] = []) {
     super(message);
     this.name = 'AppError';
     this.category = category;
     this.code = code;
+    this.fields = fields;
   }
 }
 
