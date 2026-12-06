@@ -155,6 +155,13 @@ also add a network affect for connectors. in non secure enviroments only". In th
 5. **D403 Proven on real systems:** a real mailbox, write-back to a real sandbox, kept tables, the Object Index and documents
    on the hosted test cell. Needs Tommy's accounts.
 6. **D404 Works without Claude:** a model on the customer's own hardware for questions and text, proven by the checks.
+   *Measured 6 Dec 2026:* `npm run try` takes `SILO_TRY_SELF_HOSTED_URL` (any OpenAI-compatible server, such as Ollama)
+   and routes every model role there, nothing sent to Claude or a cloud. With qwen2.5:7b on a 16 GB Mac, against the
+   Harrowgate benchmark: what the engine works out was untouched (types 12/12, joins 21/21, titles 9/9, dates 11/11,
+   money 8/8, yes/no 2/2; the unprompted scan found 4 of 4 planted problems), but questions answered were 0 of 27
+   (Claude: 26 to 27 of 27). The plans a 7B model writes name metrics and links that do not exist, or join nodes the
+   plan lacks, and three calls ran past their time. So questions need a far larger model than a laptop runs: the next
+   check is a 32B to 70B open model on the customer's own GPU server, through the same self-hosted route.
 7. **D405 The first five minutes:** a mailbox in one click, the plan's limits said before a form, first questions written
    from the person's own data. *Built:* first questions from the person's data, and the plan's limits before a form. A
    mailbox in one click waits on a decision (a catalogue mailbox with Silo's verified Google app, or an IMAP protocol).
