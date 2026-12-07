@@ -33,7 +33,10 @@ export function planWords(plan: Plan, lookup: Lookup | undefined): string[] {
   }
   plan.hops.forEach((hop) => {
     const link = lookup?.links.get(hop.linkTypeId);
-    lines.push(`Followed ${link === undefined ? 'a link' : `“${link.forwardName}”`} to ${nodeName(hop.to)}.`);
+    // The link said the way it was followed (7 Dec 2026: a work order to its spare part read "has work orders").
+    const from = plan.nodes[hop.from]?.objectTypeId;
+    const name = link === undefined ? undefined : from === undefined || link.fromTypeId === from ? link.forwardName : link.reverseName;
+    lines.push(`Followed ${name === undefined ? 'a link' : `“${name}”`} to ${nodeName(hop.to)}.`);
   });
   plan.nodes.forEach((node, i) => {
     for (const f of node.filters) {

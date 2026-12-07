@@ -56,10 +56,36 @@ const snake = (name: string): string => {
 };
 const words = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim();
 const title = (name: string): string => words(name).replace(/\b\w/g, (c) => c.toUpperCase());
-const plural = (display: string): string => (/s$/i.test(display) ? display : /y$/i.test(display) ? `${display.slice(0, -1)}ies` : `${display}s`);
-/** One of them, as a type is named: a system names its object for the many (messages, Companies, Addresses). */
-const singular = (display: string): string => display.replace(/[A-Za-z]+$/, (w) => (/[^aeiou]ies$/i.test(w) ? `${w.slice(0, -3)}y`
-  : /(ss|us|is)$/i.test(w) ? w : /(sses|ches|shes|xes|zes)$/i.test(w) ? w.slice(0, -2) : /s$/i.test(w) ? w.slice(0, -1) : w));
+/**
+ * Words whose plural is not made with -s (7 Dec 2026: a system's "people" became the type People, linked as "has peoples";
+ * its "equipment", "has equipments"): another word for the many, or the same word for one and many.
+ */
+const IRREGULAR: Readonly<Record<string, string>> = {
+  person: 'people', child: 'children', man: 'men', woman: 'women', foot: 'feet', tooth: 'teeth', mouse: 'mice', criterion: 'criteria',
+  datum: 'data', medium: 'media', analysis: 'analyses', crisis: 'crises', thesis: 'theses',
+};
+const ONE_OF: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(IRREGULAR).map(([one, many]) => [many, one]));
+const UNCOUNTED = new Set(['equipment', 'personnel', 'staff', 'information', 'software', 'hardware', 'firmware', 'furniture', 'machinery',
+  'baggage', 'luggage', 'news', 'feedback', 'research', 'evidence', 'freight', 'cargo', 'ammunition', 'clothing', 'stock', 'aircraft', 'materiel']);
+/** The replacement written as the word was: Person for People, person for people. */
+const likeCase = (word: string, replacement: string): string => (/^[A-Z]/.test(word) ? replacement[0]!.toUpperCase() + replacement.slice(1) : replacement);
+/** The last word of a name changed, the rest kept ("Work order" → "Work orders"). */
+const lastWord = (name: string, change: (word: string) => string): string => (/[A-Za-z]+$/.test(name) ? name.replace(/[A-Za-z]+$/, change) : change(name));
+
+const plural = (display: string): string => lastWord(display, (w) => {
+  const lower = w.toLowerCase();
+  if (UNCOUNTED.has(lower) || ONE_OF[lower] !== undefined) return w;
+  if (IRREGULAR[lower] !== undefined) return likeCase(w, IRREGULAR[lower]!);
+  return /s$/i.test(w) ? w : /[^aeiou]y$/i.test(w) ? `${w.slice(0, -1)}ies` : `${w}s`;
+});
+/** One of them, as a type is named: a system names its object for the many (messages, Companies, Addresses, People). */
+const singular = (display: string): string => lastWord(display, (w) => {
+  const lower = w.toLowerCase();
+  if (UNCOUNTED.has(lower) || IRREGULAR[lower] !== undefined) return w;
+  if (ONE_OF[lower] !== undefined) return likeCase(w, ONE_OF[lower]!);
+  return /[^aeiou]ies$/i.test(w) ? `${w.slice(0, -3)}y`
+    : /(ss|us|is)$/i.test(w) ? w : /(sses|ches|shes|xes|zes)$/i.test(w) ? w.slice(0, -2) : /s$/i.test(w) ? w.slice(0, -1) : w;
+});
 
 function freeName(base: string, taken: Set<string>): string {
   let name = base;
@@ -630,12 +656,20 @@ export interface TypeChoice {
   readFrom?: { field: string; objectTypeId: string } | undefined;
 }
 
-/** A name's plural, as people write most: a box, boxes; a company, companies; an email, emails. */
+/** A name's plural, as people write most: a box, boxes; a company, companies; an email, emails; a person, people; equipment. */
 export function pluralOf(name: string): string {
-  if (/[^aeiou]y$/i.test(name)) return `${name.slice(0, -1)}ies`;
-  if (/(s|x|z|ch|sh)$/i.test(name)) return `${name}es`;
-  return `${name}s`;
+  return lastWord(name, (w) => {
+    const lower = w.toLowerCase();
+    if (UNCOUNTED.has(lower)) return w;
+    if (IRREGULAR[lower] !== undefined) return likeCase(w, IRREGULAR[lower]!);
+    if (/[^aeiou]y$/i.test(w)) return `${w.slice(0, -1)}ies`;
+    if (/(s|x|z|ch|sh)$/i.test(w)) return `${w}es`;
+    return `${w}s`;
+  });
 }
+
+/** For tests: a name's singular as a type is named from a system's object. */
+export const singularOf = singular;
 
 export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectionId: string, choices: readonly TypeChoice[] = []): Promise<AutoOutcome> {
   await demand(deps, ctx, 'ontology.propose');

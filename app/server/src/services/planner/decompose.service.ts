@@ -731,6 +731,15 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     const title = nodeTypes[0]!.properties.get(nodeTypes[0]!.type.titlePropertyIdentityId);
     if (title !== undefined) reads[0]!.add(title.property.identityId);
   }
+  // A linked step a list passes through with nothing chosen from it is named by its title (the executor shows it), so the
+  // title is read (7 Dec 2026: equipment, its work orders, the part each waits for: the work orders' titles came back empty).
+  if (plan.aggregate === undefined) {
+    for (let i = 1; i < nodeTypes.length; i++) {
+      if (plan.select.some((s) => s.node === i)) continue;
+      const title = nodeTypes[i]!.properties.get(nodeTypes[i]!.type.titlePropertyIdentityId);
+      if (title !== undefined) reads[i]!.add(title.property.identityId);
+    }
+  }
   if (plan.aggregate !== undefined) {
     for (const g of plan.aggregate.groupBy) {
       const p = propertyOf(0, g.property, 'computed');

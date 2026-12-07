@@ -667,6 +667,19 @@ describe('joins (spec 26.11, 27.5)', () => {
     assert.deepEqual(route, [{ linkTypeId: link('supplier_invoices').id, routeId: link('supplier_invoices').routes[0]!.id }]);
   });
 
+  test('a linked step passed through with nothing chosen from it is named, its title read (7 Dec 2026)', async () => {
+    const out = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, filters: [{ property: prop('invoice', 'status'), op: 'eq', value: { param: 'p1' } }] }],
+      hops: [{ from: 0, to: 1, linkTypeId: link('supplier_invoices').id, routeId: link('supplier_invoices').routes[0]!.id }],
+      select: [{ node: 0, property: prop('supplier', 'name') }],
+    }), { p1: 'open' }));
+    const title = out.columns.find((c) => c.node === 1);
+    assert.ok(title !== undefined, 'the invoice is shown by its title');
+    const linked = out.page.objects.flatMap((o) => o.links['0'] ?? []);
+    assert.ok(linked.length > 0);
+    assert.ok(linked.every((i) => i.values[title.apiName] !== null && i.states[title.apiName] !== 'empty'), JSON.stringify(linked.map((i) => i.values)));
+  });
+
   test('a required linked node narrows its parent with no filter of its own: suppliers with an invoice (37.8)', async () => {
     const suppliers = (required: boolean) => plan({
       nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, ...(required ? { required: true } : {}) }],

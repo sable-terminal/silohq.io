@@ -179,19 +179,30 @@ export interface ResultViewProps {
 /**
  * A list asked across a link ("what parts does Altmark supply": the supplier, and its parts' fields) drawn as one row a
  * linked record, the record's own fields repeated (2026-12-02: the table showed the supplier alone); unchanged otherwise.
+ * A chain of links (equipment, its work orders, the spare part each waits for) is followed to its end, one row a path
+ * (7 Dec 2026: a field two links away was never shown).
  */
+type LinkedRecord = { id: string; values: Record<string, unknown>; links?: Record<string, LinkedRecord[]> | undefined };
+
+function pathsFrom(record: LinkedRecord, values: Record<string, unknown>, firstKey?: string): { id: string; values: Record<string, unknown> }[] {
+  const keys = Object.keys(record.links ?? {}).filter((k) => (record.links![k]?.length ?? 0) > 0);
+  const key = firstKey !== undefined && keys.includes(firstKey) ? firstKey : keys[0];
+  if (key === undefined) return [{ id: record.id, values }];
+  return record.links![key]!.flatMap((linked) => {
+    const merged: Record<string, unknown> = { ...values };
+    for (const [k, v] of Object.entries(linked.values)) merged[k in merged ? `${k} (linked)` : k] = v;
+    // The row's id: every record on its path, so two paths through the same records never share one.
+    return pathsFrom(linked, merged).map((p) => ({ id: `${record.id}:${p.id}`, values: p.values }));
+  });
+}
+
 function flattenLinked<P extends { objects: Result['page']['objects'] }>(page: P, columns: Result['columns']): P {
-  const linkedNodes = [...new Set(columns.filter((c) => c.node > 0).map((c) => c.node))];
+  const linkedNodes = [...new Set(columns.filter((c) => c.node > 0).map((c) => c.node))].sort((a, b) => a - b);
   if (linkedNodes.length === 0 || page.objects.length === 0) return page;
   const objects = page.objects.flatMap((o) => {
-    const key = Object.keys(o.links ?? {}).find((k) => k === String(linkedNodes[0]! - 1)) ?? Object.keys(o.links ?? {})[0];
-    const linked = key === undefined ? [] : o.links![key]!;
-    if (linked.length === 0) return [o];
-    return linked.map((l) => {
-      const values: Record<string, unknown> = { ...o.values };
-      for (const [k, v] of Object.entries(l.values)) values[k in o.values ? `${k} (linked)` : k] = v;
-      return { ...o, id: `${o.id}:${l.id}`, values: values as typeof o.values };
-    });
+    const paths = pathsFrom(o as unknown as LinkedRecord, { ...o.values }, String(linkedNodes[0]! - 1));
+    if (paths.length === 1 && paths[0]!.id === o.id) return [o];
+    return paths.map((p) => ({ ...o, id: p.id, values: p.values as typeof o.values }));
   });
   return { ...page, objects };
 }
