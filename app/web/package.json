@@ -12,6 +12,7 @@
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "typecheck": "tsc --noEmit",
     "try": "node tests/tryLocally.script.ts",
+    "try:demo": "node tests/tryDemoSystems.script.ts",
     "test": "node --test --test-concurrency=1 --test-force-exit --test-timeout=600000 'tests/**/*.test.ts'"
   },
   "dependencies": {
