@@ -167,9 +167,12 @@ These need backend work. None is faked in the interface.
 - **Proposing a change from the thread.** Ask can draft a change (which Action fits, with the values asked for), but
   the draft comes back only once, in the reply, and is not kept on the turn. Proposing from the thread after a reload
   needs the draft kept, sealed as the question is.
-- **Working a question out in steps when it needs it.** "Work it out in steps" is still the person's choice, because
-  it is charged at 3 tokens rather than 1. Choosing it automatically needs the compiler to say a question needs steps
-  before it is charged, and a decision on what that costs.
+- **Effort, as Claude's (7 Dec 2026).** The "Work it out in steps" checkbox is replaced by an effort slider in the
+  question box: Low (Silo's fast model only, at low effort; nothing escalated), Medium (the default: the fast model,
+  and the strongest where it could not plan the question) and High (the strongest model first, at high effort; the
+  question may be answered as a chain of steps where the asker holds `query.advanced`, charged at 3 tokens). High
+  refuses nobody: without `query.advanced` it answers in one plan. The level is remembered in the browser, and sent
+  as `effort` (an older caller's `advanced: true` asks as High).
 - **"What if" from an answer of totals.** An answer of groups ("orders by supplier") holds no records to fail. The
   person asks for the list, then chooses one.
 

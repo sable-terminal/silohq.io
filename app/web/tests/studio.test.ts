@@ -672,7 +672,11 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     const thread = await r.gateway.call(createThread, { body: {} }, r.keyed(r.root));
     await page.goto(`${origin}/ask/threads/?thread=${thread.id}`);
     await page.getByLabel('Your question').fill('How many suppliers are in each region, step by step?');
-    await page.getByLabel('Work it out in steps').check();
+    // Effort (7 Dec 2026, as Claude's): High asks the strongest model first and lets the question be answered in steps.
+    const effort = page.getByRole('slider', { name: 'Effort' });
+    await effort.focus();
+    await page.keyboard.press('End');
+    assert.equal(await effort.getAttribute('aria-valuetext').then((t) => t?.split('.')[0]), 'High');
     // D344: the answer held back a moment, so the page shows what Ask did, stage by stage, as recorded.
     await page.route('**/api/v1/ask/threads/*/turns', async (route) => {
       const response = await route.fetch();
@@ -705,6 +709,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     // D339: the question just asked shows above its answer, in this session.
     await page.getByRole('article', { name: 'Turn 1' }).getByText('How many suppliers are in each region, step by step?', { exact: true }).first().waitFor();
     assert.equal(asked.at(-1)!.advanced, true, 'asked as a harder question');
+    assert.equal(asked.at(-1)!.effort, 'high', 'at the effort the person set');
     // Shown as a picture: a new version. Several regions: drawn as a ranking, north's bar first.
     await pane.getByRole('tab', { name: 'Visual' }).click();
     await pane.getByRole('button', { name: /^north: 4$/ }).first().waitFor();
@@ -734,9 +739,11 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     });
     await page.getByText(/^Asking about How many suppliers are in each region/).waitFor();
     await page.getByLabel('Your question').fill('Add a line saying what it shows');
-    await page.getByLabel('Work it out in steps').uncheck();
+    await page.getByRole('slider', { name: 'Effort' }).focus();
+    await page.keyboard.press('ArrowLeft');
     await page.getByRole('button', { name: 'Ask', exact: true }).click();
     await page.getByText('A paragraph added.').waitFor();
+    assert.equal(asked.at(-1)!.effort, 'medium', 'back to Medium');
     assert.deepEqual(asked.at(-1)!.open?.blocks.map((b) => b.kind), ['answer', 'paragraph']);
     await pane.getByText(/^In words: Number of suppliers by region: highest north \(4\)/).waitFor();
     await pane.getByRole('button', { name: 'Version 4 of 4' }).waitFor();

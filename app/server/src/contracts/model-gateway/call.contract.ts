@@ -156,6 +156,8 @@ export const callModel = defineContract({
     findingsSummary: findingsSummary.optional(),
     output: outputContract,
     maxOutputTokens: z.int().min(1).max(1_000_000).optional(),
+    /** How hard the model works on it, on a route that takes an effort (Claude's); absent, the route's own effort. */
+    effort: z.enum(['low', 'medium', 'high']).optional(),
     /** AI FDE work: the engagement and task the call is for (spec 52.6). */
     engagementId: z.uuid().optional(),
     taskId: z.uuid().optional(),

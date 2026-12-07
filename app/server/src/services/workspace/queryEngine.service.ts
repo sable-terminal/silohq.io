@@ -11,7 +11,7 @@
 // unavailableEngine refuses everything (compile unavailable, runs refused as unavailable),
 // so a plan is never half-run where no query path is deployed. Tests give a fake.
 
-import type { EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
+import type { EditOp, Effort, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import type { ClarificationOption, StoredScope } from '../../contracts/ask/thread.contract.ts';
 import type { KeptStep } from '../../contracts/compile/analysis.contract.ts';
 import type { CompiledFailure, CompiledIntent, CompiledSchedule } from '../../contracts/compile/compile.contract.ts';
@@ -38,7 +38,10 @@ export interface CompileRequest {
   priorManifestIds: string[];
   /** A clarification answered: the candidate the person chose. */
   chosen?: ClarificationOption | undefined;
+  /** The question may be answered as a chain of steps (high effort, the asker holding query.advanced). */
   advanced: boolean;
+  /** How hard to work on it, as the person set it; medium when not said. */
+  effort?: Effort | undefined;
   /** The turn being compiled. */
   turnId: string;
   /** Stable across retries of the same question, so a retry never compiles or charges twice. */

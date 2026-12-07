@@ -1709,6 +1709,27 @@ describe('the fast model first, the strongest where it matters (D399)', () => {
     assert.equal(plain.outcome, 'plan');
     assert.deepEqual(modelRequests.slice(fast).map((r) => r.body.model), ['open-weights-test']);
   });
+
+  test('effort, as the person sets it: low keeps to the fast model; high asks the strongest first', async () => {
+    const client = cell.client('gateway');
+    const naive = { outcome: 'plan', plan: {
+      extract: [{ name: 'amount_paid', label: 'Amount paid', type: 'decimal', from: ['status'], find: 'the amount paid' }],
+      nodes: [{ objectType: 'invoice' }], aggregate: { measures: [{ fn: 'sum', node: 0, property: 'amount_paid', as: 'paid' }] },
+    } };
+    modelReplies.length = 0;
+    modelReplies.push(naive);
+    const low = modelRequests.length;
+    const quick = await client.call(compileQuestion, { body: { question: 'How much has been paid on the invoices?', priorPlanIds: [], execute: false, effort: 'low' } }, keyed(root));
+    assert.equal(quick.outcome, 'plan', JSON.stringify(quick).slice(0, 300));
+    assert.deepEqual(modelRequests.slice(low).map((r) => r.body.model), ['open-weights-test'], 'low: the fast model only, its plan stands');
+
+    modelReplies.push({ outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], aggregate: { measures: [{ fn: 'sum', node: 0, property: 'total', as: 'total' }] } } });
+    const high = modelRequests.length;
+    const thorough = await client.call(compileQuestion, { body: { question: 'What is the invoices\' total?', priorPlanIds: [], execute: false, effort: 'high' } }, keyed(root));
+    assert.equal(thorough.outcome, 'plan');
+    assert.deepEqual(modelRequests.slice(high).map((r) => r.body.model), ['open-weights-strong'], 'high: the strongest first');
+    assert.equal(modelRequests.at(-1)!.body.effort, undefined, 'a route that takes no effort is sent none');
+  });
 });
 
 describe('an answer that read values from text drafted as a kept table (D385)', () => {

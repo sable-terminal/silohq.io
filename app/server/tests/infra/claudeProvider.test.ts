@@ -129,6 +129,18 @@ describe('Claude routes (D387)', () => {
     assert.equal(sent.body.temperature, undefined);
   });
 
+  test('the asker\'s effort (Ask\'s, as the person set it) before the route\'s own', async () => {
+    reply = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
+    const provider = createModelProvider(claudeRoute(), { metadataHost: '127.0.0.1:1' });
+    const schema = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] };
+    await provider.generate({ ...request(schema), effort: 'high' });
+    assert.equal(received.at(-1)!.body.output_config.effort, 'high');
+    await provider.generate({ ...request(schema), effort: 'low' });
+    assert.equal(received.at(-1)!.body.output_config.effort, 'low');
+    await provider.generate(request(schema));
+    assert.equal(received.at(-1)!.body.output_config.effort, 'medium', 'none given: the route\'s');
+  });
+
   test('D399: a request that sends nothing back is sent again beside it; the first to answer is taken, the other let go', async () => {
     reply = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
     stallNext = 1;

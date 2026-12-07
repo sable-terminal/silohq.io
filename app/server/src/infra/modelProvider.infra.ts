@@ -39,6 +39,8 @@ export interface ModelRequest {
   /** The JSON Schema the output must match, sent as the endpoint's structured output. */
   output: { name: string; schema: Record<string, unknown> };
   maxOutputTokens: number;
+  /** How hard the model works on it, where the route takes an effort (Claude's); absent, the route's own. */
+  effort?: 'low' | 'medium' | 'high' | undefined;
   /** The caller's request; the route's own timeout is added here. */
   signal: AbortSignal;
 }
@@ -375,7 +377,7 @@ function jsonText(text: string): string {
  * Claude, through Anthropic's official SDK (D387): Anthropic's own API with a key read from a file, or Claude on Vertex AI
  * with the cell's workload identity (the same token the Gemini routes use). The task as the system prompt, the vocabulary
  * and question (and a document, where one is sent) as the message; the caller's schema as structured output where it can
- * be said that way. Thinking is the model's own, at the route's effort. On Anthropic's API a refusal is answered by the
+ * be said that way. Thinking is the model's own, at the caller's effort where it gives one, else the route's. On Anthropic's API a refusal is answered by the
  * fallback model Anthropic chooses (server-side fallbacks); a refusal that stands is a filtered reply, as on any route.
  */
 function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
@@ -430,11 +432,13 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
       const timer = new AbortController();
       const limit = setTimeout(() => timer.abort(new TimedOut(route.timeoutMs)), route.timeoutMs);
       const signal = AbortSignal.any([request.signal, timer.signal]);
+      // The caller's effort (Ask's, as the person set it) before the route's own.
+      const effort = request.effort ?? route.effort;
       const bodyFor = (schema: Record<string, unknown> | undefined) => ({
         model: route.model, max_tokens: request.maxOutputTokens, system: schema === undefined ? inInstructions : request.system,
         messages: [{ role: 'user' as const, content }],
-        ...(schema !== undefined || route.effort !== undefined
-          ? { output_config: { ...(route.effort === undefined ? {} : { effort: route.effort }), ...(schema === undefined ? {} : { format: { type: 'json_schema' as const, schema } }) } } : {}),
+        ...(schema !== undefined || effort !== undefined
+          ? { output_config: { ...(effort === undefined ? {} : { effort }), ...(schema === undefined ? {} : { format: { type: 'json_schema' as const, schema } }) } } : {}),
       });
       // A stream, its first event (or failure) awaited apart from its end, so a stalled request can be told apart.
       const open = async (schema: Record<string, unknown> | undefined) => {

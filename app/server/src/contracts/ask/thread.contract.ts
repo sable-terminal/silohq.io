@@ -19,7 +19,7 @@
 
 import { z } from 'zod';
 import { ANALYSIS_OPERATIONS } from '../compile/analysis.contract.ts';
-import { draftPlanTable, runPlanBehind } from '../compile/compile.contract.ts';
+import { EFFORTS, draftPlanTable, runPlanBehind } from '../compile/compile.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { defineContract } from '../endpoint.contract.ts';
 import { graphView } from '../lineage/lineage.contract.ts';
@@ -356,7 +356,12 @@ const askFields = z.strictObject({
    * is an open decision, so a rephrase is what the person marks, never a guess.
    */
   rephrases: z.strictObject({ sequence: z.number().int().min(1) }).optional(),
-  /** Ask for an advanced compile (weight 3, query.advanced). */
+  /**
+   * How hard Ask works on the question, as the person set it (EFFORTS): low, medium (the default) or high (the strongest
+   * model first, and the question may be answered as a chain of steps where the asker holds query.advanced).
+   */
+  effort: z.enum(EFFORTS).optional(),
+  /** Before effort: true asks as high effort does. Kept for callers that still send it. */
   advanced: z.boolean().default(false),
   /** The asker's page's own id for this question, to read how far it has got while it waits (D344). */
   progressId: z.uuid().optional(),

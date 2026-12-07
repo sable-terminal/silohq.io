@@ -40,6 +40,7 @@ import { HowRead, Marked } from '../files/fileText.view.tsx';
 import { keepDraftNotes } from '../studio/tableDraft.view.ts';
 import { KeepAsCheck } from './checks.view.tsx';
 import styles from './ask.view.module.css';
+import { EffortSlider, useEffort, type Effort } from './effort.view.tsx';
 
 type Thread = Output<'readAskThread'>;
 type Turn = Thread['turns'][number];
@@ -102,8 +103,8 @@ const STAGE_WORDS: Record<Stage['stage'], { doing: string; done: string }> = {
   web: { doing: 'Searching the web', done: 'Searched the web' },
   recording: { doing: 'Writing up the answer', done: 'Wrote up the answer' },
 };
-export const stageText = (stage: Stage['stage'], advanced: boolean, done: boolean): string =>
-  stage === 'planning' && advanced ? (done ? 'Worked out the steps to answer it' : 'Working out the steps to answer it') : STAGE_WORDS[stage][done ? 'done' : 'doing'];
+export const stageText = (stage: Stage['stage'], thorough: boolean, done: boolean): string =>
+  stage === 'planning' && thorough ? (done ? 'Worked out the steps to answer it' : 'Working out the steps to answer it') : STAGE_WORDS[stage][done ? 'done' : 'doing'];
 
 /** An answer's result, a page at a time; an expired result is run again, unmetered. */
 type Made = Output<'listAskArtifacts'>['artifacts'][number];
@@ -500,7 +501,7 @@ function TurnView({ threadId, turn, onChoose, busy, latest }: { threadId: string
 }
 
 /** How a question would be read, without running it: a compile (charged), never a read of the systems. */
-function Preview({ question, advanced, onClose }: { question: string; advanced: boolean; onClose: () => void }) {
+function Preview({ question, effort, onClose }: { question: string; effort: Effort; onClose: () => void }) {
   const compile = useMutation('compileQuestion', { refresh: false });
   const [asked, setAsked] = useState(false);
   if (!asked) {
@@ -511,7 +512,7 @@ function Preview({ question, advanced, onClose }: { question: string; advanced: 
           <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" variant="primary" blocked={compile.blocked} onClick={() => {
             setAsked(true);
-            void compile.run({ body: { question, execute: false, chains: advanced } });
+            void compile.run({ body: { question, execute: false, effort, chains: effort === 'high' } });
           }}>Check it</Button>
         </div>
       </div>
@@ -533,8 +534,8 @@ function Preview({ question, advanced, onClose }: { question: string; advanced: 
 }
 
 /** The question box (D339, after Claude and ChatGPT): one rounded box, the question growing with
- * what is typed; Enter asks, Shift+Enter starts a new line; a harder question as a toggle (an
- * advanced compile, charged more); a round button to ask. */
+ * what is typed; Enter asks, Shift+Enter starts a new line; how hard to work on it as an effort
+ * slider, as Claude's (7 Dec 2026); a round button to ask. */
 export function Composer({ onAsk, pending, blocked, error, placeholder, tool, initial, context, preview = false, large = false }: {
   onAsk: (body: AskBody) => Promise<boolean>;
   /** Offer to check how the question would be read before asking it. */
@@ -552,7 +553,7 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
   large?: boolean;
 }) {
   const [question, setQuestion] = useState(initial ?? '');
-  const [advanced, setAdvanced] = useState(false);
+  const [effort, setEffort] = useEffort();
   const [checking, setChecking] = useState(false);
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -560,7 +561,7 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
     if (text === '' || pending) return;
     // Cleared at once, as Claude and ChatGPT do; put back if it could not be asked.
     setQuestion('');
-    if (!(await onAsk({ question: text, advanced, ...(tool === undefined ? {} : { tool }) }))) setQuestion(text);
+    if (!(await onAsk({ question: text, effort, ...(tool === undefined ? {} : { tool }) }))) setQuestion(text);
   };
   return (
     <form className={[styles.composer, large ? styles.composerLarge : ''].filter(Boolean).join(' ')} onSubmit={(e) => void submit(e)}>
@@ -575,11 +576,7 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
           }} />
         <div className={styles.boxBar}>
           {context}
-          <label className={styles.toggle} data-on={advanced ? '' : undefined}
-            title="For a question with several parts: Silo may answer it step by step, as an analysis you can follow and change. Uses 3 tokens.">
-            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
-            Work it out in steps
-          </label>
+          <EffortSlider value={effort} onChange={setEffort} />
           <span className={styles.boxEnd}>
             {preview ? <Button size="sm" variant="ghost" disabled={question.trim() === ''} onClick={() => setChecking(true)}>Check how it would be read</Button> : null}
             <Button type="submit" variant="primary" icon="send" className={styles.send} pending={pending} blocked={blocked} disabled={question.trim() === ''}>
@@ -589,7 +586,7 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
         </div>
       </div>
       {error !== undefined ? <ErrorMessage error={error} /> : null}
-      {checking ? <Preview key={`${question}:${advanced}`} question={question.trim()} advanced={advanced} onClose={() => setChecking(false)} /> : null}
+      {checking ? <Preview key={`${question}:${effort}`} question={question.trim()} effort={effort} onClose={() => setChecking(false)} /> : null}
     </form>
   );
 }
@@ -631,7 +628,7 @@ function Pending({ threadId, waiting }: { threadId: string; waiting: Waiting }) 
     if (stages.length > 0) seen.set(waiting.id, { stages, started: Date.parse(waiting.createdAt) });
   }, [stages, waiting.id, waiting.createdAt]);
   const seconds = Math.max(0, Math.round((now - Date.parse(waiting.createdAt)) / 1000));
-  const advanced = job.subject['advanced'] === true;
+  const thorough = job.subject['effort'] === 'high' || job.subject['advanced'] === true;
   // D399: once the plan exists, it is shown in words while the systems (and any text) are read.
   const planId = progress.data?.planId;
   const plan = useQuery('readCompiledPlan', planId === undefined ? null : { params: { planId } }, { staleMs: 30 * 60_000 });
@@ -653,7 +650,7 @@ function Pending({ threadId, waiting }: { threadId: string; waiting: Waiting }) 
                   return (
                     <li key={st.stage} className={styles.workStep} data-state={done ? 'done' : 'doing'}>
                       <span className={styles.workMark} aria-hidden="true">{done ? <Icon name="check" size={11} /> : null}</span>
-                      {stageText(st.stage, advanced, done)}{done ? '' : '…'}
+                      {stageText(st.stage, thorough, done)}{done ? '' : '…'}
                     </li>
                   );
                 })}
@@ -682,7 +679,7 @@ function Pending({ threadId, waiting }: { threadId: string; waiting: Waiting }) 
 }
 
 /** What an answer asked this session took: folded, as Claude shows its thinking; opened, each stage. */
-function Worked({ turnId, advanced }: { turnId: string; advanced: boolean }) {
+function Worked({ turnId, thorough }: { turnId: string; thorough: boolean }) {
   const took = worked.get(turnId);
   if (took === undefined || took.stages.length === 0) return null;
   return (
@@ -691,7 +688,7 @@ function Worked({ turnId, advanced }: { turnId: string; advanced: boolean }) {
       <ol className={styles.workSteps}>
         {took.stages.map((st) => (
           <li key={st.stage} className={styles.workStep} data-state="done">
-            <span className={styles.workMark} aria-hidden="true"><Icon name="check" size={11} /></span>{stageText(st.stage, advanced, true)}
+            <span className={styles.workMark} aria-hidden="true"><Icon name="check" size={11} /></span>{stageText(st.stage, thorough, true)}
           </li>
         ))}
       </ol>

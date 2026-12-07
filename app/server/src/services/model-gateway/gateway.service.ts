@@ -125,7 +125,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
   };
 
   const send = async (base: Base, provider: ModelProvider, prompt: Prompt, maxOutputTokens: number, ctx: HandlerContext,
-    check: z.ZodType, document?: { mediaType: DocumentMediaType; data: Buffer }): Promise<CallResult> => {
+    check: z.ZodType, document?: { mediaType: DocumentMediaType; data: Buffer }, effort?: 'low' | 'medium' | 'high'): Promise<CallResult> => {
     const log = ctx.logger;
     const slot = await deps.slots.acquire(base.request.organisationId!, base.callId, provider.route.timeoutMs + LEASE_MARGIN_MS);
     if (!('release' in slot)) {
@@ -143,7 +143,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
     try {
       reply = await provider.generate({
         system: prompt.system, user: prompt.user, output: { name: prompt.outputName, schema: prompt.outputSchema }, maxOutputTokens,
-        signal: ctx.signal, document,
+        signal: ctx.signal, document, effort,
       });
     } catch (error) {
       failure = error;
@@ -365,7 +365,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
           : undefined)
         ?? tokens.refusal;
       if (refusal) return refused(base, refusal, ctx.logger);
-      return send(base, provider, prompt, tokens.tokens, ctx, check);
+      return send(base, provider, prompt, tokens.tokens, ctx, check, undefined, input.effort);
     },
 
     async extract(input, ctx) {

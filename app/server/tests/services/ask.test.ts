@@ -32,7 +32,7 @@ const keyed = () => ({ idempotencyKey: uuidv7() });
 type ThreadBody = Parameters<typeof cell.call<typeof createThread>>[1]['body'];
 const newThread = (who: Signed, body: ThreadBody = {}) => cell.call(createThread, { body }, who, keyed());
 const ask = (who: Signed, threadId: string,
-  body: { question: string; clarification?: { sequence: number; optionId: string }; rephrases?: { sequence: number }; advanced?: boolean },
+  body: { question: string; clarification?: { sequence: number; optionId: string }; rephrases?: { sequence: number }; advanced?: boolean; effort?: 'low' | 'medium' | 'high' },
   key = keyed()) => cell.call(askQuestion, { params: { threadId }, body }, who, key);
 
 before(async () => {
@@ -224,14 +224,22 @@ describe('turns (spec 36.2, 36.3, 36.10)', () => {
     await assert.rejects(cell.call(rerunTurn, { params: { threadId: thread.id, sequence: 1 } }, bob), { code: 'ask.thread_not_found' });
   });
 
-  test('an advanced compile needs query.advanced', async () => {
+  test('effort goes to compile; high answers in steps only where the asker holds query.advanced, and refuses nobody', async () => {
     const thread = await newThread(alice);
-    await assert.rejects(ask(alice, thread.id, { question: 'Chain three analyses', advanced: true }), { code: 'ask.not_permitted' });
+    await ask(alice, thread.id, { question: 'Chain three analyses', effort: 'high' });
+    assert.deepEqual([cell.engine.compiles.at(-1)!.request.effort, cell.engine.compiles.at(-1)!.request.advanced], ['high', false], 'without query.advanced: the strongest, in one plan');
+    await ask(alice, thread.id, { question: 'How many open deals?', effort: 'low' });
+    assert.deepEqual([cell.engine.compiles.at(-1)!.request.effort, cell.engine.compiles.at(-1)!.request.advanced], ['low', false]);
+    await ask(alice, thread.id, { question: 'And closed ones?' });
+    assert.equal(cell.engine.compiles.at(-1)!.request.effort, 'medium', 'medium when not said');
     const rootThread = await newThread(cell.root);
     cell.engine.next = () => 'advanced';
-    const done = await ask(cell.root, rootThread.id, { question: 'Chain three analyses', advanced: true });
+    const done = await ask(cell.root, rootThread.id, { question: 'Chain three analyses', effort: 'high' });
     assert.equal(done.turn.tokensCharged, 3);
-    assert.equal(cell.engine.compiles.at(-1)!.request.advanced, true);
+    assert.deepEqual([cell.engine.compiles.at(-1)!.request.effort, cell.engine.compiles.at(-1)!.request.advanced], ['high', true]);
+    // A caller from before effort: advanced asks as high does.
+    await ask(cell.root, rootThread.id, { question: 'Chain three more', advanced: true });
+    assert.deepEqual([cell.engine.compiles.at(-1)!.request.effort, cell.engine.compiles.at(-1)!.request.advanced], ['high', true]);
     cell.engine.next = () => 'plan';
   });
 });

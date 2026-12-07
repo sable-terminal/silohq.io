@@ -28,6 +28,15 @@ import { FAILURE_FORMS } from '../simulation/scenario.contract.ts';
 
 export const COMPILE_CLASSES = ['standard', 'advanced'] as const;
 
+/**
+ * How hard Ask works on a question, as the person sets it (Claude's effort, 7 Dec 2026). low: the fast model only, never
+ * the strongest, and the model at low effort. medium: the fast model first, the strongest where it could not plan the
+ * question (D399). high: the strongest model first at high effort, and a question may be answered as a chain of steps
+ * (37.8, query.advanced).
+ */
+export const EFFORTS = ['low', 'medium', 'high'] as const;
+export type Effort = (typeof EFFORTS)[number];
+
 const charged = z.discriminatedUnion('charged', [
   z.object({ charged: z.literal(true), transactionId: z.string(), weight: z.string() }),
   z.object({ charged: z.literal(false), reason: z.enum(['never_metered', 'rephrase_window']) }),
@@ -249,6 +258,8 @@ export const compileQuestion = defineContract({
      * advanced compile (query.advanced), charged once when the chain plan exists.
      */
     chains: z.boolean().default(false),
+    /** How hard to work on the question (EFFORTS): which model is asked first, whether the strongest is asked after, and at what effort. */
+    effort: z.enum(EFFORTS).default('medium'),
     purposeSessionIds: purposeSessionIds.optional(),
     /**
      * Asked of an AI agent (D236): its brief goes to the model as documentation, and the model is

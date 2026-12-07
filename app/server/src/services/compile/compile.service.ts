@@ -60,7 +60,7 @@ import {
   CHAIN_INSTRUCTIONS, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
   modelPlanSchema, planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
-import type { CarriedMetric, EditOp, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
+import type { CarriedMetric, EditOp, Effort, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { compileChain, runChainSteps } from './analysis.service.ts';
 import { measureMetrics, runNamedPlan } from '../../contracts/compile/compile.contract.ts';
 import { analysisStep } from '../../contracts/compile/analysis.contract.ts';
@@ -299,7 +299,9 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
    */
   role: 'compile' | 'compile_advanced' = 'compile',
   /** An escalation: with no strongest route, nothing is asked again (the fast model's answer stands). */
-  escalation = false): Promise<ModelOutput | Refusal> {
+  escalation = false,
+  /** How hard Ask works on the question, as the person set it (EFFORTS): low never asks the strongest model. */
+  effort: Effort = 'medium'): Promise<ModelOutput | Refusal> {
   // D386: a plan the vocabulary refused goes back once, saying what was refused (names and structure, never a value).
   const corrected = correction === undefined ? '' : `\nYour previous answer to this question was refused: ${correction}. Answer again, corrected: use only the names the vocabulary gives, exactly as written; in sort, name a measure by its "as" under measure, never under property.`;
   const open = talk.replies ? talk.open : undefined;
@@ -338,6 +340,8 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   ];
   const body = {
     role,
+    // The model's own effort: low and high as the person set them; medium leaves the route's own.
+    ...(effort === 'medium' ? {} : { effort }),
     vocabulary: {
       // The asker's own model is laid over access (compileQuestion): a question in their words means what they named.
       ...modelVocabulary(access, columns),
@@ -386,16 +390,16 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
       if (!isAppError(error)) throw error;
       if (error.code === 'model.role_unavailable' && role !== 'compile') {
         if (escalation) return { code: 'compile.no_strongest_model', reason: 'this cell has no stronger model to ask' };
-        return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile');
+        return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile', false, effort);
       }
       if (error.code === 'model.output_invalid' && attempt === 1) {
         const first = error.details['first'];
         wrong = typeof first === 'string' ? first.slice(0, 200) : undefined;
         continue;
       }
-      // Twice out of structure on the fast model: the strongest is asked before Silo says it could not.
-      if (error.code === 'model.output_invalid' && role === 'compile' && !escalation) {
-        return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile_advanced', true);
+      // Twice out of structure on the fast model: the strongest is asked before Silo says it could not (not at low effort).
+      if (error.code === 'model.output_invalid' && role === 'compile' && !escalation && effort !== 'low') {
+        return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile_advanced', true, effort);
       }
       if (error.code === 'model.output_invalid') return { code: 'compile.could_not_compile', reason: 'the question could not be compiled into a plan' };
       if (error.code === 'model.value_pattern' && brief.length > 0 && String(error.details['where'] ?? '').startsWith('vocabulary.documentation.0.')) {
@@ -437,6 +441,8 @@ export interface QuestionInput {
   intents?: boolean | undefined;
   /** The question may compile into a chain of analysis steps (37.8): an advanced compile. */
   chains?: boolean | undefined;
+  /** How hard to work on it (EFFORTS); medium when not said. */
+  effort?: Effort | undefined;
   /** D386: a conversation: what is not a question over the data answered in words, with the conversation so far. */
   replies?: boolean | undefined;
   conversation?: readonly { by: 'person' | 'silo'; text: string }[] | undefined;
@@ -512,6 +518,10 @@ export async function boundParameters(deps: CompileDeps, ctx: HandlerContext, pl
 }
 
 export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, input: QuestionInput): Promise<CompileOutcome> {
+  // How hard to work on it, as the person set it: low keeps to the fast model (a correction goes back to it, and nothing is
+  // escalated); medium and high send corrections and escalations to the strongest.
+  const effort: Effort = input.effort ?? 'medium';
+  const strongestRole = effort === 'low' ? 'compile' as const : 'compile_advanced' as const;
   const call = callOf(ctx, input.purposeSessionIds);
   const event = (name: Parameters<typeof recordQueryEvent>[3], detail: Record<string, string | number | boolean | null>, planId?: string) =>
     recordQueryEvent(deps.databases, ctx.request, ctx.correlationId, name, detail, planId);
@@ -633,7 +643,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       const refusal: Refusal = { code: 'compile.edit_invalid', reason: problem, element: { kind: 'plan' }, remedy: 'say what to change in other words' };
       if (retried || open === undefined) return refused(refusal);
       const again = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-        problem.slice(0, 600), 'compile_advanced');
+        problem.slice(0, 600), strongestRole, false, effort);
       await event('compile_corrected', { code: refusal.code, corrected: !isRefusal(again) && again.outcome === 'edit' && editProblem(again.ops, open) === undefined });
       if (!isRefusal(again) && again.outcome === 'edit') return edited(again.ops, true);
       if (!isRefusal(again) && again.outcome === 'reply') return replied(again.text);
@@ -645,14 +655,14 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return { outcome: 'edit', ops, charge: charged, compileClass: 'standard' };
   };
 
-  // Model, then compile's two checks. D399: the fast model first (the strongest for a question worked out in steps); a plan
-  // it could not make, or got wrong, goes to the strongest once.
-  const firstRole = input.chains === true ? 'compile_advanced' as const : 'compile' as const;
+  // Model, then compile's two checks. D399: the fast model first (the strongest at high effort, or for a question worked out
+  // in steps); a plan it could not make, or got wrong, goes to the strongest once (not at low effort).
+  const firstRole = effort === 'low' ? 'compile' as const : effort === 'high' || input.chains === true ? 'compile_advanced' as const : 'compile' as const;
   let output = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-    undefined, firstRole);
-  if (isRefusal(output) && firstRole === 'compile' && output.code === 'compile.could_not_compile') {
+    undefined, firstRole, false, effort);
+  if (isRefusal(output) && firstRole === 'compile' && effort !== 'low' && output.code === 'compile.could_not_compile') {
     const strongest = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-      undefined, 'compile_advanced', true);
+      undefined, 'compile_advanced', true, effort);
     if (!isRefusal(strongest) || strongest.code !== 'compile.no_strongest_model') {
       output = strongest;
       await event('compile_escalated', { reason: 'could_not_compile', planned: !isRefusal(output) });
@@ -666,17 +676,17 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   let widened = false;
   if (narrowing !== undefined && 'refusal' in translated && WIDEN_ON.has(translated.refusal.code)) {
     widened = true;
-    output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk, undefined, firstRole);
+    output = await askModel(deps, ctx, input.question, access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk, undefined, firstRole, false, effort);
     if (isRefusal(output)) return refused(output);
     if (output.outcome === 'reply') return replied(output.text);
     if (output.outcome === 'edit') return edited(output.ops);
     translated = translate(output, access, input.chosen, input.question);
   }
   // D399: a question the fast model said the vocabulary cannot answer is asked of the strongest once, as it was asked.
-  if ('refusal' in translated && firstRole === 'compile' && translated.refusal.code === 'compile.outside_vocabulary') {
+  if ('refusal' in translated && firstRole === 'compile' && effort !== 'low' && translated.refusal.code === 'compile.outside_vocabulary') {
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const strongest = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-      undefined, 'compile_advanced', true);
+      undefined, 'compile_advanced', true, effort);
     if (!isRefusal(strongest)) {
       if (strongest.outcome === 'reply') return replied(strongest.text);
       if (strongest.outcome === 'edit') return edited(strongest.ops);
@@ -691,7 +701,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   if ('refusal' in translated && CORRECTABLE.has(translated.refusal.code)) {
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-      translated.refusal.reason.slice(0, 600), 'compile_advanced');
+      translated.refusal.reason.slice(0, 600), strongestRole, false, effort);
     if (!isRefusal(again)) {
       if (again.outcome === 'reply') return replied(again.text);
       if (again.outcome === 'edit') return edited(again.ops);
@@ -704,10 +714,10 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // D399: a total or count over values Silo's AI reads from text is planned by the strongest model: whether a record
   // repeats one already counted (an order's confirmation and dispatch emails) or is not the thing asked about (a bank's
   // alert) decides the answer, and the fast model plans it naively. The question reads text anyway; the rest stay fast.
-  if ('plan' in translated && firstRole === 'compile' && overText(translated.plan, widened || narrowing === undefined ? access : narrowing.access)) {
+  if ('plan' in translated && firstRole === 'compile' && effort !== 'low' && overText(translated.plan, widened || narrowing === undefined ? access : narrowing.access)) {
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const strongest = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-      undefined, 'compile_advanced', true);
+      undefined, 'compile_advanced', true, effort);
     if (!isRefusal(strongest) && strongest.outcome !== 'reply' && strongest.outcome !== 'edit') {
       const planned = translate(strongest, used, input.chosen, input.question);
       await event('compile_escalated', { reason: 'aggregate_over_text', planned: 'plan' in planned });

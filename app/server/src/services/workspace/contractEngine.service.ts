@@ -78,6 +78,8 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           ...(request.pipelines === undefined || request.pipelines.length === 0 ? {} : { pipelines: request.pipelines.slice(0, 100) }),
           // A harder question (36.10) may compile into a chain of steps (37.8): an advanced compile, the asker holding query.advanced.
           chains: request.advanced && request.tool === 'answer',
+          // How hard to work on it, as the person set it (which model first, whether to escalate, the model's effort).
+          effort: request.effort ?? 'medium',
           // D386: Ask converses; an AI agent's thread too, within its brief.
           replies: request.conversation !== undefined, conversation: request.conversation ?? [],
           ...(request.rephraseOf === undefined ? {} : { rephraseOf: request.rephraseOf }),

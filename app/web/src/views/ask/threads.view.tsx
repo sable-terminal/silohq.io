@@ -21,6 +21,7 @@ import { useVocabulary, type ObjectType } from '../../hooks/vocabulary.hook.ts';
 import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
+import type { Effort } from './effort.view.tsx';
 import { ArtifactPane } from './artifact.view.tsx';
 import { AskReadiness } from './readiness.view.tsx';
 import { AskFrame } from './frame.view.tsx';
@@ -66,11 +67,11 @@ export function Threads() {
   const current = opened.data?.thread;
   usePageContext({ scope: { kind: 'page', page: 'ask' }, scopeLabel: 'Ask' });
 
-  const start = async (body: { aiAgentId?: string }, question?: string, advanced = false) => {
+  const start = async (body: { aiAgentId?: string }, question?: string, effort?: Effort) => {
     const made = await create.run({ body });
     if (!made.ok) return false;
     // The thread's own view asks it, so its work shows as it happens (D344).
-    if (question !== undefined) queueQuestion(made.data.id, { question, advanced, tool: 'answer' });
+    if (question !== undefined) queueQuestion(made.data.id, { question, ...(effort === undefined ? {} : { effort }), tool: 'answer' });
     router.push(threadHref(made.data.id) as never);
     return true;
   };
@@ -100,7 +101,7 @@ export function Threads() {
             <span className={styles.helloMark} aria-hidden="true"><Icon name="sparkle" size={26} /></span>
             <h2 className={styles.helloTitle}>What would you like to know?</h2>
             <p className={styles.helloLead}>Ask in plain words. Silo answers from the systems you are connected to, says where every figure came from, and reads only what you may see.</p>
-            <Composer large onAsk={async (body) => start({}, body.question, body.advanced === true)} pending={create.pending} blocked={create.blocked} error={create.error} />
+            <Composer large onAsk={async (body) => start({}, body.question, body.effort)} pending={create.pending} blocked={create.blocked} error={create.error} />
             {suggestions.length > 0 ? (
               <div className={styles.starters}>
                 <h3 className={styles.startersTitle}>Try asking</h3>

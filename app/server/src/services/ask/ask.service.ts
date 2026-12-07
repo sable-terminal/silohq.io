@@ -49,7 +49,7 @@ import { CHECK_RUN_STALE_MS, MAX_ASK_CHECKS } from '../../contracts/ask/check.co
 import type { AiAgent } from '../../models/workspace/aiAgent.model.ts';
 import { aiAgentHeld } from '../workspace/aiAgents.service.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { comparePlans, compileQuestion, draftPlanTable, runPlanBehind } from '../../contracts/compile/compile.contract.ts';
+import { comparePlans, compileQuestion, draftPlanTable, EFFORTS, runPlanBehind, type Effort } from '../../contracts/compile/compile.contract.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -222,6 +222,15 @@ export function member(ctx: Context): Member {
   const { organisationId, membershipId } = ctx.request;
   if (membershipId === undefined) throw new AppError('forbidden', 'Ask is a member\'s', { code: 'ask.member_required' });
   return { organisationId: organisationId!, membershipId, request: ctx.request };
+}
+
+/** The effort a question is asked at: as the person set it, high where an older caller sent advanced, else medium. */
+export const effortOf = (input: { effort?: Effort | undefined; advanced?: boolean | undefined }): Effort => input.effort ?? (input.advanced === true ? 'high' : 'medium');
+
+/** Whether the asker holds a permission, without refusing. */
+async function holds(deps: AskDeps, ctx: Context, permission: string): Promise<boolean> {
+  const answer = await deps.services.call(authorise, { body: { permission } }, { request: ctx.request, correlationId: ctx.correlationId });
+  return answer.decision === 'allow';
 }
 
 export async function demand(deps: AskDeps, ctx: Context, permission: string): Promise<void> {
@@ -477,6 +486,9 @@ export interface AskInput {
   subject?: ToolSubject | undefined;
   clarification?: { sequence: number; optionId: string } | undefined;
   rephrases?: { sequence: number } | undefined;
+  /** How hard to work on it, as the person set it; absent, medium (or high where an older caller sent advanced). */
+  effort?: Effort | undefined;
+  /** Before effort: true asks as high effort does. */
   advanced: boolean;
   /** The asker's page's id for this question, to read how far it has got (D344). */
   progressId?: string | undefined;
@@ -498,7 +510,9 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     await reserved?.stage(stage);
   };
   await demand(deps, ctx, 'query.compile');
-  if (input.advanced) await demand(deps, ctx, 'query.advanced');
+  // High effort answers in steps where the asker holds query.advanced; without it, the strongest model still answers, in one plan.
+  const effort = effortOf(input);
+  const chains = effort === 'high' && await holds(deps, ctx, 'query.advanced');
   const pool = deps.databases.pool('control');
   await at('context');
 
@@ -563,7 +577,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     execute: false,
     // The subject tools never reach compile (explainOrOpen); these are the compiled ones.
     question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread), priorManifestIds: context.priorManifestIds,
-    chosen: context.chosen, rejected: context.rejected, advanced: input.advanced, turnId, chargeKey, previousTurnId: context.previousTurnId,
+    chosen: context.chosen, rejected: context.rejected, advanced: chains, effort, turnId, chargeKey, previousTurnId: context.previousTurnId,
     rephraseOf: context.rephraseOf, conversation, pipelines,
     ...(context.open === undefined ? {} : { open: openThingOf(context.open.outline) }),
     ...(context.aiAgent === undefined ? {} : {
@@ -895,7 +909,7 @@ export type StartInput = Omit<AskInput, 'progressId'>;
 /** What a waiting question's job names: references only. The question stays sealed on its waiting row. */
 function referencesOf(threadId: string, turnId: string, input: StartInput): JobReferences {
   return {
-    threadId, turnId, tool: input.tool, advanced: input.advanced,
+    threadId, turnId, tool: input.tool, effort: effortOf(input),
     ...(input.subject === undefined ? {} : { subject: JSON.stringify(input.subject) }),
     ...(input.clarification === undefined ? {} : { clarificationSequence: input.clarification.sequence, clarificationOptionId: input.clarification.optionId }),
     ...(input.rephrases === undefined ? {} : { rephrasesSequence: input.rephrases.sequence }),
@@ -907,6 +921,7 @@ function referencesOf(threadId: string, turnId: string, input: StartInput): JobR
 function inputOf(refs: JobReferences, question: string): AskInput {
   return {
     question, tool: refs['tool'] as AskInput['tool'], advanced: refs['advanced'] === true,
+    ...(typeof refs['effort'] === 'string' && (EFFORTS as readonly string[]).includes(refs['effort']) ? { effort: refs['effort'] as Effort } : {}),
     ...(typeof refs['subject'] === 'string' ? { subject: JSON.parse(refs['subject']) as ToolSubject } : {}),
     ...(typeof refs['clarificationSequence'] === 'number'
       ? { clarification: { sequence: refs['clarificationSequence'], optionId: String(refs['clarificationOptionId']) } } : {}),
@@ -929,7 +944,6 @@ const active = (job: BackgroundJob | undefined): boolean => job !== undefined &&
 export async function startTurn(deps: AskDeps, ctx: Context, threadId: string, input: StartInput): Promise<{ thread: ThreadView; pending: PendingTurnView }> {
   const me = member(ctx);
   await demand(deps, ctx, 'query.compile');
-  if (input.advanced) await demand(deps, ctx, 'query.advanced');
   const pool = deps.databases.pool('control');
   await inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, false);
