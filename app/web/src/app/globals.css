@@ -81,8 +81,9 @@
   /* The sidebar is the brand's near-black in both themes, as an operating console's is. */
   --nav-bg: #141416;
   --nav-hover: #1f1f23;
-  --nav-active: #2b2b30;
+  --nav-active: #313137;      /* the page you are on: clearly lighter than the bar, with --nav-accent's mark */
   --nav-text: #f4f4f5;        /* 12.8:1 or better on every nav fill */
+  --nav-text-quiet: #c6c6cd;  /* the places you are not on; 9.5:1 or better */
   --nav-muted: #a8a8b0;       /* 6.0:1 or better */
   --nav-accent: #b39dfb;      /* 6.1:1 or better */
   --nav-border: #232327;
@@ -159,8 +160,9 @@
     --backdrop: rgb(0 0 0 / 0.6);
     --nav-bg: #0a0a0b;
     --nav-hover: #161618;
-    --nav-active: #232327;
+    --nav-active: #2a2a30;
     --nav-text: #ededef;
+    --nav-text-quiet: #bdbdc5;
     --nav-muted: #a8a8b0;
     --nav-accent: #b39dfb;
     --nav-border: #1f1f23;
@@ -198,8 +200,9 @@
   --backdrop: rgb(0 0 0 / 0.6);
   --nav-bg: #0a0a0b;
   --nav-hover: #161618;
-  --nav-active: #232327;
+  --nav-active: #2a2a30;
   --nav-text: #ededef;
+  --nav-text-quiet: #bdbdc5;
   --nav-muted: #a8a8b0;
   --nav-accent: #b39dfb;
   --nav-border: #1f1f23;

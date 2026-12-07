@@ -167,6 +167,7 @@
 }
 
 .areaRow {
+  position: relative;
   display: flex;
   align-items: center;
   border-radius: var(--radius);
@@ -185,8 +186,12 @@
   height: 34px;
   padding: 0 8px;
   border-radius: var(--radius);
-  color: var(--nav-text);
+  color: var(--nav-text-quiet);
   text-decoration: none;
+}
+
+.areaRow:hover .areaLink {
+  color: var(--nav-text);
 }
 
 .areaLabel {
@@ -196,13 +201,35 @@
   white-space: nowrap;
 }
 
+/* The page you are on: a lighter fill, its name in full white and strong, its icon and a mark at the left in the accent
+   (as a section's own page is marked below). */
 .activeArea .areaLink,
 .activeArea.iconLink {
   color: var(--nav-text);
 }
 
+.activeArea .areaLabel {
+  font-weight: var(--weight-strong);
+}
+
+.activeArea .areaLink svg,
+.activeArea.iconLink svg {
+  color: var(--nav-accent);
+}
+
 .activeArea {
   background: var(--nav-active);
+}
+
+.activeArea::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--nav-accent);
 }
 
 .areaRow.activeArea:hover {
@@ -278,6 +305,7 @@
 }
 
 .iconLink {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
