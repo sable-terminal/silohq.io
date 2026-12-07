@@ -34,7 +34,13 @@ const VALUE = /\b(value|val|total|amount|line)\b/;
 const QUANTITY = /\b(qty|quantity|units)\b/;
 const OUTCOME = /\b(result|outcome|decision|ud|verdict|status|stat|state|disposition)\b/;
 const FAILURE = /\b(fail|failed|failure|reject|rejected|defect|defective|non.?conform\w*|scrap|nok)\b/i;
-const OPEN = /^(open|opened|pending|outstanding|in progress|awaiting|wip|not received|unfilled)$/i;
+/**
+ * A status still open: the word alone or starting what a system says (7 Dec 2026: "awaiting parts", "pending approval" were
+ * not open, so a work order overdue while waiting for its part was never raised).
+ */
+const OPEN = /^(open|opened|pending|outstanding|in progress|awaiting|wip|not received|unfilled)\b/i;
+/** Whether a status value means the record is still open. */
+export const isOpenValue = (value: string): boolean => OPEN.test(value.trim());
 const PARTY = /\b(supplier|vendor|vend|carrier|customer|cust|seller|manufacturer|contractor)\b/;
 const SEVERITY = /\b(sev|severity|priority|criticality|grade|impact)\b/;
 const SEVERE = /^(critical|crit|severe|urgent|high|very high|blocker|p1|sev ?1)$/i;
@@ -87,7 +93,7 @@ export function rolesOf(manifest: OntologyManifest, t: ObjectTypeView, textValue
   const valuesOf = (p: Property): string[] => (p.dataType === 'enum'
     ? [...new Set(p.mappings.flatMap((m) => Object.values(m.valueMap ?? {})))] : [...(textValues.get(p.identityId) ?? [])]);
   const outcome = props.find((p) => (p.dataType === 'enum' || p.dataType === 'string') && OUTCOME.test(words(p)) && valuesOf(p).some((v) => FAILURE.test(v)));
-  const status = props.find((p) => (p.dataType === 'enum' || p.dataType === 'string') && OUTCOME.test(words(p)) && valuesOf(p).some((v) => OPEN.test(v.trim())));
+  const status = props.find((p) => (p.dataType === 'enum' || p.dataType === 'string') && OUTCOME.test(words(p)) && valuesOf(p).some(isOpenValue));
   // The currency the amounts at stake are in, where they name one beside them (D401).
   const currencyName = value?.typeParams?.['currencyProperty'];
   const currency = typeof currencyName === 'string' ? props.find((p) => p.apiName === currencyName) : undefined;
@@ -101,13 +107,13 @@ export function rolesOf(manifest: OntologyManifest, t: ObjectTypeView, textValue
       ...(quantity === undefined ? {} : { quantity: quantity.identityId }), ...(currency === undefined ? {} : { currency: currency.identityId }) };
   }
   if (outcome !== undefined) out.failure_rate = { ...base, measure: outcome.identityId, values: valuesOf(outcome).filter((v) => FAILURE.test(v)) };
-  if (status !== undefined && planned !== undefined) out.overdue_open = { ...base, measure: status.identityId, planned: planned.identityId, values: valuesOf(status).filter((v) => OPEN.test(v.trim())) };
+  if (status !== undefined && planned !== undefined) out.overdue_open = { ...base, measure: status.identityId, planned: planned.identityId, values: valuesOf(status).filter(isOpenValue) };
   // problem_reach: open records of a critical severity naming a batch: what that batch reached.
   const severity = props.find((p) => (p.dataType === 'enum' || p.dataType === 'string') && SEVERITY.test(words(p)) && valuesOf(p).some((v) => SEVERE.test(v.trim())));
   const batch = keys.find((k) => named(k, BATCH));
   if (status !== undefined && severity !== undefined && batch !== undefined) {
     out.problem_reach = {
-      by: [batch.property.identityId], measure: status.identityId, values: valuesOf(status).filter((v) => OPEN.test(v.trim())),
+      by: [batch.property.identityId], measure: status.identityId, values: valuesOf(status).filter(isOpenValue),
       severity: severity.identityId, severe: valuesOf(severity).filter((v) => SEVERE.test(v.trim())),
     };
   }

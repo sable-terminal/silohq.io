@@ -18,6 +18,7 @@ import { listFindings, listScanFindings } from '../../src/contracts/recognition/
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
 import { reach, reachPlan, type Step } from '../../src/services/recognition/reach.service.ts';
 import { runScan as scanPure } from '../../src/services/recognition/scan.service.ts';
+import { isOpenValue } from '../../src/services/recognition/scanSetup.service.ts';
 import { singleSourceObjectId } from '../../src/utils/siloObjectId.util.ts';
 import { uuidv7 } from '../db/harness.helper.ts';
 import { doc } from './connect.helper.ts';
@@ -208,6 +209,13 @@ describe('a lot named by its value (pure)', () => {
     const out = reach(steps, plan, new Set([JSON.stringify('BM-1')]), populations);
     assert.deepEqual(out.reached.map((x) => [(x.type as { id: string }).id, x.ids]), [['meters', ['m1', 'm2']], ['complaints', ['c1']]],
       'not the register (it holds each batch once, describing it), and not back up through the batch from the meters');
+  });
+});
+
+describe('a status still open (pure, 7 Dec 2026)', () => {
+  test('the word alone or starting what a system says: awaiting parts, pending approval; never complete or closed', () => {
+    assert.deepEqual(['open', 'Awaiting parts', 'pending approval', 'In progress', ' outstanding '].map(isOpenValue), [true, true, true, true, true]);
+    assert.deepEqual(['complete', 'closed', 'cancelled', 'openness', 'not open'].map(isOpenValue), [false, false, false, false, false]);
   });
 });
 

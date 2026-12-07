@@ -127,6 +127,39 @@ function ScreeningDialog({ type, detector, configuration, onClose }: { type: Obj
   );
 }
 
+/** D414: the scan's detectors, which Silo sets up itself from what it understands of a type (no person names their roles). */
+const SCAN_DETECTORS: readonly Detector['key'][] = ['late_against_plan', 'price_creep', 'failure_rate', 'overdue_open', 'single_source', 'problem_reach'];
+
+/**
+ * A scan detector's Configure (7 Dec 2026: it offered property boxes the server then refused, "a scan detector names the
+ * roles it reads"): says Silo sets it up from what it understands, and offers the scan, which does.
+ */
+function ScanDetectorDialog({ type, detector, configuration, onClose }: { type: ObjectType; detector: Detector; configuration: Configuration | undefined; onClose: () => void }) {
+  const say = useToast();
+  const scan = useMutation('startRecognitionScan', { invalidates: ['listMyBackgroundJobs', 'listRecognitionConfigurations'] });
+  return (
+    <Dialog open onClose={onClose} title={`${detector.name} on ${type.pluralName}`} size="md" busy={scan.pending} description={detector.description}>
+      <p>
+        {configuration !== undefined
+          ? `Silo set this up from what it understands of ${type.pluralName}, and it is ${configuration.enabled ? 'on' : 'off'}.`
+          : `Silo sets this up itself, from what it understands of ${type.pluralName}: which fields are a supplier or an item, a date due or done, a status still open. It is not set up here yet: Silo has not found those fields on ${type.pluralName}, or has not looked.`}
+      </p>
+      <p className={styles.muted}>Looking for problems sets up every detector like this one across your systems, then runs them. It takes a few minutes; what it finds is on Home and in Findings.</p>
+      {scan.error !== undefined ? <ErrorMessage error={scan.error} /> : null}
+      <FormActions>
+        <Button onClick={onClose}>Close</Button>
+        <Button variant="primary" pending={scan.pending} blocked={scan.blocked} onClick={async () => {
+          const r = await scan.run({});
+          if (r.ok) {
+            say('Silo is looking across your systems: what it finds is on Home and in Findings, and it tells you when it is done');
+            onClose();
+          }
+        }}>Look for problems</Button>
+      </FormActions>
+    </Dialog>
+  );
+}
+
 function ConfigureDialog({ type, detector, configuration, open, onClose }: { type: ObjectType; detector: Detector; configuration: Configuration | undefined; open: boolean; onClose: () => void }) {
   const say = useToast();
   const configure = useMutation('configureRecognitionDetector', { invalidates: ['listRecognitionConfigurations'] });
@@ -234,7 +267,8 @@ function TypeDetectors({ type }: { type: ObjectType }) {
       </QueryView>
       {editing !== undefined && editing.key === 'name_screening' ? <ScreeningDialog type={type} detector={editing} configuration={configOf(editing.key)} onClose={() => setEditing(undefined)} /> : null}
       {editing !== undefined && editing.key === 'clause_comparison' ? <ClauseDialog typeId={type.id} typePlural={type.pluralName} detector={editing} configuration={configOf(editing.key)} onClose={() => setEditing(undefined)} /> : null}
-      {editing !== undefined && editing.key !== 'name_screening' && editing.key !== 'clause_comparison' ? <ConfigureDialog type={type} detector={editing} configuration={configOf(editing.key)} open onClose={() => setEditing(undefined)} /> : null}
+      {editing !== undefined && SCAN_DETECTORS.includes(editing.key) ? <ScanDetectorDialog type={type} detector={editing} configuration={configOf(editing.key)} onClose={() => setEditing(undefined)} /> : null}
+      {editing !== undefined && editing.key !== 'name_screening' && editing.key !== 'clause_comparison' && !SCAN_DETECTORS.includes(editing.key) ? <ConfigureDialog type={type} detector={editing} configuration={configOf(editing.key)} open onClose={() => setEditing(undefined)} /> : null}
     </div>
   );
 }
