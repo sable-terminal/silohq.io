@@ -182,7 +182,10 @@ export interface ResultViewProps {
  * A chain of links (equipment, its work orders, the spare part each waits for) is followed to its end, one row a path
  * (7 Dec 2026: a field two links away was never shown).
  */
-type LinkedRecord = { id: string; values: Record<string, unknown>; links?: Record<string, LinkedRecord[]> | undefined };
+type LinkedRecord = { id: string; objectTypeId: string; values: Record<string, unknown>; links?: Record<string, LinkedRecord[]> | undefined };
+
+/** The key of a linked record's field whose name the row already holds: the field and the record's type (see linkedField). */
+export const linkedKey = (apiName: string, objectTypeId: string): string => `${apiName}@${objectTypeId}`;
 
 function pathsFrom(record: LinkedRecord, values: Record<string, unknown>, firstKey?: string): { id: string; values: Record<string, unknown> }[] {
   const keys = Object.keys(record.links ?? {}).filter((k) => (record.links![k]?.length ?? 0) > 0);
@@ -190,7 +193,8 @@ function pathsFrom(record: LinkedRecord, values: Record<string, unknown>, firstK
   if (key === undefined) return [{ id: record.id, values }];
   return record.links![key]!.flatMap((linked) => {
     const merged: Record<string, unknown> = { ...values };
-    for (const [k, v] of Object.entries(linked.values)) merged[k in merged ? `${k} (linked)` : k] = v;
+    // A field whose name another on the row already has is kept under its type's id too, so its header can say whose it is.
+    for (const [k, v] of Object.entries(linked.values)) merged[k in merged ? linkedKey(k, linked.objectTypeId) : k] = v;
     // The row's id: every record on its path, so two paths through the same records never share one.
     return pathsFrom(linked, merged).map((p) => ({ id: `${record.id}:${p.id}`, values: p.values }));
   });

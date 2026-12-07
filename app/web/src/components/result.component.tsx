@@ -139,7 +139,16 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
   const all = Object.keys(first.values);
   const columns = shownColumns(all, choice, true);
   const property = (apiName: string) => type?.properties.find((p) => p.apiName === apiName);
-  const labelOf = (c: string) => property(c)?.displayName ?? humanise(c);
+  // A linked record's field is named as the answer names it; one whose name the row already has, with its type (7 Dec 2026:
+  // "Wo id", and a supplier's name headed "Name (linked)").
+  const labelOf = (c: string) => {
+    const own = property(c);
+    if (own !== undefined) return own.displayName;
+    const [apiName, typeId] = c.split('@') as [string, string | undefined];
+    const shown = resultColumns?.find((x) => x.apiName === apiName && x.node > 0)?.displayName ?? humanise(apiName);
+    const whose = typeId === undefined ? undefined : lookup?.types.get(typeId)?.displayName;
+    return whose === undefined ? shown : `${shown} (${whose})`;
+  };
   const objects = choice?.sort != null && choice.whole && all.includes(choice.sort.column)
     ? sortRows(page.objects, (o) => o.values[choice.sort!.column], choice.sort.direction) : page.objects;
   return (
