@@ -94,7 +94,7 @@ Bookings go through Cal.com (website/README.md, "Consultations"); "Book a demo" 
 is set up; until then the page offers to send the details as an enquiry.
 
 For the founders to confirm before it goes live:
-- "Our team brings together decades of experience across enterprise engineering, technology development,
+- "Our team brings together years of experience across enterprise engineering, technology development,
   entrepreneurship, business growth and operational leadership": the brief's words about the team.
 - "Following your consultation, receive a summary of our findings, recommendations and suggested next steps": a
   promise each consultation must keep.

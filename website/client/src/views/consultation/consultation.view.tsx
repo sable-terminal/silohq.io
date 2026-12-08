@@ -20,7 +20,7 @@ export function Consultation() {
           <p className={p.badge}><span className={p.badgeDot} aria-hidden="true" />Complimentary consultation</p>
           <h1 className={p.h1}>Bring us a <span className={p.accent}>business challenge.</span></h1>
           <p className={p.lead}>Spend 30 minutes with a Silo expert exploring your organisation’s challenges, identifying opportunities for improvement and discussing practical ways forward.</p>
-          <p className={p.text}>Our team brings together decades of experience across enterprise engineering, technology development, entrepreneurship, business growth and operational leadership.</p>
+          <p className={p.text}>Our team brings together years of experience across enterprise engineering, technology development, entrepreneurship, business growth and operational leadership.</p>
           <p className={p.text}>Whether you’re looking to improve complex business processes, connect fragmented systems or explore the potential of artificial intelligence, we’ll tailor the conversation to your organisation.</p>
           <h2 className={s.includedTitle}>What’s included</h2>
           <ul className={s.included}>
