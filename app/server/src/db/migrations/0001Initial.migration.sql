@@ -3257,7 +3257,9 @@ create table platform.model_calls (
                                                            -- D389: the Object Index, embedding its objects' text.
                                                            'index-builder',
                                                            -- D394: an Action's value read by an AI function from the target's text.
-                                                           'actions')),
+                                                           'actions',
+                                                           -- 8 Dec 2026: an app drafted from a person's description.
+                                                           'studio')),
   -- record_extraction (D381): the text of records read for a question, sent so the AI can read a value from it.
   -- record_embedding (D389): an Object Index entry's text embedded, to search by meaning.
   -- result_narrative (2026-12-02): an answer's first page, put into words for the person who asked.
@@ -10355,7 +10357,7 @@ create table workspace.apps (
   kind                           text not null check (kind in ('app', 'object_view_layout')),
   visibility                     text not null default 'private' check (visibility in ('private', 'shared', 'published')),
   current_version_id             uuid,
-  generated_by                   text check (generated_by in ('ai_fde')),
+  generated_by                   text check (generated_by in ('ai_fde', 'ai_builder')),
   require_full_clearance         boolean not null default false,
   created_at                     timestamptz not null default now(),
   updated_at                     timestamptz not null default now(),
@@ -10809,6 +10811,54 @@ create trigger app_transfer_flags_no_truncate before truncate on workspace.app_t
 
 grant select, insert, update (reviewed_at, decision) on workspace.app_transfer_flags to silo_app;
 grant select on workspace.app_transfer_flags to silo_report;
+
+-- ---------------------------------------------------------------------------
+-- workspace.app_drafting: what a person asked Silo's AI to build or change in an app's draft (8 Dec 2026), and how it
+-- went. The request is the person's own words; what the AI assumed and could not do are its words to them. The draft
+-- as it stood is kept for a change, so Undo can put it back while nobody has changed it since.
+create table workspace.app_drafting (
+  id                 uuid primary key,
+  organisation_id    uuid not null references iam.organisations (id),
+  app_id             uuid not null,
+  requested_by       uuid not null,
+  mode               text not null check (mode in ('create', 'change')),
+  request            text not null check (length(btrim(request)) between 1 and 2000),
+  effort             text not null check (effort in ('low', 'medium', 'high')),
+  named_by_person    boolean not null default false,
+  state              text not null default 'queued' check (state in ('queued', 'working', 'done', 'failed', 'cancelled')),
+  job_id             uuid,
+  draft_version      integer not null check (draft_version >= 1),
+  base_lock_version  integer,
+  before_definition  jsonb,
+  after_lock_version integer,
+  assumptions        jsonb not null default '[]',
+  not_done           jsonb not null default '[]',
+  findings           integer check (findings >= 0),
+  failure_code       text,
+  failure_message    text,
+  created_at         timestamptz not null default now(),
+  finished_at        timestamptz,
+  undone_at          timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, app_id) references workspace.apps (organisation_id, id),
+  foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  check ((state in ('done', 'failed', 'cancelled')) = (finished_at is not null)),
+  check (undone_at is null or (mode = 'change' and state = 'done'))
+);
+comment on table workspace.app_drafting is
+  'What a person asked Silo''s AI to build or change in an app''s draft, its state, what the AI assumed and what Undo puts back.';
+comment on column workspace.app_drafting.request is 'The person''s own words, as they asked.';
+comment on column workspace.app_drafting.before_definition is 'A change: the draft''s definition as it stood when asked, put back by Undo.';
+comment on column workspace.app_drafting.after_lock_version is 'The draft''s lock version as Silo saved it: Undo only while it is still this.';
+create index app_drafting_app on workspace.app_drafting (organisation_id, app_id, created_at desc);
+create unique index app_drafting_one_working on workspace.app_drafting (organisation_id, app_id)
+  where state in ('queued', 'working');
+select platform.enable_tenant_rls('workspace.app_drafting');
+create trigger app_drafting_frozen before update on workspace.app_drafting
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'app_id', 'requested_by', 'mode', 'request', 'effort', 'draft_version', 'created_at');
+
+grant select, insert, update on workspace.app_drafting to silo_app;
+grant select on workspace.app_drafting to silo_report;
 
 -- ---------------------------------------------------------------------------
 -- workspace.favourites: a preference nothing references. Unfavourite is a delete.

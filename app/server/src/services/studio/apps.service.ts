@@ -61,7 +61,7 @@ export async function accessTo(db: Queryable, app: App, membershipId: string): P
   return await appPublicationRepo.reachesMember(db, app.id, membershipId) ? 'published' : undefined;
 }
 
-const canEdit = (held: Held | undefined): boolean => held === 'owner' || held === 'edit';
+export const canEdit = (held: Held | undefined): boolean => held === 'owner' || held === 'edit';
 
 export function versionView(v: AppVersion): AppVersionView {
   return {
@@ -123,7 +123,7 @@ export const skeleton = (name: string, manifest: OntologyManifest): AppDefinitio
   pages: [{ id: 'home', title: name.slice(0, 120), widgets: [] }], events: [], functions: [], actions: [],
 });
 
-async function loadApp(deps: StudioDeps, me: Member, appId: string): Promise<{ app: App; held: Held }> {
+export async function loadApp(deps: StudioDeps, me: Member, appId: string): Promise<{ app: App; held: Held }> {
   const found = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const app = await appRepo.findById(db, appId);
     if (!app) return undefined;
@@ -147,7 +147,8 @@ export interface CreateInput {
   description?: string | undefined;
   requireFullClearance: boolean;
   template?: { name: TemplateName; bindings: Bindings } | undefined;
-  generatedBy?: 'ai_fde' | undefined;
+  /** ai_fde: an accepted AI FDE proposal (fde-orchestrator only); ai_builder: drafted from a description (drafting.service.ts). */
+  generatedBy?: 'ai_fde' | 'ai_builder' | undefined;
 }
 
 /**
@@ -160,7 +161,7 @@ export function insertDraft(db: Queryable, row: Parameters<typeof appVersionRepo
 
 export async function insertApp(deps: StudioDeps, ctx: Context, me: Member, input: CreateInput & {
   definition: Record<string, unknown>; copiedFrom?: string; kind?: App['kind']; layoutFor?: string;
-}): Promise<{ app: AppView; draft: AppVersionView }> {
+}, within?: (db: Queryable, app: App, draft: AppVersion) => Promise<void>): Promise<{ app: AppView; draft: AppVersionView }> {
   const checked = await check(deps, ctx, input.definition);
   const findings = [...checked.findings, ...(input.layoutFor === undefined ? [] : layoutFindings(input.definition, input.layoutFor))];
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
@@ -182,13 +183,15 @@ export async function insertApp(deps: StudioDeps, ctx: Context, me: Member, inpu
         event: 'app_generated_by_fde', resource: { type: 'app', id: app.id }, detail: { template: input.template?.name ?? null, accepted_by: me.membershipId },
       });
     }
+    // What is recorded with the app, in its transaction (a drafting request and its job).
+    await within?.(db, app, draft);
     return { app: appView(app, 'owner', draft), draft: versionView(draft) };
   });
 }
 
 export async function create(deps: StudioDeps, ctx: Context, input: CreateInput): Promise<{ app: AppView; draft: AppVersionView }> {
   const me = member(ctx);
-  if (input.generatedBy !== undefined && ctx.caller !== 'fde-orchestrator') {
+  if (input.generatedBy !== undefined && (input.generatedBy !== 'ai_fde' || ctx.caller !== 'fde-orchestrator')) {
     throw new AppError('forbidden', 'only an accepted AI FDE proposal is marked as generated', { code: 'studio.generated_by_fde_only' });
   }
   await demand(deps, ctx, { permission: 'app.create' });

@@ -89,7 +89,7 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
         }
         if (v.filter !== undefined) {
           try {
-            compileCel(v.filter.cel, { object: 'map', ...celNames });
+            compileCel(v.filter.cel, { object: 'map', now: 'timestamp', today: 'string', ...celNames });
           } catch {
             find(`${path}.filter.cel`, 'cel_invalid', 'the filter does not compile');
           }

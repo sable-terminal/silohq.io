@@ -42,3 +42,9 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }, { once: true });
   });
 }
+
+/**
+ * Today's date in UTC as text (YYYY-MM-DD), as an object set's filter reads it beside now (8 Dec 2026): a date or a
+ * timestamp written as ISO text compares with it as text, so object.due_date < today is "due before today".
+ */
+export const isoToday = (now: Date = new Date()): string => now.toISOString().slice(0, 10);

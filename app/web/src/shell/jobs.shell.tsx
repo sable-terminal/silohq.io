@@ -18,7 +18,7 @@ import { ErrorMessage } from '../components/states.component.tsx';
 import { Time } from '../components/time.component.tsx';
 import { useToast } from '../components/toast.component.tsx';
 import { useMutation, useQuery } from '../data/query.data.ts';
-import { scenarioHref, threadHref } from '../navigation/links.navigation.ts';
+import { appEditorHref, scenarioHref, threadHref } from '../navigation/links.navigation.ts';
 import { hrefWith } from '../utils/href.util.ts';
 import styles from './jobs.shell.module.css';
 
@@ -53,6 +53,8 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   spatial_plan_register: { what: 'Preparing a site plan', place: () => '/clones/spatial/' },
   asset_model_register: { what: 'Preparing a 3D model', place: () => '/clones/spatial/' },
   export_render: { what: 'An export to Files', place: () => '/files/all/' },
+  // Apps drafted by Silo's AI (8 Dec 2026): it opens in the app's editor.
+  app_draft: { what: 'An app Silo is drafting', place: (j) => (typeof j.subject['appId'] === 'string' ? appEditorHref(j.subject['appId']) : undefined) },
   // Analysis (4 Dec 2026).
   simulation_run: { what: 'A scenario run', place: (j) => (typeof j.subject['scenarioId'] === 'string' ? scenarioHref(j.subject['scenarioId']) : undefined) },
   recognition_scan: { what: 'Silo\u2019s scan for what is going wrong', place: () => '/explorer/findings/' },
@@ -73,7 +75,12 @@ export const jobPlace = (j: Job): string | undefined => KINDS[j.kind]?.place?.(j
 const STAGES: Record<string, string> = {
   context: 'Reading the conversation', planning: 'Working out how to answer', reading: 'Reading your systems', web: 'Searching the web',
   documents: 'Reading your documents', recording: 'Writing it up',
+  reading_model: 'Reading your organisation model', drafting: 'Drafting the app', checking: 'Checking the draft', correcting: 'Correcting the draft',
+  saving: 'Saving the draft',
 };
+
+/** A stage, in words, where its job's kind names it. */
+export const stageWords = (stage: string | null): string | undefined => (stage === null ? undefined : STAGES[stage]);
 
 export const isActive = (j: Job): boolean => j.status === 'queued' || j.status === 'running';
 

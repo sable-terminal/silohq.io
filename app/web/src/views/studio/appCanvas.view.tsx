@@ -161,8 +161,8 @@ export function AppCanvas({ appId, version, def, saved, page, readOnly, selected
                 className={[css.frame, ...cellClasses(rect), on ? css.selected : '', drag?.id === w.id ? css.dragging : '', readOnly ? '' : css.movable].join(' ')}
                 onPointerDown={(e) => start(e, w, 'move')} onFocus={() => onSelect(w.id)} onKeyDown={(e) => onKey(e, w)}>
                 <div className={css.head}>
-                  <span className={css.kind}>{kindLabel(w.kind)}</span>
-                  {summary !== '' ? <span className={css.note}>{summary}</span> : null}
+                  <span className={css.kind}>{w.title ?? kindLabel(w.kind)}</span>
+                  {w.title !== undefined ? <span className={css.note}>{kindLabel(w.kind)}</span> : summary !== '' ? <span className={css.note}>{summary}</span> : null}
                   {w.visibleWhen !== undefined ? <span className={css.note}>· shown when {w.visibleWhen}</span> : null}
                 </div>
                 <div className={css.body}>

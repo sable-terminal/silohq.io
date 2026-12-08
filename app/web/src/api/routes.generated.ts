@@ -98,6 +98,7 @@ export const ROUTES = {
   archiveWorkspaceView: { method: 'POST', path: '/api/v1/workspace/views/:viewId/archive', keyed: false, session: 'complete', access: 'own', writes: true },
   askNotebookQuestion: { method: 'POST', path: '/api/v1/notebooks/:notebookId/questions', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   askQuestion: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: true, timeoutMs: 270000 },
+  askToChangeApp: { method: 'POST', path: '/api/v1/studio/apps/:appId/drafting', keyed: false, session: 'complete', access: 'own', writes: true },
   assignFdeEngineer: { method: 'PUT', path: '/api/v1/fde/engagements/:engagementId/engineer', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
   assignFdeProposals: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/assignments', keyed: false, session: 'complete', access: 'service', writes: true },
   assignSeat: { method: 'POST', path: '/api/v1/seats/assignments', keyed: false, session: 'complete', access: { permission: 'seat.allocate' }, writes: true },
@@ -223,6 +224,7 @@ export const ROUTES = {
   dispositionRecognitionFinding: { method: 'POST', path: '/api/v1/recognition/findings/:findingId/disposition', keyed: false, session: 'complete', access: { permission: 'finding.disposition' }, writes: true },
   downloadFile: { method: 'GET', path: '/api/v1/files/:fileId/content', keyed: false, session: 'complete', access: 'own', writes: false },
   downloadOrgExport: { method: 'GET', path: '/api/v1/org-exports/:exportId/content', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: false },
+  draftApp: { method: 'POST', path: '/api/v1/studio/app-drafts', keyed: true, session: 'complete', access: { permission: 'app.create' }, writes: true },
   draftAskTable: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/table-drafts', keyed: false, session: 'complete', access: 'own', writes: true },
   draftConnector: { method: 'POST', path: '/api/v1/connect/builds', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true, timeoutMs: 270000 },
   draftSiloDefinition: { method: 'POST', path: '/api/v1/import-siloes/:siloId/definition-drafts', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
@@ -351,6 +353,7 @@ export const ROUTES = {
   listAiAgentShares: { method: 'GET', path: '/api/v1/ai-agents/:aiAgentId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listAllowlist: { method: 'GET', path: '/api/v1/actions/connections/:connectionId/actuation-allowlist', keyed: false, session: 'complete', access: 'service', writes: false },
   listAppBranches: { method: 'GET', path: '/api/v1/studio/apps/:appId/branches', keyed: false, session: 'complete', access: 'own', writes: false },
+  listAppDrafting: { method: 'GET', path: '/api/v1/studio/apps/:appId/drafting', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppPublications: { method: 'GET', path: '/api/v1/studio/apps/:appId/publications', keyed: false, session: 'complete', access: 'own', writes: false },
   listAppReleases: { method: 'GET', path: '/api/v1/studio/apps/:appId/releases', keyed: false, session: 'complete', access: 'own', writes: false },
   listApprovalInbox: { method: 'GET', path: '/api/v1/actions/approvals', keyed: false, session: 'complete', access: { permission: 'mutation.approve' }, writes: false },
@@ -941,6 +944,7 @@ export const ROUTES = {
   trainMlModel: { method: 'POST', path: '/api/v1/ml-models/:mlModelId/versions', keyed: true, session: 'complete', access: { permission: 'model.save' }, writes: true, timeoutMs: 180000 },
   tryDraft: { method: 'POST', path: '/api/v1/connect/builder/tries', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   unassignSeat: { method: 'POST', path: '/api/v1/seats/:seatId/unassign', keyed: false, session: 'complete', access: 'service', writes: true },
+  undoAppDrafting: { method: 'POST', path: '/api/v1/studio/apps/:appId/drafting/:draftingId/undo', keyed: false, session: 'complete', access: 'own', writes: true },
   unfavouriteCanvasView: { method: 'DELETE', path: '/api/v1/canvas/views/:canvasViewId/favourite', keyed: false, session: 'complete', access: 'own', writes: true },
   unfavouriteWorkspaceView: { method: 'DELETE', path: '/api/v1/workspace/views/:viewId/favourite', keyed: false, session: 'complete', access: 'own', writes: true },
   unfollowResource: { method: 'DELETE', path: '/api/v1/workspace/follows/:followId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1025,6 +1029,7 @@ export interface Routes {
   archiveWorkspaceView: typeof m38.archiveWorkspaceView;
   askNotebookQuestion: typeof m38.askNotebookQuestion;
   askQuestion: typeof m4.askQuestion;
+  askToChangeApp: typeof m34.askToChangeApp;
   assignFdeEngineer: typeof m12.assignFdeEngineer;
   assignFdeProposals: typeof m12.assignFdeProposals;
   assignSeat: typeof m27.assignSeat;
@@ -1150,6 +1155,7 @@ export interface Routes {
   dispositionRecognitionFinding: typeof m23.dispositionRecognitionFinding;
   downloadFile: typeof m13.downloadFile;
   downloadOrgExport: typeof m36.downloadOrgExport;
+  draftApp: typeof m34.draftApp;
   draftAskTable: typeof m4.draftAskTable;
   draftConnector: typeof m7.draftConnector;
   draftSiloDefinition: typeof m30.draftSiloDefinition;
@@ -1278,6 +1284,7 @@ export interface Routes {
   listAiAgentShares: typeof m38.listAiAgentShares;
   listAllowlist: typeof m2.listAllowlist;
   listAppBranches: typeof m34.listAppBranches;
+  listAppDrafting: typeof m34.listAppDrafting;
   listAppPublications: typeof m34.listAppPublications;
   listAppReleases: typeof m34.listAppReleases;
   listApprovalInbox: typeof m2.listApprovalInbox;
@@ -1868,6 +1875,7 @@ export interface Routes {
   trainMlModel: typeof m38.trainMlModel;
   tryDraft: typeof m7.tryDraft;
   unassignSeat: typeof m27.unassignSeat;
+  undoAppDrafting: typeof m34.undoAppDrafting;
   unfavouriteCanvasView: typeof m8.unfavouriteCanvasView;
   unfavouriteWorkspaceView: typeof m38.unfavouriteWorkspaceView;
   unfollowResource: typeof m38.unfollowResource;

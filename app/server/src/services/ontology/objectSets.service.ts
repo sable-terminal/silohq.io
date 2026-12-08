@@ -32,7 +32,7 @@ function checkPredicate(content: Content, typeId: string, predicate: { cel: stri
   // A saved definition holds structure; a literal that looks like a record value is refused.
   if (findValuePatterns(predicate.cel).length > 0) throw refuse('object_set.value_in_definition', 'the predicate holds what looks like a record value');
   try {
-    compileCel(predicate.cel, { object: 'map', now: 'timestamp' });
+    compileCel(predicate.cel, { object: 'map', now: 'timestamp', today: 'string' });
   } catch {
     throw refuse('object_set.predicate_invalid', 'the predicate does not type-check');
   }
@@ -75,7 +75,7 @@ async function check(db: Queryable, content: Content, def: SetDefinition, owner:
     if (!findById(content, 'interface', def.base.interfaceId)) throw refuse('object_set.interface_unknown', 'the set is over an interface that is not on main');
     if (def.predicate.properties.length > 0) throw refuse('object_set.property_unknown', 'a set over an interface reads shared properties through its implementations');
     if (def.search !== undefined) throw refuse('object_set.property_unknown', 'a set over an interface searches through its implementations');
-    compileCel(def.predicate.cel, { object: 'map', now: 'timestamp' });
+    compileCel(def.predicate.cel, { object: 'map', now: 'timestamp', today: 'string' });
     return { kind: 'filter', baseTypeId: null, baseInterfaceId: def.base.interfaceId, explicitIds: null, elements: [{ kind: 'interface', id: def.base.interfaceId }] };
   }
   if (def.kind === 'explicit') {

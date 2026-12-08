@@ -8,6 +8,8 @@
 // and merged into main's next draft, conflicts decided here and never guessed. Published, it is
 // shared, published to scopes (and withdrawn), exported as a package, copied or archived. A custom
 // object view layout (34.6) is an app of its own kind: one page, no branches or publications.
+// Silo's AI drafts an app from a description and changes its draft as the person asks (8 Dec 2026, drafting.view.tsx):
+// while it works the draft is not changed by hand; what it did is said, and a change can be undone.
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -34,6 +36,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { blankDefinition, DefinitionEditor } from './appDesign.view.tsx';
+import { DraftingPanel, useDrafting } from './drafting.view.tsx';
 import { NameDialog, sharesFor } from './kit.view.tsx';
 import type { AppDefinition } from './runtime.view.ts';
 import styles from './studio.view.module.css';
@@ -99,7 +102,7 @@ export function AppEditor({ appId }: { appId: string }) {
         <span className={styles.row}>
           {app.app.archivedAt !== null ? <Badge tone="neutral">Archived</Badge> : published !== undefined ? <Badge tone="ok">Version {published.version} published</Badge> : <Badge tone="neutral">Not published</Badge>}
           {app.app.draft !== null ? <Badge tone={STATE[app.app.draft.state].tone}>{STATE[app.app.draft.state].label} {app.app.draft.version}{app.app.draft.findings > 0 ? `, ${plural(app.app.draft.findings, 'thing')} to fix` : ''}</Badge> : null}
-          {app.app.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : null}
+          {app.app.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : app.app.generatedBy === 'ai_builder' ? <Badge tone="info">Drafted by Silo</Badge> : null}
           {branchId !== undefined ? <Badge tone="accent">On a branch</Badge> : null}
         </span>
       }
@@ -173,6 +176,9 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
   const [loaded, setLoaded] = useState<{ id: string; lockVersion: number } | undefined>();
   const [dirty, setDirty] = useState(false);
   const [opening, setOpening] = useState<{ pending: boolean; error: unknown }>({ pending: false, error: undefined });
+  // Silo's AI on main's draft (a branch's draft and a layout are changed by hand).
+  const asking = !layout && branchId === undefined;
+  const drafting = useDrafting(appId, asking && canEdit);
 
   // The draft as read: taken while nothing is changed here; a newer save by someone else is said, never merged over edits.
   const d = draft.data;
@@ -207,16 +213,19 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
   }
   if (d === undefined || def === undefined) return draft.status === 'error' ? <ErrorMessage error={draft.error} onRetry={draft.refetch} /> : <Loading label="Reading the draft" />;
   const inReview = d.state === 'review';
-  const editable = canEdit && !inReview;
+  const silo = asking && drafting.busy;
+  const editable = canEdit && !inReview && !silo;
   const stale = loaded !== undefined && loaded.lockVersion !== d.lockVersion;
-  const save = async () => {
+  /** Saved: the draft's lock after it, or undefined where it was refused. */
+  const save = async (): Promise<number | undefined> => {
     const r = branchId !== undefined
       ? await saveBranch.run({ params: { appId, branchId }, body: { definition: def as never, lockVersion: loaded?.lockVersion ?? d.lockVersion } })
       : await saveMain.run({ params: { appId }, body: { definition: { ...def, ontologyVersion: head ?? def.ontologyVersion } as never, lockVersion: loaded?.lockVersion ?? d.lockVersion } });
-    if (!r.ok) return;
+    if (!r.ok) return undefined;
     setDirty(false);
     setLoaded(undefined);
     say(r.data.findings.length === 0 ? 'Saved. It validates.' : `Saved with ${plural(r.data.findings.length, 'thing')} to fix`);
+    return r.data.lockVersion;
   };
   const saving = saveMain.pending || saveBranch.pending;
   const saveError = saveMain.error ?? saveBranch.error;
@@ -225,7 +234,12 @@ function Design({ app, open, branchId, head, canEdit, layout, published }: {
       {inReview ? <Banner tone="info" title="In review">A reviewer who is not its author approves it or returns it. It cannot be changed while it waits.</Banner> : null}
       {d.state === 'returned' ? <Banner tone="warn" title="Returned">The reviewer sent it back. Change it and submit it again.</Banner> : null}
       {stale && dirty ? <Banner tone="warn" title="Saved by someone else since you opened it">Saving now would be refused. Copy what you changed, then read it again.</Banner> : null}
-      {d.findings.length > 0 ? (
+      {asking && canEdit ? (
+        <DraftingPanel appId={appId} latest={drafting.latest} canAsk={!inReview && (d.state === 'draft' || d.state === 'returned')}
+          blockedBy={inReview ? 'It is in review: it cannot be changed while it waits' : stale && dirty ? 'Saved by someone else since you opened it' : undefined}
+          lockVersion={d.lockVersion} onSaveFirst={dirty ? save : undefined} />
+      ) : null}
+      {d.findings.length > 0 && !silo ? (
         <Banner tone="warn" title={`${plural(d.findings.length, 'thing')} to fix before it can go to review`}>
           <ul className={styles.plainList}>{d.findings.map((f, i) => <li key={i}><span className={styles.mono}>{f.path}</span>: {f.message}</li>)}</ul>
         </Banner>

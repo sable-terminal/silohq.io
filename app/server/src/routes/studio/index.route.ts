@@ -2,7 +2,8 @@
 // against the bound ontology version; drafts, review by someone other than the author,
 // publication, rollback and archive; sharing on the saved-view model and publication to
 // scopes; structural templates; and opening an app under the viewer's own permissions.
-// There is no custom code anywhere in an app.
+// There is no custom code anywhere in an app. Silo's AI drafts an app from a person's description, or changes a draft
+// as they ask (8 Dec 2026), on this service's background worker, as the person who asked.
 
 import {
   abandonAppBranch, compareAppVersions, listAppBranches, mergeAppBranch, openAppBranch, saveAppBranchDraft,
@@ -12,17 +13,27 @@ import {
 import { createObjectViewLayout, getObjectViewLayout, listObjectViewLayouts } from '../../contracts/studio/layout.contract.ts';
 import { studioController } from '../../controllers/studio/studio.controller.ts';
 import { listInheritedApps, reviewInheritedApp, transferApps } from '../../contracts/studio/transfer.contract.ts';
+import { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting } from '../../contracts/studio/drafting.contract.ts';
 import { route } from '../../infra/http.infra.ts';
 import { defineService } from '../../infra/service.infra.ts';
+import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
+import { draftingJob } from '../../services/studio/drafting.service.ts';
+import type { StudioDeps } from '../../services/studio/deps.service.ts';
 
 export const service = defineService({
   name: 'studio',
   // redis-data: idempotency keys of the keyed operations.
   needs: { postgres: ['control'], redis: ['data'] },
   create(deps) {
-    const c = studioController({ databases: deps.databases, services: deps.services, logger: deps.logger });
+    let worker: JobWorker | undefined;
+    const studio: StudioDeps = { databases: deps.databases, services: deps.services, logger: deps.logger, wake: () => worker?.wake() };
+    // Drafting holds a model call for up to a few minutes: two at once per replica.
+    worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, { service: 'studio', handlers: [draftingJob(studio)], concurrency: 2 });
+    const c = studioController(studio);
     return {
+      workers: [worker],
       routes: [
+        route(draftApp, c.draftApp), route(askToChangeApp, c.askToChangeApp), route(listAppDrafting, c.listAppDrafting), route(undoAppDrafting, c.undoAppDrafting),
         route(transferApps, c.transferApps), route(listInheritedApps, c.listInheritedApps), route(reviewInheritedApp, c.reviewInheritedApp),
         route(createApp, c.createApp), route(listApps, c.listApps), route(getApp, c.getApp), route(getAppVersion, c.getAppVersion),
         route(saveDraft, c.saveDraft), route(submitForReview, c.submitForReview), route(approveVersion, c.approveVersion),

@@ -3,10 +3,11 @@
 // Studio apps (spec 35): operational applications, each a definition one generic runtime renders
 // under the permissions of whoever opens it. The directory (a person's own, those shared with
 // them, those published to their scopes, and archived ones), apps that came to them when their
-// owner left (35.8), a new app from a blank page or a structural template bound to the
-// organisation's own types (checked and previewed as the person would see it before anything is
-// saved), and an app imported from another organisation's package (D231). The same page opens an
-// app (?app=) and its editor (?edit=).
+// owner left (35.8), a new app described in the person's own words and drafted by Silo's AI (8 Dec
+// 2026: it opens in the editor while it is built), or from a blank page or a structural template
+// bound to the organisation's own types (checked and previewed as the person would see it before
+// anything is saved), and an app imported from another organisation's package (D231). The same
+// page opens an app (?app=) and its editor (?edit=).
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -15,7 +16,7 @@ import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
-import { FileField, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
+import { FileField, FormActions, Segmented, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { Page, Panel } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
@@ -36,6 +37,7 @@ import { AppRuntime } from './appRuntime.view.tsx';
 import { HELD, idFrom, NameDialog } from './kit.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { EffortSlider, useEffort } from '../ask/effort.view.tsx';
 
 type App = Output<'listApps'>['apps'][number];
 type Filter = 'mine' | 'shared' | 'published' | 'archived';
@@ -113,7 +115,7 @@ function Directory() {
       <TabPanel id={filter}>
         <QueryView query={list} what="Apps" isEmpty={() => apps.length === 0}
           empty={filter === 'mine'
-            ? <Tutorial of="studio.apps" icon="studio" title="No apps yet" action={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New app</Button>}>Start from a template bound to your own types, or from a blank page.</Tutorial>
+            ? <Tutorial of="studio.apps" icon="studio" title="No apps yet" action={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => set({ new: '1' })}>New app</Button>}>Describe the app you want and Silo drafts it from your own model; or start from a template or a blank page.</Tutorial>
             : <EmptyState icon="studio" title="None here">{filter === 'shared' ? 'No one has shared an app with you.' : filter === 'published' ? 'No app is published to a team you are in.' : 'No archived apps.'}</EmptyState>}>
           {() => (
             <DataTable label="Apps" rows={apps} rowKey={(a) => a.id}
@@ -121,7 +123,7 @@ function Directory() {
               columns={[
                 { id: 'name', header: 'App', primary: true, cell: (a) => (
                   <span className={styles.stackTight}>
-                    <span className={styles.row}>{a.name}{a.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : null}</span>
+                    <span className={styles.row}>{a.name}{a.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : a.generatedBy === 'ai_builder' ? <Badge tone="info">Drafted by Silo</Badge> : null}</span>
                     {a.description !== null ? <span className={styles.muted}>{a.description}</span> : null}
                   </span>
                 ) },
@@ -188,9 +190,59 @@ function Inherited() {
   );
 }
 
-/** A new app: blank, or a template over the organisation's own types; checked and previewed before it is made. */
+type Start = 'describe' | 'template' | 'blank';
+const STARTS: { value: Start; label: string }[] = [{ value: 'describe', label: 'Describe it' }, { value: 'template', label: 'A template' }, { value: 'blank', label: 'A blank page' }];
+
+/**
+ * A new app: described in the person's words and drafted by Silo's AI (the editor opens at once and shows it being
+ * built); or a template over the organisation's own types, or a blank page, checked and previewed before it is made.
+ */
 function NewApp({ onClose, onCreate, pending, error }: {
   onClose: () => void; onCreate: (body: CreateBody) => Promise<{ ok: boolean }>; pending: boolean; error: unknown;
+}) {
+  const [start, setStart] = useState<Start>('describe');
+  return (
+    <Dialog open onClose={onClose} title="New app" size="lg" busy={pending}>
+      <div className={styles.form}>
+        <Segmented label="Start from" name="start" value={start} onChange={setStart} options={STARTS} />
+        {start === 'describe' ? <Describe onClose={onClose} /> : <FromTemplate key={start} blank={start === 'blank'} onClose={onClose} onCreate={onCreate} pending={pending} error={error} />}
+      </div>
+    </Dialog>
+  );
+}
+
+/** What the app should do, in the person's words: Silo drafts it from what they may see, and the editor opens on it. */
+function Describe({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const draft = useMutation('draftApp', { invalidates: ['listApps', 'listMyBackgroundJobs'] });
+  const [description, setDescription] = useState('');
+  const [name, setName] = useState('');
+  const [effort, setEffort] = useEffort();
+  const ready = description.trim().length >= 3;
+  return (
+    <form className={styles.form} onSubmit={async (e) => {
+      e.preventDefault();
+      if (!ready) return;
+      const r = await draft.run({ body: { description: description.trim(), ...(name.trim() === '' ? {} : { name: name.trim() }), effort } });
+      if (r.ok) router.push(appEditorHref(r.data.app.id) as never);
+    }}>
+      <TextArea label="What should the app do?" required rows={5} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} data-autofocus
+        placeholder="For example: a board for the maintenance team showing vehicles off the road by unit, the part each one is waiting for, and a button to raise a work order's priority."
+        hint="Say who it is for, what they need to see and what they need to do. Silo drafts it from your organisation model (the types, links and Actions you can see), and you can change anything afterwards, by hand or by asking." />
+      <TextField label="Name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} hint="Optional: leave it blank and Silo names it." />
+      <EffortSlider value={effort} onChange={setEffort} />
+      {draft.error !== undefined ? <ErrorMessage error={draft.error} /> : null}
+      <FormActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" icon="sparkle" pending={draft.pending} blocked={draft.blocked} disabled={!ready}>Draft the app</Button>
+      </FormActions>
+    </form>
+  );
+}
+
+/** A template over the organisation's own types, or a blank page; checked and previewed before it is made. */
+function FromTemplate({ blank, onClose, onCreate, pending, error }: {
+  blank: boolean; onClose: () => void; onCreate: (body: CreateBody) => Promise<{ ok: boolean }>; pending: boolean; error: unknown;
 }) {
   const { data: vocabulary } = useVocabulary();
   const templates = useQuery('listAppTemplates', {});
@@ -202,7 +254,7 @@ function NewApp({ onClose, onCreate, pending, error }: {
   const [actionTypeId, setActionTypeId] = useState('');
   const [geoPropertyId, setGeoPropertyId] = useState('');
   const [measurePropertyId, setMeasurePropertyId] = useState('');
-  const chosen: Template | undefined = templates.data?.templates.find((t) => t.name === template);
+  const chosen: Template | undefined = blank ? undefined : templates.data?.templates.find((t) => t.name === template);
   const type = vocabulary?.objectTypes.find((t) => t.id === objectTypeId);
   const typeActions = (actions.data?.actionTypes ?? []).filter((a) => a.current?.objectTypeId === objectTypeId);
   const needs = (b: Template['requires'][number]) => chosen?.requires.includes(b) === true;
@@ -219,72 +271,72 @@ function NewApp({ onClose, onCreate, pending, error }: {
       },
     },
   };
-  const ready = name.trim() !== '' && !missing;
+  const ready = name.trim() !== '' && !missing && (blank || chosen !== undefined);
   const shown = preview.data;
   return (
-    <Dialog open onClose={onClose} title="New app" size="lg" busy={pending}>
-      <form className={styles.form} onSubmit={async (e) => {
-        e.preventDefault();
-        if (ready) await onCreate(body);
-      }}>
-        <TextField label="Name" required maxLength={200} value={name} onChange={(e) => {
-          setName(e.target.value);
-          preview.reset();
-        }} data-autofocus />
-        <SelectField label="Start from" value={template} onChange={(e) => {
+    <form className={styles.form} onSubmit={async (e) => {
+      e.preventDefault();
+      if (ready) await onCreate(body);
+    }}>
+      <TextField label="Name" required maxLength={200} value={name} onChange={(e) => {
+        setName(e.target.value);
+        preview.reset();
+      }} data-autofocus />
+      {blank ? null : (
+        <SelectField label="Template" required value={template} placeholder="Choose a template" onChange={(e) => {
           setTemplate(e.target.value);
           preview.reset();
-        }} options={[{ value: '', label: 'A blank page' }, ...(templates.data?.templates ?? []).map((t) => ({ value: t.name, label: t.description }))]} />
-        {chosen !== undefined ? (
-          <div className={styles.fields}>
-            <SelectField label="Over" required value={objectTypeId} placeholder="Choose an object type" onChange={(e) => {
-              setObjectTypeId(e.target.value);
-              setActionTypeId('');
-              setGeoPropertyId('');
-              setMeasurePropertyId('');
-              preview.reset();
-            }} options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
-            {objectTypeId !== '' && (needs('actionTypeId') || typeActions.length > 0) ? (
-              <SelectField label={needs('actionTypeId') ? 'Action' : 'Action (optional)'} required={needs('actionTypeId')} value={actionTypeId} placeholder="None"
-                onChange={(e) => setActionTypeId(e.target.value)} options={typeActions.map((a) => ({ value: a.id, label: a.displayName }))}
-                hint={needs('actionTypeId') && typeActions.length === 0 ? 'This type has no confirmed Action yet.' : undefined} />
-            ) : null}
-            {objectTypeId !== '' && needs('geoPropertyId') ? (
-              <SelectField label="Where" required value={geoPropertyId} placeholder="Choose a property" onChange={(e) => setGeoPropertyId(e.target.value)}
-                options={(type?.properties ?? []).filter((p) => p.dataType === 'geopoint' || p.dataType === 'geoshape').map((p) => ({ value: p.identityId, label: p.displayName }))} />
-            ) : null}
-            {objectTypeId !== '' && needs('measurePropertyId') ? (
-              <SelectField label="Measure" required value={measurePropertyId} placeholder="Choose a property" onChange={(e) => setMeasurePropertyId(e.target.value)}
-                options={(type?.properties ?? []).filter((p) => ['integer', 'decimal', 'money', 'duration'].includes(p.dataType)).map((p) => ({ value: p.identityId, label: p.displayName }))} />
+        }} options={(templates.data?.templates ?? []).map((t) => ({ value: t.name, label: t.description }))} />
+      )}
+      {chosen !== undefined ? (
+        <div className={styles.fields}>
+          <SelectField label="Over" required value={objectTypeId} placeholder="Choose an object type" onChange={(e) => {
+            setObjectTypeId(e.target.value);
+            setActionTypeId('');
+            setGeoPropertyId('');
+            setMeasurePropertyId('');
+            preview.reset();
+          }} options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+          {objectTypeId !== '' && (needs('actionTypeId') || typeActions.length > 0) ? (
+            <SelectField label={needs('actionTypeId') ? 'Action' : 'Action (optional)'} required={needs('actionTypeId')} value={actionTypeId} placeholder="None"
+              onChange={(e) => setActionTypeId(e.target.value)} options={typeActions.map((a) => ({ value: a.id, label: a.displayName }))}
+              hint={needs('actionTypeId') && typeActions.length === 0 ? 'This type has no confirmed Action yet.' : undefined} />
+          ) : null}
+          {objectTypeId !== '' && needs('geoPropertyId') ? (
+            <SelectField label="Where" required value={geoPropertyId} placeholder="Choose a property" onChange={(e) => setGeoPropertyId(e.target.value)}
+              options={(type?.properties ?? []).filter((p) => p.dataType === 'geopoint' || p.dataType === 'geoshape').map((p) => ({ value: p.identityId, label: p.displayName }))} />
+          ) : null}
+          {objectTypeId !== '' && needs('measurePropertyId') ? (
+            <SelectField label="Measure" required value={measurePropertyId} placeholder="Choose a property" onChange={(e) => setMeasurePropertyId(e.target.value)}
+              options={(type?.properties ?? []).filter((p) => ['integer', 'decimal', 'money', 'duration'].includes(p.dataType)).map((p) => ({ value: p.identityId, label: p.displayName }))} />
+          ) : null}
+        </div>
+      ) : null}
+      {shown !== undefined ? (
+        <Panel>
+          <div className={styles.stackTight}>
+            <strong>{shown.findings.length === 0 ? 'It validates.' : `${plural(shown.findings.length, 'thing')} to fix after it is made:`}</strong>
+            {shown.findings.length > 0 ? <ul className={styles.plainList}>{shown.findings.map((f, i) => <li key={i}><span className={styles.mono}>{f.path}</span>: {f.message}</li>)}</ul> : null}
+            {shown.rendered !== null ? (
+              <>
+                <span className={styles.muted}>As you would see it: {plural(shown.rendered.widgets.length, 'widget')}{shown.rendered.withheld > 0 ? `, ${plural(shown.rendered.withheld, 'element')} withheld from you` : ''}.</span>
+                <ul className={styles.plainList}>{shown.rendered.widgets.filter((w) => w.status !== 'available').map((w) => (
+                  <li key={w.id}><span className={styles.mono}>{w.id}</span>: {w.status === 'unavailable' ? 'not available' : w.status === 'disabled' ? 'disabled' : 'partly shown'}{w.reason !== null ? `, ${w.reason}` : ''}</li>
+                ))}</ul>
+                {shown.rendered.statement !== null ? <span className={styles.muted}>{shown.rendered.statement}</span> : null}
+              </>
             ) : null}
           </div>
-        ) : null}
-        {shown !== undefined ? (
-          <Panel>
-            <div className={styles.stackTight}>
-              <strong>{shown.findings.length === 0 ? 'It validates.' : `${plural(shown.findings.length, 'thing')} to fix after it is made:`}</strong>
-              {shown.findings.length > 0 ? <ul className={styles.plainList}>{shown.findings.map((f, i) => <li key={i}><span className={styles.mono}>{f.path}</span>: {f.message}</li>)}</ul> : null}
-              {shown.rendered !== null ? (
-                <>
-                  <span className={styles.muted}>As you would see it: {plural(shown.rendered.widgets.length, 'widget')}{shown.rendered.withheld > 0 ? `, ${plural(shown.rendered.withheld, 'element')} withheld from you` : ''}.</span>
-                  <ul className={styles.plainList}>{shown.rendered.widgets.filter((w) => w.status !== 'available').map((w) => (
-                    <li key={w.id}><span className={styles.mono}>{w.id}</span>: {w.status === 'unavailable' ? 'not available' : w.status === 'disabled' ? 'disabled' : 'partly shown'}{w.reason !== null ? `, ${w.reason}` : ''}</li>
-                  ))}</ul>
-                  {shown.rendered.statement !== null ? <span className={styles.muted}>{shown.rendered.statement}</span> : null}
-                </>
-              ) : null}
-            </div>
-          </Panel>
-        ) : null}
-        {preview.error !== undefined ? <ErrorMessage error={preview.error} /> : null}
-        {error !== undefined ? <ErrorMessage error={error} /> : null}
-        <FormActions>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button pending={preview.pending} blocked={preview.blocked} disabled={!ready} onClick={() => void preview.run({ body: body as never })}>Check it first</Button>
-          <Button type="submit" variant="primary" pending={pending} disabled={!ready}>Create the app</Button>
-        </FormActions>
-      </form>
-    </Dialog>
+        </Panel>
+      ) : null}
+      {preview.error !== undefined ? <ErrorMessage error={preview.error} /> : null}
+      {error !== undefined ? <ErrorMessage error={error} /> : null}
+      <FormActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button pending={preview.pending} blocked={preview.blocked} disabled={!ready} onClick={() => void preview.run({ body: body as never })}>Check it first</Button>
+        <Button type="submit" variant="primary" pending={pending} disabled={!ready}>Create the app</Button>
+      </FormActions>
+    </form>
   );
 }
 

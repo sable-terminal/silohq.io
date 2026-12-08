@@ -6,6 +6,8 @@
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(48px, auto); gap: var(--space-3); }
 .fixed { grid-auto-rows: 48px; }
 .cell { min-width: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); overflow: auto; }
+/* A widget's title (8 Dec 2026): its frame's heading, in the author's words. */
+.cellTitle { margin: 0 0 var(--space-2); font-size: var(--text-sm, 0.875rem); font-weight: 600; color: var(--text); line-height: 1.3; }
 .c1 { grid-column-start: 1; }
 .c2 { grid-column-start: 2; }
 .c3 { grid-column-start: 3; }

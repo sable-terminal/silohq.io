@@ -21,6 +21,8 @@ export interface StudioDeps {
   databases: Databases;
   services: ServiceClient;
   logger: Logger;
+  /** Wakes the worker that drafts apps (drafting.service.ts), after a request is recorded. */
+  wake?: () => void;
 }
 
 export type Context = Pick<HandlerContext, 'request' | 'correlationId' | 'caller'>;

@@ -27,8 +27,9 @@ export type VocabularyRole = (typeof VOCABULARY_ROLES)[number];
 
 /** Which services may use which role. A service outside a role's list is refused. */
 export const ROLE_CALLERS: Readonly<Record<VocabularyRole, readonly ServiceName[]>> = {
-  compile: ['compile', 'ask'],
-  compile_advanced: ['compile', 'ask'],
+  // Studio (8 Dec 2026): an app drafted from a person's description, or changed as they ask, by the same models.
+  compile: ['compile', 'ask', 'studio'],
+  compile_advanced: ['compile', 'ask', 'studio'],
   resolution: ['resolution', 'fde-orchestrator'],
   recognition: ['recognition'],
   fde: ['fde-orchestrator'],

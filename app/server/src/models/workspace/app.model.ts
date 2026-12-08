@@ -15,7 +15,7 @@ export interface App {
   visibility: 'private' | 'shared' | 'published';
   /** Latest published version. The service checks it belongs to this app and is published. */
   currentVersionId: string | null;
-  generatedBy: 'ai_fde' | null;
+  generatedBy: 'ai_fde' | 'ai_builder' | null;
   requireFullClearance: boolean;
   createdAt: string;
   updatedAt: string;
@@ -35,7 +35,7 @@ export interface NewApp {
   kind: 'app' | 'object_view_layout';
   visibility?: 'private' | 'shared' | 'published';
   currentVersionId?: string | null;
-  generatedBy?: 'ai_fde' | null;
+  generatedBy?: 'ai_fde' | 'ai_builder' | null;
   requireFullClearance?: boolean;
   createdAt?: string;
   updatedAt?: string;

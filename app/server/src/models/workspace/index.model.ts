@@ -5,6 +5,7 @@ export * from './aiAgent.model.ts';
 export * from './analysisStep.model.ts';
 export * from './app.model.ts';
 export * from './appBranch.model.ts';
+export * from './appDrafting.model.ts';
 export * from './appPublication.model.ts';
 export * from './appReference.model.ts';
 export * from './appRelease.model.ts';

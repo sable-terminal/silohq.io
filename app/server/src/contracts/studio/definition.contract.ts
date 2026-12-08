@@ -49,7 +49,8 @@ export const variable = z.discriminatedUnion('kind', [
 ]);
 export type AppVariable = z.infer<typeof variable>;
 
-const base = { id, grid: gridPlacement, visibleWhen: cel.optional() };
+/** title (8 Dec 2026): the heading its frame shows, in the author's words; absent, the frame names what it shows. */
+const base = { id, grid: gridPlacement, visibleWhen: cel.optional(), title: z.string().trim().min(1).max(120).optional() };
 const emits = z.strictObject({ selectionChanged: variableName }).partial().optional();
 
 export const WIDGET_KINDS = [

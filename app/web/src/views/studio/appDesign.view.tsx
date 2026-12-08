@@ -369,6 +369,8 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
         <IconButton size="sm" icon="trash" label={`Remove this ${kindLabel(widget.kind).toLowerCase()}`} onClick={onRemove} />
       </div>
       <div className={styles.inspectorFields}>
+        <TextField label="Title" maxLength={120} value={widget.title ?? ''} placeholder={kindLabel(widget.kind)} hint="Optional: the heading its frame shows."
+          onChange={(e) => patch({ title: e.target.value.trim() === '' ? undefined : e.target.value })} />
         {['objectTable', 'objectList', 'chart', 'map', 'canvasEmbed'].includes(widget.kind) || (widget.kind === 'metric' && widget.metricId === undefined)
           ? source('source', ['objectSet'], 'Shows') : null}
         {['propertyList', 'objectViewEmbed', 'timeline'].includes(widget.kind) ? source('source', ['selection'], 'Shows the object picked into') : null}

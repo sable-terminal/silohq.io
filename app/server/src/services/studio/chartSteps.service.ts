@@ -13,6 +13,7 @@
 // naming the part, never approximated. Where a typed filter keeps a different set from the CEL
 // one, the difference is a note: CEL's `!=` keeps an object with no value, a step's never does.
 
+import { isoToday } from '../../utils/time.util.ts';
 import type { z } from 'zod';
 import type { AnalysisStepInput } from '../../contracts/compile/analysis.contract.ts';
 import type { OntologyManifest, PropertyView } from '../../contracts/ontology/manifest.contract.ts';
@@ -128,7 +129,7 @@ export function stepsOfChart(def: AppDefinition, widgetId: string, manifest: Ont
     if (variable.filter !== undefined) {
       const declared = new Map(variable.filter.properties.map((id) => start.properties.find((p) => p.identityId === id && p.status === 'active'))
         .filter((p): p is PropertyView => p !== undefined).map((p) => [p.apiName, p]));
-      const reading = readFilter(variable.filter.cel, declared, bindings);
+      const reading = readFilter(variable.filter.cel, declared, { ...bindings, today: isoToday() });
       if (reading.kind === 'value' && reading.value !== true) {
         return { code: 'studio.chart_filter_never', reason: 'with the values set, the app\'s filter keeps no object, so there is nothing to analyse' };
       }

@@ -10,6 +10,7 @@
 import * as transfer from '../studio/transfer.contract.ts';
 import * as ap from '../studio/app.contract.ts';
 import * as ly from '../studio/layout.contract.ts';
+import * as dr from '../studio/drafting.contract.ts';
 import { definePublicRoute, type PublicRoute } from './publicRoute.contract.ts';
 
 const publish = { permission: 'app.publish' };
@@ -55,6 +56,32 @@ export const createApp = definePublicRoute({
     name: 'createApp', method: 'POST', path: '/studio/apps', session: 'complete', permission: { permission: 'app.create' },
     body: ap.createApp.body, response: ap.createApp.response, status: 201, forwards: ap.createApp,
     call: (input) => ({ body: input.body }), reply: (output) => output,
+  });
+
+// Apps drafted by Silo's AI (8 Dec 2026): a new app from a description needs app.create; asking for a change to a
+// draft, reading what was asked and undoing a change are the editor's own (studio decides per app).
+export const draftApp = definePublicRoute({
+    name: 'draftApp', method: 'POST', path: '/studio/app-drafts', session: 'complete', permission: { permission: 'app.create' },
+    body: dr.draftApp.body, response: dr.draftApp.response, status: 201, forwards: dr.draftApp,
+    call: (input) => ({ body: input.body }), reply: (output) => output,
+  });
+
+export const askToChangeApp = definePublicRoute({
+    name: 'askToChangeApp', method: 'POST', path: '/studio/apps/:appId/drafting', session: 'complete', ownRecords: true,
+    params: dr.askToChangeApp.params, body: dr.askToChangeApp.body, response: dr.askToChangeApp.response, status: 201, forwards: dr.askToChangeApp,
+    call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+  });
+
+export const listAppDrafting = definePublicRoute({
+    name: 'listAppDrafting', method: 'GET', path: '/studio/apps/:appId/drafting', session: 'complete', ownRecords: true,
+    params: dr.listAppDrafting.params, response: dr.listAppDrafting.response, forwards: dr.listAppDrafting,
+    call: (input) => ({ params: input.params }), reply: (output) => output,
+  });
+
+export const undoAppDrafting = definePublicRoute({
+    name: 'undoAppDrafting', method: 'POST', path: '/studio/apps/:appId/drafting/:draftingId/undo', session: 'complete', ownRecords: true,
+    params: dr.undoAppDrafting.params, body: dr.undoAppDrafting.body, response: dr.undoAppDrafting.response, forwards: dr.undoAppDrafting,
+    call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
   });
 
 export const listApps = definePublicRoute({
@@ -266,4 +293,5 @@ export const STUDIO_ROUTES: readonly PublicRoute[] = [
   listAppPublications,
   withdrawAppPublication,
   listAppTemplates,
+  draftApp, askToChangeApp, listAppDrafting, undoAppDrafting,
 ];

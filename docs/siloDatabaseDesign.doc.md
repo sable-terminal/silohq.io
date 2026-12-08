@@ -1092,7 +1092,7 @@ Columns:
 - `organisation_id` uuid, not null.
 - `call_id` uuid, not null. Idempotency id issued by model-gateway; a retried delivery cannot double count. Added.
 - `correlation_id` uuid, not null. Joins all calls of one compile or one FDE task, and the audit events and `billing.token_transactions` rows of the same request.
-- `caller_service` text, not null. Check: `compile`, `resolution`, `recognition`, `fde-orchestrator`, `siloes-import`, `connect-registry` (the callers named in ch 7.5).
+- `caller_service` text, not null. Check: `compile`, `resolution`, `recognition`, `fde-orchestrator`, `siloes-import`, `connect-registry` (the callers named in ch 7.5); later `ask`, `connector-builder`, `ontology`, `executor`, `workspace`, `index-builder`, `actions`, and `studio` (an app drafted from a description, 8 Dec 2026).
 - `request_type` text, not null. Check: `vocabulary`, `document_extraction` (ch 7.8), `embedding` (decision 2026-11-15), `transcription` (D318). Document extraction and transcription are the carve-out and are only possible when the organisation enabled it on the Silo.
 - `model` text, not null. Model identifier as returned by the provider or self-hosted deployment.
 - `model_route` text, not null. Fleet route name (routes never leave the residency). Added.
@@ -3318,7 +3318,7 @@ Columns:
 - `kind` text, not null. Values `app`, `object_view_layout`.
 - `visibility` text, not null, default `private`. Values `private`, `shared`, `published`.
 - `current_version_id` uuid, null. Latest published version; deferrable initially deferred foreign key (circular with `app_versions`). Check in service: the version belongs to this app and is `published`.
-- `generated_by` text, null. Values `ai_fde`. Check: in (`ai_fde`).
+- `generated_by` text, null. Values `ai_fde` (an AI FDE proposal a person accepted), `ai_builder` (drafted by Silo's AI from a person's description, 8 Dec 2026).
 - `require_full_clearance` boolean, not null, default false.
 - `created_at` timestamptz, not null, default now().
 - `updated_at` timestamptz, not null, default now(). Added.
@@ -3417,6 +3417,33 @@ Keys: primary key `(id)`; `unique (organisation_id, id)`; partial unique `(organ
 References: `(organisation_id, app_id) → workspace.apps`; `(organisation_id, transferred_to)`, `(organisation_id, transferred_from) → iam.memberships`.
 Indexes: review queue `(organisation_id, transferred_to, created_at) where reviewed_at is null`; `(organisation_id, transferred_from)`.
 Security: RLS standard. Rows cannot be deleted, only resolved (trigger). Written by studio service.
+
+### `workspace.app_drafting`
+Purpose: what a person asked Silo's AI to build or change in an app's draft (8 Dec 2026), how it went, and what Undo puts back. Added for the AI app builder (docs/siloAppBuilder.doc.md).
+Columns:
+- `id` uuid, not null.
+- `organisation_id` uuid, not null.
+- `app_id` uuid, not null.
+- `requested_by` uuid, not null. A membership.
+- `mode` text, not null. Values `create` (a new app's first draft from a description), `change` (the open draft changed as asked).
+- `request` text, not null. The person's own words, 1 to 2,000 characters.
+- `effort` text, not null. Values `low`, `medium`, `high`.
+- `named_by_person` boolean, not null, default false. A new app the person named keeps its name; otherwise the AI names it.
+- `state` text, not null, default `queued`. Values `queued`, `working`, `done`, `failed`, `cancelled`.
+- `job_id` uuid, null. The background job that drafts it.
+- `draft_version` integer, not null. The draft it was asked of.
+- `base_lock_version` integer, null. The draft's lock as the person read it: a draft saved since is never written over.
+- `before_definition` jsonb, null. A change: the draft's definition when asked, which Undo puts back.
+- `after_lock_version` integer, null. The draft's lock as Silo saved it: Undo only while it is still this.
+- `assumptions`, `not_done` jsonb, not null, default `[]`. The AI's words to the person.
+- `findings` integer, null. Things to fix the saved draft still has.
+- `failure_code`, `failure_message` text, null.
+- `created_at` timestamptz, not null, default now(); `finished_at`, `undone_at` timestamptz, null.
+Checks: `finished_at` set exactly when the state is `done`, `failed` or `cancelled`; `undone_at` only on a finished change.
+Keys: primary key `(id)`; `unique (organisation_id, id)`; partial unique `(organisation_id, app_id) where state in ('queued', 'working')` (one at a time per app).
+References: `(organisation_id, app_id) → workspace.apps`; `(organisation_id, requested_by) → iam.memberships`.
+Indexes: `(organisation_id, app_id, created_at desc)`.
+Security: RLS standard. Identity, request and draft columns frozen (trigger). Written by studio service.
 
 ### `workspace.ask_threads`
 Purpose: a person's private Ask conversation, optionally scoped to a page, object, set, app, scenario or saved view. Spec chapter 36.

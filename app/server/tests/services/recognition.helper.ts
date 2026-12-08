@@ -120,6 +120,8 @@ export async function startRecognitionCell(services: {
      * cell's own (none): a mailbox's first page of 100 threads ran past the tests' 50 and Gmail's threads were dropped.
      */
     bounds?: Record<string, string>;
+    /** Roles the stand-in model also answers, beside recognition, extraction and the AI FDE (compile's, for Studio's drafting). */
+    standInRoles?: string[];
     /** D389: an embedding route on the stand-in model (vectors of the text's words). */
     embeddings?: boolean;
   } = {}): Promise<RecognitionCell> {
@@ -175,7 +177,7 @@ export async function startRecognitionCell(services: {
   const routesFile = path.join(dir, 'routes.json');
   // The stand-in model answers each role a caller does not route itself (npm run try routes extraction to Gemini, D381).
   const routed = new Set((options.extraRoutes ?? []).map((r) => r['role']));
-  writeFileSync(routesFile, JSON.stringify([...['recognition', 'document_extraction', 'fde'].filter((role) => !routed.has(role)).map((role) => ({
+  writeFileSync(routesFile, JSON.stringify([...['recognition', 'document_extraction', 'fde', ...(options.standInRoles ?? [])].filter((role) => !routed.has(role)).map((role) => ({
     role, provider: 'self_hosted', endpoint: `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`, model: 'open-weights-test',
     region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096,
   })), ...(options.embeddings === true && !routed.has('embedding') ? [{

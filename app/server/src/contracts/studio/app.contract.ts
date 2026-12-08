@@ -64,7 +64,8 @@ export const appView = z.object({
   visibility: z.enum(['private', 'shared', 'published']),
   ownerMembershipId: z.uuid(),
   currentVersionId: z.uuid().nullable(),
-  generatedBy: z.enum(['ai_fde']).nullable(),
+  /** ai_fde: an AI FDE's proposal a person accepted; ai_builder: drafted by Silo's AI from a person's description (8 Dec 2026). */
+  generatedBy: z.enum(['ai_fde', 'ai_builder']).nullable(),
   requireFullClearance: z.boolean(),
   archivedAt: z.string().nullable(),
   createdAt: z.string(),

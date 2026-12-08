@@ -160,8 +160,9 @@ function OpenApp({ opened, version }: { opened: Opened; version: number | undefi
                   const s = status.get(w.id);
                   const [col, row, colSpan, rowSpan] = w.grid;
                   return (
-                    <section key={w.id} aria-label={w.kind === 'markdown' ? 'Text' : w.id.replaceAll('_', ' ')}
+                    <section key={w.id} aria-label={w.title ?? (w.kind === 'markdown' ? 'Text' : w.id.replaceAll('_', ' '))}
                       className={[grid.cell, grid[`c${col}`], grid[`w${colSpan}`], grid[`r${Math.min(row, 200)}`], grid[`h${Math.min(rowSpan, 50)}`]].join(' ')}>
+                      {w.title !== undefined ? <h3 className={grid.cellTitle}>{w.title}</h3> : null}
                       {s?.status === 'unavailable' ? <p className={styles.muted}>Not available: {s.reason ?? 'its data is not visible to you'}</p> : (
                         <>
                           {s?.status === 'reduced' ? <p className={styles.muted}>{s.reason ?? 'Part of this is not visible to you.'}</p> : null}

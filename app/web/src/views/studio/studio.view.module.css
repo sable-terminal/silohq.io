@@ -427,3 +427,40 @@
 .deviationScale { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(to right, rgb(31, 97, 219), rgb(158, 163, 173), rgb(219, 51, 41)); }
 .ok { color: var(--ok); }
 .bad { color: var(--danger); }
+
+/* Ask Silo to change the app (8 Dec 2026): the person's words, the effort, and the button, in one box above the page. */
+.askBar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+}
+
+.askBar textarea {
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  resize: vertical;
+  min-height: 2.6em;
+  box-shadow: none;
+}
+
+.askBar textarea:focus-visible {
+  outline: none;
+}
+
+.askBar:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent);
+}
+
+.askBarControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

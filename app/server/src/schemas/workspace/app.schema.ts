@@ -15,7 +15,7 @@ const columns = {
   kind: z.enum(['app', 'object_view_layout']),
   visibility: z.enum(['private', 'shared', 'published']),
   currentVersionId: column.uuid().nullable(),
-  generatedBy: z.enum(['ai_fde']).nullable(),
+  generatedBy: z.enum(['ai_fde', 'ai_builder']).nullable(),
   requireFullClearance: column.bool(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),

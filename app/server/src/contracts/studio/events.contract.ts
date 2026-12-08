@@ -17,6 +17,8 @@ export const STUDIO_EVENTS = [
   'app_package_exported', 'app_package_imported',
   // Object view layouts (34.7): a custom layout published for a type, or invalidated by an ontology change.
   'object_view_layout_published', 'object_view_layout_invalidated',
+  // Apps drafted by Silo's AI (8 Dec 2026): asked for (a new app or a change), drafted into the draft, a change undone.
+  'app_drafting_asked', 'app_drafted_by_ai', 'app_ai_change_undone',
 ] as const;
 
 /**

@@ -16,6 +16,7 @@
 // federated engine and entity resolution, and are refused as unresolvable until the state
 // plane resolves through them.
 
+import { isoToday } from '../../utils/time.util.ts';
 import { createHash } from 'node:crypto';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import type { SetReference } from '../../contracts/gateway/live.contract.ts';
@@ -90,10 +91,10 @@ const unresolvable = (): Resolution => ({ outcome: 'refused', reason: 'unresolva
 
 /** Evaluates a saved set's predicate over an object's properties by API name. */
 export function predicateOf(cel: string): (object: Record<string, unknown>, now: Date) => boolean {
-  const program = compileCel(cel, { object: 'map', now: 'timestamp' });
+  const program = compileCel(cel, { object: 'map', now: 'timestamp', today: 'string' });
   return (object, now) => {
     try {
-      return program.evaluate({ object, now }, { steps: 10_000, timeMs: 10 }) === true;
+      return program.evaluate({ object, now, today: isoToday(now) }, { steps: 10_000, timeMs: 10 }) === true;
     } catch {
       return false;
     }

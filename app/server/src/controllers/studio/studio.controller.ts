@@ -21,6 +21,8 @@ import type { listInheritedApps, reviewInheritedApp, transferApps } from '../../
 import * as transfers from '../../services/studio/transfer.service.ts';
 import * as sharing from '../../services/studio/sharing.service.ts';
 import { TEMPLATE_CATALOGUE } from '../../services/studio/templates.service.ts';
+import type { askToChangeApp, draftApp, listAppDrafting, undoAppDrafting } from '../../contracts/studio/drafting.contract.ts';
+import * as drafting from '../../services/studio/drafting.service.ts';
 
 export function studioController(deps: StudioDeps) {
   /** A keyed create's replay: the app as created, with its first draft. */
@@ -42,6 +44,21 @@ export function studioController(deps: StudioDeps) {
       replay: replayCreated,
     } satisfies RouteHandlers<typeof createApp>,
     listApps: { handle: async (input, ctx) => ({ apps: await apps.list(deps, ctx, input.query.filter, input.query.limit, input.query.kind) }) } satisfies RouteHandlers<typeof listApps>,
+    // Apps drafted by Silo's AI (8 Dec 2026): a description, a change asked for, what was asked, and a change undone.
+    draftApp: {
+      handle: (input, ctx) => drafting.startDraft(deps, ctx, input.body),
+      resultRef: (out) => out.drafting.id,
+      replay: (ref, ctx) => drafting.readMade(deps, ctx, ref!),
+    } satisfies RouteHandlers<typeof draftApp>,
+    askToChangeApp: {
+      handle: (input, ctx) => drafting.startChange(deps, ctx, input.params.appId, input.body),
+    } satisfies RouteHandlers<typeof askToChangeApp>,
+    listAppDrafting: {
+      handle: async (input, ctx) => ({ drafting: await drafting.list(deps, ctx, input.params.appId) }),
+    } satisfies RouteHandlers<typeof listAppDrafting>,
+    undoAppDrafting: {
+      handle: (input, ctx) => drafting.undo(deps, ctx, input.params.appId, input.params.draftingId),
+    } satisfies RouteHandlers<typeof undoAppDrafting>,
     getApp: { handle: (input, ctx) => apps.read(deps, ctx, input.params.appId) } satisfies RouteHandlers<typeof getApp>,
     getAppVersion: {
       handle: (input, ctx) => apps.readVersion(deps, ctx, input.params.appId, input.params.version),

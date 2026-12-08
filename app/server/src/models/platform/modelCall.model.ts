@@ -25,7 +25,8 @@ export interface ModelCall {
     | 'executor'
     | 'workspace'
     | 'index-builder'
-    | 'actions';
+    | 'actions'
+    | 'studio';
   requestType:
     | 'vocabulary'
     | 'document_extraction'
@@ -80,7 +81,8 @@ export interface NewModelCall {
     | 'executor'
     | 'workspace'
     | 'index-builder'
-    | 'actions';
+    | 'actions'
+    | 'studio';
   requestType:
     | 'vocabulary'
     | 'document_extraction'

@@ -14,6 +14,7 @@
 // Every sub-run is the engine's own: the reader's permissions, its bounds and refusals. A
 // member set larger than one answer may cover is refused, never truncated.
 
+import { isoToday } from '../../utils/time.util.ts';
 import { createHash } from 'node:crypto';
 import type { QueryResult, ResultObject, RunOutcome } from '../../contracts/executor/result.contract.ts';
 import { getObjectSet, type SetDefinition } from '../../contracts/ontology/objectSet.contract.ts';
@@ -50,15 +51,16 @@ class SetRefused extends Error {
   }
 }
 
-/** Values for names a predicate reads besides object and now: an app's parameter variables (spec 35.2). Never in the CEL text. */
+/** Values for names a predicate reads besides object, now and today: an app's parameter variables (spec 35.2). Never in the CEL text. */
 export type SetBindings = Readonly<Record<string, string | number | boolean | null | readonly (string | number)[]>>;
 
 export const predicateTest = (cel: string, bindings: SetBindings = {}): ((subject: Record<string, unknown>) => boolean) => {
-  const program = compileCel(cel, { object: 'map', now: 'timestamp', ...Object.fromEntries(Object.keys(bindings).map((name) => [name, 'dyn' as const])) });
+  const program = compileCel(cel, { object: 'map', now: 'timestamp', today: 'string', ...Object.fromEntries(Object.keys(bindings).map((name) => [name, 'dyn' as const])) });
   const now = new Date();
+  const today = isoToday(now);
   return (subject) => {
     try {
-      return program.evaluate({ ...bindings, object: subject, now }, PREDICATE_BOUNDS) === true;
+      return program.evaluate({ ...bindings, object: subject, now, today }, PREDICATE_BOUNDS) === true;
     } catch {
       return false;
     }
