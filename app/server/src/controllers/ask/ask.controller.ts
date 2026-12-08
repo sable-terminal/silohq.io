@@ -1,5 +1,7 @@
 // Ask's endpoints: contracts to the service, nothing more.
 
+import { listAskThreadShares, listSharedAskThreads, readSharedAskThread, revokeAskThreadShare, runSharedAskTurn, shareAskThread } from '../../contracts/ask/share.contract.ts';
+import * as sharing from '../../services/ask/shares.service.ts';
 import type {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
@@ -25,6 +27,12 @@ export function askController(deps: AskDeps) {
       handle: (input, ctx) => asking.renameThread(deps, ctx, input.params.threadId, input.body.title),
     } satisfies RouteHandlers<typeof renameThread>,
     archiveThread: { handle: (input, ctx) => asking.archiveThread(deps, ctx, input.params.threadId) } satisfies RouteHandlers<typeof archiveThread>,
+    shareAskThread: { handle: (input, ctx) => sharing.shareThread(deps, ctx, input.params.threadId, input.body.membershipId) } satisfies RouteHandlers<typeof shareAskThread>,
+    listAskThreadShares: { handle: async (input, ctx) => ({ shares: await sharing.listShares(deps, ctx, input.params.threadId) }) } satisfies RouteHandlers<typeof listAskThreadShares>,
+    revokeAskThreadShare: { handle: (input, ctx) => sharing.revokeShare(deps, ctx, input.params.shareId) } satisfies RouteHandlers<typeof revokeAskThreadShare>,
+    listSharedAskThreads: { handle: async (_input, ctx) => ({ threads: await sharing.listSharedWithMe(deps, ctx) }) } satisfies RouteHandlers<typeof listSharedAskThreads>,
+    readSharedAskThread: { handle: (input, ctx) => sharing.readShared(deps, ctx, input.params.threadId) } satisfies RouteHandlers<typeof readSharedAskThread>,
+    runSharedAskTurn: { handle: (input, ctx) => sharing.runShared(deps, ctx, input.params.threadId, input.params.sequence) } satisfies RouteHandlers<typeof runSharedAskTurn>,
     widenThreadScope: {
       handle: (input, ctx) => asking.setScope(deps, ctx, input.params.threadId, input.body.scope),
     } satisfies RouteHandlers<typeof widenThreadScope>,

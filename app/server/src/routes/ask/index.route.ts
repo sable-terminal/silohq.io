@@ -2,6 +2,7 @@
 // they were opened from; each turn a compile and, for a plan, an execution under the
 // asker's own access; an answer, a refusal or a clarification, all finished replies.
 
+import { listAskThreadShares, listSharedAskThreads, readSharedAskThread, revokeAskThreadShare, runSharedAskTurn, shareAskThread } from '../../contracts/ask/share.contract.ts';
 import {
   archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
@@ -51,6 +52,8 @@ export function createAskService(options: {
         routes: [
           route(createThread, c.createThread), route(listThreads, c.listThreads), route(getThread, c.getThread),
           route(renameThread, c.renameThread), route(archiveThread, c.archiveThread), route(widenThreadScope, c.widenThreadScope),
+          route(shareAskThread, c.shareAskThread), route(listAskThreadShares, c.listAskThreadShares), route(revokeAskThreadShare, c.revokeAskThreadShare),
+          route(listSharedAskThreads, c.listSharedAskThreads), route(readSharedAskThread, c.readSharedAskThread), route(runSharedAskTurn, c.runSharedAskTurn),
           route(startAskTurn, c.startAskTurn), route(retryPendingAskTurn, c.retryPendingAskTurn), route(discardPendingAskTurn, c.discardPendingAskTurn),
           route(askQuestion, c.askQuestion), route(readAskProgress, c.readAskProgress), route(rerunTurn, c.rerunTurn), route(draftTurnTable, c.draftTurnTable), route(listTurnBehind, c.listTurnBehind),
           route(keepAskCheck, c.keepAskCheck), route(listAskChecks, c.listAskChecks), route(removeAskCheck, c.removeAskCheck), route(runAskChecks, c.runAskChecks), route(setAskWebPolicy, c.setAskWebPolicy),

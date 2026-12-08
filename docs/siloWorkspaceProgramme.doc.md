@@ -76,4 +76,16 @@ Recommended order: WS1, then WS2, which carries most of the value; WS3 and WS4 t
     the Warehouse as of when, and on which branch.
 
   Related entities were already there ("What it connects").
+- **WS5 (8 Dec).** A thread's owner shares it with named colleagues (`workspace.ask_thread_shares`; revoked, never
+  deleted; audited as ask_thread_shared and ask_thread_share_revoked).
+  - A colleague finds it under "Shared with you" in the Ask rail. They see its questions (the owner's words, which the
+    owner chose to share).
+  - They run each answer again as themselves: the compiled plan and the values the question bound, under their own
+    access now. The owner's results and Silo's replies are never shown to them.
+  - The thread stays private to its owner's own reads.
+
+  This amends 36.8: a thread is private unless its owner shares it.
+- **WS6 (8 Dec).** "Keep it live" on a thread saves each of its answers as a view, and makes a Cron of the person's own
+  that runs each again (hourly, each morning, or Monday mornings) and tells them on Home when its result differs from
+  the time before. Each Cron is theirs to change or stop.
 

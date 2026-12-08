@@ -11665,6 +11665,34 @@ create trigger skill_test_results_frozen before update on workspace.skill_test_r
 grant select, insert, update on workspace.skill_test_results to silo_app;
 grant select on workspace.skill_test_results to silo_report;
 
+-- workspace.ask_thread_shares (8 Dec 2026, WS5; amends 36.8): an Ask thread its owner shares with named colleagues. Each
+-- sees the owner's questions (the owner chose to share their words) and runs every answer again under their own access:
+-- the owner's results are never copied to them. Revoked, never deleted.
+create table workspace.ask_thread_shares (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  thread_id              uuid not null,
+  grantee_membership_id  uuid not null,
+  created_by             uuid not null,
+  created_at             timestamptz not null default now(),
+  revoked_at             timestamptz,
+  unique (organisation_id, id),
+  foreign key (organisation_id, thread_id) references workspace.ask_threads (organisation_id, id),
+  foreign key (organisation_id, grantee_membership_id) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, created_by) references iam.memberships (organisation_id, id)
+);
+comment on table workspace.ask_thread_shares is
+  'An Ask thread shared by its owner with a named colleague: they see its questions and run its answers again as themselves.';
+create unique index ask_thread_shares_one on workspace.ask_thread_shares (organisation_id, thread_id, grantee_membership_id) where revoked_at is null;
+create index ask_thread_shares_thread on workspace.ask_thread_shares (organisation_id, thread_id);
+create index ask_thread_shares_grantee on workspace.ask_thread_shares (organisation_id, grantee_membership_id);
+create index ask_thread_shares_created_by on workspace.ask_thread_shares (organisation_id, created_by);
+select platform.enable_tenant_rls('workspace.ask_thread_shares');
+create trigger ask_thread_shares_frozen before update on workspace.ask_thread_shares
+  for each row execute function platform.freeze_columns('id', 'organisation_id', 'thread_id', 'grantee_membership_id', 'created_by', 'created_at');
+grant select, insert, update on workspace.ask_thread_shares to silo_app;
+grant select on workspace.ask_thread_shares to silo_report;
+
 -- ---------------------------------------------------------------------------
 -- workspace.text_findings (D400)
 -- What a system's text holds that people total or list (purchases, invoices, bookings), found by Silo's AI reading a

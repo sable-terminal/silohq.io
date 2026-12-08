@@ -19,6 +19,7 @@ export * from './askCheck.model.ts';
 export * from './askCheckRun.model.ts';
 export * from './askPendingTurn.model.ts';
 export * from './askThread.model.ts';
+export * from './askThreadShare.model.ts';
 export * from './askTurn.model.ts';
 export * from './askWebPolicy.model.ts';
 export * from './dashboardTile.model.ts';

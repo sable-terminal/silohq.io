@@ -376,6 +376,7 @@ export const ROUTES = {
   listAskBehind: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/behind', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   listAskChecks: { method: 'GET', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: 'own', writes: false },
   listAskThreads: { method: 'GET', path: '/api/v1/ask/threads', keyed: false, session: 'complete', access: 'own', writes: false },
+  listAskThreadShares: { method: 'GET', path: '/api/v1/ask/threads/:threadId/shares', keyed: false, session: 'complete', access: 'own', writes: false },
   listAuditEvents: { method: 'GET', path: '/api/v1/audit/events', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
   listAuthEvents: { method: 'GET', path: '/api/v1/audit/auth-events', keyed: false, session: 'complete', access: { permission: 'audit.read' }, writes: false },
   listCanvasViews: { method: 'GET', path: '/api/v1/canvas/views', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -498,6 +499,7 @@ export const ROUTES = {
   listScopeTypes: { method: 'GET', path: '/api/v1/admin/scope-types', keyed: false, session: 'complete', access: { permission: 'scope.manage' }, writes: false },
   listSeats: { method: 'GET', path: '/api/v1/seats', keyed: false, session: 'complete', access: 'service', writes: false },
   listServicePrincipals: { method: 'GET', path: '/api/v1/governance/service-principals', keyed: false, session: 'complete', access: { permission: 'service_principal.manage' }, writes: false },
+  listSharedAskThreads: { method: 'GET', path: '/api/v1/ask/shared-threads', keyed: false, session: 'complete', access: 'own', writes: false },
   listSharedRecognitionLenses: { method: 'GET', path: '/api/v1/recognition/shared-lenses', keyed: false, session: 'complete', access: 'service', writes: false },
   listShortcuts: { method: 'GET', path: '/api/v1/workspace/shortcuts', keyed: false, session: 'complete', access: 'own', writes: false },
   listSiloCharges: { method: 'GET', path: '/api/v1/billing/silo-charges', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
@@ -666,6 +668,7 @@ export const ROUTES = {
   readResultPage: { method: 'GET', path: '/api/v1/results/:queryId/pages/:page', keyed: false, session: 'complete', access: 'own', writes: false },
   readSeries: { method: 'POST', path: '/api/v1/objects/series', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
   readSeriesSiloTotals: { method: 'GET', path: '/api/v1/series-siloes/:siloId/totals', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: false },
+  readSharedAskThread: { method: 'GET', path: '/api/v1/ask/shared-threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: false },
   readSharingPolicy: { method: 'GET', path: '/api/v1/workspace/sharing-policy', keyed: false, session: 'complete', access: 'own', writes: false },
   readSignInRules: { method: 'GET', path: '/api/v1/sign-in-rules', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
   readSiloFileWith: { method: 'POST', path: '/api/v1/import-siloes/:siloId/files/:fileId/readings', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: true },
@@ -779,6 +782,7 @@ export const ROUTES = {
   revokeAgent: { method: 'POST', path: '/api/v1/connect/agents/:agentId/revoke', keyed: false, session: 'complete', access: { permission: 'agent.manage' }, writes: true },
   revokeAiAgentShare: { method: 'POST', path: '/api/v1/ai-agents/:aiAgentId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeAppShare: { method: 'POST', path: '/api/v1/studio/apps/:appId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
+  revokeAskThreadShare: { method: 'POST', path: '/api/v1/ask/thread-shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeCanvasViewShare: { method: 'POST', path: '/api/v1/canvas/views/:canvasViewId/shares/:shareId/revoke', keyed: false, session: 'complete', access: 'own', writes: true },
   revokeClearance: { method: 'POST', path: '/api/v1/governance/clearances/:clearanceId/revoke', keyed: false, session: 'complete', access: { permission: 'clearance.grant' }, writes: true },
   revokeConnectionGrant: { method: 'POST', path: '/api/v1/governance/connection-grants/:grantId/revoke', keyed: false, session: 'complete', access: 'service', writes: true },
@@ -821,6 +825,7 @@ export const ROUTES = {
   runPipeline: { method: 'POST', path: '/api/v1/pipelines/:pipelineId/runs', keyed: true, session: 'complete', access: { permission: 'pipeline.save' }, writes: true },
   runRecognitionDetectors: { method: 'POST', path: '/api/v1/recognition/runs', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true },
   runRecognitionScan: { method: 'POST', path: '/api/v1/recognition/scan', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: true, timeoutMs: 270000 },
+  runSharedAskTurn: { method: 'POST', path: '/api/v1/ask/shared-threads/:threadId/turns/:sequence/runs', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   runSimulationScenario: { method: 'POST', path: '/api/v1/simulation/scenarios/:scenarioId/runs', keyed: true, session: 'complete', access: { permission: 'simulation.run' }, writes: true, timeoutMs: 270000 },
   runSkillTests: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/test-runs', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
   runStructuredPlan: { method: 'POST', path: '/api/v1/plans', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 190000 },
@@ -901,6 +906,7 @@ export const ROUTES = {
   setWritablePointTestSafe: { method: 'POST', path: '/api/v1/connect/writable-points/:pointId/test-safe', keyed: false, session: 'complete', access: 'service', writes: true },
   shareAiAgent: { method: 'POST', path: '/api/v1/ai-agents/:aiAgentId/shares', keyed: false, session: 'complete', access: { permission: 'ai_agent.save' }, writes: true },
   shareApp: { method: 'PUT', path: '/api/v1/studio/apps/:appId/shares', keyed: false, session: 'complete', access: { permission: 'app.share' }, writes: true },
+  shareAskThread: { method: 'POST', path: '/api/v1/ask/threads/:threadId/shares', keyed: false, session: 'complete', access: 'own', writes: true },
   shareCanvasView: { method: 'PUT', path: '/api/v1/canvas/views/:canvasViewId/shares', keyed: false, session: 'complete', access: { permission: 'canvas.share' }, writes: true },
   shareCron: { method: 'PUT', path: '/api/v1/crons/:cronId/shares', keyed: false, session: 'complete', access: 'own', writes: true },
   shareFile: { method: 'POST', path: '/api/v1/files/:fileId/shares', keyed: false, session: 'complete', access: { permission: 'file.share' }, writes: true },
@@ -1328,6 +1334,7 @@ export interface Routes {
   listAskBehind: typeof m4.listAskBehind;
   listAskChecks: typeof m4.listAskChecks;
   listAskThreads: typeof m4.listAskThreads;
+  listAskThreadShares: typeof m4.listAskThreadShares;
   listAuditEvents: typeof m5.listAuditEvents;
   listAuthEvents: typeof m5.listAuthEvents;
   listCanvasViews: typeof m8.listCanvasViews;
@@ -1450,6 +1457,7 @@ export interface Routes {
   listScopeTypes: typeof m3.listScopeTypes;
   listSeats: typeof m27.listSeats;
   listServicePrincipals: typeof m14.listServicePrincipals;
+  listSharedAskThreads: typeof m4.listSharedAskThreads;
   listSharedRecognitionLenses: typeof m23.listSharedRecognitionLenses;
   listShortcuts: typeof m39.listShortcuts;
   listSiloCharges: typeof m6.listSiloCharges;
@@ -1618,6 +1626,7 @@ export interface Routes {
   readResultPage: typeof m22.readResultPage;
   readSeries: typeof m22.readSeries;
   readSeriesSiloTotals: typeof m30.readSeriesSiloTotals;
+  readSharedAskThread: typeof m4.readSharedAskThread;
   readSharingPolicy: typeof m39.readSharingPolicy;
   readSignInRules: typeof m32.readSignInRules;
   readSiloFileWith: typeof m30.readSiloFileWith;
@@ -1731,6 +1740,7 @@ export interface Routes {
   revokeAgent: typeof m10.revokeAgent;
   revokeAiAgentShare: typeof m39.revokeAiAgentShare;
   revokeAppShare: typeof m34.revokeAppShare;
+  revokeAskThreadShare: typeof m4.revokeAskThreadShare;
   revokeCanvasViewShare: typeof m8.revokeCanvasViewShare;
   revokeClearance: typeof m3.revokeClearance;
   revokeConnectionGrant: typeof m14.revokeConnectionGrant;
@@ -1773,6 +1783,7 @@ export interface Routes {
   runPipeline: typeof m39.runPipeline;
   runRecognitionDetectors: typeof m23.runRecognitionDetectors;
   runRecognitionScan: typeof m23.runRecognitionScan;
+  runSharedAskTurn: typeof m4.runSharedAskTurn;
   runSimulationScenario: typeof m31.runSimulationScenario;
   runSkillTests: typeof m38.runSkillTests;
   runStructuredPlan: typeof m22.runStructuredPlan;
@@ -1853,6 +1864,7 @@ export interface Routes {
   setWritablePointTestSafe: typeof m10.setWritablePointTestSafe;
   shareAiAgent: typeof m39.shareAiAgent;
   shareApp: typeof m34.shareApp;
+  shareAskThread: typeof m4.shareAskThread;
   shareCanvasView: typeof m8.shareCanvasView;
   shareCron: typeof m25.shareCron;
   shareFile: typeof m13.shareFile;

@@ -3,6 +3,7 @@
 // executor. Every turn is a finished outcome (an answer, a refusal or a clarification),
 // keeps references only, and a retried question never compiles or charges twice.
 
+import { listAskThreadShares, listSharedAskThreads, readSharedAskThread, revokeAskThreadShare, shareAskThread } from '../../src/contracts/ask/share.contract.ts';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
@@ -712,3 +713,30 @@ describe('AI agents (D236)', () => {
     assert.ok((await cell.events('ai_agent_shared')).some((e) => e.resource?.id === agent.id && e.subjectMembershipId === bob.membershipId));
   });
 });
+
+describe('a thread shared with a named colleague (WS5)', () => {
+  test('its owner shares it; the colleague sees its questions, never the owner\'s results; revoked, it is gone for them', async () => {
+    const thread = await newThread(alice);
+    const answered = await ask(alice, thread.id, { question: 'How many open deals?' });
+    assert.equal(answered.turn.outcome, 'answer');
+    // Only its owner shares it, and only with someone in the organisation.
+    await assert.rejects(cell.call(shareAskThread, { params: { threadId: thread.id }, body: { membershipId: alice.membershipId } }, bob), { code: 'ask.thread_not_found' });
+    await assert.rejects(cell.call(shareAskThread, { params: { threadId: thread.id }, body: { membershipId: uuidv7() } }, alice), { code: 'ask.share_unknown_person' });
+    const share = await cell.call(shareAskThread, { params: { threadId: thread.id }, body: { membershipId: bob.membershipId } }, alice);
+    assert.deepEqual((await cell.call(listAskThreadShares, { params: { threadId: thread.id } }, alice)).shares.map((x) => x.granteeMembershipId), [bob.membershipId]);
+    // Still private to its owner's own reads: the colleague reads it as shared.
+    await assert.rejects(cell.call(getThread, { params: { threadId: thread.id } }, bob), { code: 'ask.thread_not_found' });
+    assert.ok((await cell.call(listSharedAskThreads, {}, bob)).threads.some((t) => t.id === thread.id && t.ownerMembershipId === alice.membershipId));
+    const read = await cell.call(readSharedAskThread, { params: { threadId: thread.id } }, bob);
+    assert.deepEqual(read.turns.map((t) => [t.question, t.outcome, t.answer]), [['How many open deals?', 'answer', true]]);
+    assert.ok(!('resultRef' in (read.turns[0] as object)) && !('reply' in (read.turns[0] as object)), 'no result or reply of the owner\'s');
+    // Someone it is not shared with sees nothing.
+    const carol = await cell.join('carol@acme.example', 'Member');
+    await assert.rejects(cell.call(readSharedAskThread, { params: { threadId: thread.id } }, carol), { code: 'ask.thread_not_shared' });
+    await cell.call(revokeAskThreadShare, { params: { shareId: share.id } }, alice);
+    await assert.rejects(cell.call(readSharedAskThread, { params: { threadId: thread.id } }, bob), { code: 'ask.thread_not_shared' });
+    assert.equal((await cell.call(listSharedAskThreads, {}, bob)).threads.some((t) => t.id === thread.id), false);
+    assert.ok((await cell.events('ask_thread_shared')).some((e) => e.resource?.id === thread.id));
+  });
+});
+

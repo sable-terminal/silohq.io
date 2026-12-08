@@ -5,6 +5,8 @@
 // checks they keep. The rail can be hidden to give the conversation the width; it steps aside on its own while something
 // Ask made is open beside the conversation.
 
+import { useDirectory } from '../../hooks/directory.hook.ts';
+import { hrefWith } from '../../utils/href.util.ts';
 import { workspaceWords, type ThreadWorkspace } from './workspace.view.ts';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -67,6 +69,8 @@ function AskRail({ place, threadId, onHide }: { place: AskPlace; threadId: strin
   const anyAnswering = (threads.data?.threads ?? []).some((t) => t.answering === true);
   useEffect(() => setAnswering(anyAnswering), [anyAnswering]);
   const groups = groupByAge(threads.data?.threads ?? []);
+  const sharedWithMe = useQuery('listSharedAskThreads', {}, { staleMs: 60_000 });
+  const people = useDirectory();
   // The page's heading where the page has none of its own (a thread); beside a page with its own, a label.
   const Title = place === 'threads' ? 'h1' : 'p';
   return (
@@ -108,6 +112,20 @@ function AskRail({ place, threadId, onHide }: { place: AskPlace; threadId: strin
             </>
           )}
         </QueryView>
+        {(sharedWithMe.data?.threads ?? []).length > 0 ? (
+          <div className={styles.group}>
+            <h2 className={styles.groupLabel}>Shared with you</h2>
+            <ul className={styles.threadList}>
+              {sharedWithMe.data!.threads.map((t) => (
+                <li key={t.id}>
+                  <Link href={hrefWith('/ask/threads/', { shared: t.id }) as never} className={styles.threadLink} title={`${t.title} · shared by ${people.nameOf(t.ownerMembershipId)}`}>
+                    <span className={styles.threadText}><span className={styles.threadTitle}>{t.title}</span><span className={styles.threadKind}>From {people.nameOf(t.ownerMembershipId)}</span></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <button type="button" className={styles.archivedToggle} aria-pressed={archived} onClick={() => setArchived(!archived)}>
           {archived ? 'Back to your open threads' : 'Show archived threads'}
         </button>

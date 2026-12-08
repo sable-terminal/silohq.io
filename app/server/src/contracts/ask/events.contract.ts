@@ -14,5 +14,7 @@ export const ASK_EVENTS = [
   'ask_artifact_made', 'ask_artifact_edited', 'ask_artifact_shown', 'ask_artifact_kept',
   // D422: a replay of what Ask made kept in Files as a video (references and counts only).
   'ask_artifact_replay_kept',
+  // WS5: a thread shared with a named colleague, and the share revoked (references only).
+  'ask_thread_shared', 'ask_thread_share_revoked',
 ] as const;
 export type AskEventName = (typeof ASK_EVENTS)[number];

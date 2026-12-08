@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
-import { FormActions, TextField } from '../../components/field.component.tsx';
+import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
@@ -27,6 +27,7 @@ import { AskReadiness } from './readiness.view.tsx';
 import { AskFrame } from './frame.view.tsx';
 import { describedFromAsk, handedOver } from '../work/kit.view.ts';
 import { composeFromAsk } from './workspace.view.ts';
+import { SharedThread, ShareThread } from './shared.view.tsx';
 import { appEditorHref } from '../../navigation/links.navigation.ts';
 import { AskInspector } from './inspector.view.tsx';
 import styles from './ask.view.module.css';
@@ -95,6 +96,16 @@ export function Threads() {
     setParams({ new: undefined, q: undefined });
     if (q !== undefined && q.trim() !== '') void start({}, q.trim());
   }, []);
+
+  // WS5: a thread a colleague shared, read as the person it was shared with.
+  const shared = params.get('shared');
+  if (shared !== null) {
+    return (
+      <AskFrame place="threads" threadId={undefined} beside={undefined}>
+        <section className={styles.main} aria-label="Shared thread"><SharedThread threadId={shared} /></section>
+      </AskFrame>
+    );
+  }
 
   return (
     <AskFrame place="threads" threadId={threadId} beside={beside}>
@@ -178,6 +189,9 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
   const router = useRouter();
   const read = useQuery('readAskThread', { params: { threadId } });
   const compose = useMutation('draftApp', { invalidates: ['listApps', 'listMyBackgroundJobs'] });
+  const [live, setLive] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const answers = (read.data?.turns ?? []).filter((t) => t.outcome === 'answer' && t.manifestId !== null);
   const questions = (read.data?.turns ?? []).flatMap((t) => (t.question === null ? [] : [t.question]));
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -204,6 +218,8 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
           onSelect: () => void compose.run({ body: { description: composeFromAsk(title ?? 'Thread', questions), effort: 'medium' } }).then((r) => {
             if (r.ok) router.push(appEditorHref(r.data.app.id) as never);
           }) },
+        { label: 'Share', icon: 'share', description: 'Named colleagues see your questions and each answer worked out again for them', onSelect: () => setSharing(true) },
+        { label: 'Keep it live', icon: 'eye', description: 'Silo runs its answers again on a schedule and tells you on Home when one changes', disabled: answers.length === 0, onSelect: () => setLive(true) },
         { label: 'Keep as a skill', icon: 'sparkle', description: 'Silo writes a skill from what you asked here, to do it the same way each time', disabled: questions.length === 0,
           onSelect: () => {
             handedOver.description = describedFromAsk(title ?? 'Thread', questions);
@@ -231,6 +247,8 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
       </Dialog>
       {rescope.error !== undefined ? <ErrorMessage error={rescope.error} /> : null}
       {compose.error !== undefined ? <ErrorMessage error={compose.error} /> : null}
+      {sharing ? <ShareThread threadId={threadId} onClose={() => setSharing(false)} /> : null}
+      {live ? <KeepLive title={title ?? 'Thread'} answers={answers.map((a) => ({ id: a.id, manifestId: a.manifestId! }))} onClose={() => setLive(false)} /> : null}
       <ConfirmDialog open={archiving} onClose={() => setArchiving(false)} title="Archive this thread?" confirmLabel="Archive"
         onConfirm={async () => {
           const outcome = await archive.run({ params: { threadId } });
@@ -240,5 +258,56 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
         <p>It moves to your archived threads and takes no new question. Its turns are kept.</p>
       </ConfirmDialog>
     </header>
+  );
+}
+
+const EVERY: { value: string; label: string; cron: string }[] = [
+  { value: 'hourly', label: 'Every hour', cron: '0 * * * *' }, { value: 'daily', label: 'Each morning at 7', cron: '0 7 * * *' },
+  { value: 'weekly', label: 'Monday mornings at 7', cron: '0 7 * * 1' },
+];
+
+/**
+ * WS6 (8 Dec 2026): a workspace kept live. Each of its answers saved as a view and run again on the schedule chosen, by a
+ * Cron of the person's own that tells them on Home when its result differs from the time before. Each is theirs to change
+ * or stop in Crons.
+ */
+function KeepLive({ title, answers, onClose }: { title: string; answers: { id: string; manifestId: string }[]; onClose: () => void }) {
+  const say = useToast();
+  const saveView = useMutation('saveWorkspaceView', { invalidates: ['listWorkspaceViews'] });
+  const cron = useMutation('createCron', { invalidates: ['listCrons'] });
+  const [every, setEvery] = useState('daily');
+  const [done, setDone] = useState(0);
+  const run = async () => {
+    const schedule = EVERY.find((e) => e.value === every)!.cron;
+    let watched = 0;
+    for (const [i, a] of answers.entries()) {
+      const name = `${title}${answers.length > 1 ? ` (${i + 1})` : ''}`.slice(0, 200);
+      const view = await saveView.run({ body: { kind: 'result', name, manifestId: a.manifestId, fromBindingId: a.id } });
+      if (!view.ok) return;
+      const made = await cron.run({ body: {
+        name: `Live: ${name}`.slice(0, 200), subject: { savedViewId: view.data.id }, trigger: { schedule },
+        condition: { kind: 'result', operator: 'differs_from_previous' }, actions: [{ kind: 'notify', recipients: [] }],
+      } });
+      if (!made.ok) return;
+      watched += 1;
+      setDone(watched);
+    }
+    say(`Kept live: ${watched === 1 ? 'its answer runs' : `its ${watched} answers run`} again ${EVERY.find((e) => e.value === every)!.label.toLowerCase()}, and Home tells you when one changes`);
+    onClose();
+  };
+  return (
+    <Dialog open onClose={onClose} title="Keep it live" size="sm" busy={saveView.pending || cron.pending}>
+      <form onSubmit={(e) => { e.preventDefault(); void run(); }}>
+        <p>Silo runs {answers.length === 1 ? 'its answer' : `each of its ${answers.length} answers`} again, as you, and tells you on Home when one differs from the time before. Each becomes a Cron of yours, to change or stop under Crons.</p>
+        <SelectField label="How often" value={every} onChange={(e) => setEvery(e.target.value)} options={EVERY.map((e) => ({ value: e.value, label: e.label }))} />
+        {done > 0 && done < answers.length ? <p className="muted">{done} of {answers.length} kept live</p> : null}
+        {saveView.error !== undefined ? <ErrorMessage error={saveView.error} /> : null}
+        {cron.error !== undefined ? <ErrorMessage error={cron.error} /> : null}
+        <FormActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" icon="eye" pending={saveView.pending || cron.pending}>Keep it live</Button>
+        </FormActions>
+      </form>
+    </Dialog>
   );
 }

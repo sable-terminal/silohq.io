@@ -4,6 +4,7 @@
 // its answers reach only the member's own threads, which the ask service scopes to the
 // membership the gateway puts in the context.
 
+import * as sh from '../ask/share.contract.ts';
 import * as th from '../ask/thread.contract.ts';
 import * as ck from '../ask/check.contract.ts';
 import * as ar from '../ask/artifact.contract.ts';
@@ -190,7 +191,39 @@ export const keepAskReplay = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+// Shared workspaces (WS5): the owner shares and revokes; a colleague reads it and runs its answers as themselves.
+export const shareAskThread = definePublicRoute({
+  name: 'shareAskThread', method: 'POST', path: '/ask/threads/:threadId/shares', session: 'complete', ownRecords: true,
+  params: sh.shareAskThread.params, body: sh.shareAskThread.body, response: sh.shareAskThread.response, status: 201, forwards: sh.shareAskThread,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const listAskThreadShares = definePublicRoute({
+  name: 'listAskThreadShares', method: 'GET', path: '/ask/threads/:threadId/shares', session: 'complete', ownRecords: true,
+  params: sh.listAskThreadShares.params, response: sh.listAskThreadShares.response, forwards: sh.listAskThreadShares,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const revokeAskThreadShare = definePublicRoute({
+  name: 'revokeAskThreadShare', method: 'POST', path: '/ask/thread-shares/:shareId/revoke', session: 'complete', ownRecords: true,
+  params: sh.revokeAskThreadShare.params, response: sh.revokeAskThreadShare.response, forwards: sh.revokeAskThreadShare,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const listSharedAskThreads = definePublicRoute({
+  name: 'listSharedAskThreads', method: 'GET', path: '/ask/shared-threads', session: 'complete', ownRecords: true,
+  response: sh.listSharedAskThreads.response, forwards: sh.listSharedAskThreads, call: () => ({}), reply: (output) => output,
+});
+export const readSharedAskThread = definePublicRoute({
+  name: 'readSharedAskThread', method: 'GET', path: '/ask/shared-threads/:threadId', session: 'complete', ownRecords: true,
+  params: sh.readSharedAskThread.params, response: sh.readSharedAskThread.response, forwards: sh.readSharedAskThread,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+export const runSharedAskTurn = definePublicRoute({
+  name: 'runSharedAskTurn', reads: true, method: 'POST', path: '/ask/shared-threads/:threadId/turns/:sequence/runs', session: 'complete', ownRecords: true,
+  params: sh.runSharedAskTurn.params, body: sh.runSharedAskTurn.body, response: sh.runSharedAskTurn.response, forwards: sh.runSharedAskTurn,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 export const ASK_ROUTES = [
+  shareAskThread, listAskThreadShares, revokeAskThreadShare, listSharedAskThreads, readSharedAskThread, runSharedAskTurn,
   createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
   listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay,
