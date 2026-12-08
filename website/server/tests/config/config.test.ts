@@ -28,6 +28,8 @@ test('consultations: each host with a key, an API key and an event type; days an
     ENQUIRY_TO: 'team@silo.example', CONSULTATION_DAYS: 'Mon, Fri',
   }).consultations;
   assert.deepEqual([c.hosts.map((h) => `${h.key}:${h.eventTypeId}`), c.apiUrl, c.days, c.notifyTo], [['tommy:41', 'chris:42'], 'https://api.cal.com/v2', ['mon', 'fri'], 'team@silo.example']);
+  assert.equal(loadConfig({ CONSULTATION_TO: 'tommy@silo.example, chris@silo.example,hello@silo.example' }).consultations.notifyTo, 'tommy@silo.example, chris@silo.example, hello@silo.example');
+  assert.throws(() => loadConfig({ CONSULTATION_TO: 'tommy@silo.example, nobody' }), /CONSULTATION_TO/);
 });
 
 test('a bad value is refused by its name, never its value', () => {

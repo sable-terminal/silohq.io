@@ -120,7 +120,7 @@ describe('consultations', () => {
     const db = openDatabase(':memory:');
     repo = createConsultationRepo(db);
     const consultations = createConsultationService({
-      repo, mailer, notifyTo: 'sales@silo.example', webhookSecret: SECRET, now: () => clock,
+      repo, mailer, notifyTo: 'sales@silo.example, chris@silo.example', webhookSecret: SECRET, now: () => clock,
       hosts: [host('tommy', 'cal_tommy', 41), host('chris', 'cal_chris', 42)],
       rules: { days: ['mon', 'tue', 'fri'], timeZone: 'Europe/London', weeksAhead: 4 },
     });
@@ -165,7 +165,7 @@ describe('consultations', () => {
     assert.deepEqual([kept.status, kept.providerUid, kept.hostKey, kept.hostEmail, kept.industry, kept.originPage, kept.campaign],
       ['booked', 'tommy-1', 'tommy', 'tommy@silo.example', 'manufacturing', '/solutions/manufacturing', '{"source":"linkedin","medium":"social"}']);
     assert.notEqual(kept.notifiedAt, null);
-    assert.deepEqual([sent[0]!.to, sent[0]!.cc, sent[0]!.replyTo], ['sales@silo.example', 'tommy@silo.example', 'sam@harbour.example']);
+    assert.deepEqual([sent[0]!.to, sent[0]!.cc, sent[0]!.replyTo], ['sales@silo.example, chris@silo.example', 'tommy@silo.example', 'sam@harbour.example']);
     assert.match(sent[0]!.text, /Topic: Business process improvement/);
     assert.match(sent[0]!.text, /Our supplier changes take a week of emails\./);
   });
@@ -173,6 +173,8 @@ describe('consultations', () => {
   test('shared between the hosts: the next goes to whoever free has had fewer; a time only one is free for goes to them', async () => {
     const tuesday = await book({ ...details, email: 'ana@harbour.example', start: TUE });
     assert.equal(((await tuesday.json()) as { host: string }).host, 'Chris', 'Tommy already has one');
+    await settle();
+    assert.equal(sent.at(-1)!.cc, undefined, 'Chris is already told: not copied again');
     const friday = await book({ ...details, email: 'lee@harbour.example', start: FRI });
     assert.equal(((await friday.json()) as { host: string }).host, 'Tommy', 'only Tommy is free on Friday');
   });

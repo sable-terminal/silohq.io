@@ -44,6 +44,7 @@ export interface ConsultationDeps {
   /** None: online booking is not set up; the endpoints say so, and nothing is offered. */
   hosts: readonly Host[];
   mailer: Mailer | undefined;
+  /** Who is told, as one address or several, comma-separated. */
   notifyTo: string | undefined;
   /** The webhook's shared secret; undefined: the provider's events are not taken. */
   webhookSecret: string | undefined;
@@ -125,7 +126,7 @@ export function createConsultationService(deps: ConsultationDeps) {
     try {
       await deps.mailer.send({
         to: deps.notifyTo,
-        cc: c.hostEmail !== null && c.hostEmail.toLowerCase() !== deps.notifyTo.toLowerCase() ? c.hostEmail : undefined,
+        cc: c.hostEmail !== null && !deps.notifyTo.toLowerCase().split(/\s*,\s*/).includes(c.hostEmail.toLowerCase()) ? c.hostEmail : undefined,
         replyTo: c.email,
         subject: `Consultation ${c.status === 'unconfirmed' ? 'awaiting confirmation' : 'booked'}: ${c.company}, ${dateIn(c.startAt, deps.rules.timeZone)}`,
         text: [

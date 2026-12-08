@@ -71,8 +71,10 @@ const environment = z.object({
   /** The time zone those days are counted in. */
   CONSULTATION_TIME_ZONE: z.string().default('Europe/London').refine(isTimeZone, 'a time zone such as Europe/London'),
   CONSULTATION_WEEKS_AHEAD: z.coerce.number().int().min(1).max(12).default(4),
-  /** Who is told of each consultation (the commercial team); the member it is with is copied. Defaults to ENQUIRY_TO. */
-  CONSULTATION_TO: z.email().optional(),
+  /** Who is told of each consultation, comma-separated; the host is copied if not among them. Defaults to ENQUIRY_TO. */
+  CONSULTATION_TO: z.string().optional()
+    .transform((v) => v?.split(',').map((a) => a.trim()).filter((a) => a !== ''))
+    .pipe(z.array(z.email('email addresses, comma-separated')).min(1).optional()),
   /** Bookings one network address may attempt in the window. */
   CONSULTATION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
   CONSULTATION_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1_440).default(60),
@@ -148,7 +150,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       days: env.CONSULTATION_DAYS,
       timeZone: env.CONSULTATION_TIME_ZONE,
       weeksAhead: env.CONSULTATION_WEEKS_AHEAD,
-      notifyTo: env.CONSULTATION_TO ?? env.ENQUIRY_TO,
+      notifyTo: env.CONSULTATION_TO?.join(', ') ?? env.ENQUIRY_TO,
       limit: env.CONSULTATION_LIMIT,
       windowMinutes: env.CONSULTATION_WINDOW_MINUTES,
     },
