@@ -43,9 +43,8 @@ Standing, as the brief defines it:
 | Hosted by Silo in the UK (London); dedicated environment; your own cloud; on your premises | Architecture, security | UK hosting built (GCP europe-west2). The other three are built as one codebase but not yet deployed for a customer |
 | Data read in place; a copy kept only where switched on | Home, security | Built |
 | What each of six teams can do | Home | Illustrative |
-| Nine industry pages: challenges, use cases, scenarios, value, roles (content/industries.content.ts) | Solutions | Illustrative, labelled on each page ("illustrative applications… none describes a customer deployment"; each conceptual scenario "not a product screen or a customer deployment"). Every "How Silo supports it" uses only the built capabilities above |
+| Nine industry pages: challenges, use cases, scenarios, value, roles (content/industries.content.ts) | Solutions | Illustrative, labelled on each page ("illustrative applications of the one platform", with Silo described as sector-agnostic; each conceptual scenario "not a product screen or a customer deployment"). Every "How Silo supports it" uses only the built capabilities above |
 | Logistics scenario shown in real screens | Solutions | Real Silo screens; synthetic company and data (Northgate Metals), each screen's caption saying what it shows |
-| Aerospace scenario "run in Silo": skill written, 10 positions checked, 5 flagged, both documents produced | Solutions | Built: the configuration control reference walked on 4100 (docs/siloWorkProgramme.doc.md), invented company and templates |
 | Plant data read through the Silo Agent; writes to operational systems only as enabled, approved actions | Solutions (energy) | Built, not yet proven outside (the agent writes OPC UA and MQTT only on a signed grant) |
 | Measures of value per industry | Solutions | Measures to agree, never results: "Silo publishes no results until a customer has measured them" |
 | The product screens (Northgate Metals, Harbour Engineering, SO-4821, PO-1182) | Home, platform | Real Silo screens; synthetic company and data (captioned on every screen) |

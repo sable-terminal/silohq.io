@@ -11,7 +11,7 @@ import { LinkButton } from '../../components/button.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
 import { ProductShot } from '../../components/productShot.component.tsx';
 import { DEMO_HREF, SITE } from '../../utils/site.util.ts';
-import { SECURITY_POINTS } from '../../content/principles.content.ts';
+import { Controls } from '../shared/controls.view.tsx';
 import { Closing } from '../shared/closing.view.tsx';
 import { Walkthrough } from './walkthrough.view.tsx';
 import act from '../../../public/product/act.png';
@@ -97,6 +97,14 @@ function Promises() {
 
 // ------------------------------------------------------------------------------------------------ 02 problem
 
+/** What people do in place of connected systems. */
+const CHORES: readonly (readonly [IconName, string])[] = [
+  ['users', 'Chasing colleagues.'],
+  ['search', 'Searching systems.'],
+  ['sheet', 'Reconciling spreadsheets.'],
+  ['repeat', 'Repeating manual processes.'],
+];
+
 function Problem() {
   return (
     <section className={s.section} aria-labelledby="problem-title">
@@ -108,11 +116,13 @@ function Problem() {
         </div>
         <div className={s.integration}>
           <h3 className={s.integrationTitle}>People have become the integration layer.</h3>
-          <p className={s.integrationChores}>
-            <span>Chasing colleagues.</span> <span>Searching systems.</span> <span>Reconciling spreadsheets.</span> <span>Repeating manual processes.</span>
-          </p>
+          <ul className={s.chores}>
+            {CHORES.map(([icon, chore]) => (
+              <li key={chore} className={s.chore}><span className={s.choreIcon}><Icon name={icon} size={18} /></span>{chore}</li>
+            ))}
+          </ul>
           <p className={s.integrationText}>Spending more time piecing together information than doing something with it.</p>
-          <p className={s.integrationBetter}>There is a better way.</p>
+          <a href="#how-it-works" className={s.integrationBetter}>There is a better way <Icon name="arrow" size={15} /></a>
         </div>
       </div>
     </section>
@@ -306,25 +316,13 @@ function Security() {
   return (
     <section className={s.section} aria-labelledby="security-title">
       <div className={s.container}>
-        <div className={s.securityGrid}>
-          <div>
-            <Eyebrow>Security</Eyebrow>
-            <h2 id="security-title" className={s.title}>Intelligence without boundaries. <span className={s.accent}>Never without control.</span></h2>
-            <p className={s.lead}>Giving your organisation more intelligence shouldn’t mean giving up control.</p>
-            <p className={s.lead}>Silo is designed around controlled access, traceable information and accountable execution — from the first investigation to the final action.</p>
-            <div className={s.securityCta}>
-              <LinkButton href="/security" variant="secondary" arrow>How Silo keeps control</LinkButton>
-            </div>
-          </div>
-          <ul className={s.securityList}>
-            {SECURITY_POINTS.map(([title, text]) => (
-              <li key={title} className={s.securityItem}>
-                <span className={s.securityTick}><Icon name="tick" size={14} /></span>
-                <span><strong>{title}.</strong> {text}</span>
-              </li>
-            ))}
-          </ul>
+        <div className={s.centerHead}>
+          <Eyebrow>Security</Eyebrow>
+          <h2 id="security-title" className={s.title}>Intelligence without boundaries. <span className={s.accent}>Never without control.</span></h2>
+          <p className={s.lead}>Giving your organisation more intelligence shouldn’t mean giving up control.</p>
+          <p className={s.lead}>Silo is designed around controlled access, traceable information and accountable execution — from the first investigation to the final action.</p>
         </div>
+        <div className={s.controlsWrap}><Controls /></div>
         <p className={s.statementCenter}>Your information. Your permissions. Your control.</p>
       </div>
     </section>

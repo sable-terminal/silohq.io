@@ -333,8 +333,7 @@
   align-items: center;
 }
 
-.valueList,
-.controls {
+.valueList {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -343,8 +342,7 @@
   list-style: none;
 }
 
-.valueList li,
-.controls li {
+.valueList li {
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -432,66 +430,60 @@
 
 /* ------------------------------------------------------------------ governance */
 
-.governance {
+/* The industry's own considerations under the platform's controls: what Silo will not do beside what applies here,
+   both columns starting on the same line. */
+.considerations {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 56px;
+  gap: 40px;
   align-items: start;
+  margin-top: 16px;
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--tint);
 }
 
-.considerations {
+.considerationsHead {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin: 8px 0 4px;
-  padding: 22px;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: var(--tint);
 }
 
 .considerationsTitle {
   margin: 0;
-  color: var(--text-faint);
-  font-size: 12px;
+  color: var(--violet);
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-.considerations ul {
+.boundary {
+  margin: 0;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.4;
+}
+
+.considerationsList {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.considerationsList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   color: var(--text);
-  font-size: 15px;
-  line-height: 1.55;
-  list-style: disc;
-}
-
-.boundary {
-  margin: 4px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 15.5px;
   line-height: 1.5;
-}
-
-.controls {
-  margin: 0;
-  padding: 26px;
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  background: var(--bg);
-  box-shadow: var(--shadow);
-}
-
-.controls li {
-  font-size: 15px;
 }
 
 /* ------------------------------------------------------------------ related */
@@ -519,6 +511,7 @@
 
 .relatedGrid > li {
   display: flex;
+  min-width: 0;
 }
 
 .relatedGrid > li > * {
@@ -530,15 +523,13 @@
 @media (max-width: 1000px) {
   .heroGrid,
   .challenge,
-  .value,
-  .governance {
+  .value {
     grid-template-columns: minmax(0, 1fr);
     gap: 36px;
   }
 
   .useCases,
-  .roles,
-  .relatedGrid {
+  .roles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -558,8 +549,13 @@
   .caseCard,
   .useCase,
   .measures,
-  .controls {
+  .considerations {
     padding: 20px;
+  }
+
+  .considerations {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
 
   .relatedHead {

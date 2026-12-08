@@ -102,9 +102,6 @@ export function FeaturedScenario({ industry }: { industry: Industry }) {
             </li>
           ))}
         </ol>
-        {scenario.demonstrated !== undefined ? (
-          <p className={sc.proof}><span className={sc.proofTag}>Run in Silo</span>{scenario.demonstrated}</p>
-        ) : null}
       </div>
     </section>
   );

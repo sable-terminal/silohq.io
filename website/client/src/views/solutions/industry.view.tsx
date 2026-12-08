@@ -7,10 +7,10 @@ import Link from 'next/link';
 import { LinkButton } from '../../components/button.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { enquiryHref, industryHref, industryOf, type Industry } from '../../content/industries.content.ts';
-import { SECURITY_POINTS } from '../../content/principles.content.ts';
 import { EnvironmentDiagram } from '../../diagrams/environment.diagram.tsx';
 import { SITE } from '../../utils/site.util.ts';
 import { Closing } from '../shared/closing.view.tsx';
+import { Controls } from '../shared/controls.view.tsx';
 import { IndustryCard } from './industryCard.view.tsx';
 import { FeaturedScenario } from './scenario.view.tsx';
 import p from '../shared/page.view.module.css';
@@ -115,7 +115,7 @@ function UseCases({ industry }: { industry: Industry }) {
         <div className={s.centerHead}>
           <p className={p.eyebrow}>Use cases</p>
           <h2 id="use-cases-title" className={p.h2}>Complete pieces of work, <span className={p.accent}>not just answers.</span></h2>
-          <p className={p.lead}>Illustrative applications of the one platform, each built on what Silo does today. None describes a customer deployment.</p>
+          <p className={p.lead}>Illustrative applications of the one platform, each built on what Silo does today. Silo is sector-agnostic: the same capabilities apply to any application, in any industry.</p>
         </div>
         <ol className={s.useCases}>
           {industry.useCases.map((u, i) => (
@@ -182,23 +182,22 @@ function People({ industry }: { industry: Industry }) {
 function Governance({ industry }: { industry: Industry }) {
   return (
     <section className={p.section} aria-labelledby="governance-title">
-      <div className={[p.container, s.governance].join(' ')}>
-        <div className={p.splitText}>
+      <div className={p.container}>
+        <div className={s.centerHead}>
           <p className={p.eyebrow}>Security and governance</p>
-          <h2 id="governance-title" className={p.h2}>The same controls, in every industry.</h2>
-          <p className={p.text}>Every capability on this page runs within the platform’s controls, whichever industry it serves.</p>
-          <div className={s.considerations}>
+          <h2 id="governance-title" className={p.h2}>The same controls, <span className={p.accent}>in every industry.</span></h2>
+          <p className={p.lead}>Every capability on this page runs within the platform’s controls, whichever industry it serves.</p>
+        </div>
+        <Controls />
+        <div className={s.considerations}>
+          <div className={s.considerationsHead}>
             <h3 className={s.considerationsTitle}>In {industry.name.replace(' & ', ' and ').toLowerCase()}</h3>
-            <ul>{industry.governance.points.map((point) => <li key={point}>{point}</li>)}</ul>
             <p className={s.boundary}>{industry.governance.boundary}</p>
           </div>
-          <Link href="/security" className={s.moreLink}>How Silo keeps control <span aria-hidden="true">→</span></Link>
+          <ul className={s.considerationsList}>
+            {industry.governance.points.map((point) => <li key={point}><span className={s.valueTick}><Icon name="tick" size={13} /></span>{point}</li>)}
+          </ul>
         </div>
-        <ul className={s.controls}>
-          {SECURITY_POINTS.map(([title, text]) => (
-            <li key={title}><span className={s.valueTick}><Icon name="tick" size={13} /></span><span><strong>{title}.</strong> {text}</span></li>
-          ))}
-        </ul>
       </div>
     </section>
   );

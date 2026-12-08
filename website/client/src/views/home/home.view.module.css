@@ -372,9 +372,9 @@
 /* ------------------------------------------------------------------ problem */
 
 .integration {
-  max-width: 860px;
+  max-width: 960px;
   margin: 48px auto 0;
-  padding: 40px 32px;
+  padding: 40px;
   border: 1px solid var(--border);
   border-radius: 20px;
   background: var(--tint);
@@ -388,30 +388,62 @@
   letter-spacing: -0.02em;
 }
 
-.integrationChores {
+.chores {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chore {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 14px;
-  margin: 14px 0 0;
-  color: var(--text-faint);
-  font-size: 17px;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
-.integrationChores span {
-  text-decoration: line-through;
-  text-decoration-color: var(--violet-light);
-}
-
-.integrationText {
-  margin: 12px 0 0;
+.choreIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--tint);
   color: var(--text-muted);
 }
 
+.integrationText {
+  margin: 28px 0 0;
+  color: var(--text-muted);
+  font-size: 17px;
+}
+
 .integrationBetter {
-  margin: 18px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 0;
   color: var(--violet);
+  font-size: 16px;
   font-weight: 650;
+}
+
+.integrationBetter svg {
+  transition: transform 0.2s ease;
+}
+
+.integrationBetter:hover svg {
+  transform: translateX(3px);
 }
 
 /* ------------------------------------------------------------------ how it works: three cards */
@@ -685,53 +717,8 @@
 
 /* ------------------------------------------------------------------ security */
 
-.securityGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 56px;
-  align-items: start;
-}
-
-.securityCta {
-  margin-top: 28px;
-}
-
-.securityList {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.securityItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 16px 18px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--bg);
-  color: var(--text-muted);
-  font-size: 15px;
-  line-height: 1.5;
-}
-
-.securityItem strong {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.securityTick {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-top: 1px;
-  border-radius: 50%;
-  background: var(--violet-soft);
-  color: var(--violet);
+.controlsWrap {
+  margin-top: 48px;
 }
 
 /* ------------------------------------------------------------------ questions */
@@ -820,11 +807,6 @@
   .bento {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .securityGrid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
-  }
 }
 
 @media (max-width: 760px) {
@@ -858,6 +840,14 @@
   .teams,
   .bento {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .integration {
+    padding: 28px 18px;
   }
 
   .tileWide {

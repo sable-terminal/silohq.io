@@ -1,5 +1,6 @@
 .card {
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -38,6 +39,7 @@
 }
 
 .icon {
+  flex: none;
   display: grid;
   place-items: center;
   width: 52px;
@@ -49,6 +51,7 @@
 }
 
 .systems {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -64,8 +67,11 @@
   border-radius: 999px;
   background: rgb(255 255 255 / 80%);
   color: var(--hue-fg);
+  max-width: 100%;
+  overflow: hidden;
   font-size: 12px;
   font-weight: 600;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -118,4 +124,11 @@
 
 .card:hover .more svg {
   transform: translateX(3px);
+}
+
+@media (max-width: 1000px) {
+  .systems li {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
 }

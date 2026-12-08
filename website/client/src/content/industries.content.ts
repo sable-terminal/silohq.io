@@ -45,8 +45,6 @@ export interface Scenario {
   concept?: Concept;
   /** Real Silo screens of this scenario (a synthetic company's data), in place of the conceptual view. */
   screens?: true;
-  /** Where Silo has run this job end to end on synthetic systems, what happened, exactly. */
-  demonstrated?: string;
 }
 
 export interface Industry {
@@ -63,13 +61,16 @@ export interface Industry {
   /** Kinds of system, for the connected environment: illustrative, not products. */
   systems: readonly string[];
   outcomes: readonly string[];
+  /** Six, so the grid is always full. */
   useCases: readonly UseCase[];
   scenario: Scenario;
   value: readonly string[];
   /** Measures an organisation could use to judge a deployment: Silo publishes no figures for them. */
   measures: readonly string[];
+  /** Six, so the grid is always full (three by two, two by three). */
   roles: readonly (readonly [string, string])[];
   governance: { points: readonly string[]; boundary: string };
+  /** Three, shown in one row. */
   related: readonly string[];
   closing: { title: string; lead: string };
 }
@@ -274,7 +275,6 @@ export const INDUSTRIES: readonly Industry[] = [
         options: [['Accept a discrepancy with a reason', 'Recorded in the minutes, with who accepted it'], ['Leave a position out pending evidence', 'The list is produced without it, and says so']],
         prepared: { deliverable: 'Declared components list and review pack', approver: 'Engineering authority' },
       },
-      demonstrated: 'Silo has run this job end to end on an invented avionics maker’s systems, records and templates: it wrote the skill from a description and the templates, checked 10 positions, flagged 5 for the board, and produced the as-built list and the minutes in the maker’s own templates once the board had decided.',
     },
     value: [
       'Reduce repetitive engineering administration.',
@@ -401,6 +401,7 @@ export const INDUSTRIES: readonly Industry[] = [
       ['Logistics coordinators', 'Handle transport exceptions by the commitments they put at risk.'],
       ['Warehouse managers', 'Plan work around the orders and promises it serves.'],
       ['Demand planners', 'Allocate stock with every competing demand in view.'],
+      ['Customer service teams', 'Tell customers early, with the orders at risk and the reason in front of them.'],
     ],
     governance: {
       points: [
@@ -628,6 +629,7 @@ export const INDUSTRIES: readonly Industry[] = [
       ['Operations teams', 'See which services an outage would reach before it happens.'],
       ['Infrastructure planners', 'Coordinate projects across engineering, procurement and assets.'],
       ['Commercial teams', 'Understand the service commitments each asset supports.'],
+      ['Health and safety teams', 'Investigate incidents with monitoring, maintenance and operational records linked.'],
     ],
     governance: {
       points: [
@@ -1103,3 +1105,13 @@ export const industryOf = (slug: string): Industry | undefined => INDUSTRIES.fin
 /** An industry's page, and the enquiry form started from it. */
 export const industryHref = (slug: string): string => `/solutions/${slug}`;
 export const enquiryHref = (slug: string): string => `/contact?industry=${slug}`;
+
+// Card grids are always full (8 Dec 2026): six use cases and six roles fill three columns or two, four challenges fill
+// two by two, three related industries fill one row. An entry that would leave a card on its own stops the build.
+for (const i of INDUSTRIES) {
+  const counts = { useCases: [i.useCases.length, 6], roles: [i.roles.length, 6], challenges: [i.challenge.points.length, 4], related: [i.related.length, 3] } as const;
+  for (const [what, [has, wants]] of Object.entries(counts)) {
+    if (has !== wants) throw new Error(`${i.slug}: ${has} ${what}, where the page's grid needs ${wants}`);
+  }
+  for (const r of i.related) if (industryOf(r) === undefined) throw new Error(`${i.slug}: related industry "${r}" is not in the list`);
+}

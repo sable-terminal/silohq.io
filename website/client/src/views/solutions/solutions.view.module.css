@@ -37,6 +37,7 @@
 
 .library > li {
   display: flex;
+  min-width: 0;
 }
 
 .library > li > * {
@@ -106,7 +107,6 @@
     gap: 40px;
   }
 
-  .library,
   .capabilities {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
