@@ -6,9 +6,8 @@ import { createApp } from './src/app.ts';
 import { ConfigError, loadConfig, type Config } from './src/config/index.config.ts';
 import { log } from './src/infra/logger.infra.ts';
 import { createSmtpMailer } from './src/infra/mailer.infra.ts';
-import { openDatabase } from './src/infra/sqlite.infra.ts';
+import { openEnquiryStore } from './src/infra/store.infra.ts';
 import { runProcess } from './src/process.ts';
-import { createEnquiryRepo } from './src/repos/enquiry.repo.ts';
 import { createEnquiryService } from './src/services/enquiries/enquiry.service.ts';
 import { describeError } from './src/utils/errors.util.ts';
 import { startNotifyWorker } from './src/workers/notify.worker.ts';
@@ -23,9 +22,10 @@ try {
 }
 
 try {
-  const db = openDatabase(config.enquiries.dbPath);
+  const store = await openEnquiryStore(config);
+  log('info', 'enquiry.store', { kind: store.kind });
   const enquiries = createEnquiryService({
-    repo: createEnquiryRepo(db),
+    repo: store.repo,
     mailer: config.mail === undefined ? undefined : createSmtpMailer(config.mail),
     notifyTo: config.mail?.to,
     limit: { count: config.enquiries.limit, windowMinutes: config.enquiries.windowMinutes },
@@ -38,7 +38,7 @@ try {
   void running;
   process.once('exit', () => {
     worker.stop();
-    db.close();
+    void store.close();
   });
 } catch (error) {
   log('error', 'process.start_failed', describeError(error));

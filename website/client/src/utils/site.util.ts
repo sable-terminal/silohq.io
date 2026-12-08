@@ -10,10 +10,13 @@ export const SITE = {
     'Silo is the intelligence layer for your entire organisation. Connect your existing systems, understand how your organisation works and act with control.',
   /** To confirm: the address the site is published at. Set NEXT_PUBLIC_SITE_URL where it is built. */
   url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://silohq.io',
-  /** To confirm: a published contact address. Until one is set, the enquiry form is the way in. */
-  contactEmail: undefined as string | undefined,
-  /** To confirm: the company number and registered office, which a UK company's website must show. */
-  registration: undefined as { number: string; office: string } | undefined,
+  /** The published contact address (8 Dec 2026). */
+  contactEmail: 'hello@silohq.io' as string | undefined,
+  /** The company number and registered office, as Companies House holds them: a UK company's website must show them. */
+  registration: {
+    number: '16676782',
+    office: 'Cell Block Studios College Road, H M Naval Base, Portsmouth, Hampshire, England, PO1 3LJ',
+  } as { number: string; office: string } | undefined,
 } as const;
 
 export interface NavLink {

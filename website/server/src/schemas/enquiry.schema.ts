@@ -1,4 +1,4 @@
-// An enquiries row as SQLite returns it, checked into the model.
+// An enquiries row as SQLite or Postgres returns it, checked into the model.
 
 import { z } from 'zod';
 import type { Enquiry } from '../models/enquiry.model.ts';

@@ -57,7 +57,7 @@ describe('enquiries', () => {
     const { reference } = (await res.json()) as { reference: string };
     assert.match(reference, /^[0-9A-F]{8}$/);
     await settle();
-    const kept = repo.recent(10).find((e) => referenceOf(e.id) === reference)!;
+    const kept = (await repo.recent(10)).find((e) => referenceOf(e.id) === reference)!;
     assert.deepEqual([kept.name, kept.company, kept.interest, kept.role, kept.message], ['Sam Patel', 'Harbour Engineering', 'demonstration', 'Operations Director', 'Our suppliers.']);
     assert.notEqual(kept.notifiedAt, null);
     assert.equal(sent.length, 1);
@@ -67,21 +67,21 @@ describe('enquiries', () => {
   });
 
   test('each field at fault is named, and nothing is kept', async () => {
-    const before = repo.recent(100).length;
+    const before = (await repo.recent(100)).length;
     const res = await post({ name: '', email: 'not an address', company: 'X', interest: 'lunch' });
     assert.equal(res.status, 400);
     const body = (await res.json()) as { error: { code: string; fields: { field: string; message: string }[] } };
     assert.equal(body.error.code, 'enquiry.invalid');
     assert.deepEqual(body.error.fields.map((f) => f.field).sort(), ['email', 'interest', 'name']);
-    assert.equal(repo.recent(100).length, before);
+    assert.equal((await repo.recent(100)).length, before);
   });
 
   test('a form-filling program is answered as a person is, and its enquiry dropped', async () => {
-    const before = repo.recent(100).length;
+    const before = (await repo.recent(100)).length;
     const res = await post({ ...valid, email: 'bot@spam.example', website: 'https://spam.example' });
     assert.equal(res.status, 201);
     await settle();
-    assert.equal(repo.recent(100).length, before);
+    assert.equal((await repo.recent(100)).length, before);
     assert.equal(sent.length, 0);
   });
 
@@ -99,13 +99,14 @@ describe('enquiries', () => {
     assert.equal(res.status, 201);
     const { reference } = (await res.json()) as { reference: string };
     await settle();
-    const kept = () => repo.recent(100).find((e) => referenceOf(e.id) === reference)!;
-    assert.deepEqual([kept().notifiedAt, kept().notifyAttempts, kept().lastError], [null, 1, 'Error']);
+    const kept = async () => (await repo.recent(100)).find((e) => referenceOf(e.id) === reference)!;
+    const first = await kept();
+    assert.deepEqual([first.notifiedAt, first.notifyAttempts, first.lastError], [null, 1, 'Error']);
     failing = false;
     assert.equal(await service.notifyPending(), 0, 'not within two minutes of arriving: its first try may still be under way');
     clock = new Date(clock.getTime() + 3 * 60_000);
     assert.equal(await service.notifyPending(), 1);
-    assert.notEqual(kept().notifiedAt, null);
+    assert.notEqual((await kept()).notifiedAt, null);
     assert.equal(sent.filter((m) => m.replyTo === 'later@harbour.example').length, 1);
     assert.equal(await service.notifyPending(), 0, 'never told twice');
   });

@@ -50,11 +50,11 @@ export function createEnquiryService(deps: EnquiryDeps) {
           enquiry.message ?? '(No message.)',
         ].join('\n'),
       });
-      deps.repo.markNotified(enquiry.id, now().toISOString());
+      await deps.repo.markNotified(enquiry.id, now().toISOString());
       log('info', 'enquiry.notified', { reference: referenceOf(enquiry.id) });
       return true;
     } catch (error) {
-      deps.repo.markFailed(enquiry.id, describeError(error).error);
+      await deps.repo.markFailed(enquiry.id, describeError(error).error).catch(() => undefined);
       log('warn', 'enquiry.notify_failed', { reference: referenceOf(enquiry.id), ...describeError(error) });
       return false;
     }
@@ -65,16 +65,16 @@ export function createEnquiryService(deps: EnquiryDeps) {
     async receive(input: EnquiryRequest): Promise<{ reference: string }> {
       if (input.website !== undefined && input.website.trim() !== '') return { reference: referenceOf(randomUUID()) };
       const since = new Date(now().getTime() - deps.limit.windowMinutes * 60_000).toISOString();
-      if (deps.repo.countFromEmailSince(input.email, since) >= deps.limit.count) {
+      if (await deps.repo.countFromEmailSince(input.email, since) >= deps.limit.count) {
         throw new AppError('rate_limited', 'we already have several enquiries from this address: we will be in touch', 'enquiry.too_many');
       }
       const id = randomUUID();
-      deps.repo.insert({
+      await deps.repo.insert({
         id, receivedAt: now().toISOString(), name: input.name, email: input.email, company: input.company, role: input.role,
         interest: input.interest, message: input.message,
       });
       log('info', 'enquiry.received', { reference: referenceOf(id), interest: input.interest });
-      const kept = deps.repo.find(id)!;
+      const kept = (await deps.repo.find(id))!;
       void notify(kept);
       return { reference: referenceOf(id) };
     },
@@ -86,7 +86,7 @@ export function createEnquiryService(deps: EnquiryDeps) {
     async notifyPending(): Promise<number> {
       let told = 0;
       const settled = new Date(now().getTime() - 2 * 60_000).toISOString();
-      for (const enquiry of deps.repo.pendingNotification(MAX_NOTIFY_ATTEMPTS, settled, 50)) if (await notify(enquiry)) told += 1;
+      for (const enquiry of await deps.repo.pendingNotification(MAX_NOTIFY_ATTEMPTS, settled, 50)) if (await notify(enquiry)) told += 1;
       return told;
     },
   };

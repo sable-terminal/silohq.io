@@ -2,13 +2,13 @@
 // not set up, or to check nothing was missed. Prints to the terminal only.
 
 import { loadConfig } from '../config/index.config.ts';
-import { openDatabase } from '../infra/sqlite.infra.ts';
-import { createEnquiryRepo } from '../repos/enquiry.repo.ts';
+import { openEnquiryStore } from '../infra/store.infra.ts';
 import { referenceOf } from '../services/enquiries/enquiry.service.ts';
 
 const config = loadConfig();
-const db = openDatabase(config.enquiries.dbPath);
-const enquiries = createEnquiryRepo(db).recent(Number(process.argv[2] ?? 50));
+// Hosted, with ENQUIRIES_DATABASE_URL set (from where that database can be reached); else the SQLite file.
+const store = await openEnquiryStore(config);
+const enquiries = await store.repo.recent(Number(process.argv[2] ?? 50));
 if (enquiries.length === 0) process.stdout.write('No enquiries yet.\n');
 for (const e of enquiries) {
   const told = e.notifiedAt !== null ? `emailed ${e.notifiedAt}` : e.notifyAttempts > 0 ? `not emailed yet (${e.notifyAttempts} tries; ${e.lastError ?? ''})` : 'not emailed';
@@ -19,4 +19,4 @@ for (const e of enquiries) {
     '',
   ].join('\n'));
 }
-db.close();
+await store.close();

@@ -7,6 +7,8 @@ const api = process.env.WEBSITE_API_ORIGIN ?? 'http://127.0.0.1:4300';
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // Hosted on Cloud Run as one self-contained server (website/client/Dockerfile).
+  output: 'standalone',
   poweredByHeader: false,
   // Type checking is `npm run typecheck` (TypeScript 7, as the app's), not the build's.
   typescript: { ignoreBuildErrors: true },
