@@ -89,3 +89,11 @@ Recommended order: WS1, then WS2, which carries most of the value; WS3 and WS4 t
   that runs each again (hourly, each morning, or Monday mornings) and tells them on Home when its result differs from
   the time before. Each Cron is theirs to change or stop.
 
+Walked on 4100 (8 Dec), with the built-in synthetic acme organisation:
+- The rail listed root's thread as "Analysis · 1 answer".
+- Root shared it with two colleagues, who found it under "Shared with you" with root's question.
+- Neither colleague has been given the connections that hold suppliers. "Work it out for me" was refused for each,
+  saying an object type was not available to them, and nothing of root's answer was shown. Asking the same question
+  themselves is refused the same way.
+- Fixed on the way: the share list no longer offers the owner themselves.
+

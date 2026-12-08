@@ -70,8 +70,10 @@ export function ShareThread({ threadId, onClose }: { threadId: string; onClose: 
   const share = useMutation('shareAskThread', { invalidates: ['listAskThreadShares'] });
   const revoke = useMutation('revokeAskThreadShare', { invalidates: ['listAskThreadShares'] });
   const [who, setWho] = useState('');
+  const me = useQuery('currentSession', {}, { staleMs: 60_000 }).data?.membershipId;
   const shared = new Set((shares.data?.shares ?? []).map((s) => s.granteeMembershipId));
-  const others = people.members.filter((m) => m.status === 'active' && !shared.has(m.membershipId));
+  // Colleagues only: never the owner, never someone it is shared with already.
+  const others = people.members.filter((m) => m.status === 'active' && m.membershipId !== me && !shared.has(m.membershipId));
   return (
     <Dialog open onClose={onClose} title="Share this thread" size="sm" busy={share.pending || revoke.pending}>
       <div className={styles.stack}>
