@@ -1,0 +1,53 @@
+# From conversation to workspace (proposed, 8 December 2026)
+
+Tommy shared a product direction on 8 December 2026: "stop treating chat as the product and start treating it as the
+entry point to an intelligent workspace". In short:
+
+- **Conversation and workspace:** the conversation is where people say what they want; the workspace is where it
+  becomes action.
+- **What the engine decides:** how the person should work with an answer, not only what to retrieve.
+- **How it is built:** a library of well-made components that the engine composes. The design system decides how it
+  looks, and governance decides what is permitted.
+- **What is kept:** a workspace is a record of what someone accomplished, not of what they said.
+
+This document maps that direction onto what Silo already has and proposes the stages that close the gap. Nothing here
+is built yet.
+
+## What already exists
+
+| The direction | In Silo today |
+|---|---|
+| Conversation beside a workspace | Ask draws answers inline. "Work on it" opens the answer in a pane beside the conversation as a table, chart, document, app or replay, changed by hand or by asking, each change a version (D418 to D422). |
+| The engine chooses the presentation | Compile picks one presentation per answer (a sentence, table, chart or document) from the question and the answer's shape (D419). It does not compose several components yet. |
+| A library composed by AI | The app builder (8 Dec, docs/siloAppBuilder.doc.md): Silo's AI composes a closed catalogue of widgets from a person's words, in names, validated, every figure a live read; custom pieces only where nothing else fits, sandboxed and reviewed. |
+| Context inspector | The answer inspector (`?inspect=`): plan, sources, lineage, freshness, what was withheld. |
+| Simulation in place | "What if it failed?" runs a scenario from an answer, in the thread (stage 2, 4 Dec); scenarios, branches and staged Actions in Scenarios. |
+| Governed execution | Actions proposed for approval, the Approvals queue, writes verified and undoable. |
+| Persistent work | Threads are kept and private to their owner. Kept answers become Studio reports, workbooks, notebooks or apps. "Keep an eye on it" adds a saved view with a daily Cron. |
+
+## The gaps
+
+1. **Workspaces, not threads.** The rail lists threads by their first question, not by what they hold.
+2. **Composition.** An answer opens as one thing. The direction wants a question to open a composed workspace, for
+   example disruption counts, the affected orders, a dependency graph and the response options together.
+3. **Question to outcome in one place.** Scenarios, staged Actions and approvals live on their own pages. The
+   workspace should carry the decision and its approval, and record the outcome.
+4. **Inspector layers.** It covers sources and lineage. It does not yet cover related entities, permissions (why you
+   see this, what is withheld) or execution history.
+5. **Sharing.** A thread is private (36.8). A workspace shared with colleagues needs each viewer to see it re-run under
+   their own access, as an app is.
+6. **Response options with costs.** These need prices in the connected systems. Silo shows a cost only where a system
+   holds it, never a figure the AI typed (the "pricing and comparing responses" gap stated on 4 Dec).
+
+## Proposed stages
+
+| Stage | What |
+|---|---|
+| WS1 | **Workspaces.** Each Ask thread becomes a workspace, named for what it is and listed by kind and contents (Investigation · 4 findings; Simulation · 3 scenarios; Action · awaiting approval; Report · draft). "New workspace" replaces "New thread". A workspace can be opened later and refreshed. |
+| WS2 | **Composed workspaces.** The engine chooses a composition for the intent from a closed catalogue of workspace components: entity cards, metric strip, table, chart, relationship graph, map, timeline, document, evidence, scenario comparison, governed action. It reuses the app builder's path: names, resolved, validated, laid out, every figure a live engine block. The conversation stays beside it. |
+| WS3 | **Question to outcome.** Scenarios and response options open inside the workspace; a chosen response stages its Actions; the approval shows in place; the outcome and the decision history stay with the workspace. |
+| WS4 | **Inspector layers.** Sources, evidence, related entities, permissions and execution history, folded away by default. |
+| WS5 | **Shared workspaces.** Shared with named colleagues or a team. Each viewer sees it re-run under their own access; nothing they may not see is copied to them. This amends 36.8. |
+| WS6 | **Monitoring workspaces.** A workspace kept live: refreshed on a schedule, watched by Crons, shown on Home when it changes. |
+
+Recommended order: WS1, then WS2, which carries most of the value; WS3 and WS4 together; then WS5 and WS6.
