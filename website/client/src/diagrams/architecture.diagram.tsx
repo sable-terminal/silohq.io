@@ -8,7 +8,7 @@ const LAYERS = [
   {
     name: 'Where people work',
     parts: [
-      { title: 'Ask', detail: 'Questions in plain language, answered with sources' },
+      { title: 'Ask and work', detail: 'Questions answered with sources, and processes carried out by skills' },
       { title: 'Explore and canvas', detail: 'Objects, links and maps of how they connect' },
       { title: 'Scenarios and approvals', detail: 'What-ifs, and the changes waiting for a decision' },
       { title: 'Apps, API, SDK and MCP', detail: 'Built on the same model and the same permissions' },

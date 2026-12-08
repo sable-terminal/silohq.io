@@ -1,5 +1,6 @@
-// The platform: how Silo fits across a customer's systems, then its four parts (connectivity, intelligence, simulation,
-// governed action), each with the technical detail behind a disclosure. Every sentence describes Silo as built.
+// The platform: how Silo fits across a customer's systems, then its five parts (connectivity, intelligence, simulation,
+// skills and work, governed action), each with the technical detail behind a disclosure. Every sentence describes Silo
+// as built (skills and work: docs/siloWorkProgramme.doc.md).
 
 import type { StaticImageData } from 'next/image';
 import { LinkButton } from '../../components/button.component.tsx';
@@ -20,8 +21,28 @@ interface Part {
   text: string;
   points: readonly string[];
   depth: readonly string[];
+  /** Beside the words: a real screen, or a short list. */
   shot?: { image: StaticImageData; alt: string };
+  list?: { label: string; items: readonly (readonly [string, string])[] };
 }
+
+const KINDS = [
+  ['APIs', 'REST, GraphQL, SOAP, OData'],
+  ['Databases', 'PostgreSQL, SQL Server, Oracle, MySQL'],
+  ['Warehouses', 'Snowflake, BigQuery, Databricks'],
+  ['Files and messages', 'SFTP, email, HL7, EDI and file imports'],
+  ['On site, through the Silo Agent', 'OPC UA, MQTT, file shares'],
+] as const;
+
+/** A run's stages, as the work engine runs them. */
+const STAGES = [
+  ['Gather', 'The inputs: your files, and records from your systems'],
+  ['Find', 'Every value, with where it came from'],
+  ['Check', 'Every rule, such as as-built against as-designed'],
+  ['Review', 'What is flagged, settled by a person with a reason'],
+  ['Produce', 'The deliverables, in your own Word and Excel templates'],
+  ['Publish', 'Into your systems through their actions, once approved'],
+] as const;
 
 const PARTS: readonly Part[] = [
   {
@@ -30,6 +51,7 @@ const PARTS: readonly Part[] = [
     title: 'Connect existing systems without rebuilding them.',
     text: 'Silo works with the systems you already run. It reads them where they are, and writes to them only where you allow it.',
     points: ['APIs, databases, data warehouses, files and email', 'A system inside your network, through the Silo Agent', 'Each connection tested before it goes live'],
+    list: { label: 'What Silo connects to', items: KINDS },
     depth: [
       'Silo connects through protocol engines: REST, GraphQL, SOAP and OData APIs; PostgreSQL, SQL Server, Oracle and MySQL; Snowflake, BigQuery and Databricks; SFTP, email, HL7 and file imports, including EDI.',
       'Each connection is data, not code: a manifest that says which objects a system holds, how to read them and, only if you allow it, how to write. Silo can draft one from a system’s own documentation, such as an OpenAPI description, for a person to review. Tests of reading, paging, filtering and errors run before it goes live.',
@@ -39,7 +61,7 @@ const PARTS: readonly Part[] = [
   {
     id: 'intelligence',
     eyebrow: 'Intelligence',
-    title: 'One model of your organisation, and questions answered across it.',
+    title: 'One model of your organisation, and reasoning across it.',
     text: 'Silo models the things your organisation works with, such as suppliers, parts, orders and assets, and how they relate across systems. People ask in their own words and get answers with their sources.',
     points: ['Links found across systems, from the data itself', 'Every figure says where it came from', 'Answers only from what the person may see'],
     depth: [
@@ -63,6 +85,19 @@ const PARTS: readonly Part[] = [
     shot: { image: simulate, alt: 'The scenario “Northgate Metals can’t deliver”, reaching 18 objects, each listed with the path from the supplier that reached it.' },
   },
   {
+    id: 'work',
+    eyebrow: 'Skills and work',
+    title: 'Business processes, carried out in Silo.',
+    text: 'Describe a piece of work and give Silo your sample files and templates. It writes a skill for it: how the work is done, where each value comes from and the checks it must pass. It runs the work, flags what needs a person and produces the result in your own template.',
+    points: ['Every value from a named source, entered by a person, or flagged', 'Tested against cases with known answers before it is approved', 'Put into your systems only once approved'],
+    depth: [
+      'A skill is kept and versioned: its procedure in words, its inputs, the types it reads and the actions it may take, its deliverables, its checks and its tests. Silo drafts one from a description, sample files and templates, tries it at once on the sample, and asks about anything it cannot settle.',
+      'A run gathers the inputs, finds every value with where it came from, checks every rule and lists what is flagged for review. Missing is said, never filled. Word and Excel templates are filled exactly, and no AI touches the file.',
+      'A change is asked for in words and made as a new version, tested against the skill’s cases and approved by someone other than its author; the version in use stays in use until then. Results go into your systems through your own actions, approved, verified and undoable as every write is.',
+    ],
+    list: { label: 'How a piece of work runs', items: STAGES },
+  },
+  {
     id: 'action',
     eyebrow: 'Governed action',
     title: 'Act, with control.',
@@ -81,7 +116,7 @@ export function Platform() {
   return (
     <main id="main">
       <PageHead eyebrow="Platform" title={<>The intelligence layer for your <span className={p.accent}>entire organisation.</span></>}
-        lead="Silo connects the systems you already run, builds one model of how your organisation works, and lets people ask, understand, simulate and act across it, with control at every step.">
+        lead="Silo connects the systems you already run, builds one model of how your organisation works, and lets people investigate, simulate and carry out work across it, with control at every step.">
         <LinkButton href={DEMO_HREF} arrow>Book a demonstration</LinkButton>
       </PageHead>
 
@@ -112,7 +147,7 @@ export function Platform() {
               </div>
               {part.shot !== undefined
                 ? <ProductShot image={part.shot.image} alt={part.shot.alt} sizes="(max-width: 920px) 100vw, 640px" />
-                : <ConnectionsList />}
+                : part.list !== undefined ? <ListCard {...part.list} /> : null}
             </div>
           </div>
         </section>
@@ -123,20 +158,12 @@ export function Platform() {
   );
 }
 
-const KINDS = [
-  ['APIs', 'REST, GraphQL, SOAP, OData'],
-  ['Databases', 'PostgreSQL, SQL Server, Oracle, MySQL'],
-  ['Warehouses', 'Snowflake, BigQuery, Databricks'],
-  ['Files and messages', 'SFTP, email, HL7, EDI and file imports'],
-  ['On site, through the Silo Agent', 'OPC UA, MQTT, file shares'],
-] as const;
-
-function ConnectionsList() {
+function ListCard({ label, items }: NonNullable<Part['list']>) {
   return (
     <div className={p.card}>
-      <p className={p.cardLabel}>What Silo connects to</p>
+      <p className={p.cardLabel}>{label}</p>
       <dl className={p.kinds}>
-        {KINDS.map(([kind, examples]) => (
+        {items.map(([kind, examples]) => (
           <div key={kind} className={p.kind}>
             <dt className={p.h3}>{kind}</dt>
             <dd className={p.small}>{examples}</dd>

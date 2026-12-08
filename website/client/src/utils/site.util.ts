@@ -7,7 +7,7 @@ export const SITE = {
   tagline: 'Intelligence without boundaries.',
   positioning: 'The intelligence layer for your entire organisation.',
   description:
-    'Silo is the intelligence layer for your entire organisation. Connect your existing systems, understand how your organisation works and act with control.',
+    'Silo is the intelligence layer for your entire organisation. Connect your existing systems, understand how your organisation operates and turn complex business processes into intelligent, governed workflows.',
   /** To confirm: the address the site is published at. Set NEXT_PUBLIC_SITE_URL where it is built. */
   url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://silohq.io',
   /** The published contact address (8 Dec 2026). */
@@ -42,6 +42,7 @@ export const NAV: readonly NavGroup[] = [
       { href: '/platform#connectivity', label: 'Connectivity', hint: 'Connect systems without rebuilding them' },
       { href: '/platform#intelligence', label: 'Intelligence', hint: 'One model of your organisation' },
       { href: '/platform#simulation', label: 'Simulation', hint: 'Explore outcomes before deciding' },
+      { href: '/platform#work', label: 'Skills and work', hint: 'Business processes, carried out with checks' },
       { href: '/platform#action', label: 'Governed action', hint: 'Changes with approval and a receipt' },
     ],
   },

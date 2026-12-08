@@ -15,8 +15,8 @@ export function Closing() {
           <span className={s.ring} aria-hidden="true" />
           <span className={s.spark} aria-hidden="true" />
           <div className={s.inner}>
-            <h2 id="closing-title" className={s.title}>Your organisation already has the intelligence. It’s time to unlock it.</h2>
-            <p className={s.lead}>Discover what becomes possible when your systems, information and people work together.</p>
+            <h2 id="closing-title" className={s.title}>A more intelligent way to operate your organisation.</h2>
+            <p className={s.lead}>Bring your systems, information and people together. Solve problems faster, make decisions with confidence and turn intelligence into meaningful action.</p>
             <LinkButton href={DEMO_HREF} variant="light" arrow>Book a demonstration</LinkButton>
             <p className={s.partners}>Now welcoming founding customer partners.</p>
           </div>

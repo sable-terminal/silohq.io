@@ -1,6 +1,6 @@
 'use client';
 
-// From question to action, as a walk through (the home page, 8 Dec 2026: closer to the Gro site's): the steps scroll by
+// Intelligence in action, as a walk through (the home page, 8 Dec 2026: closer to the Gro site's): the steps scroll by
 // on the left while the screen for the one in view stays beside them; on a narrow screen each step shows its own screen
 // under it. The steps and their words are the agreed copy; every screen is real Silo, a synthetic company's data.
 

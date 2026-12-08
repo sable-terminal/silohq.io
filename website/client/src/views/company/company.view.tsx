@@ -7,7 +7,7 @@ import s from './company.view.module.css';
 
 const PRINCIPLES = [
   ['Build on what you have', 'Your systems stay. Silo makes them work together rather than asking you to replace them.'],
-  ['Show the evidence', 'An answer is only useful if it can be checked, so every answer says where it came from.'],
+  ['Show the evidence', 'Intelligence is only useful if it can be checked, so every figure says where it came from.'],
   ['Keep people in control', 'Silo proposes; people decide. Nothing changes in your systems without the approval you require.'],
   ['Say exactly what is true', 'We describe Silo as it is today, and say plainly what is built, what is tested and what is still to come.'],
 ] as const;

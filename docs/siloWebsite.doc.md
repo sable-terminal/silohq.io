@@ -17,6 +17,9 @@ Standing, as the brief defines it:
 | Claim on the site | Where | Standing |
 |---|---|---|
 | Asks in plain language; answers say which system each figure came from and when it was read | Home, platform | Built |
+| Skills: written by Silo from a description, sample files and templates; asks what it cannot settle; versioned; tested against cases with known answers before approval; its author never approves it | Home, platform | Built (docs/siloWorkProgramme.doc.md, J2–J5) |
+| Work runs: every value from a named source, entered by a person or flagged; missing never filled; checks such as as-built against as-designed; review by a person; Word and Excel templates filled exactly | Home, platform | Built (J1, J3; the configuration control and goods received references walked on 4100) |
+| Results put into systems through the organisation's own actions, once approved, verified and undoable | Home, platform | Built (publishing through Action types; tested end to end) |
 | Reads as the person asking; only what they may see | Home, platform, security | Built |
 | The language model plans the reads; it never runs a query or writes data | Platform, security | Built |
 | Results are bounded | Platform, security | Built |
@@ -39,10 +42,19 @@ Standing, as the brief defines it:
 | Roles and scopes; field policies, markings and clearances | Security | Built |
 | Hosted by Silo in the UK (London); dedicated environment; your own cloud; on your premises | Architecture, security | UK hosting built (GCP europe-west2). The other three are built as one codebase but not yet deployed for a customer |
 | Data read in place; a copy kept only where switched on | Home, security | Built |
-| The six people-and-questions, and the seven sector questions | Home, solutions | Illustrative (labelled on the solutions page) |
+| What each of six teams can do, and the seven sector examples of work | Home, solutions | Illustrative (the sector examples labelled on the solutions page) |
 | The product screens (Northgate Metals, Harbour Engineering, SO-4821, PO-1182) | Home, platform | Real Silo screens; synthetic company and data (captioned on every screen) |
 
 Nothing on the site claims a customer, a result, a figure, a testimonial, a logo or a certification.
+
+## Messaging (8 Dec 2026)
+
+The founders' rewrite of the home page moved the site from accessing intelligence to putting it to work: asking is
+the way in, not the point. The home page takes their copy; the platform page gains *Skills and work*; the solutions
+page gives each sector an example of work instead of a question; the closing card and the site's description follow.
+Three changes to the founders' wording keep it exact: the scenario shows the path by which each object is affected
+(not "how each is impacted"); the cross-system tile shows a trace, not a chat; and the questions-answered section's
+answers, which the rewrite left open, say only what is built.
 
 ## Published (8 Dec 2026)
 

@@ -56,6 +56,16 @@
   text-align: center;
 }
 
+.lead + .lead {
+  margin-top: 10px;
+}
+
+.storyIntro {
+  margin: 14px 0 0;
+  color: var(--text-faint);
+  font-size: 15px;
+}
+
 .cardTitle {
   margin: 0;
   font-size: 22px;
@@ -515,34 +525,56 @@
   line-height: 1.5;
 }
 
-.chat {
+/* A trace across systems: each step a card, joined by a line, the last in the accent. */
+.trace {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.bubbleAsk,
-.bubbleAnswer {
-  max-width: 92%;
+.trace li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 10px 14px;
-  border-radius: 14px;
-  font-size: 13px;
-  line-height: 1.4;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.bubbleAsk {
-  align-self: flex-end;
-  border-bottom-right-radius: 4px;
+.trace li + li::before {
+  content: "";
+  position: absolute;
+  top: -15px;
+  left: 22px;
+  width: 1px;
+  height: 14px;
+  background: var(--violet-line);
+}
+
+.trace small {
+  color: var(--text-faint);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.trace li[data-end] {
+  border-color: var(--violet);
   background: var(--violet);
   color: #fff;
 }
 
-.bubbleAnswer {
-  align-self: flex-start;
-  border: 1px solid var(--border);
-  border-bottom-left-radius: 4px;
-  background: var(--bg);
-  color: var(--text);
+.trace li[data-end] small {
+  color: rgb(255 255 255 / 75%);
 }
 
 .reach {
@@ -603,30 +635,28 @@
 .teamCard {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 22px;
+  gap: 14px;
   padding: 24px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--bg);
 }
 
-.teamQuestion {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
-}
-
 .teamName {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.teamWork {
   margin: 0;
   color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.55;
 }
 
 .teamInitial {

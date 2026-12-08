@@ -9,7 +9,7 @@ import s from './contact.view.module.css';
 export function Contact() {
   return (
     <main id="main">
-      <PageHead eyebrow="Contact" title={<>See Silo with <span className={p.accent}>your own questions.</span></>}
+      <PageHead eyebrow="Contact" title={<>See Silo with <span className={p.accent}>your own challenges.</span></>}
         lead="Tell us a little about your organisation and what you would like to explore. We will arrange a time to talk." />
 
       <section className={p.section} aria-label="Send an enquiry">
